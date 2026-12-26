@@ -125,74 +125,95 @@ test('Mac job conversion refuses pre-existing and late hard links before either 
 });
 
 test('Mac rollback boots out the authenticated failed candidate while launchd has no supervisor PID', async () => {
-  const f = await fixture();
-  try {
-    const { root, service: label } = f.request;
-    mkdirSync(join(root, 'app/node/bin'), { recursive: true });
-    writeFileSync(join(root, 'app/node/bin/node'), '', { mode: 0o700 });
-    const plan = await create_darwin_home_service(f.request, f.deps, false);
-    for (const file of plan.files) {
-      mkdirSync(dirname(file.path), { recursive: true });
-      writeFileSync(file.path, file.content, { mode: file.mode });
-    }
-    const target = `gui/${f.deps.uid}/${label}`;
-    const plist = join(root, 'agents', label + '.plist');
-    const program = join(root, 'app/bin/panels');
-    let loaded = true,
-      foreign = false,
-      bootouts = 0;
-    const ok = { code: 0, stdout: '', stderr: '' };
-    const io = create_darwin_home_io(f.deps.execution, f.deps.environment, {
-      processes: () => new Map(),
-      process: () => {
-        throw new Error('This launchd job has no process');
-      },
-      async command(argv) {
-        if (argv[0] === '/usr/bin/plutil')
-          return { ...ok, stdout: readFileSync(argv.at(-1)!, 'utf8') };
-        if (argv[1] === 'print') {
-          if (!loaded || argv[2] !== target)
-            return { code: 113, stdout: '', stderr: 'Could not find service' };
-          const fields = [
-            `path = ${plist}`,
-            `program = ${foreign ? '/foreign' : program}`,
-            `working directory = ${root}`,
-            'arguments = {',
-            program,
-            'serve',
-            '}',
-            'environment = {',
-            `PLAN_DB_PATH => ${root}/data/planner.db`,
-            `PLAN_CONFIG_PATH => ${root}/data/config.yaml`,
-            '}',
-          ];
-          return { ...ok, stdout: fields.join('\n') };
-        }
-        if (argv[1] === 'bootstrap') {
-          assert.equal(argv[3], plist);
-          loaded = true;
+  for (const names_app of [false, true]) await rollback(names_app);
+  async function rollback(names_app: boolean) {
+    const f = await fixture();
+    try {
+      const { root, service: label } = f.request;
+      mkdirSync(join(root, 'app/node/bin'), { recursive: true });
+      writeFileSync(join(root, 'app/node/bin/node'), '', { mode: 0o700 });
+      const plan = await create_darwin_home_service(f.request, f.deps, false, names_app);
+      for (const file of plan.files) {
+        mkdirSync(dirname(file.path), { recursive: true });
+        writeFileSync(file.path, file.content, { mode: file.mode });
+      }
+      const target = `gui/${f.deps.uid}/${label}`;
+      const plist = join(root, 'agents', label + '.plist');
+      const command: string[] = JSON.parse(plan.files[0]!.content).ProgramArguments;
+      const launcher = join(root, 'app/launcher/Panels TypeScript.app/Contents/MacOS/Panels');
+      assert.deepEqual(command, [
+        ...(names_app ? [launcher, '--panels-worker-spawn-v2'] : []),
+        join(root, 'app/bin/panels'),
+        'serve',
+      ]);
+      let loaded = true,
+        foreign = false,
+        bootouts = 0;
+      const ok = { code: 0, stdout: '', stderr: '' };
+      const io = create_darwin_home_io(f.deps.execution, f.deps.environment, {
+        processes: () => new Map(),
+        process: () => {
+          throw new Error('This launchd job has no process');
+        },
+        async command(argv) {
+          if (argv[0] === '/usr/bin/plutil')
+            return { ...ok, stdout: readFileSync(argv.at(-1)!, 'utf8') };
+          if (argv[1] === 'print') {
+            if (!loaded || argv[2] !== target)
+              return { code: 113, stdout: '', stderr: 'Could not find service' };
+            const fields = [
+              `path = ${plist}`,
+              `program = ${foreign ? '/foreign' : command[0]}`,
+              `working directory = ${root}`,
+              'arguments = {',
+              ...command,
+              '}',
+              'environment = {',
+              `PLAN_DB_PATH => ${root}/data/planner.db`,
+              `PLAN_CONFIG_PATH => ${root}/data/config.yaml`,
+              '}',
+            ];
+            return { ...ok, stdout: fields.join('\n') };
+          }
+          if (argv[1] === 'bootstrap') {
+            assert.equal(argv[3], plist);
+            loaded = true;
+            return ok;
+          }
+          assert.deepEqual(argv, ['/bin/launchctl', 'bootout', target]);
+          bootouts++;
+          loaded = false;
           return ok;
-        }
-        assert.deepEqual(argv, ['/bin/launchctl', 'bootout', target]);
-        bootouts++;
-        loaded = false;
-        return ok;
-      },
-    });
-    const home = new DarwinHomeService(root, target, io);
-    await assert.rejects(home.validate_running_home(), /no running supervisor/);
-    await assert.rejects(home.stop(), /no running supervisor/);
-    loaded = false;
-    await home.start();
-    foreign = true;
-    await assert.rejects(home.stop(), /different program/);
-    assert.equal(bootouts, 0);
-    foreign = false;
-    await home.stop();
-    assert.equal(bootouts, 1);
-    assert.equal(loaded, false);
-  } finally {
-    await f.close();
+        },
+      });
+      const home = new DarwinHomeService(root, target, io);
+      // A job with parts of both forms is not a job of this home.
+      const whole = readFileSync(plist, 'utf8');
+      const { AssociatedBundleIdentifiers: _app, ...unnamed } = JSON.parse(whole);
+      writeFileSync(
+        plist,
+        JSON.stringify(
+          names_app
+            ? unnamed
+            : { ...unnamed, AssociatedBundleIdentifiers: ['com.khushaljagota.panels.desktop'] },
+        ),
+      );
+      await assert.rejects(home.stop(), /does not bind the expected installation/);
+      writeFileSync(plist, whole);
+      await assert.rejects(home.validate_running_home(), /no running supervisor/);
+      await assert.rejects(home.stop(), /no running supervisor/);
+      loaded = false;
+      await home.start();
+      foreign = true;
+      await assert.rejects(home.stop(), /different program/);
+      assert.equal(bootouts, 0);
+      foreign = false;
+      await home.stop();
+      assert.equal(bootouts, 1);
+      assert.equal(loaded, false);
+    } finally {
+      await f.close();
+    }
   }
 });
 
@@ -207,6 +228,7 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
       f.request,
       { ...f.deps, system: 'darwin' },
       false,
+      true,
     );
     for (const file of plan.files) {
       mkdirSync(dirname(file.path), { recursive: true });
@@ -301,6 +323,13 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
     running.set(200, watchdog_process);
     pids.set(watchdog, 200);
     const io = create_darwin_home_io(f.deps.execution, f.deps.environment, overrides);
+    // The signed program of a new home is between launchd and the supervisor, so launchd's process
+    // is the parent of the supervisor.
+    const running_home = new DarwinHomeService(root, `${domain}/${label}`, io);
+    running.set(101, { ...home_process, pid: 101, parent: 100, birth: 'supervisor' });
+    await running_home.validate_running_home(101);
+    await assert.rejects(running_home.validate_running_home(100), /differs from this process/);
+    running.delete(101);
     await new DarwinHomeService(root, `${domain}/${label}`, io).stop();
     assert.equal(snapshots, 2);
     assert.deepEqual(bootouts, [watchdog, label]);
@@ -486,8 +515,14 @@ test('replacement root and changed service files retain their trees before any u
         ...darwin.deps,
         system: 'darwin',
         architecture: 'arm64',
-        service: async (request, host) =>
-          (plan = await create_darwin_home_service(request, host, true, crash_restart_jobs)),
+        service: async (request, host, names_app) =>
+          (plan = await create_darwin_home_service(
+            request,
+            host,
+            true,
+            names_app,
+            crash_restart_jobs,
+          )),
         async command(argv) {
           if (argv[0] === '/usr/bin/plutil')
             return { code: 0, stdout: readFileSync(argv.at(-1)!, 'utf8'), stderr: '' };
@@ -526,6 +561,17 @@ test('replacement root and changed service files retain their trees before any u
     const path = loaded,
       bytes = readFileSync(path);
     assert.deepEqual(JSON.parse(bytes.toString()).KeepAlive, { SuccessfulExit: false });
+    // Login Items shows one row only if every job names the app and starts through the program.
+    for (const { path, format, content } of plan!.files)
+      if (format) {
+        const job = JSON.parse(content);
+        assert.deepEqual(job.AssociatedBundleIdentifiers, ['com.khushaljagota.panels.desktop']);
+        const folder = path.endsWith('.machine.plist') ? 'machine/runtime' : 'app';
+        assert.equal(
+          job.ProgramArguments[0],
+          join(darwin.request.root, folder, 'launcher/Panels TypeScript.app/Contents/MacOS/Panels'),
+        );
+      }
     const assert_owned = async (current: string) => {
       assert.equal(current, path);
       assert.deepEqual(readFileSync(current), bytes);

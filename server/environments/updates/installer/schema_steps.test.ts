@@ -576,26 +576,31 @@ it('an update corrects the installed service files, keeps the settings of the VP
       job = join(root, 'agents', label + '.plist'),
       environment_variables = { PLAN_PORT: '1', PLAN_KEPT: 'yes' };
     mkdirSync(dirname(job));
-    writeFileSync(job, 'the old job');
-    const old_job = {
-      ...home_jobs(root, label, environment_variables)[label]!,
-      ExitTimeOut: 20,
-    };
-    await correct_service_files({
-      system: 'darwin',
-      account_home: account,
-      root,
-      service_unit: 'gui/501/' + label,
-      data_directory: request.data_directory,
-      attempt_id: request.attempt_id,
-      read_job: async () => old_job,
-    });
-    assert.deepEqual(readdirSync(dirname(job)), [label + '.plist']);
-    const corrected = readFileSync(job, 'utf8');
-    assert(corrected.includes('<key>ExitTimeOut</key><integer>90</integer>'));
-    assert(corrected.includes('<key>PLAN_KEPT</key><string>yes</string>'));
-    restore_service_files(request.data_directory, request.attempt_id);
-    assert.equal(readFileSync(job, 'utf8'), 'the old job');
+    for (const names_app of [false, true]) {
+      writeFileSync(job, 'the old job');
+      const old_job = {
+        ...home_jobs(root, label, environment_variables, names_app)[label]!,
+        ExitTimeOut: 20,
+      };
+      await correct_service_files({
+        system: 'darwin',
+        account_home: account,
+        root,
+        service_unit: 'gui/501/' + label,
+        data_directory: request.data_directory,
+        attempt_id: request.attempt_id,
+        read_job: async () => old_job,
+      });
+      assert.deepEqual(readdirSync(dirname(job)), [label + '.plist']);
+      const corrected = readFileSync(job, 'utf8');
+      assert(corrected.includes('<key>ExitTimeOut</key><integer>90</integer>'));
+      assert(corrected.includes('<key>PLAN_KEPT</key><string>yes</string>'));
+      // The home keeps the form that it was installed with.
+      assert.equal(corrected.includes('com.khushaljagota.panels.desktop'), names_app);
+      assert.equal(corrected.includes('--panels-worker-spawn-v2'), names_app);
+      restore_service_files(request.data_directory, request.attempt_id);
+      assert.equal(readFileSync(job, 'utf8'), 'the old job');
+    }
   }));
 
 // The in-process step tests cannot catch a missed export, move or cleanup in the actual update.

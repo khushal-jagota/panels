@@ -15,7 +15,10 @@ import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS } from '../configuration.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { INSTALLED_NAMES } from '../../installation/names.ts';
-import { joined_machine_job } from '../../installation/service_definition.ts';
+import {
+  joined_machine_job,
+  MAC_RUNTIME_LAUNCHER_APP,
+} from '../../installation/service_definition.ts';
 import { flock } from '../../core/locks/flock.ts';
 import { WORKER_LAUNCHER_MODE } from '../../platform_runtime/darwin/launchd/configuration.ts';
 import { process_identity } from '../../worker_supervision/logic/process_identity.ts';
@@ -766,7 +769,7 @@ const MAC_SUPERVISOR_NODE = 'supervisor/node/bin/node';
 const MAC_SUPERVISOR_BOOTSTRAP = 'supervisor/server/executor/mac/entrypoint.ts';
 export const MAC_APP_NAME = INSTALLED_NAMES.mac_joined_machine_app.newest;
 const MAC_BUNDLE_ID = 'com.panels.executor.typescript.app';
-export const MAC_RUNTIME_LAUNCHER_APP = `launcher/${MAC_APP_NAME}`;
+export { MAC_RUNTIME_LAUNCHER_APP };
 export function mac_installation_paths(home: string) {
   if (!isAbsolute(home) || home.includes('\0'))
     throw new Error('Mac installation HOME must be absolute.');

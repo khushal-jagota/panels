@@ -547,7 +547,7 @@ export async function install_home(
   const attempt: InstallationAttempt = { files: new InstallationFiles(deps.execution), root_path };
   const { files } = attempt;
   try {
-    const service = (attempt.service = await deps.service(request, deps));
+    const service = (attempt.service = await deps.service(request, deps, true));
     await service.preflight(deps.execution);
     if (!request.skip_command_link) await require_absent_command(command_link);
     await check_home_port(request.port);

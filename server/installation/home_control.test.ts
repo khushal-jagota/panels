@@ -153,7 +153,8 @@ function fixture(system: System) {
       revision: 'a'.repeat(40),
     };
     const create = system === 'darwin' ? create_darwin_home_service : create_linux_home_service;
-    const plan = await create(request, host, machine);
+    // The usual home is a new one. The other homes have the start files of an earlier install.
+    const plan = await create(request, host, machine, root === usual);
     for (const { path, content, format } of plan.files) {
       file(path, format ? plist(JSON.parse(content)) : content);
       if (system === 'linux' && !/\.(backup|maintenance|stall-watchdog)\.service$/.test(path)) {

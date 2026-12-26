@@ -17,7 +17,7 @@ import { admit_runtime } from '../../environments/release/admission.ts';
 import { release_path } from '../../environments/updates/installer/selection.ts';
 import { create_darwin_home_io } from '../../environments/updates/darwin/service.ts';
 import { read_home_job, write_home_job } from '../../environments/updates/darwin/jobs.ts';
-import { home_job_file } from '../service_definition.ts';
+import { home_job_file, mac_job_start } from '../service_definition.ts';
 import { authenticate_loaded_job } from '../../environments/updates/darwin/logic/launchd.ts';
 import { healthy } from '../../environments/updates/installer/health.ts';
 import { PACKED_PROGRAMS } from '../../memory/brain/programs.ts';
@@ -201,6 +201,10 @@ export async function build_native_mini_homes(
   await chmod(join(base, 'retired-mini-source'), 0);
   return { a: builds[0]!, b: builds[1]!, production_revision: production.manifest.app_sha };
 }
+/** The job of an update of a new home starts through the signed program of the retained release. */
+const installer_arguments = (command: readonly string[]) =>
+  mac_job_start(dirname(dirname(dirname(command[0]!))), supervised_installer(command), true)
+    .ProgramArguments;
 export async function native_retained_updates(options: {
   root: string;
   account: string;
@@ -244,7 +248,7 @@ export async function native_retained_updates(options: {
     const path = join(root, 'data/update-agent/installer.plist'),
       job = await read_home_job(path, io, execution());
     assert.equal(job.Label, item.target.slice(domain.length + 1));
-    assert.deepEqual(job.ProgramArguments, supervised_installer(item.command!));
+    assert.deepEqual(job.ProgramArguments, installer_arguments(item.command!));
     authenticate_loaded_job(observed.stdout, path, job, ['HOME', 'PATH'], realpathSync);
     await control(['bootout', item.target]);
     const after = await control(['print', item.target], true);
@@ -351,7 +355,7 @@ export async function native_retained_updates(options: {
         }
         const path = join(root, 'data/update-agent/installer.plist'),
           job = await read_home_job(path, io, execution());
-        assert.deepEqual(job.ProgramArguments, supervised_installer(item.command!));
+        assert.deepEqual(job.ProgramArguments, installer_arguments(item.command!));
         const pid = authenticate_loaded_job(
           value.stdout,
           path,

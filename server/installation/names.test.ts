@@ -20,6 +20,12 @@ test('each copy of the installed names is equal to the names file', async () => 
     for (const [name, value] of Object.entries(copy))
       assert.deepEqual(value, INSTALLED_NAMES[name as keyof typeof INSTALLED_NAMES], name);
   }
+  assert.equal(
+    /^appId: (.*)$/m.exec(
+      readFileSync(new URL('../../desktop/electron-builder.yml', import.meta.url), 'utf8'),
+    )?.[1],
+    INSTALLED_NAMES.mac_app_identifier.newest,
+  );
   const setup = script('panels_server_setup.sh');
   assert.equal(
     /^HOME_SERVICE=(.*)\.service$/m.exec(setup)?.[1],

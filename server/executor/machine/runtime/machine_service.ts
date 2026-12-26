@@ -10,7 +10,9 @@ import {
   installed_environment_lines,
   joined_machine_job,
   joined_machine_unit,
+  mac_job_start,
   MACHINE_SUFFIX,
+  names_mac_app,
   unit_command,
   unit_value,
 } from '../../../installation/service_definition.ts';
@@ -41,6 +43,8 @@ export type MachineService = {
   installed_app?: string;
   previous_app?: string;
   launcher?: string;
+  /** The job names the desktop app, so the job of its update does too. */
+  names_app?: boolean;
 };
 
 export async function machine_service_command(argv: string[], allow_nonzero = false) {
@@ -129,6 +133,7 @@ export async function installed_machine_service(
   const launcher = at_joined_path
     ? joined.app_executable
     : join(runtime, MAC_RUNTIME_LAUNCHER_APP, 'Contents/MacOS/Panels');
+  const names_app = !at_joined_path && names_mac_app(job);
   const start = [
     launcher,
     WORKER_LAUNCHER_MODE,
@@ -147,7 +152,12 @@ export async function installed_machine_service(
           stdout: joined.stdout,
           stderr: joined.stderr,
         })
-      : home_machine_job(home_root, label, start, environment),
+      : home_machine_job(
+          home_root,
+          label,
+          { ...mac_job_start(runtime, [], names_app), ProgramArguments: start },
+          environment,
+        ),
   );
   const previous_launcher = job.EnvironmentVariables[MACHINE_WORKER_APP_ENV];
   return {
@@ -156,6 +166,7 @@ export async function installed_machine_service(
     previous,
     candidate,
     launcher,
+    ...(names_app && { names_app }),
     ...(at_joined_path
       ? { installed_app: joined.app }
       : typeof previous_launcher === 'string'
@@ -234,7 +245,11 @@ export async function start_machine_coordinator(
       path,
       plist({
         Label: helper_label,
-        AssociatedBundleIdentifiers: [mac_installation_paths(userInfo().homedir).bundle_id],
+        AssociatedBundleIdentifiers: [
+          service.names_app
+            ? INSTALLED_NAMES.mac_app_identifier.newest
+            : mac_installation_paths(userInfo().homedir).bundle_id,
+        ],
         ProgramArguments: args,
         RunAtLoad: true,
         KeepAlive: { SuccessfulExit: false },

@@ -7,10 +7,17 @@ const DRIVER_RELEASE_FILES = BUILT_IN_MANIFESTS.flatMap(
 export const DRIVER_SOURCE_FILES = DRIVER_RELEASE_FILES.filter(
   (path) => !path.startsWith('server/'),
 );
-/** The iPhone app and the tests. No package reads them. */
+/** Only the build of a Mac home reads this file. */
+export const MAC_START_PROGRAM_FILE = 'server/environments/release/mac_start_program.zip';
+/** The iPhone app, the tests and the packed start program. No package reads them. */
 export function unused_in_packages(path: string): boolean {
   const parts = path.split('/');
-  return parts[0] === 'ios' || parts.includes('tests') || /\.test\.[cm]?[jt]s$/.test(path);
+  return (
+    path === MAC_START_PROGRAM_FILE ||
+    parts[0] === 'ios' ||
+    parts.includes('tests') ||
+    /\.test\.[cm]?[jt]s$/.test(path)
+  );
 }
 /**
  * In node_modules. node-gyp writes installation paths into the first two. ssh2 goes on without its

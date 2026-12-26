@@ -16,10 +16,14 @@ class LocalFeedTest(unittest.TestCase):
             root = Path(directory)
             home = root / "installed"
             plist = home / "agents/proof.plist"
-            program = home / "app/bin/panels"
+            # The start file of a new home. The panels command comes after the signed program.
+            program = home / "app/launcher/Panels TypeScript.app/Contents/MacOS/Panels"
             plist.parent.mkdir(parents=True)
             original = {"Label": "proof", "WorkingDirectory": str(home),
-                        "ProgramArguments": [str(program), "serve"], "EnvironmentVariables": {"KEPT": "yes"}}
+                        "AssociatedBundleIdentifiers": ["com.khushaljagota.panels.desktop"],
+                        "ProgramArguments": [str(program), "--panels-worker-spawn-v2",
+                                             str(home / "app/bin/panels"), "serve"],
+                        "EnvironmentVariables": {"KEPT": "yes"}}
             plist.write_bytes(plistlib.dumps(original))
             loaded = f"path = {plist}\nprogram = {program}\npid = 1234\n"
             found = subprocess.CompletedProcess([], 0, loaded, "")

@@ -6,7 +6,8 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { UNIT_TIMEOUT_STOP_SECONDS } from '../lifecycle/configuration.ts';
-import { INSTALLED_NAMES } from './names.ts';
+import { every_form, INSTALLED_NAMES } from './names.ts';
+import { WORKER_LAUNCHER_MODE } from '../platform_runtime/darwin/launchd/configuration.ts';
 
 export type ServiceSystem = 'linux' | 'darwin';
 interface RestartRule {
@@ -257,6 +258,45 @@ export interface LaunchJob {
   readonly ProgramArguments: string[];
   readonly EnvironmentVariables: Record<string, string>;
 }
+/** In a package of the home and of the machine code. Our team signed it, and it only starts programs. */
+export const MAC_RUNTIME_LAUNCHER_APP = `launcher/${INSTALLED_NAMES.mac_joined_machine_app.newest}`;
+export const mac_start_program = (package_root: string) =>
+  join(package_root, MAC_RUNTIME_LAUNCHER_APP, 'Contents/MacOS/Panels');
+/**
+ * Login Items shows the jobs of a home as one row with the name of the app. For that, each job
+ * names the app and starts through the signed program. A home from an earlier installer has no such
+ * jobs, and an update keeps its form.
+ */
+export function names_mac_app(job: Readonly<Record<string, unknown>>): boolean {
+  const apps = job.AssociatedBundleIdentifiers;
+  return (
+    Array.isArray(apps) &&
+    every_form(INSTALLED_NAMES.mac_app_identifier).some((form) => apps.includes(form))
+  );
+}
+/** What a job runs and which app it names. */
+export const mac_job_start = (
+  package_root: string,
+  command: readonly string[],
+  names_app: boolean,
+) =>
+  names_app
+    ? {
+        AssociatedBundleIdentifiers: [INSTALLED_NAMES.mac_app_identifier.newest],
+        ProgramArguments: [mac_start_program(package_root), WORKER_LAUNCHER_MODE, ...command],
+      }
+    : { ProgramArguments: [...command] };
+/** The `panels` program of a job of the home, or null for a job with parts of both forms. */
+export function home_job_program(
+  root: string,
+  job: Readonly<Record<string, unknown>> & { readonly ProgramArguments: readonly string[] },
+): string | null {
+  if (!names_mac_app(job)) return job.ProgramArguments[0] ?? null;
+  const [program, mode, panels] = job.ProgramArguments;
+  return program === mac_start_program(join(root, 'app')) && mode === WORKER_LAUNCHER_MODE
+    ? (panels ?? null)
+    : null;
+}
 const launch_policy = (environment: Readonly<Record<string, string>>) => ({
   EnvironmentVariables: { ...environment },
   LimitLoadToSessionType: 'Aqua',
@@ -277,8 +317,11 @@ export function home_jobs(
   root: string,
   label: string,
   environment: Readonly<Record<string, string>>,
+  names_app = false,
 ): Record<string, LaunchJob & { readonly WorkingDirectory: string }> {
-  const panels = join(root, 'app/bin/panels');
+  const app = join(root, 'app');
+  const start = (command: readonly string[]) =>
+    mac_job_start(app, [join(app, 'bin/panels'), ...command], names_app);
   const common = {
     WorkingDirectory: root,
     AbandonProcessGroup: false,
@@ -288,7 +331,7 @@ export function home_jobs(
     [label]: {
       ...common,
       Label: label,
-      ProgramArguments: [panels, 'serve'],
+      ...start(['serve']),
       ...launch_restart(RESTART.home),
       ...launch_logs(root, 'home'),
     },
@@ -300,7 +343,7 @@ export function home_jobs(
           {
             ...common,
             Label: `${label}.${job.name}`,
-            ProgramArguments: [panels, ...job.arguments(root)],
+            ...start(job.arguments(root)),
             ...('every_seconds' in when
               ? { StartInterval: when.every_seconds }
               : { StartCalendarInterval: { Hour: when.hour, Minute: when.minute } }),
@@ -314,7 +357,7 @@ export function home_jobs(
 export function home_machine_job(
   root: string,
   label: string,
-  command: readonly string[],
+  start: ReturnType<typeof mac_job_start>,
   environment: Readonly<Record<string, string>>,
 ): LaunchJob & { readonly WorkingDirectory: string } {
   return {
@@ -322,7 +365,7 @@ export function home_machine_job(
     WorkingDirectory: join(root, 'machine'),
     AbandonProcessGroup: false,
     ...launch_policy(environment),
-    ProgramArguments: [...command],
+    ...start,
     ...launch_restart(RESTART.home_machine),
     ...launch_logs(root, 'machine'),
   };

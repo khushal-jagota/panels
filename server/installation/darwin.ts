@@ -33,6 +33,7 @@ import {
   home_service_names,
   home_update_label,
   login_link,
+  mac_job_start,
   MACHINE_SUFFIX,
 } from './service_definition.ts';
 import type {
@@ -54,15 +55,20 @@ export function darwin_home_jobs(
   environment: Readonly<Record<string, string>>,
   machine_environment: Readonly<Record<string, string>> | null,
   host: HomeInstallHost,
+  names_app: boolean,
 ): Record<string, Record<string, unknown>> {
   const { root, service } = request;
   return {
-    ...home_jobs(root, service, environment),
+    ...home_jobs(root, service, environment, names_app),
     ...(machine_environment && {
       [service + MACHINE_SUFFIX]: home_machine_job(
         root,
         service + MACHINE_SUFFIX,
-        first_machine_arguments(request, host),
+        mac_job_start(
+          join(root, 'machine/runtime'),
+          first_machine_arguments(request, host),
+          names_app,
+        ),
         machine_environment,
       ),
     }),
@@ -80,6 +86,7 @@ export async function create_darwin_home_service(
   request: HomeInstallRequest,
   host: HomeInstallHost,
   machine = true,
+  names_app = false,
   define_jobs = darwin_home_jobs,
 ): Promise<HomeServicePlan> {
   if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(request.service))
@@ -89,6 +96,7 @@ export async function create_darwin_home_service(
     await home_service_environment(request, host),
     machine ? await machine_service_environment(request, host) : null,
     host,
+    names_app,
   );
   const labels = [
     ...darwin_home_labels(request.service),
