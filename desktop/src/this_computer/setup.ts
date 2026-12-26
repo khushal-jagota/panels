@@ -6,11 +6,12 @@
 // home under launchd. The home keeps running when the app quits.
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
+import { connect } from 'node:net';
 import { homedir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { ThisMacSetupView } from '../bridge';
 import { INSTALLED_NAMES } from '../installation_names';
-import { installFolderPathTooLong, JOINED_MACHINE_ROOT, JOIN_PATHS, mac, macIsTooOld, portInStartFile, present, refuseOldMac } from './mac';
+import { canHoldRegularStaff, installFolderPathTooLong, JOINED_MACHINE_ROOT, joinPaths, mac, macIsTooOld, portInStartFile, present, refuseOldMac } from './mac';
 import { NotGiven, processRuns, ReleasePackage, removeLeftovers } from './package';
 import { installerEnvironment, REFUSAL, ReleaseRun } from './release_run';
 import { system } from './system';
@@ -20,6 +21,7 @@ const UNFINISHED_FILE = 'installation-unfinished.json';
 const OFFLINE_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'ENETDOWN']);
 /** How long a quit waits for the installer to stop. */
 export const SETUP_STOP_LIMIT_MS = 15_000;
+const LISTENS_TIMEOUT_MS = 2_000;
 
 /** A home elsewhere that takes this Mac as a machine. */
 export interface HomeToJoin {
@@ -32,7 +34,18 @@ export interface HomeToJoin {
 /** Whether this Mac can work for a home elsewhere: its macOS is new enough, and the account has no home and no machine code. */
 export function canJoinHome(): boolean {
   return process.platform === 'darwin' && process.arch === 'arm64' && !macIsTooOld()
-    && ![...JOIN_PATHS, mac.root].some(present) && serverNumbers(mac.root).length === 0;
+    && ![...joinPaths(), mac.root].some(present) && serverNumbers(mac.root).length === 0;
+}
+
+/** True only when the system says that nothing listens there. No answer in time is not that. */
+function nothingListens(address: string): Promise<boolean> {
+  const { hostname, port } = new URL(address);
+  return new Promise((resolve) => {
+    const socket = connect({ host: hostname, port: Number(port || 80), timeout: LISTENS_TIMEOUT_MS });
+    const say = (nothing: boolean) => { socket.destroy(); resolve(nothing); };
+    socket.on('connect', () => say(false)).on('timeout', () => say(false));
+    socket.on('error', (error: NodeJS.ErrnoException) => say(error.code === 'ECONNREFUSED'));
+  });
 }
 
 export interface ThisMacSetupHost {
@@ -72,6 +85,8 @@ export class ThisMacSetup {
   private readonly releasePackage: ReleasePackage;
   /** The last run told the person that the next try removes what an unfinished setup left. */
   private removalOffered = false;
+  /** The person chose, or an early download started. Neither starts another one. */
+  private tooLateForEarly = false;
 
   constructor(private readonly host: ThisMacSetupHost) {
     this.releasePackage = new ReleasePackage({
@@ -96,13 +111,41 @@ export class ThisMacSetup {
 
   /** Make this Mac a machine of a home elsewhere, or follow the run in progress. */
   join(home: HomeToJoin): Promise<ThisMacSetupView> {
-    return this.follow(() => this.joinHome(home));
+    return this.follow(async () => {
+      await this.dropEarlyDownload();
+      return this.joinHome(home);
+    });
   }
 
   private async follow(work: () => Promise<Partial<ThisMacSetupView>>): Promise<ThisMacSetupView> {
+    this.tooLateForEarly = true;
     this.running ??= this.run(work).finally(() => { this.running = null; });
     await this.running;
     return this.view();
+  }
+
+  /** Download the home while the person still reads setup, if this Mac holds nothing of Regular Staff. */
+  async startEarlyDownload(): Promise<void> {
+    if (this.tooLateForEarly) return;
+    const { root } = installTarget();
+    if (process.platform !== 'darwin' || process.arch !== 'arm64' || macIsTooOld() || installFolderPathTooLong(root)
+      || canHoldRegularStaff(root) || !await nothingListens(this.host.localAddress())) return;
+    // The person can choose during the check.
+    if (this.tooLateForEarly) return;
+    this.tooLateForEarly = true;
+    this.releasePackage.startEarly();
+  }
+
+  /** The person chose another home. */
+  dropEarlyDownload(): Promise<void> {
+    this.tooLateForEarly = true;
+    return this.releasePackage.dropEarly();
+  }
+
+  /** The app closes. */
+  leaveEarlyDownload(): void {
+    this.tooLateForEarly = true;
+    this.releasePackage.leaveEarly();
   }
 
   /** Stop a run in progress. */

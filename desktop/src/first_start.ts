@@ -1,0 +1,24 @@
+// Whether this installation of the app ever had a server address. The file says "never", so an app
+// from before it counts as one that had an address, and so does an app that lost the file.
+import { app } from 'electron';
+import { existsSync, lstatSync } from 'node:fs';
+import { join } from 'node:path';
+import { INSTALLED_NAMES } from './installation_names';
+import { removeJson, writeJson } from './stored_json';
+
+const FILE = INSTALLED_NAMES.app_no_address_yet_file.newest;
+
+/** Call it before anything makes the data folder: only a missing folder shows a first start. */
+export function noteFirstStart(): void {
+  try {
+    if (!lstatSync(app.getPath('userData'), { throwIfNoEntry: false })) writeJson(FILE, {});
+  } catch { /* Then the home downloads after the choice. */ }
+}
+
+export function neverHadAddress(): boolean {
+  return existsSync(join(app.getPath('userData'), FILE));
+}
+
+export function noteAddress(): void {
+  removeJson(FILE);
+}

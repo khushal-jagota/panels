@@ -2,6 +2,7 @@
 import { net } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { desktopIdentityHeaders } from './client_identity';
+import { noteAddress } from './first_start';
 import { readJson, removeJson, writeJson } from './stored_json';
 import { DEVICE_REMOVED_CODE } from './removal_check';
 
@@ -40,6 +41,7 @@ export function serverScope(): string | null {
 export function storeServerAddress(address: string, sameServer = false): void {
   const next = scope === null || (!sameServer && address !== scope) ? address
     : sameServer ? scope : `${address}#${randomUUID()}`;
+  noteAddress();
   writeJson('server.json', { address, ...(next !== address && { scope: next }) } satisfies StoredServer);
   current = address;
   scope = next;

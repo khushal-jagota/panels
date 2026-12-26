@@ -86,8 +86,10 @@ function fixture(t) {
   let store = 'https://store.example/mac-home.zip';
   /** What answers at each address of this Mac. */
   const servers = {};
+  /** A test can change the address. */
+  const place = {};
   const setup = new ThisMacSetup({
-    localAddress: () => 'http://127.0.0.1:45678',
+    localAddress: () => place.address ?? 'http://127.0.0.1:45678',
     answers: async (address) => servers[address] === 'here',
     moved: async (address) => servers[address]?.problem ? servers[address] : null,
     fetch: async (url, init) => {
@@ -103,7 +105,7 @@ function fixture(t) {
     changed: (view) => views.push(view),
   });
   return {
-    root, setup, sha, servers, folder, views,
+    root, setup, sha, servers, place, folder, views,
     requests: () => requested.length,
     requested,
     /** What GitHub gives at the fixed addresses, by the path after `releases/download/`. */
@@ -525,4 +527,193 @@ test('a download waits through silence, refusals that pass and a sleep, and give
     assert.match(failed.problem, problem);
     assert.ok(asked > most / 2 && asked < most + 5, `${asked} requests`);
   }
+});
+
+/** A Mac with an empty account, a closed port, and its own temporary folder. */
+function earlyFixture(t) {
+  const mac = fixture(t);
+  const temporary = join(mac.folder, 'temporary');
+  mkdirSync(temporary);
+  for (const name of ['TMPDIR', 'XDG_CACHE_HOME']) {
+    const before = process.env[name];
+    process.env[name] = temporary;
+    t.after(() => { if (before === undefined) delete process.env[name]; else process.env[name] = before; });
+  }
+  t.mock.method(os, 'homedir', () => mac.folder);
+  for (const [name, value] of [['platform', 'darwin'], ['arch', 'arm64']]) {
+    const before = Object.getOwnPropertyDescriptor(process, name);
+    Object.defineProperty(process, name, { ...before, value });
+    t.after(() => Object.defineProperty(process, name, before));
+  }
+  const left = () => readdirSync(temporary);
+  const until = async (ready) => {
+    for (const end = Date.now() + 10_000; !ready(); await new Promise((done) => setTimeout(done, 5)))
+      assert(Date.now() < end, 'it did not happen in time');
+  };
+  /** The unpacked early package, when it is whole. */
+  const ready = async () => {
+    await until(() => left().length === 1 && existsSync(join(temporary, left()[0], 'payload/server/environments/mac_executor/join_main.ts')));
+    await new Promise((done) => setTimeout(done, 100));
+    return join(temporary, left()[0]);
+  };
+  const downloads = () => mac.requested.filter((url) => url === 'https://store.example/mac-home.zip').length;
+  /** GitHub sends the package in two parts, the second one when the test lets it. */
+  const inTwoParts = async () => {
+    const bytes = Buffer.from(await mac.zip().arrayBuffer());
+    let rest;
+    mac.fixedAnswers['installation-files/newest.json'] = () => Response.json(mac.publication);
+    const { source_run: run } = mac.publication;
+    mac.fixedAnswers[`server-${run.source_sha}-${run.run_id}-${run.run_attempt}/mac-home.zip`] = (init) => {
+      mac.requested.push('https://store.example/mac-home.zip');
+      return new Response(new ReadableStream({ start(to) {
+        to.enqueue(bytes.subarray(0, bytes.length >> 1));
+        init.signal.addEventListener('abort', () => to.error(init.signal.reason));
+        rest = () => { to.enqueue(bytes.subarray(bytes.length >> 1)); to.close(); };
+      } }), { headers: { 'content-length': String(bytes.length) } });
+    };
+    return { send: () => rest(), started: () => until(() => rest !== undefined && left().length === 1) };
+  };
+  return { ...mac, left, ready, downloads, inTwoParts, until };
+}
+
+test('the choice takes the early download at its start, in the middle or at its end, and shows nothing before', async (t) => {
+  for (const point of ['start', 'middle', 'end']) await t.test(point, async (t) => {
+    const mac = earlyFixture(t);
+    const parts = point === 'middle' ? await mac.inTwoParts() : null;
+    const early = mac.setup.startEarlyDownload();
+    if (parts) await parts.started();
+    if (point === 'end') await mac.ready();
+    await early;
+    assert.deepEqual(mac.views, []);
+    assert.equal(mac.setup.busy, false);
+    assert.equal(mac.installed(), null);
+    const choice = mac.setup.start();
+    if (parts) {
+      await mac.until(() => mac.views.some((view) => view.downloaded > 0));
+      parts.send();
+    }
+    assert.equal((await choice).phase, 'done');
+    assert.equal(mac.downloads(), 1);
+    assert.equal(mac.installed().revision, mac.sha);
+    assert.deepEqual(mac.left(), []);
+  });
+});
+
+test('an early download that failed, is damaged, is old or has too little space gives way to what setup does today', async (t) => {
+  await t.test('failed', async (t) => {
+    const mac = earlyFixture(t);
+    const digest = mac.publication.mac_home.archive_sha256;
+    mac.publication.mac_home.archive_sha256 = 'b'.repeat(64);
+    await mac.setup.startEarlyDownload();
+    await mac.until(() => mac.downloads() === 1);
+    await mac.until(() => mac.left().length === 0);
+    assert.deepEqual(mac.views, []);
+    assert.equal((await mac.setup.start()).problem, 'The download is damaged. Try again.');
+    mac.publication.mac_home.archive_sha256 = digest;
+    assert.equal((await mac.setup.start()).phase, 'done');
+  });
+  const damages = {
+    'a missing file': (work) => rmSync(join(work, 'payload/server/package.json')),
+    'a changed file': (work) => writeFileSync(join(work, 'payload/server/package.json'), '{"type":"modulo"}'),
+    'a changed archive': (work) => writeFileSync(join(work, 'runtime.tar.gz'), ''),
+    'no folder': (work) => rmSync(work, { recursive: true }),
+    'old': () => { const now = Date.now; t.mock.method(Date, 'now', () => now() + 25 * 3_600_000); },
+  };
+  for (const [name, damage] of Object.entries(damages)) await t.test(name, async (t) => {
+    const mac = earlyFixture(t);
+    await mac.setup.startEarlyDownload();
+    damage(await mac.ready());
+    assert.equal((await mac.setup.start()).phase, 'done');
+    assert.equal(mac.downloads(), 2);
+    assert(mac.views.every((view) => view.problem === null));
+    assert.deepEqual(mac.left(), []);
+    if (name === 'old') Date.now.mock.restore();
+  });
+  await t.test('the disk is full now, or a server answers now', async (t) => {
+    const mac = earlyFixture(t);
+    await mac.setup.startEarlyDownload();
+    await mac.ready();
+    mac.servers['http://127.0.0.1:45678'] = 'here';
+    assert.equal((await mac.setup.start()).phase, 'found');
+    assert.equal(mac.left().length, 1, 'the person can still choose this Mac');
+    delete mac.servers['http://127.0.0.1:45678'];
+    t.mock.method(require('node:fs/promises'), 'statfs', async () => ({ bavail: 700_000_000, bsize: 1 }));
+    assert.match((await mac.setup.start()).problem, /^Regular Staff needs 1\.1 GB of free disk space/);
+    assert.equal(mac.installed(), null);
+    assert.deepEqual(mac.left(), []);
+  });
+});
+
+test('another choice, a join or a quit throws the early download away', async (t) => {
+  for (const [name, leave] of Object.entries({
+    'another choice': (mac) => mac.setup.dropEarlyDownload(),
+    'a join': (mac) => mac.setup.join({}),
+    'a quit': (mac) => { mac.setup.leaveEarlyDownload(); },
+  })) for (const point of ['middle', 'end']) await t.test(`${name}, ${point}`, async (t) => {
+    const mac = earlyFixture(t);
+    const parts = point === 'middle' ? await mac.inTwoParts() : null;
+    await mac.setup.startEarlyDownload();
+    if (parts) await parts.started(); else await mac.ready();
+    await leave(mac);
+    await mac.until(() => mac.left().length === 0);
+    await mac.setup.startEarlyDownload();
+    assert.equal(mac.downloads(), 1, 'it starts once');
+  });
+});
+
+// Risk: an app next to a home, a joined machine or half a removal downloads a home that nobody asked for.
+test('nothing downloads early where Regular Staff can be, and start files of other programs do not count', async (t) => {
+  const agents = 'Library/LaunchAgents';
+  const binary = (text) => Buffer.concat([Buffer.from('bplist00\xd1\x01\x02', 'latin1'), text]);
+  const file = (path, content = '') => (mac) => {
+    mkdirSync(join(mac.folder, path, '..'), { recursive: true });
+    writeFileSync(join(mac.folder, path), content);
+  };
+  const folder = (path) => (mac) => mkdirSync(join(mac.folder, path), { recursive: true });
+  const link = (target, name) => (mac) => { folder(agents)(mac); symlinkSync(target, join(mac.folder, agents, name)); };
+  const signs = {
+    'a home': folder('PanelsHome/data'),
+    'a numbered home': folder('PanelsHome-2'),
+    'a removal that did not end': folder('PanelsHome.removing'),
+    'a removal whose folder stays': folder('PanelsHome.removed'),
+    'an installer at work': folder(`.panels-home-admission-${process.pid}-AbC123`),
+    'a joined machine': folder('Library/Application Support/Panels/executor-typescript'),
+    'a command': file('.local/bin/panels'),
+    'the job of a home in another folder, on a disk that is away': link('/Volumes/Work/staff/agents/my.staff.plist', 'my.staff.plist'),
+    'the installer of a home update': link('/Volumes/Work/staff/data/update-agent/installer.plist', 'my.staff.installer.plist'),
+    'a machine update': file(`${agents}/panels-machine-update-1.plist`),
+    'a start file as text': file(`${agents}/my.staff.plist`, '<key>PLAN_DB_PATH</key>'),
+    'a binary start file': file(`${agents}/my.staff.plist`, binary(Buffer.from('PLAN_EXECUTOR_ROOT'))),
+    'a binary start file with other letters': file(`${agents}/my.staff.plist`, binary(Buffer.from('/Users/ü/PanelsHome/app'.replace('PanelsHome', 'Library/Application Support/PanelsHome'), 'utf16le').swap16())),
+    'a server': async (mac, t) => {
+      const server = require('node:net').createServer();
+      await new Promise((done) => server.listen(0, '127.0.0.1', done));
+      t.after(() => server.close());
+      mac.place.address = `http://127.0.0.1:${server.address().port}`;
+    },
+    // An administrator reads every file, so the test says no itself.
+    'a start file that the app may not open': (mac, t) => {
+      file(`${agents}/other.plist`)(mac);
+      const fs = require('node:fs'), read = fs.readFileSync;
+      t.mock.method(fs, 'readFileSync', (path, ...more) => {
+        if (String(path).endsWith('other.plist')) throw Object.assign(new Error('no'), { code: 'EACCES' });
+        return read(path, ...more);
+      });
+    },
+  };
+  for (const [name, make] of Object.entries(signs)) await t.test(name, async (t) => {
+    const mac = earlyFixture(t);
+    await make(mac, t);
+    await mac.setup.startEarlyDownload();
+    assert.equal(mac.requests(), 0);
+  });
+  await t.test('start files of other programs', async (t) => {
+    const mac = earlyFixture(t);
+    file(`${agents}/com.other.plist`, binary(Buffer.from('/Applications/Other.app')))(mac);
+    link('/Volumes/Gone/other.plist', 'com.gone.plist')(mac);
+    folder(`${agents}/a folder`)(mac);
+    await mac.setup.startEarlyDownload();
+    await mac.ready();
+    await mac.setup.dropEarlyDownload();
+  });
 });

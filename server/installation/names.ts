@@ -52,6 +52,8 @@ export const INSTALLED_NAMES = {
   home_removed_suffix: { newest: '.removed', earlier: [] },
   /** In the home's folder, from the start of its removal. */
   home_removal_list: { newest: 'home-removal.json', earlier: [] },
+  /** In the data folder of the app, until its first address. */
+  app_no_address_yet_file: { newest: 'no-address-yet.json', earlier: [] },
   // In the temporary folder of the system.
   app_temporary_folder_prefix: { newest: 'panels-this-mac-', earlier: [] },
   command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },

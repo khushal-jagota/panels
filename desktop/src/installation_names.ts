@@ -11,10 +11,12 @@ export const INSTALLED_NAMES = {
   linux_home_folder: { newest: '.local/share/panels-home', earlier: [] },
   home_service: { newest: 'com.panels.home', earlier: [] },
   command: { newest: '.local/bin/panels', earlier: [] },
+  machine_update_job_prefix: { newest: 'panels-machine-update-', earlier: [] },
   mac_joined_machine_data_folder: { newest: 'Library/Application Support/Panels/executor-typescript', earlier: [] },
   mac_joined_machine_program_folder: { newest: 'Deployments/PanelsExecutorTypeScript', earlier: [] },
   mac_joined_machine_app: { newest: 'Panels TypeScript.app', earlier: [] },
   mac_joined_machine_job: { newest: 'com.panels.executor.typescript', earlier: [] },
   installer_hidden_folder_prefix: { newest: '.panels-home-admission-', earlier: [] },
+  app_no_address_yet_file: { newest: 'no-address-yet.json', earlier: [] },
   app_temporary_folder_prefix: { newest: 'panels-this-mac-', earlier: [] },
 } satisfies Record<string, InstalledName>;
