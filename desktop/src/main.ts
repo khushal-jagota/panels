@@ -334,18 +334,25 @@ async function openScreensWindow(screen: () => string, reconnect = false): Promi
 
 async function reopenWindow(screen: () => string, reconnect: boolean): Promise<BrowserWindow | null> {
   // A background update counts the windows, so make this one before the home answers.
-  mainWindow = createWindow();
-  const asked = screen();
-  const page = await withOpeningPage(earlyWindow, async () => {
-    const page = await openingPage(screen);
-    if (page === ADDRESS_PAGE_URL) return page;
-    preparingScreens++;
-    try { await (reconnect ? screens.connect() : screens.prepare()); }
-    finally { preparingScreens--; }
-    return page === asked ? screen() : page;
-  });
-  if (page === null || !earlyWindow.waiting() || modal || changingServer()) return null;
-  return openWindow(page);
+  const window = mainWindow = createWindow();
+  let opened = false;
+  try {
+    const asked = screen();
+    const page = await withOpeningPage(earlyWindow, async () => {
+      const page = await openingPage(screen);
+      if (page === ADDRESS_PAGE_URL) return page;
+      preparingScreens++;
+      try { await (reconnect ? screens.connect() : screens.prepare()); }
+      finally { preparingScreens--; }
+      return page === asked ? screen() : page;
+    });
+    if (page === null || !earlyWindow.waiting() || modal || changingServer()) return null;
+    opened = true;
+    return openWindow(page);
+  } finally {
+    // An empty hidden window would keep the Dock from opening one and hold back a background update.
+    if (!opened && !window.isDestroyed() && window.webContents.getURL() === '') window.destroy();
+  }
 }
 
 /** Show setup in place of the screens. An open page holds drafts and waiting messages in

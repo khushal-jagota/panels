@@ -201,6 +201,7 @@ export function desktopUpdateRun({
           return false;
         }
         retry = null;
+        askAgain = false;
         await requestAttempt(record, target, () => api.retry(prior, signal), signal);
         continue;
       }

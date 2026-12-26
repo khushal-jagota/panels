@@ -1212,6 +1212,35 @@ test('a saved server retry survives quit before dispatch and never repeats after
   assert.equal(store.load(home), null);
 });
 
+test('one lost answer after a server retry keeps the update running', async t => {
+  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const store = diskStore(t);
+  store.save(savedRun());
+  const failed = { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'failed', deadline_at: null };
+  let away = false, retries = 0;
+  const polls = [];
+  const run = testRun({
+    address: () => home, store, changed: () => {},
+    delay: () => new Promise(resolve => polls.push(resolve)),
+    server: () => ({
+      status: async () => {
+        if (away) throw new UpdateConnectionError('away');
+        return { app_sha: 'old', writes_admitted: true, allowed_actions: ['retry'], attempt: failed };
+      },
+      retry: async () => { retries++; away = true; throw new UpdateConnectionError('lost'); },
+    }),
+  });
+  run.restore('0.0.1');
+  run.resume();
+  await settle();
+  await run.retry();
+  await settle();
+  assert.equal(retries, 1);
+  assert.equal(run.view().phase, 'running');
+  assert.equal(polls.length, 1);
+  run.stop();
+});
+
 test('a confirmation without a receipt expires in one day even if file removal fails', t => {
   const store = diskStore(t);
   const record = savedRun();
