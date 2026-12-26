@@ -162,7 +162,8 @@ test('Mac rollback boots out the authenticated failed candidate while launchd ha
             if (!loaded || argv[2] !== target)
               return { code: 113, stdout: '', stderr: 'Could not find service' };
             const fields = [
-              `path = ${plist}`,
+              // The switch in Login Items started the job again.
+              `path = ${names_app ? '(submitted by smd.87)' : plist}`,
               `program = ${foreign ? '/foreign' : command[0]}`,
               `working directory = ${root}`,
               'arguments = {',

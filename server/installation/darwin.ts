@@ -11,6 +11,7 @@ import { create_darwin_home_io } from '../environments/updates/darwin/service.ts
 import {
   authenticate_loaded_job,
   launchd_field,
+  loaded_job_file,
 } from '../environments/updates/darwin/logic/launchd.ts';
 import { DARWIN_HOME_POLL_MILLISECONDS } from '../environments/updates/darwin/configuration.ts';
 import {
@@ -307,7 +308,7 @@ function darwin_login_jobs(host: HomeInstallHost, execution: ReleaseExecution) {
     );
     if (code !== 0) return false;
     if (
-      ![job.stored, job.login].includes(launchd_field(stdout, 'path') ?? '') ||
+      ![job.stored, job.login].includes(loaded_job_file(stdout, job.login)) ||
       (job.folder !== null && launchd_field(stdout, 'working directory') !== job.folder)
     )
       throw new Error(`The LaunchAgent belongs to another installation: ${job.label}`);

@@ -288,6 +288,15 @@ echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/serve
 - Turn off stops only the machine code that works for this home. A second home and a machine that works for a home elsewhere go on.
 - The install command turns on a home that is off.
 
+### The switch in Login Items on a Mac
+
+A new home shows one row, "Regular Staff", in System Settings, General, Login Items & Extensions. Its switch is for all five jobs of the home. A home from an older installer has a row and a switch for each job: "panels" four times and "sh" one time. An update does not change that.
+
+- **Off:** macOS stops the home and its machine code at once, and all agents stop with them. At the next login, nothing of the home starts. All files stay.
+- **On again:** turn on the same switch. macOS starts all five jobs at once, and the home answers after a few seconds. It needs no new login.
+- **`turn_on` from above does not move the switch.** If the switch is off, `turn_on` starts the home only until the next login. Then the home is off again. Turn on the switch.
+- **When the app is in the Trash,** the home goes on. After an update of the machine code, macOS can then show two rows with the name "Regular Staff". Set both switches the same way.
+
 ## Stop, restart, and backup
 
 Set the installation's root and label. These are the defaults:
@@ -319,7 +328,7 @@ for suffix in machine backup maintenance stall-watchdog; do
 done
 ```
 
-The supervisor remains in launchd custody. Its hard death also removes the app and permits a fresh start.
+In a home that shows one row in Login Items, launchd starts the signed program `app/launcher/Panels TypeScript.app`, and that program starts the supervisor. It passes the stop on and gives launchd the exit code or the signal. In an older home, launchd starts the supervisor. In both, the hard death of each of these processes also removes the app and permits a fresh start.
 
 To remove the installation, first complete those stop checks for all five labels.
 Remove only login symlinks whose targets equal this installation's generated plists.

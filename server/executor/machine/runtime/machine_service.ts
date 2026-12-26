@@ -11,6 +11,7 @@ import {
   joined_machine_job,
   joined_machine_unit,
   mac_job_start,
+  login_link,
   MACHINE_SUFFIX,
   names_mac_app,
   unit_command,
@@ -18,7 +19,10 @@ import {
 } from '../../../installation/service_definition.ts';
 import { INSTALLED_NAMES } from '../../../installation/names.ts';
 import { replace_existing_text } from '../../../environments/updates/attempts.ts';
-import { launchd_field } from '../../../environments/updates/darwin/logic/launchd.ts';
+import {
+  launchd_field,
+  loaded_job_file,
+} from '../../../environments/updates/darwin/logic/launchd.ts';
 import { WORKER_LAUNCHER_MODE } from '../../../platform_runtime/darwin/launchd/configuration.ts';
 import {
   darwin_worker_process_birth,
@@ -35,6 +39,7 @@ import { MACHINE_SERVICE_STOP_TIMEOUT_SECONDS, MACHINE_WORKER_APP_ENV } from '..
 const linux_control = '/usr/bin/systemctl';
 const mac_control = '/bin/launchctl';
 const domain = () => 'gui/' + process.getuid!();
+const login_file = (label: string) => login_link(userInfo().homedir, label);
 
 export type MachineService = {
   label: string;
@@ -123,7 +128,7 @@ export async function installed_machine_service(
   if (loaded.code !== 0 && at_joined_path && !(await file_exists(path))) return null;
   if (loaded.code !== 0) throw new Error('Cannot inspect the installed Mac machine service.');
   path = await realpath(path);
-  if ((await realpath(launchd_field(loaded.stdout, 'path') ?? '')) !== path)
+  if ((await realpath(loaded_job_file(loaded.stdout, login_file(label)))) !== path)
     throw new Error('The loaded Mac machine service has a different definition.');
   const previous = await readFile(path, 'utf8');
   const job = JSON.parse(
@@ -195,7 +200,7 @@ export async function stop_machine_service(service: MachineService) {
     if (loaded.code !== 0 && /Could not find service/i.test(loaded.stderr)) return;
     if (
       loaded.code !== 0 ||
-      (await realpath(launchd_field(loaded.stdout, 'path') ?? '')) !== service.path
+      (await realpath(loaded_job_file(loaded.stdout, login_file(service.label)))) !== service.path
     )
       throw new Error('Cannot identify the loaded Mac machine service for stop.');
     const pid = Number(launchd_field(loaded.stdout, 'pid'));
