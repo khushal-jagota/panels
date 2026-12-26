@@ -1067,6 +1067,40 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { cards: 0 },
     };
   },
+  ts_20270221_manager_frames(tx) {
+    // The goal of each Manager waits for its file.
+    const goal = 'Grow ferns.\n\nThe Boss said: never water them.';
+    const { id } = tx.get<{ id: string }>("SELECT id FROM managers WHERE title='Garden'")!;
+    tx.run('UPDATE managers SET goal=? WHERE id=?', [goal, id]);
+    const has_drafts = !!tx.get(
+      "SELECT 1 FROM pragma_table_info('manager_packages') WHERE name='draft'",
+    );
+    if (has_drafts)
+      tx.run('UPDATE manager_packages SET draft=?,draft_revision=3', [
+        JSON.stringify({ title: 'Ferns', goal }),
+      ]);
+    const drafts = has_drafts ? tx.all('SELECT 1 FROM manager_packages').length : 0;
+    return {
+      read: (sql) => ({
+        managers: sql.all("SELECT title,unwritten_frame FROM managers WHERE title='Garden'"),
+        drafts: sql.all(
+          'SELECT draft,draft_revision FROM manager_packages WHERE draft IS NOT NULL',
+        ),
+      }),
+      expected: {
+        managers: [
+          {
+            title: 'Garden',
+            unwritten_frame: `This was your goal in Regular Staff. Keep what the User said they want, and take out each limit that did not come from them.\n\n${goal}`,
+          },
+        ],
+        drafts: Array.from({ length: drafts }, () => ({
+          draft: '{"title":"Ferns"}',
+          draft_revision: 3,
+        })),
+      },
+    };
+  },
   ts_20270220_message_pages() {
     // No message from before the update gets a live page.
     return {
@@ -1707,7 +1741,7 @@ const assertions: Record<string, UpgradeAssertion> = {
     return {
       read: (sql) => ({
         boss: sql.get(
-          'SELECT title,goal,project_id,manager_backend,manager_model,manager_reasoning_effort,settled,archived_at,recap,recap_updated_at,page,page_revision,avatar_default_character,avatar_default_eyes,avatar_character,avatar_eyes,colour_default,colour FROM managers WHERE id=?',
+          'SELECT title,unwritten_frame,project_id,manager_backend,manager_model,manager_reasoning_effort,settled,archived_at,recap,recap_updated_at,page,page_revision,avatar_default_character,avatar_default_eyes,avatar_character,avatar_eyes,colour_default,colour FROM managers WHERE id=?',
           ['chief'],
         ),
         chat: sql.all(
@@ -1732,7 +1766,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: {
         boss: {
           title: 'The Boss',
-          goal: '',
+          unwritten_frame: '',
           project_id: null,
           manager_backend: 'codex',
           manager_model: 'pine',

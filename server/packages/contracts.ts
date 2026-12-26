@@ -21,7 +21,6 @@ export interface PackageText {
   line: string;
   how_it_works: string;
   responsible_for: string;
-  goal: string;
   instructions: PackageInstruction[];
   questions: string[];
   ticket_types: PackageTicketType[];
