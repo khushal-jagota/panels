@@ -723,7 +723,7 @@ async function list_managers(inv: Invocation): Promise<CommandResult> {
   if (!page.complete) output.push(...paging_lines(page));
   return raw(output.join('\n') + '\n');
 }
-const MANAGER_PARTS = ['goal', 'recap'];
+const MANAGER_PARTS = ['recap'];
 async function manager_show(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
   const positional = [v.manager_id, ...(v.part_names ?? [])].filter(
@@ -773,10 +773,7 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
     page_edit: `panels page edit --manager ${id}`,
   });
   header.tickets = need_counts_display(response_field(inv, data, 'ticket_needs'));
-  const parts: RecordParts = new Map([
-    ['goal', part(data.goal)],
-    ['recap', part(data.recap)],
-  ]);
+  const parts: RecordParts = new Map([['recap', part(data.recap)]]);
   return emit_record(inv, header, parts, positional);
 }
 async function review(inv: Invocation): Promise<CommandResult> {
@@ -1606,7 +1603,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'manager create': {
       const body: Body = {
         title: v.title,
-        goal: v.goal_file != null ? await read_named_file(inv, v.goal_file) : '',
+        frame: v.frame_file != null ? await read_named_file(inv, v.frame_file) : '',
       };
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'manager create needs --backend and --model together, or neither');
@@ -1631,7 +1628,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       if (v.project_id != null) body.project_id = v.project_id;
       data = await send(inv, 'POST', '/api/managers', { json_body: body });
       let human = `Created manager ${scalar(data.id)}.`;
-      if (data.startup == null) human += ' Idle (no goal).';
+      if (data.startup == null) human += ' Idle (no frame).';
       else {
         const startup = data.startup;
         const fate = startup.fate;
@@ -1644,7 +1641,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           human += `\nThe manager is saved. Inspect: panels manager show ${scalar(data.id)}`;
           human += ['uncertain', 'failed'].includes(fate)
             ? '\nCheck its conversation before any resend. Do not create it again.'
-            : `\nRetry on this manager: panels send-message --manager ${scalar(data.id)} --message "<goal>"`;
+            : `\nRetry on this manager: panels send-message --manager ${scalar(data.id)} --message "Start now."`;
         }
       }
       return emit(data, as_json, human);
@@ -1730,17 +1727,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             : ''),
       );
     case 'manager archive':
-      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, {
-        json_body: drop_none({ tickets_to: v.tickets_to }),
-      });
-      return emit(
-        data,
-        as_json,
-        `${scalar(v.manager_id)} archived` +
-          (data.moved_ticket_ids.length
-            ? `. ${plural(data.moved_ticket_ids.length, 'open Ticket', 'open Tickets')} moved to ${scalar(v.tickets_to)}`
-            : ''),
-      );
+      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, { json_body: {} });
+      return emit(data, as_json, `${scalar(v.manager_id)} and its Workers archived`);
     case 'manager restore':
       data = await send(inv, 'POST', `/api/managers/${v.manager_id}/restore`);
       return emit(data, as_json, `${scalar(v.manager_id)} active`);

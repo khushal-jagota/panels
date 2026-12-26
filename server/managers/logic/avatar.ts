@@ -21,6 +21,8 @@ export const AVATAR_CHARACTERS = [
   'kettle',
   'centurion',
   'wings',
+  'owl',
+  'sage',
 ] as const;
 export const AVATAR_EYES = [
   'deadpan',
@@ -143,6 +145,8 @@ export const CHARACTERS_SHOWN: readonly AvatarCharacter[] = [
   'centurion',
   'wings',
   'flare',
+  'owl',
+  'sage',
 ];
 export const EYES_SHOWN: readonly AvatarEyes[] = [
   'deadpan',

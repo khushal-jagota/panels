@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { realpath } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -10,8 +11,20 @@ import { healthy } from '../environments/updates/installer/health.ts';
 import { installer_test_mode } from '../environments/updates/installer/configuration.ts';
 import { HOME_HEALTH_TIMEOUT_SECONDS, MOVED_HOME_HEALTH_TIMEOUT_SECONDS } from './configuration.ts';
 import { remove_service_manager_comeback } from '../executor/machine/runtime/service_manager_comeback.ts';
-import { create_linux_home_service, remove_linux_home_service } from './linux.ts';
-import { create_darwin_home_service, remove_darwin_home_service } from './darwin.ts';
+import {
+  create_linux_home_service,
+  linux_home_control,
+  remove_linux_home_service,
+} from './linux.ts';
+import {
+  create_darwin_home_service,
+  darwin_home_control,
+  remove_darwin_home_service,
+} from './darwin.ts';
+import { is_record } from '../core/records.ts';
+import type { HomeControlDependencies } from './home_control.ts';
+import { stop_agents } from './stop_agents.ts';
+import { installed_sha } from '../environments/updates/installer/selection.ts';
 import type { HomeInstallDependencies, HomeCommand, HomeMoveDependencies } from './contracts.ts';
 import { prepare_first_machine, wait_for_first_machine } from './machine.ts';
 import { check_moved_home_database, initialize_candidate_home_database } from './database.ts';
@@ -139,5 +152,45 @@ export async function production_move_dependencies(
     check_database: (app, path, scope) =>
       check_moved_home_database(app, path, scope, join(app, 'node/bin/node')),
     remove_service: system === 'darwin' ? remove_darwin_home_service : remove_linux_home_service,
+  };
+}
+/** `systemctl --user` needs this folder, and a shell of `su` or cron does not name it. */
+function with_runtime_folder(environment: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv {
+  const uid = process.getuid?.();
+  const folder = `/run/user/${uid}`;
+  const info = statSync(folder, { throwIfNoEntry: false });
+  return !environment.XDG_RUNTIME_DIR && info?.isDirectory() && info.uid === uid
+    ? { ...environment, XDG_RUNTIME_DIR: folder }
+    : environment;
+}
+export async function production_home_control_dependencies(
+  execution: ReleaseExecution,
+  environment: Readonly<NodeJS.ProcessEnv> = process.env,
+): Promise<HomeControlDependencies> {
+  const host = await production_home_dependencies(execution, with_runtime_folder(environment));
+  return {
+    host,
+    execution,
+    services: (host.system === 'darwin' ? darwin_home_control : linux_home_control)(
+      host,
+      execution,
+    ),
+    stop_agents: (machine_root, home_root) =>
+      stop_agents(machine_root, home_root, execution.signal),
+    async answers(root, port) {
+      // The start can put the previous release back, so each try reads the selected one again.
+      const sha = installed_sha(join(root, 'app'));
+      try {
+        const response = await fetch(`http://127.0.0.1:${port}/api/health?expected_sha=${sha}`, {
+          signal: AbortSignal.any([execution.signal, AbortSignal.timeout(5000)]),
+        });
+        const health: unknown = await response.json();
+        return is_record(health) && health.ready === true && health.app_sha === sha;
+      } catch {
+        execution.signal.throwIfAborted();
+        return false;
+      }
+    },
+    now_ms: Date.now,
   };
 }

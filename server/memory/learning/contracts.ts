@@ -1,5 +1,5 @@
 /** Who wrote a line, by the sender that Panels saved. An old answer has no sender. */
-export type Speaker = 'user' | 'boss' | 'manager' | 'worker' | 'system' | 'unknown';
+export type Speaker = 'user' | 'boss' | 'manager' | 'worker' | 'another' | 'system' | 'unknown';
 
 /** One line of the original. Tool steps are never in it. */
 export interface Line {
@@ -9,14 +9,24 @@ export interface Line {
   /** What the line is, when it is not a plain message. */
   readonly about?: string;
   readonly stage_id?: string;
+  /** An agent sent it to the User, or asked them. */
+  readonly to_user?: true;
+}
+/** What a message of the User answers. None of it is the User's words. */
+export interface Answered {
+  /** In words of Panels, with who wrote each text and to whom. */
+  readonly text: string;
+  /** The whole texts, to find words that the User quotes back. */
+  readonly words: string;
+  /** The one text that a person sees. Null is a text that was not kept. */
+  readonly shown: string | null;
 }
 /** Exact words of the User. */
 export interface Said {
   readonly at: number;
   readonly text: string;
   readonly about: string;
-  /** What it answers. These are not the User's words. Null is a text that was not kept. */
-  readonly answers: { readonly by: Speaker; readonly text: string | null } | null;
+  readonly answers: Answered | null;
   readonly stage: WorkStage | null;
   /** The model that did the work. */
   readonly model: string | null;
@@ -54,8 +64,8 @@ export interface Work {
 
 export const REMARK_KINDS = ['liked', 'disliked', 'problems'] as const;
 export interface Remark {
-  readonly what: string;
-  readonly why: string | null;
+  /** Copied from a message of the User, letter by letter. */
+  readonly words: string;
   readonly cause: string;
 }
 /** What the small model read in one piece of work. */
@@ -65,6 +75,18 @@ export interface Reading {
 }
 /** `person` is the User. `unsure` never counts as their words. */
 export type Writer = 'person' | 'other' | 'unsure';
+/** What the User wrote in one message, without the parts from somebody else and the uncertain ones. */
+export interface OwnWords {
+  readonly text: string;
+  /** The same words, with a line of Panels at each place where a part was left out. */
+  readonly with_gaps?: string;
+  /** When the User sent it, in seconds. */
+  readonly at: number;
+  /** What the message answers, in words of Panels. Empty when it answers nothing. */
+  readonly answers: string;
+  /** Only the text that it answers. */
+  readonly answered: string | null;
+}
 /** Exact words of one message, with who wrote them. */
 export interface Piece {
   readonly text: string;

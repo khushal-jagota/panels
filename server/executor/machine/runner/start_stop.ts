@@ -72,6 +72,8 @@ function start_notice(child: MachineRunningChild, notices: readonly StartNotice[
 }
 
 interface Entry {
+  /** The program and its account, also before the program runs. */
+  account: string;
   reference: ChildReference;
   owner: MachineChildOwner;
   retiring: boolean;
@@ -112,6 +114,10 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     return [...this.entries.values()].flatMap((entry) =>
       entry.child === null ? [] : [entry.child],
     );
+  }
+  /** Also true while a start prepares, and until a stop is proven. */
+  uses_account(program: string, account_id: string): boolean {
+    return [...this.entries.values()].some(({ account }) => account === `${program}/${account_id}`);
   }
   is_retiring(child_id: string): boolean {
     return this.entries.get(child_id)?.retiring ?? false;
@@ -192,7 +198,9 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       return Promise.reject(
         new BackendSpawnFailed('Conversation already has retained agent process custody'),
       );
+    const { backend_key, account_id } = input.resolved_start;
     const entry: Entry = {
+      account: `${backend_key}/${account_id ?? backend_key}`,
       reference,
       owner,
       retiring: false,
@@ -300,6 +308,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         await this.bring_ticket_files(entry, workspace_ticket, move);
       if (input.home_list !== undefined) await this.bring_home(entry, input, input.home_list);
       let fresh_copy_delivered: (() => void) | undefined;
+      let manager_frame_written = false;
       const pending: { clone?: (signal: AbortSignal) => Promise<void> } = {};
       const overlap =
         ticket_id &&
@@ -323,6 +332,9 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
             ...this.options,
             on_fresh_copy: (delivered) => {
               fresh_copy_delivered = delivered;
+            },
+            on_manager_frame_written: () => {
+              manager_frame_written = true;
             },
             tell_worker: (words) =>
               add_arrival_notice(
@@ -401,6 +413,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           launch_input: input,
           localized_start,
           workspace: prepared.workspace,
+          manager_frame_written,
           lock: new FifoLock(),
           active_turn: null,
           pending_agent_turn: null,

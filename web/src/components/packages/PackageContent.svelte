@@ -21,7 +21,6 @@
   const facts = $derived([["How it works", source.how_it_works], ["Responsible for", source.responsible_for]] as const);
   const stagesOf = (type: PackageWorkerType) => type.stages as unknown as WorkerTypeRecordStage[];
   const instructions = $derived([
-    { title: "Goal", text: source.goal },
     ...source.instructions,
     ...(source.questions.length ? [{ title: "First questions", text: source.questions.map((question) => `- ${question}`).join("\n") }] : [])
   ]);

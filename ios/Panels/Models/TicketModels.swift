@@ -41,6 +41,8 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let project: String?
     let managerId: String?
     let managerTitle: String?
+    /// When its Manager was archived, and this Worker with it. An older home does not send it.
+    var managerArchivedAt: Double? = nil
     let conversationId: String?
     let recap: String
     var recapRequestedAt: Double? = nil
@@ -93,7 +95,7 @@ extension KeyedEncodingContainer {
     }
 }
 struct BlockerSummary: Codable, Sendable { let blockedBy: [TicketBlocker] }
-struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: String; let stage: String; let href: String }
+struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: String; let stage: String; let href: String; var archived: Bool? = nil }
 struct FieldSummary: Codable, Sendable { let byteCount: Int; let revision: String }
 struct FieldApproval: Codable, Sendable {
     let method: String; let principal: Principal?; let displayLabel: String

@@ -296,10 +296,9 @@ enum ConversationItemPresentation {
         return said[range].trimmingCharacters(in: .whitespaces)
     }
 
-    static func turnHead(settled: Bool, durationSeconds: Double?, activityUnknown: Bool, waitingFor: String?) -> ConversationStatusLine {
+    static func turnHead(settled: Bool, worked: WorkedLine, activityUnknown: Bool, waitingFor: String?) -> ConversationStatusLine {
         if settled {
-            let seconds = Int(durationSeconds ?? 0)
-            return .init(mark: .icon(.check), words: seconds > 0 ? "Worked for " + ConversationItemPresentation.duration(seconds) : "Worked")
+            return .init(mark: .icon(.check), words: WorkedLine.sentence(seconds: worked.seconds, turns: worked.turns))
         }
         if activityUnknown { return .init(mark: nil, words: "Current activity is unknown") }
         if let waitingFor { return .init(mark: .waiting, words: waitingFor) }

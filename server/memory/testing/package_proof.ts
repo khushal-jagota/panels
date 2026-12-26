@@ -188,9 +188,8 @@ const said = [
   'Too many colors. Keep it calm.',
   'The result is first. I like it.',
 ];
-/** An agent saves in `notes`. Only the learning can save in `sources/notes`, where GBrain looks for themes. */
-const page = (n: number, folder = 'notes') => ({
-  slug: `${folder}/note-${n}`,
+const page = (n: number) => ({
+  slug: `notes/note-${n}`,
   content: `---\ntype: source\ntitle: Invented note ${n}\ndate: ${day(n % 8)}\n---\n\nThe invented reviewer Mara Vell said: "${said[n % 8]}"\n`,
   request_id: crypto.randomUUID(),
 });
@@ -275,8 +274,24 @@ const night_with = async (program: string) => {
   const learned = create_memory(context);
   learned.start();
   await until(async () => (await learned.front.view()).activity === 'on', 90);
+  // Notes as the learning writes them, with enough remarks for a theme.
+  const { edit_page } = await at('memory/learning/note.ts');
   const saved = await Promise.all(
-    said.map((_, n) => learned.front.use_for_learning('put_page', page(n, 'sources/notes'))),
+    said.map((words, n) =>
+      learned.front.use_for_learning('put_page', {
+        slug: `sources/notes/note-${n}`,
+        content: edit_page({
+          date: day(n % 8),
+          at: 0,
+          worker_type: 'coding',
+          type_label: 'Coding',
+          stage: { id: 'needs_plan', label: 'Plan', version: n + 2 },
+          before: [],
+          after: [words],
+        }).page,
+        request_id: crypto.randomUUID(),
+      }),
+    ),
   );
   note(
     'The learning saves eight notes',
@@ -285,6 +300,15 @@ const night_with = async (program: string) => {
   await learned.close({ deadline: performance.now() / 1000 + 40 });
   const memory = create_memory(context);
   const direct = (name: string, input: unknown) => memory.front.use(OWNER, name, input);
+  /** All pages without the notes and the saves of this test. */
+  const pages_of_gbrain = async () =>
+    [
+      ...new Set<string>(
+        (await direct('list_pages', { limit: 1000 })).text.match(/"slug": ?"[^"]+"/g) ?? [],
+      ),
+    ]
+      .filter((slug) => !/"(sources\/)?notes\//.test(slug))
+      .sort();
   const state = join(m.memory, 'state.json');
   writeFileSync(
     state,
@@ -294,6 +318,7 @@ const night_with = async (program: string) => {
     memory.start();
     const night_runs = async () => (await memory.front.view()).night_runs;
     note('A night with the real Claude starts by itself', await until(night_runs, 150));
+    const before = await pages_of_gbrain();
     // The night goes on when the model list goes away, also after a change of the person.
     has_models = false;
     await memory.front.change({ ...choices, only_my_taste: true });
@@ -306,27 +331,42 @@ const night_with = async (program: string) => {
       if (!saved.is_error) ok++;
       await new Promise((r) => setTimeout(r, 5000));
     }
-    const patterns =
-      (await direct('list_pages', {})).text.match(/wiki\/personal\/patterns\/[\w-]+/g) ?? [];
     const { last_night, next_night } = await memory.front.view();
     note(
-      'The night ends well without the model list and writes theme pages',
-      last_night?.completed === true && patterns.length > 0,
-      [...new Set(patterns)],
+      'The night ends well without the model list and makes no page of its own',
+      last_night?.completed === true && (await pages_of_gbrain()).join() === before.join(),
+      await pages_of_gbrain(),
     );
     note('The next night has a plan', next_night > day(0), next_night);
     note('Saves work during the night', ok === all && all > 0, `${ok} of ${all}`);
-    const tokens = await memory.front.tokens();
-    note('The token count', (tokens?.day ?? 0) > 0, tokens);
+    // These two pages have no field that stops their facts. GBrain skips a page under 80 letters.
     has_models = true;
-    gbrain_starts_claude = false;
     await memory.front.change({ ...choices, only_my_taste: false });
     await memory.settled();
-    await memory.front.use_for_learning('put_page', page(300, 'sources/notes'));
+    const from = async () => [
+      ...new Set<string>(
+        (await direct('recall', { limit: 100 })).text.match(/(?:sources\/)?notes\/note-\d+/g) ?? [],
+      ),
+    ];
+    await memory.front.use_for_learning('put_page', page(300));
+    await until(async () => (await from()).length > 0, 120);
+    const tokens = await memory.front.tokens();
+    note('The token count', (tokens?.day ?? 0) > 0, tokens);
+    gbrain_starts_claude = false;
+    await memory.front.change({ ...choices, only_my_taste: true });
+    await memory.settled();
+    await memory.front.use_for_learning('put_page', page(308));
     note(
       'GBrain also gets an answer at the private address',
       await until(async () => ((await memory.front.tokens())?.day ?? 0) > tokens.day, 120),
       await memory.front.tokens(),
+    );
+    // The two pages have the same words, so GBrain can keep one fact for both.
+    const sources = await from();
+    note(
+      'GBrain makes facts, but none from a note of the learning',
+      sources.length > 0 && sources.every((slug) => slug.startsWith('notes/')),
+      sources,
     );
   } finally {
     await memory.close({ deadline: performance.now() / 1000 + 40 });
