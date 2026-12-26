@@ -275,11 +275,14 @@ export function names_mac_app(job: Readonly<Record<string, unknown>>): boolean {
   );
 }
 /** What a job runs and which app it names. */
+type MacJobStart =
+  | { AssociatedBundleIdentifiers: string[]; ProgramArguments: string[] }
+  | { ProgramArguments: string[] };
 export const mac_job_start = (
   package_root: string,
   command: readonly string[],
   names_app: boolean,
-) =>
+): MacJobStart =>
   names_app
     ? {
         AssociatedBundleIdentifiers: [INSTALLED_NAMES.mac_app_identifier.newest],
@@ -357,7 +360,7 @@ export function home_jobs(
 export function home_machine_job(
   root: string,
   label: string,
-  start: ReturnType<typeof mac_job_start>,
+  start: MacJobStart,
   environment: Readonly<Record<string, string>>,
 ): LaunchJob & { readonly WorkingDirectory: string } {
   return {

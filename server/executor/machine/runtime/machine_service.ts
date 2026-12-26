@@ -16,6 +16,7 @@ import {
   unit_command,
   unit_value,
 } from '../../../installation/service_definition.ts';
+import { INSTALLED_NAMES } from '../../../installation/names.ts';
 import { replace_existing_text } from '../../../environments/updates/attempts.ts';
 import { launchd_field } from '../../../environments/updates/darwin/logic/launchd.ts';
 import { WORKER_LAUNCHER_MODE } from '../../../platform_runtime/darwin/launchd/configuration.ts';
