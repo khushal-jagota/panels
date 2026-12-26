@@ -216,6 +216,60 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
     [{ dangerous_mode: true }],
     [{ dangerous_mode: false }],
   ]);
+
+  // Risk: a change without an answer can still arrive. Gap: no test went back to the first choice.
+  change_access.mockClear();
+  change_access.mockRejectedValueOnce(new Error('no answer'));
+  dangerous_mode.on = true;
+  expect(await f.core.apply_program_access()).toEqual({ [program]: 1 });
+  dangerous_mode.on = false;
+  expect(await f.core.apply_program_access()).toEqual({});
+  expect(change_access.mock.calls).toEqual([
+    [{ dangerous_mode: true }],
+    [{ dangerous_mode: false }],
+  ]);
+
+  // Two changes run at the same time, and the first answer comes last.
+  change_access.mockClear();
+  const answers = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  for (const { promise } of answers) change_access.mockReturnValueOnce(promise);
+  dangerous_mode.on = true;
+  const first_change = f.core.apply_program_access();
+  await vi.waitFor(() => expect(change_access).toHaveBeenCalledTimes(1));
+  dangerous_mode.on = false;
+  const second_change = f.core.apply_program_access();
+  await vi.waitFor(() => expect(change_access).toHaveBeenCalledTimes(2));
+  answers[1]!.resolve();
+  expect(await second_change).toEqual({});
+  answers[0]!.resolve();
+  expect(await first_change).toEqual({});
+  dangerous_mode.on = true;
+  await f.core.apply_program_access();
+  expect(change_access.mock.calls).toEqual([
+    [{ dangerous_mode: true }],
+    [{ dangerous_mode: false }],
+    [{ dangerous_mode: true }],
+  ]);
+
+  // The choice changes while a message waits for the agent to take the one before.
+  await f.children[2]!.finish();
+  await f.core.wait_until_quiescent();
+  change_access.mockClear();
+  const answer = Promise.withResolvers<void>();
+  change_access.mockReturnValueOnce(answer.promise);
+  dangerous_mode.on = false;
+  const sent = f.send('three', 'three');
+  await vi.waitFor(() => expect(change_access).toHaveBeenCalledTimes(1));
+  dangerous_mode.on = true;
+  answer.resolve();
+  await sent;
+  await vi.waitFor(async () =>
+    expect((await f.children[2]!.inspect()).delivered_text.join('')).toContain('three'),
+  );
+  expect(change_access.mock.calls).toEqual([
+    [{ dangerous_mode: false }],
+    [{ dangerous_mode: true }],
+  ]);
   expect(f.core.conversations.get('core')!.child).toBe(running);
   await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
 });

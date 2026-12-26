@@ -47,7 +47,7 @@ export interface AgentProgramSettings {
   readonly installed: boolean;
   /** Its agents that work now. */
   readonly working: number;
-  /** They take a change with their next message. If not, they take it now. */
+  /** They take a change after they finish what they do now. If not, they take it now. */
   readonly takes_change: 'now' | 'next_message';
   readonly missing_sandbox: readonly MissingSandbox[];
 }
@@ -55,7 +55,7 @@ export interface AgentAccessResponse {
   readonly programs: readonly AgentProgramSettings[];
   /**
    * After a change: how many agents of each program work and could not take it now. They take it
-   * with their next message.
+   * after they finish what they do now.
    */
   readonly waits_for_next_message?: Readonly<Record<string, number>>;
 }

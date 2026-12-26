@@ -54,6 +54,9 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
     accent_color: driver.client.accent_color,
     checks_for_updates: driver.client.machine_named === true || has_update_recipe(recipe),
     ...(driver.manifest.sign_out ? { signs_out: true } : {}),
+    ...(driver.manifest.sign_out && driver.manifest.removal_sign_out?.ends !== 'every_login'
+      ? { provider_can_list_login: true }
+      : {}),
     ...(driver.manifest.accounts === 'several' ? { several_accounts: true } : {}),
     ...(driver.client.offers_add_account ? { offers_add_account: true } : {}),
   };
