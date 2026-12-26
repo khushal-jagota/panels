@@ -16,14 +16,15 @@ import { move_links } from '../logic/proposal_parts/linked_files.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
 import { is_html, LONG_TEXT, shown_kind } from '../logic/proposal_parts/content.ts';
 import {
+  design_of,
   is_one_text,
   shape_of,
+  worker_designs,
   type FiledFile,
   type FiledHtml,
   type FiledParts,
   type ProposalCard,
   type ProposalStructure,
-  type StageDesign,
 } from '../logic/proposal_parts/contracts.ts';
 import {
   agent_text,
@@ -32,8 +33,10 @@ import {
   named_files,
   read_filing,
 } from '../logic/proposal_parts/filing.ts';
+import { parts_not_drawn } from '../logic/proposal_parts/settings.ts';
 import { gating_field } from '../logic/rules/stages.ts';
 import { plain_text } from '../logic/proposal_parts/plain_text.ts';
+import { read_stage_design } from '../../worker_types/stage_designs.ts';
 import type { StageDefinition, WorkflowDefinition } from '../../worker_types/contracts.ts';
 
 export interface FiledText {
@@ -170,9 +173,9 @@ export function filed_card(
   field: string,
 ): { readonly card: ProposalCard; readonly editable_text: string } | null {
   const stage = stage_of_field(ticket.workflow, field);
-  if (!stage || (!stage.structure && !stage.design)) return null;
+  const design = stage ? design_of(stage) : null;
+  if (!stage || (!stage.structure && !design)) return null;
   const structure = shape_of(stage);
-  const design = (stage.design as StageDesign | undefined) ?? null;
   if (is_one_text(structure) && !design) return null;
   const filed = read_filed_texts(sql, ticket.id).get(field);
   if (!filed || !is_current(ticket, field, filed)) return null;
@@ -319,8 +322,16 @@ export function keep_filed_text(
     },
   });
   if (filing.refusal !== null) throw new PlannerError('validation', filing.refusal);
+  const design = worker_designs(o.stage) ? design_of(o.stage) : null;
+  const html = design && 'html' in design ? read_stage_design(tx, design.html) : null;
+  const not_drawn = html === null ? [] : parts_not_drawn(html, structure, filing.values);
+  if (not_drawn.length)
+    throw new PlannerError(
+      'validation',
+      `Not filed. Your design does not show ${not_drawn.join(', ')}, so the Reviewer would not see it. A mark in a comment, or in a section that this proposal does not show, does not count. Correct the HTML, or leave the part out of the text.`,
+    );
   const key = [o.ticket_id, field];
-  if (is_one_text(structure) && !o.stage.design && !named.size) {
+  if (is_one_text(structure) && !design_of(o.stage) && !named.size) {
     if (last) tx.run('DELETE FROM ticket_filed_texts WHERE ticket_id=? AND field=?', key);
     return { plain: open_text_links(o.ticket_id, filing.text), parts: null };
   }

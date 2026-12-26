@@ -52,6 +52,8 @@ import { worker_stage } from '../../worker_types/guidance.ts';
 import { text_of } from '../../worker_types/versions.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { keep_stage_designs } from '../../worker_types/stage_designs.ts';
+import { LONG_TEXT } from '../logic/proposal_parts/content.ts';
+import { keep_worker_card } from './worker_cards.ts';
 import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
 import * as decision_messages from './decision_messages.ts';
@@ -763,10 +765,12 @@ export function file_current_proposal(
     files?: SentFiles | null;
     /** The command run whose output this is. A Worker's own proposal has none. */
     command_run?: ProposalCommandRun & { attempt_id: number };
+    /** The parts and the look that the Worker designed for this proposal. */
+    card?: unknown;
   },
 ): { ticket: Ticket; parts: FiledParts | null } {
   requireAbove(tx, o.principal, proposalTarget(id));
-  const t = load_ticket_for_write(tx, id);
+  let t = load_ticket_for_write(tx, id);
   if (copies_due(t))
     throw new PlannerError(
       'retry_later',
@@ -806,18 +810,28 @@ export function file_current_proposal(
       },
     );
   if (!command_stage) step_attempts.all_notes_read(tx, id);
+  const stage = t.workflow.stages.find((one) => one.id === t.stage)!;
+  const designed = keep_worker_card(tx, stage, {
+    card: o.card,
+    text: o.files?.get(LONG_TEXT)?.text() ?? o.body,
+  });
+  if (designed.stage !== stage) {
+    const stages = t.workflow.stages.map((one) => (one === stage ? designed.stage : one));
+    t = { ...t, workflow: { ...t.workflow, stages } };
+    tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [workflow_to_json(t.workflow), id]);
+  }
   // The Ticket keeps the plain text, so every reader of a proposal finds it there.
   const { plain, parts } = keep_filed_text(tx, {
     ticket_id: id,
     ticket: t,
-    stage: t.workflow.stages.find((stage) => stage.id === t.stage)!,
+    stage: designed.stage,
     body: o.body,
     files: o.files ?? null,
     principal: o.principal,
     no_files: o.command_run
       ? 'A command cannot send files. It can print HTML in its output.'
       : 'Update this machine: its version cannot send files with a proposal.',
-    replaces_all: o.command_run !== undefined,
+    replaces_all: o.command_run !== undefined || designed.are_parts_new,
   });
   const d = decisions.decide_file_proposal(t, {
     body: plain,
