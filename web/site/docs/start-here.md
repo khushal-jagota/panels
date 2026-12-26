@@ -8,7 +8,7 @@ They can do almost anything that you expect from a person who works for you, fro
 ## Why it works
 
 - **Your staff can do almost anything.** Finished work, ideas, and dashboards that update by themselves. [[What your staff can do]]
-- **They can get to it.** Your accounts and your computers: all of them, or only what you allow. [[Connections]]
+- **They can get to it.** Your accounts and your computers: all of them, or only what you allow. You can connect [[What you can connect|more than 1,700 services]]. [[Connections]]
 - **You set it up by talking.** Tell them exactly how, or let them work it out over time. [[You set it up by talking]]
 - **Your attention goes to the right place.** You solve the one problem that needs you, with the agent that works on it, and forget the rest. [[How Regular Staff reduces cognitive load]]
 - **The work gets good before you see it.** Somebody who did not do the work checks it, and it goes back until it is right. [[How the work gets good]]

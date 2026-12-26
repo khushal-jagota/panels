@@ -6,6 +6,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): More gets done, and you have to do less, because AI agents work for you like regular staff.
 - What your staff can do (https://regularstaff.com/docs/what-your-staff-can-do): Almost anything, almost anywhere. What you expect from a person who works for you.
 - Connections (https://regularstaff.com/docs/connections): Your staff can do what you do on your computer and in your accounts, or only the part that you allow.
+- What you can connect (https://regularstaff.com/docs/what-you-can-connect): More than 1,700 services that your staff can use, from Gmail and WhatsApp to Shopify, and what you need to connect each one.
 - You set it up by talking (https://regularstaff.com/docs/you-set-it-up-by-talking): As simple as talking to a person in your team. They work it out, or you tell them exactly how.
 - How Regular Staff reduces cognitive load (https://regularstaff.com/docs/how-regular-staff-reduces-cognitive-load): Your attention goes to the right place, at the right level, for the right problem.
 - How the work gets good (https://regularstaff.com/docs/how-the-work-gets-good): Its own steps for each kind of work, a check by somebody who did not do it, and back until it is right.
@@ -85,7 +86,7 @@ They can do almost anything that you expect from a person who works for you, fro
 ## Why it works
 
 - **Your staff can do almost anything.** Finished work, ideas, and dashboards that update by themselves. What your staff can do
-- **They can get to it.** Your accounts and your computers: all of them, or only what you allow. Connections
+- **They can get to it.** Your accounts and your computers: all of them, or only what you allow. You can connect more than 1,700 services. Connections
 - **You set it up by talking.** Tell them exactly how, or let them work it out over time. You set it up by talking
 - **Your attention goes to the right place.** You solve the one problem that needs you, with the agent that works on it, and forget the rest. How Regular Staff reduces cognitive load
 - **The work gets good before you see it.** Somebody who did not do the work checks it, and it goes back until it is right. How the work gets good
@@ -124,7 +125,7 @@ An agent in a chat waits for you. You ask, you check what it made, and tomorrow 
 
 Expect what you expect from a person who works for you: a finished change in your code, an answered customer, a plan for a trip, an idea, a dashboard that updates by itself. They work with the AI agents that you already use, such as Claude Code or Codex, with your own account. They can start at a set time, or when something happens. See What your staff can do.
 
-They reach your work through your computers and through the accounts that you connect, such as your mail and your calendar. You allow all of it, or only a part. See Connections.
+They reach your work through your computers and through the accounts that you connect, such as your mail and your calendar. You can connect more than 1,700 services. You allow all of it, or only a part. See Connections.
 
 ## You set it up by talking
 
@@ -202,7 +203,7 @@ Regular Staff is not a new AI. It gives the work to agents such as Claude Code a
 
 ## In your accounts and on your computers
 
-Your staff uses the files and programs on your computer, and the accounts that you connect: your mail, your calendar, your code, your shop. You can add more computers, and each piece of work runs on one of them.
+Your staff uses the files and programs on your computer, and the accounts that you connect: your mail, your calendar, your code, your shop. They can work with more than 1,700 services. You can add more computers, and each piece of work runs on one of them.
 
 How far they can go is your choice. Connections opens the door to your accounts, and Permissions says what an agent can reach on the computer.
 
@@ -232,7 +233,7 @@ Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without y
 
 ## Connect an account
 
-Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account. A machine that you added keeps a copy of the login, so its agents can use it for a time while your home is off.
+Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You can choose from more than 1,700 services. You do this once, and every agent on every computer can use the account. A machine that you added keeps a copy of the login, so its agents can use it for a time while your home is off.
 
 An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
 
@@ -293,6 +294,123 @@ These settings are for connected accounts. For the computer itself, see Permissi
 **Keys**, on the same screen, holds keys that agents and scripts use by name. Permissions says what that protects.
 
 Voice input needs one of them, a Groq key. In **Settings**, **Connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.
+
+---
+
+# What you can connect
+
+Address: https://regularstaff.com/docs/what-you-can-connect
+
+Your staff can work in more than 1,700 services: your mail, your calendar, your shop, your bookkeeping. You connect a service once, and every agent can use it.
+
+Say a customer asks by mail where their order is. With your mail and your shop connected, an agent reads the question, looks up the order and writes the answer. You do not copy anything from one app to the other. Connections shows how to connect an account, and how you choose what must ask you first.
+
+The list has 1,771 services today. To find yours, search this page. In the app, it is in **Settings**, **Connections**, under **Add a service**.
+
+## The best known ones
+
+| Kind of work | Services |
+| --- | --- |
+| Mail | Gmail, Outlook, Zoho Mail, IMAP Mailbox |
+| Calendar | Google Calendar, Outlook Calendar |
+| Bookings | Calendly, Cal.com, Acuity Scheduling, Lodgify |
+| Chat and calls | Slack, Microsoft Teams, WhatsApp, Telegram Bot, Discord, Zoom |
+| Files | Google Drive, Dropbox, OneDrive, Box |
+| Notes, tables | Notion, Airtable, Google Docs, Google Sheets, Excel |
+| Tasks | Asana, Trello, ClickUp, Monday, Todoist |
+| Shops | Shopify, WooCommerce, Etsy, eBay, Amazon Selling Partner API |
+| Money | Stripe, PayPal, QuickBooks Online, Xero, Wise, Square |
+| Customers | HubSpot, Salesforce, Zendesk, Intercom |
+| Marketing | Mailchimp, Klaviyo, Google Ads, Google Analytics, Meta |
+| Social media | Instagram, LinkedIn, X (Twitter), YouTube, TikTok Business |
+| Code | GitHub, GitLab, Linear, Jira, Sentry, Vercel, Supabase |
+
+**Your mail is somewhere else?** IMAP Mailbox connects most other mailboxes, such as iCloud. You need your address, the name of the mail server and an app password, which you make at your mail provider. For iCloud, set the SMTP port to 587, so that your staff can also send.
+
+## What you need to connect one
+
+Some services take a minute, and others need some work at the service first. The app shows you which one it is when you press **Connect**.
+
+- **A sign-in.** You sign in on the page of the service, and that is all. This works for 14 services: Airtable, Cloudflare, Confluence, Intercom, Jira, Linear, Monday, Neon, Notion, PostHog, Sentry, Square, Supabase, Webflow. For GitHub, you type a short code on its page.
+- **A sign-in at Google.** The first time, you make a small project at Google, in four steps that the app shows. After that, you only sign in. This is for Gmail, Google Ads, Google Analytics, Google BigQuery, Google Calendar, Google Chat, Google Docs, Google Drive, Google Forms, Google Meet, Google Photos, Google Search Console, Google Sheets, Google Slides, Google Tasks, YouTube.
+- **A key from the service.** A key is a long password that a service makes for a program. You make it in your account there and paste it into the app. 1,676 services work this way: all those that the other lines here do not name. Some also ask for one more thing, such as the address of your shop, and some give a key only to a business account or on a paid plan.
+- **An ID and a secret from the service.** You register an app of your own at the service, and copy its ID and its secret into Regular Staff. Then you sign in. This takes the longest, and at work you can need the help of your administrator. It is for 64 services: Amazon Selling Partner API, apaleo, Baidu Netdisk, Bilibili, Bitbucket, Bling, Box, Cal.com, Canva, Canva China, ClickUp MCP, ClosedLoop AI, Conta Azul, Dida365, Discord, Dropbox, eBay, Etsy, Excel, Feishu, Futunn, Helium 10, Help Scout, HubSpot, Indeed, Lark, Lazada, Linear MCP, LinkedIn, LinkedIn Community Management, Linkhut, Longbridge, Mendeley, Microsoft Teams, Microsoft To Do, Miro, Notion MCP, Nuvemshop, Olist Tiny, OneDrive, OpenAlex MCP, ORCID, Oura, Outlook, Outlook Calendar, QuickBooks Online, Reddit, Salesforce, Shopee, Slack Bot, Spotify, Strava, Sunsama MCP, Tencent Docs, TikTok for Business MCP, TikTok Shop, Vimeo, Webex, Withings, Workday, Xero, Zeplin, Zoho Mail, Zoom.
+
+WhatsApp shows the difference. It needs a WhatsApp Business account at Meta and a key from there. Your staff can then send messages from your business number, but they cannot read the messages that come in, or the chats on your phone.
+
+So look at what a service allows before you build on it. Telegram Bot, for example, works as a bot and not as you. Discord cannot send messages, and Discord Bot can. When an account is connected, choose **Custom** to see each thing that an agent can do with it.
+
+## Every service
+
+Each service stands here once, under its main kind of work, in the order of the alphabet.
+
+### AI (223)
+
+**A** Affinda · AgentEarth · AgentQL · airub · AiVOOV · Alt Text Generator AI · AltText.ai · Anthropic · Anthropic Admin · AnySearch · API Route · Apiframe · APIKO · APIpie AI · Artificial Analysis · AssemblyAI · AssetFeed · Atlara · AtmoRouter · Attention · Avoma · **B** Baidu Qianfan · Baixiao AI · battle.training · bf16.ai · BigML · Bland AI · Bolna · Botpress · Botsonic · Browser Use · **C** ChatBotKit · Cheaper Inference · Claid AI · Cloro · CloudGPU · Cohere · Consensus · CustomGPT.ai · **D** Dandelion API · Deck.co · Deepgram · DeepL · DeepSeek · Demosmith · Descript · Detect Language · DeutschlandGPT · Devin · Doubao Seedream · Doubao Speech · **E** E2B · Easy-Peasy.AI · Eden AI · ElevenLabs · ElevenReader · Exa · **F** fal.ai · Faraday · Fireflies · FlowiseAI · Fluence · **G** Gainflow · Gamma · Gemini · Gemini Omni Flash · GeoEval · Getnote · Gladia · Glyphic · GPT-trainer · GPTZero · Granola · Griptape · GroqCloud · Gumloop · **H** Hamsa · Happy Scribe · HARPA AI · HeyGen · Higgsfield AI · HoneyHive · Hopscotch · Hugging Face · **I** ima · ImageTranslate.AI · ImagineArt · Impact Relay · Infer · **J** Jam · JigsawStack · Jimeng AI · Jina AI · **K** Kagi Universal Summarizer · Keenable · KIE.AI · Klangio · Kling AI · Kunavo · **L** Label Studio · Langbase · LangSmith · Leonardo.Ai · Lingvanex Translation API · LinkFox AI · Linkup · ListingGood · LiteLLM · LoyJoy · **M** Magic Hour · Manus · MartLLM · MeetGeek · Meituan Business · Mem0 · Meshy · Metaso · MetatextAI · Microsoft Text Translate · MinerU · MiniMax · Mistral AI · Momentum.io · Moorcheh · Morse · **N** Needle · Neon AI Gateway · **O** OCR Web Service · OCR.space · Octave · Octen · onomeo · OOMOL Fusion API · OOMOL RAG · OpenAI · OpenHands · OpenRouter · Opper · OrcaRouter · Orimon · Otter.ai · **P** Parallel · Perigon · Perplexity · Personal AI · Photoroom · Pinecone · PixelLab · Plate Recognizer · Pod AI · Predis.ai · PromptLayer · **Q** Qwen · **R** Ragie · Reducto · Replicate · Retell AI · Ringg AI · Riveter · Roboflow · Rosette Text Analytics · RuAPI · Runcrate · Runpod · **S** ScrapeGraphAI · ScrapingAnt · Search1API · Seedance · Semantic Scholar · SiteSpeakAI · Skyvern · Smooth · Sofya · Speak AI · SpecStream · Speechmatics · Stability AI · StackAI · StealthGPT · Straitly · SunoAPI · Supadata · Supermemory · Supervisely · **T** Taggun · Tavily · TeamoRouter · TextCortex · TextRazor · The Colony · TiMEM Space · TinyFish · Tisane · Together AI · Tongcheng Chengxin · Torii Image Translator · Treg · Trent · Tripo3D · TypeSafe AI · **U** UnifAPI · **V** v0 · Valyu · Vapi · VectorShift · Vida · Viggle · Voiceflow · Voicemaker · **W** Wanx · WaveSpeedAI · Weights & Biases · WeKnora · Winston AI · Wit.ai · Wolfram|Alpha · WorldRouter · Writer · **X** xAI · **Y** You.com · Yuan Dian · **Z** Zep · Zhihu
+
+### Communication (192)
+
+**0–9** 2Chat · **A** AgentLine · AgentMail · Agora · Aircall · Airmeet · Altiria · Atlas.so · Avochato · **B** Bark · Beamer · BillionVerify · Bird · BotStar · Bouncer · Brevo · **C** CallerAPI · Callingly · CallPage · Campaign Cleaner · Chaport · Chat API for WhatsApp · Chatra · Chatwork · Chorus · Circle · ClickMeeting · ClickSend · CommPeak · Courier · Crisp · **D** Daily · Dailybot · DialMyCalls · DingTalk Bot · DingTalk MCP · Discord · Discord Bot · Discourse · Dixa · **E** Elastic Email · Emailable · EmailListVerify · EmailOctopus · Encharge · Enormail · **F** Feishu · Feishu App Bot · Feishu Custom Bot · Freshdesk · Freshservice · Freshstatus · Front · **G** Gleap · Gmail · GoDial · Google Chat · Google Meet · Gorgias · Gotify · Gupshup · **H** Heartbeat · Help Scout · HelpDesk · Heyy · httpSMS · Hunter · **I** IMAP Mailbox · Intercom · Intuiface · **J** JustCall · **K** Kickbox · Knock · KrispCall · **L** Landbot · Lark · LINE · LiveAgent · **M** MailBluster · Mailboxlayer · MailboxValidator · Mailcheck · Mailchimp · Mailcoach · Mailercloud · MailerLite · MailerSend · MailGenius · Mailgun · Mailosaur · Mails · Mailsoftly · Mailtrap · MailVeri · Mattermost · Microsoft Teams Bot · Missive · Mixmax · Mobile Text Alerts · Mocean · Modjo AI · Moosend · MSG91 · Mumble · MxToolbox · **N** NeetoDesk · NetEase Enterprise Mail · NetEase Mail · NeverBounce · Novu · ntfy · Nylas · **O** OneSignal · Outlook · **P** Phonely · Picky Assist · PingBell · Plain · Plunk · PortEden · PostGrid · Postmark · ProxiedMail · Push by Techulus · Pushbullet · Pushinator · Pushover · Pushsafer · Pylon · **Q** QQ Mail · Quo (OpenPhone) · Quriiri · **R** RealPhoneValidation · Recall.ai · Resend · Respond.io · Ringover · Roam HQ · Rocket.Chat · RocketReach · **S** Saperly · Sendbird · Sendblue · SendCloud · SendFox · SendGrid · Sendmator · SerwerSMS.pl · Slack · Slack Bot · SlickText · SMS Alert · SMTP2GO · Superchat · SupportBee · **T** Telegram Bot · Telnyx · TelTel · Tencent Meeting MCP · TextIt · Textmagic · TimelinesAI · TPSCheck · Twilio · Typebot · **U** UniOne · Unipile · Unthread · **V** Vectera · VerifiedEmail · Veriphone · Vestaboard · Vobiz · Vonage · **W** waboxapp · Wbiztool · Webex · WebinarJam · WeChat Official Account · WeCom Bot · WeCom MCP · Weixin Bot · WhatsAble · WhatsApp · Wire2Air · Woodpecker.co · **Z** Z-API · Zammad · Zendesk · ZeroBounce · Zoho Mail · Zoom
+
+### Cross-border E-commerce (14)
+
+Amazon Selling Partner API · eBay · Etsy · Huodingdong ERP MCP · KOLSprite MCP · Kuaidi100 · Lazada · Nuvemshop · Olist Tiny · Shopee · TikTok Shop · Tradebee · WeChat Store · Xiaohongshu Store
+
+### Data & Analytics (251)
+
+**A** A7s Analytics · Adafruit IO · Agify · AIsa · Akta · Alibaba Cloud SLS · Amplitude · AnyAPI · AnyDB · Apache Doris · API-SPORTS · API.Bible · Arcmira · ASIN Data API · Autobound · Autom · Aviationstack · Axiom · **B** Bainiu · BALLDONTLIE World Cup · Baobiao · Bazhuayu · Best Buy · BigPicture.io · Bitquery · Brave Search · Bright Data · Browse AI · BuiltWith · **C** CaptainBI · Cartes.io · Census Bureau · Chattermill · Cin7 Core · Clari Copilot · ClickHouse · ClinicalKey · Cochrane · CollegeFootballData · Confluent · ContactOut · Context.dev · Coresignal · Countdown API · Countly · CrateDB Cloud · Crossref · Crunchbase · Crustdata · Currents API · **D** DaData.ru · Data247 · Databar.ai · Databox · Databricks · DataCite · DataForB2B · DataForSEO · Datagma · DealMachine · Dealroom · Diffbot · Dropcontact · DumplingAI · Dune · **E** EchoTik · Elasticsearch · Embase · Energy Performance Certificates · Enigma · **F** FastMoss MCP · Fathom Analytics · Feedier · Feng Shui API · Fiber AI · Firecrawl · Fivetran · Fluxguard · Football Charts · football-data.org · Formaloo · FreeAstroAPI · FTShare · FullEnrich · Fundable · FundzWatch · Fxbaogao · **G** G2 · Garmin Connect · Geckoboard · Gender-API.com · GenderAPI.io · Genderize · GetYouTubeTranscript · Gigasheet · Gong · Google Analytics · Google BigQuery · Google Search Console · GoSquared · Grafana · **H** Handelsregister AI · Harmonic.ai · HasData · Helium 10 · Hex · HigherGov · Hotjar · **I** Icypeas · iGaming Tools · Indexed · InfluxDB Cloud · Intervals.icu · Interzoid · IPGeolocation.io · IXSPY · **J** Jiminny · Jungle Scout · Just One API · **K** Kadoa · Kaggle · Keen IO · Keepa · Klazify · Klipfolio · KoboToolbox · **L** LinkFox · Listen Notes · Litescrape · LiveSession · Lusha · **M** Mediastack · Memento Database · Merriam-Webster Collegiate · Metabase · Mezmo · Microsoft Clarity · Minerstat · Mixpanel · Moojing Market Intelligence · Mopinion · MotherDuck · MrScraper · **N** NASA · Nationalize · Neutrino API · News API · NewsCatcher · NewsData.io · NinjaPear · NocoDB · Northbeam · Numverify · Nyne.ai · **O** OpenAlex · OpenAlex MCP · openFDA · OpenGraph.io · OpenPageRank · OpenSea · Orbit · ORCID · Oura · **P** Panjiva · ParseHub · Parsera · Patsnap MCP · Pendo · People Data Labs · Piloterr · PKULaw · Plausible Analytics · Ploid · PostHog · PredictLeads · profileAPI · PubMed · **Q** Qdrant Cloud · Qichacha · QiuXiaoCe · QuintaDB · **R** RAWG · Reverse Contact · RoxyAPI · **S** Scopus · Scrape Creators · SearchApi · Segment · SellerSprite · SellerSprite MCP · Seqera · SerpApi · Serpdog · SERPHouse · Serply · SerpWiz · SheetDB · Sif · Signalbase · Similarweb · Simple Analytics · Skio · SocialScrape · Sorftime · Sorftime MCP · Spider Cloud · Splunk HTTP Event Collector · SportsDataIO · Statista · Store Leads · StoreCensus · Stream Estate · **T** TabAPI · Tendata · The Companies API · The Odds API · The Official Board · The Swarm · TheirStack · TheSportsDB · TianAPI · Tianyancha · TiDB Cloud · TikHub · Tinybird · TMDB · TrawlingWeb · Triple Whale · Turbot Pipes · **U** Umami · Unpaywall · Upstash Redis · Userflow · USPTO · **V** Vaquill · Vincario · **W** Waterfall · Weaviate · Web of Science · Web of Science Expanded · WebScraper.io · Withings · Woot · World News API · Wufoo · **X** Xingpan API · XYDC MCP · **Y** Yuanfenju · **Z** Zenserp · Zhiliao Biaoxun · **Other** 出海匠
+
+### Design & Media (51)
+
+**A** Abyssale · Amara · **B** Bannerbear · Brandfetch · Builder.io · Buzzsprout · **C** Canva · CastingWords · Cincopa · Cloudinary · **D** draw.io MCP · DynaPictures · **E** Eraser · Excalidraw MCP · **F** FFHub · Figma · FinerWorks · Framejet · **G** GIPHY · **H** Heyzine · Humor API · **I** ImageKit · ImgBB · Imgix · **K** Kraken.io · **L** Logo.dev · **M** Magnific (Freepik) · Miro · Mux · **N** NiftyImages · **P** Passcreator · Pexels · Placid · Plasmic · **Q** QQ Music · **R** RenderForm · Rendi · **S** ShortPixel · SmugMug · Spotify · **T** Templated · TemplateFox · The Cat API · The Dog API · TinyPNG · Topaz · **U** Unsplash · **V** Vimeo · **W** Webflow · **Y** YouTube · **Z** Zeplin
+
+### Developer Tools (195)
+
+**A** Ably · Ably Control · Abstract · Agenty · Agility CMS · Airbrake · Alchemy · Algolia · Alibaba Cloud ACK · Anchor Browser · API Ninjas · ApiFlash · Apify · APIVerve · App Store Connect · App Store Server API · Appcircle · AppDrag · Apple Notary · AppVeyor · Argo CD · **B** Better Stack · Bitbucket · Bitbucket Data Center · Bitrise · BlazeMeter Functional · BlazeMeter Performance · BlazeMeter Service Virtualization · Blocknative · Browserbase · Browserless · BrowserStack · BT Panel MCP · BugBug · BugHerd · Bugsnag · Buildkite · **C** Celigo · Checkly · CircleCI · Cisco Meraki · Cloudbrowser · Cloudflare · Cloudflare MCP · CNB · Cockroach Labs · Codacy · Codegen · Codemagic · CodeRabbit · Common Ninja · ConfigCat · Context7 · Convex · Coolify · Cronitor · Cronly · Cronlytic · Cursor · **D** Datadog · Datalust Seq · Daytona · Diffy · DigitalOcean · Docker Hub · Dokploy · Doppler · Dynatrace · **E** EdgeOne Makers · Evervault · **F** Felt · FireHydrant · Flagsmith · Floo · Fly.io · Formspree · **G** Gist · Gitea · Gitee · GitHub · GitLab · Globalping · Govee · Grafana Cloud · GTmetrix · **H** Hashnode · Healthchecks.io · Honeybadger · Honeycomb · Hookdeck · HTML to Image · HTML/CSS to Image · Hyperbrowser · **I** incident.io · Instatus · **J** JumpServer · **K** Kaleido · Kernel · Keygen · KEYZY · Komari · **L** Laravel Cloud · Latchshot · LaunchDarkly · LIFX · Limrun · Limrun MCP · LogSnag · **M** Mintlify · Moesif · MongoDB Atlas Administration · MQTT · **N** Nango · Neon · Neon Object Storage · Netlify · New Relic · ngrok · Northflank · npm · **O** Octopus Deploy · OpenStatus · Opsgenie · Oracle Cloud Infrastructure · Owl Protocol · **P** PagerDuty · Papertrail · PassSlot · Permit.io · PhantomBuster · Pilvio · Pinata · Pingdom · Pipedream · PlanetScale · Postman · PractiTest · PRTG Classic · Pulsetic · **Q** Qase · Qlty · **R** Railway · Raygun · ReadMe · Render · Rollbar · Rootly · Runscope · **S** SaaS Custom Domains · Sauce Labs · Scrape.do · ScraperAPI · Scrapfly · ScrapingBee · Scrapingdog · Screendesk · screenshot.fyi · screenshotbase · ScreenshotOne · Sentry · ServerAvatar · Shotstack · SimpleLocalize · SonarQube Cloud · Speedtest Tracker · Statamic · Statsig · StatusCake · Statuspage · StatusPal · Supabase · Svix · SwaggerHub · **T** Terraform · Trendshift · Trigger.dev · TRIGGERcmd · Turso · Tuskr · **U** updown.io · UptimeRobot · **V** Vercel · Vultr · **W** Wachete · Wappalyzer · WebScraping.AI · Webshare · WorkOS · **X** Xata · **Y** Yir · **Z** ZenRows · Zenscrape · ZeroTier · Zip Archive API · Zyte API
+
+### Documents & Content (47)
+
+**A** AlgoDocs · API2PDF · **B** BoldSign · **C** ChatPDF · Cloudflare Docs · Contentful · Contentful GraphQL · Contentstack Content Delivery · Contentstack Content Management · CraftMyPDF · **D** Docmosis · DocRaptor · DocsAutomator · DocsBot AI · Docsumo · DocuGenerate · Documenso · Document360 · DocuSeal · Dropbox Sign · **E** Eagle Doc · eSignatures.com · **F** Flotiq · Formstack Documents · **G** Google Photos · **H** Help Scout Docs · **N** Nutrient DWS · **O** OKSign · OneDrive · ONLYOFFICE DocSpace · **P** PandaDoc · Paperless-ngx · PDF Vector · PDF-API.io · PDF.co · PDFCraft · Pdfless · PDFMonkey · **S** Sanity · ShowDoc · Signaturely · SignPath · SignWell · **T** Tencent Docs · **W** WPS MCP · **X** Xodo Sign · **Y** Yuque
+
+### Finance (120)
+
+**A** Adyen · Alipay · Alpaca · Alpha Vantage · Altoviz · Anrok · **B** Baremetrics · Beaconcha.in · Benzinga · Bling · Brex · BTCPay Server · **C** Chargebee · Chargeblast · ChartMogul · ChaserHQ · Check · Checkout.com · Coinbase · CoinGecko · CoinMarketCal · CoinMarketCap · Coinranking · Conta Azul · Crypto APIs · currencyapi · CurrencyBeacon · **D** Daffy · DeFiLlama · Digistore24 · **E** Eastmoney Miaoxiang · Ecologi · Elorus · EODHD APIs · **F** Faktoora · Fern · Fidel API · Finage · Financial Modeling Prep · FinChina · Finlight · Fixer · Futunn · FXMacroData · **G** Gangtise · Gift Up · Gildata Data Map · Givebutter · Gumroad · **H** Helcim · Holded · **I** Intrinio · Investoday MCP · Invoice Ninja · **J** Jin10 · **K** Kingdee · **L** lexoffice · Longbridge · Loyverse · Luno · **M** Mamo Business · Marketstack · Massive (Polygon.io) · Maxio Advanced Billing · Measure · MetaTraderAPI · Metronome · Money Forward クラウド会計 MCP · MoonClerk · More Trees · MX · **N** Nasdaq Data Link · NetSuite · **O** Omise · Open Exchange Rates · **P** Paddle · Payhip · PayPal · Payrexx · Paystack · Plisio · Polar · Portfolio Optimizer · Precoro · **Q** Quaderno · Quant Data · QuickBooks Online · **R** Raisely · Rakuraku Seisan · Razorpay · Recharge · Recurly · RevenueCat · Rewiser · **S** sevdesk · Sina Finance ZYHub · Skyfire · Snipcart · Square · Stripe · Subvisory · SumUp · Surf · **T** TaxJar · Token Metrics · Tongdaxin · Tonghuashun Financial Data · Tremendous · Tushare · Twelve Data · **U** UniRateAPI · Uniswap API · **V** VATlayer · **W** Waffo Pancake · Whop · Wisburg · Wise · **X** Xero · **Y** Yingmi MCP · YNAB
+
+### Maps & Location (52)
+
+**A** AccuWeather · Addressfinder · AddressZen · AMap · Ambee · Ambient Weather · Apple Maps · ArcGIS Online · **B** Baidu Maps · BigDataCloud · **D** DiDi · **F** Foursquare · **G** Geoapify · Geocodio · Geokeo · Google Address Validation · Google Maps · Google Maps MCP · GraphHopper · **H** HERE · **I** IP2Location.io · ipdata.co · IPinfo · IPLocate · Ipregistry · ipstack · IQAir AirVisual · **L** Luckin Coffee · **M** Mapbox · McDonald's China · **O** OpenCage · OpenWeather · OptimoRoute · **P** Placekey · Positionstack · PostGrid Verify · **R** Radar · Route4Me · **S** Sherpa · Solcast · StoreRocket · Stormglass · **T** Tencent Maps · TomTom · Tripadvisor · **W** WeatherAPI · Weatherbit · what3words · WP Maps · **X** Xweather · **Y** Yelp · **Z** Zipcodebase
+
+### Marketing (172)
+
+**A** A-Leads · ablefy · ActiveCampaign · ActiveTrail · Adyntel · AeroLeads · Ahrefs · Aimfox · Amplemarket · Anymail Finder · Apollo · Appcues · AppGrowing Global MCP · Apple Ads · Autoblogging.ai · **B** Beehiiv · Benchmark Email · BenchmarkONE · BetterContact · BigCommerce · BigMailer · Bilibili · Bing Webmaster Tools · Bitly · Braze · Buttondown · **C** CallRail · Cardly · CentralStationCRM · Chatarmin · Clay · Clearout · CompanyEnrich · Conductor · Coupontools · Credit Repair Cloud · CUFinder · Customer.io · Cuttly · Cyberimpact · **D** Delighted · Demio · DiscoLike · Doppler Marketing Automation · Drimify · Dub · **E** Emelia · Explorium · **F** Fairing · Findymail · Flexmail · Fomo · Formcarry · Freshsales · FullContact · **G** Gainsight NXT · GatherUp · GenPage · GetProspect · GetResponse · Google Ads · GrowSurf · **H** HelloLeads · HeyReach · HighLevel · HubSpot · **I** Insites · Instabot · Instantly.ai · **J** Jumpseller · **K** Keyword.com · KickoffLabs · Kit · Klaviyo · KlickTipp · Kommo · **L** L2S · La Growth Machine · Laposta · LeadBoxer · Leadfeeder · LeadIQ · LeadMagic · lemlist · Linkly · Listmonk · Lob · Loops · **M** Magileads · Mailjet · MailWizz · Mautic · MemberVault · Meta · **N** Nimble · noCRM.io · **O** Omnisend · OnePageCRM · Ongage · OpenSEO MCP · Ortto · **P** PartnerStack · PartnerStack Partner · Peec AI · PersistIQ · Pingback · Planly · Podscribe · Poper · Postalytics · PostOnce · Prerender · Product Fruits · Prospeo · **Q** Quentn · **R** Rapid URL Indexer · Rebrandly · Referral Rock · ReferralHero · Refiner · Reply.io · Retently · Riddle Quiz Maker · Ringba · **S** Sage Sales Management · Salesforge · Salesloft · Salesmate · SamCart · SatisMeter · Semrush · Sender · Sendlane · Sendspark · Shopify · Shopify Partner · Shopify Storefront · Short Menu · Short.io · Shorten.REST · Simla.com · Simplesat · SimpleTexting · Slickdeals · Smartlead · Snappy · SpyFu · Stannp · Stay AI · SureContact · Systeme.io · **T** Tapfiliate · Terminus App · TikTok Business · TikTok for Business MCP · TinyURL · Tomba · **U** U301 · Upsales · Userlist · **V** ValidEmail · VBOUT · Viral Loops · VTEX · **W** Walletap · Wiza · WooCommerce · **Y** Y.GY · Youzan · **Z** Zigpoll · Zixflow · Zylvie
+
+### Productivity (352)
+
+**0–9** 17TRACK · 7shifts · **A** Accredible Certificates · AccuLynx · Acuity Scheduling · Adobe Commerce · Affinity · AfterShip · Agiled · airfocus · Airtable · AITable · Amazing Marvin · Ambivo · Amilia · apaleo · Appstle Subscriptions · AroFlo · Asana · Ashby · Assured Platform · Attio · Autotask · **B** Baizhi Cloud Agent Toolkit · BambooHR · BaseLinker · Baserow · Basin · Beebole · Beeminder · Better Proposals · BidSketch · Bloomerang · BoloForms · Bookingmood · Booqable · BoxHero · Breathe · Breeze · Breezy HR · Buildium · Businessmap · ByteForms · **C** Cal.com · Calendarific · Calendly · Canny · Capsule CRM · Carbone · CATS · Certifier · ClassMarker · ClickHelp · ClickUp · ClickUp MCP · Clockify · Close · ClosedLoop AI · CloudConvert · cloudlayer.io · Coda · CoderPad · CompanyCam · Concord · Confluence · ConvertAPI · Copper · Coupang · Cronfree · Crowdin · Cubox · **D** DACHSER · Dart · DataScope · Demodesk · DeskTime · Detrack · Dialpad WFM · Dida365 · Docparser · Dovetail · Dynalist · **E** Easy8 · EasyPost · Elevio · Encodian · Envoy · ERPNext · esa · EspoCRM · Evenium · Eventbrite · Eventee · Eventzilla · Everhour · Excel · ExhibitDay · ExpoFP · **F** Fast Note Sync · Favro · Feathery · Featurebase · Fellow · Files.com · Fillout · Fireberry · Firstbase · Float · flomo · folk · Formbricks · Formsite · Formstack · Foxit Cloud API · Freshteam · **G** GageList · Gem · Getform · Ghost · Goody · Google Calendar · Google Docs · Google Forms · Google Sheets · Google Slides · Google Tasks · Greenhouse · Grist · Guru · **H** Habitica · HackerRank Work · Harvest · Headout · Hevy · Home Assistant · HomeBox · HotspotSystem · HR Partner · HRMOS Kintai · Humaans · Humanitix · **I** iLovePDF · Indeed · InfoLobby · Intelliprint · Iru (Kandji) · IssueBadge · IT Glue · **J** Jamie · JazzHR · Jibble · Jinshuju · Jira · JobNimbus · Jotform · **K** Kaonavi · Karakeep · Karbon · Keap · Kenjo · Kintone · Kit (ConvertKit) · Knack · Komos · Kontent.ai · Kuaimai ERP · Kustomer · **L** Lattice · Leexi · Leiga · Lemon Squeezy · Lessonspace · Lever · Lightfield · LightSpeed VT · Linear · Linear MCP · Linguapop · Lingxing MCP · Linkhut · Livespace · Lodgify · Lokalise · Loomio · Loop Returns · Luma · **M** MaintainX · Make · Manatal · MarketTime · McDonald's China MCP · Megaventory · Meituan · Mem · Memos · Mendeley · Microsoft Teams · Microsoft To Do · Mindbody · Mingdao · MOCO · Mojo Helpdesk · Monday · Monica CRM · Motion · Moxie · mymind · **N** n8n · Namely · Navigatr · NeetoCal · NetHunt · Ninox · Notion · Notion MCP · Nozbe · Nusii Proposals · **O** Odoo · Omie · OnceHub · OneDesk · Onfleet · Oomnitza · OOMOL Console · Outline · Outlook Calendar · Ozon · **P** Paperform · Parma · Parseur · Paymo · pdf noodle · Perdoo · Pinboard · Pinpoint · Pipedrive · Pivotal Tracker · Plane · Planhat · Planyo · Pointagram · pretix · Printavo · Printify · Process Street · ProcessPlan · Productboard · Productive · Productlane · ProjectManager · ProWorkflow · **Q** Qingflow · Quickbase · Quipteams · **R** Raindrop.io · Readwise · Recruit CRM · Recruitee · Recruiterflow · Rentman · RepairShopr · Resource Flow (Hub Planner) · Retable · Rippling · Rocketlane · **S** SafetyCulture · Sage HR · Salesflare · Salesforce · Sansan · SeaTable · SellerSpace · Sensibo · SF Express · ShipBob · Shipday · ShipEngine · Shippo · ShipStation · Shortcut · SimplyBook.me · Slab · Sling · Slite · SmartHR · SmartRecruiters · Smartsheet · SmartSuite · Snipe-IT · Softr · SolarWinds Service Desk · Stack Internal · Stormboard · Storyblok · Streak · Streamtime · SuiteDash · Sunsama MCP · SuperSaaS · SurveyMethods · SurveyMonkey · **T** Taiga · Talenox · TalentHR · TalentLMS · Tally · TAPD · Taskade · Táve · Teable · Teamcamp · Teamtailor · Teamup Calendar · TemplateDocs · Tick · Ticket Tailor · TicketSource · TickTick · timeBuzzer · TimeCamp · timelink · tl;dv · Todoist · Toggl Track · Torii · Trello · TriliumNext Notes · Twenty CRM · Typeform · **V** Vitally · **W** Waitwhile · WaiverFile · WaiverForever · WakaTime · Walmart Marketplace · Wangdian ERP · Webvizio · WeRead · WordPress · Workable · Workast · Workiom · Workiz · Workpath · Worksnaps · Wrike · **Y** YoPlanning · Yunbiao · **Z** Z-Library · Zenkit · Zenventory · Zotero
+
+### Security & Identity (59)
+
+**0–9** 1Password · 1Password Events API · **A** AbuseIPDB · Alibaba Cloud STS · APIVoid · Auth0 Management · AWS STS · **B** Bitwarden · **C** Censys · Cert Spotter · Certn · Clerk · Control D · **D** DarkEye · DNSFilter · Drata · **F** FraudLabs Pro · **G** Greip · **H** Have I Been Pwned · Hoop · Hybrid Analysis · **I** IP2Proxy · IP2WHOIS · IPQualityScore · **J** JumpCloud · Juniper Mist · **K** Keeper SCIM · KnowBe4 · **L** Lucid SCIM · Lumos · **M** Memberstack · MyOTP.App · **N** NextDNS · Nightfall AI · **O** Okta · **P** Paradym · Persona · Pi-hole · **R** Roam SCIM · **S** SecurityScorecard · SecurityTrails · Shodan · Snyk · **T** Tailscale · Tanium · TheHive · TheHive 5 · ThreatFox · TOTP Authenticator · Truvera · **U** URLhaus · urlscan.io · **V** Venafi TLS Protect Cloud · Venafi TLS Protect Datacenter · Veremark · VirusTotal · VPNDetection · **W** WhoisFreaks · **Z** Zorus
+
+### Social (24)
+
+Ayrshare · Blipbird · Bluesky · Dev.to · Forem · Instagram · LinkedIn · LinkedIn Community Management · LurkAPI · Ordinal · Postiz · Publora · Reddit · RedFoxHub · RiteKit · Social Fetch · SocialTap · Strava · Ticketmaster · TranscriptFetch · TwittrAPI · Typefully · V2EX · X (Twitter)
+
+### Storage (12)
+
+Alibaba Cloud OSS · AWS S3 · Baidu Netdisk · Box · BunnyCDN · Dropbox · Google Drive · JSONBin.io · Nextcloud · Starton · StreamWish · Uploadcare
+
+### Other (7)
+
+Canva China · Kubernetes · Odds-API.io · SFTP · Trading 212 · Wind AIFin Market · Workday
+
+## Not in the list
+
+Many services have an MCP server, which is a door for AI agents. Look for "MCP" in the help pages of the service, and copy the address. In **Settings**, **Connections**, press **Something else** and paste it. Then you sign in, or you use a key.
+
+If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar. They cannot change anything at Airbnb or Booking.com this way.
+
+The iCloud calendar is not in the list either. Your staff can use Google Calendar or Outlook Calendar.
 
 ---
 
@@ -2479,7 +2597,7 @@ Bots are ahead in these:
 - **No computer of your own.** Many bots run in the cloud. Regular Staff runs on your Mac, or on your own Linux server if the work must go on day and night.
 - **A quick start.** With many bots there is nothing to install, and many know more daily tasks on the first day.
 
-Mail and calendar are not a reason to choose a bot: your staff can look after them too. You connect your accounts, and you choose what must ask you first. A Manager can also start work by itself, for example each morning.
+Mail and calendar are not a reason to choose a bot: your staff can look after them too. You connect your accounts, from more than 1,700 services, and you choose what must ask you first. A Manager can also start work by itself, for example each morning.
 
 ## Some bots check work too
 
@@ -2981,7 +3099,7 @@ Your staff can also do your mail and your reports. Connect your mail and tell Th
 [Lindy](https://www.lindy.ai/) is an "AI employee" for the work of a business, such as email, meetings, sales and reports. It is ahead in these:
 
 - **It is ready in minutes.** It runs in the cloud, so your own computer can be off.
-- **It works where your business works.** It connects to more than 3,000 tools. You can text it, or ask it in Slack or Teams.
+- **It works where your business works.** It connects to more than 3,000 tools. Regular Staff has more than 1,700 services. You can text it, or ask it in Slack or Teams.
 - **It can talk.** It makes and answers phone calls, and it takes notes in your meetings.
 
 ## What you pay and what you need
@@ -3737,7 +3855,7 @@ Not you, for now:
 
 ## What you set up
 
-- **Connection.** An account of yours that your agents can use. See Connections.
+- **Connection.** An account of yours that your agents can use. See Connections and What you can connect.
 - **Project.** Code from GitHub that Workers can copy and change. See Projects and code.
 - **Package.** How a Manager works, written down so that another one can start from it. You do not need one. See Packages.
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See Schedules.

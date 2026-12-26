@@ -47,7 +47,7 @@ Bots are ahead in these:
 - **No computer of your own.** Many bots run in the cloud. Regular Staff runs on your Mac, or on your own Linux server if the work must go on day and night.
 - **A quick start.** With many bots there is nothing to install, and many know more daily tasks on the first day.
 
-Mail and calendar are not a reason to choose a bot: your staff can look after them too. You [[Connections|connect your accounts]], and you choose what must ask you first. A Manager can also [[How Regular Staff becomes more autonomous without you losing control|start work by itself]], for example each morning.
+Mail and calendar are not a reason to choose a bot: your staff can look after them too. You [[Connections|connect your accounts]], from [[What you can connect|more than 1,700 services]], and you choose what must ask you first. A Manager can also [[How Regular Staff becomes more autonomous without you losing control|start work by itself]], for example each morning.
 
 ## Some bots check work too
 

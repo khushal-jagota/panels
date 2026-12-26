@@ -38,7 +38,7 @@ Your staff can also do your mail and your reports. [[Connections|Connect your ma
 [Lindy](https://www.lindy.ai/) is an "AI employee" for the work of a business, such as email, meetings, sales and reports. It is ahead in these:
 
 - **It is ready in minutes.** It runs in the cloud, so your own computer can be off.
-- **It works where your business works.** It connects to more than 3,000 tools. You can text it, or ask it in Slack or Teams.
+- **It works where your business works.** It connects to more than 3,000 tools. Regular Staff has [[What you can connect|more than 1,700 services]]. You can text it, or ask it in Slack or Teams.
 - **It can talk.** It makes and answers phone calls, and it takes notes in your meetings.
 
 ## What you pay and what you need

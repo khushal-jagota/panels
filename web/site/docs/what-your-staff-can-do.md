@@ -28,7 +28,7 @@ Regular Staff is not a new AI. It gives the work to agents such as Claude Code a
 
 ## In your accounts and on your computers
 
-Your staff uses the files and programs on your computer, and the accounts that you connect: your mail, your calendar, your code, your shop. You can add [[More machines|more computers]], and each piece of work runs on one of them.
+Your staff uses the files and programs on your computer, and the accounts that you connect: your mail, your calendar, your code, your shop. They can work with [[What you can connect|more than 1,700 services]]. You can add [[More machines|more computers]], and each piece of work runs on one of them.
 
 How far they can go is your choice. [[Connections]] opens the door to your accounts, and [[Permissions]] says what an agent can reach on the computer.
 

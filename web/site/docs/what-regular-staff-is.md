@@ -9,7 +9,7 @@ An agent in a chat waits for you. You ask, you check what it made, and tomorrow 
 
 Expect what you expect from a person who works for you: a finished change in your code, an answered customer, a plan for a trip, an idea, a dashboard that updates by itself. They work with the AI agents that you already use, such as Claude Code or Codex, with your own account. They can start at a set time, or when something happens. See [[What your staff can do]].
 
-They reach your work through your computers and through the accounts that you connect, such as your mail and your calendar. You allow all of it, or only a part. See [[Connections]].
+They reach your work through your computers and through the accounts that you connect, such as your mail and your calendar. You can connect [[What you can connect|more than 1,700 services]]. You allow all of it, or only a part. See [[Connections]].
 
 ## You set it up by talking
 

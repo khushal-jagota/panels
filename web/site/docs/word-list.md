@@ -52,7 +52,7 @@ Not you, for now:
 
 ## What you set up
 
-- **Connection.** An account of yours that your agents can use. See [[Connections]].
+- **Connection.** An account of yours that your agents can use. See [[Connections]] and [[What you can connect]].
 - **Project.** Code from GitHub that Workers can copy and change. See [[Projects and code]].
 - **Package.** How a Manager works, written down so that another one can start from it. You do not need one. See [[Packages]].
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See [[Schedules]].
