@@ -402,6 +402,27 @@ test('a repeated first message reaches each owner once and the repeat is answere
         text: `Two pages:\n\n[Pick.html](${file}_0)\n\n[Plan.html](${file}_1)\n\nEnd.`,
       },
     ]);
+    // A message from before the home kept pages. Its HTML is in its text, but its file can be another now.
+    database.write((tx) =>
+      tx.run('DELETE FROM conversation_message_pages WHERE sequence=?', [message.source_sequence]),
+    );
+    const old = (await rows(MINIMUM_SUPPORTED_BUILD)).find(
+      (item: { source_sequence: number }) => item.source_sequence === message.source_sequence,
+    );
+    expect(old.body.value.content[0].text).toBe(
+      `Two pages:\n\n[Pick.html](${file}_0)\n\n![Plan](${folder}/plan.html)\n\nEnd.`,
+    );
+    await rm(
+      join(root, 'files', 'conversations', conversation_id, `page_${message.source_sequence}_0`),
+    );
+    expect(await copy(0)).toBe(question);
+    database.write((tx) => {
+      for (const place of [0, 1])
+        tx.run(
+          'INSERT INTO conversation_message_pages(conversation_id,sequence,place) VALUES (?,?,?)',
+          [conversation_id, message.source_sequence, place],
+        );
+    });
     // Each page in a message has the access of the agent that wrote it, also from an open old tab.
     const browser = (closed_pages?: number) => ({
       'x-panels-client': JSON.stringify({
@@ -425,8 +446,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(await part_of(0)).not.toHaveProperty('closed');
     database.write((tx) => choose_program_modes(tx, { codex: 'ask_for_approval' }, 2));
     expect(await part_of(0)).toMatchObject({ closed: true, size: question.length });
-    const old = await part_of(0, browser());
-    expect(Buffer.from(old.base64, 'base64').toString()).toContain('update the app');
+    const old_app = await part_of(0, browser());
+    expect(Buffer.from(old_app.base64, 'base64').toString()).toContain('update the app');
     expect(await text_for(browser())).toContain(`[Pick.html](${file}_0)`);
     expect(await text_for(browser(3))).toContain(question);
     expect((await open_copy(0)).headers.get('connection-allowlist')).toBe('()');
@@ -444,27 +465,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(await part_of(0)).not.toHaveProperty('closed');
     expect(await part_of(1)).toMatchObject({ closed: true });
     database.write((tx) => choose_program_modes(tx, { claude: 'bypassPermissions' }, 4));
-    // A message from before the home kept pages. Its HTML is in its text, but its file can be another now.
-    database.write((tx) =>
-      tx.run('DELETE FROM conversation_message_pages WHERE sequence=?', [message.source_sequence]),
-    );
-    const earlier = (await rows(MINIMUM_SUPPORTED_BUILD)).find(
-      (item: { source_sequence: number }) => item.source_sequence === message.source_sequence,
-    );
-    expect(earlier.body.value.content[0].text).toBe(
-      `Two pages:\n\n[Pick.html](${file}_0)\n\n![Plan](${folder}/plan.html)\n\nEnd.`,
-    );
-    await rm(
-      join(root, 'files', 'conversations', conversation_id, `page_${message.source_sequence}_0`),
-    );
-    expect(await copy(0)).toBe(question);
-    database.write((tx) => {
-      for (const place of [0, 1])
-        tx.run(
-          'INSERT INTO conversation_message_pages(conversation_id,sequence,place) VALUES (?,?,?)',
-          [conversation_id, message.source_sequence, place],
-        );
-    });
     const answer = (device: string, size: string, place = 0, mode = 'steer') =>
       call(
         'POST',
