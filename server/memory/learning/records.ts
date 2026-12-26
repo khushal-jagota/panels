@@ -59,8 +59,10 @@ interface TalkLine extends Line {
   /** Null when nobody can know the text of the proposal any more. */
   readonly proposal?: string | null;
   readonly question?: Line;
+  /** The stage whose proposal is decided with this line. */
+  readonly settles?: string;
 }
-const plain_line = ({ proposal: _, question: __, ...line }: TalkLine): Line => line;
+const plain_line = ({ proposal: _, question: __, settles: ___, ...line }: TalkLine): Line => line;
 interface EventRow {
   readonly kind: string;
   readonly payload: string;
@@ -148,6 +150,41 @@ const work_stage = (stage: StageDefinition, has_type: boolean): WorkStage => ({
   guidance: [stage.learned, stage.instructions].filter(Boolean).join('\n\n'),
   questions: stage.review_questions ?? [],
 });
+/**
+ * Each proposal that the Worker filed, with the text that its event saved. For an older event, the
+ * Ticket keeps the last text of a field. An edit takes away the approval, and a very old result has
+ * none, so that text is not surely the filed one.
+ */
+function filed_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
+  const rows = sql.all<EventRow>(
+    `SELECT e.kind,e.payload,e.created_at FROM conversation_events e JOIN ticket_conversations c USING(conversation_id)
+     WHERE c.ticket_id=? AND e.kind='proposal_filed' ORDER BY e.created_at,e.rowid`,
+    [ticket.id],
+  );
+  const filed = rows.flatMap(({ payload, created_at: at }) => {
+    const event = conversation_event_payload_from_canonical_json('proposal_filed', payload);
+    return event.kind === 'proposal_filed' && event.ticket_id === ticket.id ? [{ at, event }] : [];
+  });
+  return filed.map(({ at, event }, index) => {
+    const label = event.field_label;
+    const field = ticket.workflow.fields.find((one) => one.label === label)?.id ?? '';
+    const approval = ticket.field_approvals[field];
+    const is_last = !filed.slice(index + 1).some((later) => later.event.field_label === label);
+    const now = is_last ? ticket.field_values[field] : undefined;
+    const is_unsure = !approval || approval.method === 'unknown';
+    const text = (event.text === undefined ? !is_unsure && now : event.text) || '';
+    return {
+      at,
+      by: 'worker',
+      text,
+      about: `proposal for ${label}`,
+      to_user: true,
+      proposal_for: label,
+      ...(text && is_unsure && now !== undefined && now !== text ? { is_changed: true } : {}),
+      ...(is_last && approval?.method === 'auto_accept' ? { settles: label } : {}),
+    };
+  });
+}
 /** Each decision has the text that it read. */
 function decision_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
   const rows = sql.all<{
@@ -180,6 +217,7 @@ function decision_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
       by: speaker({ kind: row.actor_kind, id: row.actor_id }),
       text: typeof command.message === 'string' ? command.message : '',
       about: `review of ${stage?.label ?? field}, ${is_sent_back ? 'sent back' : 'approved'}`,
+      settles: ticket.workflow.fields.find(({ id }) => id === field)?.label ?? field,
       ...(stage ? { stage_id: stage.id } : {}),
       proposal: (has_its_text && ticket.field_values[field]) || null,
     };
@@ -220,10 +258,9 @@ function said_in(
   return lines.flatMap((line): Said[] => {
     if (line.about === 'model') model = line.text.replace('The model changed to ', '');
     if (line.question) open.closed(line.question);
-    if (line.by !== 'user') {
-      open.heard(line);
-      return [];
-    }
+    if (line.by !== 'user') open.heard(line);
+    if (line.settles) open.settled(line.settles);
+    if (line.by !== 'user') return [];
     if (!line.text.trim()) return [];
     const answers =
       line.proposal !== undefined
@@ -265,6 +302,7 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     return stages.find((stage) => stage.id === id) ?? null;
   };
   const lines: TalkLine[] = [
+    ...filed_lines(sql, ticket),
     ...conversations.flatMap(({ conversation_id }) =>
       conversation_lines(sql, conversation_id, 'worker'),
     ),

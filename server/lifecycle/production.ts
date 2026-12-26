@@ -2,6 +2,7 @@ import { create_cloud_computers } from '../cloud/compose.ts';
 import type { CloudAccounts, CloudHome } from '../cloud/compose.ts';
 import { startServer } from '../core/start.ts';
 import type { ConversationCompositionContext, StartedServer } from '../core/start.ts';
+import { access_at_start, acts_without_a_yes } from '../agent_access/index.ts';
 import { read_dangerous_mode } from '../dangerous_mode/data.ts';
 import { HomeExecutorRegistry } from '../executor/registry.ts';
 import { now_ms } from '../executor/clock.ts';
@@ -153,8 +154,11 @@ export function create_production_conversation_core(
     publish_event: (event) => context.record.live_tail.publish_event(event),
     publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
     publish_status_changed: (id) => context.record.live_tail.publish_status_changed(id),
-    bring_memories: bring_memories(context),
+    access_at_start: (program) => context.database.read((sql) => access_at_start(sql, program)),
+    acts_without_a_yes: (program) =>
+      context.database.read((sql) => acts_without_a_yes(sql, program)),
     dangerous_mode: () => context.database.read(read_dangerous_mode).enabled,
+    bring_memories: bring_memories(context),
     emit_change: () => context.changes.emit(),
   });
   return system;

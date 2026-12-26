@@ -482,14 +482,27 @@ async function request(
     return fail_connection(inv, error);
   }
 }
+const IN_A_SANDBOX =
+  'This command ran in the sandbox of your agent program, so it did not reach Regular Staff.';
+const ALONE = 'Run the panels command alone, without a pipe, a redirect or another command.';
+/** A sandbox refuses the connection itself. A server that is down gives another code. */
+const stopped_by_a_sandbox = (error: unknown): boolean =>
+  [error, error instanceof Error ? error.cause : null].some(
+    (cause) => cause instanceof Error && 'code' in cause && cause.code === 'EPERM',
+  );
 export async function fail_connection(inv: Invocation, error: unknown): Promise<never> {
+  const in_a_sandbox = stopped_by_a_sandbox(error);
   if (inv.values.as_json)
     throw new CliFailure({
       exit_code: 2,
       stdout: '',
       stderr:
         json({
-          error: { code: 'connection', message: await connection_message(error), detail: {} },
+          error: {
+            code: 'connection',
+            message: in_a_sandbox ? `${IN_A_SANDBOX} ${ALONE}` : await connection_message(error),
+            detail: {},
+          },
         }) + '\n',
     });
   if (is_read_timeout(error))
@@ -498,6 +511,8 @@ export async function fail_connection(inv: Invocation, error: unknown): Promise<
         no_route: 'The request may still be running on the server.',
       }),
     );
+  if (in_a_sandbox)
+    throw new CliFailure(human_error(inv.command, IN_A_SANDBOX, 2, { no_route: ALONE }));
   throw new CliFailure(
     human_error(inv.command, 'The Regular Staff server is unavailable.', 2, {
       no_route: 'No panels call can work until the server is available.',

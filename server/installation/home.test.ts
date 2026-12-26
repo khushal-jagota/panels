@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { createServer as http_server } from 'node:http';
 import { shell_quote } from '../conversation/worker_unit/logic.ts';
 import {
@@ -15,9 +16,10 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { basename, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, test, vi } from 'vitest';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
@@ -752,6 +754,47 @@ test('a refused first machine rolls back the whole new home, and a test home nev
     } finally {
       await f.close();
     }
+  }
+});
+
+// Risk: a stopped install leaves a whole release in a hidden folder, or the next install deletes
+// the folder that another installer still unpacks into.
+test('an install removes the hidden folders of stopped installers, and no other', async () => {
+  const f = await fixture();
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  const hidden = '.panels-home-admission-';
+  const folder = (name: string, before_start = false) => {
+    const path = join(f.base, hidden + name);
+    mkdirSync(join(path, 'app'), { recursive: true });
+    writeFileSync(join(path, 'app/file'), 'release');
+    if (before_start) utimesSync(path, 1, 1);
+  };
+  folder(`${gone}-AbC123`);
+  folder(`${process.pid}-AbC123`);
+  // The clock can jump, so the age says nothing about a folder that names a process.
+  folder(`${process.pid}-old123`, true);
+  folder('AbC123');
+  folder('old123', true);
+  folder(`${gone}-`);
+  writeFileSync(join(f.base, hidden + 'file'), 'kept');
+  let left: string[] = [];
+  try {
+    await assert.rejects(
+      install_home(f.request, {
+        ...f.deps,
+        extract: async (_archive, destination) => {
+          const own = basename(dirname(destination));
+          assert(own.startsWith(`${hidden}${process.pid}-`));
+          left = readdirSync(f.base).filter((name) => name.startsWith(hidden) && name !== own);
+          throw new Error('stop here');
+        },
+      }),
+      /stop here/,
+    );
+    const kept = [`${process.pid}-AbC123`, `${process.pid}-old123`, 'AbC123', `${gone}-`, 'file'];
+    assert.deepEqual(left.sort(), kept.map((name) => hidden + name).sort());
+  } finally {
+    await f.close();
   }
 });
 

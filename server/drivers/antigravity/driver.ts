@@ -13,6 +13,11 @@ export const antigravity_driver: AgentDriver<null> = {
   home_instructions_file: 'AGENTS.md',
   capabilities: {
     ...ACP_CHILD_CAPABILITIES,
+    sessions: {
+      ...ACP_CHILD_CAPABILITIES.sessions,
+      fixesAccessAtStart: true,
+      startsWithFullAccessUnlessTold: true,
+    },
     // agy 1.5.14 resumes itself after an async command completes, as a live ACP probe showed.
     turns: { ...ACP_CHILD_CAPABILITIES.turns, wakesOnBackgroundCompletion: true },
   },

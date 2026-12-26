@@ -87,6 +87,20 @@ def host_target() -> str:
     )
 
 
+# Before the download, this script cannot read server/installation/names.ts. This is a copy of the
+# names that it uses, in JSON form, and server/installation/names.test.ts compares the two.
+INSTALLED_NAMES: dict[str, dict[str, Any]] = {
+    "mac_home_folder": {"newest": "Library/Application Support/PanelsHome", "earlier": []},
+    "linux_home_folder": {"newest": ".local/share/panels-home", "earlier": []},
+    "home_service": {"newest": "com.panels.home", "earlier": []},
+    "command": {"newest": ".local/bin/panels", "earlier": []},
+    "mac_joined_machine_data_folder": {"newest": "Library/Application Support/Panels/executor-typescript", "earlier": []},
+    "mac_joined_machine_job": {"newest": "com.panels.executor.typescript", "earlier": []},
+    "linux_joined_machine_folder": {"newest": "panels/executor-typescript", "earlier": []},
+    "linux_joined_machine_service": {"newest": "panels-executor-typescript.service", "earlier": []},
+    "linux_protection_file": {"newest": "regular-staff.conf", "earlier": []},
+    "command_temporary_folder_prefix": {"newest": "panels-install-", "earlier": []}
+}
 # This check runs before the download, so it cannot read server/installation/service_definition.ts.
 # A test in server/installation/home.test.ts holds these names equal to that description.
 HOME_LAUNCH_AGENTS = ("", ".machine", ".backup", ".maintenance", ".stall-watchdog")
@@ -156,6 +170,56 @@ def port_is_free(port: int) -> bool:
         except OSError:
             return False
     return True
+
+
+def release_environment() -> dict[str, str]:
+    """The settings of this shell without those that change how a release runs."""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("PLAN_", "LD_", "DYLD_"))
+        and key not in ("NODE_OPTIONS", "NODE_PATH")
+    }
+
+
+class HomeDidNotAnswer(ValueError):
+    pass
+
+
+def ask_home(root: Path, request: dict[str, str]) -> dict[str, Any] | None:
+    """One answer of the home's own server/installation/home_control_main.ts. An older home has none."""
+    node = root / "app/node/bin/node"
+    program = root / "app/server/installation/home_control_main.ts"
+    if not (node.is_file() and program.is_file()):
+        return None
+    result = subprocess.run(
+        [node, "--disable-warning=ExperimentalWarning", program],
+        input=json.dumps(request),
+        stdout=subprocess.PIPE,
+        text=True,
+        env=release_environment(),
+        check=False,
+    )
+    if result.returncode or not result.stdout.strip():
+        raise HomeDidNotAnswer("The home did not answer. Read the reason above, then try again.")
+    return dict(json.loads(result.stdout.splitlines()[-1]))
+
+
+def turn_on_if_off(root: Path) -> None:
+    """A home that a person turned off starts again. Any other state changes nothing."""
+    listed = ask_home(root, {"command": "list"})
+    homes = listed["homes"] if listed else ()
+    if not any(
+        home["root"] == str(root.resolve()) and home["state"] in ("off", "partly")
+        for home in homes
+    ):
+        return
+    say("Regular Staff is already on this computer, but not all of it runs. Turning it on.")
+    answer = ask_home(root, {"command": "turn_on", "root": str(root)})
+    if answer is None or answer["answer"] != "on":
+        raise ValueError(answer["reason"] if answer else "The home did not answer.")
+    say(f"Regular Staff is on again. Open {answer['address']} on this machine.")
+    raise SystemExit(0)
 
 
 def refuse_unfinished(
@@ -246,6 +310,13 @@ def refuse_existing(
             return
     else:
         return refuse_unfinished(root, mark, written, target, remove_unfinished)
+    if (root / "data/planner.db").is_file():
+        try:
+            turn_on_if_off(root)
+        except HomeDidNotAnswer:
+            # Without its start file, the words below would tell the person to move the folder away.
+            if not definition.is_file():
+                raise
     if not (root / "data/planner.db").is_file() or not definition.is_file():
         raise ValueError(
             f"This folder already exists: {root}. Move it away, or choose another folder with --root."
@@ -304,8 +375,9 @@ def turn_on_lingering() -> None:
 
 def offer_protection() -> None:
     """One administrator command stops a plain kill from ending all services of this person."""
-    protection = f"/etc/systemd/system/user@{os.getuid()}.service.d/regular-staff.conf"
-    if os.path.exists(protection):
+    folder = Path(f"/etc/systemd/system/user@{os.getuid()}.service.d")
+    names = INSTALLED_NAMES["linux_protection_file"]
+    if any((folder / name).exists() for name in (names["newest"], *names["earlier"])):
         return
     name = pwd.getpwuid(os.getuid()).pw_name
     say(
@@ -322,7 +394,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         raise ValueError("The installation root must not contain control characters.")
     if args.command == "home":
         # A server that moved away and back is in a numbered folder. The first folder can be gone.
-        # desktop/src/this_mac/setup.ts has the same rule.
+        # desktop/src/this_computer/setup.ts has the same rule.
         numbers = [
             int(match[1])
             for entry in (root.parent.iterdir() if root.parent.is_dir() else ())
@@ -351,7 +423,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
             )
         # Two machine codes in one account would both claim the agents' account skill links. A test
         # home has its own agent folders.
-        joined = Path.home() / "Library/Application Support/Panels/executor-typescript"
+        joined = Path.home() / INSTALLED_NAMES["mac_joined_machine_data_folder"]["newest"]
         if target == "darwin" and not args.isolated_providers and os.path.lexists(joined):
             raise ValueError(
                 "This Mac already does work for another Regular Staff server. One macOS account "
@@ -1142,12 +1214,9 @@ def main() -> None:
             raise ValueError("An Apple Silicon join uses fixed paths. Omit --root.")
         if args.command == "join" and target == "darwin" and args.isolated_providers:
             raise ValueError("Isolated provider homes are a Linux join option.")
-        args.service = args.service or "com.panels.home"
-        default_root = (
-            Path.home() / "Library/Application Support/PanelsHome"
-            if target == "darwin"
-            else Path.home() / ".local/share/panels-home"
-        )
+        args.service = args.service or INSTALLED_NAMES["home_service"]["newest"]
+        home_folder = "mac_home_folder" if target == "darwin" else "linux_home_folder"
+        default_root = Path.home() / INSTALLED_NAMES[home_folder]["newest"]
         if args.command == "join":
             if args.time_zone is not None:
                 raise ValueError("Use --time-zone only for a home installation.")
@@ -1157,19 +1226,18 @@ def main() -> None:
                 )
             if target == "darwin":
                 # The join step owns the fixed paths. Preflight checks the state folder and the job.
-                default_root = (
-                    Path.home() / "Library/Application Support/Panels/executor-typescript"
-                )
-                args.service = "com.panels.executor.typescript"
+                data_folder = INSTALLED_NAMES["mac_joined_machine_data_folder"]["newest"]
+                default_root = Path.home() / data_folder
+                args.service = INSTALLED_NAMES["mac_joined_machine_job"]["newest"]
             else:
                 xdg_data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
                 if args.root is None and not xdg_data.is_absolute():
                     raise ValueError("Linux executor XDG_DATA_HOME must be absolute.")
-                default_root = xdg_data / "panels/executor-typescript"
-                args.service = "panels-executor-typescript.service"
+                default_root = xdg_data / INSTALLED_NAMES["linux_joined_machine_folder"]["newest"]
+                args.service = INSTALLED_NAMES["linux_joined_machine_service"]["newest"]
         args.root = (args.root or default_root).expanduser().absolute()
         preflight(args, target)
-        command_link = Path.home() / ".local/bin/panels"
+        command_link = Path.home() / INSTALLED_NAMES["command"]["newest"]
         if args.command == "home" and not args.skip_command_link and os.path.lexists(command_link):
             args.skip_command_link = True
             say(
@@ -1179,9 +1247,8 @@ def main() -> None:
         if args.archive is None:
             # desktop/scripts/prove_server_setup.mjs waits for this line.
             say("Looking for the newest version.")
-        with tempfile.TemporaryDirectory(
-            prefix="panels-install-", dir=temporary_folder(target)
-        ) as temporary:
+        prefix = INSTALLED_NAMES["command_temporary_folder_prefix"]["newest"]
+        with tempfile.TemporaryDirectory(prefix=prefix, dir=temporary_folder(target)) as temporary:
             # Node resolves the entry module. Keep argv on that same path even
             # when macOS supplies a /var alias for its /private/var temp folder.
             work = Path(temporary).resolve()
@@ -1201,12 +1268,7 @@ def main() -> None:
                 check_linux_contract(
                     json.loads((payload / "manifest.json").read_text())["runtime_contract"]
                 )
-            environment = {
-                key: value
-                for key, value in os.environ.items()
-                if not key.startswith(("PLAN_", "LD_", "DYLD_"))
-                and key not in ("NODE_OPTIONS", "NODE_PATH")
-            }
+            environment = release_environment()
             if args.command == "home":
                 node = payload / "node/bin/node"
                 if not node.is_file() or node.is_symlink() or not os.access(node, os.X_OK):

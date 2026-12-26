@@ -19,6 +19,7 @@ import {
   type ConnectConfig,
   type ServerHostKeyAlgorithm,
 } from 'ssh2';
+import { INSTALLED_NAMES } from './installation_names';
 import { readKnownServer, WORK_LIMIT_MS, type KnownServer } from './known_servers';
 import { readMacTailscale, type MacTailscale } from './mac_tailscale';
 import { readSetupLine, safeTailscalePage, type ServerSetupEvent } from './server_setup_lines';
@@ -447,7 +448,7 @@ if runs; then
   for second in 1 2 3; do if runs; then sleep 1; fi; done
 fi
 # An old result can be about a home that is gone.
-if [ -e "$(getent passwd panels | cut -d: -f6)/.local/share/panels-home" ]; then cat result 2>/dev/null; fi
+if [ -e "$(getent passwd panels | cut -d: -f6)/${INSTALLED_NAMES.linux_home_folder.newest}" ]; then cat result 2>/dev/null; fi
 exit 0`;
   const limits = { signal: new AbortController().signal, limit: STOP_LIMIT_MS };
   try {

@@ -14,7 +14,7 @@ import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
 import { declared_client } from '../../client_versions/identity.ts';
-import { pages_as_file_links } from '../../ios_compatibility/message_pages.ts';
+import { gets_page_links, pages_as_file_links } from '../../ios_compatibility/message_pages.ts';
 import { linked_files, resolve_linked_media } from './linked_media.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
 import type { KeptMessagePages } from '../message_pages/kept.ts';
@@ -244,7 +244,7 @@ async function finish_items(
   conversation_id: string,
   items: ConversationViewItem[],
 ): Promise<void> {
-  if (runtime.client?.kind === 'ios')
+  if (runtime.database.read((sql) => gets_page_links(sql, runtime.client)))
     for (const item of items) {
       if (item.kind !== 'row' || !item.pages) continue;
       const { sequence } = item.order;
