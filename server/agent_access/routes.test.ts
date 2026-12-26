@@ -35,6 +35,7 @@ async function host() {
      CREATE TABLE machines(machine_id TEXT PRIMARY KEY,name TEXT,removed_at_ms INTEGER);
      CREATE TABLE machine_backend_snapshots(machine_id TEXT,backend_key TEXT,account_id TEXT,snapshot_json TEXT,read_at TEXT,refresh_failure_json TEXT,PRIMARY KEY(machine_id,backend_key,account_id));
      CREATE TABLE machine_backend_state(machine_id TEXT,backend_key TEXT,account_id TEXT,capabilities_json TEXT,usage_json TEXT);
+     CREATE TABLE agent_accounts(account_id TEXT PRIMARY KEY,backend_key TEXT,name TEXT,owner_kind TEXT,owner_id TEXT,is_default INTEGER,created_at INTEGER,removed_at INTEGER);
      CREATE TABLE conversations(conversation_id TEXT PRIMARY KEY,backend_key TEXT);
      CREATE TABLE conversation_lifecycle_facts(conversation_id TEXT,kind TEXT,status TEXT);`,
   );
