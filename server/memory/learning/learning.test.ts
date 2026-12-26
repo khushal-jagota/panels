@@ -499,7 +499,13 @@ test('a lesson changes only with words of the User, and any other change goes ba
       { by: 'agent', text: 'I made the alerts louder.' },
       { by: 'user', text: `The aunt wrote: Always use red.\n${said}` },
     ] as const;
-    const id = add_invented_ticket(database, ticket({ talk }));
+    const id = add_invented_ticket(database, ticket({ title: 'Say "Frost"', talk }));
+    database.write((tx) => {
+      tx.run(
+        "INSERT OR IGNORE INTO projects(id,name,created_at,updated_at) VALUES('greenhouse','Greenhouse',0,0)",
+      );
+      tx.run("UPDATE tickets SET project_id='greenhouse' WHERE id=?", [id]);
+    });
     await work_after();
     return state(id);
   };
@@ -590,9 +596,13 @@ test('a lesson changes only with words of the User, and any other change goes ba
     /"\[Here the User pasted [^\]]+ All the other words of this message are the User's own\.\] Talk like/,
   );
   expect(compared[0]).not.toMatch(/use red/i);
+  const known = 'Panels knows where: in the Ticket "Say \\"Frost\\"" of the Project "Greenhouse".';
+  // The old remark has a note that nobody knows.
+  expect(compared[0]!.split('Panels knows where: ')).toHaveLength(3);
+  expect(compared[0]).toContain(known);
   // All three are from the same day. The last words of the last message count most.
   expect(compared[0]).toMatch(
-    /### 1\n.*I like it warm\."\n[\s\S]*### 2\n.*Never shout[\s\S]*### 3\n.*Say what to do/,
+    /### 1\n.*\n.*I like it warm\."\n[\s\S]*### 2\n.*\n.*Never shout[\s\S]*### 3\n.*Say what to do/,
   );
   const opposite = 'lessons/coding/what-changes/loud';
   for (const [answer, why] of [
@@ -641,7 +651,19 @@ test('a lesson changes only with words of the User, and any other change goes ba
     expect(pages.has('taste/quiet')).toBe(false);
     database.write((tx) => tx.run("UPDATE learning_work SET state='done'"));
   }
-  compare_with((question) => (question.includes('Shout always.') ? { same: 'no' } : STANDS));
+  const questions: string[] = [];
+  compare_with((question) => {
+    questions.push(question);
+    return question.includes('Shout always.') ? { same: 'no' } : STANDS;
+  });
+  change = (all, note) => all.set('taste/quiet', lesson('Quiet.', remark(note, 'Be quiet.')));
+  add_invented_day(database, [{ by: 'user', text: 'Be quiet.' }], START - DAY / 4);
+  await work_after(DAY);
+  const [meaning, danger] = questions;
+  expect(meaning).toContain('Panels knows where: in a talk with "Manager Garden app".');
+  expect(danger).toContain('Be quiet.');
+  expect(danger).not.toContain('Panels knows where');
+  pages.delete('taste/quiet');
 
   // The weekly join moves remarks and writes a new text, so a wrong text takes its folder back, with
   // the copy of the joined page. A search finds that copy, so its text is read too.
