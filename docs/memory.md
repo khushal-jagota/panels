@@ -208,6 +208,7 @@ A start needs much more RAM than the memory uses later. On a server with 2 GB an
 - In the first minute of the server the home still loads. If there is not at least 1 GB more than the memory needs, the server waits for that minute and looks again. The page says "Starting".
 - With too little, nothing starts. The page names the free and the needed RAM. If the memory was on, it stays chosen, and the server tries again each minute. The notes stay.
 - This is a look and not a limit. A program that takes the RAM after the look can still fill the computer.
+- If one program of GBrain ends by itself and starts again, nothing looks at the RAM before that start.
 
 ## The iPhone app
 
