@@ -6,7 +6,7 @@ export function printScene(art: HTMLElement, character: AvatarCharacter | undefi
   let h = 0;
   function draw() {
     // One picture serves each width, because the scene moves its stars and hills with the width it gets.
-    art.innerHTML = character && h ? scene(RAIL_MAX_WIDTH, h, character, !!art.closest("[data-stacked]")) : "";
+    art.innerHTML = character && h ? scene(RAIL_MAX_WIDTH, h, character, !!art.closest("[data-stacked]"), true) : "";
     // The card shows the right end at full size, and cuts the rest.
     art.firstElementChild?.setAttribute("preserveAspectRatio", "xMaxYMax slice");
   }

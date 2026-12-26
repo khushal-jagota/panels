@@ -157,12 +157,12 @@ function draft_of_field(sql: ReadSql, ticket: Ticket, field: string) {
   return stage && is_draft(stage) ? draft_of(sql, ticket.id, field) : null;
 }
 /** The web draws the message itself, with Send. */
-function drawn_draft(sql: ReadSql, ticket: Ticket, field: string): { draft?: string } {
+export function drawn_draft(sql: ReadSql, ticket: Ticket, field: string): { draft?: string } {
   const draft = draft_of_field(sql, ticket, field);
   return draft ? { draft: draft.card_id } : {};
 }
 /** A Worker reads the parts of its card, and not how the card looks. */
-function read_card(sql: ReadSql, ticket: Ticket, field: string, reader: Principal) {
+export function read_card(sql: ReadSql, ticket: Ticket, field: string, reader: Principal) {
   const filed = filed_card(sql, ticket, field);
   return filed && reader.kind === 'ticket'
     ? { ...filed, card: { ...filed.card, design: null } }

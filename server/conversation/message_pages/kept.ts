@@ -24,16 +24,26 @@ const MOST_BYTES = 64 * 1024 * 1024;
 /** What a page shows or runs. A page can send what it holds, so it gets no other file. */
 const PART_OF_A_PAGE = /^(?:image|font|audio|video)\/|^text\/(?:css|html|javascript|vtt)\b/;
 
-/** One copy: the HTML that it has, and how many files it does not have. */
+/** One copy: the HTML and the files that it has, and how many files it does not have. */
 interface Copy {
   readonly html: string;
+  /** The files in the copy, for a later try. Empty when no file can still come. */
+  readonly files: ReadonlyMap<string, Buffer>;
   /** Files that can still come. */
   readonly missing: number;
   /** Files that do not fit. A new try cannot change that. */
   readonly too_large: number;
 }
 
-const NOTHING_TO_WAIT_FOR: Copy = { html: '', missing: 0, too_large: 0 };
+/** A page while its copy can still change. */
+interface Tries {
+  /** Another machine wrote the page and the first try is not made, so the home can hold an old file. */
+  waiting: boolean;
+  copy: Copy | null;
+  /** A reader got the copy, so a later try only adds the files that it does not have. */
+  shown: boolean;
+}
+const NOTHING_TO_WAIT_FOR: Copy = { html: '', files: new Map(), missing: 0, too_large: 0 };
 
 /** The address of HTML that stands in the text itself. Its pictures count from the agent's folder. */
 function written_address(agent: Principal): string {
@@ -53,8 +63,7 @@ export class KeptMessagePages {
   readonly #files: ConversationMessageFiles;
   readonly #timers = new Set<NodeJS.Timeout>();
   readonly #work = new Map<string, Promise<Copy | null>>();
-  /** Pages of another machine before their first try, when the home can hold an old file. */
-  readonly #waiting = new Set<string>();
+  readonly #tries = new Map<string, Tries>();
   #closed = false;
 
   constructor(database: Database, db_path: string, files: ConversationMessageFiles) {
@@ -75,10 +84,11 @@ export class KeptMessagePages {
     for (const place of pages.keys()) {
       const page = { sequence, place };
       const key = copy_id_of(conversation_id, page);
-      if (!at_home) this.#waiting.add(key);
+      const state: Tries = { waiting: !at_home, copy: null, shown: false };
+      this.#tries.set(key, state);
       for (const [index, wait] of tries.entries())
         this.#later(wait, async () => {
-          this.#waiting.delete(key);
+          state.waiting = false;
           if (index === tries.length - 1) await this.#keep_until_whole(conversation_id, page);
           else await this.#keep(conversation_id, page);
         });
@@ -90,19 +100,29 @@ export class KeptMessagePages {
     const key = copy_id_of(conversation_id, page);
     const running = this.#work.get(key);
     if (running) return running;
-    const work = this.#copy(conversation_id, page, before).finally(() => this.#work.delete(key));
+    const tries = this.#tries.get(key);
+    const work = this.#copy(conversation_id, page, before ?? (tries?.shown ? tries.copy : null))
+      .then((copy) => {
+        if (tries && copy) tries.copy = copy;
+        return copy;
+      })
+      .finally(() => this.#work.delete(key));
     this.#work.set(key, work);
     return work;
   }
 
   /** A reader can come before the copy, or after a restart that ended the tries. */
   async keep_if_missing(conversation_id: string, page: MessagePageKey): Promise<void> {
+    const key = copy_id_of(conversation_id, page);
+    // A copy that is being made can replace the one that this reader would get.
+    await this.#work.get(key)?.catch(() => null);
+    const tries = this.#tries.get(key);
     try {
       this.#files.path_of(conversation_id, page_file_id(page));
     } catch {
-      if (!this.#waiting.has(copy_id_of(conversation_id, page)))
-        await this.#keep(conversation_id, page);
+      if (!tries?.waiting) await this.#keep(conversation_id, page);
     }
+    if (tries?.copy?.html) tries.shown = true;
   }
 
   async close(): Promise<void> {
@@ -119,10 +139,10 @@ export class KeptMessagePages {
     before: Copy | null = null,
   ) {
     const copy = await this.#keep(conversation_id, page, before);
-    if (copy?.missing === 0) return;
     const wait = MISSING_AGAIN_MS[tried];
-    if (wait !== undefined)
-      this.#later(wait, () => this.#keep_until_whole(conversation_id, page, tried + 1, copy));
+    if (copy?.missing === 0 || wait === undefined)
+      this.#tries.delete(copy_id_of(conversation_id, page));
+    else this.#later(wait, () => this.#keep_until_whole(conversation_id, page, tried + 1, copy));
   }
 
   #later(wait: number, run: () => Promise<void>): void {
@@ -146,13 +166,18 @@ export class KeptMessagePages {
       return page && agent && { page, agent };
     });
     if (!found) return NOTHING_TO_WAIT_FOR;
+    if (before?.missing === 0) return before;
     const { page, agent } = found;
     const read = (address: string, most_bytes = MOST_BYTES) =>
       read_file_for_agent(this.#database, this.#db_path, agent, address, most_bytes);
-    const read_part = async (address: string, most_bytes: number) =>
-      PART_OF_A_PAGE.test(file_type(address).mime)
-        ? read(address, Math.min(most_bytes, MOST_BYTES))
-        : null;
+    const files = new Map(before?.files);
+    const read_part = async (address: string, most_bytes: number) => {
+      if (!PART_OF_A_PAGE.test(file_type(address).mime)) return null;
+      const contents =
+        files.get(address) ?? (await read(address, Math.min(most_bytes, MOST_BYTES)));
+      if (contents && contents !== 'too_large') files.set(address, contents);
+      return contents;
+    };
     const address = 'html' in page ? written_address(agent) : file_address(page.address);
     // The file can change while a picture is missing, and the copy stays as it was sent.
     const source = before?.html ?? ('html' in page ? page.html : address && (await read(address)));
@@ -165,7 +190,12 @@ export class KeptMessagePages {
       most: MOST_BYTES,
       too_large,
     });
-    const copy = { html, missing: missing.size, too_large: too_large.size };
+    const copy: Copy = {
+      html,
+      files: missing.size ? files : new Map(),
+      missing: missing.size,
+      too_large: too_large.size,
+    };
     // The earlier copy stays, but only a file that can still come is worth a new try.
     if (before && copy.missing + copy.too_large >= before.missing + before.too_large)
       return { ...before, missing: copy.missing };
