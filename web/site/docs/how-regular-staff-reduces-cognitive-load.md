@@ -1,9 +1,23 @@
 ---
-description: How Regular Staff is designed, shown on one day with many agents.
+description: Your attention goes to the right place, at the right level, for the right problem.
 ---
-One agent is easy to follow. With twenty, you start to carry a list in your head: who does what, what waits for you, what you already read. Regular Staff is designed to carry that list for you.
+Cognitive load is what you have to hold in your head while you work. Regular Staff holds it for you, so your attention goes to the right place, at the right level, for the right problem. This is what we designed the whole app around.
 
-Here is one day with many agents, and what we decided for each moment.
+One agent is easy to follow. With twenty, you start to carry a list in your head: who does what, what waits for you, what you already read. Regular Staff carries that list.
+
+## You go straight to the problem
+
+You do not have to find out who to talk to. If a design needs you, you are with the agent that made the design, and the design is in front of you. You say what is wrong, press a button, and do not think about anything else. The next card can be a question about a contract, with the agent that wrote the contract.
+
+So you work at a higher level, but you are not at the top, waiting for reports from below. You are at the actual problem for as long as it needs you or as long as you like, and then you are out of it again.
+
+## The tenth agent does not wait for you
+
+With ten chats, the tenth agent often stands still, because you are still reading the other nine. So each new agent gives you less.
+
+Here most of the work does not pass through you. Agents [[How the work gets good|check each other's work]], and they [[How Regular Staff becomes more autonomous without you losing control|need you less over time]]. Only what needs you takes your time, so you can add an agent without following one more chat.
+
+The rest of this page is one day with many agents, and what we decided for each moment.
 
 ## You look up
 
@@ -17,7 +31,7 @@ You know who it is before you read the name. Each [[Managers|Manager]] gets its 
 
 You open a Manager, and what matters for its work is in front of you. The Manager arranges its own page: a shop shows its orders, and a trip shows its dates. We gave up pages that all look the same.
 
-You do not have to remember to look up the numbers. Connect a service one time in [[Connections]], and a chart can collect them from there by itself. New numbers come once a day, or when you ask. We gave up numbers to the minute.
+You do not have to remember to look up the numbers. Connect a service one time in [[Connections]], and a chart can collect them from there by itself. New numbers come once a day, or when you ask, so a page does not call you back every minute.
 
 ![A chart on the page of a Manager: the orders of each day, and 37 today so far.](chart)
 

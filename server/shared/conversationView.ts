@@ -525,6 +525,8 @@ export type LinkedMedia = Record<
 
 export interface ConversationViewRow {
   linked_media?: LinkedMedia;
+  /** The places of the live pages in this message. The home keeps a copy of each one. */
+  pages?: number[];
   kind: 'row';
   key: string;
   row_kind: ViewRowKind;
@@ -694,6 +696,8 @@ export interface ConversationViewStatus {
   live_output: ViewLiveOutput | null;
   live_tool_key: string | null;
   live_tool_progress: ViewBodyReference | null;
+  /** "sequence:place" of each live page that has the User's answer. */
+  answered_pages: string[];
 }
 
 export interface ConversationViewSnapshot {

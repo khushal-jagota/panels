@@ -1,4 +1,5 @@
 import { ownerReceipt } from '../core/authority/logic.ts';
+import { require_unanswered, save_page_answers } from '../conversation/message_pages/data.ts';
 import { answer_at_acceptance } from './acceptance.ts';
 import { own_recipient_delivery } from './lifetime.ts';
 import { OwnerSendRefusalReason, type OwnerSendOutcome } from './contracts.ts';
@@ -34,9 +35,11 @@ function refusal_for_error(error: unknown): Record<string, unknown> {
         ? OwnerSendRefusalReason.conversation_save_failed
         : code === 'not_found'
           ? OwnerSendRefusalReason.recipient_unavailable
-          : code === MACHINE_UNAVAILABLE
-            ? OwnerSendRefusalReason.machine_unavailable
-            : OwnerSendRefusalReason.refused_before_acceptance,
+          : code === 'page_answered'
+            ? OwnerSendRefusalReason.page_answered
+            : code === MACHINE_UNAVAILABLE
+              ? OwnerSendRefusalReason.machine_unavailable
+              : OwnerSendRefusalReason.refused_before_acceptance,
     reason: error instanceof Error ? error.message : String(error),
   };
 }
@@ -111,7 +114,9 @@ export function run_owner_send(
   send: SendOperation,
   client: ClientIdentity | null = null,
 ): Promise<Delivery> {
-  const message_id = body.sender_message_id;
+  const { sender_message_id: message_id, answers_page } = body;
+  if (answers_page && body.conversation_id === null)
+    throw new HttpError(422, 'an answer to a page needs its conversation');
   if (!ownerReceipt(principal) || message_id === null) return send(body, null);
   // An app update between two tries can add the name, and the message is still the same one.
   const { provided_fields, sender_label: _label, notification_name, ...parsed } = body;
@@ -137,6 +142,8 @@ export function run_owner_send(
       const deliver = (recording_receipt: NativeMessageOperation) =>
         own_recipient_delivery(system, async () => {
           try {
+            if (answers_page)
+              database.read((sql) => require_unanswered(sql, body.conversation_id!, answers_page));
             return await send(body, { ...recording_receipt, notification_reply });
           } catch (error) {
             // A home that stops did not refuse the message, so a repeat of it can still be accepted.
@@ -163,6 +170,7 @@ export function run_owner_send(
         submission_id: message_id,
         in_admission: (tx, conversation_id) => {
           save_request(tx, conversation_id, message_id, digest);
+          if (answers_page) save_page_answers(tx, body.conversation_id!, answers_page, message_id);
           if (body.reconciles_sequence !== null)
             stop_push_of_resent_reply(tx, {
               conversation_id,

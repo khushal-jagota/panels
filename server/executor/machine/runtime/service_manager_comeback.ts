@@ -65,6 +65,8 @@ export function remove_service_manager_comeback(unit: string): void {
   try {
     write_line(unit, null);
   } catch (error) {
+    // Without cron there is no line.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     // Without its unit file the line does nothing.
     console.error('The crontab line of Regular Staff stays:', error);
   }

@@ -85,6 +85,7 @@ struct ConversationTailWaits {
         // the box, so its reason stays.
         if conversationID != nil { composer.sendError = nil }
         saveDisplay(force: true)
+        laterDisplaySave?.cancel(); laterDisplaySave = nil
         conversationID = id
         conversationMachineId = nil
         items = []; expandedBodies = [:]; status = nil; older = nil; earlierRows = []
@@ -114,6 +115,8 @@ struct ConversationTailWaits {
     }
     @ObservationIgnored private var displayEncodingTask: Task<Void, Never>?
     @ObservationIgnored private var pendingDisplayWrite: DisplayWrite?
+    @ObservationIgnored private var laterDisplaySave: Task<Void, Never>?
+    @ObservationIgnored private var lastDisplayBytes = 0
     private var pageProjectionVersion: Int?
     private var currentRemoteKeys: Set<String> = []
     private var scopeKeys: [ConversationCursor.Scope: Set<String>] = [:]
@@ -337,8 +340,10 @@ struct ConversationTailWaits {
     }
     func saveDisplay(force: Bool = false, withoutRows: Bool = false) {
         let loaded = loadedConversationID == conversationID && loadedLens == lens
-        guard let api = composer.persistenceAPI, let id = conversationID, let status, loaded || withoutRows,
-              force || Date().timeIntervalSince(lastDisplaySave) >= DisplayCacheConfiguration.checkpointInterval else { return }
+        guard let api = composer.persistenceAPI, let id = conversationID, let status, loaded || withoutRows else { return }
+        let wait = DisplayCacheConfiguration.checkpointInterval(savedBytes: lastDisplayBytes) - Date().timeIntervalSince(lastDisplaySave)
+        guard force || wait <= 0 else { saveDisplayLater(wait); return }
+        laterDisplaySave?.cancel(); laterDisplaySave = nil
         let stale = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: status.rest,
             pendingPermission: pendingRequests.first { $0.kind == "permission" },
             pendingUserInput: pendingRequests.first { $0.kind == "user_input" })
@@ -350,6 +355,16 @@ struct ConversationTailWaits {
         if displayEncodingTask != nil { pendingDisplayWrite = write }
         else { encodeDisplay(write) }
     }
+    /// The last frame of a turn can come just after a save, and no other frame may follow it.
+    private func saveDisplayLater(_ wait: TimeInterval) {
+        guard laterDisplaySave == nil else { return }
+        laterDisplaySave = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            guard let self else { return }
+            self.laterDisplaySave = nil
+            self.saveDisplay(force: true)
+        }
+    }
     #if DEBUG
     func finishDisplayWrites() async {
         while let task = displayEncodingTask { await task.value }
@@ -360,8 +375,12 @@ struct ConversationTailWaits {
     /// Keep the last checkpoint alive through Back. A changed reader still rejects old bytes.
     private func encodeDisplay(_ write: DisplayWrite) {
         displayEncodingTask = Task {
-            let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(write.snapshot) }.value
+            let data = await Task.detached(priority: .utility) {
+                let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
+                return try? encoder.encode(write.snapshot)
+            }.value
             if let data, write.generation == self.readerGeneration {
+                self.lastDisplayBytes = data.count
                 store.enqueueCacheResponse(server: write.server, id: write.id, data: data)
             }
             self.displayEncodingTask = nil
@@ -802,6 +821,13 @@ struct ConversationTailWaits {
     private var liveConversationID: String?
     private var liveReference: ConversationBodyReference?
 
+    private struct LayoutInput: Equatable {
+        let rows: [ConversationRow]
+        let lens: ConversationLens
+        let openedTurns: [Int: String]
+        let backgroundKey: String?
+    }
+    @ObservationIgnored private var projectedLayoutInput: LayoutInput?
     @ObservationIgnored private var projectedLayout = ConversationThreadLayout(rows: [], lens: .focus)
     @ObservationIgnored private var projectedCommandNames: [String: String] = [:]
     @ObservationIgnored private var projectedTurnDurations: [String: Double] = [:]
@@ -823,8 +849,12 @@ struct ConversationTailWaits {
         for item in items where item.kind == "turn" {
             if let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
         }
-        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens, openedTurns: openedTurns,
-                                                   backgroundKey: backgroundTurnKey(lastKnownStatus))
+        let input = LayoutInput(rows: projectedRows, lens: lens, openedTurns: openedTurns, backgroundKey: backgroundTurnKey(lastKnownStatus))
+        // The thread compares its rows by their layout, so rows that did not change keep it.
+        if input != projectedLayoutInput {
+            projectedLayoutInput = input
+            projectedLayout = ConversationThreadLayout(rows: input.rows, lens: input.lens, openedTurns: input.openedTurns, backgroundKey: input.backgroundKey)
+        }
         var names: [String: String] = [:], durations: [String: Double] = [:]
         var lastCommand: String?
         for item in items {
@@ -1183,12 +1213,8 @@ struct ConversationTailWaits {
     func acknowledgeOpenChat(active: Bool, using service: any ConversationServing) async {
         guard !Task.isCancelled, let boundary = openReadBoundary(active: active) else { return }
         if let api = composer.persistenceAPI {
-            let generation = readerGeneration
-            do {
-                try await outbox.enqueueMarkRead(owner: composer.persistenceOwner, conversationID: boundary.conversationID, through: boundary.throughSequence, api: api)
-                guard generation == readerGeneration, conversationID == boundary.conversationID else { return }
-                advanceReadPoint(boundary.throughSequence)
-            } catch { self.error = error.localizedDescription }
+            outbox.readOpenChat(owner: composer.persistenceOwner, conversationID: boundary.conversationID, through: boundary.throughSequence, api: api)
+            advanceReadPoint(boundary.throughSequence)
             return
         }
         let generation = readerGeneration
@@ -1201,6 +1227,7 @@ struct ConversationTailWaits {
             // next new row or opening, never a poll alone.
         }
     }
+    func leaveOpenChat() async { await outbox.saveOpenReads() }
     private func advanceReadPoint(_ through: Int) {
         if readPositionConversationID != conversationID {
             readPositionConversationID = conversationID
@@ -1553,8 +1580,10 @@ struct ConversationTailWaits {
         guard liveTextRead == nil else { liveTextAgain = true; return }
         guard !(id == liveConversationID && output.reference == liveReference && liveRow != nil) else { return }
         let generation = readerGeneration
+        // Text of one version only grows, so only its new part is read.
+        let start = liveRow?.text ?? ""
         liveTextRead = Task { [weak self] in
-            let text = try? await service.conversationLiveText(id, reference: output.reference)
+            let text = try? await service.conversationLiveText(id, reference: output.reference, after: start)
             guard let self else { return }
             self.liveTextRead = nil
             let again = self.liveTextAgain

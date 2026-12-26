@@ -679,6 +679,16 @@ final class OutgoingStore {
                 readConversationID: conversationID, readThroughSequence: through), server: server)
         }
     }
+    /// The home has this read point. It replaces the older ones of the conversation, so one stays.
+    func saveSentRead(server: String, owner: ConversationOwner?, conversationID: String, through: Int, now: Date = .now) throws {
+        try transaction(server) {
+            let rows = try summaries(server: server, conversationID: conversationID).filter { $0.kind == "markRead" && !$0.refused }
+            if rows.contains(where: { $0.state == "sent" && ($0.ownerReadThroughSequence ?? 0) >= through }) { return }
+            for row in rows where (row.ownerReadThroughSequence ?? 0) <= through { try delete(server: server, id: row.id) }
+            try insert(PendingWork(id: UUID().uuidString, created: now, kind: .markRead, state: .sent, owner: owner, completed: now,
+                readConversationID: conversationID, readThroughSequence: through), server: server)
+        }
+    }
     /// Upload checkpoints commit before a PUT or submit can use their identity.
     func saveVideoDelivery(_ delivery: VideoDeliveryState, server: String, id: String) throws {
         try transaction(server) {
@@ -722,6 +732,13 @@ final class OutgoingStore {
             guard let row = try metadata(server, id) else { throw StoreError.missingWork }
             if restoreRejectedMessageDraft, let work = try work(server: server, id: id) {
                 try restoreMessageDraft(work, server: server, restoredAt: row.completed ?? now)
+            }
+            if state == .sent, row.kind == "markRead", let readID = row.conversationID {
+                let through = row.ownerReadThroughSequence ?? 0
+                for old in try summaries(server: server, conversationID: readID)
+                where old.kind == "markRead" && old.state == "sent" && old.id != id && (old.ownerReadThroughSequence ?? 0) <= through {
+                    try delete(server: server, id: old.id)
+                }
             }
             if state == .sent, row.kind == "askAnswer" { try clearAcceptedAnswerDraft(server: server, id: id) }
             if state == .sent, let decisionDraft,

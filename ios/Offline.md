@@ -5,8 +5,9 @@ conversation display in one SwiftData database in Application Support. The
 navigation view restores admitted display, including reduced patches.
 Conversation display retains bounded history. Saved display remains stale and
 supplies neither subscription coverage nor read credit. Fresh subscriptions establish their
-own authority. Navigation and conversation owners checkpoint during updates and
-on background entry.
+own authority. Navigation and conversation owners checkpoint at most once in 30
+seconds during updates, and when the person leaves the screen or the app. A larger
+conversation waits longer, up to two minutes.
 
 The current owner reference in the navigation view selects the conversation on
 screen. A replacement or a cleared reference supersedes saved transcript and
@@ -135,9 +136,9 @@ Tailscale tunnel off and on with Darwin notifications (`ConnectionTestHooks`).
 loopback stub.
 
 Successful reads publish before serial background cache writes. Bounded pending
-work coalesces replacements by server and key. An identical response still refreshes
-its saved date. Cache errors remain separate from saved-work errors. A failed save
-keeps its warning until that save works, its record is removed, or a message, answer or
+work coalesces replacements by server and key. An identical response refreshes
+its saved date only after five minutes. Cache errors remain separate from saved-work
+errors. A failed save keeps its warning until that save works, its record is removed, or a message, answer or
 decision takes its words into the outbox. Approval
 preparation, the approval commit and background delivery writes run off the main
 actor. Outbox mutations share one serialized transaction path for sequence
@@ -146,7 +147,9 @@ cleanup. A plain draft save does not wake saved-work observers.
 
 Responses are bounded to 96 entries and 16 MiB across servers. A response larger
 than the budget is not cached. Drafts and outgoing work are separate records and
-are never removed by this eviction. Everything is partitioned by server origin;
+are never removed by this eviction. The writer reads the sizes once for each launch
+and then keeps them in memory, so a save does not read the other pages. The phone
+keeps API answers out of the web cache of iOS. Everything is partitioned by server origin;
 changing the server address cannot send one server's work to another server.
 
 The store has one schema, in the `PanelsPhoneStore` folder. At launch the app
@@ -345,8 +348,13 @@ an upload.
 ## Reads
 
 Mark read, from a Review card or an open conversation, moves the read point on
-screen at once and joins the outbox. Each conversation keeps one waiting read, at
-the highest point. A Review message card leaves at once and stays hidden until the
+screen at once. From a Review card it joins the outbox. An open conversation keeps
+its newest point in memory and sends it at most once in ten seconds. When the person
+leaves the chat or the app, the phone saves the point: as sent, or as waiting work if
+the server does not have it yet. The point joins the outbox at once when a send
+fails. If iOS stops the app before the person leaves, the phone does not have that
+point, so with no connection the chat can show as unread again. Each conversation keeps one waiting read and one sent read, at the
+highest point. A Review message card leaves at once and stays hidden until the
 server's read point catches up; a newer message brings it back.
 
 ## Decisions
