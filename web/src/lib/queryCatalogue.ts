@@ -272,6 +272,7 @@ export const queries = {
   agentSignIns: () => jsonQuery<{ sign_ins: import("./cloud/setupSteps").AgentSignIn[] }>(["agent-sign-ins"], "/api/agent-sign-ins"),
   /** The setup card of the chat that waits for this task. Null when no agent asked for it. */
   cloudSetupCard: (ticketId: string) => jsonQuery<{ card: import("../../../server/shared/conversationView").ConnectionCardRowBody | null }>(["cloud-setup-card", ticketId], `/api/cloud-setup/tickets/${encodeURIComponent(ticketId)}`),
+  commandApprovalCard: (ticketId: string) => jsonQuery<{ card: import("../../../server/shared/conversationView").ConnectionCardRowBody | null }>(["command-approval-card", ticketId], `/api/command-approvals/tickets/${encodeURIComponent(ticketId)}`),
   savedKeys: () => queryOptions({ queryKey: ["saved-keys"], queryFn: readSavedKeys, retry: false }),
   connectionCatalog: () => queryOptions({
     queryKey: ["connection-catalog"], queryFn: readServiceCatalog, staleTime: Infinity, retry: false, meta: { followsChangeStream: false }
@@ -286,5 +287,12 @@ export const queries = {
   connectionDangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["connection-dangerous-mode"], "/api/connections/dangerous-mode"),
   dangerousMode: () =>
-    jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode")
+    jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode"),
+  agentAccess: () =>
+    jsonQuery<import("../../../server/agent_access/contracts").AgentAccessResponse>(["agent-access"], "/api/agent-access"),
+  // Each start asks again, because the answer can change while the app is closed.
+  agentAsksFirst: () => ({
+    ...jsonQuery<{ asks_first: boolean; version: string }>(["agent-asks-first"], "/api/agent-access/asks-first"),
+    meta: { resourceBody: true, savedForNextLaunch: false }
+  })
 };

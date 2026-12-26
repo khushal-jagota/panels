@@ -124,7 +124,7 @@ after `sh` to choose the home's time zone.
 
 The script looks at the server before its first change. It changes nothing if a home is already
 there, also under another user, if port 8767 is in use, if Tailscale Serve already shares
-something at the same address, or if the server is too small. It needs 9 GB of free disk and
+something at the same address, or if the server is too small. It needs 3 GB of free disk and
 2 GB of memory. If a setup did not finish, run the command again. It continues also after a lost
 connection or a stop during the install. After a restart of the server during the install, the installer
 first removes what the broken install left. It refuses if an install still runs or if the folder holds

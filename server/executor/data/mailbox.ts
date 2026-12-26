@@ -140,7 +140,9 @@ function insert(
       command.command_id,
       incarnation,
       // The legacy read_model_list storage bucket also holds non-native mailbox work.
-      child?.operation === 'prepare_steer_files' ? 'read_model_list' : operation(command),
+      child?.operation === 'prepare_steer_files' || child?.operation === 'change_access'
+        ? 'read_model_list'
+        : operation(command),
       child?.child.conversation_id ?? null,
       child?.child.child_id ?? null,
       turn_number,

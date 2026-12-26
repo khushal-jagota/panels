@@ -410,7 +410,12 @@ export function conversation_event_payload_from_canonical_json(
         fate: choice(stored.fate === undefined ? 'applied' : stored.fate, AnswerFate, 'AnswerFate'),
         answer_id: stored.answer_id as string | null | undefined,
         operation_id: stored.operation_id as string | null | undefined,
-        answered_by_dangerous_mode: stored.answered_by_dangerous_mode === true,
+        answered_by:
+          stored.answered_by_dangerous_mode === true
+            ? 'dangerous_mode'
+            : stored.answered_by_time_limit === true
+              ? 'time_limit'
+              : null,
       });
     case 'answer_applied':
       return new E.AnswerAppliedEventPayload({ answer_id: text(stored, 'answer_id') });
@@ -541,6 +546,7 @@ export function conversation_event_payload_from_canonical_json(
         ticket_id: text(stored, 'ticket_id'),
         ticket_title: text(stored, 'ticket_title'),
         field_label: text(stored, 'field_label'),
+        ...('text' in stored ? { text: optionalText(stored, 'text') } : {}),
       });
     case 'proposal_decided': {
       const decision = text(stored, 'decision');
@@ -722,7 +728,7 @@ export function conversation_event_payload_json_object(
         option_id: payload.option_id,
         ...(payload.answer_id === null ? {} : { fate: payload.fate, answer_id: payload.answer_id }),
         ...(payload.operation_id === null ? {} : { operation_id: payload.operation_id }),
-        ...(payload.answered_by_dangerous_mode ? { answered_by_dangerous_mode: true } : {}),
+        ...(payload.answered_by === null ? {} : { [`answered_by_${payload.answered_by}`]: true }),
       };
     case 'answer_applied':
       return { answer_id: payload.answer_id };
@@ -801,6 +807,7 @@ export function conversation_event_payload_json_object(
         ticket_id: payload.ticket_id,
         ticket_title: payload.ticket_title,
         field_label: payload.field_label,
+        ...(payload.text === undefined ? {} : { text: payload.text }),
       };
     case 'proposal_decided':
       return {

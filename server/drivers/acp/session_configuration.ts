@@ -6,6 +6,7 @@ import type {
 } from '@agentclientprotocol/sdk/unstable';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
 import {
+  BackendSpawnFailed,
   NeedsRebind,
   PromptWriteFailed,
   SessionLoadFailed,
@@ -114,6 +115,20 @@ export class AcpSessionConfiguration {
       throw new ConfigurationNotApplied(acp_error_text(error), { cause: error });
     } finally {
       clearTimeout(timer);
+    }
+  }
+  /** Without its mode the agent can do more than the User chose, so it does not start. */
+  async start_mode(modeId: string): Promise<void> {
+    try {
+      await this.configuration_request('session/set_mode', {
+        sessionId: this.bound_session(),
+        modeId,
+      });
+    } catch (cause) {
+      throw new BackendSpawnFailed(
+        `${this.flavor.label} did not take the mode that you chose in Settings. Update ${this.flavor.label}, or choose another mode.`,
+        { cause },
+      );
     }
   }
   async start_values(start: ResolvedConversationStart): Promise<void> {

@@ -5,6 +5,8 @@
     type ChatAnswersOwner, type ChatPage, type MessagePages } from "../../lib/chatPages/chatPage";
   import { pressedText, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
   import { answersIn, forgetAnswers, moveAnswers, pageAnswers } from "../../lib/htmlAnswersKept.svelte";
+  import { programAsksFirst } from "../../lib/markdown/outsidePictures";
+  import { isClosedPage } from "../../lib/proposalCard/filedHtml";
   import { sendAnswers } from "../../lib/sendAnswers";
   import AnswersBar from "../AnswersBar.svelte";
   import LivePage from "../proposalCard/LivePage.svelte";
@@ -19,8 +21,10 @@
   const owner = $derived(answersOwner?.() ?? null);
   const key = $derived(message && { sequence: message.sequence, place: page.place });
   // The page never changes in place, and a saved message is another component than a growing one.
+  /** Whether the agent that wrote the page asks first. The home says it with the copy. Without a copy, one program that asks first is enough. */
+  let closed = $state(programAsksFirst() !== false);
   const { address, id } = untrack(() => {
-    const copied = key && message!.places.includes(page.place) && (page.html === undefined || needsCopy(page.html));
+    const copied = key && message!.places.includes(page.place) && (closed || page.html === undefined || needsCopy(page.html));
     const address = copied ? copyAddress(conversationId, key) : undefined;
     return { address, id: page.html === undefined ? address! : pageName(page.html) };
   });
@@ -32,7 +36,11 @@
   onDestroy(() => reads.abort());
   let source = $state(untrack(() => page.html));
   async function read(): Promise<string> {
-    try { return source = await readCopy(address!, reads.signal); }
+    try {
+      const html = await readCopy(address!, reads.signal);
+      closed = isClosedPage(address!);
+      return source = html;
+    }
     catch (error) {
       if (page.html === undefined || reads.signal.aborted) throw error;
       return page.html;
@@ -40,7 +48,11 @@
   }
 
   const answers = $derived(answersIn(scope, id));
-  const kind = $derived(owner && source !== undefined ? answersKind(source) : null);
+  // The answers of a closed page show before they go to the agent.
+  const kind = $derived.by(() => {
+    const asked = owner && source !== undefined ? answersKind(source) : null;
+    return asked && closed ? "form" : asked;
+  });
   const sent = $derived(owner && key ? sentFromHere(owner, conversationId, key) : null);
   const isSaved = $derived(message?.answered(page.place) ?? false);
   let saved = $state.raw<AnswerFields>([]);
@@ -78,7 +90,7 @@
 <div class="chat-page" data-chat-page data-answers-scope={owner && kind ? scope : undefined} data-answered={answered ? "" : undefined}>
   <!-- A press sends the answer, and a message that still arrives has nowhere to send it. -->
   <div inert={kind === "press" && !key}>
-    <LivePage bind:this={live} {id} html={address ? undefined : page.html} read={address ? read : undefined} name={page.name} {answered} />
+    <LivePage bind:this={live} {id} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} />
   </div>
   {#if owner && key && (kind === "form" || (waits && !sending))}<AnswersBar {scope} page={id} {owner} {send} isSent={answered !== null} />{/if}
 </div>

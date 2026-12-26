@@ -56,4 +56,5 @@ Steps
   panels watch save NAME --file script.mjs --every 5
   panels watch test NAME        It wakes nobody, starts no Ticket and saves no memory.
   panels watch on NAME          Only after a good test. A changed script needs a new test, and the old text runs until then.
+                               If your program asks first, the User must allow each new text. The card waits in your chat, and the test fails until then.
 `;
