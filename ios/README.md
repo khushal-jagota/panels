@@ -675,7 +675,7 @@ Native navigation keeps its system transitions. Spinners keep their own rhythm.
 
 ### An opened iPhone Duo
 
-An opened iPhone Duo keeps the Sidebar beside the page. `PageFrame.fits` asks for a phone with a regular width and a regular height, so an iPad and a large iPhone held sideways keep the layout below. The closed phone has the layout of every other iPhone, and iOS moves its bar buttons to the side.
+An opened iPhone Duo keeps the Sidebar beside the page. `PageFrame.fits` asks for a phone with a regular width and a regular height, so an iPad and a large iPhone held sideways keep the layout below. The closed phone has the layout of every other iPhone, and iOS moves its bar buttons to the side. `barAtSide` says that they are there. Review then shows its bar with the Sidebar button and ⋯, and the message box is as wide as the page text.
 
 - `SidebarWidth` holds the widths. A drag of the edge goes from 232 to 396 points, and to the faces alone below 158. The phone remembers the width.
 - The Workers of the open Manager stand under its card (`SidebarWorkers`). A Worker page has no Back. Its Manager's card or name opens the Manager.
