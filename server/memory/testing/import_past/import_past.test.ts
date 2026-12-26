@@ -353,12 +353,15 @@ test('the tokens and the answer of Codex are written down, and its output goes o
     kind: 'writers',
     answer: 'Mine.',
   });
-  ask('An agent wrote a page about\n\n## The page\nTitle: "A \\"b\\""\nText: "One."\nEND 1');
+  const question =
+    'An agent wrote a page about\n\n## The page\nTitle: "A \\"b\\""\nText: "One."\nEND 1';
+  ask(question);
   expect(JSON.parse(readFileSync(join(place, 'second-reader.jsonl'), 'utf8'))).toEqual({
     piece: 'ticket t 1',
     title: 'A "b"',
     text: 'One.',
     answer: 'Mine.',
+    question,
   });
 });
 /** The number of pieces, from the question for the model. */

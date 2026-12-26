@@ -89,11 +89,12 @@ const finish = (out, code) => {
     const line = { piece: readFileSync(piece, 'utf8'), kind, answer };
     appendFileSync(answers, `${JSON.stringify(line)}\n`, { mode: 0o600 });
   }
-  // Panels keeps that a page was stopped, but not all that the second reader said about it.
+  // Panels keeps that a page was stopped, but not all that the second reader got and said. With the
+  // whole question, a later second reader can read the same page again.
   const page = /^Title: (".*")\nText: (".*")$/m.exec(text);
   if (kind === 'second_reader' && page && !failed && typeof answer === 'string') {
     const [title, words] = page.slice(1).map((one) => JSON.parse(one));
-    const line = { piece: readFileSync(piece, 'utf8'), title, text: words, answer };
+    const line = { piece: readFileSync(piece, 'utf8'), title, text: words, answer, question: text };
     appendFileSync(join(dirname(answers), 'second-reader.jsonl'), `${JSON.stringify(line)}\n`, {
       mode: 0o600,
     });
