@@ -22,6 +22,7 @@ import type { AgentAccountFolder } from '../../wire.generated.ts';
 import { load_executor_drivers } from '../adapters.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import { production_bindings } from '../host/entry.ts';
+import { sign_out_added_accounts } from '../removal/sign_out.ts';
 import { RemovedAccounts, TRIES } from './removed_accounts.ts';
 
 const drivers = await load_executor_drivers();
@@ -160,6 +161,7 @@ echo 'Not logged in' >&2; exit 1
   return {
     root,
     paths,
+    environment,
     adapters,
     catalog,
     removed,
@@ -296,6 +298,7 @@ test('a removed account signs out and its login goes, or home hears why not', as
   await unsaved_work();
   await links_to_a_login();
   await copies_of_a_login();
+  await a_home_that_leaves();
 }, 180_000);
 
 async function a_sign_out_that_fails() {
@@ -536,6 +539,30 @@ async function links_to_a_login() {
   ).toEqual(
     expect.arrayContaining([...with_link.filter((_, index) => index % 2 === 0), second_name]),
   );
+}
+// Risk: a person removes the home and does not read that a login can stay valid at the provider.
+async function a_home_that_leaves() {
+  const { root, paths, environment, login } = machine();
+  writeFileSync(join(root, 'bin/pi'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  login('claude', 'acc_ends');
+  writeFileSync(join(login('codex', 'acc_shared', false), 'auth.json'), '{}');
+  for (const program of ['pi_coding_agent', 'mastracode']) login(program, 'acc_stays', false);
+  const child_processes = new ChildProcesses();
+  const one_shot_children = new OneShotChildren(child_processes);
+  const open = await sign_out_added_accounts({
+    paths,
+    environment,
+    child_processes,
+    panels_server_url: 'http://127.0.0.1:9',
+    worker_supervision: uncontained_worker_supervision(one_shot_children),
+    signal: new AbortController().signal,
+    shared: [{ program: 'codex', account_id: 'acc_shared' }],
+  });
+  expect(open.map(({ program, because }) => [program, because]).sort()).toEqual([
+    ['Codex', 'shared'],
+    ['MastraCode', 'provider_not_told'],
+    ['Pi', 'provider_not_told'],
+  ]);
 }
 async function copies_of_a_login() {
   // Codex ends each saved login at the provider, so none of them may be in use somewhere else.

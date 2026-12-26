@@ -40,6 +40,7 @@ export const pi_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('pi_coding_agent'),
   client: {
     label: 'Pi',
+    offers_add_account: true,
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#d97745',
   },
