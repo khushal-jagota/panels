@@ -7,11 +7,9 @@ On a computer, it is the square button by the message box. On iPhone, it is in t
 
 It stops only that agent. If you stop a [[Managers|Manager]], its [[Workers]] go on. To stop one of them, open its chat.
 
-## What Stop does not do
+## What stays
 
-Stop does not end the work, and it does not undo it. The chat stays, and what the agent already changed stays changed.
-
-The agent now waits. A new message starts it again, from you or from another agent.
+Everything that the agent already did stays, and so does the chat. The agent now waits. A new message starts it again, from you or from another agent.
 
 **If a message of yours waits in the queue,** it goes out after Stop and starts the agent again. If you do not want that, remove it from the queue first.
 

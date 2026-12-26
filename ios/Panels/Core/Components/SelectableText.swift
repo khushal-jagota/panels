@@ -104,6 +104,12 @@ struct PanelsSelectableText: UIViewRepresentable {
         // clears the native range and menu.
         if let prepared, context.coordinator.applied === prepared.text { return }
         context.coordinator.applied = prepared?.text
+        // A reply that grows updates all its paragraphs, and iOS measures each one again.
+        let look = prepared == nil ? Look(text: text, font: font, color: color, lineSpacing: lineSpacing, tracking: tracking,
+                                          lineLimit: lineLimit, alignment: alignment) : nil
+        if let look, look == context.coordinator.look { return }
+        context.coordinator.look = look
+        context.coordinator.sizes = [:]
         let value = prepared?.text ?? attributedText()
         if !view.attributedText.isEqual(to: value) {
             context.coordinator.updating = true
@@ -124,6 +130,7 @@ struct PanelsSelectableText: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
         if let prepared { return prepared.size }
+        if let size = context.coordinator.sizes[proposal.width] { return size }
         // Unproposed (code that scrolls sideways): the whole line, rounded up, so it never breaks at a hyphen.
         let width = proposal.width ?? ceil(uiView.attributedText.size().width) + 1
         guard width.isFinite, width > 0 else { return .zero }
@@ -131,7 +138,9 @@ struct PanelsSelectableText: UIViewRepresentable {
         let occupied = uiView.attributedText.boundingRect(
             with: CGSize(width: width, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-        return CGSize(width: min(width, ceil(occupied.width)), height: ceil(size.height))
+        let fitted = CGSize(width: min(width, ceil(occupied.width)), height: ceil(size.height))
+        context.coordinator.sizes[proposal.width] = fitted
+        return fitted
     }
 
     static func dismantleUIView(_ uiView: UITextView, coordinator: Coordinator) {
@@ -204,14 +213,26 @@ struct PanelsSelectableText: UIViewRepresentable {
         }
     }
 
-    private func attributedText() -> NSAttributedString {
+    fileprivate struct Look: Equatable {
+        let text: AttributedString
+        let font: UIFont
+        let color: UIColor
+        let lineSpacing: CGFloat
+        let tracking: CGFloat
+        let lineLimit: Int?
         let alignment: NSTextAlignment
+    }
+
+    private var alignment: NSTextAlignment {
         switch multilineTextAlignment {
-        case .center: alignment = .center
-        case .trailing: alignment = layoutDirection == .rightToLeft ? .left : .right
-        case .leading: alignment = layoutDirection == .rightToLeft ? .right : .left
+        case .center: .center
+        case .trailing: layoutDirection == .rightToLeft ? .left : .right
+        case .leading: layoutDirection == .rightToLeft ? .right : .left
         }
-        return Self.nativeText(text, font: font, color: color, lineSpacing: lineSpacing, tracking: tracking, alignment: alignment)
+    }
+
+    private func attributedText() -> NSAttributedString {
+        Self.nativeText(text, font: font, color: color, lineSpacing: lineSpacing, tracking: tracking, alignment: alignment)
     }
 
     nonisolated static func nativeText(_ text: AttributedString, font: UIFont, color: UIColor, lineSpacing: CGFloat = 0,
@@ -251,6 +272,9 @@ struct PanelsSelectableText: UIViewRepresentable {
         var openURL: (URL) -> Void = { _ in }
         var menuAction: UIAction?
         var applied: NSAttributedString?
+        fileprivate var look: Look?
+        /// The measured size for each width that SwiftUI proposed, until the text changes.
+        fileprivate var sizes: [CGFloat?: CGSize] = [:]
         var updating = false
         private var selected = false
 

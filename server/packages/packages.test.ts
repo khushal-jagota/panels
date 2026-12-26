@@ -496,11 +496,15 @@ test('a Manager becomes a package, and another person gets it beside their own t
       'planner',
       'initiative_reviewer',
     ];
-    expect((await call('POST', '/packages/coding/add', {})).body.worker_types).toEqual(
-      coding_types,
-    );
+    const add_coding = async () => (await call('POST', '/packages/coding/add', {})).body;
+    const first_coding = await add_coding();
+    expect(first_coding.worker_types).toEqual(coding_types);
     initialize_worker_settings(database, config);
     expect(type_names()).toEqual(coding_types.map((worker_type) => ({ worker_type })));
+    // The home names the HTML of a card by hash. The package holds the HTML, and both are one card.
+    remove(first_coding.manager.id);
+    expect((await add_coding()).worker_types).toEqual(coding_types);
+    expect(type_names()).toHaveLength(coding_types.length);
   } finally {
     await app.close();
     service.sqlite.close();
