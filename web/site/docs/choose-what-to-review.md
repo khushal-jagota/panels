@@ -1,17 +1,17 @@
 ---
-description: Look only where your answer can still change what happens, and hand over the rest.
+description: Put your attention where it counts, and let the rest go on without you.
 ---
-You do not have to see everything. Choose the few places where your answer can still change what happens, and let your staff check the rest. Then you have time to read what reaches you, and more work goes on beside it.
+Choose the few places where your answer makes the difference. Those come to you when you are needed, and your staff takes care of all the rest. So you have time for what reaches you, and more work goes on beside it.
 
 Each [[Stages|stage]] of a piece of work has a [[Reviewers|Reviewer]]. That is you, a [[Managers|Manager]], [[The Boss]], another agent or nobody.
 
 As an example, you ask for a new sign-up screen.
 
-## Say yes before a mistake gets expensive
+## Two moments that are worth your time
 
 The sign-up screen is built in steps. First the Worker says what it will change. This is the plan. Then it builds the screen and shows it to you. In the last step it merges the change into your code.
 
-Two of these moments are worth your time:
+At two of these moments, a word from you does the most:
 
 - **The plan.** It says that new users must confirm their email address before they see anything. You did not want that. One sentence corrects it, and nothing is built yet.
 - **The finished change, before the merge.** You look at the screen and see that the button is hidden on a phone. The Worker repairs it, and your main code never had the fault.

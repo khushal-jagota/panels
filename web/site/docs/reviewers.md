@@ -1,6 +1,8 @@
 ---
-description: Who says yes at the end of each stage, and how you change it.
+description: Choose which results come to you, and who takes care of the rest.
 ---
+Reviewers decide what reaches you. The results that matter to you come to you, and somebody else takes care of the rest.
+
 At the end of each [[Stages|stage]], a [[Workers|Worker]] hands in a result. The Reviewer of that stage says yes to it, or sends it back. The Reviewer is you, the [[Managers|Manager]] of the Worker, another agent, or nobody, which the app calls **None**. For a Worker without a Manager, [[The Boss]] takes that place. You can change the Reviewer of each stage that is not finished.
 
 ## Who chose them
@@ -11,14 +13,14 @@ You do not have to. When a Manager or The Boss starts a Worker for you, it sets 
 
 | Reviewer | What happens at the end of the stage |
 | --- | --- |
-| **You** | The result waits for you in [[Review]]. |
+| **You** | The result comes to you in [[Review]]. |
 | **Manager** or **The Boss** | It reads the result, and approves it or sends it back. You do not have to do anything. |
 | **Agent** | An agent that did not do the work reads the result, and approves it or sends it back. You choose which one, such as Codex for the work of Claude. If it cannot decide, the Manager gets the result. |
 | **None** | The work goes on at once. |
 
 You can still open the Worker and decide a result that waits for the Manager.
 
-A wrong turn costs least when you see it early, so a good start is to review the plan and the finished change yourself. [[Choose what to review]] says more.
+A good start is to take the plan and the finished change yourself. These are the two moments where a word from you does the most. [[Choose what to review]] says more.
 
 ## How to change it
 
