@@ -19,6 +19,27 @@ export function revoke_agents(
   tx.run('DELETE FROM agent_launch_tokens WHERE conversation_id=?', [owner.conversation_id]);
 }
 
+/** The processes of every conversation on this account lose their rights. Returns those that run. */
+export function revoke_agents_of_account(
+  tx: TransactionSql,
+  account_id: string,
+  now: number,
+): string[] {
+  const of_account =
+    'conversation_id IN (SELECT conversation_id FROM conversations WHERE account_id=?)';
+  tx.run(
+    `UPDATE executor_child_assignments SET revoked_at_ms=? WHERE closed_at_ms IS NULL AND revoked_at_ms IS NULL AND ${of_account}`,
+    [now * 1000, account_id],
+  );
+  tx.run(`DELETE FROM agent_launch_tokens WHERE ${of_account}`, [account_id]);
+  return tx
+    .all<{ conversation_id: string }>(
+      `SELECT conversation_id FROM machine_runs WHERE stop_state<>'closed' AND ${of_account}`,
+      [account_id],
+    )
+    .map((row) => row.conversation_id);
+}
+
 export function is_revoked(sql: ReadSql, child: ChildReference): boolean {
   return (
     sql.get(

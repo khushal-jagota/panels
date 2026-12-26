@@ -52,8 +52,8 @@ enum ManagerRetirementWords {
         if !calendar.isDate(date, equalTo: now, toGranularity: .year) { style = style.year() }
         return date.formatted(style)
     }
-    static func archived(_ archivedAt: Double, done: Int, now: Date = .now, calendar: Calendar = .current, locale: Locale = .current) -> String {
-        "Archived " + archivedDay(archivedAt, now: now, calendar: calendar, locale: locale) + (done == 0 ? "" : ", " + tickets(done, "done"))
+    static func archived(_ archivedAt: Double, tickets count: Int, now: Date = .now, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        "Archived " + archivedDay(archivedAt, now: now, calendar: calendar, locale: locale) + (count == 0 ? "" : " with " + tickets(count))
     }
 }
 
@@ -68,7 +68,7 @@ struct ArchivedManagers: Decodable, Sendable {
         let title: String
         let archivedAt: Double?
         let ticketNeeds: [String: Int]?
-        var done: Int { ticketNeeds?["done"] ?? 0 }
+        var tickets: Int { ticketNeeds?.values.reduce(0, +) ?? 0 }
     }
     let managers: [Row]
 }
@@ -139,7 +139,7 @@ extension APIClient {
         return false
     }
 
-    /// One press, and the unfinished Workers go to The Boss. The answer is nil when the Manager is
+    /// One press, and all its Workers stop and stay with it. The answer is nil when the Manager is
     /// archived or gone. A lost answer proves nothing, and the server can still be stopping the
     /// Manager, so the app looks several times before it reports a failure.
     func archiveManager(_ id: String, pause: @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(3)) }) async -> String? {
@@ -148,7 +148,7 @@ extension APIClient {
         var looks = 6
         do {
             let _: Done = try await managerAnswer("\(Self.managerList)/\(id)/archive", method: "POST",
-                                                  body: JSONEncoder().encode(["tickets_to": "chief"]), timeout: RequestLimits.transfer)
+                                                  body: Data("{}".utf8), timeout: RequestLimits.transfer)
             return nil
         } catch let refusal as ManagerRefusal { failure = refusal.message; looks = 1 }
         catch { failure = ManagerRetirementWords.lostConnection }

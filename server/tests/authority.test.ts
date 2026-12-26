@@ -65,6 +65,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       get activity() {
         return memory_activity;
       },
+      check_ram: async () => {},
       run: async () => void (memory_activity = 'on'),
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],
@@ -195,6 +196,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
               try_again: () => {},
               allow_removal: () => {},
               view: () => ({ waiting: 0, set_aside: 0, first_removal: null }),
+              not_used: () => [],
             }),
           ),
           services,
@@ -291,13 +293,16 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         ['PUT', '/api/memory'],
         ['POST', '/api/memory/try-again'],
         ['POST', '/api/memory/allow-removal'],
+        ['GET', '/api/memory/learning/not-used'],
         ['POST', '/api/memory/claims/judge'],
       ] as const) {
         const refused = await app.inject({
           method,
           url,
           headers,
-          payload: url.endsWith('judge') ? { claims: [7], accepted: true } : choices,
+          ...(method !== 'GET' && {
+            payload: url.endsWith('judge') ? { claims: [7], accepted: true } : choices,
+          }),
         });
         expect(refused.json().error.code).toBe('agent_forbidden');
       }
@@ -512,6 +517,29 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     });
     expect(chief_message.statusCode).toBe(200);
     expect(chief_message.json().principal).toEqual(unidentified);
+    // Risk: Tailscale Serve also reaches loopback, and it names no login for some senders. A
+    // request that it passed on must not count as a program on this machine.
+    const passed_on = { 'x-forwarded-for': '100.64.0.9' };
+    const requests = [
+      { url: '/api/identity-proof' },
+      { method: 'PATCH' as const, url: '/api/tickets/t', payload: {} },
+      {
+        method: 'POST' as const,
+        url: '/api/messages/send',
+        payload: { target: { kind: 'chief', id: 'chief' }, message: 'Help' },
+      },
+    ];
+    for (const request of requests) {
+      for (const headers of [
+        passed_on,
+        { 'x-forwarded-host': 'panels.example' },
+        { forwarded: 'for=100.64.0.9' },
+        { ...managerHeaders, ...passed_on },
+      ])
+        expect((await app.inject({ ...request, headers })).statusCode).toBe(403);
+      const owner = { ...passed_on, 'tailscale-user-login': 'owner@example.test' };
+      expect((await app.inject({ ...request, headers: owner })).statusCode).toBe(200);
+    }
     const foreign_message = await app.inject({
       method: 'POST',
       url: '/api/messages/send',

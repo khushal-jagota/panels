@@ -1,13 +1,19 @@
 export interface TurnFacts {
   readonly awaits_worker_brief_review: boolean;
   readonly is_terminal: boolean;
+  readonly is_archived: boolean;
   readonly is_backlogged: boolean;
   readonly is_blocked: boolean;
 }
 export type TurnRefusal =
-  'brief_awaits_decision' | 'ticket_is_done' | 'ticket_is_backlogged' | 'ticket_is_blocked';
+  | 'ticket_is_archived'
+  | 'brief_awaits_decision'
+  | 'ticket_is_done'
+  | 'ticket_is_backlogged'
+  | 'ticket_is_blocked';
 
 export const TURN_REFUSAL_TEXT: Readonly<Record<TurnRefusal, string>> = {
+  ticket_is_archived: 'is archived with its Manager',
   brief_awaits_decision: 'needs a decision on the Brief from another Worker before its first turn',
   ticket_is_done: 'is Done',
   ticket_is_backlogged: 'is in the backlog',
@@ -15,6 +21,7 @@ export const TURN_REFUSAL_TEXT: Readonly<Record<TurnRefusal, string>> = {
 };
 
 export function may_start_turn(facts: TurnFacts, supervises: boolean): TurnRefusal | null {
+  if (facts.is_archived) return 'ticket_is_archived';
   // A message can start a turn without a step. It cannot replace the first review.
   if (facts.awaits_worker_brief_review) return 'brief_awaits_decision';
   if (supervises) return null;

@@ -30,7 +30,8 @@ import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
 import { GBrainClient } from './client.ts';
 import {
   DATABASE_FILES_STOP_SECONDS,
-  NOTES_FOLDER,
+  FIRST_START_BYTES,
+  LATER_START_BYTES,
   PROGRAMS_STOP_SECONDS,
   RESTART_WAITS_SECONDS,
   START_LIMIT_SECONDS,
@@ -47,6 +48,7 @@ import { MemoryPostgres } from './postgres.ts';
 import { free_port } from '../command.ts';
 import { RecordedProcesses } from './processes.ts';
 import type { ShippedPrograms } from './programs.ts';
+import { TooLittleRam } from './ram.ts';
 
 /** GBrain got no answer from this model. */
 export class SilentModel extends Error {
@@ -74,6 +76,7 @@ export interface BrainOptions {
   readonly programs: ShippedPrograms | null;
   readonly children: OwnedChildProcesses;
   readonly home_environment: Readonly<Record<string, string | undefined>>;
+  free_ram(needed_bytes: number, signal: AbortSignal): Promise<number>;
   activity_changed(): void;
 }
 type ProgramName = 'postgres' | 'server' | 'job_worker';
@@ -128,6 +131,17 @@ export class Brain {
     return this.#activity;
   }
 
+  /** Does nothing while GBrain runs. A start without enough RAM stops the whole home from answering. */
+  async check_ram(): Promise<void> {
+    if (this.#running !== null) return;
+    const { folder, gbrain_version, free_ram } = this.#options;
+    const state = this.#state;
+    const is_ready =
+      state?.gbrain_version === gbrain_version && !state.database_is_changing && !folder.loads_copy;
+    const needed = is_ready ? LATER_START_BYTES : FIRST_START_BYTES;
+    const free = await free_ram(needed, this.#closing.signal);
+    if (free < needed) throw new TooLittleRam(free, needed);
+  }
   /** Starts GBrain, or changes only what differs. After a failure, nothing runs. */
   async run(settings: BrainSettings): Promise<void> {
     try {
@@ -307,7 +321,9 @@ export class Brain {
     if (programs === null) throw new Error('This package has no programs for the memory');
     this.#set_activity('starting');
     folder.make();
+    // Programs of a home that ended suddenly still hold RAM.
     await this.#recorded.end_leftovers();
+    await this.check_ram();
     await programs.unpack(this.#closing.signal);
     const postgres = new MemoryPostgres(
       folder,
@@ -474,7 +490,8 @@ export class Brain {
       [CLAIMS_SWITCH]: String(settings.suggests_claims),
       'cycle.propose_takes.types': JSON.stringify(CLAIM_PAGE_TYPES),
       'agent.use_gateway_loop': 'true',
-      'dream.patterns.source_slug_prefix': NOTES_FOLDER,
+      // Nothing checks a theme page against the words of the User.
+      'dream.patterns.enabled': 'false',
       'cycle.timezone': settings.time_zone,
       'search.reranker.enabled': String(settings.search?.service === 'voyage'),
       ...(settings.search?.service === 'voyage' && {

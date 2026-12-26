@@ -59,6 +59,7 @@
       }
       parent.postMessage(data, "*", [...ports]);
     } else if (source === parent && parent !== window) {
+      if (data.panels === "font") document.fonts.add(new FontFace("Inter", data.bytes, { weight: "100 900" }));
       if (data.panels !== "page") return frame.contentWindow.postMessage(data, "*");
       if (!waits) return;
       waits = false;

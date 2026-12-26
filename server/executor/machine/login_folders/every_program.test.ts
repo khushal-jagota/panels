@@ -59,11 +59,12 @@ async function check(driver: LoadedExecutorDriver) {
   const bin = join(root, 'program/bin');
   for (const folder of [calls, work, bin]) mkdirSync(folder, { recursive: true });
   const executable = join(bin, manifest.executable.name);
+  const version = driver.driver_kind === 'grok_build' ? 'grok 99.0.0 (0) [unified]' : '99.0.0';
   writeFileSync(
     executable,
     `#!/bin/sh
 { env; echo "argv $*"; cat "$HERMES_HOME/auth.json"; } 2>/dev/null > "${calls}/$$"
-[ "$1" = --version ] && echo 99.0.0 && exit 0
+[ "$1" = --version ] && echo "${version}" && exit 0
 exit 1
 `,
     { mode: 0o700 },
@@ -161,6 +162,11 @@ process.exit(1);`,
       await child.stop();
     }
   };
+  /** The removal of an account finds a leftover agent by the account in its process record. */
+  const recorded_accounts = () =>
+    readdirSync(join(root, 'processes'))
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => JSON.parse(readFileSync(join(root, 'processes', name), 'utf8')).added_account);
   /** Runs one action and checks the settings of each program that it started. */
   const uses = async (what: string, account_id: string, action: () => Promise<unknown>) => {
     const outcome = await action().catch((error: unknown) => error);
@@ -206,6 +212,7 @@ process.exit(1);`,
     for (const account_id of ACCOUNTS) {
       const { reports_allowance_usage } = await ask('capabilities', account_id);
       await uses('start', account_id, () => start(account_id));
+      expect(recorded_accounts(), driver.label).toContain(`${instance_id}/${account_id}`);
       const no_home = host_with({});
       await uses('start without HOME', account_id, () => start(account_id, no_home));
       await uses('models', account_id, () => list(account_id));

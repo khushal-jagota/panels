@@ -123,6 +123,11 @@ export type MemoryProblem =
   /** Null when there is no copy at all. */
   | { readonly kind: 'old_copy'; readonly copied_at: string | null }
   | { readonly kind: 'disk_is_full' }
+  | {
+      readonly kind: 'too_little_ram';
+      readonly free_bytes: number;
+      readonly needed_bytes: number;
+    }
   | { readonly kind: 'night_failed' };
 
 export interface MemoryModelOption {
@@ -183,6 +188,15 @@ export interface LearningView {
   readonly set_aside: number;
   /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
   readonly first_removal: string | null;
+}
+/** A lesson that did not go into the memory, because a second reader gave no clear yes. */
+export interface LessonNotUsed {
+  readonly title: string;
+  readonly text: string;
+  /** Exact words of the User, and the text that they answered. */
+  readonly said: readonly { readonly words: string; readonly answered: string | null }[];
+  /** Unix seconds. */
+  readonly stopped_at: number;
 }
 /** What someone believes, as the night found it on a page. It counts only after a yes of the User. */
 export interface FoundClaim {

@@ -152,6 +152,8 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   locale: TicketLocale;
   machine_id: string;
   is_backlogged: boolean;
+  /** Unix seconds, while the Manager of the Ticket is archived. */
+  manager_archived_at: number | null;
   /** The Worker cannot look things up in the memory. The memory still learns from the Ticket. */
   without_memory: boolean;
   /** What held the Worker up, once the memory read the finished Ticket. */
