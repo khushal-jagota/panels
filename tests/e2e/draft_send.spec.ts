@@ -1,0 +1,50 @@
+/** An invented email goes from its Review card to the stand-in that takes the place of Gmail. */
+import { expect, openReviewPass, test, WAIT_MS } from './support/fixtures.ts';
+import { getJson, post } from './support/conversation.ts';
+
+const CARD = '[data-deck-item]:not([data-deck-leaving])';
+
+test('an email leaves on a press of Send and never on a key', async ({ serverFactory, newContext }) => {
+  const server = await serverFactory({
+    host: 'test_host',
+    environment: { PANELS_TEST_EMAILS: '1' },
+  });
+  const { ticket_ids } = await post(server, '/api/test/emails/seed');
+  const sent = async () =>
+    (await getJson(server, '/api/test/emails/count')).emails.map(({ input }: any) => input.subject);
+  // The seed starts with three jobs. The sixth single email after them gets no answer.
+  const [first] = ticket_ids as string[];
+  const unanswered = ticket_ids[8];
+
+  const context = await newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await openReviewPass(context, server, CARD);
+  const card = page.locator(CARD);
+  await expect(card).toContainText('lena@brightworksigns.example', { timeout: WAIT_MS });
+  await expect(card).toContainText('We want a brass sign for the door of our studio');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await card.locator('textarea').first().focus();
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(card.locator('[data-draft="send"]')).toBeEnabled();
+  expect(await sent()).toEqual([]);
+  await expect(card.locator('[data-after-send]')).toContainText('the next step is “Answers from the shops”');
+
+  await card.locator('[data-draft="send"]').dblclick();
+  await expect(card).toContainText('Garden Room on 21 January', { timeout: WAIT_MS });
+  expect(await sent()).toEqual(['A brass sign for our door']);
+  expect((await getJson(server, `/api/tickets/${first}/workspace`)).stage).not.toBe('needs_shops');
+
+  // The email goes out and no answer comes back.
+  const phone = await (await newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await phone.goto(`${server.base}/#/ticket/${unanswered}`);
+  await phone.locator('[data-draft="send"]').click({ timeout: WAIT_MS });
+  const status = phone.locator('[data-draft-state="unknown"]');
+  await expect(status).toContainText('Nobody knows if this went out.', { timeout: WAIT_MS });
+  const edge = (await phone.locator('[data-approval-block], .step-content').first().boundingBox())!;
+  for (const choice of ['[data-send-back]', '[data-draft="not_sent"]', '[data-draft="went_out"]'])
+    expect((await phone.locator(choice).boundingBox())!.x).toBeGreaterThanOrEqual(edge.x);
+  await phone.locator('[data-draft="went_out"]').click();
+  await expect
+    .poll(async () => (await getJson(server, `/api/tickets/${unanswered}/workspace`)).stage, { timeout: WAIT_MS })
+    .toBe('done');
+  expect(await sent()).toHaveLength(2);
+});
