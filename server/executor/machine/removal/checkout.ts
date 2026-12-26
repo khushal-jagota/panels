@@ -62,7 +62,9 @@ export async function checkout_only_here(
       found.push(
         `files that Git ignores: ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ` and ${ignored.length - 3} more` : ''}`,
       );
-    if ((await run('stash', 'list')).stdout.trim()) found.push('a stash');
+    const stash = await run('stash', 'list');
+    if (stash.returncode) found.push(NOT_CHECKED('Git cannot read its stash'));
+    else if (stash.stdout.trim()) found.push('a stash');
     const staged = await run('ls-files', '--stage');
     if (staged.returncode || lines(staged.stdout).some((line) => line.startsWith('160000 ')))
       found.push(NOT_CHECKED('it has submodules'));
@@ -82,6 +84,9 @@ export async function checkout_only_here(
       'refs/heads',
     );
     const head = await run('rev-parse', '--verify', '--quiet', 'HEAD');
+    // Without a first commit, it ends with 1.
+    if (branches.returncode || ![0, 1].includes(head.returncode))
+      return [...found, NOT_CHECKED('Git cannot read its branches')];
     const tips = new Map(
       lines(branches.stdout).map((line): [string, string] => {
         const at = line.indexOf(' ');
