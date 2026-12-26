@@ -7,22 +7,29 @@ struct CardDesignSource {
     let card: ProposalCard
     let page: SealedPage
     let cardCSS: String
+    /// This design cannot run closed.
+    struct StandardLook: Error {}
 
     var files: Set<String> { Set(Self.links(card.structure, card.values)) }
 
-    func read(_ design: String, theme: SealedPage.Theme, files: CardFiles) async throws -> String {
+    func read(_ design: String, theme: SealedPage.Theme, files: CardFiles) async throws -> FiledHTML {
         async let template = files.html(design)
-        var pictures: [String: String] = [:], pages: [String: String] = [:]
+        var pictures: [String: String] = [:], pages: [String: FiledHTML] = [:]
         for address in Set(card.pictureAddresses) {
             let kind = UTType(filenameExtension: (address as NSString).pathExtension)?.preferredMIMEType ?? "image/png"
             pictures[address] = "data:\(kind);base64,\(try await files.picture(address).base64EncodedString())"
         }
         for address in Set(Self.addresses(card, .html)) {
-            pages[address] = page.frame(try await files.html(address), theme: theme, holds: .part)
+            pages[address] = try await files.html(address)
         }
+        // The stricter access counts for a card with the HTML of more than one agent.
+        let filed = try await template, isClosed = filed.isClosed || pages.values.contains(where: \.isClosed)
+        // A part is a frame with scripts of ours, and they do not run there. The standard look has the same parts.
+        if isClosed, !pages.isEmpty { throw StandardLook() }
+        let frames = pages.mapValues { page.frame($0.text, theme: theme, holds: .part) }
         let picture: (String) -> String = { pictures[$0] ?? "" }
-        let parts = CardPartHTML(edited: card.editedAt != nil, picture: picture, page: { pages[$0] ?? "" })
-        return try await "<style>\(cardCSS)</style>\(CardDesign(picture: picture, part: parts.standard).fill(template, card: card))"
+        let parts = CardPartHTML(edited: card.editedAt != nil, picture: picture, page: { frames[$0] ?? "" })
+        return FiledHTML(text: "<style>\(cardCSS)</style>\(CardDesign(picture: picture, part: parts.standard).fill(filed.text, card: card))", isClosed: isClosed)
     }
 
     private static func each<Found>(_ parts: [ProposalPart], _ values: [String: PageJSON], _ find: (ProposalPart, PageJSON) -> [Found]) -> [Found] {
@@ -56,6 +63,6 @@ extension ProposalCard {
 }
 
 struct CardFiles: Sendable {
-    let html: @Sendable (String) async throws -> String
+    let html: @Sendable (String) async throws -> FiledHTML
     let picture: @Sendable (String) async throws -> Data
 }

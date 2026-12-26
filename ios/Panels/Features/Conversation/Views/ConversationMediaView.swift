@@ -370,6 +370,7 @@ private struct SealedAttachment: View {
     @State private var reloads = 0
     @State private var answersPage: String?
     @State private var missesPage = false
+    @State private var linkToOpen: URL?
     private var answersGo: AnswersGo? { AnswersGo(dock, session: reviewSession, server: LocalStore.server(store.baseURL)) }
 
     var body: some View {
@@ -387,8 +388,9 @@ private struct SealedAttachment: View {
                                 case .onlyOnTheWeb: missesPage = true
                                 case nil: break
                                 }
-                            })
+                            }, asksToOpen: { linkToOpen = $0 })
                 .missingPage($missesPage)
+                .asksToOpen($linkToOpen) { UIApplication.shared.open($0) }
             if let answersPage, case .agent(let owner, let scope)? = answersGo {
                 AnswersBar(scope: scope, page: answersPage, owner: owner)
             }

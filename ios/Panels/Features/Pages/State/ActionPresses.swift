@@ -16,6 +16,8 @@ import Observation
         let place: Place
         /// A person surely pressed this button.
         let sure: Bool
+        /// The button is in the page of an agent that asks first, so the box shows all that it sends.
+        var isClosed = false
         var pressID = UUID().uuidString
         var step = Step.asks
     }
@@ -33,16 +35,16 @@ import Observation
     init(doneTime: Duration = .milliseconds(2400)) { self.doneTime = doneTime }
 
     func press(_ act: SealedPage.Act) {
-        if let action = SavedButton.pressed(act, in: actions) { press(action, at: .drawn(act.place), sure: act.isDirect) }
+        if let action = SavedButton.pressed(act, in: actions) { press(action, at: .drawn(act.place), sure: act.isDirect, isClosed: act.isClosed) }
     }
 
     /// `sure` is false when HTML can have pressed with a focus that it moved. Then the app asks first.
-    func press(_ action: SavedButton, at place: Place = .typical, sure: Bool = true) {
+    func press(_ action: SavedButton, at place: Place = .typical, sure: Bool = true, isClosed: Bool = false) {
         // The second of two quick presses finds the first one running, done or asking.
         guard isPressable, running == nil, done?.action != action, box?.action != action else { return }
         forgetting?.cancel()
         done = nil
-        let next = Box(action: action, place: place, sure: sure)
+        let next = Box(action: action, place: place, sure: sure, isClosed: isClosed)
         if action.ask != nil || action.confirm != nil || !sure { box = next } else { box = nil; run(next, "") }
     }
 

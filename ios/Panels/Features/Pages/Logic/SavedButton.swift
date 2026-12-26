@@ -10,8 +10,10 @@ struct SavedButton: Equatable, Sendable {
     let confirm: String?
     /// The word on the button of the box.
     let go: String
+    private let step: PageJSON
 
     init(_ saved: PageJSON) {
+        step = saved["do"]
         name = saved["name"].text; label = saved["label"].text
         ask = saved["ask"].string; confirm = saved["confirm"].string
         go = saved["box_button"].string ?? (saved["do"].kind == "create_ticket" ? "Create" : "Send")
@@ -19,6 +21,23 @@ struct SavedButton: Equatable, Sendable {
 
     var question: String? {
         confirm ?? (ask == nil ? label.replacing(/(?:…|\.{3})\s*$/, with: "").replacing(/\?$/, with: "") + "?" : nil)
+    }
+
+    /// All that a press sends, with the answer in its place, as `sentLines` on the web.
+    func sends(_ answer: String) -> [ConnectionRequestData.Field] {
+        guard case .object(var all) = step else { return [] }
+        let kind = all.removeValue(forKey: "kind"), ticket = all.removeValue(forKey: "ticket")
+        if kind?.string == "send_message" { all["message"] = .string("\(all.removeValue(forKey: "text")?.text ?? "")\n\n(Button: \(label))") }
+        if case .object(let ticket) = ticket { all.merge(ticket) { step, _ in step } }
+        func filled(_ value: PageJSON) -> PageJSON {
+            switch value {
+            case .string(let text): .string(text.replacing("{answer}", with: answer.isEmpty ? "…" : answer))
+            case .array(let list): .array(list.map(filled))
+            case .object(let object): .object(object.mapValues(filled))
+            default: value
+            }
+        }
+        return ConnectionRequestData(input: (try? JSONEncoder().encode(filled(.object(all)))).map { String(decoding: $0, as: UTF8.self) }).fields
     }
 
     /// The saved action that a press in HTML names, if its button shows the saved words.

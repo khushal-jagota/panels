@@ -36,6 +36,7 @@ struct ArtifactViewerView: View {
     @State private var browser = ArtifactBrowser()
     /// The path of the open page, when it has a form that wants answers.
     @State private var answersPage: String?
+    @State private var linkToOpen: URL?
     @Environment(ReviewSession.self) private var reviewSession: ReviewSession?
     private var fadesAtFoot: Bool { if case .reviewMessage = dock { true } else { false } }
     private var answersGo: AnswersGo? { AnswersGo(dock, session: reviewSession, server: LocalStore.server(store.baseURL)) }
@@ -100,6 +101,7 @@ struct ArtifactViewerView: View {
         )) {
             Button("OK", role: .cancel) { shareError = nil }
         } message: { Text(shareError ?? "").textSelection(.enabled) }
+        .asksToOpen($linkToOpen) { UIApplication.shared.open($0) }
         .sheet(isPresented: $sharePresented) {
             if let shareDocument { ArtifactShareSheet(document: shareDocument).presentationDetents([.medium, .large]) }
             else if let shareURL { ArtifactURLShareSheet(url: shareURL).presentationDetents([.medium, .large]) }
@@ -131,13 +133,17 @@ struct ArtifactViewerView: View {
                 Text("Fit desktop").tag(true)
             }.pickerStyle(.segmented).padding(PanelsTheme.Space.md)
                 .accessibilityIdentifier("artifact-preview-width")
-            ArtifactWebView(url: pageSource?.pageURL ?? url, baseURL: store.baseURL, browser: browser, source: pageSource, desktopPreview: desktopPreview, reloadSignal: htmlReloadSignal, failed: { wait.fail(APIError(status: 0, message: $0)) }, arriving: { answersPage = nil; wait.answer(load: wait.load) }, textReady: { webReady = true; pageDrawn = true }, ready: { webReady = true; pageDrawn = true; if pageSource == nil { isFresh = true } }, reload: { reloadPreview() }, navigated: { currentHTMLURL = pageSource?.remote($0) ?? $0 }, openExternal: { UIApplication.shared.open($0) }, edgeSwipe: { back() },
+            if pageSource?.isClosed == true {
+                Text("Some parts are left out without a connection.").panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PanelsTheme.Space.md).padding(.bottom, 8)
+            }
+            ArtifactWebView(url: pageSource?.pageURL ?? url, baseURL: store.baseURL, browser: browser, source: pageSource, desktopPreview: desktopPreview, reloadSignal: htmlReloadSignal, failed: { wait.fail(APIError(status: 0, message: $0)) }, arriving: { answersPage = nil; wait.answer(load: wait.load) }, textReady: { webReady = true; pageDrawn = true }, ready: { webReady = true; pageDrawn = true; if pageSource == nil { isFresh = true } }, reload: { reloadPreview() }, navigated: { currentHTMLURL = pageSource?.remote($0) ?? $0 }, openExternal: { if pageSource?.isClosed == true { linkToOpen = $0 } else { UIApplication.shared.open($0) } }, edgeSwipe: { back() },
                             pageFailed: { pageFailed($0) }, otherFailed: { otherFailed($0) }, processEnded: { pageStopped() }, loaded: { saveCopy(page: $0, files: $1) },
                             heard: { message, page in
                                 guard let answersGo else { return nil }
                                 answersPage = page.path
                                 return KeptAnswers.shared.hear(message, in: answersGo.scope, page: page.path, name: page.lastPathComponent)
-                            })
+                            }, asksToOpen: { linkToOpen = $0 })
                 .id(renderVersion)
                 .fileWait($wait, place: pageWait, name: pageName, covers: true) { reloadPreview() }
             if let answersPage, case .agent(let owner, let scope)? = answersGo {
@@ -286,8 +292,9 @@ struct ArtifactViewerView: View {
         wait.start(); wait.fail(APIError(status: 0, message: "The preview stopped. Try loading it again."))
     }
     @discardableResult private func openCopy() async -> Bool {
+        let access = await PageAccess.shared.last(LocalStore.server(store.baseURL))
         guard pageSource == nil, let remote = try? store.client.artifactURL(target),
-              let source = ArtifactPageSource(client: store.client, target: target),
+              let source = ArtifactPageSource(client: store.client, target: target, isClosed: access?.asksFirst != false),
               await ArtifactCopies.shared.open(server: LocalStore.server(store.baseURL), id: target.id) != nil,
               pageSource == nil else { return false }
         pageSource = source; htmlURL = remote; currentHTMLURL = remote

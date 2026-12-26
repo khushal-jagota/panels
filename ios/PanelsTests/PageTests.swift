@@ -276,6 +276,14 @@ import UIKit
         XCTAssertNotEqual(tries[2].pressId, tries[3].pressId, "A refusal is an answer")
     }
 
+    /// Risk: a press in the page of an agent that asks first sends words that nobody saw.
+    @MainActor func testAPressOnAClosedPageShowsAllThatItSends() throws {
+        let look = SavedButton(try json(#"{"name":"look","label":"Look","do":{"kind":"create_ticket","at":"09:00","ticket":{"title":"Look at {answer}","brief":"Do\u202e it.","worker_type":"coding"}}}"#))
+        XCTAssertEqual(look.sends("a link").map { "\($0.name): \($0.value)" }, ["Title: Look at a link", "At: 09:00", "Brief: Do[U+202E] it.", "Worker type: coding"])
+        let next = SavedButton(try json(#"{"name":"next","label":"What next?","do":{"kind":"send_message","text":"About {answer}?"}}"#))
+        XCTAssertEqual(next.sends("").map { "\($0.name): \($0.value)" }, ["Message: About …?\n\n(Button: What next?)"])
+    }
+
     func testABlockThatThisBuildCannotDrawTakesNoSpace() throws {
         let blocks = try json(#"[{"type":"later","id":"a"},{"type":"grid","id":"b","blocks":[{"type":"later","id":"c"}]},{"type":"buttons","id":"d","actions":[]}]"#).array
         XCTAssertEqual(PagePresentation.drawn(blocks).map(\.id), ["d"])

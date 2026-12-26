@@ -131,7 +131,19 @@ private struct ActionBox: View {
         case .asks, .runs:
             let runs = box.step == .runs
             VStack(alignment: .leading, spacing: 8) {
-                if box.action.ask != nil, let question = box.action.question { Text(verbatim: question).modifier(BoxWords()) }
+                if box.action.ask != nil || box.isClosed, let question = box.action.question {
+                    Text(verbatim: box.isClosed ? HiddenCharacters.visible(question) : question).modifier(BoxWords())
+                }
+                if box.isClosed {
+                    ScrollView {
+                        ConnectionRequestFields(box.action.sends(answer.trimmingCharacters(in: .whitespacesAndNewlines))) {
+                            Text(verbatim: $0).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(width: 290).frame(maxHeight: 260).scrollBounceBehavior(.basedOnSize)
+                    .accessibilityIdentifier("action-sends")
+                }
                 HStack(spacing: 12) {
                     if let ask = box.action.ask {
                         TextField(ask, text: $answer).focused($types).submitLabel(.send)
@@ -143,7 +155,7 @@ private struct ActionBox: View {
                             // Only a sure press puts the keyboard in the answer.
                             .onAppear { types = box.sure }
                             .accessibilityIdentifier("action-answer")
-                    } else if let question = box.action.question { Text(verbatim: question).modifier(BoxWords()) }
+                    } else if !box.isClosed, let question = box.action.question { Text(verbatim: question).modifier(BoxWords()) }
                     Button(action: go) {
                         Text(verbatim: box.action.go).opacity(runs ? 0 : 1)
                             .overlay { if runs { RingSpinner(size: .compact, color: PanelsTheme.ink) } }
