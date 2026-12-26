@@ -3,11 +3,13 @@ import UIKit
 
 struct BackendSignInRequest: Identifiable {
     let id = UUID()
-    let backend: String
-    let label: String
+    let row: BackendRow
     let action: BackendSignInAction
     let machines: [BackendMachine]
     let ticked: Set<String>?
+    /// The person can keep both logins with "Add account".
+    var offersAddAccount = false
+    var label: String { row.fullLabel }
 }
 
 struct BackendSignInSheet: View {
@@ -27,8 +29,8 @@ struct BackendSignInSheet: View {
 
     private var title: String {
         switch request.action {
-        case .signIn: "Sign in to \(request.label)"
-        case .signOut: "Sign out of \(request.label)"
+        case .signIn: "Sign in to \(request.row.title)"
+        case .signOut: "Sign out of \(request.row.title)"
         case .switchAccount: "Another account"
         }
     }
@@ -63,6 +65,7 @@ struct BackendSignInSheet: View {
         switch request.action {
         case .signOut: "Signs out on each ticked machine."
         case .switchAccount: "Signs out of \(request.label), then signs in again on each ticked machine. Choose the new account on the sign-in page."
+            + (request.offersAddAccount ? " Old conversations of this login can stop working. To keep both logins, use Add account." : "")
         case .signIn: request.machines.count == 1 ? "\(installs ? "Installs \(request.label) and signs in" : "Signs in") on \(request.machines[0].name)."
             : "Each machine keeps its own login, so Regular Staff signs in on each ticked machine in turn." + (installs ? " Where \(request.label) is missing, it installs it first." : "")
         }
@@ -101,7 +104,7 @@ struct BackendSignInSheet: View {
     private func confirm() {
         let chosen = run == nil ? ticked : notInstalled
         guard !chosen.isEmpty else { return dismiss() }
-        let next = BackendSignInRun(backend: request.backend, action: request.action, machines: request.machines.filter { chosen.contains($0.machineID) },
+        let next = BackendSignInRun(backend: request.row.id, action: request.action, machines: request.machines.filter { chosen.contains($0.machineID) },
                                     requests: requests, reload: reload)
         run = next
         Task { await next.run() }

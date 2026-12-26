@@ -16,21 +16,23 @@ struct TicketWorkerSetup: View {
 
     // An effort-only edit must preserve the original ID or inherited default.
     private var savedModel: String? {
-        if choice.backend == ticket.employeeBackend, selected?.keeps(ticket.employeeLaunchModel, picked: choice.model) == true {
+        if PickerRow.program(choice.backend) == ticket.employeeBackend, selected?.keeps(ticket.employeeLaunchModel, picked: choice.model) == true {
             return ticket.employeeLaunchModel
         }
         return choice.model
     }
 
     private var saved: ModelChoice {
-        ModelChoice(backend: ticket.employeeBackend, model: ticket.employeeLaunchModel ?? "", effort: ticket.employeeLaunchReasoningEffort ?? "")
+        ModelChoice(backend: catalog.value?.row(ticket.employeeBackend, account: ticket.employeeAccountId, in: store.agentAccounts) ?? ticket.employeeBackend, model: ticket.employeeLaunchModel ?? "", effort: ticket.employeeLaunchReasoningEffort ?? "")
     }
 
     var body: some View {
         SheetForm(title: "Task setup", confirmTitle: "Save", canConfirm: canSave, isFullHeight: true, action: action, confirm: {
             Task {
                 if await action.run({
-                    try await store.client.setTicketWorkerConfiguration(ticket.id, backend: choice.backend, model: savedModel, effort: choice.effort.isEmpty ? nil : choice.effort)
+                    guard let selected else { return }
+                    try await store.client.setTicketWorkerConfiguration(ticket.id, backend: selected.backendKey, model: savedModel, effort: choice.effort.isEmpty ? nil : choice.effort,
+                                                                        account: selected.accountToSave(replacing: ticket.employeeAccountId, of: ticket.employeeBackend, in: store.agentAccounts))
                     await refresh()
                 }) { dismiss() }
             }
@@ -39,15 +41,15 @@ struct TicketWorkerSetup: View {
             ModelListStatus(catalog: catalog, read: read, backend: choice.backend, selected: selected)
             if !backends.isEmpty {
                 Picker(selection: Binding(get: { choice.backend }, set: { choice.selectBackend($0, in: backends) })) {
-                    if selected == nil { Text("Choose a backend").tag(choice.backend) }
+                    if selected == nil { Text(choice.backend.contains("@") ? "Choose an account" : "Choose a backend").tag(choice.backend) }
                     ForEach(backends) { item in
                         // A menu picker draws no second line.
-                        Text(item.menuTitle(drivers: store.drivers)).tag(item.id).selectionDisabled(!item.selectable)
+                        Text(item.menuTitle(drivers: store.drivers, machine: store.machineName(ticket.machineId))).tag(item.id).selectionDisabled(!item.selectable)
                     }
                 } label: {
                     Text("Backend")
                 } currentValueLabel: {
-                    Text(selected?.label(in: store.drivers) ?? "Choose a backend")
+                    Text(selected.map { card in card.label(in: store.drivers) + (card.account.map { " " + $0.name } ?? "") } ?? "Choose a backend")
                 }
             }
             ModelListNotes(card: selected)

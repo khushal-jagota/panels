@@ -4,11 +4,18 @@ import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import type { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../../lifecycle/configuration.ts';
 import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
-import { create_machine_adapter_host, load_executor_drivers } from '../adapters.ts';
+import {
+  create_machine_adapter_host,
+  load_executor_drivers,
+  type MachineAdapterHost,
+} from '../adapters.ts';
+import type { MachineCatalog } from '../catalog/index.ts';
 import { create_machine_catalog } from '../catalog/production.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { KeptWorkItem } from '../../wire.generated.ts';
+import { failure_detail } from '../failure_detail.ts';
 import { login_folders_on_disk } from '../login_folders/delete.ts';
+import type { AddedAccount } from '../login_folders/index.ts';
 import { remove_login } from '../login_folders/remove_login.ts';
 import { LeavingSignOuts } from '../login_folders/sign_out.ts';
 
@@ -52,12 +59,15 @@ export async function remove_added_accounts(
   }
   return { sign_outs, next_try: now + LOOK_AGAIN_SECONDS, left: { work, problem } };
 }
-async function sign_out_and_delete(
+async function with_added_accounts(
   options: AddedAccountsOptions,
-  sign_outs: LeavingSignOuts,
-  work: KeptWorkItem[],
+  action: (tools: {
+    host: MachineAdapterHost;
+    catalog: MachineCatalog;
+    one_shot_children: OneShotChildren;
+  }) => Promise<void>,
 ): Promise<void> {
-  const { paths, environment, child_processes, signal } = options;
+  const { paths, environment, child_processes } = options;
   if (login_folders_on_disk(paths.root).length === 0) return;
   // The catalog closes them when it stops, and the search for unsaved work comes after it.
   const one_shot_children = new OneShotChildren(child_processes);
@@ -77,9 +87,57 @@ async function sign_out_and_delete(
     one_shot_children,
     on_failure: (error) => console.warn('A sign-out left something open:', error.message),
   });
+  try {
+    await action({ host, catalog, one_shot_children });
+  } finally {
+    await catalog.stop({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+  }
+}
+/**
+ * One sign-out of each added account, for a home that a person removes now. The login folders stay.
+ * Returns the accounts whose sign-out has no proof.
+ */
+export async function sign_out_added_accounts(
+  options: AddedAccountsOptions & { readonly shared: readonly AddedAccount[] },
+): Promise<(AddedAccount & { is_shared: boolean })[]> {
+  const unproven: (AddedAccount & { is_shared: boolean })[] = [];
+  await with_added_accounts(options, async ({ host, catalog }) => {
+    for (const account of login_folders_on_disk(options.paths.root)) {
+      options.signal.throwIfAborted();
+      const is_shared = options.shared.some(
+        ({ program, account_id }) =>
+          program === account.program && account_id === account.account_id,
+      );
+      let result: string | undefined;
+      try {
+        if (!is_shared) {
+          await catalog.end_account(account);
+          result = await catalog.sign_out_account(account);
+        }
+      } catch (error) {
+        options.signal.throwIfAborted();
+        console.warn('An added account could not sign out:', failure_detail(error));
+      }
+      if (result === 'signed_out') continue;
+      const known = host.drivers.find(({ instance_id }) => instance_id === account.program);
+      unproven.push({
+        program: known === undefined ? account.program : host.account(account.program).label,
+        account_id: account.account_id,
+        is_shared,
+      });
+    }
+  });
+  return unproven;
+}
+async function sign_out_and_delete(
+  options: AddedAccountsOptions,
+  sign_outs: LeavingSignOuts,
+  work: KeptWorkItem[],
+): Promise<void> {
+  const { paths, environment, signal } = options;
   const failed: string[] = [];
   let refused: unknown;
-  try {
+  await with_added_accounts(options, async ({ host, catalog, one_shot_children }) => {
     for (const account of login_folders_on_disk(paths.root)) {
       signal.throwIfAborted();
       try {
@@ -104,9 +162,7 @@ async function sign_out_and_delete(
         refused ??= error;
       }
     }
-  } finally {
-    await catalog.stop({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-  }
+  });
   if (refused !== undefined) throw refused;
   if (failed.length)
     throw new Error(

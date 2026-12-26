@@ -1,3 +1,4 @@
+import { require_no_open_sending } from '../draft_proposals/filing.ts';
 import { hand_over_sources } from '../measure_sources/responsibility.ts';
 import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import type { AgentToStop } from '../message_delivery/data/lifecycles.ts';
@@ -152,6 +153,7 @@ export function delete_manager(
           "The Manager's Workers changed, so nothing was deleted. Check the new numbers and try again.",
           { manager_id: id },
         );
+      for (const ticket_id of manager_ticket_ids(sql, id)) require_no_open_sending(sql, ticket_id);
       return manager_agents(sql, id);
     });
     const agreed = agents.flatMap((agent) => (agent.kind === 'ticket' ? [agent.id] : []));

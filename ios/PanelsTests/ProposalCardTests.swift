@@ -1,5 +1,6 @@
 import os
 import WebKit
+import ImageIO
 import XCTest
 @testable import Panels
 
@@ -55,6 +56,35 @@ final class ProposalCardTests: XCTestCase {
                        "<p>&lt;i&gt;x&lt;/i&gt; <strong>b</strong> [f](/files/a b.html)</p><ul><li><a href=\"/files/tickets/t_1/filed/s/a%20b.html\">it</a></li></ul>")
     }
 
+    /// Risk: a press on a picture of a drawn card opens another picture or none, or an upright picture is too small.
+    func testADrawnCardNumbersItsPictures() async throws {
+        let json = #"""
+        {"structure":[{"id":"shots","kind":"images","label":"Shots"}],"design":{"html":"/files/d.html"},"edited_at":null,
+         "values":{"shots":[{"address":"/files/a.png","caption":""},{"address":"/files/b.png","caption":"B"},{"address":"/files/a.png","caption":""}]}}
+        """#
+        let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let card = try decoder.decode(ProposalCard.self, from: Data(json.utf8))
+        XCTAssertEqual(card.pictures.map(\.name), ["Shots", "B", "Shots"])
+        func png(_ width: Int, _ height: Int) throws -> Data {
+            let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let data = NSMutableData()
+            let file = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+            CGImageDestinationAddImage(file, try XCTUnwrap(context.makeImage()), nil)
+            XCTAssertTrue(CGImageDestinationFinalize(file))
+            return data as Data
+        }
+        let wide = try png(40, 20), upright = try png(20, 40)
+        let files = CardFiles(html: { _ in FiledHTML(text: #"{{#shots}}<img src="{{file}}"><i style="background:url({{file}})"></i>{{/shots}}<part name="shots"></part>"#, isClosed: false) },
+                              picture: { $0 == "/files/a.png" ? wide : upright })
+        let html = try await CardDesignSource(card: card, page: SealedPage(baseCSS: "", script: ""), cardCSS: "").read("/files/d.html", theme: .init(isDark: false, colors: [:]), files: files).text
+        let numbers = html.matches(of: /<img data-panels-picture="(\d)" src="data:image\/png;base64,([^"]+)"/).map { ($0.output.1, String($0.output.2)) }
+        XCTAssertEqual(numbers.map(\.0), ["0", "1", "0", "0", "1", "0"])
+        XCTAssertEqual(numbers.map(\.1), numbers.map { ($0.0 == "0" ? wide : upright).base64EncodedString() })
+        XCTAssertEqual(html.matches(of: /max-height: (\d+)px/).map(\.output.1), ["160", "240", "160"])
+        XCTAssertFalse(html.contains("panels-picture-"))
+        XCTAssertEqual(SealedPage.Message(["kind": "picture", "at": 1]), .picture(1))
+    }
+
     func testOpensOnlyTheLinksThatItMay() {
         let home = URL(string: "https://panels.test")!, file = "/files/tickets/t_1/artifacts/a.html", site = "https://example.com/a"
         let refused = [
@@ -85,12 +115,45 @@ final class ProposalCardTests: XCTestCase {
                        [true, true, true, false, false, false, false])
     }
 
+    /// Risk: HTML of an agent opens the setup or a file, or opens a page without a touch on the link.
+    func testALinkInHTMLOpensOnlyPagesThatShowThemselves() {
+        let home = URL(string: "https://panels.test")!
+        func page(_ written: String, inPart: Bool = false, direct: Any = true) -> SealedPage.PanelsPage? {
+            let whole = URL(string: written, relativeTo: home)!.absoluteString
+            guard case .link(let link)? = SealedPage.Message(["kind": "link", "written": written, "whole": whole, "inPart": inPart, "direct": direct]) else { return nil }
+            return SealedPage.panelsPage(of: link, home: home)
+        }
+        for (written, hash) in ["#/workspace/t_1": "/workspace/t_1", "/#/workspace/manager/m_1": "/workspace/manager/m_1", "https://panels.test/?updated=1#/review": "/review",
+                                "#/ticket/t_1": "/workspace/t_1", "#/workspace/chief-of-staff": "/workspace/chief-of-staff", "#/review?ticket=t_1": "/review?ticket=t_1",
+                                "#/settings": "/settings", "#/settings/usage": "/settings"] {
+            XCTAssertEqual(page(written), .opens(URL(string: "https://panels.test/#" + hash)!), written)
+            XCTAssertNil(page(written, inPart: true), written)
+            XCTAssertNil(page(written, direct: false), written)
+        }
+        XCTAssertEqual(["#/workspace", "#/board"].map { page($0) }, [.onlyOnTheWeb, .onlyOnTheWeb])
+        for refused in ["#/setup/agents?machine=m_1", "/#//setup/agents?machine=m_1", "https://panels.test/#/setup", "#/nothing", "#part", "/api/x#/review",
+                        "#/preview?source=ticket&ticket=t_1&path=artifacts/a.html", "#/workspace/t_abcd2345?source=ticket&ticket=t_abcd2345&path=artifacts/a.html",
+                        "http://panels.test/#/review", "https://panels.test:8443/#/review", "https://panels.test./#/review", "https://example.com/#/review"] {
+            XCTAssertNil(page(refused), refused)
+        }
+    }
+
+    /// Risk: HTML of an agent presses a button that its page did not save, or one with other words.
+    func testAPressInHTMLNeedsTheSavedNameAndWords() {
+        func press(_ name: Any, _ words: String) -> String? {
+            guard case .act(let act) = SealedPage.Message(["kind": "act", "act": name, "words": words, "direct": true, "left": 1.0, "top": 2.0, "width": 3.0, "height": 4.0]) else { return nil }
+            return SavedButton.pressed(act, in: [SavedButton(.object(["name": .string("reddit"), "label": .string("Reddit replies…")]))])?.name
+        }
+        XCTAssertEqual(press("reddit", "9:00\n Reddit  REPLIES"), "reddit")
+        XCTAssertEqual([press("reddit", "Show more"), press("reddit", ""), press("delete", "Reddit replies"), press(1, "Reddit replies")], [nil, nil, nil, nil])
+    }
+
     @MainActor func testHTMLEndsWithItsCard() async throws {
         weak var web: WKWebView?
         weak var gone: SealedFrame?
         do {
             let frame = SealedFrame(page: SealedPage(baseCSS: "", script: ""), home: URL(string: "https://panels.test")!)
-            let run = Task { try? await frame.run(title: "Test", holds: .part, theme: .init(isDark: false, colors: [:])) { "<p>One</p>" } }
+            let run = Task { try? await frame.run(title: "Test", holds: .part, theme: .init(isDark: false, colors: [:])) { .init(text: "<p>One</p>") } }
             for _ in 0..<200 where frame.webView == nil { try await Task.sleep(for: .milliseconds(25)) }
             web = frame.webView; gone = frame
             XCTAssertNotNil(web)
@@ -111,7 +174,7 @@ final class ProposalCardTests: XCTestCase {
             frame.answersScope = scope; frame.answersName = "Page"
             let html = "<form data-answers><button name=\"Layout\" value=\"\(asks)\">\(asks)</button><input name=\"Seen\" type=\"hidden\"></form>"
                 + "<script>const card = document.querySelector('button'); \(script)</script>"
-            let run = Task { try? await frame.run(title: "Test", holds: .part, theme: .init(isDark: false, colors: [:])) { html } }
+            let run = Task { try? await frame.run(title: "Test", holds: .part, theme: .init(isDark: false, colors: [:])) { .init(text: html) } }
             defer { run.cancel() }
             for _ in 0..<200 where KeptAnswers.shared.summary(scope).text != text { try await Task.sleep(for: .milliseconds(25)) }
             XCTAssertEqual(KeptAnswers.shared.summary(scope).text, text)
@@ -122,9 +185,70 @@ final class ProposalCardTests: XCTestCase {
                        until: "Answers in “Page”:\n- Layout: Cards\n- Seen: true")
         // The agent wrote the page again with another question, so the old answers go.
         try await open("", asks: "Rows", until: "")
+        // A live page in a chat takes one answer, from any device. It shows the answer, and it takes another when the home gives it back.
+        let link = try XCTUnwrap(ConversationFileLink(URL(string: "https://panels.test/api/conversation/conversations/c/files/page_7_0")!, baseURL: URL(string: "https://panels.test")!, label: "Pick.html").flatMap(MessagePageLink.init))
+        let status = #"{"authority":"current","turn_running":false,"rest":{"latest_happened":null,"latest_tool":null,"permission_title_excerpt":null,"plan_progress":{"current_text_excerpt":null}},"answered_pages":["8:0"]}"#
+        let pages = ChatPages()
+        pages.read(try APIClient.decoder().decode(ConversationStatus.self, from: Data(status.utf8)))
+        XCTAssertEqual(pages.answered, ["8:0"])
+        let page = pages.page(link, home: URL(string: "https://panels.test")!, in: SealedPage(baseCSS: "", script: ours))
+        let frame = page.frame
+        frame.answersScope = page.scope; frame.answersName = "Pick"
+        frame.lockedAnswers = [.init(name: "Size", values: ["L"])]
+        let html = "<form data-answers><button name=\"Size\" value=\"S\">Small</button><button name=\"Size\" value=\"L\">Large</button></form>"
+        func run() -> Task<Void, Never> { Task { try? await frame.run(title: "Test", holds: .page, theme: .init(isDark: false, colors: [:])) { .init(text: html) } } }
+        await run().value
+        XCTAssertNil(frame.webView, "A page far from the screen does not start")
+        page.place = .onScreen
+        let first = run()
+        for _ in 0..<200 where !frame.isShown || frame.answersKind == nil { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertEqual(frame.answersKind, .press)
+        XCTAssertEqual(KeptAnswers.shared.summary(page.scope).count, 0, "A locked page keeps no answer of its own")
+        frame.lockedAnswers = nil
+        for _ in 0..<200 where KeptAnswers.shared.summary(page.scope).text.isEmpty { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertEqual(KeptAnswers.shared.summary(page.scope).text, "Answers in “Pick”:\n- Size: L")
+        let web = frame.webView, height = frame.placeHeight
+        page.place = .near
+        await first.value
+        XCTAssertTrue(frame.webView === web && web?.superview == nil, "It keeps its state out of the window")
+        frame.close()
+        XCTAssertNil(frame.webView); XCTAssertEqual(frame.placeHeight, height)
+        // A press sends only what its button shows.
+        let said = try XCTUnwrap(KeptAnswers.shared.answers(page.scope, page: link.address))
+        XCTAssertEqual(said.text(after: .init(name: "Size", value: "L", words: "Large"), named: "Pick"), "Answers in “Pick”:\n- Size: Large (L)")
+        XCTAssertEqual(said.text(after: .init(name: "Size", value: "L", words: "l"), named: ""), "Answers:\n- Size: L")
+        XCTAssertNil(said.text(after: .init(name: "Size", value: "S", words: "Small"), named: "Pick"))
+        KeptAnswers.shared.forget(page.scope)
     }
 
-    /// Risk: a large page delays the small ones, two load at once, or a page that leaves the screen stops the rest.
+    /// Risk: a script of an agent that asks first runs on the phone, or its form does not reach the agent.
+    @MainActor func testAClosedPageShowsItsFormAndRunsNoScriptOfItsWriter() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        func read(_ path: String) throws -> String { try String(contentsOf: root.appending(path: path), encoding: .utf8) }
+        let sealed = try SealedPage(baseCSS: "", script: read("web/src/lib/proposalCard/insideFrame.js") + read("assets/htmlAnswers.js"),
+                                    saysLeftOut: read("server/files/closed_page/says_left_out.js"), withoutScripts: read("server/files/closed_page/without_scripts.js"))
+        let home = URL(string: "https://panels.test")!
+        let link = try XCTUnwrap(ConversationFileLink(URL(string: "https://panels.test/api/conversation/conversations/c/files/page_8_0")!, baseURL: home, label: "Pick.html").flatMap(MessagePageLink.init))
+        let page = ChatPages().page(link, home: home, in: sealed)
+        let frame = page.frame
+        frame.answersScope = page.scope; frame.answersName = "Pick"
+        page.place = .onScreen
+        // The writer tries each way to press the button and to add a second one.
+        let html = "<form data-answers><button name=\"Size\" value=\"S\" onfocus=\"this.click()\" autofocus>Small</button></form>"
+            + "<img src=\"data:x\" onerror=\"document.querySelector('button').click()\"><script>document.querySelector('button').name = 'Other'</script>"
+            + "<iframe srcdoc=\"<script>parent.document.querySelector('button').click()</script>\"></iframe>"
+        let run = Task { try? await frame.run(title: "Test", holds: .page, theme: .init(isDark: false, colors: [:])) { .init(text: html, isClosed: true) } }
+        defer { run.cancel(); KeptAnswers.shared.forget(page.scope) }
+        for _ in 0..<200 where !frame.isShown || frame.answersKind == nil || frame.leftOut == nil { try await Task.sleep(for: .milliseconds(25)) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(KeptAnswers.shared.answers(page.scope, page: link.address)?.fields, [.init(name: "Size", values: [])])
+        XCTAssertEqual(frame.answersKind, .form, "One press alone sends nothing")
+        XCTAssertEqual(frame.leftOut, .scripts)
+        // Another site opens only after the person saw its address.
+        XCTAssertFalse(SealedPage.mayLoad(URL(string: "https://example.com")!, inMainFrame: false, home: home, isClosed: true))
+    }
+
+    /// Risk: a large page delays the small ones, two of a proposal load at once, the third page of a chat waits for the others, or a page that leaves the screen stops the rest.
     @MainActor func testPagesLoadInTurnSmallOnesFirst() async throws {
         let queue = LiveHTMLQueue()
         var order: [Int] = []
@@ -144,6 +268,14 @@ final class ProposalCardTests: XCTestCase {
         gone.cancel(); held = nil
         for page in pages { try await page.value }
         XCTAssertEqual(order, [10, -10, 20, -20, 30, -30])
+        // A chat loads three at once, and the fourth waits.
+        var turns: [LiveHTMLQueue.Turn] = []
+        for size in 1...3 { turns.append(try await queue.turn(size: size, atOnce: 3)) }
+        let fourth = Task { @MainActor in _ = try await queue.turn(size: 1, atOnce: 3); order = [] }
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(order.count, 6); turns.removeLast()
+        try await fourth.value
+        XCTAssertEqual(order, [])
     }
 
     /// Risk: a card shows half of its HTML, or shows nothing in a loss although the phone read it.
@@ -152,29 +284,50 @@ final class ProposalCardTests: XCTestCase {
         configuration.protocolClasses = [CurrentHomeStub.self, CardFileStub.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let files = APIClient(baseURL: URL(string: "https://card-\(UUID().uuidString.lowercased()).invalid")!, session: session).cardFiles
+        let api = APIClient(baseURL: URL(string: "https://card-\(UUID().uuidString.lowercased()).invalid")!, session: session)
+        let files = api.cardFiles, server = LocalStore.server(api.baseURL)
         let address = "/files/tickets/t_1/filed/s/a%20b.html"
         async let shown = files.html(address)
         async let early = files.html(address)
         let both = try await [shown, early], again = try await files.html(address)
-        XCTAssertEqual(both + [again], Array(repeating: "<p>é</p>", count: 3))
+        XCTAssertEqual(both + [again], Array(repeating: FiledHTML(text: "<p>é</p>", access: "1"), count: 3))
         XCTAssertEqual(CardFileStub.asked.withLock { $0 }, ["0", "4", "8"].map { "\(address)?panels_file_part=\($0)" })
         do { _ = try await files.html("//example.com/files/a.html"); XCTFail("A card names only files of its home") } catch {}
+        // The program of its agent asks first now. The kept HTML is closed, also before the home can say so.
+        func modes(_ version: String, asks: Bool) async { await PageAccess.shared.hear(.init(asksFirst: asks, version: version), server: server) }
+        CardFileStub.home.withLock { $0 = .away }
+        await modes("2", asks: true)
+        let away = try await files.html(address)
+        XCTAssertEqual(away, FiledHTML(text: "<p>é</p>", isClosed: true, access: "1"))
+        CardFileStub.home.withLock { $0 = .closes }
+        let closed = try await files.html(address)
+        XCTAssertEqual(closed, FiledHTML(text: "<p>é</p>", isClosed: true, access: "2"))
+        CardFileStub.home.withLock { $0 = .away }
+        let kept = try await files.html(address)
+        XCTAssertEqual(kept, closed)
+        CardFileStub.home.withLock { $0 = .opens }
+        await modes("3", asks: false)
+        let open = try await files.html(address)
+        XCTAssertEqual(open, FiledHTML(text: "<p>é</p>", access: "3"))
     }
 }
 
 private final class CardFileStub: URLProtocol, @unchecked Sendable {
     static let asked = OSAllocatedUnfairLock(initialState: [String]())
+    enum Home { case opens, closes, away }
+    static let home = OSAllocatedUnfairLock(initialState: Home.opens)
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let url = request.url!
-        var answer = "{}"
+        let home = Self.home.withLock { $0 }
+        if home == .away { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
+        var answer = url.path == AgentsAskFirst.resource.key ? #"{"asks_first":false,"version":"1"}"# : "{}"
         if url.path.hasPrefix("/files/") {
             Self.asked.withLock { $0.append(url.absoluteString.components(separatedBy: ".invalid")[1]) }
             let all = Data("<p>é</p>".utf8), from = Int(url.query!.split(separator: "=")[1])!
             // The first piece ends inside the letter.
-            answer = #"{"base64":"\#(all[from..<min(from + 4, all.count)].base64EncodedString())","size":\#(all.count),"version":"1"}"#
+            answer = #"{"base64":"\#(all[from..<min(from + 4, all.count)].base64EncodedString())","size":\#(all.count),"version":"1"\#(home == .closes ? #","closed":true"# : "")}"#
         }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(answer.utf8))

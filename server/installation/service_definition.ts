@@ -103,6 +103,19 @@ export function installed_environment_lines(unit: string): string[] {
     ([line]) => line,
   );
 }
+/** The variables that `environment_lines` wrote. */
+export function unit_environment(unit: string, account_home: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const [, quoted, plain] of unit.matchAll(/^Environment=(?:("(?:[^"\\]|\\.)*")|(.*))$/gm)) {
+    const text = (quoted === undefined ? plain! : (JSON.parse(quoted) as string)).replace(
+      /%([%h])/g,
+      (_, code) => (code === 'h' ? account_home : '%'),
+    );
+    const at = text.indexOf('=');
+    if (at > 0) found[text.slice(0, at)] = text.slice(at + 1);
+  }
+  return found;
+}
 function working_directory_line(path: string): string {
   if (/[\x00-\x1f\x7f]/.test(path))
     throw new Error('Unit values cannot contain control characters');

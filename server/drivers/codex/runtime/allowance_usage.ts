@@ -82,7 +82,7 @@ export class CodexUsageAdapter implements BackendUsageAdapter {
     }
     const windows = parse_codex_windows(response);
     if (windows === null) return result('failed', 'Codex could not refresh its usage. Try again.');
-    if (!windows.length)
+    if (windows === 'unreadable')
       return result(
         'failed',
         'Codex returned usage in a format Regular Staff does not understand.',
@@ -97,7 +97,10 @@ export class CodexUsageAdapter implements BackendUsageAdapter {
   }
 }
 
-export function parse_codex_windows(text: string): readonly BackendUsageWindow[] | null {
+/** Empty when no limit has a reset time. This is a guess about an account that nobody used yet. */
+export function parse_codex_windows(
+  text: string,
+): readonly BackendUsageWindow[] | 'unreadable' | null {
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -117,7 +120,11 @@ export function parse_codex_windows(text: string): readonly BackendUsageWindow[]
       continue;
     windows.push(...codex_bucket_windows(bucket, id, (bucket.limitName || id) as string));
   }
-  return windows;
+  const has_reset = [account, ...Object.values(buckets)].some((value) => {
+    const { primary, secondary } = value as Record<string, unknown>;
+    return [primary, secondary].some((window) => object(window) && window.resetsAt != null);
+  });
+  return !windows.length && has_reset ? 'unreadable' : windows;
 }
 function valid_bucket(value: unknown): value is Record<string, unknown> {
   if (!object(value)) return false;

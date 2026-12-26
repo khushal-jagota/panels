@@ -4,10 +4,12 @@ import { PlannerError } from '../core/contracts.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
 import { read_page } from '../managers/pages.ts';
 import { read_review_final_page } from '../managers/review_final_page.ts';
+import { read_supervisor } from '../managers/data.ts';
 import { CHIEF_ID } from '../managers/supervisors.ts';
 import { ANSWER } from './configuration.ts';
 import type { Holder } from './contracts.ts';
 import { ACTION_KINDS } from './kinds/index.ts';
+import { missing_manager } from './missing.ts';
 import { OnePress } from './logic/one_press.ts';
 import { page_actions } from './logic/page_actions.ts';
 
@@ -51,15 +53,30 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           press_id,
           JSON.stringify([holder.id, action, said]),
           clock.nowUnix(),
-          () =>
-            ACTION_KINDS[action.do.kind]!.press({
+          async () => {
+            database.read((sql) => {
+              const missing =
+                ('to' in action && action.to ? missing_manager(sql, action.to) : null) ??
+                ACTION_KINDS[action.do.kind]!.missing?.(sql, action.do);
+              if (!missing) return;
+              const keeper =
+                item_id === undefined
+                  ? 'The Boss'
+                  : `the Manager "${read_supervisor(sql, item_id).title}"`;
+              throw new PlannerError(
+                'validation',
+                `This button does not work now. ${missing} Ask ${keeper} to repair the button.`,
+              );
+            });
+            return ACTION_KINDS[action.do.kind]!.press({
               services,
               presser,
               holder,
               action,
               press_id,
               fill: (text) => text.replaceAll(ANSWER, () => said),
-            }),
+            });
+          },
         );
       },
     );

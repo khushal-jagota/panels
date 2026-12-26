@@ -12,14 +12,18 @@ struct BackendSignInRequests: Sendable {
     var login: @Sendable (_ machineID: String) async throws -> BackendCard.Login?
     var pause: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
-    static func live(_ client: APIClient, backend key: String) -> Self {
-        .init(install: { try await client.installBackend(key, machineID: $0, installID: $1) },
-              start: { try await client.startBackendSignIn(key, machineID: $0) },
-              read: { try await client.backendSignIn(key, machineID: $0) },
-              cancel: { try await client.cancelBackendSignIn(key, machineID: $0, session: $1) },
-              answer: { try await client.answerBackendSignIn(key, machineID: $0, session: $1, text: $2) },
-              signOut: { try await client.signOutBackend(key, machineID: $0) },
-              login: { try await client.backendCards(machineID: $0, refresh: true).first { $0.backendKey == key }?.login })
+    static func live(_ client: APIClient, row: BackendRow) -> Self {
+        let key = row.backend, account = row.requestAccount, named = row.account
+        return .init(install: { try await client.installBackend(key, machineID: $0, installID: $1) },
+              start: { try await client.startBackendSignIn(key, account: account, machineID: $0) },
+              read: { try await client.backendSignIn(key, account: account, machineID: $0) },
+              cancel: { try await client.cancelBackendSignIn(key, account: account, machineID: $0, session: $1) },
+              answer: { try await client.answerBackendSignIn(key, account: account, machineID: $0, session: $1, text: $2) },
+              signOut: { try await client.signOutBackend(key, account: account, machineID: $0) },
+              login: {
+                  let card = try await client.backendCards(machineID: $0, refresh: true).first { $0.backendKey == key }
+                  return (named.flatMap { account in card.map { $0.card(for: account) } } ?? card)?.login
+              })
     }
 }
 

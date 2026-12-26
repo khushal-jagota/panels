@@ -252,7 +252,7 @@ struct ConversationSurface: View {
             } else if let archived {
                 ArchivedManagerLine(managerID: archived.managerID, archivedAt: archived.at, withManager: owner != .manager(archived.managerID)).transition(.opacity)
             } else {
-                ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
+                ConversationControls(model: model, owner: owner, isPage: isPage, showsSavedAccount: readsMessages, open: open,
                                      speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard,
                                      keyboardUp: keyboardUp, viewportHeight: page.height - (showsMachineLines ? machineLinesHeight : 0))
                     .fixedSize(horizontal: false, vertical: true)
@@ -366,7 +366,7 @@ private struct PreparesFocusReplies: View {
 
     var body: some View {
         let current = model.threadLayout
-        let request = FocusReplyLayouts.Request(sources: current.replySources, baseURL: store.baseURL,
+        let request = FocusReplyLayouts.Request(sources: current.replySources(model.conversationID, baseURL: store.baseURL), baseURL: store.baseURL,
                                                 conversationID: model.conversationID, width: width, scale: scale)
         Color.clear
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

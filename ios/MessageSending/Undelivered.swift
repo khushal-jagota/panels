@@ -8,6 +8,8 @@ struct Undelivered: Equatable, Sendable {
         /// The agent or the home cannot take a file of it. Without that file it can go.
         case file
         case savedSessionMissing
+        /// Another device answered the live page first.
+        case pageAnswered
         /// `sameID`: it goes again under its own ID, and the home drops a repeat.
         case unconfirmed(sameID: Bool)
         /// A decision that came back, with its title: "Not sent back".
@@ -52,6 +54,8 @@ struct Undelivered: Equatable, Sendable {
     var place = Place.chat
     /// The menu can start a new conversation: this one is the active one.
     var offersNewConversation = false
+    /// It answers a live page, and the words alone in a message box would lose that page.
+    var answersPage = false
     /// The chat that keeps a share after the sheet closes.
     var staysIn: String?
 
@@ -105,7 +109,7 @@ struct Undelivered: Equatable, Sendable {
         case .savedSessionMissing:
             rest = offersNewConversation ? ConversationDelivery.savedSessionMissing : ConversationDelivery.savedSessionMissingReason
         case .decision: rest = Self.sentence(error)
-        case .refused, .file:
+        case .refused, .file, .pageAnswered:
             rest = Self.sentence(error)
         }
         let kept = unconfirmed ? "" : staysIn.map { " If you close this, it stays in your chat with \($0)." } ?? ""
@@ -123,11 +127,13 @@ struct Undelivered: Equatable, Sendable {
         case .chat, .box:
             switch cause {
             case .unconfirmed: return [.sendAgain, .copyMessage, .dismiss]
+            case .refused where answersPage: return [.tryAgain] + model + [.copyMessage, .copyError, .dismiss]
+            case .pageAnswered: return [.copyMessage, .dismiss]
             case .refused: return [.tryAgain, .edit] + model + [.copyMessage, .copyError, .dismiss]
             case .file: return [.edit, .copyMessage, .copyError, .dismiss]
             case .decision: return []
             case .savedSessionMissing:
-                return (offersNewConversation ? [.newConversation] : []) + [.edit, .copyMessage, .copyError, .dismiss]
+                return (offersNewConversation && !answersPage ? [.newConversation] : []) + (answersPage ? [] : [.edit]) + [.copyMessage, .copyError, .dismiss]
             }
         }
     }

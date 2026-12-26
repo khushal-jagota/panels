@@ -355,13 +355,22 @@ struct ConversationComposer: View {
         let catalog = store.modelCatalog(owner, machineID: chatTurn?.presentedMachineId)
         let backend = DriverCatalog.composerBackend(chatTurn?.backendKey, in: store.drivers)
         let card = catalog.value?.backends.first { $0.id == backend }
+        // An older home does not name the account of a conversation, and a new one can still be without a choice.
+        let account = chatTurn.flatMap { turn -> String? in
+            guard let backend else { return nil }
+            if let id = turn.accountID { return store.agentAccounts?.shownName(id, of: backend) }
+            guard turn.conversationID == nil, turn.backendKey != nil else { return nil }
+            let saved = store.savedChoice(owner)
+            return catalog.value?.card(backend, account: saved?.employeeBackend == backend ? saved?.employeeAccountId : nil, in: store.agentAccounts)?.account?.name
+        }
         Button { textEntry?.endEditing(); modelSheet = chatTurn } label: {
             HStack(spacing: 4) {
                 ConversationBackendMark(backend: backend)
                 Text(ModelName.display(chatTurn?.selectedModel, in: card) ?? "Model").lineLimit(1)
+                if let account { Text(account).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail) }
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
-        }.accessibilityLabel("Choose model")
+        }.accessibilityLabel("Choose model" + (account.map { ", account \($0)" } ?? ""))
         .resourceDemand(catalog, active: self.card)
     }
 
@@ -709,19 +718,12 @@ struct ConversationAttachmentTile: View {
     let piece: ConversationSend.Piece
     var preparing = false
     var conversationText = true
-    var focusPicture = false
     var remove: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var thumbnail: UIImage?
     @ScaledMetric(relativeTo: .body) private var side = 64.0
     private var name: String { piece.fileName ?? (piece.piece == "image" ? "Image" : "File") }
     private var kind: String { let ext = (name as NSString).pathExtension.uppercased(); return ext.isEmpty ? "FILE" : String(ext.prefix(4)) }
-    private var pictureHeight: CGFloat {
-        guard focusPicture else { return side }
-        let image = ConversationBody.Piece(piece: "image", text: nil, fileName: piece.fileName,
-                                           width: piece.width, height: piece.height)
-        return image.mediaBoxHeight(width: PanelsTheme.Focus.pictureWidth)
-    }
     var body: some View {
         Group {
             if piece.piece == "image" {
@@ -729,8 +731,8 @@ struct ConversationAttachmentTile: View {
                     PanelsTheme.chip
                     if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFill() } else { RingSpinner(size: .compact) }
                 }
-                .frame(width: focusPicture ? PanelsTheme.Focus.pictureWidth : side, height: pictureHeight)
-                .clipShape(RoundedRectangle(cornerRadius: focusPicture ? PanelsTheme.Focus.radius : 10))
+                .frame(width: side, height: side)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             } else {
                 HStack(spacing: 8) {
                     Text(kind).textSelection(.enabled)
@@ -751,7 +753,7 @@ struct ConversationAttachmentTile: View {
                 .frame(minHeight: side).background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
             }
         }
-        .overlay { if !focusPicture { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) } }
+        .overlay { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) }
         .overlay(alignment: .bottom) {
             if preparing {
                 Text("Preparing photo…").textSelection(.enabled).font(PanelsTheme.TypeScale.small)

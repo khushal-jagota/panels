@@ -165,9 +165,9 @@ final class ReviewFinalPageTests: XCTestCase {
         app.openReviewCards()
         let link = app.links["Migration verification"]
         XCTAssertTrue(link.waitForExistence(timeout: 8), "The authored link text must remain in its paragraph")
-        let photo = app.descendants(matching: .any).matching(identifier: "inline-artifact-image").firstMatch
+        let photo = app.descendants(matching: .any).matching(identifier: "picture").firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 8), "The photo exception must display a loaded image")
-        XCTAssertEqual(photo.label, "Review photo")
+        XCTAssertEqual(photo.label, "Open Review photo")
         XCTAssertFalse(app.readableText("migration-verification.txt").exists, "Review must not append a filename disclosure")
         let content = app.readableText("Migration verification body must appear only after a tap.")
         XCTAssertFalse(content.exists)

@@ -179,11 +179,20 @@ struct UsageAccounts: Decodable, Sendable {
         let accountKey: String
         let backendKey: String
         let accountLabel: String?
+        /// The accounts of this login. Older homes omit it.
+        var accountNames: [String]? = nil
         let plan: String?
         let observedAt: String?
         let windows: [Window]
         let checking: Bool
         let failure: Failure?
+
+        /// While the program has several accounts, their names replace the login. Two accounts
+        /// with one login are one entry.
+        func shownLabel(_ accounts: AgentAccounts?) -> String? {
+            guard accounts?.several(backendKey) == true, let accountNames, !accountNames.isEmpty else { return accountLabel }
+            return SavedSchedule.list(accountNames)
+        }
     }
     struct Window: Decodable, Sendable {
         let id: String
@@ -206,6 +215,21 @@ struct UsageAccounts: Decodable, Sendable {
         let outcome: String
         let reason: String
     }
+}
+
+extension TicketBackend.Account.Usage {
+    /// The lowest of all limits. A limit that has reset has no new reading, so it does not count.
+    func percentLeft(now: Date = .now) -> Int? {
+        windows.compactMap { window in
+            UsagePresentation.limit(.init(id: "", label: "", usedPercent: window.usedPercent, remainingPercent: window.remainingPercent,
+                                          resetsAt: window.resetsAt, modelScope: nil), now: now).percentLeft
+        }.min()
+    }
+    func leftText(now: Date = .now) -> String? { percentLeft(now: now).map { "\($0)% left" } }
+}
+extension TicketBackend {
+    /// Below the name of an account: why it cannot be chosen, or how much it has left.
+    func accountDetail(machine: String) -> String? { accountRefusal(machine: machine) ?? account?.cachedUsage?.leftText() }
 }
 
 extension APIClient {
@@ -293,6 +317,7 @@ enum UsagePresentation {
         return account.observedAt.map { "Couldn’t refresh. Figures from \(ago($0, now: now))" } ?? Undelivered.note("Couldn’t refresh", failure.reason)
     }
     static func observedLine(_ value: UsageAccounts, now: Date = .now) -> String {
+        if value.refresh.running, value.refresh.accountsInRun == 0 { return "Checking…" }
         if value.refresh.running { return "Checking \(value.refresh.accountsChecking) of \(value.refresh.accountsInRun) accounts…" }
         return value.observedAt.map { "Observed \(ago($0, now: now))" } ?? ""
     }

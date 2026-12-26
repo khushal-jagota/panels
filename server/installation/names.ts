@@ -48,6 +48,12 @@ export const INSTALLED_NAMES = {
   cloud_computer_folder: { newest: '.regular-staff', earlier: [] },
   /** Beside the home's folder. */
   installer_hidden_folder_prefix: { newest: '.panels-home-admission-', earlier: [] },
+  /** After the name of the home's folder: a removal that must go on to its end. */
+  home_removing_suffix: { newest: '.removing', earlier: [] },
+  /** After the name of the home's folder: only the program and the list are left. */
+  home_removed_suffix: { newest: '.removed', earlier: [] },
+  /** In the home's folder, from the start of its removal. */
+  home_removal_list: { newest: 'home-removal.json', earlier: [] },
   // In the temporary folder of the system.
   app_temporary_folder_prefix: { newest: 'panels-this-mac-', earlier: [] },
   command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },

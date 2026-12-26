@@ -249,13 +249,16 @@ enum ConversationItemPresentation {
         let sentence: String
         let tool: String
         let thisModelOnly: Bool
+        /// The server names the account while the program has several.
+        let namesAccount: Bool
         /// The server's own sentence for a used-up allowance (`account_limit_message`).
         init?(_ said: String?) {
-            let form = /(?:the turn failed: )?(([\w .\-]+?) is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)/
+            let form = /(?:the turn failed: )?(([\w .\-]+?)( account "[^"\n]+")? is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)/
             guard let match = said?.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: form) else { return nil }
             sentence = String(match.1)
             tool = String(match.2)
-            thisModelOnly = match.3 != nil
+            namesAccount = match.3 != nil
+            thisModelOnly = match.4 != nil
         }
     }
     static func turnFailure(_ errorSummary: String?, focus: Bool = false, savedSessionMissing: Bool = false) -> TurnFailure {
@@ -265,7 +268,8 @@ enum ConversationItemPresentation {
         }
         if let limit = UsageLimit(said) {
             return TurnFailure(reason: String(limit.sentence.dropLast()), detail: nil, offersAnotherModel: limit.thisModelOnly,
-                               next: limit.thisModelOnly ? nil : "Send a message after the limit resets. Another \(limit.tool) model does not help, but another backend can, in a new conversation.")
+                               next: limit.thisModelOnly ? (limit.namesAccount ? "Choose another model, use another account in a new conversation, or send a message after the limit resets." : nil)
+                                   : "Send a message after the limit resets. Another \(limit.tool) model does not help, but \(limit.namesAccount ? "another account, or a backend that does not use this account," : "a backend that does not use this account") can, in a new conversation.")
         }
         let causes: [(String, String, Bool)] = [
             (#"^The [\w .-]+ account has ended\."#, "The account has ended", false),

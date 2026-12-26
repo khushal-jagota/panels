@@ -3,7 +3,7 @@ import UIKit.UIGestureRecognizerSubclass
 import WebKit
 
 struct SealedHTMLView<Instead: View>: View {
-    let frame: SealedFrame
+    @Bindable var frame: SealedFrame
     let title: String
     /// Names its answers, when the page has no title.
     var answersName: String? = nil
@@ -11,7 +11,9 @@ struct SealedHTMLView<Instead: View>: View {
     var files: Set<String> = []
     var size = 0
     @Binding var isFull: Bool
-    let read: (SealedPage.Theme) async throws -> String
+    /// False in a row that another row has replaced. Only one place can hold the web view.
+    var isHere = true
+    let read: (SealedPage.Theme) async throws -> FiledHTML
     @ViewBuilder let instead: Instead
     /// The web view stands in the full screen until that has closed.
     @State private var inFull = false
@@ -23,12 +25,16 @@ struct SealedHTMLView<Instead: View>: View {
     @Environment(\.cardStrip) private var inStrip
     @Environment(\.answersScope) private var answersScope
 
+    private var access: AgentsAskFirst? { PageAccess.shared.heard(LocalStore.server(frame.home)) }
+    private var isStandard: Bool { if case .standard = frame.phase { true } else { false } }
     private var stopped: String? { if case .stopped(let reason) = frame.phase { reason } else { nil } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             if frame.isPart {
                 if stopped != nil || hasFailed { failure } else { place }
+            } else if isStandard {
+                LeftOutLine(leftOut: .scripts)
             } else if let stopped {
                 HStack(spacing: 10) {
                     Text("The design \(stopped).").foregroundStyle(PanelsTheme.Web.tertiary)
@@ -37,13 +43,17 @@ struct SealedHTMLView<Instead: View>: View {
             } else {
                 place
             }
-            if stopped != nil || (frame.webView == nil && hasFailed) { instead }
+            if stopped != nil || isStandard || (frame.webView == nil && hasFailed) { instead }
         }
-        .task(id: "\(frame.attempt)|\(wait.read)") {
+        .task(id: "\(frame.attempt)|\(wait.read)|\(frame.wakes)") {
+            if frame.isAsleep { return }
             if frame.webView == nil { wait.start() }
             do { try await frame.run(title: title, holds: holds, theme: .init(scheme), files: files, size: size) { try await read(.init(scheme)) } }
+            catch is CardDesignSource.StandardLook { frame.showStandard() }
             catch { if !Task.isCancelled { wait.fail(error) } }
         }
+        .task(id: access) { await frame.follow(access) { try await read(.init(scheme)) } }
+        .asksToOpen(Binding(get: { inFull ? nil : frame.asksToOpen }, set: { frame.asksToOpen = $0 })) { openURL($0) }
         .onAppear {
             frame.isFull = $isFull
             frame.openURL = openURL
@@ -54,15 +64,26 @@ struct SealedHTMLView<Instead: View>: View {
         .onChange(of: scheme) { _, scheme in frame.show(.init(scheme)) }
         .onChange(of: isFull) { _, full in if full { inFull = true } }
         .onChange(of: stopped) { _, stopped in if stopped != nil { isFull = false } }
+        .missingPage(missesPage(inFull: false))
         .fullScreenCover(isPresented: $isFull, onDismiss: { inFull = false }) {
             NavigationStack {
-                Group { if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touchBegan) } }
+                VStack(alignment: .leading, spacing: 8) {
+                    if let leftOut = frame.leftOut { LeftOutLine(leftOut: leftOut) }
+                    if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touchBegan) }
+                }
                     .padding(.horizontal, 16)
                     .background(PanelsTheme.surface)
                     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { isFull = false } } }
+                    .missingPage(missesPage(inFull: true))
             }
+            .asksToOpen($frame.asksToOpen) { isFull = false; openURL($0) }
         }
+    }
+
+    /// The full screen covers the page, so each of them says it itself.
+    private func missesPage(inFull: Bool) -> Binding<Bool> {
+        Binding { frame.missesPage && isFull == inFull } set: { if !$0 { frame.missesPage = false } }
     }
 
     /// In the place of the page, so nothing moves.
@@ -84,8 +105,15 @@ struct SealedHTMLView<Instead: View>: View {
     }
 
     private var place: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let leftOut = frame.leftOut { LeftOutLine(leftOut: leftOut) }
+            page
+        }
+    }
+
+    private var page: some View {
         Group {
-            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull, height: frame.placeHeight, fades: frame.isCut, isShown: frame.isShown, isWindow: frame.windowHeight != nil, touched: frame.touchBegan) }
+            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull && !frame.isAsleep && isHere, wakes: frame.wakes, height: frame.placeHeight, fades: frame.isCut, isShown: frame.isShown, isWindow: frame.windowHeight != nil, touched: frame.touchBegan) }
             else { Color.clear }
         }
         .opacity(frame.isShown ? 1 : 0)
@@ -113,7 +141,27 @@ struct SealedHTMLView<Instead: View>: View {
     }
 }
 
-private struct LiveHTMLSkeleton: View {
+/// Over a closed page that does not show all of itself.
+struct LeftOutLine: View {
+    let leftOut: SealedPage.LeftOut
+    var body: some View {
+        Text(leftOut.words).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary)
+            .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("page-left-out")
+    }
+}
+
+extension View {
+    /// The page of an agent that asks first can put a text in an address. So the person sees the whole address before it opens.
+    func asksToOpen(_ link: Binding<URL?>, open: @escaping (URL) -> Void) -> some View {
+        alert("Open \(link.wrappedValue?.host(percentEncoded: true) ?? "this link")?",
+              isPresented: Binding(get: { link.wrappedValue != nil }, set: { if !$0 { link.wrappedValue = nil } }), presenting: link.wrappedValue) { url in
+            Button("Open") { open(url) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(OutsideLink.shown($0)) }
+    }
+}
+
+struct LiveHTMLSkeleton: View {
     var body: some View {
         GeometryReader { proxy in
             VStack(alignment: .leading, spacing: 14) {
@@ -124,6 +172,12 @@ private struct LiveHTMLSkeleton: View {
             }.padding(20)
         }
         .clipped().background(PanelsTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+extension View {
+    func missingPage(_ shows: Binding<Bool>) -> some View {
+        alert("This link opens only on the web and on the Mac.", isPresented: shows) { Button("OK", role: .cancel) {} }
     }
 }
 
@@ -142,7 +196,8 @@ class ReadingPlaceView: UIView {
     private var scroll: UIScrollView? {
         var above = superview
         while let view = above, !(view is UIScrollView) { above = view.superview }
-        return above as? UIScrollView
+        // The chat list keeps the reader's place itself.
+        return above is UICollectionView ? nil : above as? UIScrollView
     }
 
     /// iOS moves the scroll itself when the content gets shorter near its end, so the old place counts.
@@ -165,6 +220,8 @@ class ReadingPlaceView: UIView {
 private struct SealedWebHost: UIViewRepresentable {
     let web: WKWebView
     let holds: Bool
+    /// A page that slept is out of its place, so the place takes it again.
+    var wakes = 0
     var height: CGFloat? = nil
     var fades = false
     var isShown = true
@@ -254,7 +311,8 @@ private struct SealedWebHost: UIViewRepresentable {
 }
 
 extension SealedPage {
-    static let bundled = SealedPage(baseCSS: resource("insideFrame", "css"), script: resource("insideFrame", "js") + PageAnswers.script)
+    static let bundled = SealedPage(baseCSS: resource("insideFrame", "css"), script: resource("insideFrame", "js") + PageAnswers.script,
+                                    saysLeftOut: resource("says_left_out", "js"), withoutScripts: resource("without_scripts", "js"))
     static let cardCSS = resource("card", "css")
     fileprivate static func resource(_ name: String, _ kind: String) -> String {
         try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: kind)!, encoding: .utf8)
@@ -272,7 +330,9 @@ extension PageAnswers {
       const { first, title, fields, initial, form, hidden } = data;
       try { webkit.messageHandlers.panelsAnswers.postMessage({ first: first === true, title, fields, initial, form, hidden }); } catch {}
     });
-    globalThis.panelsFill = (fields) => window.postMessage({ panels: "fill", fields }, "*");
+    // The home puts a closed page in a frame, and that page takes its answers only from around it.
+    const inside = () => document.documentElement.hasAttribute("data-left-out") ? document.querySelector("iframe")?.contentWindow : null;
+    globalThis.panelsFill = (fields) => (inside() ?? window).postMessage({ panels: "fill", fields }, "*");
     """
 }
 

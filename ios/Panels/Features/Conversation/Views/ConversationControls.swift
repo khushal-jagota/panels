@@ -6,6 +6,8 @@ struct ConversationControls: View {
     let model: ConversationModel
     let owner: ConversationOwner
     let isPage: Bool
+    /// Also in the chat inside a page, on an opened iPhone Duo.
+    var showsSavedAccount = false
     let open: () -> Void
     let speech: VoiceRecorder
     let refreshError: String?
@@ -141,6 +143,7 @@ struct ConversationControls: View {
     private var controls: some View {
         VStack(spacing: 0) {
             requestForm
+            if showsSavedAccount { SavedAccountLine(model: model, owner: owner) }
             VStack(spacing: -8) {
                 if isPage, !model.waitingPrompts.isEmpty {
                     let catalog = store.modelCatalog(model.composer.persistenceOwner ?? .chief, machineID: model.presentedMachineId)

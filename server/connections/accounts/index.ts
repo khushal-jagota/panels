@@ -15,6 +15,8 @@ import type {
 } from '../../shared/connections.ts';
 import type { ConnectionCard } from '../../shared/conversationView.ts';
 import type { ConnectionCards } from '../cards/index.ts';
+import { other_person } from '../drafts/index.ts';
+import type { Drafts } from '../drafts/index.ts';
 import { CHECK_INTERVAL_SECONDS, CONNECT_ATTEMPT_SECONDS } from '../configuration.ts';
 import type { ConnectorAuth, ConnectorClient, ConnectorLogin } from '../connector/client.ts';
 import type { ForTheHomeOnly, SignInAsked } from '../contracts.ts';
@@ -40,6 +42,7 @@ const FOLLOW_MILLISECONDS = 2000;
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 
 export interface AccountsRuntime {
+  readonly drafts: Pick<Drafts, 'end_for_account'>;
   readonly database: Database;
   readonly client: ConnectorClient;
   readonly cards: ConnectionCards;
@@ -442,8 +445,11 @@ export class Accounts {
     const { row, replaced } = database.write((tx) => {
       const { current, is_same } = account_of(of_service(tx));
       if (current) {
-        // Here, because the User can still answer a card until the last one is closed.
-        if (!is_same) permissions.end_trust(tx, current.account_id);
+        // Here, because the User can still answer a card or save a draft until the last card is closed.
+        if (!is_same) {
+          permissions.end_trust(tx, current.account_id);
+          this.runtime.drafts.end_for_account(tx, current.account_id, other_person(known.name));
+        }
         data.use_login(tx, current.account_id, next, now());
         if (script) permissions.approve_built_in(tx, current.account_id, script, 'everything');
         const row = data.read_account(tx, current.account_id);
@@ -507,6 +513,11 @@ export class Accounts {
             { task_count },
           );
         data.stop_account(tx, account_id, this.runtime.now());
+        this.runtime.drafts.end_for_account(
+          tx,
+          account_id,
+          `${row.service_name} was disconnected.`,
+        );
       });
       if (row.connector_id) {
         const logins = await this.runtime.client.logins();

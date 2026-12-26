@@ -36,6 +36,8 @@ struct ConversationSend: Codable, Sendable {
     var senderLabel = "You"
     var mode = "steer"
     var backendKey: String? = nil
+    /// The account of a new conversation. A conversation keeps its account.
+    var accountId: String? = nil
     var model: String? = nil
     var reasoningEffort: String? = nil
     // Presence distinguishes an explicit reset from an unchanged omitted effort.
@@ -47,6 +49,8 @@ struct ConversationSend: Codable, Sendable {
     var reconcilesSequence: Int? = nil
     /// The name on the alert that this message answers. Home then tells this iPhone of a late refusal.
     var notificationName: String? = nil
+    /// The live page that this message answers.
+    var answersPage: AnsweredPage? = nil
     struct Piece: Codable, Equatable, Sendable {
         var piece = "text"
         var text: String? = nil
@@ -66,10 +70,36 @@ struct ConversationSend: Codable, Sendable {
         }
     }
 }
+/// The home takes one answer for each live page, from the first device that sends it.
+struct AnsweredPage: Codable, Equatable, Sendable {
+    let sequence: Int
+    let place: Int
+    let fields: [Field]
+    var key: String { Self.key(sequence: sequence, place: place) }
+    /// As the home names it in the status of a conversation.
+    static func key(sequence: Int, place: Int) -> String { "\(sequence):\(place)" }
+
+    /// The home writes it as `[name, [values]]`.
+    struct Field: Codable, Equatable, Sendable {
+        let name: String
+        let values: [String]
+        init(name: String, values: [String]) { self.name = name; self.values = values }
+        init(from decoder: any Decoder) throws {
+            var pair = try decoder.unkeyedContainer()
+            name = try pair.decode(String.self)
+            values = try pair.decode([String].self)
+        }
+        func encode(to encoder: any Encoder) throws {
+            var pair = encoder.unkeyedContainer()
+            try pair.encode(name)
+            try pair.encode(values)
+        }
+    }
+}
 extension ConversationSend {
     enum CodingKeys: String, CodingKey {
-        case conversationId, content, senderLabel, mode, backendKey, model, reasoningEffort
-        case senderMessageId, sentAtUnixMilliseconds, ownerReadThroughSequence, reconcilesSequence, notificationName
+        case conversationId, content, senderLabel, mode, backendKey, accountId, model, reasoningEffort
+        case senderMessageId, sentAtUnixMilliseconds, ownerReadThroughSequence, reconcilesSequence, notificationName, answersPage
     }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -78,6 +108,7 @@ extension ConversationSend {
         senderLabel = try c.decodeIfPresent(String.self, forKey: .senderLabel) ?? "You"
         mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? "steer"
         backendKey = try c.decodeIfPresent(String.self, forKey: .backendKey)
+        accountId = try c.decodeIfPresent(String.self, forKey: .accountId)
         model = try c.decodeIfPresent(String.self, forKey: .model)
         reasoningEffort = try c.decodeIfPresent(String.self, forKey: .reasoningEffort)
         reasoningEffortIsSet = c.contains(.reasoningEffort)
@@ -86,12 +117,14 @@ extension ConversationSend {
         ownerReadThroughSequence = try c.decodeIfPresent(Int.self, forKey: .ownerReadThroughSequence)
         reconcilesSequence = try c.decodeIfPresent(Int.self, forKey: .reconcilesSequence)
         notificationName = try c.decodeIfPresent(String.self, forKey: .notificationName)
+        answersPage = try c.decodeIfPresent(AnsweredPage.self, forKey: .answersPage)
     }
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(conversationId, forKey: .conversationId)
         try c.encode(content, forKey: .content); try c.encode(senderLabel, forKey: .senderLabel)
         try c.encode(mode, forKey: .mode); try c.encodeIfPresent(backendKey, forKey: .backendKey)
+        try c.encodeIfPresent(accountId, forKey: .accountId)
         try c.encodeIfPresent(model, forKey: .model)
         if let reasoningEffort { try c.encode(reasoningEffort, forKey: .reasoningEffort) }
         else if reasoningEffortIsSet { try c.encodeNil(forKey: .reasoningEffort) }
@@ -100,6 +133,7 @@ extension ConversationSend {
         try c.encodeIfPresent(ownerReadThroughSequence, forKey: .ownerReadThroughSequence)
         try c.encodeIfPresent(reconcilesSequence, forKey: .reconcilesSequence)
         try c.encodeIfPresent(notificationName, forKey: .notificationName)
+        try c.encodeIfPresent(answersPage, forKey: .answersPage)
     }
 }
 
@@ -138,6 +172,7 @@ struct ConversationDelivery: Decodable, Sendable {
         case "machine_unavailable": "its machine can no longer join"
         case "conversation_save_failed": "the conversation could not save"
         case "home_restarted_before_acceptance": "Regular Staff restarted before it accepted this message"
+        case "page_answered": "this page has its answer already"
         case "recipient_conversation_replaced": "the recipient's conversation was replaced"
         default: "the backend could not receive the message"
         }

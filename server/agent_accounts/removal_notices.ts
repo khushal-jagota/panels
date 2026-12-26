@@ -1,9 +1,10 @@
-/** What a machine could not finish at the removal of an account. A person closes each notice. */
+/** What a machine could not finish at the removal of an account or of the whole machine. A person closes each notice. */
 import { newId } from '../core/ids.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { AgentAccountFolder } from '../executor/wire.generated.ts';
-import { OWNER } from './index.ts';
+import { machine_is_removed } from '../machines/data.ts';
+import { OWNER, find_account } from './index.ts';
 import { can_sign_out, removed_accounts } from './removal.ts';
 
 export interface RemovalNotice {
@@ -25,9 +26,14 @@ export function keep_removal_reports(
   folders: readonly AgentAccountFolder[],
   now: number,
 ): void {
+  /** All added accounts leave a removed machine, also those that the person keeps elsewhere. */
+  const leaves = (program: string, account_id: string) =>
+    machine_is_removed(tx, machine_id)
+      ? account_id !== program && find_account(tx, account_id)?.program === program
+      : removed_accounts(tx, [{ program, account_id }]).length > 0;
   for (const { program, account_id, outcome, stays_because } of folders) {
     if (outcome === undefined && stays_because === undefined) continue;
-    if (removed_accounts(tx, [{ program, account_id }]).length === 0) continue;
+    if (!leaves(program, account_id)) continue;
     const add = (kind: Kind, reason: string | null) => {
       const before = tx.get<{ notice_id: string; reason: string | null }>(
         'SELECT notice_id,reason FROM removal_notices WHERE account_id=? AND machine_id=? AND kind=?',
@@ -85,7 +91,7 @@ export function list_removal_notices(sql: ReadSql): RemovalNotice[] {
       `SELECT n.notice_id,a.backend_key AS program,a.name AS account_name,m.name AS machine_name,c.platform,n.kind,n.reason
        FROM removal_notices n JOIN agent_accounts a USING(account_id) JOIN machines m USING(machine_id)
        LEFT JOIN machine_executor_credentials c USING(machine_id)
-       WHERE n.closed_at IS NULL AND m.removed_at_ms IS NULL AND a.owner_kind=? AND a.owner_id=?
+       WHERE n.closed_at IS NULL AND (m.removed_at_ms IS NULL OR n.kind='sign_out_failed') AND a.owner_kind=? AND a.owner_id=?
        ORDER BY n.created_at,n.rowid`,
       [...OWNER],
     )

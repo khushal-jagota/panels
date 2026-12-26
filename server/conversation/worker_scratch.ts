@@ -4,6 +4,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
+import { read_mounts } from '../core/mounts.ts';
 import { path_is_within } from '../core/path_containment.ts';
 import { EXECUTOR_ROOT_ENV } from '../executor/machine/configuration.ts';
 import {
@@ -36,54 +37,14 @@ async function prepare_root(home: string): Promise<string> {
   return root;
 }
 async function disk_directory(root: string, processes: OwnedChildProcesses): Promise<void> {
+  const resolved = await realpath(root);
+  let deepest = -1;
   let kind: string | undefined;
-  if (process.platform === 'linux') {
-    const resolved = await realpath(root);
-    let deepest = -1;
-    for (const line of (await readFile('/proc/self/mountinfo', 'utf8')).trimEnd().split('\n')) {
-      const [before, after] = line.split(' - ');
-      if (!before || !after) continue;
-      const mount = before
-        .split(' ')[4]
-        ?.replace(/\\([0-7]{3})/g, (_, octal: string) => String.fromCharCode(parseInt(octal, 8)));
-      if (mount && path_is_within(mount, resolved) && mount.length >= deepest) {
-        deepest = mount.length;
-        kind = after.split(' ')[0];
-      }
+  for (const mount of await read_mounts(processes))
+    if (path_is_within(mount.path, resolved) && mount.path.length >= deepest) {
+      deepest = mount.path.length;
+      kind = mount.kind;
     }
-  } else if (process.platform === 'darwin') {
-    const output = await new Promise<string>((resolve, reject) => {
-      const child = processes.spawn('/sbin/mount', [], {
-        env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
-        stdio: ['ignore', 'pipe', 'pipe'],
-        detached: false,
-      });
-      let text = '';
-      const timeout = setTimeout(() => child.kill('SIGKILL'), 5000);
-      child.stdout!.on('data', (chunk) => {
-        text += String(chunk);
-      });
-      let failure: Error | undefined;
-      child.once('error', (error) => {
-        failure = error;
-      });
-      child.once('close', (code) => {
-        clearTimeout(timeout);
-        if (failure) reject(failure);
-        else if (code === 0) resolve(text);
-        else reject(new Error('Cannot inspect the Mac scratch filesystem'));
-      });
-    });
-    const resolved = await realpath(root);
-    let deepest = -1;
-    for (const line of output.split('\n')) {
-      const match = /.+ on (.+) \(([^,)]+).+\)/.exec(line);
-      if (match && path_is_within(match[1]!, resolved) && match[1]!.length >= deepest) {
-        deepest = match[1]!.length;
-        kind = match[2];
-      }
-    }
-  }
   if (!kind || ['tmpfs', 'ramfs', 'devfs', 'mfs'].includes(kind))
     throw new Error(`Worker temporary storage must use disk: ${root}`);
 }

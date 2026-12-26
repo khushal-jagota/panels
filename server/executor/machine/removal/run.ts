@@ -23,8 +23,9 @@ import { ExecutorHttpError, says_removed } from '../transport/errors.ts';
 import { MachineFileTransport } from '../transport/files.ts';
 import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineHttpClient } from '../transport/http.ts';
+import { outcomes } from '../login_folders/delete.ts';
 import { KeptWorkSearch } from './kept_work.ts';
-import { erase_contents, finish_erase, plan_erase } from './erase.ts';
+import { erase_contents, erase_failure, finish_erase, plan_erase } from './erase.ts';
 import { LOOK_AGAIN_SECONDS, remove_added_accounts, type AddedAccountsState } from './sign_out.ts';
 import { order_removal, removal_order, type RemovalOrder } from './order.ts';
 
@@ -162,6 +163,13 @@ export async function remove_once(
       state.added_accounts,
     );
     const { work, problem } = state.added_accounts.left;
+    // Read now, because the last deletion takes them too.
+    const account_folders = (await outcomes(paths.root)).map(({ account, outcome }) => ({
+      ...account,
+      outcome,
+    }));
+    const report = (kept: KeptWork) =>
+      client.report_kept_work({ ...kept, account_folders }, signal);
     if (problem !== undefined)
       console.warn('An added account could not leave:', failure_detail(problem));
     if (!order.erasing) {
@@ -203,10 +211,7 @@ export async function remove_once(
         server: () => link.current(),
         in_login_folders: work,
       }).find(signal);
-      await client.report_kept_work(
-        problem === undefined ? kept : { ...kept, erase_error: erase_failure(problem) },
-        signal,
-      );
+      await report(problem === undefined ? kept : { ...kept, erase_error: erase_failure(problem) });
       if (kept.count) {
         log_kept_work(kept);
         return 'kept';
@@ -227,10 +232,10 @@ export async function remove_once(
     } catch (error) {
       signal.throwIfAborted();
       console.warn('This machine could not delete everything:', failure_detail(error));
-      await client.report_kept_work({ ...NOTHING, erase_error: erase_failure(error) }, signal);
+      await report({ ...NOTHING, erase_error: erase_failure(error) });
       return 'failed';
     }
-    await client.report_kept_work(NOTHING, signal);
+    await report(NOTHING);
     state.finishing = true;
     await finish_erase(erase_options, plan);
     return 'removed';
@@ -253,13 +258,6 @@ export async function remove_once(
       supervision_commands.settled(),
     ]);
   }
-}
-function erase_failure(error: unknown): string {
-  const { path, code } = error as NodeJS.ErrnoException;
-  if (path && ['EACCES', 'EPERM'].includes(code ?? ''))
-    return `This account has no right to delete ${path}.`;
-  if (path) return `It cannot delete ${path}.`;
-  return error instanceof Error ? error.message : String(error);
 }
 function log_kept_work({ items, count }: KeptWork): void {
   console.warn(`Regular Staff was removed, but ${count} things are only on this machine:`);

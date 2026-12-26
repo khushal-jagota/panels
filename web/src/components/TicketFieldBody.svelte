@@ -7,6 +7,7 @@
   import InlineEdit from "./InlineEdit.svelte";
   import PartsEdit from "./proposalCard/PartsEdit.svelte";
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
+  import DraftMessage from "./drafts/DraftMessage.svelte";
   import ResourceState from "./ResourceState.svelte";
 
   let { ticketId, name, value, editable, emptyText, approvalLabel, onSave, onSaveParts, draft }: {
@@ -27,7 +28,7 @@
   let body = $derived(value ?? field.data?.value);
   const card = $derived(value === undefined ? field.data?.card : undefined);
   const partsText = $derived(field.data?.editable_text ?? "");
-  const editsParts = $derived(Boolean(card && editable && onSaveParts && draft));
+  const editsParts = $derived(Boolean(card && !field.data?.draft && editable && onSaveParts && draft));
   const editing = $derived(editsParts && typeof draft?.value === "string");
 
   function edit(): void {
@@ -45,7 +46,9 @@
 <ResourceState shape="block" error={value === undefined ? field.error : null} loading={field.isLoading}
   hasData={body !== undefined} loadingText="Loading field...">
   {#if body !== undefined}
-    {#if editing && draft && onSaveParts}
+    {#if ticketId && field.data?.draft}
+      <DraftMessage {ticketId} draftId={field.data.draft} {card} settled />
+    {:else if editing && draft && onSaveParts}
       <PartsEdit {draft} save={onSaveParts} />
     {:else if editable && onSave && !card}
       <div class="ticket-field-value">

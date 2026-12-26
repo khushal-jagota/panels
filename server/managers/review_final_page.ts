@@ -2,6 +2,7 @@
  * The final page of Review as HTML of The Boss. Its copy stands beside the HTML of the page of The
  * Boss, so `/files/chief/filed/...` serves both.
  */
+import { isDeepStrictEqual } from 'node:util';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -32,7 +33,8 @@ export function write_review_final_page(
   const { page, files, ...rest } = body;
   if (Object.keys(rest).length || page === undefined)
     throw new PlannerError('validation', 'provide exactly the page field');
-  const saved = page === null ? null : review_final_page(tx, uploads, page, files, now);
+  const before = read_review_final_page(tx).page;
+  const saved = page === null ? null : review_final_page(tx, uploads, page, files, before, now);
   if (saved)
     tx.run(
       'INSERT INTO review_final_page VALUES(1,?) ON CONFLICT DO UPDATE SET page=excluded.page',
@@ -48,6 +50,7 @@ function review_final_page(
   uploads: () => AttachmentUploadService,
   page: unknown,
   files: unknown,
+  before: ReviewFinalPage | null,
   now: number,
 ): ReviewFinalPage {
   if (!is_record(page) || typeof page.file !== 'string')
@@ -58,7 +61,7 @@ function review_final_page(
   if (unknown.length)
     throw new PlannerError('validation', `page does not take ${unknown.join(', ')}`);
   const message_to = receivers(tx, page.message_to ?? [CHIEF_ID]);
-  const actions = checked_actions(tx, page.actions ?? [], now);
+  const actions = checked_actions(tx, page.actions ?? [], before?.actions ?? [], now);
   const charts = checked_charts(tx, page.charts ?? []);
   const { file, upload_id } = keep_html_file(tx, uploads, CHIEF_ID, page.file, files);
   if (upload_id) uploads().release(tx, upload_id);
@@ -147,15 +150,18 @@ function checked_charts(sql: ReadSql, value: unknown): readonly ChartBlock[] {
 function checked_actions(
   tx: TransactionSql,
   value: unknown,
+  before: ReviewFinalPage['actions'],
   now: number,
 ): ReviewFinalPage['actions'] {
   if (!Array.isArray(value))
     throw new PlannerError('validation', 'page.actions must be a list of actions');
   if (!value.length) return [];
   const own = value.map((one) => (is_record(one) ? without_receiver(one) : one));
+  const old = value.map((one) => before.some((saved) => isDeepStrictEqual(saved, one)));
+  const kept = own.filter((_, at) => old[at]);
   const chief = { kind: 'chief', id: CHIEF_ID } as const;
   const page = actions_page(own);
-  check_page_actions(tx, chief, null, page, now);
+  check_page_actions(tx, chief, kept.length ? actions_page(kept) : null, page, now);
   return page_actions(page).map((action, at) => {
     const { name } = action;
     if (Object.hasOwn(REVIEW_PAGE_NAMES, name))
@@ -165,6 +171,7 @@ function checked_actions(
       );
     const { to } = value[at] as { to?: unknown };
     if (to === undefined) return action;
+    if (old[at]) return { ...action, to: to as string };
     const id = active_manager(tx, to, `button ${name}: to`);
     check_page_actions(tx, { kind: 'manager', id }, null, actions_page([action]), now);
     return { ...action, to: id };

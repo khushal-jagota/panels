@@ -1,3 +1,6 @@
+/** Home control changed nothing, and its message says why. */
+export class HomeRefusal extends Error {}
+
 /** The start of a failed command's message in server/environments/release/process.ts. */
 const FAILED_COMMAND = 'release command failed: ';
 

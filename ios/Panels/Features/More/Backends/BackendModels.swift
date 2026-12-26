@@ -31,6 +31,28 @@ struct BackendCard: Decodable, Sendable {
     var installFailure: String? = nil
     var pendingUpdate: BackendUpdate? = nil
     var readiness: BackendReadiness? = nil
+    var accounts: [Account]? = nil
+    /// One account's part of the card.
+    struct Account: Decodable, Sendable {
+        let accountId: String
+        var identity: Identity? = nil
+        var readiness: BackendReadiness? = nil
+        var availableModels: [Model]? = nil
+        var cachedUsage: TicketBackend.Account.Usage? = nil
+    }
+
+    /// The card as one account sees it. A machine that never read the account is signed out of it.
+    func card(for account: AgentAccounts.Account) -> BackendCard {
+        guard let part = accounts?.first(where: { $0.accountId == account.accountId }) else { return account.isFirst ? self : signedOut }
+        return with(identity: part.identity, readiness: part.readiness, models: part.availableModels ?? [])
+    }
+    private var signedOut: BackendCard { with(identity: Identity(status: "unauthenticated", accountLabel: nil, detail: nil), readiness: nil, models: []) }
+    private func with(identity: Identity?, readiness: BackendReadiness?, models: [Model]) -> BackendCard {
+        BackendCard(backendKey: backendKey, machineAgentName: machineAgentName, installed: installed, version: version, identity: identity,
+                    availableModels: models, updateAdvisory: updateAdvisory, diagnoses: diagnoses, readAt: readAt, refreshFailure: refreshFailure,
+                    canSignIn: canSignIn, canInstall: canInstall, installNote: installNote, installFailure: installFailure,
+                    pendingUpdate: pendingUpdate, readiness: readiness, accounts: accounts)
+    }
 }
 struct BackendCards: Decodable, Sendable { let backends: [BackendCard] }
 
@@ -70,7 +92,7 @@ enum BackendWords {
         PanelsUpdateStatus.timestamp(value).map { AgeText.moment($0, now: now) } ?? value
     }
 
-    static func logins(_ machines: [(name: String, available: Bool, card: BackendCard?)]) -> String? {
+    static func logins(_ machines: [(name: String, available: Bool, card: BackendCard?)], several: Bool = false) -> String? {
         guard machines.contains(where: { $0.card?.installed == true }) else { return nil }
         var groups: [(text: String, names: [String])] = []
         for machine in machines {
@@ -88,6 +110,7 @@ enum BackendWords {
             else { groups.append((text, [machine.name])) }
         }
         guard !groups.isEmpty else { return nil }
+        if several, groups.count == 1, groups[0].text == "Signed out" { return "Not signed in" }
         return groups.map { text, names in
             text == "away" ? "\(SavedSchedule.list(names)) \(names.count > 1 ? "are" : "is") away" : "\(text) on \(SavedSchedule.list(names))"
         }.joined(separator: ". ")
@@ -113,17 +136,40 @@ extension BackendCard {
     var canBeInstalled: Bool { canSignIn == true && canInstall == true && !installed }
 }
 
+/// One row of Backends: a program, or one of its accounts while it has several.
+struct BackendRow: Identifiable {
+    let backend: String
+    let label: String
+    let checksForUpdates: Bool
+    /// Nil on a home that does not know accounts.
+    var account: AgentAccounts.Account?
+    /// Names show only while the program has several accounts.
+    var several = false
+
+    var id: String { several ? PickerRow.id(backend, account: account?.accountId) : backend }
+    var isFirst: Bool { account?.isFirst ?? true }
+    /// The account in a request. The first one goes without a name, as before accounts.
+    var requestAccount: String? { isFirst ? nil : account?.accountId }
+    var name: String? { several ? account?.name : nil }
+    /// In a sentence, and for VoiceOver.
+    var fullLabel: String { name.map { "\(label) \($0)" } ?? label }
+    /// In a sheet title, where the long form does not fit.
+    var title: String { name ?? label }
+}
+
 // MARK: - A home without `readiness`. Delete this part when no such home remains.
 
 extension TicketBackendCatalog {
-    /// The saved agent always shows. Settings is where an agent gets installed.
-    func pickerChoices(saved: String? = nil) -> [TicketBackend] {
-        backends.filter { card in
-            card.readiness != nil ? card.installed || card.id == saved
+    /// The saved agent always shows. Settings is where an agent gets installed. A program with
+    /// several accounts gives one card for each of them. A Worker type has no account of its own.
+    func pickerChoices(saved: String? = nil, byAccount: Bool = true) -> [TicketBackend] {
+        let programs = backends.filter { card in
+            card.readiness != nil ? card.installed || card.id == saved.map(PickerRow.program)
                 : card.installed
                     && card.identity?.status != "unauthenticated"
                     && card.availableModels.contains(where: \.enabled)
         }
+        return byAccount ? programs.flatMap(\.accountCards) : programs
     }
 }
 
@@ -143,8 +189,9 @@ extension BackendCard {
 
 extension TicketBackend {
     /// A menu entry: the name, and for an agent that cannot be picked the home's reason without the name again.
-    func menuTitle(drivers: DriverCatalog?) -> String {
+    func menuTitle(drivers: DriverCatalog?, machine: String = "this machine") -> String {
         let name = label(in: drivers)
+        if let account { return "\(name) \(account.name)" + (accountDetail(machine: machine).map { ", " + $0 } ?? "") }
         guard !selectable, var reason = readiness?.reason else { return name }
         if let repeated = ["\(name) is ", "\(name) "].first(where: reason.hasPrefix) { reason.removeFirst(repeated.count) }
         if reason.hasSuffix(".") { reason.removeLast() }
@@ -255,22 +302,24 @@ extension APIClient {
         let data = try await backendData("/\(key)/install", machineID: machineID, method: "POST", body: ["install_id": installID], timeout: RequestLimits.backendOperation)
         return try Self.decoder().decode(BackendUpdate.self, from: data)
     }
-    func startBackendSignIn(_ key: String, machineID: String) async throws -> BackendSignIn {
-        let data = try await backendData("/\(key)/sign-in", machineID: machineID, method: "POST", timeout: RequestLimits.extended)
+    /// Without an account, the home takes the first one.
+    private static func account(_ id: String?) -> [URLQueryItem] { id.map { [.init(name: "account_id", value: $0)] } ?? [] }
+    func startBackendSignIn(_ key: String, account: String? = nil, machineID: String) async throws -> BackendSignIn {
+        let data = try await backendData("/\(key)/sign-in", machineID: machineID, query: Self.account(account), method: "POST", timeout: RequestLimits.extended)
         guard let signIn = try Self.decoder().decode(SignInAnswer.self, from: data).signIn else { throw URLError(.badServerResponse) }
         return signIn
     }
-    func backendSignIn(_ key: String, machineID: String) async throws -> BackendSignIn? {
-        try Self.decoder().decode(SignInAnswer.self, from: await backendData("/\(key)/sign-in", machineID: machineID)).signIn
+    func backendSignIn(_ key: String, account: String? = nil, machineID: String) async throws -> BackendSignIn? {
+        try Self.decoder().decode(SignInAnswer.self, from: await backendData("/\(key)/sign-in", machineID: machineID, query: Self.account(account))).signIn
     }
-    func cancelBackendSignIn(_ key: String, machineID: String, session: String) async throws -> BackendSignIn? {
-        try Self.decoder().decode(SignInAnswer.self, from: await backendData("/\(key)/sign-in/\(session)", machineID: machineID, method: "DELETE")).signIn
+    func cancelBackendSignIn(_ key: String, account: String? = nil, machineID: String, session: String) async throws -> BackendSignIn? {
+        try Self.decoder().decode(SignInAnswer.self, from: await backendData("/\(key)/sign-in/\(session)", machineID: machineID, query: Self.account(account), method: "DELETE")).signIn
     }
-    func answerBackendSignIn(_ key: String, machineID: String, session: String, text: String) async throws -> BackendSignIn? {
-        let data = try await backendData("/\(key)/sign-in/\(session)/return-url", machineID: machineID, method: "POST", body: ["return_url": text], timeout: RequestLimits.extended)
+    func answerBackendSignIn(_ key: String, account: String? = nil, machineID: String, session: String, text: String) async throws -> BackendSignIn? {
+        let data = try await backendData("/\(key)/sign-in/\(session)/return-url", machineID: machineID, query: Self.account(account), method: "POST", body: ["return_url": text], timeout: RequestLimits.extended)
         return try Self.decoder().decode(SignInAnswer.self, from: data).signIn
     }
-    func signOutBackend(_ key: String, machineID: String) async throws {
-        _ = try await backendData("/\(key)/sign-in", machineID: machineID, method: "DELETE", timeout: RequestLimits.extended)
+    func signOutBackend(_ key: String, account: String? = nil, machineID: String) async throws {
+        _ = try await backendData("/\(key)/sign-in", machineID: machineID, query: Self.account(account), method: "DELETE", timeout: RequestLimits.extended)
     }
 }

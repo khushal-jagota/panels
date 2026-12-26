@@ -264,6 +264,11 @@ private struct ConversationActions: View {
             Button("New conversation", role: .destructive) { reset(id, taking: message) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in Text(model.resetWarning(takesMessage: model.newConversationFor != nil)) }
+        .onChange(of: model.asksForNewConversation) { _, asks in
+            guard asks else { return }
+            model.asksForNewConversation = false
+            if !resetting { resetID = model.conversationID }
+        }
         .onChange(of: model.newConversationFor) { _, message in
             guard message != nil else { return }
             if resetting || model.conversationID == nil { model.newConversationFor = nil } else { resetID = model.conversationID }

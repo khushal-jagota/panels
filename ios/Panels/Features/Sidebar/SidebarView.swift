@@ -451,7 +451,7 @@ private struct SidebarUsageCard: View {
                                 }
                                 // The driver's colour, as the desktop's card takes it; a source no driver
                                 // names takes the desktop's neutral grey.
-                                SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
+                                SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey), label: account.shownLabel(store.agentAccounts),
                                                     color: PanelsTheme.providerColor(UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
                                                     now: clock.date)
                             }
@@ -490,6 +490,7 @@ private struct SidebarUsageCard: View {
 private struct SidebarUsageAccount: View {
     let account: UsageAccounts.Account
     let backend: String
+    let label: String?
     let color: Color
     let now: Date
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -502,7 +503,7 @@ private struct SidebarUsageAccount: View {
                 ConversationBackendMark(backend: account.backendKey).foregroundStyle(color)
                 Text(backend).panelsScaledFont(size: PanelsTheme.Web.rowSize, weight: .semibold)
                     .foregroundStyle(PanelsTheme.Web.strong).lineLimit(1).layoutPriority(1)
-                if let label = account.accountLabel {
+                if let label {
                     Text(label).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
                         .lineLimit(1).truncationMode(.tail)
                 }

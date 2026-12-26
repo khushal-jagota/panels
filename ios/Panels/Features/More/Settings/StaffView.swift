@@ -57,7 +57,7 @@ struct StaffView: View {
     private func has(_ skill: String) -> Bool { skillsResource.value?.skills.contains { $0.name == skill } == true }
 
     private func member(_ member: StaffMember, title: String, configuration: EmployeeConfiguration?, @ViewBuilder lead: () -> some View) -> some View {
-        let words = configuration.map { store.modelWords($0, in: catalog.value) }
+        let words = configuration.map { store.modelWords($0, in: catalog.value, namesAccount: true) }
         return SettingsLink(route: .settingsPage(.staffMember(member)), copies: [title, words?.text].compactMap { $0 }.joined(separator: "\n")) {
             SettingsRow(title: title, lead: lead) { if let words { SettingsModelValue(words: words) } }
         }
@@ -183,7 +183,7 @@ struct StaffMemberView: View {
     private var instructions: SkillEdit? { edit?.field == .instructions ? edit : nil }
 
     private func model(_ configuration: EmployeeConfiguration) -> some View {
-        let words = store.modelWords(configuration, in: catalog.value)
+        let words = store.modelWords(configuration, in: catalog.value, namesAccount: true)
         let backend = catalog.value?.backends.first { $0.id == configuration.employeeBackend }?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend)
         let detail = member == .manager ? "Applies to new Managers." : nil
         let said = ["Model", backend, words.text == backend ? nil : words.text, detail].compactMap { $0 }
@@ -287,8 +287,11 @@ struct SettingsSkillView: View {
 }
 
 extension AppStore {
-    func modelWords(_ configuration: EmployeeConfiguration, in catalog: TicketBackendCatalog?) -> SettingsModelWords {
+    /// `namesAccount`: a Worker type has no account of its own.
+    func modelWords(_ configuration: EmployeeConfiguration, in catalog: TicketBackendCatalog?, namesAccount: Bool = false) -> SettingsModelWords {
         let backend = catalog?.backends.first { $0.id == configuration.employeeBackend }
-        return SettingsModelWords(configuration, in: backend, backendLabel: backend?.label(in: drivers) ?? backendLabel(configuration.employeeBackend))
+        var words = SettingsModelWords(configuration, in: backend, backendLabel: backend?.label(in: drivers) ?? backendLabel(configuration.employeeBackend))
+        if namesAccount { words.account = agentAccounts?.shownName(configuration.employeeAccountId, of: configuration.employeeBackend) }
+        return words
     }
 }

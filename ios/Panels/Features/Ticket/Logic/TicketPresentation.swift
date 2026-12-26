@@ -91,7 +91,7 @@ extension TicketDetail {
     /// The first agent on offer runs like the Worker of this Ticket.
     var firstAgentReviewer: Principal? {
         guard takesAgentReviewer else { return nil }
-        return .agent(backend: employeeBackend, model: employeeLaunchModel ?? "", effort: employeeLaunchReasoningEffort ?? "")
+        return .agent(backend: PickerRow.id(employeeBackend, account: employeeAccountId), model: employeeLaunchModel ?? "", effort: employeeLaunchReasoningEffort ?? "")
     }
     var holders: [Principal] {
         [Principal(kind: "owner", id: "owner"), manager] + (firstAgentReviewer.map { [$0] } ?? [])
@@ -140,9 +140,10 @@ struct WorkerErrorPresentation {
 
         let cause: String
         if reason.hasPrefix("could not start (") {
-            line = "This task couldn’t start."
-            cause = reason == "could not start (model_resolution_failed)"
-                ? "\(machine) could not find the task’s model." : "\(machine) did not start the task."
+            let start = Self.accountStart(reason)
+            line = start?.line ?? "This task couldn’t start."
+            cause = start?.cure ?? (reason == "could not start (model_resolution_failed)"
+                ? "\(machine) could not find the task’s model." : "\(machine) did not start the task.")
         } else {
             line = "This task is stuck."
             if let match = reason.firstMatch(of: /^the step was cut off (\d+) times in a row/) {
@@ -151,14 +152,30 @@ struct WorkerErrorPresentation {
                 cause = "It was interrupted, and it could not pick up its work again."
             } else {
                 let why = ConversationItemPresentation.turnFailure(reason, focus: true).reason
-                let next = ConversationItemPresentation.UsageLimit(reason).map {
-                    $0.thisModelOnly ? " Choose another model in the conversation, or press Restart and retry after the limit resets."
-                        : " Press Restart and retry after the limit resets. Another \($0.tool) model does not help, but a backend that does not use this account can, in a new conversation."
+                let next = ConversationItemPresentation.UsageLimit(reason).map { (limit) -> String in
+                    limit.thisModelOnly
+                        ? " Choose another model in the conversation\(limit.namesAccount ? " or another account here" : ""), or press Restart and retry after the limit resets."
+                        : " Press Restart and retry after the limit resets\(limit.namesAccount ? ", or choose another account" : ""). Another \(limit.tool) model does not help, but a backend that does not use this account can, in a new conversation."
                 } ?? ""
                 cause = why == "An error" ? "The turn stopped because of an error." : why + "." + next
             }
         }
         explanation = cause + (subject.map { " \($0) did not reach it." } ?? "")
+    }
+
+    /// The port of `startCure` in web/src/lib/workerError.ts for the account of the task: the
+    /// server's first sentence is the red line, and the cure goes under it.
+    private static func accountStart(_ reason: String) -> (line: String, cure: String)? {
+        guard let match = reason.wholeMatch(of: /could not start \((account_\w+|machine_code_old)\): (.+)/) else { return nil }
+        let detail = String(match.2)
+        switch match.1 {
+        case "account_removed": return (detail, "Choose another account, then press Restart and retry.")
+        case "account_not_in_cloud":
+            let parts = detail.firstMatch(of: /^(.*?"\.) (Choose the account "[^"\n]+")/)
+            return (parts.map { String($0.1) } ?? detail, "\(parts.map { String($0.2) } ?? "Choose another account") here, then press Restart and retry.")
+        case "account_not_signed_in", "machine_code_old": return (detail, "This task couldn’t start.")
+        default: return nil
+        }
     }
 
     private static func subject(_ feedback: [TicketDetail.DecisionFeedback]) -> String? {

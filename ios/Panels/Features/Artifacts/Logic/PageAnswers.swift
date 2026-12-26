@@ -33,6 +33,29 @@ struct PageAnswers: Codable, Equatable, Sendable {
             return "- \(Self.oneLine(field.name)): " + (words.isEmpty ? "(empty)" : Self.indented(words.joined(separator: ", ")))
         }
     }
+    /// What goes to the agent.
+    var text: String {
+        let title = Self.oneLine(title)
+        return lines.isEmpty ? "" : (title.isEmpty ? "Answers" : "Answers in “\(title)”") + ":\n" + lines.joined(separator: "\n")
+    }
+
+    /// The button of a question that the User pressed. Only our own script in the page says it.
+    struct Press: Equatable, Sendable {
+        let name: String
+        let value: String
+        let words: String
+    }
+    /// What goes to the agent after this press. It is nil when the page says another answer than its button.
+    /// The button can show other words than its value, and then both go.
+    func text(after press: Press, named title: String) -> String? {
+        guard fields == [Field(name: press.name, values: [press.value])] else { return nil }
+        let shown = Self.oneLine(press.words)
+        let isSame = shown.isEmpty || shown.lowercased() == Self.oneLine(press.value).lowercased()
+        let said = isSame ? fields : [Field(name: press.name, values: ["\(shown) (\(press.value))"])]
+        let text = PageAnswers(title: title, fields: said, initial: initial, form: form, hidden: hidden).text
+        return text.isEmpty ? nil : text
+    }
+
     /// The page writes its names, and a line break in one would add a line that reads as the User's own.
     fileprivate static func oneLine(_ text: String) -> String {
         text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
@@ -83,6 +106,11 @@ struct AnswersScope: Hashable, Sendable {
     init(server: String, owner: ConversationOwner) {
         self.server = server
         id = "answers:send:\(owner.savedName)"
+    }
+    /// Each live page of a message has its own answer.
+    init(server: String, page: MessagePageLink) {
+        self.server = server
+        id = "answers:chat:\(page.file.conversation):\(page.key)"
     }
 }
 
@@ -150,10 +178,7 @@ enum AnswersGo: Equatable {
         let shown: [PageAnswers]
         if let page { shown = all[page].map { [$0] } ?? [] }
         else { shown = all.sorted { $0.key < $1.key }.map(\.value) }
-        let texts = shown.compactMap { page -> String? in
-            let lines = page.lines, title = PageAnswers.oneLine(page.title)
-            return lines.isEmpty ? nil : (title.isEmpty ? "Answers" : "Answers in “\(title)”") + ":\n" + lines.joined(separator: "\n")
-        }
+        let texts = shown.map(\.text).filter { !$0.isEmpty }
         return Summary(text: texts.joined(separator: "\n\n"), count: shown.reduce(0) { $0 + $1.lines.count },
                        changed: shown.contains(where: \.changed), sent: shown.first?.sent)
     }
@@ -170,6 +195,12 @@ enum AnswersGo: Equatable {
         pages[key] = PageAnswers(title: title.isEmpty ? name : title, fields: fields ?? message.fields, initial: message.initial, form: message.form, hidden: message.hidden, sent: before?.sent)
         keep(pages, in: scope)
         return fields
+    }
+
+    func answers(_ scope: AnswersScope, page: String) -> PageAnswers? { saved(scope)[page] }
+    /// The home has the answer.
+    func forget(_ scope: AnswersScope) {
+        if !saved(scope).isEmpty { keep([:], in: scope) }
     }
 
     func sent(_ text: String, in scope: AnswersScope, page: String) {
@@ -208,4 +239,20 @@ extension EnvironmentValues {
     /// Set where a proposal waits for a decision of the User.
     @Entry var answersScope: AnswersScope? = nil
     @Entry var artifactDock: ArtifactDock? = nil
+}
+
+/// The home puts the closed page of a file in a frame that stays where it is. So the app opens a pressed link itself.
+enum ClosedFileLinks {
+    static let door = "panelsClosedLink"
+    /// It runs in the app's own script world, and before the scripts of the frame.
+    static let script = """
+    if (parent !== window && parent === top) addEventListener("click", (event) => {
+      if (!event.isTrusted || !document.documentElement.hasAttribute("data-panels-closed")) return;
+      const link = event.composedPath().find((one) => one instanceof Element && one.matches("a[href], area[href]"));
+      if (!link || link.getAttribute("href").startsWith("#") || !/^https?:$/.test(new URL(link.href, document.baseURI).protocol)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      webkit.messageHandlers.panelsClosedLink.postMessage(new URL(link.href, document.baseURI).href);
+    }, true);
+    """
 }
