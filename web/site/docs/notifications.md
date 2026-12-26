@@ -7,7 +7,7 @@ Close Regular Staff and do something else. When something needs you, a notificat
 
 You can get a notification when one of these starts to need you:
 
-- a message that an agent wrote to you,
+- a message that an agent wrote to you, and at once if it is urgent,
 - a question, or a request for your permission,
 - a result that is yours to review,
 - a Paired stage, which you work through together with the [[Workers|Worker]],
@@ -35,13 +35,18 @@ Put the browser version of Regular Staff on your Home Screen, and it tells you w
 2. Open that address in Safari, tap Share, then **Add to Home Screen**.
 3. Open Regular Staff from your Home Screen. Go to Settings, **Notifications**, and tap **Turn on**.
 
+### An Android phone
+
+1. Open the address of your Regular Staff in Chrome, and add it to your Home Screen. After the first day, a card in the sidebar offers it with **Install**.
+2. Open it from there, and press **Turn on** on the card **Know when staff need you**.
+
 ### The Mac app
 
 The Mac app tells you while it runs, and there is nothing to turn on. You can close its window. If you quit it, look in [[Review]] when you are back: everything that needs you is there.
 
 ## It tells you once
 
-A notification marks the moment that something starts to need you. It does not come again as a reminder. If an agent writes twice before you read the chat, you hear about the first message only.
+A notification marks the moment that something starts to need you. It does not come again as a reminder. If an agent writes twice before you read the chat, you hear about the first message only. An urgent message always tells you.
 
 So when you come back, open [[Review]]. Your messages, questions and results wait there, also the ones that you heard nothing about. A Worker that failed shows **Errored** in the sidebar.
 
@@ -65,6 +70,6 @@ In Settings, **Notifications**, each kind has its own switch. Workers, Managers 
 | **Paired** | A stage that you work through together | Yes | No |
 | **Error** | A failure | Yes | Yes |
 
-All switches are on at the start. Two more, **Stalled work** and **Backup failed**, warn you about Regular Staff itself.
+All switches are on at the start. **Urgent messages** has a switch of its own: something breaks or is lost while it waits for you. It works also when **Message** is off, so you can turn off the rest and still hear what cannot wait. Two more, **Stalled work** and **Backup failed**, warn you about Regular Staff itself.
 
 A switch counts for all your devices. It changes only what you are told: the work still waits for you in Regular Staff. To silence one device and keep the others, turn notifications off on that device, or in its own settings.

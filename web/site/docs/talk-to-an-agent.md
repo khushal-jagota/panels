@@ -23,6 +23,12 @@ A message that waits stands above the message box. There you can send it now, ch
 
 You can add files and pictures to a message. If the reset page looks wrong on your phone, send a screenshot and say what you expected.
 
+## Answer with a press
+
+An agent can put choices, pictures and fields right in the chat. It shows you three logos, you press the one you like, and it goes on with that one.
+
+You can speak, too. The microphone in the message box turns your words into text, with a key that you add once. See [[Connections]].
+
 ## Where the answer comes
 
 The answer comes back as a message in the same chat, and also in [[Review]]. So you can write, and then do something else.

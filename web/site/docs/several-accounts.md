@@ -53,5 +53,5 @@ Nothing moves to another account until you choose it. So you always know which a
 ## Details
 
 - **Rename and default.** The menu of an account has **Rename** and **Make default**.
-- **Remove.** You can remove an account that you added, and the agents that run on it stop at once.
+- **Remove.** You can remove an account that you added, on all your machines at once. The agents that run on it stop. Work that is not saved stays, and the app says where it is.
 - **The first sign-in.** [[AI accounts]] shows how to connect your first account.

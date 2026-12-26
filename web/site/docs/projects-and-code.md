@@ -20,6 +20,10 @@ A project is how Regular Staff knows which code to copy.
 
 A Worker takes the project of its [[Managers|Manager]]. The Manager from the [[Packages|Coding package]] starts without one, so tell it in the chat which project is its job.
 
+## Several repositories in one project
+
+Your app and its server are often two repositories. Choose **One project together**, and a [[Workers|Worker]] can get both and change them in one job. Its page shows, under **Code**, each repository with its branch and its pull request. In **Settings**, **Projects**, you choose when a Worker takes each one.
+
 ## Get the change back
 
 The finished change goes back to GitHub in the way that your project works, often as a pull request. Your own folder has it only after you pull. [[Ship a change to your code]] takes one change through each step.

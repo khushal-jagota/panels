@@ -11,7 +11,7 @@ Say that you rent out two holiday flats, and guests write at all hours. You ask 
 
 1. **It starts from what is there.** You say: "Read how I answered before." So the first answers sound like you, and they can wait for your yes on the first evening.
 2. **It asks what only you know.** "Can guests leave their bags after 11?" You say: "Yes, until 4, if nobody arrives that day."
-3. **It remembers.** The Manager writes your answer down in its own files, and reads them again each time it starts. The next guest who asks about bags gets the right answer. So does the one who asks about a bicycle, because the Manager uses what you said for a case that is close to it.
+3. **It remembers.** The Manager writes your answer down in its own files, and reads them again each time it starts. The next guest who asks about bags gets the right answer. So does the one who asks about a bicycle, because the Manager uses what you said for a case that is close to it. It learns from the notes that you write on a result, too.
 4. **It asks again when something is new.** A guest wants to stay for three months. You never spoke about that, so it comes to you.
 5. **You let go when you want to.** After some answers that you did not have to change, you write: "Send the usual ones yourself from now on. Show me complaints, and all that is about money."
 

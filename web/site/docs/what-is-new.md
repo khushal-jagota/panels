@@ -1,7 +1,32 @@
 ---
-description: What changed in the latest release of Regular Staff.
+description: The newest things that you can do with Regular Staff.
 ---
-What you can do now, release by release.
+What you can do now, with the newest first.
+
+## 26 December 2026
+
+### Your accounts, your computers
+
+- **Connect an account once, and every agent has it.** Your mail, your calendar, your shop, your code on GitHub: more than 1,700 services. You choose what asks you first. See [[Connections]].
+- **Give a task its own computer in the cloud.** Say "run this in the cloud". See [[Cloud computers]].
+- **Use two Claude or Codex accounts side by side.** You choose which one does the work. See [[Several accounts]].
+- **Work goes on when your main computer is off.** The agents on your other machines can still use your connected accounts. See [[More machines]].
+
+### Your staff does more by itself
+
+- **It learns what you like.** What you liked in one piece of work reaches the next Worker. See [[Self-improving staff]].
+- **It notices when something happens.** A small script watches your mail or your shop, uses no tokens to look, and starts the work. See [[Schedules]].
+- **Another agent can check the work.** Let Codex review what Claude made. See [[Reviewers]].
+- **A failed test gets repaired.** The Worker repairs it, and the test runs again. See [[Stages]].
+- **One Worker can change several repositories.** See [[Projects and code]].
+
+### Less for you to do
+
+- **Answer with a press.** An agent can put choices, pictures and fields right in the chat or in [[Review]].
+- **Give the page of a Manager its own buttons.** One press starts the work that you ask for again and again. See [[Managers]].
+- **Hear at once what cannot wait.** Urgent messages have a switch of their own. See [[Notifications]].
+- **Keep it on your phone.** The browser version fits a phone, and its icon shows how many cards wait. See [[Your other devices]].
+- **Choose how much color you want,** in Settings, Appearance: Full, Calm or Still. And you can order real stickers of your staff.
 
 ## 23 December 2026
 

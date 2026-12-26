@@ -27,7 +27,7 @@ A message has a reply box, and **Mark read** if it needs no reply. A question sh
 
 ## Answer in the result
 
-A result can hold a page where you pick or write. Say a [[Workers|Worker]] made three pictures for your website and asks which one to use. The three are in the result. You pick the second and press **Approve**, and your choice goes with it. It goes with **Send back** too.
+A result can hold a page where you pick or write. Say a [[Workers|Worker]] made three pictures for your website and asks which one to use. The three are in the result. You pick the second and press **Approve**, and your choice goes with it. It goes with **Send back** too. In a chat, you answer such a page with one press.
 
 Files such as pictures, films and pages open right there in the result.
 
