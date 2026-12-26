@@ -1,4 +1,5 @@
 /** Server-side static data about a driver. Readable without loading the driver's runtime. */
+import type { DriverAccess } from '../../agent_access/contracts.ts';
 import type { AccountInstall, ProgramCheck } from './account_install.ts';
 import type { HomeKey } from './home_key.ts';
 import type { OwnProgramSignIn } from './own_program.ts';
@@ -36,6 +37,8 @@ export interface DriverManifest {
    * folder, two logins mix. Then, or without proof, say `one`.
    */
   readonly accounts: 'one' | 'several';
+  /** Absent: the program has no modes here, and it can ask. */
+  readonly access?: DriverAccess;
   readonly launcher_environment_names: readonly string[];
   /** Variables with these prefixes are the driver's own and never stored per environment. */
   readonly reserved_environment_prefixes?: readonly string[];
@@ -84,4 +87,16 @@ export interface DriverManifest {
   readonly home_sign_in?: HomeSignInKind;
   readonly sign_in?: SignInRecipe;
   readonly sign_out?: SignOutRecipe;
+  /**
+   * What `sign_out` ends when a person removes an added account. Absent: the removal only deletes
+   * the login folder. Say `every_login` only with proof, because the person then reads no warning.
+   */
+  readonly removal_sign_out?: {
+    readonly ends: 'every_login' | 'some_logins';
+    /**
+     * Each file in the login folder that `sign_out` can read a login from or change. If one is a
+     * link, it can be the login of the person, so no sign-out runs.
+     */
+    readonly login_files: readonly string[];
+  };
 }

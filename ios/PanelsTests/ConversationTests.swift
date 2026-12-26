@@ -538,6 +538,8 @@ struct StubUploads {
         await model.refresh(using: service, transcript: true)
         let grownReads = await service.liveReads
         XCTAssertEqual(grownReads, 2)
+        let starts = await service.liveStarts
+        XCTAssertEqual(starts, ["", "Live words"], "Text that grows is read from its end")
         let beforeOverlap = await service.requestedLenses.count
         await service.holdNextSnapshot()
         let first = Task { await model.refresh(using: service, transcript: true) }
@@ -549,6 +551,23 @@ struct StubUploads {
         let lenses = await service.requestedLenses
         XCTAssertEqual(lenses.suffix(2), [.full, .focus])
         XCTAssertEqual(lenses.count, beforeOverlap + 2)
+    }
+    /// The thread compares the full text of every row when the layout is another one.
+    func testNewsThatChangesNoShownRowKeepsTheThreadLayout() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub()
+        let reply = Self.item("reply", kind: "agent_message", text: "Shown")
+        await service.setSnapshot(Self.snapshot([reply]))
+        await model.refresh(using: service, transcript: true)
+        let layout = model.threadLayout, builds = model.projectionBuildCount
+        var step = Self.item("step", kind: "tool_call", text: "Hidden in Focus"); step["work_group_key"] = "group"
+        await service.setSnapshot(Self.snapshot([reply, step]))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertTrue(model.threadLayout === layout)
+        XCTAssertGreaterThan(model.projectionBuildCount, builds)
+        await service.setSnapshot(Self.snapshot([Self.item("reply", kind: "agent_message", text: "Changed")]))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertEqual(model.threadLayout.shown.map(\.text), ["Changed"])
     }
     func testTailFramesUpdateWindowWithoutReadingTranscript() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
@@ -1004,6 +1023,18 @@ struct StubUploads {
         let sent = try XCTUnwrap(json["content"] as? [[String: Any]])
         XCTAssertEqual(sent.first as? [String: String], ["piece": "text", "text": "Hello"])
         XCTAssertEqual(sent.last as NSDictionary?, ["piece": "attachment_upload", "upload_id": "upload-1", "width": 40, "height": 20])
+    }
+
+    /// The server counts bytes and refuses an offset inside a character.
+    func testLiveTextContinuesFromTheByteWhereThePhoneStopped() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
+        let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
+        let reference = ConversationBodyReference(bodyId: "live", version: "v1", byteCount: 14, mediaType: "text/markdown")
+        let text = try await api.conversationLiveText("conv_1", reference: reference, after: "é—😀")
+        XCTAssertEqual(text, "é—😀 more")
+        let url = try XCTUnwrap(ConversationRequestStub.request?.url)
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "offset" }?.value, "9")
     }
 
     // A phone photo is often stored sideways with an orientation mark, so its sent size must be
@@ -1862,6 +1893,114 @@ struct StubUploads {
         }
     }
 
+    /// Risk: the iPhone app and the web draw different lines for one conversation.
+    func testQuietTurnsShareOneLineAsOnTheWeb() throws {
+        struct Case: Decodable {
+            struct Entry: Decodable { let finished_turn_seconds: Double?, drawn: String?, draws_nothing: String? }
+            let name: String, thread: [Entry], lines: [String]
+        }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: root.appending(path: "server/shared/workedLine.cases.json")))
+        XCTAssertFalse(cases.isEmpty)
+        func drawn(_ rows: [ConversationRow], _ lens: ConversationLens) -> [String] {
+            ConversationThreadLayout(rows: rows, lens: lens).shown.filter { $0.item?.settled != false }
+                .map { $0.worked.map { WorkedLine.sentence(seconds: $0.seconds, turns: $0.turns) } ?? $0.text }
+        }
+        for test in cases {
+            // The model gives no row to a record that draws nothing, and an unfinished one to a running turn.
+            let rows = test.thread.enumerated().compactMap { index, entry -> ConversationRow? in
+                if let words = entry.drawn { return ConversationRow(id: "\(index)", text: words, own: false, note: nil) }
+                if let nothing = entry.draws_nothing, nothing != "running turn" { return nil }
+                return Self.turnRow(index, seconds: entry.finished_turn_seconds, settled: entry.draws_nothing == nil)
+            }
+            for lens in [ConversationLens.focus, .team] { XCTAssertEqual(drawn(rows, lens), test.lines, "\(test.name), \(lens)") }
+        }
+        let reply = ConversationRow(id: "reply", text: "Reply", own: false, note: nil,
+            item: ConversationItem(kind: "row", key: "reply", senderMessageId: nil, turnKey: "turn:2", sourceSequence: 3, body: nil))
+        let rows = [Self.turnRow(1, seconds: 60), Self.turnRow(2, seconds: 60), reply, Self.turnRow(4, seconds: 60)]
+        for lens in [ConversationLens.focus, .team] {
+            XCTAssertEqual(drawn(rows, lens), ["Worked for 1m", "Reply", "Worked 2 times for 2m"], "A turn's line stands after its messages")
+        }
+        XCTAssertEqual(ConversationThreadLayout(rows: rows, lens: .full).shown.map(\.id), ["turn:1", "turn:2", "reply", "turn:4"])
+    }
+
+    private static func turnRow(_ sequence: Int, seconds: Double?, settled: Bool = true) -> ConversationRow {
+        let item = turnItem(sequence, seconds: seconds, settled: settled)
+        return ConversationRow(id: item.id, text: "", own: false, note: nil, item: item, presentation: .turn)
+    }
+    private static func turnItem(_ sequence: Int, seconds: Double?, settled: Bool = true) -> ConversationItem {
+        ConversationItem(kind: "turn", key: "turn:\(sequence)", senderMessageId: nil, turnKey: nil, sourceSequence: nil, body: nil,
+            order: .init(sequence: sequence, slot: 1), settled: settled, stopped: false, ending: settled ? "completed" : nil, durationSeconds: seconds)
+    }
+
+    /// Risk: a chat of quiet turns reads its whole history as it opens, keeps every hidden record,
+    /// or loses the turns that it folded.
+    func testALongQuietRunReadsAFewPagesAndHoldsFewRecords() async throws {
+        func cursor(_ sequence: Int) -> ConversationCursor {
+            .init(projectionVersion: 4, lens: "focus", scope: .init(kind: "timeline", key: nil), order: .init(sequence: sequence, slot: 1))
+        }
+        func page(_ first: Int) -> ConversationPage {
+            ConversationPage(items: (first..<first + 100).map { Self.turnItem($0, seconds: 60) }, older: cursor(first), projectionVersion: 4)
+        }
+        let status = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([]).utf8)).status
+        let service = ConversationStub()
+        let said = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([Self.item("said", kind: "agent_message", text: "Words")]).utf8)).page.items
+        var pages = Dictionary(uniqueKeysWithValues: stride(from: 1001, through: 1901, by: 100).map { ($0 + 100, page($0)) })
+        pages[1301] = ConversationPage(items: said, older: cursor(1201), projectionVersion: 4)
+        await service.setPages(pages)
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let snapshot = ConversationSnapshot(page: page(2001), status: status, coverage: .init(throughSequence: 2100))
+        let tail = model.beginTail()
+        _ = await model.applyTail(.snapshot(snapshot), generation: tail, using: service)
+        func line() -> String? { model.threadLayout.shown.last?.worked.map { WorkedLine.sentence(seconds: $0.seconds, turns: $0.turns) } }
+
+        await model.loadOpening(using: service)
+        var reads = await service.pageReads
+        XCTAssertEqual(reads, 3)
+        XCTAssertEqual(line(), "Worked 400 times for 6h 40m")
+        XCTAssertEqual(model.items.count, 101, "The newest page, and one record for the rest")
+        await model.loadOpening(using: service)
+        reads = await service.pageReads
+        XCTAssertEqual(reads, 3, "A return to the chat reads no more")
+        let place = model.threadLayout.shown.map(\.id)
+        XCTAssertEqual(place, ["turn:2100"])
+        model.setVisibleRows(Set(place))
+
+        await model.loadOlder(using: service)
+        XCTAssertEqual(line(), "Worked 700 times for 11h 40m")
+        XCTAssertEqual(model.threadLayout.shown.map(\.id), place)
+
+        // A folded turn that home sends again is not a new one, and a new one joins at the end.
+        let frame = ConversationTailChanges(lens: "focus", fromSequence: 2100, coverage: .init(throughSequence: 2101),
+            upserts: [Self.turnItem(1500, seconds: 60), Self.turnItem(2101, seconds: 60)],
+            scopeChanges: [.init(scope: .init(kind: "timeline", key: nil), itemKeys: ["turn:1500", "turn:2101"], removedKeys: [])],
+            removedKeys: [], invalidatedScopes: [], status: status)
+        let joined = await model.applyTail(.changes(frame), generation: tail, using: service)
+        XCTAssertTrue(joined)
+        XCTAssertEqual(line(), "Worked 701 times for 11h 41m")
+        // A reconnect sends the newest page again.
+        _ = await model.applyTail(.snapshot(snapshot), generation: model.beginTail(), using: service)
+        XCTAssertEqual(line(), "Worked 700 times for 11h 40m", "The page of this test has no turn 2101")
+
+        await model.loadOlder(using: service)
+        reads = await service.pageReads
+        XCTAssertEqual(reads, 8, "It stops at the first page with something to read")
+        XCTAssertEqual(model.threadLayout.shown.map(\.id), ["said", "turn:2100"])
+        XCTAssertEqual(line(), "Worked 800 times for 13h 20m")
+
+        // Risk: pages load after the reader left the chat.
+        await service.holdPage()
+        let left = Task { await model.loadOlder(using: service) }
+        while await !service.pageHeld { await Task.yield() }
+        left.cancel()
+        await service.releasePage()
+        await left.value
+        reads = await service.pageReads
+        XCTAssertEqual(reads, 9, "The page on its way is the last one")
+        XCTAssertEqual(line(), "Worked 800 times for 13h 20m")
+        XCTAssertNil(model.error)
+    }
+
     func testHistoryBoundsKeepVisibleAnchorAndExposeOlderAndLatestRecovery() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub()
@@ -2298,6 +2437,10 @@ private actor ConversationStub: ConversationServing {
     let failure: URLError.Code?
     var snapshot: String?
     var page: ConversationPage?
+    /// By the sequence of the cursor.
+    var pages: [Int: ConversationPage] = [:]
+    var pageReads = 0
+    func setPages(_ value: [Int: ConversationPage]) { pages = value }
     var body: ConversationBody?
     var pausePage = false, pauseBody = false
     var pageContinuation: CheckedContinuation<Void, Never>?
@@ -2329,8 +2472,10 @@ private actor ConversationStub: ConversationServing {
     func releaseSnapshot() { held?.resume(); held = nil }
     var sideReadsFail = false
     func failSideReads() { sideReadsFail = true }
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String {
+    var liveStarts: [String] = []
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String) async throws -> String {
         liveReads += 1
+        liveStarts.append(start)
         if sideReadsFail { throw APIError(status: 409, message: "The live output changed.") }
         return "Live words"
     }
@@ -2348,7 +2493,8 @@ private actor ConversationStub: ConversationServing {
     }
     func conversationPage(_ id: String, cursor: ConversationCursor) async throws -> ConversationPage {
         if pausePage { pausePage = false; await withCheckedContinuation { pageContinuation = $0 } }
-        if let page { return page }; throw pageFailure
+        pageReads += 1
+        if let page = pages[cursor.order.sequence] ?? page { return page }; throw pageFailure
     }
     func conversationBody(_ id: String, reference: ConversationBodyReference) async throws -> ConversationBody {
         if pauseBody { pauseBody = false; await withCheckedContinuation { bodyContinuation = $0 } }
@@ -2362,7 +2508,8 @@ private final class ConversationRequestStub: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         Self.request = request
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        let body = request.url?.path.hasSuffix("/owner-read") == true ? #"{"owner_read_through_sequence":8}"# : #"{"conversation_id":"conv_1","fate":"queued","queue_position":1}"#
+        let body = request.url?.path.hasSuffix("/view/body") == true ? #"{"text":" more","next_offset":null}"#
+            : request.url?.path.hasSuffix("/owner-read") == true ? #"{"owner_read_through_sequence":8}"# : #"{"conversation_id":"conv_1","fate":"queued","queue_position":1}"#
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }

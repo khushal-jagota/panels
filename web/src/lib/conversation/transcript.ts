@@ -1,4 +1,5 @@
 import { read_start_failure } from "../../../../server/ticket_workspaces/start_failures.ts";
+import { formatDuration } from "../../../../server/shared/workedLine";
 import type {
   AutomaticCompactionResult,
   ConversationTurnEnding,
@@ -147,7 +148,8 @@ export type TranscriptRow =
       state: PermissionAskState;
       deadReason: PermissionAskDeadReason | null;
       answeredOptionLabel: string | null;
-      answeredByDangerousMode?: boolean;
+      /** Null: a person answered. The last name is on rows from before each program had its choice. */
+      answeredBy?: "dangerous_mode" | "time_limit" | null;
       answerFate?: "saved" | "applied" | "unconfirmed";
     }
   | {
@@ -238,6 +240,7 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   recipient_unavailable: "the recipient no longer exists",
   machine_unavailable: "its machine can no longer join",
   conversation_save_failed: "the conversation could not save",
+  page_answered: "this page has its answer already",
   home_restarted_before_acceptance: "Regular Staff restarted before it accepted this message",
   recipient_conversation_replaced: "the recipient's conversation was replaced"
 };
@@ -508,26 +511,6 @@ export function askDeadSentence(reason: PermissionAskDeadReason | null): string 
 export const TURN_STOPPED_SENTENCE = "turn stopped without an ending";
 
 export type ToolCallRow = Extract<TranscriptRow, { kind: "tool_call" }>;
-
-/** A length of time, in the one format this pane says them in.
- *
- * Whole seconds throughout: the record keeps integer unix seconds, so a tenth of a second
- * is not a thing anybody here can know. Under a minute is just seconds; under an hour it is
- * minutes and seconds, with the seconds left off when there are none; from an hour it is
- * hours and minutes.
- */
-export function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return remainder === 0 ? `${minutes}m` : `${minutes}m ${remainder}s`;
-}
-
-export function workedSentence(durationSeconds: number | null): string {
-  if (durationSeconds === null || durationSeconds <= 0) return "Worked";
-  return `Worked for ${formatDuration(durationSeconds)}`;
-}
 
 /**
  * A timer aimed exactly at a second can fire early and repeat a number, so the tick is aimed 20

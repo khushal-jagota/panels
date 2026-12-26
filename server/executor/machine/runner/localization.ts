@@ -1,4 +1,5 @@
 import { CHIEF_LABEL } from '../../../shared/identity.ts';
+import { find_mode } from '../../../agent_access/modes.ts';
 import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { stat } from 'node:fs/promises';
@@ -13,6 +14,7 @@ import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts'
 import { RECORD_ROOT_ENV } from '../../../worker_supervision/config.ts';
 import type { WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
 import { prepare_workspace } from '../../../ticket_workspaces/filesystem.ts';
+import { note_asks_first } from '../../../ticket_workspaces/filesystem/shared.ts';
 import {
   ARTIFACTS_DIRECTORY,
   served_ticket_link,
@@ -34,7 +36,7 @@ import {
 } from '../configuration.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { MachineNativeChildrenOptions } from './contracts.ts';
-import { prepare_agent_home } from '../../../agent_homes/agent_home.ts';
+import { prepare_agent_home, write_manager_frame } from '../../../agent_homes/agent_home.ts';
 import { child_owner } from './logic/child_owner.ts';
 import type { MachineChildOwner } from './logic/child_owner.ts';
 const workspace_resolution = { strict: true, require_directory_traversal: true };
@@ -123,13 +125,18 @@ async function mapped_workspace(
   }
 }
 type LocalizationOptions = MachineNativeChildrenOptions &
-  Pick<WorkspaceOptions, 'defer_clone' | 'on_fresh_copy' | 'tell_worker'>;
+  Pick<WorkspaceOptions, 'defer_clone' | 'on_fresh_copy' | 'tell_worker'> & {
+    readonly on_manager_frame_written?: () => void;
+  };
 interface LocalizedFolder {
   readonly workspace_folder: string;
   readonly role_text: string;
   readonly ticket_artifacts: string | null;
   readonly managed_ticket_folder: string | null;
 }
+/** An older home sends `dangerous_mode: false` for a program that always starts with full access. */
+const asks_first = ({ asks_first, dangerous_mode, backend_key }: StartRun['resolved_start']) =>
+  asks_first === true || (!dangerous_mode && find_mode(backend_key, undefined)?.acts !== 'free');
 async function localize_ticket_folder(
   input: StartRun,
   ticket_id: string,
@@ -157,10 +164,11 @@ async function localize_ticket_folder(
         on_fresh_copy: options.on_fresh_copy,
         tell_worker: options.tell_worker,
         after_move: input.bring_ticket_files === true,
+        checkout_asks_first: asks_first(input.resolved_start),
         git_execution: options.workspace_git,
         mirror_root: join(options.paths.root, 'cache', 'git-mirrors'),
       });
-    }
+    } else if (asks_first(input.resolved_start)) note_asks_first(folder);
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;
     throw new BackendSpawnFailed(`Ticket worktree unavailable: ${workspace_failure(error)}`);
@@ -217,7 +225,7 @@ export function supervisor_folder(
 async function supervisor_home(
   input: StartRun,
   owner: Supervisor,
-  options: MachineNativeChildrenOptions,
+  options: LocalizationOptions,
 ): Promise<string> {
   try {
     const home = supervisor_folder(options.paths, owner, {
@@ -230,6 +238,12 @@ async function supervisor_home(
     await create_directory(options, home, new_home);
     if (owner.kind === 'manager') await create_directory(options, join(home, ARTIFACTS_DIRECTORY));
     await prepare_agent_home(home, owner.kind);
+    if (input.manager_frame !== undefined)
+      // The home keeps the frame and sends it with the next start.
+      await write_manager_frame(home, input.manager_frame).then(
+        options.on_manager_frame_written,
+        (error: unknown) => console.warn(`Cannot write what the Manager is for in ${home}`, error),
+      );
     return home;
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;

@@ -13,7 +13,7 @@ Review uses the same current conversation as replies. After a Worker restart, re
 
 The browser, desktop app and `panels review` count one card per Ticket, dated by its oldest item. Each Manager or Chief conversation gets one card for unread messages and one for an open ask. The first unread message dates the message card. The ask takes the time the agent raised it. The badge and command line count both new and skipped cards. The iPhone and Live Activity count each proposal, group of unread messages and ask separately.
 
-The [Ticket rules](tickets.md) decide what qualifies. Done and backlogged Tickets contribute nothing. A block holds proposals and unread messages out of Review and its count. Open questions, permission requests and key requests stay. When the last blocker clears, only undecided proposals and still-unread messages return. A [settled Manager](managers.md) hides its own and its Tickets' messages and requests. Eligible child proposals stay.
+The [Ticket rules](tickets.md) decide what qualifies. Done, backlogged and archived Tickets contribute nothing. A block holds proposals and unread messages out of Review and its count. Open questions, permission requests and key requests stay. When the last blocker clears, only undecided proposals and still-unread messages return. A [settled Manager](managers.md) hides its own messages and requests, and the proposals, messages and requests of its Tickets. Nothing is decided. What still waits returns when the Manager is reopened or the Ticket moves to a live Manager or to The Boss.
 
 ## How it works
 

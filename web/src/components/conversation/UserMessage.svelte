@@ -96,6 +96,7 @@
     return { tone: local.fate.kind === 'no_answer' ? 'warning' : 'neutral', title: note, detail: null };
   });
   const machineOffline = $derived(!row && local?.fate.kind === 'refused' && local.fate.machineOffline === true);
+  const pageAnswered = $derived(!row && local?.fate.kind === 'refused' && local.fate.pageAnswered === true);
   const heldActions = $derived(local && !row && local.fate.kind === 'no_answer' && local.fate.neverArrived ? ['stop_drawing', 'send_again'] : []);
   const canRetryUnanswered = $derived(heldActions.includes('send_again') && !!local?.request);
   const hasQueuedActions = $derived(!!held?.heldPromptId && !!actions);
@@ -170,7 +171,7 @@
     if (undelivered.action === 'choose-model') list.push({ label: "Choose another model", onSelect: () => openComposerModelPicker(root), attributes: { 'data-conversation-status-choose-model': '' } });
     list.push({ label: "Copy error", onSelect: copyError, attributes: { 'data-conversation-status-copy-error': '' } });
     if (uploadFailed && actions?.removeUpload) list.push({ label: "Remove", danger: true, disabled: busy, onSelect: () => recoverUpload('remove'), attributes: { 'data-conversation-upload-remove': '' } });
-    else if (localFailed && (machineOffline || edited || local?.conversationId === null)) list.push({ label: "Dismiss", danger: true, disabled: busy, title: "Stop showing this message", onSelect: stop, attributes: { 'data-conversation-held-stop-drawing': local?.messageId } });
+    else if (localFailed && (machineOffline || edited || pageAnswered || local?.conversationId === null)) list.push({ label: "Dismiss", danger: true, disabled: busy, title: "Stop showing this message", onSelect: stop, attributes: { 'data-conversation-held-stop-drawing': local?.messageId } });
     return list;
   });
 </script>

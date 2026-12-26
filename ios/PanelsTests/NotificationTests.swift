@@ -213,25 +213,25 @@ final class NotificationTests: XCTestCase {
     }
     private static var now: Int { Int(Date.now.timeIntervalSince1970 * 1000) }
 
-    /// Risk: a number from one home ends each card of the next home.
+    /// The cards of each home start with their own generations.
     @MainActor func testTheNextHomeKeepsItsCardAfterALargeGeneration() async throws {
         let selected = try await selectedCard(afterAHomeWith: 1 << 60)
         XCTAssertEqual(selected, "card")
     }
 
-    /// Risk: the clock of the first home is a little fast.
+    /// The clock of the first home is a little fast.
     @MainActor func testAChangeOfHomeForgetsTheGenerations() async throws {
         let selected = try await selectedCard(afterAHomeWith: Self.now + 1_800_000)
         XCTAssertEqual(selected, "card")
     }
 
-    /// Risk: ActivityKit still lists a card of the last home, and its number raises the minimum again.
+    /// ActivityKit can still list a card of the last home.
     @MainActor func testACardOfTheLastHomeDoesNotEndTheCardOfTheNextHome() async throws {
         let selected = try await selectedCard(afterAHomeWith: 0, card: Self.now + 1_800_000)
         XCTAssertEqual(selected, "card")
     }
 
-    /// Risk: a background reply saves the move, and a refresh that still has the old address ends the card.
+    /// A background reply can save the move before the open app has the new address.
     @MainActor func testAnAnnouncedMoveKeepsTheCardsAlsoForARefreshWithTheOldAddress() async throws {
         HomesStub.reset()
         let session = HomesStub.session()

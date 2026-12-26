@@ -7,7 +7,7 @@ A Ticket is one job, written down, with one [[Workers|Worker]] to do it. The Tic
 
 A chat gets long. You ask for one thing, the agent has questions, you change your mind, it tries something, you correct it. A few days later you want to know what you asked for, or why it was built that way. The answer is somewhere in there, and you have to read to find it.
 
-A Ticket keeps the answer in one place. It has a short list of [[Stages|stages]], and each stage ends with a result. The first is the Brief, which says what you want and why. After the last one, the job is Done. For each stage, the Ticket keeps the result and who said yes to it, or that it went on by itself. You can read the job from top to bottom without reading the chat.
+A Ticket keeps the answer in one place. It has a short list of [[Stages|stages]], and each stage ends with a result. The first is the Brief, which says what you want and why. After the last one, the job is Done. For each stage, the Ticket keeps the result and who said yes to it, or that it went on by itself. A result that was sent back stays too, with the note. You can read the job from top to bottom without reading the chat.
 
 It also helps the agent. If a Worker has to start again, the new chat begins from the Ticket, so you do not have to explain the job a second time.
 

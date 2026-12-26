@@ -134,8 +134,9 @@ writer coalesces bounded replacement work. Live publication does not wait for di
 Restored responses remain stale. Cache errors do not clear durable user-work errors.
 Drafts and commands stay outside this replaceable queue.
 
-Navigation and conversation owners checkpoint admitted display at five-second
-intervals during updates and on background entry. Checkpoint encoding runs off the
+Navigation and conversation owners checkpoint admitted display at most once in 30
+seconds during updates, and when the person leaves the screen or the app. A larger
+conversation waits longer, up to two minutes, because each save writes the whole page. Checkpoint encoding runs off the
 main actor. Restored display stays stale and never supplies
 stream coverage or read credit. Conversation display retains at most 300 items
 and 512 KiB of inline and expanded bodies. Visible rows keep their neighborhood.
@@ -161,12 +162,15 @@ Opening the full conversation marks it read, as on the desktop: while it is in
 front, it reads through its newest row from a current server copy, and rows that
 arrive while it stays open are read too. Saved display, the dock, hidden screens
 and inactive scenes earn no read credit. The read point for that conversation and
-sequence moves on screen at once, and the outbox carries it to the server. Read positions never
+sequence moves on screen at once. The newest point goes to the server at most once in
+ten seconds and when the person leaves the chat or the app. Read positions never
 move backwards when an older configuration arrives.
 Overlapping refresh requests share a following read instead of being dropped.
 The transcript projection is retained until its message, expanded body, outgoing
 receipt, live text or ordering changes. An unchanged live-output reference reuses
-its text; a changed byte count, version or body identity reads it again. Image
+its text. When only the byte count grew, the phone reads the new part. A changed
+version reads the text from its start. The thread compares rows only when the layout
+changed, and a paragraph that did not change is not measured again. Image
 artifacts load their image once per successful document load, outside the view
 body. A failed reload retains the previous document and image.
 
@@ -508,7 +512,7 @@ last, in red, in its own group. The shell owns `RowActions`, which runs the acti
 A row is dim while its write runs, but not for a cleanup check. A choice that cannot run now is gray,
 as on the web. Failures, the cleanup answer and the Delete question name their row and show one
 after the other, over any page or sheet. A Ticket under Blocked by offers Copy and Remove blocker.
-A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to three lines.
+Recaps show up to three lines.
 Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
@@ -1324,8 +1328,8 @@ the source conversation or Review controls. Global Settings uses the Chief conve
 Titles, controls and compact previews show only the link label. The app keeps the original
 text for edits, answers and Share delivery. Commands and code stay literal.
 
-An archived Manager's page stays readable. A line with the archive date and Restore takes the place of its
-composer. A message that waited offline is refused, and its words stay in its bubble for Try again after Restore.
+The page of an archived Manager, and of each Worker archived with it, stays readable. A line with the archive
+date and Restore takes the place of its composer. The proposal of such a Worker shows without its buttons. A message that waited offline is refused, and its words stay in its bubble for Try again after Restore.
 
 `ManagerRetirementModel` runs an archive or a delete, with the words and the rules of the web dialog
 (`docs/managers.md`). A delete that takes the Tickets sends the `confirmation` of the numbers on screen. If the

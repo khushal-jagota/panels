@@ -37,6 +37,8 @@ export const OwnerSendRefusalReason = {
   /** The recipient's machine can never join again: it has no machine credential. */
   machine_unavailable: 'machine_unavailable',
   conversation_save_failed: 'conversation_save_failed',
+  /** The page has its one answer already, from this or another device. */
+  page_answered: 'page_answered',
 } as const;
 export type OwnerSendRefusalReason =
   (typeof OwnerSendRefusalReason)[keyof typeof OwnerSendRefusalReason];

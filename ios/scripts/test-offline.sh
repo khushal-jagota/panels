@@ -26,7 +26,7 @@ cp ios/PanelsTests/TicketTests.swift ios/PanelsTests/ModelDecodingTests.swift "$
 cp ios/PanelsTests/NotificationTests.swift ios/PanelsTests/PushPassTests.swift ios/PanelsTests/FirstConnectionTests.swift ios/PanelsTests/ArtifactLogicTests.swift ios/PanelsTests/WorkerScreenTests.swift ios/PanelsTests/PageTests.swift ios/PanelsTests/NavigationViewTests.swift ios/PanelsTests/ResourceRefreshTests.swift ios/PanelsTests/LiveSocketTests.swift ios/PanelsTests/ReviewMessageTests.swift ios/PanelsTests/ReviewChiefMessageTests.swift ios/PanelsTests/ReviewDecisionTests.swift ios/PanelsTests/ReviewQueueTests.swift ios/PanelsTests/ReviewSkipsTests.swift ios/PanelsTests/OfflineTests.swift ios/PanelsTests/ReviewSavedWorkTests.swift ios/PanelsTests/ConversationTests.swift ios/PanelsShareTests/ShareRetryTests.swift ios/PanelsTests/ManagerRetirementTests.swift "$build/Tests/PanelsTests/"
 cp -R ios/PanelsTests/Fixtures "$build/Tests/PanelsTests/"
 mkdir -p "$build/assets" "$build/web/src/lib/proposalCard" && cp assets/htmlAnswers.js "$build/assets/" && cp web/src/lib/proposalCard/insideFrame.js "$build/web/src/lib/proposalCard/"
-mkdir -p "$build/server/review_skips" && cp server/review_skips/skip_rule_cases.json "$build/server/review_skips/"
+mkdir -p "$build/server/review_skips" "$build/server/shared" && cp server/shared/workedLine.cases.json "$build/server/shared/" && cp server/review_skips/skip_rule_cases.json "$build/server/review_skips/"
 cat > "$build/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.0
 import PackageDescription

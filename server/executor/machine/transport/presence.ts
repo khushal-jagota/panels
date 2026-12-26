@@ -168,6 +168,7 @@ export interface MachineLeaseOptions {
   };
   readonly can_sleep: () => boolean;
   readonly deleted_manager_folders: { cleanup(signal: AbortSignal): Promise<void> };
+  readonly removed_accounts?: { cleanup(signal: AbortSignal): Promise<void> };
   readonly updates: { offer(update: MacUpdateCheck): void };
   /** Each accepted lease hands its server move notice, or null, to the move runner. */
   readonly server_move?: { notice(notice: ServerMoveNotice | null): void };
@@ -266,6 +267,7 @@ export class MachineLeaseLoop {
       ticket_code: true,
       command_runs: true,
       agent_accounts: true,
+      agent_access: true,
       prepare_steer_files: true,
       manager_workspace_handoff: true,
       brings_ticket_files: true,
@@ -370,7 +372,11 @@ export class MachineLeaseLoop {
       },
     );
     try {
-      resolve(this.cleanup_manager_folders().then(() => this.cleanup_workspaces()));
+      resolve(
+        this.cleanup_manager_folders()
+          .then(() => this.cleanup_accounts())
+          .then(() => this.cleanup_workspaces()),
+      );
     } catch (error) {
       reject(error);
     }
@@ -382,6 +388,15 @@ export class MachineLeaseLoop {
     } catch (error) {
       if (!(signal.aborted && is_shutdown_business_cancellation(error)))
         this.options.warn(`Manager folder cleanup failed: ${failure_detail(error)}`);
+    }
+  }
+  private async cleanup_accounts(): Promise<void> {
+    const signal = this.cancellation.signal;
+    try {
+      await this.options.removed_accounts?.cleanup(signal);
+    } catch (error) {
+      if (!(signal.aborted && is_shutdown_business_cancellation(error)))
+        this.options.warn(`Account folder cleanup failed: ${failure_detail(error)}`);
     }
   }
   private async cleanup_workspaces(): Promise<void> {

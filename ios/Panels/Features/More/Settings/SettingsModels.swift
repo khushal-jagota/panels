@@ -138,6 +138,9 @@ enum SettingsServerAddress {
         struct Binding: Codable, Sendable {
             let storage: URL
             let proof: HomeLocation
+            /// The move number of each address that the person left without a move of the home. An
+            /// address that announced a move is not here.
+            var left: [String: Int]?
         }
         var selected: SavedHome
         var homes: [String: Binding] = [:]
@@ -208,15 +211,21 @@ enum SettingsServerAddress {
         var next = book(in: defaults) ?? Book(selected: home)
         if let proof = home.location {
             let prior = next.homes[proof.id]
-            guard proof.address == home.address, proof.number >= (prior?.proof.number ?? 0) else {
+            let origin = LocalStore.origin(home.address)
+            var left = prior?.left ?? [:]
+            // The person can always go back to an address that they left themselves.
+            guard proof.address == home.address, proof.number >= (left.removeValue(forKey: origin) ?? prior?.proof.number ?? 0) else {
                 throw URLError(.badServerResponse)
+            }
+            if let prior, !announced, originalAddress == nil, LocalStore.origin(prior.proof.address) != origin {
+                left[LocalStore.origin(prior.proof.address)] = prior.proof.number
             }
             let first = originalAddress ?? home.address
             let occupied = next.homes.values.contains { LocalStore.origin($0.storage) == LocalStore.origin(first) }
             let storage = prior?.storage ?? (occupied ? URL(string: "https://\(UUID().uuidString).invalid")! : first)
             if let originalAddress { next.origins[LocalStore.origin(originalAddress)] = proof.id }
-            next.origins[LocalStore.origin(home.address)] = proof.id
-            next.homes[proof.id] = .init(storage: storage, proof: proof)
+            next.origins[origin] = proof.id
+            next.homes[proof.id] = .init(storage: storage, proof: proof, left: left.isEmpty ? nil : left)
         } else if next.homes.values.contains(where: { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }) {
             throw URLError(.badServerResponse)
         }

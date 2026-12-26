@@ -17,6 +17,7 @@ import { binaryCompare, sortKey } from './ordering.ts';
 import {
   canonicalReviewAddress,
   messageWaitingSince,
+  parentManagerSettled,
   record,
   ticketReviewMessage,
   reviewOwnerIsLive,
@@ -51,7 +52,8 @@ function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
   if (kind === 'ticket') {
     const message = ticketReviewMessage(sql, id, value);
     const waiting = message ? [message.waiting_since] : [];
-    if (eligibleForOwnerReview(value)) waiting.push(Number(value.proposal_created_at));
+    if (eligibleForOwnerReview(value, parentManagerSettled(sql, value)))
+      waiting.push(Number(value.proposal_created_at));
     const ask = askWaitingSince(sql, kind, value, value.conversation_id);
     if (ask !== null) waiting.push(ask);
     return waiting.length ? [Math.min(...waiting)] : [];
@@ -306,7 +308,16 @@ export function updateProjection(
       'SELECT content_hash,settled FROM navigation_view_index WHERE kind=? AND id=?',
       [item.kind, item.id],
     );
-    if (item.kind === 'manager' && old?.settled === Number(listed_as_settled(item.value)))
+    const was_archived =
+      item.kind === 'manager' &&
+      !tx.get("SELECT 1 FROM navigation_view_memberships WHERE kind='manager' AND id=? LIMIT 1", [
+        item.id,
+      ]);
+    if (
+      item.kind === 'manager' &&
+      old?.settled === Number(listed_as_settled(item.value)) &&
+      was_archived === (item.value.archived_at != null)
+    )
       sameSettlement.add(item.id);
     if (!old || old.content_hash !== digest(project(item, false, true)))
       changed.set(keyString([item.kind, item.id]), [item.kind, item.id]);

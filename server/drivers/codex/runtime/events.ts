@@ -25,12 +25,15 @@ export function plan_entries(plan: readonly P.TurnPlanStep[]): readonly PlanEntr
   };
   return plan.map((step) => new PlanEntry({ text: step.step, status: statuses[step.status] }));
 }
-function file_detail(item: P.FileChangeThreadItem): string {
-  return shortened(
-    item.changes.map((change) => `${change.kind.type} ${change.path}`).join('\n'),
-    TOOL_CALL_DETAIL_MAXIMUM_CHARACTERS,
-  );
-}
+export const changed_files = (item: P.FileChangeThreadItem): string =>
+  item.changes
+    .map(
+      ({ kind, path }) =>
+        `${kind.type} ${path}${kind.move_path ? ` and move it to ${kind.move_path}` : ''}`,
+    )
+    .join('\n');
+const file_detail = (item: P.FileChangeThreadItem): string =>
+  shortened(changed_files(item), TOOL_CALL_DETAIL_MAXIMUM_CHARACTERS);
 export function tool_call_started(
   item: P.ThreadItem,
 ): { id: string; title: string; tool_kind: string; detail: string | null } | null {

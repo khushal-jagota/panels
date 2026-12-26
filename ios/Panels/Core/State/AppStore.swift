@@ -383,20 +383,22 @@ import SwiftUI
 
     private func restore() {
         let server = LocalStore.server(baseURL)
+        var restored = Date.distantPast
         for name in ["workspace", "latest"] {
             guard let record = try? LocalStore.shared.record(server: server, kind: "cache", id: savedViewID(name)),
-                  record.updated > Date.now.addingTimeInterval(-DisplayCacheConfiguration.maximumAge),
+                  record.updated > Date.now.addingTimeInterval(-DisplayCacheConfiguration.maximumAge), record.updated >= restored,
                   let snapshot = try? APIClient.decoder().decode(ViewSnapshot.self, from: record.payload),
                   snapshot.wireVersion == NavigationViewVersion.wire,
                   snapshot.projectionVersion == NavigationViewVersion.projection else { continue }
             admit(snapshot.savedDisplay, persist: false, request: nil)
-            viewFreshAt = record.updated
+            viewFreshAt = record.updated; restored = record.updated
         }
     }
 
     private func checkpointNavigation(_ snapshot: ViewSnapshot) {
-        pendingDisplays["latest"] = snapshot
-        if snapshot.window("rail_parents") != nil { pendingDisplays["workspace"] = snapshot }
+        // "workspace" is the last view that lists the Managers. "latest" is for a newer view without them.
+        if snapshot.window("rail_parents") != nil { pendingDisplays = ["workspace": snapshot] }
+        else { pendingDisplays["latest"] = snapshot }
         let delay = max(0, DisplayCacheConfiguration.checkpointInterval - Date().timeIntervalSince(lastDisplaySave))
         guard displaySaveTask == nil else { return }
         let generation = displayGeneration
@@ -421,14 +423,15 @@ import SwiftUI
         let ids = displays.keys.reduce(into: [String: String]()) { $0[$1] = savedViewID($1) }
         let task = Task { [weak self] in
             let encoded = await Task.detached(priority: .utility) {
-                let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
+                let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase; encoder.outputFormatting = .sortedKeys
                 return displays.compactMap { name, snapshot -> (String, Data)? in
                     guard let data = try? encoder.encode(snapshot.savedDisplay) else { return nil }
                     return (name, data)
                 }
             }.value
             guard let self, generation == self.displayGeneration, sequence == self.displayCheckpointSequence else { return }
-            for (name, data) in encoded {
+            // The newer view is saved last, so it has the later date.
+            for (name, data) in encoded.sorted(by: { $0.0 > $1.0 }) {
                 guard let id = ids[name] else { continue }
                 LocalStore.shared.enqueueCacheResponse(server: server, id: id, data: data)
             }
@@ -551,6 +554,17 @@ import SwiftUI
         if let row = presentation?.managersById[managerID] { return row.archivedAt }
         if let page = resources.handle(ManagerResources.detail(managerID)).value { return page.archivedAt }
         return resources.handle(ManagerResources.archived).value?.managers.first { $0.id == managerID }?.archivedAt
+    }
+
+    func archivedManager(of owner: ConversationOwner) -> (managerID: String, at: Double)? {
+        switch owner {
+        case .chief: return nil
+        case .manager(let id): return archivedAt(id).map { (id, $0) }
+        case .ticket(let id):
+            guard let ticket = resources.handle(TicketResources.detail(id)).value?.detail,
+                  let managerID = ticket.managerId, let at = ticket.managerArchivedAt else { return nil }
+            return (managerID, at)
+        }
     }
 
     func managerDeleted(_ id: String, ticketIDs: [String]) {

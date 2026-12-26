@@ -1,5 +1,7 @@
 import type { DriverManifest } from '../core/manifest.ts';
 
+export const CODEX_APPROVES_FOR_ME = 'approve_for_me';
+
 export const codex_manifest: DriverManifest = {
   executable: { name: 'codex' },
   home: {
@@ -10,6 +12,24 @@ export const codex_manifest: DriverManifest = {
   },
   // The login is in `auth.json`. The keychain option names its entry for the folder.
   accounts: 'several',
+  access: {
+    modes: [
+      {
+        id: 'ask_for_approval',
+        label: 'Ask for approval',
+        detail: 'Asks before it changes something outside its own folder or uses the internet.',
+        acts: 'asks',
+      },
+      {
+        id: CODEX_APPROVES_FOR_ME,
+        label: 'Approve for me',
+        detail: 'Its own reviewer decides. It asks you only if a step looks unsafe.',
+        acts: 'asks',
+      },
+      { id: 'full_access', label: 'Full access', detail: 'No questions.', acts: 'free' },
+    ],
+    starts_with: 'full_access',
+  },
   launcher_environment_names: ['OPENAI_API_KEY'],
   install: { release_check: true, darwin_path_executable: true },
   account_install: { kind: 'npm', package: '@openai/codex', tells_progress: true },
@@ -32,4 +52,9 @@ export const codex_manifest: DriverManifest = {
   },
   home_sign_in: 'chatgpt',
   sign_out: { kind: 'command', arguments: ['logout'] },
+  removal_sign_out: {
+    ends: 'every_login',
+    // openai/codex: `login/src/auth/storage.rs`, and `secrets/src/local.rs` for the encrypted store.
+    login_files: ['auth.json', 'secrets/codex_auth.age'],
+  },
 };

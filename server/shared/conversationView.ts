@@ -210,6 +210,8 @@ export interface PermissionRowBody {
   answered_option_label: string | null;
   answer_fate: 'saved' | 'applied' | 'unconfirmed';
   answered_by_dangerous_mode?: boolean;
+  /** Nobody answered in time, and this agent takes that as a no. */
+  answered_by_time_limit?: boolean;
 }
 
 export interface UserInputOption {
@@ -429,6 +431,22 @@ export type ConnectionCard =
       ticket_title: string;
       /** The agent of the Ticket. Its sign-in is the last step. */
       backend_key: string;
+    }
+  | {
+      /** An agent that asks first wrote something that Regular Staff runs. */
+      type: 'command';
+      approval_id: string;
+      runs: 'command' | 'watch_script' | 'chart_script';
+      name: string;
+      text: string;
+      /** The saved keys that a command gets. */
+      secret_names: string[];
+      /** Where it runs, if the chat does not say it: a Ticket or a Worker type. */
+      place: string | null;
+      /** A yes also counts in later Tickets of the agent that wrote it. */
+      counts_later: boolean;
+      /** The accounts that a watch script asks for. The answer counts for them too. */
+      accounts: ConnectionCardAccount[];
     };
 
 /** The home chooses the words of a card, so that each app says the same. */
@@ -456,6 +474,8 @@ export interface ConnectionCardRowBody {
     | 'always_allowed'
     | 'everything_allowed'
     | 'allowed_by_dangerous_mode'
+    /** The program of the agent does not ask any more. */
+    | 'allowed_by_program_mode'
     | 'declined'
     /** The account went away, a permission now blocks it, or the conversation ended. */
     | 'canceled'
@@ -525,6 +545,8 @@ export type LinkedMedia = Record<
 
 export interface ConversationViewRow {
   linked_media?: LinkedMedia;
+  /** The places of the live pages in this message. The home keeps a copy of each one. */
+  pages?: number[];
   kind: 'row';
   key: string;
   row_kind: ViewRowKind;
@@ -694,6 +716,8 @@ export interface ConversationViewStatus {
   live_output: ViewLiveOutput | null;
   live_tool_key: string | null;
   live_tool_progress: ViewBodyReference | null;
+  /** "sequence:place" of each live page that has the User's answer. */
+  answered_pages: string[];
 }
 
 export interface ConversationViewSnapshot {

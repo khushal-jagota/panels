@@ -188,6 +188,25 @@ class ExistingInstall(unittest.TestCase):
                     "systemctl --user enable --now proof.service proof.machine.service "
                     "proof.backup.timer proof.maintenance.timer proof.stall-watchdog.timer"
                 ))
+            for state, answer, words in (
+                ("off", {"answer": "refused", "reason": "An update runs."}, "An update runs."),
+                ("on", None, "systemctl --user enable --now"),
+            ):
+                homes = {"homes": [{"root": str(root.resolve()), "state": state}]}
+                with patch.object(panels_install, "ask_home", side_effect=[homes, answer]), \
+                     patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
+                    self.assertIn(words, said())
+            failed = panels_install.HomeDidNotAnswer("The home did not answer.")
+            with patch.object(panels_install, "ask_home", side_effect=failed), \
+                 patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
+                self.assertIn("systemctl --user enable --now", said())
+            homes["homes"][0]["state"] = "off"
+            with patch.object(panels_install, "ask_home", side_effect=[
+                homes, {"answer": "on", "address": "http://127.0.0.1:18999"},
+            ]) as asked, self.assertRaises(SystemExit) as end:
+                panels_install.refuse_existing(root, "proof", 8767, "linux")
+            self.assertEqual(end.exception.code, 0)
+            self.assertEqual(asked.call_args.args[1], {"command": "turn_on", "root": str(root)})
 
     def test_a_second_run_never_names_what_another_install_uses(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, \
@@ -233,6 +252,28 @@ class ExistingInstall(unittest.TestCase):
             # Another home took the name of an install that broke off before its start files.
             files[0].write_text(f"[Service]\nWorkingDirectory={root}-other\n")
             self.assertTrue(said(installer_pid=ended.pid).endswith(f"rm -rf {root}"))
+
+            # --remove-unfinished passes only a folder that the release's installer can remove.
+            def goes_on() -> None:
+                self.assertIsNone(
+                    panels_install.refuse_existing(root, "proof", 8767, "linux", True)
+                )
+
+            files[0].write_text(f"[Service]\nWorkingDirectory={root}\n")
+            with self.assertRaisesRegex(ValueError, "Remove what it left with this command"):
+                goes_on()
+            for file in files:
+                file.unlink()
+            goes_on()
+            said()
+            with self.assertRaisesRegex(ValueError, "still running"):
+                goes_on()
+            path.rename(f"{path}.new")
+            goes_on()
+            (root / "data").mkdir()
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                goes_on()
+            (root / "data").rmdir()
 
             unproven = [said(installer_pid=ended.pid, service=None), said(root="/elsewhere")]
             path.write_text("{")
@@ -402,6 +443,41 @@ class HomeInstallRequest(unittest.TestCase):
                     self.assertIn("PanelsHome/app/bin/panels", output.getvalue())
                 self.assertEqual(environment["KEPT"], "yes")
                 self.assertFalse(outside.keys() & environment.keys())
+
+
+    def test_an_interruption_after_the_installer_ended_says_that_it_is_installed(self) -> None:
+        class CleanupInterrupted(tempfile.TemporaryDirectory):
+            def __exit__(self, *_: object) -> None:
+                self.cleanup()
+                raise KeyboardInterrupt
+
+        def unpack(_archive: Path, payload: Path, _digest: str, _command: str) -> None:
+            node = payload / "node/bin/node"
+            node.parent.mkdir(parents=True)
+            node.touch(mode=0o755)
+
+        for failure, end in (
+            (None, panels_install.STOPPED_TOO_LATE), (KeyboardInterrupt, panels_install.STOPPED)
+        ):
+            with (
+                self.subTest(end=end),
+                tempfile.TemporaryDirectory() as temporary,
+                patch.object(Path, "home", return_value=Path(temporary)),
+                patch.object(sys, "argv", ["panels-install", "home"]),
+                patch.object(panels_install, "host_target", return_value="darwin"),
+                patch.object(panels_install, "preflight"),
+                patch.object(panels_install, "select_publication", return_value=(
+                    Path(temporary) / "archive", {"revision": "a" * 40, "archive_sha256": "b" * 64}
+                )),
+                patch.object(panels_install, "extract_bootstrap", side_effect=unpack),
+                patch.object(panels_install, "run_installer", side_effect=failure),
+                patch.object(panels_install.tempfile, "TemporaryDirectory", CleanupInterrupted),
+                patch("sys.stdout", new_callable=io.StringIO),
+                patch("sys.stderr", new_callable=io.StringIO) as errors,
+            ):
+                with self.assertRaises(SystemExit):
+                    panels_install.main()
+                self.assertEqual(errors.getvalue(), f"\n{end}\n")
 
 
 class PermanentReleaseSource(unittest.TestCase):

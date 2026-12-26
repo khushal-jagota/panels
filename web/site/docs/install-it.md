@@ -1,52 +1,38 @@
 ---
-description: On a Mac, download the app and press Set up. You need no terminal.
+description: Download the app, press Set up, and say what you want done. It takes about a minute.
 ---
-On a Mac, you install Regular Staff with one download. You need no terminal.
+Download the app, press **Set up**, and say what you want done. Your agents start working.
 
 [Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
 
-You need a Mac with Apple silicon and macOS 15 or newer, and an account with an AI company, such as Claude or ChatGPT. See [[AI accounts]]. Regular Staff is free. You pay your AI company.
+The app installs everything itself, in about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give [[The Boss]] the first job. [[Your first piece of work]] has ideas. Regular Staff is free.
 
-Open the file and start Regular Staff. The file name still has the older name, Panels. Press **Set up**.
+It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. The file is called Panels.
 
-## Choose where it lives
+## On your Mac, in the cloud, or both
 
-The app asks where Regular Staff should live. The computer that you choose runs your agents, and they work only while it is awake. See [[Does my computer have to stay on?]]
+The app asks one question, and you pick:
 
-- **This Mac** is the simplest start. Agents work with the files and apps on your Mac.
-- **My server + this Mac** keeps work going day and night.
+- **This Mac.** Your agents work with your files and apps. It is ready at once.
+- **My server + this Mac.** Your agents also work in the cloud, day and night, with your laptop closed.
 
-## This Mac
+You can also give a single task [[Cloud computers|its own computer in the cloud]]. [[Does my computer have to stay on?]] says more about the choice.
 
-Choose **This Mac**. The app downloads about 90 MB more and installs everything itself. This takes about a minute.
+## Put your staff in the cloud
 
-## My server and this Mac
+Rent a Linux server from any company that you like. Choose **My server + this Mac**, and give the app the server's address and password. The app does the rest, and links the server to your Mac with [Tailscale](https://tailscale.com), a free app. You confirm that in your browser, and your agents work day and night.
 
-If your work must go on at night, choose **My server + this Mac**. You rent a Linux server, and your agents work there.
+Choose a new server with Ubuntu 24.04 or Debian 13, an Intel or AMD processor, and at least 2 GB of memory and 9 GB of free disk. If your Mac already has an SSH key for it, leave the password empty.
 
-The server needs:
+## In the cloud, without a Mac
 
-- Ubuntu 24.04 or Debian 13, on an Intel or AMD processor
-- 2 GB of memory and 9 GB of free disk
-- no Regular Staff on it yet. A new server is simplest.
-
-1. If your Mac does not have [Tailscale](https://tailscale.com) on, the app asks for it first. Tailscale is a free app that links your own devices privately.
-2. Give the server's address and password. Leave the password empty if your Mac already has an SSH key for the server.
-3. Your browser opens a Tailscale page, where you confirm the server. It can open a second page, to turn on HTTPS.
-
-## Without a Mac
-
-You can put Regular Staff on a server with the same needs. Run this command on the server, as root or with sudo:
+From Windows, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
 
 ```sh
 curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
 ```
 
 It prints a sign-in address. Open it and sign in to Tailscale, or make a free account. At the end, the command prints the address of your Regular Staff. Open that address on a device that uses the same Tailscale account. See [[Your other devices]].
-
-## Your first task
-
-Next, Regular Staff takes you through its own setup. You choose your agents and sign in to your AI company. You choose a model and a look for [[The Boss]], and the [[Packages|packages]] that you want. Then you give your first task. [[Your first piece of work]] takes you through it.
 
 ## Updates
 

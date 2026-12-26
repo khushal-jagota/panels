@@ -1,7 +1,7 @@
 ---
 description: Keep two or more Claude or Codex accounts side by side, and choose which one does the work.
 ---
-You can use two or more accounts of Claude or Codex side by side. You choose which one does the work, and Regular Staff never switches for you.
+You can use two or more accounts of Claude or Codex side by side. You choose which one does the work.
 
 ## Why it exists
 
@@ -14,7 +14,7 @@ Once you add the second account, both stay signed in.
 Your accounts are in Backends, the list of the AI programs that run your agents. Open **Settings, Backends**. On the [[iPhone]], open **More, Backends**.
 
 1. In the menu on the row of Claude or Codex, choose **Add account**.
-2. The app shows this warning. Read it, and accept it:
+2. The app shows a note on the terms. Accept it:
 
    > You use several accounts at your own discretion. Check the provider's terms first.
 
@@ -24,7 +24,7 @@ Your accounts are in Backends, the list of the AI programs that run your agents.
 
 The new account starts without the settings, plugins and connections of your first one.
 
-If you have [[More machines|more than one machine]], sign in to each account on each machine where you want to use it. On a machine where an account is not signed in, you cannot choose it, and the app says why.
+If you have [[More machines|more than one machine]], sign in to each account on each machine where you want to use it. 
 
 The same menu has **Sign in with another account**. That one replaces the login that you have, and old conversations of that login can stop working. To keep both, use **Add account**.
 
@@ -42,7 +42,7 @@ A conversation that you already have with a Manager or [[The Boss]] stays on its
 
 ## When an account is at its limit
 
-The work stops, and the app says which account it is and, when it knows, when the limit resets:
+The work waits, and the app says which account it is and, when it knows, when the limit resets:
 
 > Claude account "Work" is at its usage limit. It resets on 26 December at 14:00 UTC.
 
@@ -53,5 +53,5 @@ Nothing moves to another account until you choose it. So you always know which a
 ## Details
 
 - **Rename and default.** The menu of an account has **Rename** and **Make default**.
-- **Remove.** You can remove an account that you added, and the agents that run on it stop at once.
+- **Remove.** You can remove an account that you added, on all your machines at once. The agents that run on it stop. Work that is not saved stays, and the app says where it is.
 - **The first sign-in.** [[AI accounts]] shows how to connect your first account.

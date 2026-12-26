@@ -23,11 +23,14 @@ import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import {
   CLAUDE_APPLY_REASONING_EFFORT_TIMEOUT_SECONDS,
   CLAUDE_CANCEL_QUEUED_TIMEOUT_SECONDS,
+  CLAUDE_CHANGE_ACCESS_TIMEOUT_SECONDS,
   CLAUDE_PROCESS_CLOSE_TIMEOUT_SECONDS,
   CLAUDE_PROCESSED_TOOL_USE_ID_LIMIT,
   CLAUDE_STEER_ADMISSION_TIMEOUT_SECONDS,
 } from './configuration.ts';
 import type { ClaudeSdkClient, ClaudeSdkOptions, ClaudeSdkMessage } from './query_contracts.ts';
+import { access_mode, access_settings } from './access.ts';
+import type { ClaudeAccess } from './access.ts';
 import { ClaudeReceipts } from './receipts.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import { ObservedStderr, object, raw_uuid_set } from './wire.ts';
@@ -660,6 +663,18 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
       CLAUDE_APPLY_REASONING_EFFORT_TIMEOUT_SECONDS * 1000,
     );
     if (!applied.completed) throw new Error('claude did not confirm the reasoning effort change');
+  }
+  async change_access(access: ClaudeAccess): Promise<void> {
+    const cli = this.cli;
+    if (cli === null || this.cleanup_started)
+      throw new Error('Not connected. Call connect() first.');
+    const change = async () => {
+      // To ask first, the sandbox comes before the mode, so no command runs free in between.
+      await cli.applyFlagSettings(access_settings(access, this.options.cwd!));
+      await cli.setPermissionMode(access_mode(access)!);
+    };
+    const changed = await observe_promise(change(), CLAUDE_CHANGE_ACCESS_TIMEOUT_SECONDS * 1000);
+    if (!changed.completed) throw new Error('claude did not confirm its new access');
   }
   disconnect(options?: StopOptions): Promise<void> {
     if (this.disconnect_task === null) {

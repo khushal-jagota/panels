@@ -10,12 +10,19 @@ import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { sendFile } from '../core/http/static.ts';
 import { preview_missing } from '../files/chat_previews.ts';
+import { a_program_asks_first, PageAccess } from '../agent_access/pages.ts';
+import { close_file, is_text } from '../files/closed_page/file.ts';
+import { send_closed_page } from '../files/closed_page/index.ts';
+import { file_part, part_of_page, requested_part } from '../files/routes.ts';
 import { send_sealed_page } from '../files/sealed_page.ts';
+import { page_of_file_id } from '../shared/message_pages.ts';
+import { declared_client } from '../client_versions/identity.ts';
+import { read_page_answers, writers_of_message_page } from './message_pages/data.ts';
 import { SEALED_PAGE_QUERY } from './logic/file_address.ts';
 import { body_fields, Fields, object } from './http/intake.ts';
 import {
@@ -284,10 +291,26 @@ export function createRecordedConversationRoutes(
       '/conversations/:conversation_id/unread-messages',
       (request) => {
         const { conversation_id } = request.params;
+        const client = declared_client(request.headers['x-panels-client']);
         return found(
           conversation_id,
-          runtime.record.database.read((sql) => read_unread_messages(sql, { conversation_id })),
+          runtime.record.database.read((sql) =>
+            read_unread_messages(sql, { conversation_id }, client),
+          ),
         );
+      },
+    );
+    // What the User sent from a live page, so that each device shows it. Null while nobody answered.
+    app.get<{ Params: { conversation_id: string; page_id: string } }>(
+      '/conversations/:conversation_id/page-answers/:page_id',
+      (request) => {
+        const page = page_of_file_id(request.params.page_id);
+        if (page === null) throw new HttpError(404, 'no such page');
+        return {
+          fields: services.database.read((sql) =>
+            read_page_answers(sql, request.params.conversation_id, page),
+          ),
+        };
       },
     );
     app.get<{ Params: { conversation_id: string; sequence: string } }>(
@@ -447,6 +470,7 @@ export function createConversationRoutes(
         })),
       }),
     );
+    const page_access = new PageAccess();
     for (const preview of [false, true]) {
       app.route<{ Params: { conversation_id: string; stored_file_id: string } }>({
         method: ['GET', 'HEAD'],
@@ -457,6 +481,8 @@ export function createConversationRoutes(
           const files = runtime.core.options.message_files;
           const key = `conversation/${conversation_id}/${stored_file_id}`;
           let path;
+          const page = page_of_file_id(stored_file_id);
+          if (page) await runtime.record.message_pages.keep_if_missing(conversation_id, page);
           try {
             path = files.path_of(conversation_id, stored_file_id);
             await stat(path);
@@ -480,18 +506,47 @@ export function createConversationRoutes(
               reply.header('x-media-height', size.height);
             }
           }
+          const part = requested_part(request);
+          // The home keeps who wrote a page in a message, and not who sent a file.
+          const closed = services.database.read((sql) =>
+            page
+              ? page_access.asks_first(sql, () =>
+                  writers_of_message_page(sql, conversation_id, page),
+                )
+              : a_program_asks_first(sql),
+          );
+          if (part !== undefined) {
+            const found = await file_part(path, part);
+            return page
+              ? part_of_page(request, services.identity(request).principal, found, closed)
+              : found;
+          }
           // A sent file has no media type of its own, so the address says that this is a page.
           if (SEALED_PAGE_QUERY in (request.query as object))
-            return send_sealed_page(reply, createReadStream(path, { encoding: 'utf8' }));
+            return closed
+              ? send_closed_page(request, reply, {
+                  html: await readFile(path, 'utf8'),
+                  misses: false,
+                })
+              : send_sealed_page(reply, createReadStream(path, { encoding: 'utf8' }));
+          const may_load = !closed || close_file(request, reply, path, media_type);
+          if (!may_load) throw new HttpError(404, 'this playlist opens as text only');
+          if (closed && is_text(request, media_type)) media_type = 'text/plain';
           // The plain address is the download. The sender names the type, and HTML, XML and SVG can run
           // scripts, so none may run with the login of the User there.
-          if (/html|xml/i.test(media_type)) reply.header('content-security-policy', 'sandbox');
+          if (/html|xml/i.test(media_type) && !closed)
+            reply.header('content-security-policy', 'sandbox');
           if (media_type.startsWith('text/') && !media_type.toLowerCase().includes('charset='))
             media_type += '; charset=utf-8';
           reply.header('x-content-type-options', 'nosniff');
           return sendFile(request, reply, path, {
             mime: media_type,
-            cache: 'private, max-age=31536000, immutable',
+            // The copy of a page can still get a picture that arrives later.
+            cache: closed
+              ? 'no-store'
+              : page
+                ? 'private, no-cache'
+                : 'private, max-age=31536000, immutable',
           });
         },
       });

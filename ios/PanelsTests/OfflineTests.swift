@@ -33,6 +33,8 @@ import UserNotifications
         XCTAssertEqual(reopened.draft(server: "a", id: "text"), "Keep my words")
         XCTAssertNil(reopened.draft(server: "b", id: "text"))
         XCTAssertEqual(try reopened.records(server: "a", kind: "cache").count, LocalStore.cacheLimit)
+        try await reopened.cacheResponse(server: "a", id: "after launch", data: Data([1]))
+        XCTAssertEqual(try reopened.records(server: "a", kind: "cache").count, LocalStore.cacheLimit, "Pages from before the launch count too")
         XCTAssertEqual(try reopened.outgoing.work(server: "a", id: "send")?.message?.senderMessageId, "send")
         XCTAssertNil(try reopened.outgoing.work(server: "b", id: "send"))
     }
@@ -96,8 +98,11 @@ import UserNotifications
         store.saveError = "Couldn’t save on this phone: temporary failure"
         try await store.cacheResponse(server: "a", id: "same", data: Data([1]), updated: Date(timeIntervalSince1970: 3))
         XCTAssertEqual(store.saveError, "Couldn’t save on this phone: temporary failure")
-        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: 3))
-        try await store.cacheResponse(server: "a", id: "same", data: Data([2]), updated: Date(timeIntervalSince1970: 4))
+        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: 1), "The same page is not written again only for its date")
+        let later = 1 + ResponseCacheWriter.unchangedPageDateInterval
+        try await store.cacheResponse(server: "a", id: "same", data: Data([1]), updated: Date(timeIntervalSince1970: later))
+        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: later))
+        try await store.cacheResponse(server: "a", id: "same", data: Data([2]), updated: Date(timeIntervalSince1970: later + 1))
         XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.payload, Data([2]))
         XCTAssertNil(try store.record(server: "b", kind: "cache", id: "same"))
         XCTAssertEqual(store.workRevision, revision)
@@ -1076,6 +1081,29 @@ import UserNotifications
         XCTAssertNil(store.draft(server: isolated, id: "chief"))
         XCTAssertTrue(outbox.entries(isolated).isEmpty)
         XCTAssertNotNil(try store.outgoing.work(server: server, id: "unsent"))
+    }
+
+    /// A person can go back to an address that they left. After an announced move, the new address stays.
+    func testThePersonCanGoBackToAnEarlierAddressButAnOldAddressDoesNotWinOverAMove() throws {
+        let suite = "earlier-address-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let first = URL(string: "https://first.invalid")!, second = URL(string: "https://second.invalid")!, third = URL(string: "https://third.invalid")!
+        func go(to address: URL, _ number: Int) throws {
+            try SettingsServerAddress.select(SavedHome(address: address, location: HomeLocation(address: address, id: "fern", number: number)), in: defaults)
+        }
+        try go(to: first, 5)
+        try go(to: second, 9_007_199_254_740_991)
+        try go(to: first, 5)
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults), first)
+        try go(to: second, 9_007_199_254_740_991)
+        try go(to: first, 5)
+
+        // The first address announces a move.
+        let saved = try XCTUnwrap(SettingsServerAddress.selection(in: defaults))
+        try SettingsServerAddress.confirm(HomeLocation(address: third, id: "fern", number: 6), replacing: saved, in: defaults)
+        XCTAssertThrowsError(try go(to: first, 5))
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults), third)
     }
 
     /// Risk: the User types the saved server in another spelling, and the unsent message stays
@@ -3202,6 +3230,34 @@ import UserNotifications
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
         try outbox.store.outgoing.enqueueMarkRead(server: server, owner: .chief, conversationID: "conversation", through: 9)
         XCTAssertEqual(outbox.entries(server).count, 2, "A point already sent is not saved again")
+    }
+
+    func testAnOpenChatSendsItsNewestReadPointOnceInEachIntervalAndSavesTheRestWhenThePersonLeaves() async throws {
+        let open = Outbox(store: store, openReadInterval: 60)
+        var outbox = open
+        func read(_ through: Int) { open.readOpenChat(owner: .chief, conversationID: "conversation", through: through, api: api) }
+        for through in 1...3 { read(through) }
+        for _ in 0..<200 where OfflineProtocol.state.reads.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3])
+        XCTAssertTrue(outbox.entries(server).isEmpty, "An open chat writes no read points")
+        await outbox.saveOpenReads()
+        XCTAssertEqual(outbox.entries(server).map(\.state), [.sent])
+        XCTAssertEqual(OfflineProtocol.state.reads.count, 1, "A sent point is only saved")
+        read(4)
+        for _ in 0..<200 where OfflineProtocol.state.reads.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        for through in 5...9 { read(through) }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3, 4], "New rows wait for the interval")
+        OfflineProtocol.state.offline = true
+        await outbox.saveOpenReads()
+        await outbox.drain(api: api)
+        outbox = relaunch()
+        XCTAssertEqual(outbox.entries(server).compactMap(\.readThroughSequence).max(), 9, "Review knows it after a relaunch, also with no connection")
+        OfflineProtocol.state.offline = false
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.entries(server).map(\.readThroughSequence), [9], "One sent read point stays for each chat")
     }
 
     // MARK: Ask answers

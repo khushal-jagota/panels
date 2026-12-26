@@ -24,7 +24,7 @@ import type { CancellationOrigin } from '../../conversation/cancellations.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { announce_change_after_commit } from '../../core/database/index.ts';
-import { capture_ticket_attention } from '../../notifications/attention.ts';
+import { capture_ticket_attention, HELD_BY_SETTLEMENT } from '../../notifications/attention.ts';
 import * as data from '../data/index.ts';
 import * as blocks from '../data/blocks.ts';
 import * as repositories from '../data/repositories.ts';
@@ -142,6 +142,13 @@ const INTENTS = {
       .map((row) => row.id),
     now,
   })),
+  /** The Tickets stop with their Manager, or come back with it. */
+  manager_archive_changed: intent(data.follow_manager_archive, ([manager_id, { now }], sql) => ({
+    ticket_ids: sql
+      .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [manager_id])
+      .map((row) => row.id),
+    now,
+  })),
   employee_configuration: intent(data.write_employee_configuration, ticket_and_options),
   conversation_started: intent(data.write_ticket_conversation_start, ticket_and_options),
   /** The User went back to an older guidance of a stage of this Worker type. */
@@ -206,6 +213,11 @@ const INTENTS = {
   })),
   // A command run's result, by its attempt: a proposal, a fail or a resume.
   command_run_ended: intent(receive_command_result, ([attempt_id, , now], sql) => ({
+    ticket_ids: attempt_ticket(sql, attempt_id),
+    now,
+  })),
+  /** The User did not allow the command, so it does not start. */
+  command_refused: intent(step_attempts.command_failed, ([attempt_id, , now], sql) => ({
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
@@ -293,9 +305,33 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
   }
 };
 
+/** What a Ticket that leaves a settled Manager brings back to Review. */
+function returning_attention(
+  tx: TransactionSql,
+  intent: TicketIntent,
+  { before, after }: ChangedTicket,
+): readonly string[] {
+  if (intent === 'manager_archive_changed') return HELD_BY_SETTLEMENT;
+  if (before === null || after === null || before.manager_id === after.manager_id) return [];
+  const from = tx.get<{ settled: number }>('SELECT settled FROM managers WHERE id=?', [
+    before.manager_id,
+  ]);
+  if (!from?.settled) return [];
+  // The move can give the User a review that a Manager held. That one is new to the User.
+  const owner_held = JSON.parse(before.ceiling_holder).kind === 'owner';
+  return HELD_BY_SETTLEMENT.filter((kind) => kind !== 'awaiting_approval' || owner_held);
+}
+
 const observe_ticket_attention: TicketObserver = (tx, change) => {
   for (const ticket of change.tickets)
-    if (loads(ticket)) capture_ticket_attention(tx, ticket.ticket_id, change.now);
+    if (loads(ticket))
+      capture_ticket_attention(
+        tx,
+        ticket.ticket_id,
+        change.now,
+        undefined,
+        returning_attention(tx, change.intent, ticket),
+      );
 };
 
 /**

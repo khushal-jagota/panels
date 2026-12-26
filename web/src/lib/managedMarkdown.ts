@@ -1,4 +1,6 @@
-import { mediaFrame, mediaSizeOf, type MediaSize } from "./mediaFrame";
+import { mediaSizeOf, type MediaSize } from "./mediaFrame";
+import { pictureBoxStyle } from "./pictureSize";
+import { openMediaViewer } from "./mediaViewer.svelte";
 import type { MessageMedia } from "./chatMediaPreview";
 import type { MarkdownPresentationController } from "./markdown/textLocation";
 import { mount, unmount } from "svelte";
@@ -85,7 +87,7 @@ export function presentedSource(host: Pick<Element, "closest">, source: string):
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: "read-only"; linkedMedia?: MessageMedia; linksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: "read-only"; linkedMedia?: MessageMedia; linksStay?: boolean; mediaLinksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface;
 
 export function createManagedMarkdownSurface(
@@ -95,7 +97,7 @@ export function createManagedMarkdownSurface(
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; linksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; linksStay?: boolean; mediaLinksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface | EditableManagedMarkdownSurface {
   const mode = options.mode;
   const previews = new Map<HTMLElement, MountedPreview>();
@@ -247,7 +249,7 @@ export function createManagedMarkdownSurface(
 
   function holdsNothing(): boolean {
     return !(host.textContent ?? "").replaceAll(EDITABLE_CARET_GUARD, "").trim()
-      && host.querySelector("img, hr, input, [data-markdown-atomic-slot]") === null;
+      && host.querySelector("img, hr, input, [data-markdown-atomic-slot], [data-outside-picture]") === null;
   }
 
   function caretGuard(position: "before" | "after"): HTMLSpanElement {
@@ -354,7 +356,8 @@ export function createManagedMarkdownSurface(
       }
       const live = isImage && !chatMedia && LIVE_PAGE_ADDRESS.test(href);
       const resolved = resolvePreview(target);
-      if (options.linksStay && !isImage && target.kind !== "external-link" && resolved.kind !== "audio") {
+      const staysLink = options.linksStay ? resolved.kind !== "audio" : options.mediaLinksStay && (resolved.kind === "image" || resolved.kind === "video");
+      if (staysLink && !isImage && target.kind !== "external-link") {
         renderedTarget.setAttribute("href", resolved.previewHref ?? resolved.href);
         continue;
       }
@@ -365,11 +368,21 @@ export function createManagedMarkdownSurface(
         if (renderedTarget instanceof HTMLImageElement) {
           const image = renderedTarget;
           image.removeAttribute("src"); image.loading = "eager";
-          if (chatMedia) {
-            const frame = mediaFrame(mediaSize);
-            image.classList.add("chat-image-frame");
-            image.dataset.mediaFrame = frame.kind;
-            if (frame.style) image.style.cssText = frame.style;
+          image.classList.add("text-picture");
+          image.style.cssText = pictureBoxStyle(mediaSize);
+          const measure = () => { image.style.cssText = pictureBoxStyle(mediaSizeOf({ width: image.naturalWidth, height: image.naturalHeight })); };
+          image.addEventListener("load", measure);
+          if (mode === "read-only" && !withinLink(image, root)) {
+            image.classList.add("opens");
+            image.tabIndex = 0;
+            image.setAttribute("role", "button");
+            const open = () => openMediaViewer([{ href: resolvedHref, label, kind: "image", downloadName: label }], 0, image);
+            image.addEventListener("click", open);
+            image.addEventListener("keydown", event => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              open();
+            });
           }
           const stop = observeVisibleContent(image, visible => {
             if (visible) image.src = resolvedHref;
@@ -541,19 +554,19 @@ function groupAdjacentMedia(root: HTMLElement): void {
     node !== null && ((node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())
       || (node instanceof HTMLElement && node.tagName === "BR"));
   for (const first of Array.from(root.querySelectorAll<HTMLElement>("[data-media-slot]"))) {
-    if (first.parentElement?.classList.contains("file-preview-grid")) continue;
+    if (first.parentElement?.classList.contains("file-preview-row")) continue;
     let last: HTMLElement = first;
     let count = 1;
     for (let next = first.nextSibling; next && (isGap(next) || isMedia(next)); next = next.nextSibling) {
       if (isMedia(next)) { last = next; count += 1; }
     }
     if (count < 2) continue;
-    const grid = document.createElement("span");
-    grid.className = "file-preview-grid";
-    first.before(grid);
+    const row = document.createElement("span");
+    row.className = "file-preview-row";
+    first.before(row);
     for (let node: Node | null = first; node; ) {
       const following: Node | null = node === last ? null : node.nextSibling;
-      grid.appendChild(node);
+      row.appendChild(node);
       node = following;
     }
   }

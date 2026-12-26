@@ -85,6 +85,19 @@ private struct ThreadEntry: Identifiable, Equatable {
     /// Under the last message that waits for the connection or sends a file.
     var wait: String? = nil
     let content: Content
+    /// The layout that the row and its steps come from.
+    var layout: ConversationThreadLayout? = nil
+
+    /// Two entries of one layout have the same row, so their long text needs no comparison.
+    static func == (old: Self, new: Self) -> Bool {
+        guard old.id == new.id, old.gap == new.gap, old.wait == new.wait else { return false }
+        if let layout = old.layout, layout === new.layout,
+           case .row(_, _, let oldUnknown, let oldNote, let oldHandoff, let oldReadOnly, let oldLens) = old.content,
+           case .row(_, _, let unknown, let note, let handoff, let readOnly, let lens) = new.content {
+            return oldUnknown == unknown && oldNote == note && oldHandoff == handoff && oldReadOnly == readOnly && oldLens == lens
+        }
+        return old.content == new.content
+    }
 }
 
 struct ConversationThread: View {
@@ -103,6 +116,7 @@ struct ConversationThread: View {
     /// A transcript that arrives within a second opens with no loading line.
     @State private var loadingLineDue = false
     @State private var choosingModel = false
+    @State private var olderRead: Task<Void, Never>?
     @State private var scroll = ConversationThreadScroll()
     @State var openedRows = ConversationOpenedRows()
     private var requests: [ConversationStatus.RequestIdentity] {
@@ -158,6 +172,8 @@ struct ConversationThread: View {
             }
         }
         .modifier(ProseLinkNavigation(dock: .conversation(owner)))
+        // Leaving the app, or a page over the chat, removes no view, so `reading` stops the reads.
+        .task(id: "\(model.openingWindow)|\(reading)") { if reading { await model.loadOpening(using: store.client) } }
         .task(id: model.conversationID) {
             loadingLineDue = false
             do { try await Task.sleep(for: .seconds(1)); loadingLineDue = true } catch {}
@@ -193,7 +209,7 @@ struct ConversationThread: View {
                                  wait: wait?.row == row.id ? wait?.words : nil, content: .row(
                 row, steps: layout.steps[row.id] ?? [],
                 activityUnknown: showsActivity && unknown,
-                note: note(row), handoff: reduceMotion ? nil : layout.bubbleTurn[row.id], readOnly: readOnly, lens: model.lens)))
+                note: note(row), handoff: reduceMotion ? nil : layout.bubbleTurn[row.id], readOnly: readOnly, lens: model.lens), layout: layout))
         }
         if model.status?.stoppedWithoutEnding == true, !model.rows.contains(where: { $0.body?.kind == "turn_stopped" }) {
             entries.append(.init(id: "~stopped", gap: 16, content: .stopped))
@@ -219,7 +235,7 @@ struct ConversationThread: View {
                 ConversationStatusLineView(line: .init(mark: .icon(.info), words: "Some diagnostic history expired."))
                     .padding(.bottom, 16).accessibilityIdentifier("conversation-diagnostics-expired")
             case .earlier(let loading):
-                Button("Earlier messages") { Task { await model.loadOlder(using: store.client) } }
+                Button("Earlier messages") { olderRead = Task { await model.loadOlder(using: store.client) } }
                     .conversationMetadata().foregroundStyle(PanelsTheme.Item.action)
                     .disabled(loading).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 16)
             case .loading(let failed):
@@ -284,10 +300,12 @@ struct ConversationThread: View {
             .onAppear { appeared = true }
             .onDisappear {
                 appeared = false
+                olderRead?.cancel()
                 scroll.visibleRowIDs = []
                 model.setVisibleRows([])
                 model.setThreadMoving(false)
                 model.credentialDrafts.clearSecrets()
+                Task { await model.leaveOpenChat() }
             }
             .onChange(of: model.showDeferredLatest) { _, delayed in
                 if delayed && appeared && !scroll.moving && scroll.policy.shouldFollowContent {
@@ -296,10 +314,13 @@ struct ConversationThread: View {
             }
             .onChange(of: model.conversationID) { _, _ in
                 model.setThreadMoving(false)
+                olderRead?.cancel()
                 openedRows.clear()
                 scroll.reset()
+                Task { await model.leaveOpenChat() }
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
+            .onChange(of: reading) { _, reading in if !reading { olderRead?.cancel(); Task { await model.leaveOpenChat() } } }
             // The User's own send brings them to the end, wherever they were reading (F8).
             .onChange(of: model.ownSends) { _, _ in
                 ConversationLatestButton.returnToLatest(scroll: scroll, model: model, client: store.client, animated: !reduceMotion)

@@ -3,8 +3,8 @@ import Foundation
 enum ReviewActivityInventory {
     static let clockTolerance: TimeInterval = 24 * 3600
 
-    /// A generation is the start of a card, as a time in milliseconds. One that is too far in the
-    /// future would end each later card.
+    /// A generation is the start of a card, as a time in milliseconds. The clock of a home can
+    /// be a little fast.
     static func accepted(_ generation: Int?, now: Date = .now) -> Int? {
         generation.flatMap { (0...Int((now.timeIntervalSince1970 + clockTolerance) * 1000)).contains($0) ? $0 : nil }
     }

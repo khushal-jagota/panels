@@ -1,4 +1,4 @@
-import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
+import { CHIEF_AGENT_KEY, ticket_is_archived } from '../managers/supervisors.ts';
 import type { ConversationAttention } from '../conversation/contracts.ts';
 import { shown_question } from '../conversation/activity.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
@@ -14,7 +14,7 @@ import { ticket_actions, derive_ticket_status } from '../tickets/logic/status_pr
 import { URGENT_MESSAGE_TYPE, URGENT_SUBJECT_KEY, type EdgeKey } from './contracts.ts';
 export const TASK_ALERT_IS_CURRENT = `(d.subject_kind!='ticket'
   OR d.notification_type NOT IN ('awaiting_approval','assigned','awaiting_answer')
-  OR (EXISTS (SELECT 1 FROM tickets t WHERE t.id=d.subject_id AND t.is_backlogged=0)
+  OR (EXISTS (SELECT 1 FROM tickets t WHERE t.id=d.subject_id AND t.is_backlogged=0 AND NOT ${ticket_is_archived('t')})
     AND EXISTS (SELECT 1 FROM notification_attention_state a
       WHERE a.subject_kind=d.subject_kind AND a.subject_id=d.subject_id
         AND a.notification_type=d.notification_type AND a.active=1 AND a.generation=d.generation)))`;
@@ -42,6 +42,7 @@ export function record_attention(
   gate = true,
   conversation?: ConversationAttention,
   connection_permission_ask = false,
+  alerts = true,
 ): void {
   const prior = sql.get<{ active: number; generation: number }>(
     `SELECT active,generation FROM notification_attention_state
@@ -81,7 +82,7 @@ export function record_attention(
     generation++;
     sql.run(
       `INSERT INTO notification_attention_edges
-      (subject_kind,subject_id,notification_type,generation,occurred_at,context_json) VALUES (?,?,?,?,?,?)`,
+      (subject_kind,subject_id,notification_type,generation,occurred_at,context_json,decided) VALUES (?,?,?,?,?,?,?)`,
       [
         subject_kind,
         subject_id,
@@ -100,6 +101,8 @@ export function record_attention(
               notification_type,
               urgent_message,
             ),
+        // The delivery pass reads only undecided edges.
+        Number(!alerts),
       ],
     );
   }
@@ -168,7 +171,7 @@ export function ticket_attention_flags(
     stage_ownership_mode: stage?.ownership_mode,
     has_live_blocker: !!row.has_live_blocker,
   });
-  const { awaiting_approval, assigned, review_requests } = ticket_actions(
+  const { review_proposal, assigned, review_requests } = ticket_actions(
     {
       stage: row.stage,
       terminal: stage?.is_terminal,
@@ -185,16 +188,20 @@ export function ticket_attention_flags(
     awaiting_reply: conversation?.signal.message_for_owner ?? false,
     awaiting_answer:
       review_requests && (!!conversation?.open_questions.length || !!row.pending_key),
-    awaiting_approval,
+    awaiting_approval: review_proposal,
     assigned,
     errored: row.step_attempt_state === 'errored' || (conversation?.last_turn_failed ?? false),
   };
 }
+/** What a settled Manager holds out of Review. */
+export const HELD_BY_SETTLEMENT = ['awaiting_approval', 'awaiting_answer'] as const;
+/** A kind in `returning` waited before, so it shows in Review again without an alert. */
 export function capture_ticket_attention(
   sql: TransactionSql,
   id: string,
   now: number,
   conversation_result?: ConversationAttention,
+  returning: readonly string[] = [],
 ): void {
   const row = sql.get<TicketAttentionRow>(`${TICKET_ATTENTION_ROWS} WHERE tickets.id=?`, [id]);
   if (!row) return;
@@ -206,7 +213,18 @@ export function capture_ticket_attention(
   const connection_ask =
     row.conversation_id !== null && has_connection_permission_ask(sql, row.conversation_id);
   for (const [kind, active] of Object.entries(ticket_attention_flags(row, conversation)))
-    record_attention(sql, 'ticket', id, kind, active, now, true, conversation, connection_ask);
+    record_attention(
+      sql,
+      'ticket',
+      id,
+      kind,
+      active,
+      now,
+      true,
+      conversation,
+      connection_ask,
+      !returning.includes(kind),
+    );
 }
 export function agent_attention_flags(
   sql: ReadSql,

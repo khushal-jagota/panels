@@ -404,7 +404,8 @@ struct ConversationReadBoundary: Equatable, Sendable {
 protocol ConversationServing: Sendable {
     func markConversationRead(_ id: String, through: Int) async throws -> Int
     func conversationSnapshot(_ id: String, lens: ConversationLens, transcript: Bool) async throws -> ConversationSnapshot
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String
+    /// The whole text. `start` is the part that the phone has already.
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String) async throws -> String
     func conversationReceipts(_ id: String, messageIDs: [String]) async throws -> [ConversationReceipt]
     func conversationPage(_ id: String, cursor: ConversationCursor) async throws -> ConversationPage
     func conversationScope(_ id: String, lens: ConversationLens, scope: ConversationCursor.Scope) async throws -> ConversationPage
@@ -516,6 +517,8 @@ struct ConversationRow: Identifiable, Equatable {
     var pieces: [ConversationBody.Piece] = []
     var presentation: Presentation = .message
     var breakBefore = false
+    /// What the line of a finished turn says, with the quiet turns that share it.
+    var worked: WorkedLine? = nil
     var scopeExpanded = false
     var scopeLoading = false
     var attachments: [ConversationSend.Piece] = []
@@ -585,7 +588,7 @@ struct ConversationLiveOutput: Equatable, Codable, Sendable {
     let reference: ConversationBodyReference
 }
 extension ConversationServing {
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String { "" }
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String) async throws -> String { "" }
 }
 
 struct OwnerSendOutcome: Decodable, Sendable {

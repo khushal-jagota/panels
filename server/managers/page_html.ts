@@ -4,10 +4,12 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import type { PageWriter } from '../agent_access/contracts.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
+import { agent_of, keep_writers, named_writers } from '../files/page_writers.ts';
 import type { Block, ButtonsBlock, HtmlBlock } from '../shared/pages.ts';
 import {
   filed_name,
@@ -78,14 +80,23 @@ export function keep_html_file(
     throw new PlannerError('validation', `${file}: there is no such file`);
   if (!/\.html?$/i.test(file))
     throw new PlannerError('validation', `${file}: an .html file is needed here`);
-  const html = readFileSync(ready_upload(tx, uploads(), file, upload_id).path, 'utf8');
+  const service = uploads();
+  const { path, uploader } = ready_upload(tx, service, file, upload_id);
+  const html = readFileSync(path, 'utf8');
   const sha256 = createHash('sha256').update(html).digest('hex');
-  tx.run('INSERT INTO manager_page_html VALUES(?,?,?,?) ON CONFLICT DO NOTHING', [
-    manager_id,
-    sha256,
-    Buffer.byteLength(html),
-    html,
+  const holder: PageWriter =
+    manager_id === CHIEF_ID ? { kind: 'chief', id: '' } : { kind: 'manager', id: manager_id };
+  const byte_count = Buffer.byteLength(html);
+  // The name can be the file of another agent, and another agent can write this page.
+  keep_writers(tx, holder, sha256, byte_count, [
+    ...agent_of(uploader),
+    ...named_writers(tx, service.db_path, holder, file),
   ]);
+  tx.run(
+    `INSERT INTO manager_page_html(manager_id,sha256,byte_count,html) VALUES(?,?,?,?)
+     ON CONFLICT DO NOTHING`,
+    [manager_id, sha256, byte_count, html],
+  );
   return {
     sha256,
     file: `${manager_files_prefix(manager_id)}${FILED_FOLDER}/${sha256}/${filed_name(file)}`,
