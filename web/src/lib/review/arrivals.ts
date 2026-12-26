@@ -85,8 +85,9 @@ function waitingParts({ item }: WebReviewCard, runs: MessageRuns): PagePart[] {
 
 /** The page after news from the queue: the card, null when the queue no longer holds it, or
  *  undefined when the queue cannot say. The queue adds a part or marks one as ended. Only the owner
- *  takes one away. After that, a page with only ended parts goes too, and this gives null. */
-export function withNews(before: ReviewPage | null, news: WebReviewCard | null | undefined, actedOn: (part: PagePart) => boolean): ReviewPage | null {
+ *  takes one away. After that, a page with only ended parts goes too, and this gives null.
+ *  A part that ended before it loaded has nothing to read and no button, so it goes by itself. */
+export function withNews(before: ReviewPage | null, news: WebReviewCard | null | undefined, actedOn: (part: PagePart) => boolean, loaded: (part: PagePart) => boolean): ReviewPage | null {
   if (!before && !news) return null;
   const card = news ?? before!.card;
   const inQueue = news === undefined ? before!.inQueue : news !== null;
@@ -97,10 +98,11 @@ export function withNews(before: ReviewPage | null, news: WebReviewCard | null |
   const finished = ({ message }: PagePart) => Boolean(message && runs[message.item.conversation_id]?.find(({ after }) => after === message.after)?.finished);
   // The queue can still hold a part for a moment after the owner's act, which is not yet its end.
   const gone = new Set(stood.filter((part) => finished(part) || (!waiting.has(part.id) && actedOn(part))).map(({ id }) => id));
-  if (same && !gone.size) return before;
+  const neverLoaded = new Set(stood.filter((part) => !waiting.has(part.id) && !loaded(part)).map(({ id }) => id));
+  if (same && !gone.size && !neverLoaded.size) return before;
   const known = new Set(stood.map(({ id }) => id));
   const groups = [
-    ...(before?.groups ?? []).map((group) => group.filter(({ id }) => !gone.has(id)).map((part) => waiting.get(part.id) ?? { ...part, ended: true })),
+    ...(before?.groups ?? []).map((group) => group.filter(({ id }) => !gone.has(id) && !neverLoaded.has(id)).map((part) => waiting.get(part.id) ?? { ...part, ended: true })),
     [...waiting.values()].filter(({ id }) => !known.has(id)),
   ].filter((group) => group.length > 0);
   if (groups.flat().every(({ ended }) => ended) && (gone.size > 0 || !groups.length)) return null;

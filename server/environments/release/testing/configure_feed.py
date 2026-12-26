@@ -42,8 +42,13 @@ def mac_feed(root, service, values):
     plist = home / "agents" / (service + ".plist")
     program = home / "app/bin/panels"
     data = plistlib.loads(plist.read_bytes())
+    arguments = [str(program), "serve"]
+    if "AssociatedBundleIdentifiers" in data:
+        # A new home starts through the signed program.
+        program = home / "app/launcher/Panels TypeScript.app/Contents/MacOS/Panels"
+        arguments = [str(program), "--panels-worker-spawn-v2", *arguments]
     if (data["Label"] != service or data["WorkingDirectory"] != str(home)
-            or data["ProgramArguments"] != [str(program), "serve"]):
+            or data["ProgramArguments"] != arguments):
         raise RuntimeError("Unexpected disposable home LaunchAgent")
     domain = f"gui/{os.getuid()}"
     target = f"{domain}/{service}"

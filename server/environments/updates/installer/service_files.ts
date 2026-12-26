@@ -13,6 +13,7 @@ import {
   home_jobs,
   home_units,
   installed_environment_lines,
+  names_mac_app,
   unit_directory,
   unit_works_in,
 } from '../../../installation/service_definition.ts';
@@ -90,12 +91,15 @@ async function corrections(
     return found;
   }
   const label = basename(home.service_unit);
+  let names_app = false;
+  // The job of the home comes first, and the other jobs get its form.
   for (const name of Object.keys(home_jobs(root, label, {}))) {
     const path = home_job_file(root, name),
       content = installed_text(path);
     if (content === null) continue;
     const installed = await home.read_job(path);
-    const job = home_jobs(root, label, installed.EnvironmentVariables)[name]!;
+    if (name === label) names_app = names_mac_app(installed);
+    const job = home_jobs(root, label, installed.EnvironmentVariables, names_app)[name]!;
     if (!isDeepStrictEqual(installed, job))
       found.push({ previous: { path, content }, corrected: plist(job) });
   }

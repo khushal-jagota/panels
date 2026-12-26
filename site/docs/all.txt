@@ -50,7 +50,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Shortcuts (https://regularstaff.com/docs/shortcuts): The keys, so that you can work without the mouse.
 - Self-improving staff (https://regularstaff.com/docs/self-improving-staff): Say how you want work done once, and decide what your staff learns from.
 - AI accounts (https://regularstaff.com/docs/ai-accounts): The AI account that you have is enough. Sign in with it, and choose which model does which job.
-- Several accounts (https://regularstaff.com/docs/several-accounts): Keep two or more Claude or Codex accounts side by side, and choose which one does the work.
+- Several accounts (https://regularstaff.com/docs/several-accounts): Keep two or more accounts of the same AI side by side, such as Claude or Codex, and choose which one does the work.
 - Permissions (https://regularstaff.com/docs/permissions): One place to choose what your agents can do, and what they ask you first.
 - Privacy and security (https://regularstaff.com/docs/privacy-and-security): Who can see your work, what leaves your computer, and what reaches us.
 - Backups (https://regularstaff.com/docs/backups): Regular Staff saves your record each night. One folder in your usual backup brings back the rest.
@@ -2803,26 +2803,26 @@ All agents on one account share its limits. Costs and limits shows how to see wh
 
 Address: https://regularstaff.com/docs/several-accounts
 
-You can use two or more accounts of Claude or Codex side by side. You choose which one does the work.
+Use two or more accounts of the same AI side by side. You choose which one does the work.
+
+This works with **Claude** and **Codex**.
 
 ## Why it exists
 
-You have two Claude accounts, or two Codex accounts. With one sign-in, you must sign out of one to use the other. When one is at its limit, the other has room, but your agents cannot use it.
-
-Once you add the second account, both stay signed in.
+Say you have a Claude account for work and one of your own. Add the second one, and both stay signed in. When one is at its limit, your agents can go on with the other, and you never sign out to change.
 
 ## Add an account
 
 Your accounts are in Backends, the list of the AI programs that run your agents. Open **Settings, Backends**. On the iPhone, open **More, Backends**.
 
-1. In the menu on the row of Claude or Codex, choose **Add account**.
+1. In the menu on the row of the program, such as Claude, choose **Add account**.
 2. The app shows a note on the terms. Accept it:
 
    > You use several accounts at your own discretion. Check the provider's terms first.
 
-   You find the terms on the pages of [Anthropic, for Claude](https://www.anthropic.com/legal), and of [OpenAI, for Codex](https://openai.com/policies/).
+   You find the terms on the website of your provider, such as [Anthropic, for Claude](https://www.anthropic.com/legal), and [OpenAI, for Codex](https://openai.com/policies/).
 3. Give the account a name of at most 24 characters, such as Work. The first time, you also name the account that you already have, such as Personal.
-4. Sign in on the page of Claude or Codex, as you did the first time.
+4. Sign in as you did the first time.
 
 The new account starts without the settings, plugins and connections of your first one.
 
@@ -2838,7 +2838,7 @@ Each account has its own row, such as **Claude Work**, with how much is left, fo
 
 One account is the default. It does the work if you do not choose another one.
 
-To choose, open the model menu of a Worker, a Manager or an agent that reviews work. With two accounts of a program, the menu shows their names in place of Claude or Codex. If you change to another account of the same program, the model and the reasoning stay as they are.
+To choose, open the model menu of a Worker, a Manager or an agent that reviews work. With two accounts of a program, the menu shows their names in place of the name of the program. If you change to another account of the same program, the model and the reasoning stay as they are.
 
 A conversation that you already have with a Manager or The Boss stays on its account. Your new choice counts from the next conversation, and a line above the message box says so. Press **Undo** to keep things as they were, or **New conversation** to use the new account now.
 
@@ -4291,7 +4291,7 @@ What you can do now, with the newest first.
 
 - **Connect an account once, and every agent has it.** Your mail, your calendar, your shop, your code on GitHub: more than 1,700 services. You choose what asks you first. See Connections.
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". See Cloud computers.
-- **Use two Claude or Codex accounts side by side.** You choose which one does the work. See Several accounts.
+- **Use two accounts of the same AI side by side,** such as two of Claude or two of Codex. You choose which one does the work. See Several accounts.
 - **Work goes on when your main computer is off.** The agents on your other machines can still use your connected accounts. See More machines.
 
 ### Your staff does more by itself

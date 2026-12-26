@@ -4,12 +4,12 @@
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
-import type { LessonNotUsed } from '../contracts.ts';
+import type { LessonNotUsed, WhyNotUsed } from '../contracts.ts';
 import type { OwnWords } from './contracts.ts';
 import { are_words_of, place_of, plain } from './exact_words.ts';
 import { one_line, TIMELINE } from './page_parts.ts';
 import { above_timeline, IS_JOINED, type LearnedPages } from './pages.ts';
-import { means_the_same } from './second_reader.ts';
+import { fault_of } from './second_reader.ts';
 
 type Pages = ReadonlyMap<string, string>;
 export type AllowedChange =
@@ -222,13 +222,14 @@ function without_links_to(page: string, gone: readonly string[]): string {
   );
 }
 
-/** A page that did not go into the memory, because the second model gave no clear yes. */
+/** A page that did not go into the memory, because the second model stopped it. */
 export interface StoppedPage {
   readonly slug: string;
   readonly title: string;
   readonly text: string;
   /** The new words of the User in it. */
   readonly said: LessonNotUsed['said'];
+  readonly why: WhyNotUsed;
 }
 export interface PageCheckOptions {
   readonly pages: LearnedPages;
@@ -285,11 +286,12 @@ export class PageCheck {
       const text = above_timeline(page).replace(CITATION, '');
       const old = remarks_of(before.get(slug));
       const quoted = newest_first(remarks_of(page), own_words);
-      if (await means_the_same({ title, text, quoted }, ask)) continue;
+      const why = await fault_of({ title, text, quoted }, ask);
+      if (why === null) continue;
       const said = quoted
         .filter(({ line }) => !old.includes(line))
         .map(({ words, message }) => ({ words, answered: message?.answered ?? null }));
-      stopped.push({ slug, title, text, said });
+      stopped.push({ slug, title, text, said, why });
     }
     return stopped;
   }
