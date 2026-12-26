@@ -71,13 +71,16 @@ struct ModelChoiceSections: View {
         return Button { pick(entry.id) } label: {
             HStack(spacing: PanelsTheme.Space.md) {
                 ConversationBackendMark(backend: entry.backendKey).accessibilityLabel(entry.label(in: store.drivers))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.account?.name ?? entry.label(in: store.drivers))
-                    if let detail = refused ?? entry.account?.cachedUsage?.leftText() {
-                        Text(detail).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                if entry.id == picks.backend { Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent) }
+                let name = Text(entry.account?.name ?? entry.label(in: store.drivers))
+                let detail = (refused ?? entry.account?.cachedUsage?.leftText()).map {
+                    Text($0).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                }
+                // A long name or reason, or a large text size, puts the detail below the name.
+                ViewThatFits(in: .horizontal) {
+                    HStack { name.lineLimit(1); Spacer(); detail?.lineLimit(1) }
+                    VStack(alignment: .leading, spacing: 2) { name; detail }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent).opacity(entry.id == picks.backend ? 1 : 0).accessibilityHidden(true)
             }.contentShape(Rectangle())
         }
         .foregroundStyle(off ? PanelsTheme.faint : PanelsTheme.text).disabled(off)

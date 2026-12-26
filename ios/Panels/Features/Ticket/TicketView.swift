@@ -229,16 +229,19 @@ private struct WorkerErrorCard: View {
                                      employeeLaunchReasoningEffort: ticket.employeeLaunchReasoningEffort, employeeAccountId: card.account?.accountId ?? card.backendKey)
     }
 
+    private func accountName(_ card: TicketBackend) -> String {
+        card.account?.name ?? store.agentAccounts?.of(card.backendKey).first?.name ?? card.label(in: store.drivers)
+    }
     private var accountChoice: some View {
         let machine = store.machineName(ticket.machineId)
         return LabeledContent("Account") {
-            Picker("Account", selection: Binding(get: { pickedCard?.id ?? "" }, set: { picked = $0; Haptics.play(.selection) })) {
+            Picker(selection: Binding(get: { pickedCard?.id ?? "" }, set: { picked = $0; Haptics.play(.selection) })) {
                 if pickedCard == nil { Text("Choose").tag("") }
                 ForEach(accountCards) { card in
-                    let name = card.account?.name ?? store.agentAccounts?.of(card.backendKey).first?.name ?? card.label(in: store.drivers)
-                    Text(name + (card.accountDetail(machine: machine).map { ", " + $0 } ?? "")).tag(card.id).selectionDisabled(!card.selectable)
+                    Text(accountName(card) + (card.accountDetail(machine: machine).map { ", " + $0 } ?? "")).tag(card.id).selectionDisabled(!card.selectable)
                 }
-            }.pickerStyle(.menu).labelsHidden()
+            } label: { Text("Account") } currentValueLabel: { Text(pickedCard.map(accountName) ?? "Choose") }
+                .pickerStyle(.menu).labelsHidden()
         }.accessibilityIdentifier("ticket-restart-account")
     }
 
