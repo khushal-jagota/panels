@@ -6,7 +6,7 @@ An agent can save a small script that looks at a [connected service](connections
 
 A script belongs to the Manager, The Boss or the Worker that saved it, and a note goes only to that agent. The User sees each script in Settings, Schedules, under its Manager. A script of a Worker shows the title of its Ticket, and it cannot start a Ticket.
 
-A script of a Manager rests while that Manager is settled or archived. A script of a Worker rests while its Ticket is in the backlog or done. It goes on while the Manager of the Ticket is settled, as the work of the Worker does. A script goes when its Manager or Ticket is deleted.
+A script of a Manager rests while that Manager is settled or archived. A script of a Worker rests while its Ticket is in the backlog, done or archived with its Manager. It goes on while the Manager of the Ticket is settled, as the work of the Worker does. A script goes when its Manager or Ticket is deleted.
 
 The User can turn each script off and on. If the User turned it off, only the User can turn it on again. If its agent turned it off, both can. A new save of a script that exists keeps it off. Capitals and spaces do not make another name. The agent can delete its script at any time, and the User can delete a script that is off. The script and its memory are gone then, and a look that still runs has no effect. An agent must not save a script again that the User turned off, with the same name or another one. The guide tells it so, and no check in the code stops it.
 

@@ -63,6 +63,7 @@
   import { proposalContentIdentity } from "../lib/review/proposalState";
   import { type ViewerTarget } from "../lib/filePreview";
   import PageLine from "../components/pageHeader/PageLine.svelte";
+  import ArchivedNotice from "../components/ArchivedNotice.svelte";
   import PageRecap from "../components/pageHeader/PageRecap.svelte";
   import { readPage } from "../lib/pageReads";
   import { createPageBody } from "../lib/pageBody.svelte";
@@ -180,6 +181,7 @@
     if (requestedConversationId) conversationState = "opened";
   });
   // Use the assigned Manager’s saved title in the ceiling picker.
+  const archivedAt = $derived(healthyTicket?.manager_archived_at ?? null);
   let ticketManager = $derived(
     section?.detail.manager_id
       ? {
@@ -329,6 +331,7 @@
 
 </script>
 
+{#snippet archivedNotice()}<ArchivedNotice managerId={healthyTicket!.manager_id!} archivedAt={archivedAt!} withManager />{/snippet}
 {#snippet reviewNotice()}{reviewerLabel(openReview!.reviewer)} reviews in this conversation, read only{/snippet}
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
@@ -371,7 +374,7 @@
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>
           <!-- Every page has one line above its title: where it lives, and its menu. -->
           <PageLine facts={[masthead.manager, mastheadTypeLabel]} factOwner={masthead.managerOwner}
-            stateFact={pageState?.group === "backlog" ? BACKLOGGED : null}>
+            stateFact={archivedAt !== null ? "Archived" : pageState?.group === "backlog" ? BACKLOGGED : null}>
             <!-- Where the Ticket runs leads the line, as its icon alone; the machine's name is
                  the mark's accessible name and tooltip. -->
             {#snippet mark()}<MachineIdentity savedName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale} />{/snippet}
@@ -412,6 +415,7 @@
               {#each detail.blocker_summary.blocked_by as blocker}
                 <span class="ticket-blocker-chip" data-blocker-chip={blocker.ticket_id}>
                   <a class="ticket-blocker-link" href={blocker.href}>{linkLabels(blocker.title)}</a>
+                  {#if blocker.archived}<span class="ticket-blocker-archived">Archived</span>{/if}
                   <button
                     type="button"
                     class="ticket-blocker-remove"
@@ -424,7 +428,7 @@
             </div>
           {/if}
           <CloudProblemLine cloud={detail.cloud} owner={{kind:"ticket",id:detail.id}} machineId={detail.machine_id ?? ""} conversationId={detail.conversation_id} agent={detail.employee_backend} isDone={section?.record.value.terminal} />
-          <WorkerErrorLine ticket={detail} restart={workerRestartAction} />
+          {#if archivedAt === null}<WorkerErrorLine ticket={detail} restart={workerRestartAction} />{/if}
           {#if detail.github_wait}<p class="github-wait" role="status" data-github-wait>{detail.github_wait}. {#if detail.github_wait.includes("sign-in to GitHub")}<ConnectGitHubLink />{:else}It starts by itself after that.{/if}</p>{/if}
           {#if headerError}<ErrorLine error={headerError} />{/if}
           </div>
@@ -450,7 +454,7 @@
                 <CloudSetupStep ticket={detail} />
                 <CommandApprovalStep ticketId={detail.id} />
               {/snippet}
-              <TicketStageSection {name} afterFail={afterFailWords(detail, lc.gatedStage[name])} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
+              <TicketStageSection {name} archived={archivedAt !== null} afterFail={afterFailWords(detail, lc.gatedStage[name])} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
                 approval={detail.field_approvals?.[name]} note={detail.sent_back_notes?.[name]} stageState={ticketSectionFieldState(section,sectionFacts ?? {group:"empty"},name)}
                 lifecycle={lc} ticketStage={detail.stage} {work}
                 proposalCard={current && pageProposal ? {
@@ -494,7 +498,7 @@
           onReveal={artifact.reveal}
           answersTo={artifact.origin === "proposal" ? pageProposal ? proposalAnswers(stableId, pageProposal) : section && !oldCopy ? null : ""
             : artifact.origin === "conversation" || artifact.shown.kind === "conversation-file" ? { kind: "ticket", id: stableId } : null}
-          bar={artifact.origin === "proposal" && pageProposal && !proposalBarDetached ? proposalBar : undefined}
+          bar={artifact.origin === "proposal" && pageProposal && !proposalBarDetached && archivedAt === null ? proposalBar : undefined}
         />
       {/if}
       {#snippet proposalBar()}
@@ -516,15 +520,15 @@
         <div class="conversation-column">
           <LiveConversation savedMachineName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale}
             bind:conversationState
-            waitingOnPage={selectedPastConversationId === null && pageProposal && sectionFacts?.awaiting_approval ? "approval" : null}
+            waitingOnPage={selectedPastConversationId === null && archivedAt === null && pageProposal && sectionFacts?.awaiting_approval ? "approval" : null}
             conversationId={shownConversationId}
             {historyOwner}
             bind:selectedPastConversationId
             workerSetup={selectedPastConversationId === null ? masthead.worker_setup : null}
             cloud={selectedPastConversationId === null ? healthyTicket?.cloud : null}
             runningCommand={selectedPastConversationId === null && sectionFacts?.agent_state === "running_command"}
-            readOnly={selectedPastConversationId !== null}
-            readOnlyNotice={openReview ? reviewNotice : undefined}
+            readOnly={selectedPastConversationId !== null || archivedAt !== null}
+            readOnlyNotice={openReview ? reviewNotice : selectedPastConversationId === null && archivedAt !== null ? archivedNotice : undefined}
             persistenceKey={messageDraftKey(historyOwner)}
             uploadOwner={historyOwner}
             label={mastheadTypeLabel}

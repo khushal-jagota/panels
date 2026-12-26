@@ -145,7 +145,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         func attach(_ view: ConversationThreadCollectionView, layout: ConversationThreadListLayout) {
             self.view = view
             self.layout = layout
-            layout.ids = { [weak self] in self?.order ?? [] }
+            // A layout pass that waits runs before the data source takes the new rows, and must
+            // not place rows that the list does not have yet.
+            layout.ids = { [weak self] in self?.dataSource.snapshot().itemIdentifiers ?? [] }
             layout.followsBottom = { [weak self] in
                 guard let self, placeBeforeField == nil else { return false }
                 return scroll?.policy.shouldFollowContent ?? true
