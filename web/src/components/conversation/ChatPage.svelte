@@ -3,7 +3,7 @@
   import { getContext, onDestroy, untrack } from "svelte";
   import { answersKind, chatAnswersOwner, copyAddress, needsCopy, pageName, readCopy, savedAnswers, sentFromHere,
     type ChatAnswersOwner, type ChatPage, type MessagePages } from "../../lib/chatPages/chatPage";
-  import { pressedText, type AnswerFields } from "../../lib/htmlAnswers";
+  import { pressedText, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
   import { answersIn, forgetAnswers, moveAnswers, pageAnswers } from "../../lib/htmlAnswersKept.svelte";
   import { sendAnswers } from "../../lib/sendAnswers";
   import AnswersBar from "../AnswersBar.svelte";
@@ -54,11 +54,17 @@
   let live = $state<LivePage>();
   let sending = $state(false);
   const waits = $derived(kind === "press" && !answered && answers.count > 0);
+  /** A press sends one time. After a failed delivery, the page waits for the next press or for Send answers. */
+  let used: AnswerPress | null = null;
   $effect(() => {
     const press = waits ? live?.pressedAnswer() : null;
     const said = pageAnswers(scope, id);
-    const text = press && said && pressedText({ ...said, title: page.name }, press);
-    if (text) untrack(() => { if (!sending) void send(text); });
+    const text = press && press !== used && said && pressedText({ ...said, title: page.name }, press);
+    if (text) untrack(() => {
+      if (sending) return;
+      used = press;
+      void send(text);
+    });
   });
   async function send(text: string): Promise<string | null> {
     if (!owner || !key) return null;
