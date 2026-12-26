@@ -58,6 +58,10 @@ export interface ExecutorDriver {
    * only if no login in one folder can also be in the other.
    */
   readonly can_share_a_login?: (folder: string, other_folder: string) => boolean;
+  /** Ends what the program leaves running with this login folder. It throws if that did not end. */
+  readonly stop_leftover?: (
+    host: Pick<ExecutorDriverHost, 'environment' | 'executable' | 'child_processes'>,
+  ) => Promise<void>;
   child_factory(host: ExecutorDriverHost): BackendChildFactory;
   /** Answers with none of the agent's own tools. Absent: the memory asks in a conversation. */
   answer_question?(host: ExecutorDriverHost, question: AgentQuestion): Promise<AgentAnswer>;

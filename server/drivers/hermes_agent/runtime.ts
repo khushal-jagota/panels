@@ -1,4 +1,4 @@
-import { constants, existsSync, statSync } from 'node:fs';
+import { constants, existsSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
@@ -8,11 +8,28 @@ import { homedir, tmpdir } from 'node:os';
 import { SessionLoadFailed } from '../../conversation/backends/contracts.ts';
 import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import { is_record } from '../../core/records.ts';
+import { ADDED_ACCOUNT_ENV } from '../../worker_supervision/config.ts';
+import { acp_child_environment } from '../acp/environment.ts';
 import { acp_runtime } from '../acp/runtime.ts';
+import type { ExecutorDriver } from '../core/executor.ts';
+import { stop_background_process } from './background_process.ts';
 import { hermes_agent_driver } from './driver.ts';
+import { share_installed_parts } from './installed_parts.ts';
 
 function home(env: Readonly<NodeJS.ProcessEnv>) {
   return resolve(env.HERMES_HOME || join(env.HOME || homedir(), '.hermes'));
+}
+
+/** Without this setting, Hermes uses the login of Claude Code for Anthropic models. */
+const OWN_LOGINS_ONLY = 'auth:\n  adopt_external_logins: false\n';
+
+function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] {
+  const folder = home(env);
+  if (!env[ADDED_ACCOUNT_ENV]) return [['HERMES_HOME', folder]];
+  const config = join(folder, 'config.yaml');
+  if (!existsSync(config)) writeFileSync(config, OWN_LOGINS_ONLY, { mode: 0o600 });
+  const first_home = join(env.HOME || homedir(), '.hermes');
+  return [['HERMES_HOME', folder], ...share_installed_parts(first_home, folder)];
 }
 
 function session_row(path: string, id: string, immutable: boolean) {
@@ -102,7 +119,7 @@ export function session_models(response: unknown, session_id: string) {
   return { current: models.currentModelId, entries };
 }
 
-export const { executor, create_instance } = acp_runtime(
+const { executor: acp_executor, create_instance } = acp_runtime(
   {
     driver: hermes_agent_driver,
     launch_args: ['acp'],
@@ -111,12 +128,19 @@ export const { executor, create_instance } = acp_runtime(
       // database.
       const scratch = join(cwd, '.hermes');
       await mkdir(scratch);
+      configuration(env);
       for (const file of ['config.yaml', '.env', 'auth.json']) {
         const source = join(home(env), file);
         if (existsSync(source)) await symlink(source, join(scratch, file));
       }
-      return [['HERMES_HOME', scratch]];
+      return [
+        ['HERMES_HOME', scratch],
+        // Else its background process also connects the chat apps and runs the timers of the person.
+        ['HERMES_SINGLE_QUERY_SESSION', '1'],
+        ...share_installed_parts(home(env), scratch),
+      ];
     },
+    stop_leftover: stop_background_process,
     async read_models(session) {
       const { entries, current } = session_models(session, session.sessionId);
       return answer({ models: entries, default_model_id: current, complete: true });
@@ -128,5 +152,20 @@ export const { executor, create_instance } = acp_runtime(
     check_resume,
     session_mode: ({ mode }) => mode,
   },
-  (env) => [['HERMES_HOME', home(env)]],
+  configuration,
 );
+
+export { create_instance };
+export const executor: ExecutorDriver = {
+  ...acp_executor,
+  sign_in_environment: configuration,
+  stop_leftover: (host) =>
+    stop_background_process(
+      host,
+      acp_child_environment(
+        configuration(host.environment),
+        { role_materials: null },
+        host.environment,
+      ),
+    ),
+};
