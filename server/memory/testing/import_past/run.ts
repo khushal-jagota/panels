@@ -55,7 +55,10 @@ const CLOSE_SECONDS = 60;
 const LOOK_MS = 500;
 // All Workers share the plan of the machine.
 const PLAN_CHECK_MS = 300_000;
-const MOST_OF_PLAN = { five_hour: 80, seven_day: 90 };
+const MOST_OF_PLAN = {
+  claude: { five_hour: 80, seven_day: 90 },
+  codex: { five_hour: 80, seven_day: 40 },
+};
 
 const [command, folder, ...rest] = process.argv.slice(2) as [string, string, ...string[]];
 const home = resolve(folder);
@@ -139,6 +142,7 @@ interface Question {
 const agent_file = join(home, 'agent.txt');
 const agent = existsSync(agent_file) ? readFileSync(agent_file, 'utf8').trim() : 'claude';
 if (agent !== 'claude' && agent !== 'codex') throw new Error(`No agent ${agent}.`);
+const most_of_plan = MOST_OF_PLAN[agent];
 const program = backend_executable_path(agent, process.env);
 if (program === null) throw new Error(`${agent} is not installed.`);
 process.env.IMPORT_AGENT = agent;
@@ -217,7 +221,7 @@ async function look_at_plan(is_last = false): Promise<void> {
       `plan ${kind} ${model_scope ?? ''} ${used_percent}%, new at ${resets_at?.toISOString()}`,
     );
     // A model with a limit of its own does no work here.
-    if (model_scope !== null || used_percent < MOST_OF_PLAN[kind]) continue;
+    if (model_scope !== null || used_percent < most_of_plan[kind]) continue;
     console.log('Stops, because the limit of the plan is near.');
     stopped = true;
   }
