@@ -59,9 +59,11 @@ it("leads through the steps of the home to the sign-in", async () => {
   expect(shown()!.textContent).toContain("Leave that empty.");
   last().click();
   await expect.poll(() => shown()?.querySelector("input")).toBeTruthy();
+  expect(last().disabled).toBe(true);
   const input = shown()!.querySelector("input")!;
   input.value = "invented-id";
   input.dispatchEvent(new Event("input", { bubbles: true }));
+  await expect.poll(() => last().disabled).toBe(false);
   last().click();
   await expect.poll(() => last().textContent).toBe("Sign in with Google");
   expect(last().disabled).toBe(false);

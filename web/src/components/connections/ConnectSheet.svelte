@@ -280,7 +280,7 @@
           <div class="step">{@render setupStep(steps[step]!)}</div>
           <div class="between">
             {#if step > 0}<Button variant="ghost" onclick={() => void change(() => { step -= 1; })}>Back</Button>{:else}<small>Once for each Google account</small>{/if}
-            {#if step < steps.length - 1}<Button variant="primary" onclick={() => void change(() => { step += 1; })}>Next</Button>
+            {#if step < steps.length - 1}<Button variant="primary" disabled={steps[step]!.fields && !ready(setup?.client_fields ?? [])} onclick={() => void change(() => { step += 1; })}>Next</Button>
             {:else}<Button variant="primary" disabled={phase === "busy" || !ready(setup?.client_fields ?? [])} onclick={() => void signIn({ client: filled(setup?.client_fields ?? []) })}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Sign in with Google"}</Button>{/if}
           </div>
         {/if}

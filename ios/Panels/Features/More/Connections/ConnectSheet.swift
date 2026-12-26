@@ -234,7 +234,7 @@ struct ConnectSheet: View {
                     Button("Back") { run.move(to: run.step - 1) }.buttonStyle(ConnectionButtonStyle(kind: .quiet)).disabled(busy)
                 }
                 if run.step < run.steps.count - 1 {
-                    Button("Next") { run.move(to: run.step + 1) }.buttonStyle(ConnectionButtonStyle()).accessibilityIdentifier("connect.next")
+                    Button("Next") { run.move(to: run.step + 1) }.buttonStyle(ConnectionButtonStyle()).disabled(!run.canMoveOn).accessibilityIdentifier("connect.next")
                 } else { signInButton("Sign in with Google") }
             }
         }

@@ -12,7 +12,7 @@ final class ConnectionsTests: XCTestCase {
             .init(key: key, label: key, inputType: "text", required: true, secret: secret, placeholder: nil, description: nil)
         }
         return .init(service: "gmail", keyWays: [], clientFields: [field("client_id", secret: false), field("client_secret", secret: true)],
-                     returnAddress: "https://home.example/return", steps: (1...6).map { .init(text: "Step \($0)") }, savedSetups: saved)
+                     returnAddress: "https://home.example/return", steps: (1...6).map { .init(text: "Step \($0)", fields: $0 == 5) }, savedSetups: saved)
     }
     /// "silent" is a home that does not answer.
     @MainActor private func run(_ request: ConnectRequest, results: [String], saved: [ConnectionSetup.Saved] = [], account: String? = nil,
@@ -173,15 +173,19 @@ final class ConnectionsTests: XCTestCase {
     @MainActor func testAGoogleSetupComesBackWithoutItsSecret() async throws {
         let first = run(gmail, results: ["not_approved"])
         await first.loadSetup()
-        first.move(to: 3)
+        first.move(to: 5)
+        XCTAssertEqual(first.step, 4); XCTAssertFalse(first.canMoveOn, "The boxes are empty")
         first.client = ["client_id": "invented-id", "client_secret": "invented-secret"]
+        XCTAssertTrue(first.canMoveOn)
+        first.move(to: 5)
+        XCTAssertEqual(first.step, 5)
         let stored = defaults.persistentDomain(forName: suite)!.values.compactMap { $0 as? Data }.map { String(decoding: $0, as: UTF8.self) }.joined()
         XCTAssertTrue(stored.contains("invented-id"))
         XCTAssertFalse(stored.contains("invented-secret"))
 
         let next = run(gmail, results: ["connected"])
         await next.loadSetup()
-        XCTAssertEqual(next.step, 3)
+        XCTAssertEqual(next.step, 4, "The person pastes the secret again")
         XCTAssertEqual(next.client, ["client_id": "invented-id"])
         XCTAssertFalse(next.canConfirm)
         next.client["client_secret"] = "invented-secret"
