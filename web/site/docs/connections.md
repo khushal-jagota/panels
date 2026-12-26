@@ -1,7 +1,9 @@
 ---
-description: Your staff can do what you do on your computer and in your accounts, or only the part that you allow.
+description: One place for all your accounts. Connect each one once, choose how it is used, and every agent has it.
 ---
-Your staff can do what you do on your computer and in your accounts, or only the part that you allow. You connect an account once, such as your mail, your calendar or your code on GitHub, and every agent can use it. This is the door to almost all of [[What your staff can do|what your staff can do]]. Regular Staff uses the login for the agent and does not give it to the agent.
+All your accounts are in one place, and so is what your agents can do with them. You connect an account once, such as your mail, your calendar or your code on GitHub, and choose how it is used. Every agent then starts with exactly that, whichever AI it is and whichever computer it works on.
+
+So you do not set up each agent, or each computer, again. Regular Staff uses the login for the agent and does not give it to the agent. This is the door to almost all of [[What your staff can do|what your staff can do]].
 
 How much you allow is your choice:
 
@@ -17,7 +19,7 @@ Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without y
 
 ## Connect an account
 
-Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You can choose from [[What you can connect|more than 1,700 services]]. You do this once, and every agent on every computer can use the account. A [[More machines|machine that you added]] keeps a copy of the login, so its agents can use it for a time while your home is off.
+Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You can choose from [[What you can connect|more than 1,700 services]]. You do this once, and every agent on every computer can use the account. A [[More machines|machine that you added]] keeps a copy of the login, so its agents can use it for a time while your main computer is off.
 
 An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
 
@@ -37,7 +39,7 @@ A new account starts on **Ask before changes**. The agent reads your mail withou
 | **Always allow everything in Gmail** | Nothing asks for this account any more. |
 | **No** | The email does not go out. |
 
-GitHub starts on **No permissions**, which means that nothing asks, so agents can push your code. If you want to be asked, change it to **Ask before changes**.
+GitHub starts on **No permissions**, so nothing asks and agents push their code by themselves. To be asked, change it to **Ask before changes**.
 
 ## Choose how much asks
 
@@ -55,7 +57,7 @@ For your mail, this can mean that agents read freely and ask before they send, a
 
 **Dangerous mode for connections** stops the questions for all accounts at once. A tool that is Off stays blocked. Only you can turn it on, and it is separate from the Dangerous mode in [[Permissions]].
 
-An agent can also save a [[Schedules|script]] that watches an account. Through the connection, the script can only read.
+An agent can also save a [[Scripts that watch for you|script]] that watches an account. Through the connection, the script can only read.
 
 ## Charts that update themselves
 
@@ -65,15 +67,17 @@ Say you want to see the orders of your shop by week. Connect your shop here. The
 
 The Manager writes a small script that reads the orders through the connection. The next time that you open its page, the chart is there.
 
-The number comes new once a day. If you want it at once, ask the Manager. The script runs on your home, so while the home is off, the chart waits.
+The number comes new once a day. If you want it at once, ask the Manager. The script runs where your Regular Staff lives, on your Mac or in the cloud.
 
-## What these settings do not cover
+## Accounts that you connected somewhere else
 
 If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so the settings here do not apply to it. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
 
 These settings are for connected accounts. For the computer itself, see [[Permissions]].
 
 ## Keys and voice input
+
+With one key, you can [[Speak your messages|speak your messages]].
 
 **Keys**, on the same screen, holds keys that agents and scripts use by name. [[Permissions]] says what that protects.
 

@@ -14,6 +14,7 @@ export type CancellationReason =
   | 'manager_archived'
   | 'manager_deleted'
   | 'work_moved'
+  | 'account_removed'
   | 'ticket_sent_back'
   | 'ticket_completed'
   | 'ticket_step_stopped'
