@@ -18,6 +18,7 @@ import {
 } from './ticket_fixture.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket } from '../tickets/data/index.ts';
+import { ticket_state } from '../tickets/workspace/state.ts';
 import { set_manager_settled } from '../managers/data.ts';
 import { OWNER } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
@@ -1021,7 +1022,7 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
 
 // Risk: settling a Manager previously left its child Tickets' unread messages and asks in Review
 // (the production stale-item bug).
-test('settling a Manager drops child Ticket messages and asks from Review while keeping parked proposals', async () => {
+test('settling a Manager drops child Ticket proposals, messages and asks from Review until it returns', async () => {
   const f = await setup(true);
   try {
     const createConversation = (id: string, text: string, asks = true) =>
@@ -1107,14 +1108,16 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     });
     expect(liveCardKeys()).toContain(`ticket:${childMsg.id}:question`);
     expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:message:conv-child-msg`);
-    const answerAlert = () =>
+    const alert = (id: string, type: string) =>
       f.database.read(
         (sql) =>
           sql.get<{ active: number }>(
-            "SELECT active FROM notification_attention_state WHERE subject_id=? AND notification_type='awaiting_answer'",
-            [childMsg.id],
+            'SELECT active FROM notification_attention_state WHERE subject_id=? AND notification_type=?',
+            [id, type],
           )?.active,
       );
+    const answerAlert = () => alert(childMsg.id, 'awaiting_answer');
+    const approvalAlert = () => alert(childProp.id, 'awaiting_approval');
     expect(answerAlert()).toBe(1);
     const crew = async () =>
       ((await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot).content.working_tickets;
@@ -1142,7 +1145,23 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
           clock: buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
         }),
       );
+    // No conversation: settlement must reach a proposal that has none.
+    const quietProp = propose(
+      f.database,
+      create(f.database, {
+        title: 'Child With Proposal Only',
+        settle_kickoff: false,
+        stated_ceiling: 'needs_what_changes',
+        manager_id: 'm-settled',
+      }),
+      'Parked quiet proposal',
+    );
+    expect(alert(quietProp.id, 'awaiting_approval')).toBe(1);
+    expect(approvalAlert()).toBe(1);
     settle(true);
+    expect(alert(quietProp.id, 'awaiting_approval')).toBe(0);
+    expect(approvalAlert()).toBe(0);
+    f.database.write((tx) => apply(tx, 'delete', quietProp.id, { principal: OWNER, now }));
     const window = {
       group: 'all',
       child_filter: 'all',
@@ -1198,26 +1217,35 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
       },
     ]);
     expect(answerAlert()).toBe(0);
-    expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
-    expect(ticketEntries()[0]).toMatchObject({
-      id: childProp.id,
-      manager_id: 'm-settled',
-      project_id: 'project_vylo',
-      proposal: { ticket_id: childProp.id },
-      messages: [],
-      ask: null,
-    });
+    expect(ticketEntries()).toEqual([]);
     const queue = f.database.read(read_review_queue);
     expect(queue.entries.find((entry) => entry.kind === 'conversation')).toMatchObject({
       owner_kind: 'chief',
       project_id: null,
     });
-    expect(await reviewCount()).toBe(2);
-    expect(f.database.read(review_body).cards.map((c) => c.id)).not.toContain(childMsg.id);
-    expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:message:conv-child-msg`);
-    expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:question`);
-    expect(liveCardKeys()).toContain(`ticket:${childProp.id}:proposal`);
-    expect(liveCardKeys()).not.toContain(`ticket:${childProp.id}:message:conv-child-prop`);
+    expect(await reviewCount()).toBe(1);
+    expect(f.database.read(review_body).cards.map((c) => c.id)).toEqual(['chief']);
+    expect(liveCardKeys().filter((key) => key.startsWith('ticket:'))).toEqual([]);
+    // The Ticket itself still says that its proposal waits, so the User can decide it there.
+    const stillParked = read(f.database, childProp.id);
+    expect(f.database.read((sql) => ticket_state(sql, stillParked, false))).toMatchObject({
+      group: 'awaiting_approval',
+      awaiting_approval: true,
+    });
+
+    f.database.write((tx) => assign(tx, childProp.id, 'm-live'));
+    expect(ticketEntries()).toMatchObject([
+      {
+        id: childProp.id,
+        proposal: {
+          ticket_id: childProp.id,
+          waiting_since: childProp.pending_proposal!.created_at,
+        },
+      },
+    ]);
+    expect(approvalAlert()).toBe(1);
+    f.database.write((tx) => assign(tx, childProp.id, 'm-settled'));
+    expect(approvalAlert()).toBe(0);
 
     f.database.write((tx) => assign(tx, childMsg.id, 'm-live'));
     expect(ticketEntries().find((e) => e.id === childMsg.id)).toMatchObject({
@@ -1226,8 +1254,9 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     });
 
     f.database.write((tx) => assign(tx, childMsg.id, 'm-settled'));
-    expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
+    expect(ticketEntries()).toEqual([]);
     settle(false);
+    expect(approvalAlert()).toBe(1);
     expect(answerAlert()).toBe(1);
     expect(
       ticketEntries()

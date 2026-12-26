@@ -168,7 +168,7 @@ export function ticket_attention_flags(
     stage_ownership_mode: stage?.ownership_mode,
     has_live_blocker: !!row.has_live_blocker,
   });
-  const { awaiting_approval, assigned, review_requests } = ticket_actions(
+  const { review_proposal, assigned, review_requests } = ticket_actions(
     {
       stage: row.stage,
       terminal: stage?.is_terminal,
@@ -185,7 +185,7 @@ export function ticket_attention_flags(
     awaiting_reply: conversation?.signal.message_for_owner ?? false,
     awaiting_answer:
       review_requests && (!!conversation?.open_questions.length || !!row.pending_key),
-    awaiting_approval,
+    awaiting_approval: review_proposal,
     assigned,
     errored: row.step_attempt_state === 'errored' || (conversation?.last_turn_failed ?? false),
   };
