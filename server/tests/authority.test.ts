@@ -117,6 +117,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
             }
           : { models: null, problem: { kind: 'no_model' } },
       check: async () => null,
+      did_not_answer: (agent_label) => ({ kind: 'did_not_answer', agent_label }),
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
       run: async () => ({ text: '', input_tokens: 0, output_tokens: 0 }),

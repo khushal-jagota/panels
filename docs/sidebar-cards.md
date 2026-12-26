@@ -31,7 +31,7 @@ Keep the × visible on setup and cleanup steps, even on touch screens. Dismissal
 
 ## A stopped connection
 
-A connected service that signed out shows a problem card. One account: “Gmail stopped”, and a press opens its sign-in. Two or more: “2 services stopped”, and a press opens Settings, Connections and lights the rows. The × hides the card on this device for those accounts. If one of them works again and stops later, the card shows again. `web/src/lib/connections/stopped.ts` holds the rule.
+A connected service that signed out shows a problem card. One account: “Gmail stopped”, and a press opens its sign-in. Two or more: “2 services stopped”, and a press opens Settings, Connections and lights the rows. The × hides the card on this device for those accounts. If one of them works again and stops later, the card shows again. `web/src/lib/connections/stopped.ts` holds the rule, and `SidebarCard.stopped` holds it on iPhone.
 
 ## The sticker offer
 

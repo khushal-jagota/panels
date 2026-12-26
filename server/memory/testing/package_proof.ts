@@ -29,7 +29,8 @@ const at = (path: string) => import(join(app, 'server', path));
 const { memory_backup } = await at('memory/backup.ts');
 const { stage_database_copy, create_database_backup } = await at('environments/backup/capture.ts');
 const { createDatabase } = await at('core/database/index.ts');
-const { AGENT_COMMANDS } = await at('memory/agents/tools.ts');
+const { AGENT_COMMANDS, REFUSED_COMMANDS } = await at('memory/commands.ts');
+const { GBrainClient } = await at('memory/brain/client.ts');
 const { issue_launch_token } = await at('agent_identity/data.ts');
 const t0 = Date.now();
 let passed = 0,
@@ -42,12 +43,12 @@ const note = (name: string, ok: boolean, detail: unknown = '') => {
     `${ok ? 'PASS' : 'FAIL'} ${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${name}  ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`,
   );
 };
-const until = async (ok: () => unknown, seconds: number) => {
+const until = async (ok: () => unknown, seconds: number, wait_ms = 200) => {
   for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
     try {
       if (await ok()) return true;
     } catch {}
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, wait_ms));
   }
   return false;
 };
@@ -59,36 +60,6 @@ console.log(
     ? execFileSync('sw_vers', ['-productVersion']).toString().trim()
     : '',
 );
-
-if (process.platform === 'darwin') {
-  const files = readdirSync(join(app, 'memory_programs'), { recursive: true, withFileTypes: true })
-    .filter((f) => f.isFile())
-    .map((f) => join(f.parentPath, f.name));
-  const programs = files.filter((f) =>
-    ['cffaedfe', 'cafebabe'].includes(readFileSync(f).subarray(0, 4).toString('hex')),
-  );
-  const bad = programs.filter(
-    (f) => spawnSync('codesign', ['--verify', '--strict', f]).status !== 0,
-  );
-  note(
-    'Each Mac program has a good signature',
-    programs.length > 10 && bad.length === 0,
-    `${programs.length} files ${bad.join(' ')}`,
-  );
-  for (const f of ['gbrain/gbrain', 'postgres/bin/postgres', 'postgres/lib/vector.dylib'])
-    console.log(
-      '    ',
-      f,
-      spawnSync('codesign', ['-dv', join(app, 'memory_programs', f)])
-        .stderr.toString()
-        .split('\n')
-        .filter((l) => /^(Signature|Authority|CodeDirectory)/.test(l))
-        .map((l) => l.replace(/^CodeDirectory.*(flags=\S+).*/, '$1'))
-        .join(' '),
-    );
-  const marks = spawnSync('xattr', ['-r', join(app, 'memory_programs')]).stdout.toString();
-  note('No file has the mark of a browser download', !marks.includes('quarantine'));
-}
 
 interface Home {
   readonly root: string;
@@ -231,7 +202,7 @@ const left = () =>
   execFileSync('ps', ['-axo', 'pid,args'])
     .toString()
     .split('\n')
-    .filter((l) => l.includes(work) || l.includes(join(app, 'memory_programs')))
+    .filter((l) => l.includes(work))
     .filter((l) => !/package[-_]proof\.ts/.test(l));
 
 /** A number in a file can belong to another program by now, so its group must still have a program of this test. */
@@ -241,9 +212,7 @@ const is_mine = (pid: unknown): pid is number =>
   execFileSync('ps', ['-ww', '-axo', 'pgid,args'])
     .toString()
     .split('\n')
-    .some(
-      (l) => parseInt(l) === pid && (l.includes(work) || l.includes(join(app, 'memory_programs'))),
-    );
+    .some((l) => parseInt(l) === pid && l.includes(work));
 /** Only the programs that this test wrote down in its own folder. It also runs when the test fails. */
 const stop_programs = () => {
   for (const { memory } of homes)
@@ -434,9 +403,48 @@ add_worker(m);
 mkdirSync(m.memory);
 writeFileSync(join(m.memory, 'choices.json'), JSON.stringify(choices));
 await start(m);
+const programs = () =>
+  existsSync(join(m.memory, 'programs')) ? readdirSync(join(m.memory, 'programs')) : [];
+const was_cut_off = await until(() => programs().includes('.unfinished'), 30, 1);
+m.server!.kill('SIGKILL');
+note(
+  'A sudden stop in the middle of the unpacking',
+  was_cut_off && programs().includes('.unfinished'),
+);
+await start(m);
 const on = await until(() => is_on(m), 90);
-note('The memory turns on in a new home', on, (await view(m)).problem ?? '');
+note('The next start turns the memory on', on && programs().length === 1, (await view(m)).problem);
 if (!on) process.exit(1);
+if (process.platform === 'darwin') {
+  const programs_folder = join(m.memory, 'programs', readdirSync(join(m.memory, 'programs'))[0]!);
+  const files = readdirSync(programs_folder, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => join(f.parentPath, f.name));
+  const programs = files.filter((f) =>
+    ['cffaedfe', 'cafebabe'].includes(readFileSync(f).subarray(0, 4).toString('hex')),
+  );
+  const bad = programs.filter(
+    (f) => spawnSync('codesign', ['--verify', '--strict', f]).status !== 0,
+  );
+  note(
+    'Each Mac program has a good signature',
+    programs.length > 10 && bad.length === 0,
+    `${programs.length} files ${bad.join(' ')}`,
+  );
+  for (const f of ['gbrain/gbrain', 'postgres/bin/postgres', 'postgres/lib/vector.dylib'])
+    console.log(
+      '    ',
+      f,
+      spawnSync('codesign', ['-dv', join(programs_folder, f)])
+        .stderr.toString()
+        .split('\n')
+        .filter((l) => /^(Signature|Authority|CodeDirectory)/.test(l))
+        .map((l) => l.replace(/^CodeDirectory.*(flags=\S+).*/, '$1'))
+        .join(' '),
+    );
+  const marks = spawnSync('xattr', ['-r', programs_folder]).stdout.toString();
+  note('No file has the mark of a browser download', !marks.includes('quarantine'));
+}
 note(
   'A Worker cannot change the settings',
   await send(m, 'PUT', '/memory', { ...choices, enabled: false }, m.worker_pass).then(
@@ -461,14 +469,34 @@ await until(() => is_on(m), 90);
 const { commands } = await send(m, 'GET', '/memory/commands', undefined, m.worker_pass);
 note(
   'The commands and skills of GBrain',
-  commands.length > 100 &&
+  commands.length === AGENT_COMMANDS.length &&
     (await use(m, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
   `${commands.length} commands`,
 );
-const gone = AGENT_COMMANDS.filter(
-  (name: string) => !commands.some((one: any) => one.name === name),
+/** All that the login of the agents can run in GBrain itself, also what our server refuses. */
+const in_gbrain = async (h: Home): Promise<string[]> => {
+  const { processes } = JSON.parse(readFileSync(join(h.memory, 'processes.json'), 'utf8'));
+  const lines = processes.map(([pid]: [number]) =>
+    spawnSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)]).stdout.toString(),
+  );
+  const port = lines.map((l: string) => / serve .*--port (\d+)/.exec(l)?.[1]).find(Boolean);
+  const { agents_login } = JSON.parse(readFileSync(join(h.memory, 'state.json'), 'utf8'));
+  const seen = await new GBrainClient(Number(port), agents_login).commands();
+  return seen.map(({ name }: { name: string }) => name);
+};
+const seen = await in_gbrain(m);
+const known = [...AGENT_COMMANDS, ...REFUSED_COMMANDS];
+const not_known = seen.filter((name) => !known.includes(name));
+const gone = known.filter((name) => !seen.includes(name));
+note('Somebody looked at each command of GBrain', not_known.length === 0, not_known);
+note('GBrain still has each command of the lists', gone.length === 0, gone);
+note(
+  'A Worker cannot use a refused command',
+  await use(m, REFUSED_COMMANDS[0], {}).then(
+    () => false,
+    (error: Error) => error.message.includes('There is no such command'),
+  ),
 );
-note('GBrain has each command of the agents of the memory', gone.length === 0, gone);
 if (claude) {
   await stop(m);
   note('A stop of the server leaves no program', left().length === 0, left());

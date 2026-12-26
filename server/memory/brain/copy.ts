@@ -11,7 +11,7 @@ import {
   COPY_RETRY_WAIT_SECONDS,
 } from './configuration.ts';
 import { MemoryPostgres } from './postgres.ts';
-import { memory_programs } from './programs.ts';
+import { unpacked_programs } from './programs.ts';
 
 /** GBrain ties these to one folder on one machine, so they are false in a copy. */
 export const OWNER_MARKS: ReadonlySet<string> = new Set(['.gbrain-owner.json', '.gbrain-managed']);
@@ -246,7 +246,7 @@ export async function renew_copy(folder: MemoryFolder, postgres: CopySource): Pr
 export async function copy_running_brain(folder: MemoryFolder): Promise<void> {
   const state = folder.read_state();
   const port = await MemoryPostgres.running_port(folder);
-  const programs = memory_programs();
+  const programs = unpacked_programs(folder);
   // A database that is not whole yet has its good state in the copy from which it is made.
   const whole =
     state !== null &&

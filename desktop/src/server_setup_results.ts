@@ -27,6 +27,7 @@ export const SERVER_SETUP_SENTENCES = {
   'other-account': 'Your server is in a different Tailscale account than this Mac.',
   'download-limit': "GitHub stopped the download, because your server's network asked too often. Try again in an hour.",
   'git-not-installed': 'Git could not be installed on your server. Try again in a few minutes.',
+  'cron-not-installed': 'Cron could not be installed on your server. Try again in a few minutes.',
   'tailscale-not-installed': 'Tailscale could not be installed on your server. Try again in a few minutes.',
   'not-confirmed-in-time': 'The Tailscale page was not confirmed in time. Try again.',
   'home-not-running': 'Regular Staff is on your server, but it does not run.',

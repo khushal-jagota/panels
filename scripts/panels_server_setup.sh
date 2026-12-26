@@ -29,6 +29,7 @@
 set -eu
 
 INSTALLER_URL='https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_install.py'
+KEEP_RUNNING_URL='https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh'
 HOME_USER=panels
 HOME_SERVICE=com.panels.home.service
 HOME_PORT=8767
@@ -481,6 +482,13 @@ with socket.socket() as listener:
   # GB.
   work=$(as_home mktemp -d "$home_dir/.panels-setup.XXXXXX")
 
+  # The home also works without this protection, so a failure does not stop the setup.
+  if curl --disable --fail --silent --show-error --location --proto '=https' \
+    --proto-redir '=https' --max-time 120 --output "$root_work/keep_running.sh" \
+    "$KEEP_RUNNING_URL"; then
+    sh "$root_work/keep_running.sh" --no-packages "$HOME_USER" || true
+  fi
+
   report step installing
   if [ -e "$home_root" ] && [ -z "$broken_off" ]; then
     as_home systemctl --user is-active --quiet "$HOME_SERVICE" \
@@ -587,6 +595,14 @@ sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))
       broken_git=$(as_home env PATH="$service_path" sh -c 'command -v git' || true)
       fail git-not-installed "The packages of this server did not give a git that runs.${broken_git:+ The git in $broken_git does not run.}"
     fi
+  fi
+
+  # The machine code uses cron to start the home's services again after a forced end.
+  if ! command -v crontab >/dev/null; then
+    echo "Install cron."
+    install_packages cron-not-installed "The install of cron" \
+      sh -c 'apt-get update --quiet; apt-get install --yes --quiet --no-install-recommends cron || exit 1'
+    systemctl enable --now cron || echo "cron does not run. The setup goes on without it."
   fi
 
   report step tailscale
