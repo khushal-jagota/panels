@@ -143,16 +143,6 @@ export function read_filed_file(
   );
 }
 
-/** The names under which the Worker filed this copy. A name can be the file of another agent. */
-export const filed_names = (sql: ReadSql, ticket_id: string, stored_id: string): string[] =>
-  sql
-    .all<{ path: string }>(
-      `SELECT path FROM ticket_filed_html WHERE ticket_id=? AND sha256=?
-       UNION SELECT path FROM ticket_filed_files WHERE ticket_id=? AND stored_file_id=?`,
-      [ticket_id, stored_id, ticket_id, stored_id],
-    )
-    .map(({ path }) => path);
-
 /** Some bytes of the HTML that `read_filed_file` finds. SQLite cuts them, so no part reads it all. */
 export function read_filed_html_part(
   sql: ReadSql,

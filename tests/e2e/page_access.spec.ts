@@ -96,6 +96,8 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
         await expect(lone).toHaveTitle('Ferns');
       }
       if (name === 'next.html') await expect(lone.locator('[role=note]')).toHaveText(runs ? LEFT_OUT : NOT_RUN);
+      // A closed page makes no calls.
+      if (runs) expect(await body.locator('body, svg').first().evaluate(() => typeof RTCPeerConnection)).toBe(name === 'drawing.svg' ? 'function' : 'undefined');
       await lone.waitForTimeout(name === 'next.html' ? 1500 : 300);
       expect(lone.url()).toBe(server.base + address(name));
     }

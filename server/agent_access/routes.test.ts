@@ -116,7 +116,17 @@ test('only the User changes the access of a program, and each change settles the
   settle.mockRejectedValueOnce(new Error('a release failed'));
   expect((await choose(OWNER_LOGIN, { claude: 'ask_first' })).statusCode).toBe(200);
   expect(await access()).toEqual({ ...before, claude: 'ask_first' });
-  expect(settle).toHaveBeenCalledTimes(1);
+  // A window reads its pages again after each change, also while the answer stays yes.
+  database.write((tx) => tx.run("INSERT INTO conversations VALUES('a','claude'),('b','codex')"));
+  const pages = async () =>
+    (await app.inject({ url: '/api/agent-access/asks-first', headers: OWNER_LOGIN })).json();
+  const one = await pages();
+  await choose(OWNER_LOGIN, { codex: 'ask_first' });
+  const both = await pages();
+  expect([one.asks_first, both.asks_first]).toEqual([true, true]);
+  expect(both.version).not.toBe(one.version);
+  await choose(OWNER_LOGIN, { codex: 'full' });
+  expect(settle).toHaveBeenCalledTimes(3);
 
   // An older iPhone app reads its one switch and cannot change it.
   const old = (enabled?: boolean) =>
