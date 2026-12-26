@@ -61,6 +61,8 @@ test('an email leaves on a press of Send and never on a key', async ({ serverFac
   ])
     expect(shown).toContain(words);
   expect(await email.locator('.file b').evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
+  // A read that is still on its way must not outlive the test.
+  await phone.unrouteAll({ behavior: 'wait' });
   await phone.locator('[data-draft="send"]').click({ timeout: WAIT_MS });
   const status = phone.locator('[data-draft-state="unknown"]');
   await expect(status).toContainText('Nobody knows if this went out.', { timeout: WAIT_MS });
