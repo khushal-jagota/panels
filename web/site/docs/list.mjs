@@ -6,11 +6,11 @@
 export const GROUPS = [
   { title: "Start here", pages: ["Start here", "What Regular Staff is", "What your staff can do", "Connections", "What you can connect", "You set it up by talking", "How Regular Staff reduces cognitive load", "How Regular Staff writes to you", "How the work gets good", "How Regular Staff becomes more autonomous without you losing control", "Example workflows"] },
   { title: "Get started", pages: ["Install it", "Your first piece of work"] },
-  { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "Workers"] },
-  { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Reviewers", "Review", "Talk to an agent", "Projects and code"] },
+  { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "The page of a Manager", "Workers", "The look of your staff"] },
+  { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Tests that run and get repaired", "Reviewers", "Review", "Talk to an agent", "Speak your messages", "Answer with a press", "Projects and code", "One job across several repositories"] },
   { title: "Guides", pages: ["Ship a change to your code", "Find and fix a bug", "Start a large piece of work"] },
   { title: "How to get good work", pages: ["Write a good Brief", "Choose what to review", "Run many Workers at once"] },
-  { title: "Using it", pages: ["Packages", "iPhone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Schedules", "Shortcuts", "Self-improving staff"] },
+  { title: "Using it", pages: ["Packages", "iPhone", "Android phone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Schedules", "Scripts that watch for you", "Shortcuts", "Self-improving staff"] },
   { title: "Your setup", pages: ["AI accounts", "Several accounts", "Permissions", "Privacy and security", "Backups", "Costs and limits"] },
   {
     title: "Short answers",

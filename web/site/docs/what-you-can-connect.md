@@ -15,12 +15,12 @@ The list has {{count}} services today. To find yours, search this page. In the a
 
 ## What you need to connect one
 
-Some services take a minute, and others need some work at the service first. The app shows you which one it is when you press **Connect**.
+Press **Connect**, and the app shows you what the service needs. Often it is a sign-in or a key, and you do it once for all your agents.
 
 - **A sign-in.** You sign in on the page of the service, and that is all. This works for {{count_sign_in}} services: {{names_sign_in}}. For GitHub, you type a short code on its page.
 - **A sign-in at Google.** The first time, you make a small project at Google, in four steps that the app shows. After that, you only sign in. This is for {{names_google}}.
 - **A key from the service.** A key is a long password that a service makes for a program. You make it in your account there and paste it into the app. {{count_key}} services work this way: all those that the other lines here do not name. Some also ask for one more thing, such as the address of your shop, and some give a key only to a business account or on a paid plan.
-- **An ID and a secret from the service.** You register an app of your own at the service, and copy its ID and its secret into Regular Staff. Then you sign in. This takes the longest, and at work you can need the help of your administrator. It is for {{count_service_setup}} services: {{names_service_setup}}.
+- **An ID and a secret from the service.** You register an app of your own at the service, and copy its ID and its secret into Regular Staff. Then you sign in. At work, your administrator can do this for you. It is for {{count_service_setup}} services: {{names_service_setup}}.
 
 WhatsApp is an example. With a WhatsApp Business account at Meta and a key from there, your staff sends messages from your business number. What comes in, and the chats on your phone, you read in WhatsApp yourself.
 
@@ -36,6 +36,6 @@ Each service stands here once, under its main kind of work, in the order of the 
 
 Many services have an MCP server, which is a door for AI agents. Look for "MCP" in the help pages of the service, and copy the address. In **Settings**, **Connections**, press **Something else** and paste it. Then you sign in, or you use a key.
 
-If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar. They cannot change anything at Airbnb or Booking.com this way.
+If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar.
 
 For your calendar, connect Google Calendar or Outlook Calendar. The iCloud calendar is not in the list.

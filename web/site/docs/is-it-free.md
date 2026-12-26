@@ -1,11 +1,9 @@
 ---
-description: Yes. You pay only your AI company, as you do now.
+description: Yes. Your agents use the AI plan that you already have.
 ---
-Yes, Regular Staff is free, and it sends you no bill.
+Yes, Regular Staff is free. Your agents use the AI plan that you already have.
 
-The AI that does the work is not free. You pay your AI company for it, as you do now.
-
-## Why you pay your AI company
+## Why it is free
 
 Regular Staff works with the AI that you already pay for. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
 

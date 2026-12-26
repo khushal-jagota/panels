@@ -57,6 +57,6 @@ The easy way is to tell the Manager, in your own words:
 
 > For screens, show me the plan and the finished screen. Check small fixes yourself. Always ask me before you change stored data.
 
-You can also change one piece of work yourself. Open its [[Workers|Worker]] and choose the **Reviewer** next to a stage that is not finished. **User** is you, and **None** is nobody.
+You can also change one piece of work yourself. Open its [[Workers|Worker]] and choose the **Reviewer** next to a stage that is not finished. **You** is you, and with **No review** the work goes on by itself.
 
 With fewer cards to read, you have room for more work. [[Run many Workers at once]] shows how to use it.

@@ -27,6 +27,7 @@ If your Tailscale account needs two settings for this, MagicDNS and HTTPS certif
 | --- | --- |
 | iPhone | On your computer, open Settings and choose **Add iPhone**. Scan the code with the iPhone's camera. See [[iPhone]]. |
 | Another Mac | [[Install it\|Download the app]]. When it asks where Regular Staff should live, choose **I already use Regular Staff on another computer**. It finds your Regular Staff. |
+| Android phone | Open the address of your Regular Staff in Chrome, and add it to your Home Screen. It opens at once, full screen, and tells you when something needs you. See [[Android phone]]. |
 | Any other computer | Open the address of your Regular Staff in a browser. |
 
 The address looks like `https://your-mac.your-network.ts.net`. In the Mac app that you already use, choose **Change server address** in the menu. The window shows the address next to "Connected to". Then choose **Cancel**. If you have no Mac, look up your server's full name in your Tailscale account, and put `https://` before it.

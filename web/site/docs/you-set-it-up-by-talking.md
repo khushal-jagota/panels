@@ -9,7 +9,7 @@ There is no form to fill in and no plan to draw. Install the app, sign in to you
 
 > Look after the mail from my customers. Read how I answered before, and write the new answers the same way. Show them to me before they go out.
 
-That is enough to begin. [[The Boss]] makes a [[Managers|Manager]] for this work. If your mail is not connected yet, a card in the chat lets you sign in.
+That is enough to begin. [[The Boss]] makes a [[Managers|Manager]] for this work, and it asks you one to three easy questions, such as who signs the answers. If your mail is not connected yet, a card in the chat lets you sign in.
 
 The Manager reads your earlier answers, so it knows your tone and what you usually offer. The first answers can be ready for you the same evening.
 
@@ -20,7 +20,7 @@ So you do not sit down to teach it. You answer a short question now and then, as
 ## What the first week is like
 
 - **The first evening.** You connect your mail and say what you want. The Manager reads how you answered before, and writes answers to the mails that wait. You read them and send them.
-- **The next days.** New mail comes with an answer beside it. Now and then there is a question, and each one that you answer is settled. If you want something else, say it in one sentence.
+- **The next days.** New mail comes with an answer beside it. Now and then there is a question, and each one that you answer is settled. If you want something else, send the answer back with a note, and the next one is right.
 - **When you like what you see.** Tell the Manager which answers it can send itself. You look at a few, or only at what is new.
 
 If you have an app, ask on the first evening for the bugs behind those mails too. [[What your staff can do]] shows how.

@@ -22,7 +22,7 @@ Find your word here. The words are in groups, and the first group has the things
 
 - **Brief.** The first stage, which says what you want and why. See [[Write a good Brief]].
 - **Stage.** One step of the work, which ends with a result. See [[Stages]].
-- **Reviewer.** Who says yes at the end of a stage: you, The Boss, a Manager, another agent or **None**, so the work goes on by itself. See [[Reviewers]].
+- **Reviewer.** Who says yes at the end of a stage: you, The Boss, a Manager, another agent, or nobody with **No review**, so the work goes on by itself. See [[Reviewers]].
 - **Approve.** You say yes, and the work goes on. See [[Review]].
 - **Send back.** You say what is wrong, and the Worker does the stage again. See [[Review]].
 - **Done.** The work has passed its last stage. See [[Tickets]].
@@ -56,7 +56,7 @@ Not you, for now:
 - **Project.** Code from GitHub that Workers can copy and change. See [[Projects and code]].
 - **Package.** How a Manager works, written down so that another one can start from it. You do not need one. See [[Packages]].
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See [[Schedules]].
-- **Script.** A small program of an agent that looks at a connected account on a timer. See [[Schedules]].
+- **Script.** A small program of an agent that looks at a connected account on a timer. See [[Scripts that watch for you]].
 - **Machine.** A computer that your agents work on. See [[More machines]].
 - **Home.** Where your Regular Staff lives and your work is kept: your Mac, or your server in the cloud. See [[Does my computer have to stay on?]]
 - **The cloud.** A server that you rent and the app sets up, so that your agents work with your laptop closed, or a computer for one task. See [[Install it]] and [[Cloud computers]].

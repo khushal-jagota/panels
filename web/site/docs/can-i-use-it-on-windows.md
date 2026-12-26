@@ -19,4 +19,4 @@ In both cases, your PC reaches it through Tailscale, a private network for your 
 
 Your agents work on the Mac or the server, so they do not see the files on your PC. Put your project on GitHub, and connect GitHub in Regular Staff. The agents take the code from there. [[Projects and code]] says more.
 
-Check one thing before you rent a server: your project must build on a Mac or on Linux. If it builds only on Windows, your agents can change the code, but they cannot build it or test it.
+If your project builds on a Mac or on Linux, your agents also build and test it. If it builds only on Windows, they write the code, and you build it on your PC.

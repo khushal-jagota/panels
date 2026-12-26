@@ -32,6 +32,6 @@ You read one page, one time. The rest went between the agents.
 
 ## It starts better the next time
 
-Tell a Manager one time what matters to you. It writes that down, and gives it to the next Worker at the start. If a mistake comes back, ask the Manager to add a check for it to the steps.
+Tell a Manager one time what matters to you. It writes that down, and gives it to the next Worker at the start. A note on a result does the same, if it says how you like things in general. If a mistake comes back, ask the Manager to add a check for it to the steps.
 
 So the work that reaches you is already read, checked and corrected, and you give your time to the few things that are yours to decide. Keep what is hard to undo on that list. [[Choose what to review]] helps you to find it.
