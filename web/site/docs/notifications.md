@@ -29,7 +29,7 @@ To reach Regular Staff from a second computer, set up [[Your other devices]] fir
 
 ### An iPhone
 
-On an iPhone, the browser version of Regular Staff tells you, when it is on your Home Screen. In this version, the [[iPhone|iPhone app]] itself does not send notifications.
+Put the browser version of Regular Staff on your Home Screen, and it tells you when something needs you. It does this job for the [[iPhone|iPhone app]] too, so keep both.
 
 1. In the iPhone app, open Settings. The top row shows the address of your Regular Staff. Press and hold it to copy the address.
 2. Open that address in Safari, tap Share, then **Add to Home Screen**.
@@ -37,7 +37,7 @@ On an iPhone, the browser version of Regular Staff tells you, when it is on your
 
 ### The Mac app
 
-There is nothing to turn on. Leave the app running: you can close its window. If you quit the app, notifications stop, and the Mac app does not show the missed ones later.
+The Mac app tells you while it runs, and there is nothing to turn on. You can close its window. If you quit it, look in [[Review]] when you are back: everything that needs you is there.
 
 ## It tells you once
 

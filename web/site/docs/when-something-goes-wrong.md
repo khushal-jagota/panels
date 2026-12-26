@@ -51,7 +51,7 @@ Nothing is red, and nothing happens. Often the work is waiting. Point at the Wor
 
 Your phone or other device cannot reach the computer that runs your agents. Check two things:
 
-1. That computer is on and awake. See [[Does my computer have to stay on?]]
+1. That Mac or server is on and awake. See [[Does my computer have to stay on?]]
 2. Tailscale, the private network between your devices, is on at both ends. See [[Your other devices]].
 
 If it says **This device is offline**, check the internet connection of the device in your hand.

@@ -22,9 +22,9 @@ Some services take a minute, and others need some work at the service first. The
 - **A key from the service.** A key is a long password that a service makes for a program. You make it in your account there and paste it into the app. {{count_key}} services work this way: all those that the other lines here do not name. Some also ask for one more thing, such as the address of your shop, and some give a key only to a business account or on a paid plan.
 - **An ID and a secret from the service.** You register an app of your own at the service, and copy its ID and its secret into Regular Staff. Then you sign in. This takes the longest, and at work you can need the help of your administrator. It is for {{count_service_setup}} services: {{names_service_setup}}.
 
-WhatsApp shows the difference. It needs a WhatsApp Business account at Meta and a key from there. Your staff can then send messages from your business number, but they cannot read the messages that come in, or the chats on your phone.
+WhatsApp is an example. With a WhatsApp Business account at Meta and a key from there, your staff sends messages from your business number. What comes in, and the chats on your phone, you read in WhatsApp yourself.
 
-So look at what a service allows before you build on it. Telegram Bot, for example, works as a bot and not as you. Discord cannot send messages, and Discord Bot can. When an account is connected, choose **Custom** to see each thing that an agent can do with it.
+Each service decides what a program can do with it. Telegram Bot, for example, writes as a bot. To send messages on Discord, choose Discord Bot. When an account is connected, choose **Custom** to see each thing that an agent can do with it.
 
 ## Every service
 
@@ -38,4 +38,4 @@ Many services have an MCP server, which is a door for AI agents. Look for "MCP" 
 
 If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar. They cannot change anything at Airbnb or Booking.com this way.
 
-The iCloud calendar is not in the list either. Your staff can use Google Calendar or Outlook Calendar.
+For your calendar, connect Google Calendar or Outlook Calendar. The iCloud calendar is not in the list.

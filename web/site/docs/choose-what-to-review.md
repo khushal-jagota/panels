@@ -37,7 +37,7 @@ How much you keep depends on how well you know the work.
 | --- | --- |
 | **New.** The first screen that an agent builds for you. | The plan and the finished change. |
 | **Known.** This kind of work went well before. | The finished change only. |
-| **Risky.** You change how people sign in, and a fault locks them out. | Every stage. |
+| **Hard to undo.** You change how people sign in, and a fault locks them out. | Every stage. |
 
 Move work between these as you learn. If the plans are good each time, stop reading them. If a result surprises you, read the plans again.
 

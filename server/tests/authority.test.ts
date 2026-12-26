@@ -65,6 +65,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       get activity() {
         return memory_activity;
       },
+      check_ram: async () => {},
       run: async () => void (memory_activity = 'on'),
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],

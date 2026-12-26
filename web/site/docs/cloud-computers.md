@@ -7,7 +7,7 @@ For example, you tell your Manager: "Let people reset their password. Run this t
 
 ## What goes on when your computer is off
 
-Your own computer is still the home of Regular Staff. If you close it, the cloud computer goes on with the step that is running, for a time. A Codex task can also pause in the middle of that step. New messages and the next step wait for your computer. The work waits, and goes on by itself when your computer is back.
+If you close your own computer, the cloud computer goes on with the step that is running, for a time. A Codex task can also pause in the middle of that step. New messages and the next step wait for your computer. The work waits, and goes on by itself when your computer is back.
 
 Say you close your laptop while the Worker writes the plan. The cloud computer goes on with the plan for a time, but you see it, and answer it, when your laptop is on again. If work must go on all night or while you travel, see [[Does my computer have to stay on?]]
 
@@ -41,4 +41,4 @@ Regular Staff does not delete a computer that holds work which is not pushed. On
 
 ## What you pay
 
-You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. You see what the computers cost in your Fly.io account.
+You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. You see and watch what the computers cost at Fly.io. **Usage** in Regular Staff counts [[Costs and limits|your AI plan]].

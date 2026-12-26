@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Backups · Regular Staff docs</title>
-<meta name="description" content="What Regular Staff saves each night, and what you must keep yourself.">
+<meta name="description" content="Regular Staff saves your record each night. One folder in your usual backup brings back the rest.">
 <link rel="canonical" href="https://regularstaff.com/docs/backups">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Regular Staff">
 <meta property="og:url" content="https://regularstaff.com/docs/backups">
 <meta property="og:title" content="Backups · Regular Staff docs">
-<meta property="og:description" content="What Regular Staff saves each night, and what you must keep yourself.">
+<meta property="og:description" content="Regular Staff saves your record each night. One folder in your usual backup brings back the rest.">
 <meta property="og:image" content="https://regularstaff.com/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="../favicon.ico" sizes="any">
@@ -39,45 +39,43 @@
 </div></nav>
 <main class="sheet">
 <header class="head"><div class="cols"><div><div class="crumb">Your setup</div><h1>Backups</h1></div></div><a class="get" href="./install-it">Get Regular Staff</a></header>
-<div class="cols body"><article><div class="intro"><p>Each night Regular Staff saves a copy of its record, which can repair a damaged record. For a lost computer, you need your own copy of the Regular Staff folder. With it, you can bring your work back on a new one.</p></div>
-<section id="what-happens-by-itself"><h2>What happens by itself</h2><div class="in"><p>Your computer makes the copy at night. You do nothing. Regular Staff checks each copy and keeps the newest three.</p>
-<p>An <a href="./install-it" aria-description="On a Mac, download the app and press Set up. You need no terminal." data-name="Install it" data-line="On a Mac, download the app and press Set up. You need no terminal." class="w">update</a> can also make a copy, and that copy counts in the three. So the oldest copy can be less than three days old.</p>
+<div class="cols body"><article><div class="intro"><p>Regular Staff saves a copy of its record each night, by itself. Put its folder in your usual backup too, and you can go on with your work on a new computer.</p></div>
+<section id="what-happens-by-itself"><h2>What happens by itself</h2><div class="in"><p>Regular Staff makes the copy at night, checks it and keeps the newest three. You do nothing.</p>
+<p>An <a href="./install-it" aria-description="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." data-name="Install it" data-line="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." class="w">update</a> can also make a copy, and that copy counts in the three. So the oldest copy can be less than three days old.</p>
 <p>If a new copy fails its check, Regular Staff does not keep it, and sends you a <strong>Backup failed</strong> <a href="./notifications" aria-description="Be told when something needs you, and choose how often." data-name="Notifications" data-line="Be told when something needs you, and choose how often." class="w">notification</a>.</p></div></section>
-<section id="what-a-copy-brings-back"><h2>What a copy brings back</h2><div class="in"><p>A copy brings back:</p>
-<ul>
+<section id="what-the-nightly-copy-holds"><h2>What the nightly copy holds</h2><div class="in"><ul>
 <li>your <a href="./tickets" aria-description="One job, written down, with what you asked and what was decided." data-name="Tickets" data-line="One job, written down, with what you asked and what was decided." class="w">Tickets</a>, their <a href="./stages" aria-description="The steps of a piece of work, and why it stops at the end of some of them." data-name="Stages" data-line="The steps of a piece of work, and why it stops at the end of some of them." class="w">stages</a> and the text of each result</li>
 <li>what you and your agents said</li>
 <li>your <a href="./managers" aria-description="An agent that looks after one line of work, so that you can work at a higher level." data-name="Managers" data-line="An agent that looks after one line of work, so that you can work at a higher level." class="w">Managers</a> and your settings</li>
 <li>your <a href="./schedules" aria-description="Ask one time, say when, and the job starts without you." data-name="Schedules" data-line="Ask one time, say when, and the job starts without you." class="w">schedules and scripts</a></li>
 <li>the skills of your agents</li>
-</ul>
-<p>A copy does not bring back:</p>
+</ul></div></section>
+<section id="what-the-whole-folder-adds"><h2>What the whole folder adds</h2><div class="in"><p><a href="#keep-a-copy-for-a-new-computer" class="w">Your own copy of the Regular Staff folder</a> holds all of that, and also:</p>
 <ul>
 <li>the files of a Ticket, such as pictures and documents</li>
 <li>the files that you attached to messages</li>
 <li>the notes and files that Managers and The Boss keep</li>
-<li>your code</li>
-<li>the sign-ins of your AI accounts</li>
-<li>on a new computer, the accounts and keys that you saved in <a href="./connections" aria-description="Your staff can do what you do on your computer and in your accounts, or only the part that you allow." data-name="Connections" data-line="Your staff can do what you do on your computer and in your accounts, or only the part that you allow." class="w">Connections</a> (a copy of the whole Regular Staff folder does bring them back)</li>
-</ul></div></section>
+<li>the accounts and keys that you saved in <a href="./connections" aria-description="One place for all your accounts. Connect each one once, choose how it is used, and every agent has it." data-name="Connections" data-line="One place for all your accounts. Connect each one once, choose how it is used, and every agent has it." class="w">Connections</a>, also for a new computer</li>
+</ul>
+<p>Two things come back in their own way: push your code to GitHub, and sign in to your AI accounts again.</p></div></section>
 <section id="if-your-record-is-damaged"><h2>If your record is damaged</h2><div class="in"><p>You see a <strong>Backup failed</strong> notification, or work that was there is gone or does not open.</p>
 <p><strong>Change nothing, and ask first.</strong> Do not move, delete or replace any file in the Regular Staff folder. Write to us on the <a href="https://github.com/khushal-jagota/panels/issues" class="w">support page</a> and say what you see. The page is public, so leave out private things and do not attach your files.</p>
 <p>Going back to a copy is a repair, not an undo. The record returns to the time of the copy, and you lose what you and your agents wrote in it after that. Regular Staff must be stopped while this happens.</p></div></section>
-<section id="keep-a-copy-for-a-new-computer"><h2>Keep a copy for a new computer</h2><div class="in"><p>The nightly copies are on the same computer as your work. So keep a copy of the whole Regular Staff folder somewhere else.</p>
+<section id="keep-a-copy-for-a-new-computer"><h2>Keep a copy for a new computer</h2><div class="in"><p>The nightly copies are next to your work, on the same computer. A copy of the whole Regular Staff folder, somewhere else, lets you go on if that computer is lost.</p>
 <ul>
 <li>On a Mac, the folder is <code>~/Library/Application Support/PanelsHome</code>. Include it in your usual backup, for example Time Machine.</li>
-<li>On a Linux server that you set up as in <a href="./install-it" aria-description="On a Mac, download the app and press Set up. You need no terminal." data-name="Install it" data-line="On a Mac, download the app and press Set up. You need no terminal." class="w">Install it</a>, the folder is <code>/home/panels/.local/share/panels-home</code>. These commands stop Regular Staff, put the folder into one file, and start it again. Your agents do not work while it is stopped.</li>
+<li>In the cloud, on a server that you set up as in <a href="./install-it" aria-description="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." data-name="Install it" data-line="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." class="w">Install it</a>, the folder is <code>/home/panels/.local/share/panels-home</code>. These commands stop Regular Staff, put the folder into one file, and start it again. Your agents do not work while it is stopped.</li>
 </ul>
 <pre><code class="language-sh">sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
 sudo tar -C /home/panels/.local/share/panels-home -cf regular-staff.tar .
 sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service
 </code></pre>
 <p>Keep the copy as safe as the computer itself, because it holds your keys and sign-ins. Your code is not in it, so push your code to GitHub or another place. Regular Staff removes the files of a <a href="./tickets" aria-description="One job, written down, with what you asked and what was decided." data-name="Tickets" data-line="One job, written down, with what you asked and what was decided." class="w">Ticket</a> seven days after it ends, so save the ones that you want to keep.</p></div></section>
-<section id="move-to-a-new-linux-server"><h2>Move to a new Linux server</h2><div class="in"><p>These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are tested on Linux, not on a Mac.</p>
+<section id="move-to-a-new-server"><h2>Move to a new server</h2><div class="in"><p>These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are tested on Linux, not on a Mac.</p>
 <ol>
 <li>Make sure that you have your copy, and that the old server is off.</li>
 <li>In Tailscale, remove the old server.</li>
-<li>Give the new server the same name as the old one, and <a href="./install-it" aria-description="On a Mac, download the app and press Set up. You need no terminal." data-name="Install it" data-line="On a Mac, download the app and press Set up. You need no terminal." class="w">install Regular Staff</a>. The address then stays the same.</li>
+<li>Give the new server the same name as the old one, and <a href="./install-it" aria-description="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." data-name="Install it" data-line="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." class="w">install Regular Staff</a>. The address then stays the same.</li>
 <li>Copy <code>regular-staff.tar</code> to the new server.</li>
 <li>Put your folder in the place of the new one:</li>
 </ol>
@@ -99,7 +97,7 @@ sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.m
 <li>In Settings, open <strong>Machines</strong>. For each joined machine, copy the line that it shows and run it on that machine.</li>
 </ol></div></section>
 <section class="back" id="back"><h2>Pages that link here</h2><ul><li><a href="./self-improving-staff"><span><b>Self-improving staff</b><small>Say how you want work done once, and decide what your staff learns from.</small></span></a></li></ul></section></article>
-<aside class="out"><b>On this page</b><a href="#what-happens-by-itself">What happens by itself</a><a href="#what-a-copy-brings-back">What a copy brings back</a><a href="#if-your-record-is-damaged">If your record is damaged</a><a href="#keep-a-copy-for-a-new-computer">Keep a copy for a new computer</a><a href="#move-to-a-new-linux-server">Move to a new Linux server</a><a href="#back">Pages that link here</a></aside></div>
+<aside class="out"><b>On this page</b><a href="#what-happens-by-itself">What happens by itself</a><a href="#what-the-nightly-copy-holds">What the nightly copy holds</a><a href="#what-the-whole-folder-adds">What the whole folder adds</a><a href="#if-your-record-is-damaged">If your record is damaged</a><a href="#keep-a-copy-for-a-new-computer">Keep a copy for a new computer</a><a href="#move-to-a-new-server">Move to a new server</a><a href="#back">Pages that link here</a></aside></div>
 </main>
 <div class="looks" id="looks" popover role="group" aria-label="Appearance"><button type="button" data-look="system"><svg class="system" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M12 3.800a8.200 8.200 0 0 1 0 16.400Z" fill="currentColor"/></svg>System</button><button type="button" data-look="light"><svg class="light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.8"/><path d="M12 3v1.8M12 19.200V21M3 12h1.800M19.200 12H21M5.640 5.640l1.270 1.270M17.090 17.090l1.270 1.270M5.640 18.360l1.270-1.270M17.090 6.910l1.270-1.270"/></svg>Light</button><button type="button" data-look="dark"><svg class="dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.800 14.300A8.200 8.200 0 0 1 9.700 4.200a8.200 8.200 0 1 0 10.100 10.100Z"/></svg>Dark</button></div>
 </body>

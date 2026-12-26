@@ -58,4 +58,5 @@ Not you, for now:
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See [[Schedules]].
 - **Script.** A small program of an agent that looks at a connected account on a timer. See [[Schedules]].
 - **Machine.** A computer that your agents work on. See [[More machines]].
-- **Home.** The machine that also keeps your work, so it must be on. See [[Does my computer have to stay on?]]
+- **Home.** Where your Regular Staff lives and your work is kept: your Mac, or your server in the cloud. See [[Does my computer have to stay on?]]
+- **The cloud.** A server that you rent and the app sets up, so that your agents work with your laptop closed, or a computer for one task. See [[Install it]] and [[Cloud computers]].

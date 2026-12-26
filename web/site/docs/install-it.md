@@ -1,42 +1,45 @@
 ---
-description: On a Mac, download the app and press Set up. You need no terminal.
+description: Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both.
 ---
-On a Mac, you install Regular Staff with one download. You need no terminal.
+Download the app on your Mac, press **Set up**, and give your agents the first job. There is nothing to type in a terminal.
 
 [Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
 
-You need a Mac with an Apple chip (M1 or later). That is nearly every model since the end of 2020. All of them can run macOS 15, the version from 2024, or a newer one. If yours is older than that, the update is free. You also need an account with an AI company, such as Claude or ChatGPT. See [[AI accounts]]. Regular Staff is free. You pay your AI company.
+It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. That is nearly every model since the end of 2020, and the update to macOS 15 is free. The file is called Panels.
 
-Open the file and start Regular Staff. The file name still has the older name, Panels. Press **Set up**.
+Regular Staff is free. Your agents use the account that you have with an AI company, such as Claude or ChatGPT. See [[AI accounts]].
 
-## Choose where it lives
+## Choose where your agents work
 
-The app asks where Regular Staff should live. The computer that you choose runs your agents, and they work only while it is awake. See [[Does my computer have to stay on?]]
+The app asks where Regular Staff should live:
 
-- **This Mac.** Agents work with the files and apps on your Mac, while it is awake.
-- **My server + this Mac.** Agents work day and night on a Linux server that you rent. The app sets it up for you.
+- **This Mac.** Your agents work with the files and apps on your Mac, while it is awake. This is ready in about a minute.
+- **My server + this Mac.** Your agents work in the cloud, day and night, also when your laptop is closed. They can work on your Mac too.
+
+You can start with either one. [[Does my computer have to stay on?]] helps you to choose. With both, you can also give a single task [[Cloud computers|its own computer in the cloud]].
 
 ## This Mac
 
-Choose **This Mac**. The app downloads about 90 MB more and installs everything itself. This takes about a minute.
+Choose **This Mac**. The app downloads about 90 MB more and installs everything itself.
 
-## My server and this Mac
+## My server + this Mac
 
-If your work must go on at night, choose **My server + this Mac**. You rent a Linux server from any company that offers one, and give the app its address and password. The app installs everything on it from your Mac, and you type no commands.
+The cloud is a Linux server that you rent, from any company that offers one. You give the app its address and password, and the app sets it up from your Mac. You type no commands. You pay the server company its price, and Regular Staff stays free.
 
-The server needs:
+When you rent it, choose a new server with:
 
 - Ubuntu 24.04 or Debian 13, on an Intel or AMD processor
-- 2 GB of memory and 9 GB of free disk
-- no Regular Staff on it yet. A new server is simplest.
+- at least 2 GB of memory and 9 GB of free disk
 
-1. If your Mac does not have [Tailscale](https://tailscale.com) on, the app asks for it first. Tailscale is a free app that links your own devices privately.
+Then choose **My server + this Mac** in the app:
+
+1. The app connects your Mac and the server through [Tailscale](https://tailscale.com), a free app that links your own devices privately. If it is not on your Mac yet, the app asks for it first.
 2. Give the server's address and password. Leave the password empty if your Mac already has an SSH key for the server.
 3. Your browser opens a Tailscale page, where you confirm the server. It can open a second page, to turn on HTTPS.
 
-## Without a Mac
+## In the cloud, without a Mac
 
-You can put Regular Staff on a server with the same needs. Run this command on the server, as root or with sudo:
+From Windows, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
 
 ```sh
 curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh

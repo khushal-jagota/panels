@@ -5,7 +5,7 @@ Yes, if your plan includes Claude Code, which is Anthropic's agent, or Codex, wh
 
 ## Why
 
-Regular Staff has no AI of its own. It runs Claude Code and Codex on your computer, signed in as you, and their work counts against your plan, as when you use them yourself.
+Regular Staff works with the AI that you already pay for. It runs Claude Code and Codex, signed in as you, and their work counts against your plan, as when you use them yourself.
 
 A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. [[Costs and limits]] says more.
 
@@ -15,7 +15,7 @@ The terms of your plan still apply: [Anthropic's](https://www.anthropic.com/lega
 
 ## What to do
 
-**Sign in during the setup.** Choose Claude, Codex or both. If an agent is already signed in with your plan on that computer, it is ready. If not, press Sign in, which also installs an agent that is missing. If your agents run on a Linux server, you sign in for the server, also if you are signed in on your Mac.
+**Sign in during the setup.** Choose Claude, Codex or both. If an agent is already signed in with your plan on that computer, it is ready. If not, press Sign in, which also installs an agent that is missing. If your agents run in the cloud, you sign in for the server too, also if you are signed in on your Mac.
 
 **See what is left.** Open Settings, Usage, Limits. It shows each account that your agents use, and how much it has left. Press Refresh for new figures.
 
