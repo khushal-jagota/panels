@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -34,6 +34,7 @@ const LOGIN_FILES: Record<string, readonly string[]> = {
   maki: ['.local/state/maki/auth/openai.json', '.local/state'],
   kimi_code: ['credentials/kimi-code.json', 'credentials'],
   grok_build: ['auth.json'],
+  hermes_agent: ['auth.json', 'shared/nous_auth.json', 'shared'],
 };
 const claude_login = (token: string) =>
   JSON.stringify({ claudeAiOauth: { refreshToken: `invented-${token}` } });
@@ -95,6 +96,21 @@ echo 'Not logged in' >&2; exit 1
         mode: 0o700,
       },
     );
+  writeFileSync(
+    join(bin, 'hermes'),
+    `#!/bin/sh
+[ "$1" = --version ] && exit 1
+if [ "$1" = gateway ]; then
+  [ -f "${root}/does-not-stop" ] && exit 0
+  read line < "$HERMES_HOME/gateway.pid"; line="\${line#*:}"; pid="\${line%?}"
+  kill "$pid"; while kill -0 "$pid" 2>/dev/null; do :; done
+  exit 0
+fi
+[ "$2" = logout ] && echo "$HERMES_HOME" >> "${calls}"
+exit 0
+`,
+    { mode: 0o700 },
+  );
   const environment = {
     // Only fakes, so that no case can sign out the login of the person who runs it.
     PATH: bin,
@@ -298,7 +314,32 @@ test('a removed account signs out and its login goes, or home hears why not', as
   await unsaved_work();
   await links_to_a_login();
   await copies_of_a_login();
+  await a_process_that_holds_the_login();
 }, 180_000);
+
+async function a_process_that_holds_the_login() {
+  // Hermes leaves a process with the login after its last chat, also when no sign-out can run.
+  const m = machine();
+  const at = ['acc_own', 'acc_linked'].map((id) => m.login('hermes_agent', id, false));
+  writeFileSync(join(m.root, 'of-the-person'), OF_THE_PERSON);
+  symlinkSync(join(m.root, 'of-the-person'), join(at[1]!, 'auth.json'));
+  const processes = at.map((folder) => {
+    const child = spawn('/bin/sleep', ['600'], { stdio: 'ignore' });
+    onTestFinished(() => void child.kill());
+    writeFileSync(join(folder, 'gateway.pid'), JSON.stringify({ pid: child.pid }));
+    return child;
+  });
+  for (const id of ['acc_own', 'acc_linked']) m.removed.add(`hermes_agent/${id}`);
+  writeFileSync(join(m.root, 'does-not-stop'), '');
+  await m.minute();
+  expect(at.map((folder) => existsSync(folder))).toEqual([true, true]);
+  expect(m.signed_out()).toEqual([]);
+  rmSync(join(m.root, 'does-not-stop'));
+  await m.minute();
+  expect(processes.map(({ signalCode }) => signalCode)).toEqual(['SIGTERM', 'SIGTERM']);
+  expect(at.map((folder) => existsSync(folder))).toEqual([false, false]);
+  expect(m.signed_out()).toEqual([at[0]]);
+}
 
 async function a_sign_out_that_fails() {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
