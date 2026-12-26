@@ -2,7 +2,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { flushSync, untrack } from "svelte";
   import { design_address } from "../../../../../../server/tickets/logic/proposal_parts/addresses.ts";
-  import { ANYTHING } from "../../../../../../server/tickets/logic/proposal_parts/contracts.ts";
+  import { ANYTHING, design_of } from "../../../../../../server/tickets/logic/proposal_parts/contracts.ts";
   import { move, release } from "../../../../lib/motion/engine";
   import { MAKE_ROOM_MS } from "../../../../lib/motion/timings";
   import { exampleValues } from "../../../../lib/proposalCard/exampleValues";
@@ -53,7 +53,7 @@
   const html = $derived(htmlOf(proposal));
   const card = $derived<Card>({
     structure, values: exampleValues(structure, example.data), edited_at: null,
-    design: html === null ? proposal.design ?? null : { html: design_address(html) }
+    design: html === null ? design_of(proposal) : { html: design_address(html) }
   });
   /** The default has no part of its own to change. */
   const canEdit = $derived(proposal.structure !== undefined && html === null);
