@@ -37,7 +37,7 @@
    *  They differ, so that it never flickers. */
   const ARRIVE_PX = 74;
   const LEAVE_PX = 24;
-  const KINDS = Object.keys(KIND_NAMES) as PartKind[];
+  const KINDS = (Object.keys(KIND_NAMES) as PartKind[]).filter((kind) => kind !== "draft"); // It is the whole stage, not a part to add.
 
   let bar = $state<HTMLElement>();
   let content = $state<HTMLElement>();

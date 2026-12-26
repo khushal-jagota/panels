@@ -55,6 +55,8 @@ export function part_rule(part: ProposalPart): string {
         : 'Words and Markdown links only.';
     case 'anything':
       return `Text, pictures, films and HTML, in any mix. HTML in the text shows live. Show a file with ![Name](artifacts/page.html), also a picture or a film.\n${ASK_IN_HTML}`;
+    case 'draft':
+      return `The ID of a saved email. Save the email first, with its files: \`panels service draft gmail send_email --input-json email.json\`. For a reply use reply_to_thread. Write plain text, without isHtml. Nothing goes out: the User reads the email in the proposal and presses Send. Never send it yourself. To change it, save a new one and file its ID.`;
     case 'number':
       return `One number${part.unit ? `, in ${part.unit}` : ''}, with no words.`;
     case 'choice':
@@ -138,6 +140,7 @@ const good = (value: PartValue): PartReading => ({ value, problems: [] });
 export function read_part(part: SimplePart, text: string, find: FindReference): PartReading {
   switch (part.kind) {
     case 'anything':
+    case 'draft':
       return good(text);
     case 'text': {
       const length = [...text].length;
