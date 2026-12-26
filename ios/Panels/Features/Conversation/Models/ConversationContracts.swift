@@ -306,11 +306,13 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     var liveToolProgress: ConversationBodyReference? = nil
     var activity: ConversationActivity? = nil
     var waitingMessagesRevision: Int? = nil
+    /// The live pages that have their answer, each as `AnsweredPage.key`.
+    var answeredPages: [String]? = nil
 
     enum CodingKeys: String, CodingKey {
         case authority, turnRunning, liveOutput, rest, stoppedWithoutEnding, runtimeEpoch, pendingPermission
         case pendingUserInput, backgroundTasks, diagnosticsExpired, liveToolKey, liveToolProgress, activity
-        case waitingMessagesRevision
+        case waitingMessagesRevision, answeredPages
     }
 
     var requests: [RequestIdentity] {

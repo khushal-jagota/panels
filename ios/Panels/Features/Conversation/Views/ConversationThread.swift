@@ -300,6 +300,7 @@ struct ConversationThread: View {
                 scroll.visibleRowIDs = []
                 model.setVisibleRows([])
                 model.setThreadMoving(false)
+                model.pages.close()
                 model.credentialDrafts.clearSecrets()
                 Task { await model.leaveOpenChat() }
             }

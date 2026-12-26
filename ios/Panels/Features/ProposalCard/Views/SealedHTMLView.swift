@@ -39,7 +39,8 @@ struct SealedHTMLView<Instead: View>: View {
             }
             if stopped != nil || (frame.webView == nil && hasFailed) { instead }
         }
-        .task(id: "\(frame.attempt)|\(wait.read)") {
+        .task(id: "\(frame.attempt)|\(wait.read)|\(frame.wakes)") {
+            if frame.isAsleep { return }
             if frame.webView == nil { wait.start() }
             do { try await frame.run(title: title, holds: holds, theme: .init(scheme), files: files, size: size) { try await read(.init(scheme)) } }
             catch { if !Task.isCancelled { wait.fail(error) } }
@@ -85,7 +86,7 @@ struct SealedHTMLView<Instead: View>: View {
 
     private var place: some View {
         Group {
-            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull, height: frame.placeHeight, fades: frame.isCut, isShown: frame.isShown, isWindow: frame.windowHeight != nil, touched: frame.touchBegan) }
+            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull && !frame.isAsleep, wakes: frame.wakes, height: frame.placeHeight, fades: frame.isCut, isShown: frame.isShown, isWindow: frame.windowHeight != nil, touched: frame.touchBegan) }
             else { Color.clear }
         }
         .opacity(frame.isShown ? 1 : 0)
@@ -113,7 +114,7 @@ struct SealedHTMLView<Instead: View>: View {
     }
 }
 
-private struct LiveHTMLSkeleton: View {
+struct LiveHTMLSkeleton: View {
     var body: some View {
         GeometryReader { proxy in
             VStack(alignment: .leading, spacing: 14) {
@@ -142,7 +143,8 @@ class ReadingPlaceView: UIView {
     private var scroll: UIScrollView? {
         var above = superview
         while let view = above, !(view is UIScrollView) { above = view.superview }
-        return above as? UIScrollView
+        // The chat list keeps the reader's place itself.
+        return above is UICollectionView ? nil : above as? UIScrollView
     }
 
     /// iOS moves the scroll itself when the content gets shorter near its end, so the old place counts.
@@ -165,6 +167,8 @@ class ReadingPlaceView: UIView {
 private struct SealedWebHost: UIViewRepresentable {
     let web: WKWebView
     let holds: Bool
+    /// A page that slept is out of its place, so the place takes it again.
+    var wakes = 0
     var height: CGFloat? = nil
     var fades = false
     var isShown = true

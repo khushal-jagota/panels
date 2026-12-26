@@ -7,6 +7,20 @@ extension APIClient {
                   picture: { try await cardFile($0, read: cardData) })
     }
 
+    /// The home adds a missing picture to its copy of a page later, so the phone reads the page once
+    /// after each start. A file from another machine follows its message by some seconds.
+    func messagePage(_ page: MessagePageLink) async throws -> String {
+        let address = page.address
+        for wait in [1, 2, 3, 5, 10, 15, nil] as [Int?] {
+            do { return String(decoding: try await cardFile(address, prefix: "/api/conversation/conversations/", isKept: false, read: cardHTML), as: UTF8.self) }
+            catch let error as APIError where error.status == 404 {
+                guard let wait else { throw error }
+                try await Task.sleep(for: .seconds(wait))
+            }
+        }
+        throw CancellationError()
+    }
+
     /// For a proposal that waits in Review. The HTML goes first, because the captions of the images are text.
     func saveFiles(of proposal: TicketProposal) async {
         let files = cardFiles, pages = (proposal.pages ?? []).sorted { $0.byteCount < $1.byteCount }.map(\.address)
@@ -20,15 +34,22 @@ extension APIClient {
     }
     private func cardFileID(_ address: String) -> String { LocalStore.server(baseURL) + address }
 
-    private func cardFile(_ address: String, read: @escaping @Sendable (URL) async throws -> Data) async throws -> Data {
-        guard address.hasPrefix("/files/"), let url = URL(string: address, relativeTo: baseURL)?.absoluteURL else {
+    /// `isKept`: the copy on the phone is the file for ever. Otherwise it only helps without a connection.
+    private func cardFile(_ address: String, prefix: String = "/files/", isKept: Bool = true, read: @escaping @Sendable (URL) async throws -> Data) async throws -> Data {
+        guard address.hasPrefix(prefix), let url = URL(string: address, relativeTo: baseURL)?.absoluteURL else {
             throw APIError(status: 0, message: "This card has an invalid file address.")
         }
         let server = LocalStore.server(baseURL), id = "card:" + address
         return try await CardFileReads.shared.data(cardFileID(address)) {
-            if await ArtifactCopies.shared.open(server: server, id: id) != nil,
-               let saved = await ArtifactCopies.shared.data(server: server, id: id, path: address) { return saved }
-            let data = try await read(url)
+            func saved() async -> Data? {
+                guard await ArtifactCopies.shared.open(server: server, id: id) != nil else { return nil }
+                return await ArtifactCopies.shared.data(server: server, id: id, path: address)
+            }
+            let hasRead = await CardFileReads.shared.hasRead(cardFileID(address))
+            if isKept || hasRead, let saved = await saved() { return saved }
+            let data: Data
+            do { data = try await read(url) }
+            catch { if !isKept, let saved = await saved() { return saved }; throw error }
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("card-file-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: file) }
             if (try? data.write(to: file)) != nil {
