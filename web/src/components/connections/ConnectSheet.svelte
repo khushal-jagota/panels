@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
-  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField } from "../../../../server/shared/connections";
   import { attemptProblem, CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
   import { move, release } from "../../lib/motion/engine";
@@ -49,16 +49,20 @@
   const again = $derived(request?.account !== undefined);
   const added = $derived(request?.service === null || request?.service.startsWith("mcp:") === true);
   const name = $derived(phase === "done" && request?.service === null ? connectedHost : request?.name ?? "");
-  const title = $derived(phase === "done" ? (again ? `${name} works again` : `${name} is connected`)
+  /** The person signed in with a different account, so the account that stopped still needs its sign-in. */
+  const other = $derived(phase === "done" && request?.account && connectedAccount && connectedAccount !== request.account.account_id ? connectedAccount : null);
+  const accounts = createQuery(() => ({ ...queries.connections(), enabled: other !== null }));
+  const title = $derived(other ? "A different account is connected" : phase === "done" ? (again ? `${name} works again` : `${name} is connected`)
     : again ? `Sign in to ${name} again` : request?.service === null ? "Something else" : `Connect ${name}`);
-  const line = $derived(phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
+  const line = $derived(other ? `${accounts.data?.accounts.find(item => item.account_id === other)?.name ?? "Another account"} is connected now. ${request?.account?.name ?? "The first one"} still needs a sign-in.`
+    : phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
     : request?.service === null ? "Paste its MCP address" : DOES[request?.service ?? ""] ?? "For all your agents");
   const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: "Key", input_type: "password", required: true, secret: true, placeholder: null, description: null }] }
     : setup?.key_ways[0]);
   const keyPage = $derived(keyWay?.fields.map(field => field.description?.match(/https:\/\/[^\s"'<>)]+[^\s"'<>).,;:]/)?.[0]).find(Boolean));
   /** A saved setup signs in, and a new account can still bring its own. */
   const usesSavedSetup = $derived(way === "sign_in" && !again && !!setup?.saved_setups.length && ways.includes("service_setup"));
-  const other = $derived(ways.filter(item => !usesSavedSetup || item !== "service_setup").slice(0, 2).find(item => item !== way));
+  const otherWay = $derived(ways.filter(item => !usesSavedSetup || item !== "service_setup").slice(0, 2).find(item => item !== way));
   const ready = (fields: readonly SetupField[]) => fields.every(field => !field.required || entered[field.key]?.trim());
 
   /** Changes what the sheet shows. Its height moves from the old size to the new one. */
@@ -299,8 +303,8 @@
           {#if usesSavedSetup}<Button class="wide" disabled={phase === "busy"} onclick={() => useWay("service_setup")}>Use another ID and secret</Button>{/if}
         </div>
       {/if}
-      {#if other && (phase === "form" || userCode) && !unread}
-        <button type="button" class="other" onclick={() => useWay(other)}>{other === "key" ? "Use a key instead" : way === "sign_in" ? "Use your own ID and secret" : "Sign in instead"}</button>
+      {#if otherWay && (phase === "form" || userCode) && !unread}
+        <button type="button" class="other" onclick={() => useWay(otherWay)}>{otherWay === "key" ? "Use a key instead" : way === "sign_in" ? "Use your own ID and secret" : "Sign in instead"}</button>
       {/if}
     {/if}
   </div>
