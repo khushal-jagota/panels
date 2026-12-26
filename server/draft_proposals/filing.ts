@@ -13,13 +13,23 @@ const DRAFT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const refuse = (message: string) => new PlannerError('validation', message);
 const word = (draft: Draft) => view_of(draft)?.word ?? 'message';
 
+/** The draft is the last part of its stage, so a filed text ends with its ID. */
+const CARD_ID = 'substr(filed_text,-36)';
 /** Null when the field holds no draft yet. */
 export function draft_of(sql: ReadSql, ticket_id: string, field: string): Draft | null {
   const row = sql.get<{ card_id: string }>(
-    'SELECT filed_text AS card_id FROM ticket_filed_texts WHERE ticket_id=? AND field=?',
+    `SELECT ${CARD_ID} AS card_id FROM ticket_filed_texts WHERE ticket_id=? AND field=?`,
     [ticket_id, field],
   );
   return row && DRAFT_ID.test(row.card_id) ? read_draft(sql, row.card_id) : null;
+}
+
+/** The words of a filed message, for every reader that does not draw it. */
+export function draft_words(sql: ReadSql, ticket_id: string, field: string): string {
+  const draft = draft_of(sql, ticket_id, field);
+  const view = draft && view_of(draft);
+  const content = view?.read(draft!);
+  return !content || typeof content === 'string' ? '' : view!.plain(content);
 }
 
 /** The newest draft of the same request. An old version of a proposal still shows its own. */
@@ -34,11 +44,11 @@ export function draft_for_ticket(sql: ReadSql, ticket_id: string, card_id: strin
 export function take_draft(
   tx: TransactionSql,
   o: { ticket_id: string; field: string; text: string },
-): { card_id: string; plain: string } {
+): string {
   const card_id = o.text.trim();
   if (!DRAFT_ID.test(card_id))
     throw refuse(
-      'This stage takes only the ID of a saved draft. Save it with `panels service draft <account> <tool> --input-json <FILE>`, and file the ID that it prints.',
+      'Give only the ID of a saved draft. Save it with `panels service draft <account> <tool> --input-json <FILE>`, and file the ID that it prints.',
     );
   const last = draft_of(tx, o.ticket_id, o.field);
   if (last?.state === 'sent' || last?.state === 'unknown')
@@ -60,7 +70,7 @@ export function take_draft(
   const content = view.read(draft);
   if (typeof content === 'string') throw refuse(content);
   if (last && last.card_id !== card_id) drop_draft(tx, last.card_id);
-  return { card_id, plain: view.plain(content) };
+  return view.plain(content);
 }
 
 /** Only a press on Send approves a draft. */
@@ -102,11 +112,11 @@ export function show_next_draft(
   field: string,
   card_id: string,
 ): void {
-  tx.run('UPDATE ticket_filed_texts SET filed_text=? WHERE ticket_id=? AND field=?', [
-    card_id,
-    ticket_id,
-    field,
-  ]);
+  tx.run(
+    `UPDATE ticket_filed_texts SET filed_text=substr(filed_text,1,length(filed_text)-36)||?
+      WHERE ticket_id=? AND field=?`,
+    [card_id, ticket_id, field],
+  );
 }
 
 /** The drafts of proposals that wait now. A damaged Ticket cannot be read, so it is left out. */
@@ -117,7 +127,7 @@ function waiting_drafts(
   const waiting = new Map(
     sql
       .all<{ ticket_id: string; card_id: string }>(
-        `SELECT ticket_id,filed_text AS card_id FROM ticket_filed_texts JOIN tickets ON id=ticket_id
+        `SELECT ticket_id,${CARD_ID} AS card_id FROM ticket_filed_texts JOIN tickets ON id=ticket_id
           WHERE integrity_error_reason IS NULL AND CASE WHEN json_valid(pending_proposal)
             THEN json_extract(pending_proposal,'$.field')=field ELSE 0 END`,
       )
@@ -150,6 +160,6 @@ export function drop_unused_drafts(tx: TransactionSql, now: number): void {
   for (const { card_id } of drafts_in(tx, ['waits', 'failed', 'ended'], {
     created_until: now - 24 * 60 * 60,
   }))
-    if (!tx.get('SELECT 1 FROM ticket_filed_texts WHERE filed_text=?', [card_id]))
+    if (!tx.get(`SELECT 1 FROM ticket_filed_texts WHERE ${CARD_ID}=?`, [card_id]))
       drop_draft(tx, card_id);
 }

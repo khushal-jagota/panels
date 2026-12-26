@@ -340,6 +340,11 @@ export function change_instructions(structure: ProposalStructure, field: string)
           'For a small change in HTML, print the part into a file in artifacts/, edit the file, and send @artifacts/name.html.',
         ]
       : []),
+    ...(structure.at(-1)?.kind === 'draft'
+      ? [
+          'The last message cannot go out any more. Save it again, also without a change, and file the new ID.',
+        ]
+      : []),
     `Read your last text with panels ticket show ${field}, or one part with panels ticket show ${field}.${(html ?? structure[0]!).id}.`,
   ].join('\n');
 }

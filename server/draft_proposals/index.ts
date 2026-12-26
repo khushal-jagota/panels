@@ -13,6 +13,8 @@ import { apply } from '../tickets/core/apply.ts';
 import { validate_request } from '../tickets/data/decision_messages.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import type { Ticket } from '../tickets/contracts.ts';
+import { is_draft } from '../tickets/logic/proposal_parts/contracts.ts';
+import { stage_of_field } from '../tickets/data/filed_texts.ts';
 import {
   draft_for_ticket,
   draft_of,
@@ -142,7 +144,10 @@ export class DraftProposals {
     return draft;
   }
   private waiting_draft(sql: Parameters<typeof draft_of>[0], ticket: Ticket) {
-    return ticket.pending_proposal && draft_of(sql, ticket.id, ticket.pending_proposal.field);
+    const field = ticket.pending_proposal?.field;
+    const stage = field && stage_of_field(ticket.workflow, field);
+    // The text of any other stage can end with the ID of a draft too, and nobody sends that one.
+    return stage && is_draft(stage) ? draft_of(sql, ticket.id, field) : null;
   }
   private repeat(tx: TransactionSql, ticket_id: string, press: Press): string {
     this.pressed(tx, ticket_id, press);

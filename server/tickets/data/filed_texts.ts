@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
-import { take_draft } from '../../draft_proposals/filing.ts';
+import { draft_words, take_draft } from '../../draft_proposals/filing.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { SentFiles, Ticket } from '../contracts.ts';
 import {
@@ -34,7 +34,6 @@ import {
   read_filing,
 } from '../logic/proposal_parts/filing.ts';
 import { gating_field } from '../logic/rules/stages.ts';
-import { split_parts } from '../logic/proposal_parts/text.ts';
 import { plain_text } from '../logic/proposal_parts/plain_text.ts';
 import type { StageDefinition, WorkflowDefinition } from '../../worker_types/contracts.ts';
 
@@ -154,7 +153,11 @@ export function filed_texts_for_agents(
       },
     });
     result[field] = {
-      text: text_links(ticket, field, text),
+      text: text_links(
+        ticket,
+        field,
+        is_draft(stage) ? text.slice(0, -36) + draft_words(sql, ticket.id, field) : text,
+      ),
       edited_at: filed.edited_at,
       html,
     };
@@ -180,15 +183,22 @@ export function filed_card(
   if (!filed || !is_current(ticket, field, filed)) return null;
   const links = addresses(ticket.id, filed);
   const sizes = new Map(filed.files.map((f) => [f.path, f.byte_count]));
+  const values = filed_values(structure, filed.text);
+  const message = is_draft(stage) ? structure.at(-1)! : null;
   return {
     card: {
-      structure,
+      // The web draws the message itself. The phone shows its words.
+      structure: message ? [...structure.slice(0, -1), { ...message, kind: 'text' }] : structure,
       design: design && 'html' in design ? { html: design_address(design.html) } : design,
-      values: card_values(structure, filed_values(structure, filed.text), {
-        text: (value) => text_links(ticket, field, value),
-        address: (path) => links.get(path) ?? '',
-        byte_count: (path) => sizes.get(path) ?? 0,
-      }),
+      values: card_values(
+        structure,
+        message ? { ...values, [message.id]: draft_words(sql, ticket.id, field) } : values,
+        {
+          text: (value) => text_links(ticket, field, value),
+          address: (path) => links.get(path) ?? '',
+          byte_count: (path) => sizes.get(path) ?? 0,
+        },
+      ),
       edited_at: filed.edited_at,
     },
     editable_text: editable_text(structure, filed.text),
@@ -242,16 +252,6 @@ export function keep_filed_text(
   if (o.stage.ownership_mode === 'command' && !o.stage.structure)
     return { plain: body, parts: null };
   const field = o.stage.gating_field!;
-  if (is_draft(o.stage)) {
-    const text = split_parts(shape_of(o.stage), body).blocks.values().next().value![0]!;
-    const { card_id, plain } = take_draft(tx, { ticket_id: o.ticket_id, field, text });
-    tx.run(
-      `INSERT INTO ticket_filed_texts(ticket_id,field,filed_text,plain_sha256) VALUES(?,?,?,?)
-       ON CONFLICT DO UPDATE SET filed_text=excluded.filed_text,plain_sha256=excluded.plain_sha256`,
-      [o.ticket_id, field, card_id, sha256(plain)],
-    );
-    return { plain, parts: null };
-  }
   const structure = shape_of(o.stage);
   const last = o.ticket && (read_filed_texts(tx, o.ticket_id).get(field) ?? null);
   const last_text =
@@ -330,7 +330,14 @@ export function keep_filed_text(
   });
   if (filing.refusal !== null) throw new PlannerError('validation', filing.refusal);
   const key = [o.ticket_id, field];
-  if (is_one_text(structure) && !o.stage.design && !named.size) {
+  const message = is_draft(o.stage) ? structure.at(-1)! : null;
+  const words =
+    message &&
+    take_draft(tx, {
+      ...{ ticket_id: o.ticket_id, field },
+      text: filing.values[message.id] as string,
+    });
+  if (is_one_text(structure) && !message && !o.stage.design && !named.size) {
     if (last) tx.run('DELETE FROM ticket_filed_texts WHERE ticket_id=? AND field=?', key);
     return { plain: open_text_links(o.ticket_id, filing.text), parts: null };
   }
@@ -339,7 +346,7 @@ export function keep_filed_text(
   tx.run(
     `INSERT INTO ticket_filed_texts(ticket_id,field,filed_text,plain_sha256,edited_at) VALUES(?,?,?,'',?)
      ON CONFLICT DO UPDATE SET filed_text=excluded.filed_text,edited_at=excluded.edited_at`,
-    [...key, filing.text, o.edited_at ?? null],
+    [...key, message ? filing.text.trimEnd() : filing.text, o.edited_at ?? null],
   );
   const stays = new Set(filing.parts?.kept);
   for (const path of named_files(
@@ -380,7 +387,11 @@ export function keep_filed_text(
   const links = addresses(o.ticket_id, read_filed_texts(tx, o.ticket_id).get(field)!);
   const plain = open_text_links(
     o.ticket_id,
-    plain_text(structure, filing.values, (path) => links.get(path)!),
+    plain_text(
+      structure,
+      message ? { ...filing.values, [message.id]: words! } : filing.values,
+      (path) => links.get(path)!,
+    ),
   );
   tx.run('UPDATE ticket_filed_texts SET plain_sha256=? WHERE ticket_id=? AND field=?', [
     sha256(plain),

@@ -32,6 +32,7 @@
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
   import DraftMessage from "./drafts/DraftMessage.svelte";
   import DraftSending from "./drafts/DraftSending.svelte";
+  import { afterSend } from "../lib/drafts/afterSend";
   import { draftSending } from "../lib/drafts/draftSending.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import { noteWithAnswers } from "../lib/htmlAnswers";
@@ -270,7 +271,7 @@
 
 {#snippet textPart()}
   {#if !composerOnly && !step}
-  <div class="proposal-prose">{#if proposal.draft}<DraftMessage {ticketId} draftId={proposal.draft} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}</div>
+  <div class="proposal-prose">{#if proposal.draft}<DraftMessage {ticketId} draftId={proposal.draft} card={proposal.card} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}</div>
   {/if}
   {#if !composerOnly && proposal.command_run}
     <p class="command-run" data-command-run>
@@ -285,7 +286,7 @@
 {#snippet decisionPart()}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
   {#if answers.count && !made}<p class="answers-go" role="status" data-answers-go>{answers.count === 1 ? "1 answer goes" : `${answers.count} answers go`} with your decision</p>{/if}
-  {#if sending && !made}<DraftSending {sending} />{/if}
+  {#if sending && !made}<DraftSending {sending} />{#if !goesOut && !ended}<p class="after-send" data-after-send>{afterSend(lifecycle, stage, plan, sending.held)}</p>{/if}{/if}
   <div class="revision" hidden={!!made || goesOut} style:visibility={noteStays ? undefined : "hidden"} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:intakeBusy={attachmentReadBusy}
@@ -364,6 +365,8 @@
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
   .return-unavailable { color:var(--tone-tertiary); font-size:var(--type-small); margin:var(--space-2) 0 0; }
   .revision { margin-top:var(--space-5); min-width:0; }
+  .after-send { margin:var(--space-5) 0 0; font-size:var(--type-small); line-height:18px; color:var(--tone-secondary); }
+  .after-send + .revision { margin-top:var(--space-2); }
   .answers-go { margin:var(--space-5) 0 0; font-size:var(--type-small); line-height:18px; color:var(--tone-tertiary); }
   .answers-go + .revision { margin-top:var(--space-2); }
   .composer-only > .answers-go { margin-top:0; }

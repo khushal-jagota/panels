@@ -34,6 +34,8 @@ export function draftSending(ticketId: string, proposal: Pick<PendingTicketPropo
     get error() { return error ?? query.error; },
     get offline() { return offline || missedAt > query.dataUpdatedAt; },
     get goesOut() { return pressed === "send" || view?.state === "sending" || view?.state === "sent"; },
+    /** A press did not work, or none can work now. */
+    get held() { return !!view && (view.state !== "waits" || !!view.block); },
     get choices(): DraftChoice[] {
       return (view && CHOICES[view.state] || []).map((choice) => ({ ...choice, disabled: pressed !== null || offline || (choice.answer === "send" && !!view?.block) }));
     },

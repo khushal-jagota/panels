@@ -15,7 +15,7 @@ export type SimplePart = PartBase &
     | { readonly kind: 'table'; readonly columns: readonly string[] }
     | { readonly kind: 'images'; readonly min?: number; readonly max?: number }
     | { readonly kind: 'file' | 'html' | 'anything' }
-    /** A message that the User sends. It is the only part of its stage. */
+    /** A message that the User sends. It is the last part of its stage. */
     | { readonly kind: 'draft' }
   );
 export type ItemsPart = PartBase & {
@@ -38,7 +38,7 @@ export const is_one_text = (structure: ProposalStructure): boolean =>
   structure.length === 1 && ['text', 'anything', 'draft'].includes(structure[0]!.kind);
 /** Only the User can approve such a stage, because the approval is the press on Send. */
 export const is_draft = (stage: { readonly structure?: readonly unknown[] }): boolean =>
-  shape_of(stage)[0]!.kind === 'draft';
+  shape_of(stage).at(-1)!.kind === 'draft';
 
 export type PartValue =
   | string

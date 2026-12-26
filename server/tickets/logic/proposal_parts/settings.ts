@@ -74,8 +74,15 @@ function read_parts(raw: unknown, where: string, inside_items: boolean, report: 
       else if (names.some((name) => name.includes('|')) || new Set(names).size < names.length)
         report(at, `${key} must be different texts without "|".`);
     }
-    if (kind === 'draft' && (raw.length > 1 || part.optional))
-      report(at, 'must be the only part of its stage, and not optional.');
+    if (kind === 'draft') {
+      if (index < raw.length - 1 || part.optional)
+        report(at, 'must be the last part of its stage, and not optional.');
+      // The User could choose something on the card that the message does not say.
+      if (
+        raw.some((other) => is_record(other) && ['html', 'anything'].includes(String(other.kind)))
+      )
+        report(at, 'cannot stand beside a part of the kind html or anything.');
+    }
     if (kind === 'items') read_parts(part.parts, `${at}.parts`, true, report);
   });
 }
@@ -207,7 +214,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
 export const names_saved_design = (html: string) => SHA256.test(html);
 
 function read_design(raw: unknown, structure: ProposalStructure, report: Report) {
-  if (structure[0]?.kind === 'draft')
+  if (structure.at(-1)?.kind === 'draft')
     return report('design', 'A message that the User sends has its own look.');
   if (!is_record(raw) || Object.keys(raw).length !== 1 || !('layout' in raw || 'html' in raw))
     return report('design', 'must be {"layout": [...]} or {"html": "@card.html"}.');

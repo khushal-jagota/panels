@@ -21,6 +21,8 @@ import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { saved_keys_at } from '../testing/saved_keys.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { decision_notes, read_open_attempt } from '../tickets/data/step_attempts.ts';
+import { read_stage_settings } from '../tickets/logic/proposal_parts/settings.ts';
+import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
 import { workflow_from_preset } from '../worker_types/store.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { setup } from './conversation_core_fixture.ts';
@@ -38,15 +40,19 @@ const MAIL = {
 };
 
 /** A Ticket whose first stage after the Brief is an email, and a Gmail that sends nothing. */
-async function home() {
+async function home(before: object[] = [], next: object[] = []) {
   const f = setup();
   const { database } = f;
   const preset = workflow_from_preset(configured_worker_type_registry().require('coding'));
-  const structure = [{ id: 'email', kind: 'draft', label: 'Email', guidance: 'One email.' }];
+  const email = { id: 'email', kind: 'draft', label: 'Email', guidance: 'One email.' };
+  const structures = [undefined, [...before, email], next.length ? next : undefined];
   const workflow = {
     ...preset,
     specialist_skill: null,
-    stages: preset.stages.map((stage, index) => (index === 1 ? { ...stage, structure } : stage)),
+    stages: preset.stages.map((stage, index) => {
+      const structure = structures[index];
+      return structure ? { ...stage, structure } : stage;
+    }),
   };
   const ticket = create(database, {
     worker_type: null,
@@ -150,6 +156,16 @@ async function home() {
     const id = `test:${proposal_id}:${decision}`;
     return database.write((tx) => apply(tx, 'decide', ticket.id, id, command, OWNER, 100)).receipt!;
   };
+  /** The mover does this right after a send back. */
+  const copied = () =>
+    copy_sent_back_files(
+      database,
+      config.db_path,
+      undefined,
+      ticket.id,
+      () => 100,
+      async (save) => save(),
+    );
   const now = () => read(database, ticket.id);
   const worker_notes = () =>
     database.read((sql) =>
@@ -159,7 +175,7 @@ async function home() {
     vi.waitFor(async () => expect((await view(of)).state).toBe(state));
   return {
     ...{ database, ticket, stage, field, workflow, gmail, operations, proposals, headers },
-    ...{ save, file, shown, view, press, decide, now, settled, worker_notes },
+    ...{ save, file, shown, view, press, decide, copied, now, settled, worker_notes },
   };
 }
 
@@ -323,6 +339,7 @@ test('an email that possibly went out stays unknown until the User says what hap
   expect((await press('send', card_id)).statusCode).toBe(409);
   expect(gmail.outbox).toHaveLength(2);
 
+  await h.copied();
   // The home stops after Gmail answered and before the approval. The next start approves.
   const round = now().workflow.stages.find(({ id }) => id === now().stage)!.gating_field!;
   const last = await save();
@@ -364,6 +381,45 @@ test('an email that possibly went out stays unknown until the User says what hap
   // A saved email that no proposal took does not wait for ever.
   database.write((tx) => drop_unused_drafts(tx, 100 + 24 * 60 * 60));
   expect(database.read((sql) => read_draft(sql, next)).state).toBe('dropped');
+
+  // Risk: a step after the email starts, or an email goes out, that the User did not send. Gap: above,
+  // the email is all of its stage, and the ID is all of its text.
+  const text = (id: string) => ({ id, kind: 'text', label: id, guidance: 'Words.' });
+  const refused = (...structure: object[]) => read_stage_settings({ structure }).problems.join();
+  const email = { ...text('email'), kind: 'draft' };
+  expect(refused(text('room'), email)).toBe('');
+  expect(refused(email, text('room'))).toContain('must be the last part');
+  expect(refused({ ...text('page'), kind: 'html' }, email)).toContain('cannot stand beside');
+  const job = await home([text('room')], [text('answer'), text('price')]);
+  const booking = await job.save(silent);
+  job.gmail.goes_silent.add('silent@fernhill.example');
+  job.file(`=== room\nThe Garden Room.\n=== email\n${booking}\n`);
+  expect(job.now().pending_proposal!.body).toMatch(/The Garden Room\.[^]*To: silent@/);
+  await job.press('send', booking);
+  await job.settled('unknown');
+  expect((await job.press('result', booking, { went_out: false })).statusCode).toBe(200);
+  expect(job.now().stage).toBe(job.stage);
+  expect(await job.view()).toMatchObject({ state: 'waits' });
+  expect(job.decide('send_back', { message: 'The other room.' })).toMatchObject({
+    outcome: 'applied',
+  });
+  await job.copied();
+  const room = job.now().workflow.stages.find(({ id }) => id === job.now().stage)!;
+  // The parts before it stay after a send back. The email does not.
+  expect(() => job.file('=== room\nThe Print Loft.', job.now().proposal_id)).toThrow();
+  const second = await job.save();
+  job.file(`=== email\n${second}`, job.now().proposal_id);
+  expect(job.now().pending_proposal!.body).toContain('The Garden Room.');
+  await job.press('send', second);
+  await job.settled('sent', room.gating_field!);
+  await vi.waitFor(() => expect(job.now().stage).not.toBe(room.id));
+  const after = job.now().stage;
+  // A text of another stage that ends with the ID of a sent email approves nothing.
+  job.file(`=== answer\nYes.\n=== price\n${second}`);
+  job.proposals.catch_up();
+  expect(job.now().stage).toBe(after);
+  expect(job.now().pending_proposal).not.toBeNull();
+  expect(job.gmail.outbox).toHaveLength(2);
 
   // The User looked in their mail, and it went out.
   const other = await home();
