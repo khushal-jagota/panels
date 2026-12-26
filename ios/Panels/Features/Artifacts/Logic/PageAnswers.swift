@@ -121,6 +121,8 @@ enum AnswersGo: Equatable {
         let count: Int
         let changed: Bool
         let sent: String?
+        /// The text as the screen shows it.
+        var shown: String { HiddenCharacters.visible(text) }
         /// A decision without answers keeps its note as it is.
         func under(_ note: String) -> String {
             [note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : note, text].filter { !$0.isEmpty }.joined(separator: "\n\n")

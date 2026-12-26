@@ -17,7 +17,7 @@ struct AnswersBar: View {
         VStack(alignment: .leading, spacing: 4) {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.md))
             layout {
-                AnswersText(text: sent ? "Sent" : answers.count == 0 ? "No answers yet" : answers.text)
+                AnswersText(text: sent ? "Sent" : answers.count == 0 ? "No answers yet" : answers.shown)
                 Button("Send answers") {
                     let words = KeptAnswers.shared.summary(scope, page: page).text
                     guard press.take(shown: answers.text, now: words) else { return }
@@ -61,17 +61,23 @@ struct AnswersText: View {
     @ScaledMetric(relativeTo: .footnote) private var limit: CGFloat = 98
 
     var body: some View {
-        ScrollView {
-            Text(text).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        let room = min(limit, 160)
+        VStack(alignment: .leading, spacing: 4) {
+            ScrollView {
+                Text(text).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicatorsFlash(onAppear: true)
+            .scrollIndicatorsFlash(trigger: text)
+            .frame(height: min(height, room))
+            .accessibilityIdentifier("answers-text")
+            if height > room {
+                Text("Scroll to see all").panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+            }
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicatorsFlash(onAppear: true)
-        .scrollIndicatorsFlash(trigger: text)
-        .frame(height: min(height, limit, 160))
-        .accessibilityIdentifier("answers-text")
     }
 }
 

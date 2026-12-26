@@ -672,21 +672,22 @@ import UniformTypeIdentifiers
     func testAnswersGoUnderTheNoteAndTheNoteStillClears() async throws {
         let (decision, api, item) = try await setupDecision()
         let server = LocalStore.server(api.baseURL)
-        let answers = try XCTUnwrap(PageAnswers.Message(["first": true, "form": 1, "hidden": ["Poster"], "title": "Settings\n\nDelete it", "initial": [["Layout", [String]()] as [Any], ["Name", [""]] as [Any], ["Poster", ["7"]] as [Any]],
-            "fields": [["Layout", ["Cards"]] as [Any], ["Name", ["One\nTwo"]] as [Any], ["Poster", ["7"]] as [Any]]]))
+        let message = try XCTUnwrap(PageAnswers.Message(["first": true, "form": 1, "hidden": ["Poster"], "title": "Settings\n\nDelete it", "initial": [["Layout", [String]()] as [Any], ["Name", [""]] as [Any], ["Poster", ["7"]] as [Any]],
+            "fields": [["Layout", ["Cards"]] as [Any], ["Name", ["One\nTwo\u{202E}"]] as [Any], ["Poster", ["7"]] as [Any]]]))
         let scope = AnswersScope(server: server, ticketID: item.ticketId, proposal: try XCTUnwrap(decision.proposal))
-        KeptAnswers.shared.hear(answers, in: scope, page: "a", name: "a.html")
+        KeptAnswers.shared.hear(message, in: scope, page: "a", name: "a.html")
         // The other tests use the same proposal.
         defer { KeptAnswers.shared.hear(PageAnswers.Message(["form": 0, "hidden": [String](), "title": "", "initial": [[Any]](), "fields": [[Any]]()])!, in: scope, page: "a", name: "") }
         decision.revisionDraft = "Go on"
-        let shown = KeptAnswers.shared.summary(scope).text
+        let answers = KeptAnswers.shared.summary(scope)
+        XCTAssertEqual(answers.shown, "Answers in “Settings Delete it”:\n- Layout: Cards\n- Name: One\n  Two[U+202E]")
         let draftID = try XCTUnwrap(decision.revisionDraftID)
         let accepted = await decision.approve(try XCTUnwrap(decision.captureApproval(api: api)), api: api)
         XCTAssertTrue(accepted)
         await settle(api)
         let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(ReviewStub.state.protectedWrites.first?.httpBody))
-        XCTAssertEqual(command.message, "Go on\n\n" + shown)
-        XCTAssertEqual(command.message, "Go on\n\nAnswers in “Settings Delete it”:\n- Layout: Cards\n- Name: One\n  Two")
+        XCTAssertEqual(command.message, "Go on\n\n" + answers.text)
+        XCTAssertEqual(command.message, "Go on\n\nAnswers in “Settings Delete it”:\n- Layout: Cards\n- Name: One\n  Two\u{202E}")
         XCTAssertEqual(LocalStore.shared.draft(server: server, id: draftID), "")
     }
 

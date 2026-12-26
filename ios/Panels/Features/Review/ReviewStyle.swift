@@ -395,7 +395,7 @@ struct DecisionNoteActions: View {
                     Text(answers.count == 1 ? "1 answer goes with your decision" : "\(answers.count) answers go with your decision")
                         .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("review.answers")
-                    AnswersText(text: answers.text)
+                    AnswersText(text: answers.shown)
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
