@@ -165,13 +165,20 @@ test('a new try hands a home that broke off to the installer, and leaves each ot
   writeFileSync(join(place, 'os-release'), 'ID=debian\nVERSION_ID=13\n');
   // The installer stand-in keeps its words and refuses, so the script ends there.
   writeFileSync(join(place, 'installer.py'), 'import sys\nprint("INSTALLER", *sys.argv[1:])\nsys.exit(1)\n');
+  const [crontab, protections] = [join(place, 'crontab'), join(place, 'protections')];
   const commands = {
+    crontab: `echo "$*" >>'${crontab}'`,
     uname: 'case "$1" in -s) echo Linux ;; *) echo x86_64 ;; esac',
     id: 'echo 0', loginctl: '', systemctl: '', flock: '', tailscale: 'exit 1',
     getent: `echo "panels:x:1:1::${home}:/bin/sh"`,
     setpriv: 'while [ "$1" != env ]; do shift; done; exec "$@"',
     df: 'echo Avail; echo 99999', awk: 'echo 9999',
-    curl: `while [ "$1" != --output ]; do shift; done; cp '${join(place, 'installer.py')}' "$2"`,
+    curl: `while [ "$1" != --output ]; do shift; done
+case "$3" in
+  */panels_keep_running.sh) echo 'echo "$*" >>"${protections}"' >"$2" ;;
+  */panels_install.py) cp '${join(place, 'installer.py')}' "$2" ;;
+  *) exit 1 ;;
+esac`,
   };
   for (const [name, text] of Object.entries(commands))
     writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
@@ -200,6 +207,7 @@ test('a new try hands a home that broke off to the installer, and leaves each ot
     return ran.stdout + ran.stderr;
   };
   assert.match(tryAgain(), /^INSTALLER home$/m);
+  assert.equal(readFileSync(protections, 'utf8'), '--no-packages panels\n');
   const removes = /^INSTALLER home --remove-unfinished$/m;
   assert.match(tryAgain('installation-unfinished.json', 'data/config.yaml'), removes);
   // A power loss can come before the mark is complete, or before it is there.
@@ -209,6 +217,7 @@ test('a new try hands a home that broke off to the installer, and leaves each ot
   const ready = tryAgain('data/planner.db', 'data/config.yaml');
   assert.match(ready, /already on this server, in .*panels-home\. Nothing was changed/);
   assert.doesNotMatch(ready, /INSTALLER/);
+  assert.ok(!existsSync(crontab), 'no step before the installer writes a crontab');
 });
 
 test('a first server is remembered before the password goes out, and split lines arrive whole', async (t) => {

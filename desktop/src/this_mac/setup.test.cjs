@@ -426,26 +426,30 @@ test('a download waits through silence, refusals that pass and a sleep, and give
   let asleep = 0;
   t.mock.method(Date, 'now', () => realNow() + asleep);
   const turn = () => new Promise((done) => setImmediate(done));
+  // The false clock runs only while the setup waits for GitHub. A slow disk then costs no false time.
+  let waits = false;
   const run = async () => {
     let ended = null;
+    waits = false;
     mac.setup.start().then((view) => { ended = view; });
     while (!ended) {
       for (let turns = 0; turns < 5; turns++) await turn();
-      if (mac.setup.view().step !== 'download') continue;
-      t.mock.timers.tick(500);
+      if (waits && !ended) t.mock.timers.tick(500);
     }
     return ended;
   };
-  const silent = () => new Response(new ReadableStream({}));
+  const rest = (body) => new Response(body, { status: 206, headers: { 'content-range': `bytes 100-${bytes.length - 1}/${bytes.length}` } });
+  const silent = () => rest(new ReadableStream({}));
   mac.fixedAnswers['installation-files/newest.json'] = () => Response.json(mac.publication);
   const file = `server-${mac.sha}-123-1/mac-home.zip`;
   const start = () => {
     let sent = false;
     return new Response(new ReadableStream({ pull: (stream) => {
-      if (sent) return new Promise(() => {});
+      // The setup asks for more only after it wrote the first part.
+      if (sent) { waits = true; return new Promise(() => {}); }
       sent = true;
       stream.enqueue(bytes.subarray(0, 100));
-    } }));
+    } }, { highWaterMark: 0 }));
   };
 
   let ranges = [];
@@ -455,7 +459,7 @@ test('a download waits through silence, refusals that pass and a sleep, and give
     // The Mac sleeps for an hour: the clock goes on, and no timer does.
     () => { asleep += 3_600_000; return new Response('', { status: 429 }); },
     () => { throw new TypeError('fetch failed'); },
-    () => new Response(bytes.subarray(100), { status: 206, headers: { 'content-range': `bytes 100-${bytes.length - 1}/${bytes.length}` } }),
+    () => { waits = false; return rest(bytes.subarray(100)); },
   ];
   mac.fixedAnswers[file] = (init) => { ranges.push(init.headers.Range); return answers.shift()(); };
   const view = await run();

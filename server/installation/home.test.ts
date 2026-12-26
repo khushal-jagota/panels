@@ -668,6 +668,36 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     );
     assert(!existsSync(second.root));
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
+    // The first machine writes a crontab line when it starts, so an install that stops after that
+    // takes the line away, and only after the machine stopped.
+    commands.length = 0;
+    const removed: string[] = [];
+    await assert.rejects(
+      install_home(
+        { ...second, skip_command_link: true },
+        {
+          ...deps,
+          admit: async () => {},
+          initialize_database: async (_app, path) => writeFileSync(path, 'new database'),
+          machine_healthy: async () => {
+            throw new Error('stopped while the machine connects');
+          },
+          async command(argv, ...rest) {
+            if (argv.includes('is-active')) return { code: 3, stdout: 'inactive\n', stderr: '' };
+            if (argv.includes('--property=FragmentPath'))
+              return { code: 0, stdout: join(unit_directory, argv[3]!) + '\n', stderr: '' };
+            return deps.command(argv, ...rest);
+          },
+          remove_comeback(unit) {
+            assert(commands.includes('systemctl --user stop com.panels.other.machine.service'));
+            removed.push(unit);
+          },
+        },
+      ),
+      /stopped while the machine connects/,
+    );
+    assert.deepEqual(removed, [join(unit_directory, 'com.panels.other.machine.service')]);
+    assert(!existsSync(second.root));
   } finally {
     await f.close();
   }

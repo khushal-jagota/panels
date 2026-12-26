@@ -154,7 +154,7 @@ curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/pan
 ```
 
 `USER` is the user that runs Regular Staff on that computer. The server setup above and the setup of a cloud computer run it for you. The installer prints it on other Linux computers. A home from before this change gets the comeback with its next update, and you run the command once.
-A forced kill (`kill -9`) still ends everything, and then the comeback helps. The removal of a machine takes its crontab line away. The protection stays, because other services of the user can need it. `--remove` before `USER` undoes it.
+A forced kill (`kill -9`) still ends everything, and then the comeback helps. The removal of a machine takes its crontab line away. An install that stops before its end does that too. The protection stays, because other services of the user can need it. `--remove` before `USER` undoes it.
 
 A Mac needs neither part. There the manager is launchd, which belongs to the system.
 
