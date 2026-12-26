@@ -24,15 +24,15 @@ const stages = [
   { id: "needs_plan", gating_field: "plan", ownership_mode: "worker", is_terminal: false },
   { id: "done", gating_field: null, ownership_mode: null, is_terminal: true },
 ];
-function opened(waiting: string | null, archived: number | null = null): string {
+function opened(waiting: string | null, archived: number | null = null, filedAt = 4): string {
   read.data = {
     id: "t_synthetic", title: "Search", stage: "needs_plan", ceiling: "needs_plan", ceiling_holder: owner,
     stage_reviewers: { needs_plan: owner }, conversation_id: "c", manager_id: null, manager_archived_at: archived,
     workflow: { label: "Coding", stages, fields: [{ id: "plan", label: "Plan" }],
       advance: { needs_plan: "done" }, ceiling_range: ["needs_plan", "done"], default_ceiling: "needs_plan" }, field_values: {},
-    pending_proposal: waiting && { field: "plan", body: waiting, proposed_by: "w", created_at: 1, proposal_id: 4 },
+    pending_proposal: waiting && { field: "plan", body: waiting, proposed_by: "w", created_at: 4, proposal_id: 4 },
   };
-  return render(FiledProposal, { props: { ticketId: "t_synthetic", fieldLabel: "Plan", text: "One search box." } }).body;
+  return render(FiledProposal, { props: { ticketId: "t_synthetic", fieldLabel: "Plan", text: "One search box.", filedAt } }).body;
 }
 
 describe("a filed proposal in the chat", () => {
@@ -46,7 +46,7 @@ describe("a filed proposal in the chat", () => {
     const waiting = opened("One search box.");
     expect(waiting).toContain("data-send-back");
     expect(waiting).toContain("data-accept");
-    for (const ended of [opened("A newer proposal."), opened(null), opened("One search box.", 9)]) {
+    for (const ended of [opened("A newer proposal."), opened(null), opened("One search box.", 9), opened("One search box.", null, 3)]) {
       expect(ended).not.toContain("data-accept");
     }
   });
