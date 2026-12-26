@@ -120,7 +120,7 @@ final class SettingsPagesTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [CurrentHomeStub.self, SlowMachineStub.self]
         let client = APIClient(baseURL: URL(string: "https://slow.invalid")!, session: URLSession(configuration: config))
-        var requests = BackendSignInRequests.live(client, backend: "codex")
+        var requests = BackendSignInRequests.live(client, row: BackendRow(backend: "codex", label: "Codex", checksForUpdates: true))
         requests.pause = { _ in await Task.yield() }
         let card = BackendCard(backendKey: "codex", installed: true, version: nil, identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [])
         let machines = ["out", "in"].map { BackendMachine(machineID: $0, name: $0, available: true, card: card) }

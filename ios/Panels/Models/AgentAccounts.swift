@@ -119,6 +119,20 @@ extension APIClient {
         try await accountWrite("/removal-notices/\(id)/close", body: [String: String]())
     }
 
+    /// The choice for the next conversation of a Manager or The Boss. The present one keeps its account.
+    func saveNextConversation(_ choice: EmployeeConfiguration, for managerID: String) async throws {
+        var body: [String: String?] = ["employee_backend": choice.employeeBackend, "employee_launch_model": choice.employeeLaunchModel]
+        body["employee_launch_reasoning_effort"] = .some(choice.employeeLaunchReasoningEffort)
+        if let account = choice.employeeAccountId { body["employee_account_id"] = .some(account) }
+        var request = try self.request(try url("/api/managers/\(managerID)/launch-defaults"))
+        request.httpMethod = "PUT"
+        request.timeoutInterval = RequestLimits.standard
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+    }
+
     private func accountWrite<Body: Encodable>(_ path: String, method: String = "POST", body: Body) async throws {
         var request = try self.request(try url(AgentAccountResources.list.key + path))
         request.httpMethod = method
