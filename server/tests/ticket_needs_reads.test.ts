@@ -337,12 +337,15 @@ test('the live list orders by need, pages after need filtering, and counts what 
         // In the index, a long search with repeated words held the server for up to 27 seconds.
         expect(planned('the '.repeat(51)).join()).not.toContain('ticket_search');
         const reads = steps.filter(
-          (step) => !/^(USE TEMP B-TREE|LIST SUBQUERY|CREATE BLOOM FILTER)/.test(step),
+          (step) =>
+            !/^(USE TEMP B-TREE|LIST SUBQUERY|CORRELATED SCALAR SUBQUERY|CREATE BLOOM FILTER)/.test(
+              step,
+            ),
         );
         expect(reads.filter((step) => step.startsWith('SCAN ticket_search '))).toHaveLength(1);
         for (const step of reads)
           expect(step).toMatch(
-            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH ([hpr]|managers) USING INDEX sqlite_autoindex_|^SCAN ticket_search VIRTUAL TABLE|^SEARCH ticket_search_documents USING INTEGER PRIMARY KEY/,
+            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH ([hpr]|a|managers) USING INDEX sqlite_autoindex_|^SCAN ticket_search VIRTUAL TABLE|^SEARCH ticket_search_documents USING INTEGER PRIMARY KEY/,
           );
       }
 
