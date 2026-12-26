@@ -8,16 +8,27 @@ import {
   executable_override,
 } from '../../conversation/snapshot/environment.ts';
 import { expand_path } from '../../environments/paths.ts';
-import { worker_process_root_environment } from '../../worker_supervision/config.ts';
+import {
+  ADDED_ACCOUNT_ENV,
+  worker_process_root_environment,
+} from '../../worker_supervision/config.ts';
 import type { DriverCreateInput, DriverInstance } from '../core/driver.ts';
 import type { DriverHost } from '../core/host.ts';
 import type { ExecutorDriver, ExecutorDriverHost } from '../core/executor.ts';
 import { factory_droid_driver } from './driver.ts';
 
+/**
+ * One key in the keychain opens the logins of all folders. An added account keeps a key in its own
+ * folder. The first account must not change, because its login does not open with another key.
+ */
+const added_account = (env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] =>
+  env[ADDED_ACCOUNT_ENV] ? [['FACTORY_DISABLE_KEYRING', '1']] : [];
+
 function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] {
   const overrides: (readonly [string, string])[] = [
     ['DROID_DISABLE_AUTO_UPDATE', 'true'],
     ['FACTORY_DROID_AUTO_UPDATE_ENABLED', 'false'],
+    ...added_account(env),
   ];
   if (env.FACTORY_HOME_OVERRIDE)
     overrides.push(['FACTORY_HOME_OVERRIDE', env.FACTORY_HOME_OVERRIDE]);
@@ -54,7 +65,7 @@ function child_factory(host: Omit<ExecutorDriverHost, 'home'>, root?: string): B
         overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
         if (root) overrides.push(worker_process_root_environment(root));
         return {
-          argv: acp_command(catalog, host.executable),
+          argv: acp_command(catalog, host),
           environment_overrides: overrides,
           inherited_environment: host.environment,
         };
@@ -67,6 +78,7 @@ function child_factory(host: Omit<ExecutorDriverHost, 'home'>, root?: string): B
 export const executor: ExecutorDriver = {
   child_factory,
   catalog: (host, custody) => create_catalog(catalog, host, custody),
+  sign_in_environment: added_account,
 };
 
 export function create_instance(input: DriverCreateInput<null>, host: DriverHost): DriverInstance {

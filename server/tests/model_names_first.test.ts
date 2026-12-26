@@ -698,7 +698,9 @@ async function provider_switch(
   } else {
     mkdirSync(home.provider_home, { recursive: true });
     writeFileSync(store, logins);
-    expect(await home.control('sign_out')).toMatchObject({ error: { status: 503 } });
+    expect(await home.control('sign_out')).toMatchObject(
+      kind === 'grok_build' ? { sign_in: null } : { error: { status: 503 } },
+    );
     expect(readFileSync(store, 'utf8')).toBe(logins);
   }
   const outcomes =

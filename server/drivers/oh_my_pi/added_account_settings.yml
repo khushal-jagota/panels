@@ -1,0 +1,2 @@
+# These take a login of the person from ~/.aws and ~/.config/gcloud, not the login of the account.
+disabledProviders: [amazon-bedrock, bedrock-mantle, google-vertex]
