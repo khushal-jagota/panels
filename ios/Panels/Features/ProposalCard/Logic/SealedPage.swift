@@ -53,6 +53,8 @@ struct SealedPage: Sendable {
         case act(Act)
         case close
         case answers(PageAnswers.Message)
+        /// The age is in milliseconds.
+        case press(PageAnswers.Press, age: Double)
 
         /// The writer of the HTML can send any height.
         init?(_ body: Any) {
@@ -63,6 +65,10 @@ struct SealedPage: Sendable {
             case "answers":
                 guard let answers = PageAnswers.Message(body) else { return nil }
                 self = .answers(answers)
+            case "press":
+                guard let name = body["name"] as? String, let value = body["value"] as? String, let words = body["words"] as? String,
+                      let age = body["age"] as? Double else { return nil }
+                self = .press(.init(name: name, value: value, words: words), age: age)
             case "height":
                 guard let height = body["height"] as? Double, height > 0 else { return nil }
                 self = .height(min(height.rounded(.up), SealedPage.heightLimit))
@@ -177,10 +183,6 @@ struct SealedPage: Sendable {
 
     // MARK: The app's own scripts
 
-    /// WebKit gives a frame the touches of a person only if the page around it listens for them too.
-    /// Without them, the script in the frame sees no touch go down on a button or a link.
-    private static let touchesReachFrames = #"addEventListener("touchstart", () => {}, { passive: true });"#
-
     /// Runs in our page, in the app's own script world, so no HTML on the card sees it or its
     /// door to the app.
     static func relay(home: URL) -> String {
@@ -189,7 +191,6 @@ struct SealedPage: Sendable {
         (() => {
           const say = (message) => webkit.messageHandlers.sealedPage.postMessage(message);
           const frame = () => document.querySelector("iframe");
-          \(touchesReachFrames)
           let presses = null, isReady = false, height = 0, said = 0, saidAt = -Infinity, wait = 0;
           // The app draws again for each height, so it gets only the last one, ten times a second at most.
           const sayHeight = () => { clearTimeout(wait); wait = 0; saidAt = performance.now(); if (height !== said) say({ kind: "height", height: said = height }); };
@@ -216,6 +217,10 @@ struct SealedPage: Sendable {
                 const { act, words, direct, at: { left, top, width, height } } = press;
                 return say({ kind: "act", act, words, direct, left, top, width, height });
               }
+              if (press.answer) {
+                const { name, value, words } = press.answer;
+                return say({ kind: "press", name, value, words, age: press.age });
+              }
               if (typeof press.href !== "string") return;
               try { say({ kind: "link", written: press.href, whole: new URL(press.href, \(base)).href, inPart: press.inPart === true, direct: press.direct === true }); } catch {}
             };
@@ -225,6 +230,14 @@ struct SealedPage: Sendable {
             frame()?.contentWindow.postMessage({ panels: "theme", css }, "*");
           };
           globalThis.panelsFill = (fields, part) => frame()?.contentWindow.postMessage({ panels: "fill", fields, part: part ?? undefined }, "*");
+          globalThis.panelsLock = (fields, lock) => frame()?.contentWindow.postMessage({ panels: "fill", fields: fields ?? undefined, lock }, "*");
+          // The rule of `answersKind` on the web.
+          globalThis.panelsAnswersKind = () => {
+            const controls = [...new DOMParser().parseFromString(frame()?.srcdoc ?? "", "text/html").querySelectorAll("form[data-answers]")]
+              .flatMap((form) => [...form.elements]).filter((one) => one.getAttribute("name"));
+            if (!controls.length) return null;
+            return controls.every((one) => one.tagName === "BUTTON") && new Set(controls.map((one) => one.getAttribute("name"))).size === 1 ? "press" : "form";
+          };
           globalThis.panelsHold = (isHeld) => frame()?.contentWindow.postMessage({ panelsHold: isHeld }, "*");
         })();
         """
@@ -237,7 +250,8 @@ struct SealedPage: Sendable {
         let base = String(decoding: try! JSONEncoder().encode(home.absoluteString), as: UTF8.self)
         return """
         (() => {
-          if (parent === window) { \(touchesReachFrames) return; }
+          // The frame gets no touch until the page around it listens for one.
+          if (parent === window) return addEventListener("touchstart", () => {}, { capture: true, passive: true });
           if (parent !== top) return;
           const home = new URL(\(base));
           const linkOf = ({ target }) => (target instanceof Element ? target.closest("a[href]") : null);
@@ -268,7 +282,8 @@ struct SealedPage: Sendable {
     /// does not scroll in its place, so a drag on it scrolls the card.
     static let touches = """
     (() => {
-      if (parent === window) return;
+      // iOS 27 gives a frame no touch and no pointer event when the page around it does not listen too.
+      if (parent === window) return addEventListener("touchstart", () => {}, { capture: true, passive: true });
       const takesDrag = (element) => {
         for (let one = element; one instanceof Element; one = one.parentElement) {
           const { overflowX, touchAction } = getComputedStyle(one);

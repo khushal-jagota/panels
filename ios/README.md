@@ -791,6 +791,10 @@ artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
 PDF uses continuous PDFKit scrolling. AVKit plays supported media. Quick Look opens other supported documents, animated GIFs and multipage TIFFs. Other files offer Share.
 Ticket HTML and SVG open as pages. Chat shows their source and offers audio for download.
+Live HTML in a chat message runs in its row, in the sealed frame of a proposal. `ChatPages` holds
+at most three web views, for the pages nearest the screen. The list tells each page when its row
+comes near or leaves, because SwiftUI does not update a hidden cell. A page that leaves the screen goes out
+of the window, so WebKit suspends it, and its row keeps the last height.
 Settings lists the agent programs with their own modes (`AgentProgramsSection`). The home gives the names, the lines and the
 sandbox facts, and the app adds no words of its own to a mode. A card that asks about a command shows its whole text, in chat,
 in Review and on the page of its Ticket.

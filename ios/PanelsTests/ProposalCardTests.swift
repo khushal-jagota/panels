@@ -155,6 +155,40 @@ final class ProposalCardTests: XCTestCase {
                        until: "Answers in “Page”:\n- Layout: Cards\n- Seen: true")
         // The agent wrote the page again with another question, so the old answers go.
         try await open("", asks: "Rows", until: "")
+        // A live page in a chat takes one answer, from any device. It shows the answer, and it takes another when the home gives it back.
+        let link = try XCTUnwrap(ConversationFileLink(URL(string: "https://panels.test/api/conversation/conversations/c/files/page_7_0")!, baseURL: URL(string: "https://panels.test")!, label: "Pick.html").flatMap(MessagePageLink.init))
+        let status = #"{"authority":"current","turn_running":false,"rest":{"latest_happened":null,"latest_tool":null,"permission_title_excerpt":null,"plan_progress":{"current_text_excerpt":null}},"answered_pages":["8:0"]}"#
+        let pages = ChatPages()
+        pages.read(try APIClient.decoder().decode(ConversationStatus.self, from: Data(status.utf8)))
+        XCTAssertEqual(pages.answered, ["8:0"])
+        let page = pages.page(link, home: URL(string: "https://panels.test")!, in: SealedPage(baseCSS: "", script: ours))
+        let frame = page.frame
+        frame.answersScope = page.scope; frame.answersName = "Pick"
+        frame.lockedAnswers = [.init(name: "Size", values: ["L"])]
+        let html = "<form data-answers><button name=\"Size\" value=\"S\">Small</button><button name=\"Size\" value=\"L\">Large</button></form>"
+        func run() -> Task<Void, Never> { Task { try? await frame.run(title: "Test", holds: .page, theme: .init(isDark: false, colors: [:])) { html } } }
+        await run().value
+        XCTAssertNil(frame.webView, "A page far from the screen does not start")
+        page.place = .onScreen
+        let first = run()
+        for _ in 0..<200 where !frame.isShown || frame.answersKind == nil { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertEqual(frame.answersKind, .press)
+        XCTAssertEqual(KeptAnswers.shared.summary(page.scope).count, 0, "A locked page keeps no answer of its own")
+        frame.lockedAnswers = nil
+        for _ in 0..<200 where KeptAnswers.shared.summary(page.scope).text.isEmpty { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertEqual(KeptAnswers.shared.summary(page.scope).text, "Answers in “Pick”:\n- Size: L")
+        let web = frame.webView, height = frame.placeHeight
+        page.place = .near
+        await first.value
+        XCTAssertTrue(frame.webView === web && web?.superview == nil, "It keeps its state out of the window")
+        frame.close()
+        XCTAssertNil(frame.webView); XCTAssertEqual(frame.placeHeight, height)
+        // A press sends only what its button shows.
+        let said = try XCTUnwrap(KeptAnswers.shared.answers(page.scope, page: link.address))
+        XCTAssertEqual(said.text(after: .init(name: "Size", value: "L", words: "Large"), named: "Pick"), "Answers in “Pick”:\n- Size: Large (L)")
+        XCTAssertEqual(said.text(after: .init(name: "Size", value: "L", words: "l"), named: ""), "Answers:\n- Size: L")
+        XCTAssertNil(said.text(after: .init(name: "Size", value: "S", words: "Small"), named: "Pick"))
+        KeptAnswers.shared.forget(page.scope)
     }
 
     /// Risk: a large page delays the small ones, two load at once, or a page that leaves the screen stops the rest.

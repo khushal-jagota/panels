@@ -48,8 +48,11 @@ extension OutgoingStore.Summary {
         }
         if refused {
             let file = missingFile || Undelivered.reason(in: note).lowercased() == ConversationDelivery.refusalText("attachment_not_supported").lowercased()
-            return .undelivered(Undelivered(cause: savedSessionMissing ? .savedSessionMissing : file ? .file : .refused,
-                                            note: note, place: answer ? .answer : .chat))
+            let pageAnswered = Undelivered.reason(in: note).lowercased() == ConversationDelivery.refusalText("page_answered").lowercased()
+            var undelivered = Undelivered(cause: savedSessionMissing ? .savedSessionMissing : pageAnswered ? .pageAnswered : file ? .file : .refused,
+                                          note: note, place: answer ? .answer : .chat)
+            undelivered.answersPage = answersPage != nil
+            return .undelivered(undelivered)
         }
         guard waiting else { return .quiet }
         if let wait = ConnectionWait(banner) { return .waits(wait) }

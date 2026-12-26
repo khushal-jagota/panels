@@ -247,6 +247,7 @@ final class ArtifactLogicTests: XCTestCase {
             case .page(let address, let name): XCTAssertEqual(address, copy + "page.html"); return "page:\(name)"
             case .media(let target): return "\(target.path):\(target.title)"
             case .file(let file): return file.id
+            case .messagePage(let page): return page.key
             }
         }
         let document = ArtifactMarkdownDocument(source: source, baseURL: base, inPlace: true)
@@ -259,6 +260,18 @@ final class ArtifactLogicTests: XCTestCase {
         let message = ArtifactMarkdownDocument(source: source, baseURL: base)
         XCTAssertTrue(message.blocks.allSatisfy { $0.shown == nil } && message.under.isEmpty)
         XCTAssertEqual(message.media.map(\.path), ["filed/s1/a.png", "filed/s1/b.mp4"])
+        // The home sends each live page of a message as a link in a paragraph of its own.
+        let kept = "/api/conversation/conversations/c_1/files/"
+        let answer = "Two:\n\n[Pick \\[1\\].html](\(kept)page_12_0)\n\nSee [Page.html](\(kept)page_12_1).\n\n[Page.html](\(kept)page_12_1)\n\n[a.pdf](\(kept)f_1)"
+        let live = ArtifactMarkdownDocument(source: answer, baseURL: base, livePages: true)
+        XCTAssertEqual(live.blocks.map { $0.shown.map(name) ?? "words" }, ["words", "12:0", "words", "12:1", "words"])
+        XCTAssertEqual(live.blocks.compactMap { if case .messagePage(let page) = $0.shown { page.name } else { nil } }, ["Pick [1]", ""])
+        XCTAssertTrue(ArtifactMarkdownDocument(source: answer, baseURL: base).blocks.allSatisfy { $0.shown == nil })
+        for (text, words) in [("Hi\n<div class=\"a\">x", "Hi\n"), ("Hi\n```\n<div>\n```\n<svg", "Hi\n```\n<div>\n```\n"), ("Hi <b>x</b>\n<3\n\n    <p>", nil)] as [(String, String?)] {
+            let arriving = ArrivingReply.words(text)
+            XCTAssertEqual(arriving.hasPage, words != nil, text)
+            XCTAssertEqual(arriving.words, words ?? text)
+        }
         // A block of a Manager's page is live only when it is the marked link and nothing else.
         for holder in ["/files/chief/filed/s1/a%20b.html", "/files/managers/m_1/filed/s1/page.html"] {
             func block(_ text: String) -> String? { ShownMedia.holderPage(text, baseURL: base).map { "\($0.address) \($0.name)" } }
