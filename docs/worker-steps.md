@@ -24,7 +24,7 @@ A Worker step is one prompt that asks a Ticket's Worker to fill the current stag
 
 All of these must hold:
 
-- It is not backlogged.
+- It is not backlogged, and its Manager is not archived.
 - It can run here: its stable destination names the home, or its registered extra destination has a present [executor](executor.md). Away work waits with its machine name.
 - The stage is not terminal and has a field for the Worker to fill.
 - The Ticket's status is empty. That one check keeps out parked proposals, blockers, an active attempt, and errors.
@@ -126,7 +126,7 @@ An ordinary message with a captured interruption notice can resume the same atte
 
 A fresh opener and a compaction notice tell the Worker where to read the last decision. It stays readable after a conversation change, and a read note does not travel again.
 
-A blocked or backlogged Ticket keeps its queued resume until the pause ends. A Ticket at Done or with a parked proposal has no open attempt. After two resumes in a row, another interruption errors the attempt and alerts its supervisor once. A new stage, a send back or a restart resets the count. If a machine is away, its turns stay open until it returns and reports them.
+A blocked or backlogged Ticket keeps its queued resume until the pause ends. A Ticket at Done or with a parked proposal has no open attempt. A stop by the archive of its Manager also waits, and it does not count. After two resumes in a row, another interruption errors the attempt and alerts its supervisor once. A new stage, a send back or a restart resets the count. If a machine is away, its turns stay open until it returns and reports them.
 
 Database work runs on the server's main thread, so it delays every request until it ends. Related start facts share a transaction when no file or process operation separates them. Custody, dispatch, and acceptance retain their separate recovery boundaries. Restart preserves ownership if the old Worker cannot stop. After a proven stop, a configuration failure clears the old link and leaves an errored attempt until explicit restart. Automatic work cannot resume with the old settings.
 

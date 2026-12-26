@@ -13,6 +13,10 @@ const AGENT_KEY = 'manager_';
 export const CHIEF_AGENT_KEY = AGENT_KEY + CHIEF_ID;
 export const ORDINARY_MANAGERS = `(SELECT * FROM managers WHERE id<>'${CHIEF_ID}')`;
 
+/** A Ticket is archived while its Manager is. The Ticket itself stores nothing about it. */
+export const ticket_is_archived = (ticket: string) =>
+  `EXISTS(SELECT 1 FROM managers a WHERE a.id=${ticket}.manager_id AND a.archived_at IS NOT NULL)`;
+
 export function manager_agent_key(id: string): string {
   return AGENT_KEY + id;
 }
