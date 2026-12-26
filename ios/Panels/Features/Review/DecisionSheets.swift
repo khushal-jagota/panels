@@ -39,15 +39,12 @@ private struct ApprovalSheet: View {
                         if stacked {
                             VStack(spacing: PanelsTheme.Space.sm) { rail; Divider(); lists }
                         } else {
-                            HStack(alignment: .top, spacing: PanelsTheme.Space.sm) {
-                                rail
-                                    .containerRelativeFrame(.horizontal) { width, _ in width * 0.43 - PanelsTheme.Space.lg }
-                                    // The parts stay in reach while a long list scrolls.
-                                    .visualEffect { rail, box in rail.offset(y: max(0, -box.frame(in: .scrollView).minY)) }
-                                PanelsTheme.border.frame(width: 1)
+                            ApprovalColumns {
+                                // The parts stay in reach while a long list scrolls.
+                                rail.visualEffect { rail, box in rail.offset(y: max(0, -box.frame(in: .scrollView).minY)) }
+                                PanelsTheme.border
                                 lists
                             }
-                            .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .padding(.horizontal, PanelsTheme.Space.sm).padding(.top, PanelsTheme.Space.xs).padding(.bottom, PanelsTheme.Space.sm)
@@ -73,6 +70,7 @@ private struct ApprovalSheet: View {
             railRow(.stage, "Review stage", detail: stageLabel, identifier: "decision.part.stage")
             railRow(.reviewer, "Reviewer", detail: name(reviewer), identifier: "decision.part.reviewer")
         }
+        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: part)
         .accessibilityElement(children: .contain).accessibilityLabel("Review settings")
     }
 
@@ -86,10 +84,11 @@ private struct ApprovalSheet: View {
             .multilineTextAlignment(.leading)
             .padding(.horizontal, PanelsTheme.Space.md).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .background { if part == row { HeldShape().matchedGeometryEffect(id: "held", in: parts) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(ApprovalRowStyle())
+        // Outside the button, because the button animates its release also with Reduce Motion.
+        .background { if part == row { HeldShape().matchedGeometryEffect(id: "held", in: parts) } }
         .accessibilityLabel(label).accessibilityValue(detail)
         .accessibilityAddTraits(part == row ? .isSelected : [])
         .accessibilityIdentifier(identifier)
@@ -122,6 +121,8 @@ private struct ApprovalSheet: View {
             .accessibilityElement(children: .contain).accessibilityLabel(label)
             .opacity(part == shown ? 1 : 0)
             .offset(x: part == shown || reduceMotion ? 0 : offset)
+            // The old list goes at once, so that two lists never show on top of each other.
+            .animation(part == shown && !reduceMotion ? PanelsTiming.move.animation : nil, value: part)
             .allowsHitTesting(part == shown)
             .accessibilityHidden(part != shown)
     }
@@ -132,7 +133,8 @@ private struct ApprovalSheet: View {
                 if let face, !stacked { ReviewerFaceView(avatar: face, size: StageHeaderFit.sheetFaceSize) }
                 Text(label).panelsScaledFont(size: 16).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if selected { Image(systemName: "checkmark").panelsScaledFont(size: 13, weight: .medium) }
+                Image(systemName: "checkmark").panelsScaledFont(size: 13, weight: .medium)
+                    .opacity(selected ? 1 : 0).accessibilityHidden(true)
             }
             .foregroundStyle(selected ? PanelsTheme.strong : PanelsTheme.text)
             .padding(.horizontal, PanelsTheme.Space.md).padding(.vertical, 10)
@@ -152,7 +154,7 @@ private struct ApprovalSheet: View {
     private func show(_ next: Part) {
         guard next != part else { return }
         listChanged = .now
-        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { part = next }
+        part = next
     }
 
     private func pick(stage id: String) {
@@ -180,6 +182,31 @@ private struct ApprovalSheet: View {
         approved = true
         approve(stage, reviewer)
         dismiss()
+    }
+}
+
+/// The parts, a line and the list. A width read from the scroll view never settles when a long name wraps.
+private struct ApprovalColumns: Layout {
+    private static let parts: CGFloat = 0.43
+    private static let gap = PanelsTheme.Space.sm
+
+    private func widths(_ width: CGFloat) -> [CGFloat] {
+        let line = (width * Self.parts).rounded()
+        return [max(0, line - Self.gap), 1, max(0, width - line - 1 - Self.gap)]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width, columns = widths(width)
+        let height = [0, 2].map { subviews[$0].sizeThatFits(ProposedViewSize(width: columns[$0], height: nil)).height }.max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (view, width) in zip(subviews, widths(bounds.width)) {
+            view.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + Self.gap
+        }
     }
 }
 
