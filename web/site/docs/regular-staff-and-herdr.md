@@ -47,6 +47,6 @@ The work does not have to be code. A Manager can also look after your mail, and 
 
 If you like to be in each terminal, see each command and steer as you go, use Herdr.
 
-If you want to say what you want, and get it back checked, use Regular Staff. It is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]]. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+If you want to say what you want, and get it back checked, use Regular Staff. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 _Checked on 25 December 2026. What we say about Herdr comes from its [website](https://herdr.dev/), its [phone page](https://herdr.dev/mobile/) and the [description of the app](https://github.com/herdrdev/herdr-app#readme). It changes often, so check there for what is new._

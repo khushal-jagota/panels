@@ -5,7 +5,7 @@ Download the app on your Mac, press **Set up**, and give your agents the first j
 
 [Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
 
-It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. That is nearly every model since the end of 2020, and the update to macOS 15 is free. The file name still has the older name, Panels.
+It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. That is nearly every model since the end of 2020, and the update to macOS 15 is free. The file is called Panels.
 
 Regular Staff is free. Your agents use the account that you have with an AI company, such as Claude or ChatGPT. See [[AI accounts]].
 
@@ -16,7 +16,7 @@ The app asks where Regular Staff should live:
 - **This Mac.** Your agents work with the files and apps on your Mac, while it is awake. This is ready in about a minute.
 - **My server + this Mac.** Your agents work in the cloud, day and night, also when your laptop is closed. They can work on your Mac too.
 
-You can start with either one. [[Does my computer have to stay on?]] helps you to choose.
+You can start with either one. [[Does my computer have to stay on?]] helps you to choose. With both, you can also give a single task [[Cloud computers|its own computer in the cloud]].
 
 ## This Mac
 

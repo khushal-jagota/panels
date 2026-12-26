@@ -45,7 +45,7 @@ The work does not have to be code. A Manager can also collect your receipts from
 
 It [costs money](https://www.warp.dev/pricing) for each hour that an agent works, plus the AI model, and a ChatGPT or Claude plan [does not work there](https://docs.warp.dev/factories/harnesses/). To start, its site asks you to [request early access](https://www.warp.dev/factories).
 
-Regular Staff is free, and you pay your AI company, with the plan that you may have already. It is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]]. Your code must be [[Projects and code|on GitHub]].
+Regular Staff is free, and you pay your AI company, with the plan that you may have already. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. Your code must be [[Projects and code|on GitHub]].
 
 ## Which one to choose
 

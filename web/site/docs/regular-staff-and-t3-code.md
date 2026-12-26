@@ -61,6 +61,6 @@ Choose T3 Code if you like to steer each thread yourself. It does these things b
 | **On a phone** | iPhone and Android apps | An iPhone beta, or the browser |
 | **On Windows** | An app | The browser, with the agents on a Mac or Linux server |
 
-Regular Staff is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]].
+With either one, the computer that runs your agents must stay on. For Regular Staff, a Linux server can do that day and night.
 
 _Checked on 25 December 2026. What we say about T3 Code comes from its [website](https://t3.codes/) and its [docs](https://t3.codes/docs). It changes often, so check there for what is new._

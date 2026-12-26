@@ -5,11 +5,9 @@ Start something at your desk, and approve it from your phone. Your work is the s
 
 Your agents stay where they are, on your Mac or in the cloud. Each other device opens the same Regular Staff.
 
-## Your own private network
+## Link your devices
 
-Your devices find each other through Tailscale, a free app that makes a private network for them. Sign in to the same account on each device, and it is in. Your Regular Staff is not on the public internet.
-
-You choose who can open your Regular Staff by choosing what is in that network: every device in it can. An account of your own, with only your devices, is the simplest.
+Tailscale, a free app, links your devices, at home and away. Sign in to the same account on each one, and it can open your Regular Staff. Use an account of your own, and it opens on your devices only.
 
 ## Turn it on
 

@@ -1,7 +1,9 @@
 ---
-description: Your staff can do what you do on your computer and in your accounts, or only the part that you allow.
+description: One place for all your accounts. Connect each one once, choose how it is used, and every agent has it.
 ---
-Your staff can do what you do on your computer and in your accounts, or only the part that you allow. You connect an account once, such as your mail, your calendar or your code on GitHub, and every agent can use it. This is the door to almost all of [[What your staff can do|what your staff can do]]. Regular Staff uses the login for the agent and does not give it to the agent.
+All your accounts are in one place, and so is what your agents can do with them. You connect an account once, such as your mail, your calendar or your code on GitHub, and choose how it is used. Every agent then starts with exactly that, whichever AI it is and whichever computer it works on.
+
+So you do not set up each agent, or each computer, again. Regular Staff uses the login for the agent and does not give it to the agent. This is the door to almost all of [[What your staff can do|what your staff can do]].
 
 How much you allow is your choice:
 
@@ -67,7 +69,7 @@ The Manager writes a small script that reads the orders through the connection. 
 
 The number comes new once a day. If you want it at once, ask the Manager. The script runs where your Regular Staff lives, on your Mac or in the cloud.
 
-## What these settings do not cover
+## Accounts that you connected somewhere else
 
 If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so the settings here do not apply to it. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
 

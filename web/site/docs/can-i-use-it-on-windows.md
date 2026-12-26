@@ -1,7 +1,7 @@
 ---
 description: Yes, in your browser. Your agents work in the cloud or on a Mac.
 ---
-Yes, in your browser. Your agents work in the cloud or on a Mac, and you do everything from your PC. There is no app for Windows itself.
+Yes, in your browser. Your agents work in the cloud or on a Mac, and you do everything from your PC.
 
 ## Why
 

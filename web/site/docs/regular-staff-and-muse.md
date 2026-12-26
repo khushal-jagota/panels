@@ -50,9 +50,9 @@ Choose Muse for errands and personal goals. It does these things better than we 
 
 Meta opens Muse country by country, so check that you can get it where you live.
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
-Regular Staff is free, and you use [[Can I use my Claude or ChatGPT plan?|your own AI account]]. It is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]]. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+Regular Staff is free, and you use [[Can I use my Claude or ChatGPT plan?|your own AI account]]. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 ## Which one to choose
 
@@ -60,7 +60,7 @@ Regular Staff is free, and you use [[Can I use my Claude or ChatGPT plan?|your o
 | --- | --- | --- |
 | **Give it** | Errands, plans and personal goals | Your work, such as a shop, its mail and its website |
 | **You say yes** | Before actions such as sending and buying | At the steps that you choose, such as the plan and the result |
-| **The work runs on** | Its own computer in the cloud | Your Mac, a cloud server that you rent, or both |
+| **The work runs on** | Its own computer in the cloud | Your Mac or a Linux server |
 | **You pay** | Nothing for most needs, or a Muse plan | Nothing for the app. You pay your AI company |
 
 Keep Muse for your errands, and give your shop to Regular Staff.

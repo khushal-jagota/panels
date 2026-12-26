@@ -32,18 +32,18 @@ Now say you have ten such jobs. A Manager answers the steps that you gave to it.
 
 Your dot is an agent in ChatGPT that stays on. For quick help in your day, it is the better choice:
 
-- You install nothing. It has its own computer in OpenAI's cloud.
+- You install nothing. It has its own computer in OpenAI's cloud, so it works while your computer is off.
 - It can use the apps that you connect to it.
 - You can call it, or write to it in Slack.
 - It is in the ChatGPT app on your phone. Our [[iPhone|iPhone app]] is a beta.
 
 It can build software too, also on your own computer if you connect it. It comes with [ChatGPT Plus, Pro and business plans](https://learn.chatgpt.com/docs/dots#access).
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
 Your agents work on your own computer, with your own sign-in. Use Codex, Claude Code or another of [[AI accounts|twenty agents]]. Regular Staff is free, and you pay your AI company.
 
-Regular Staff is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]].
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night.
 
 ## Keep your dot
 

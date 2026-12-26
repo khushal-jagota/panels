@@ -38,7 +38,7 @@ The work does not have to be code. A Manager can also answer the customers who a
 ## Where Paradev is better
 
 - **Close to the code.** You read each change, edit files and merge the pull request inside the app.
-- **A cloud of its own.** Its paid plans have [cloud workspaces](https://docs.paradev.com/cloud-workspaces). With Regular Staff, you rent the server yourself, and the app sets it up.
+- **With your computer off.** Its paid plans have [cloud workspaces](https://docs.paradev.com/cloud-workspaces). Regular Staff runs on your Mac, or on your own Linux server if the work must go on day and night.
 - **On your phone.** It has [apps for iPhone and Android](https://docs.paradev.com/mobile), where you can comment on single lines. They need the Pro plan. With Regular Staff, you use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 - **For a team,** and on Intel Macs.
 
@@ -48,7 +48,7 @@ Paradev is [free for one person](https://paradev.com/pricing) on their own compu
 
 **Choose Paradev** if you like to have your hands in the code, work in a team, or need the work to go on while your computer is off.
 
-**Choose Regular Staff** if you want the work done for you and checked before you see it, on code and on all other work. It is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]]. From Windows, you [[Can I use it on Windows?|use it in a browser]].
+**Choose Regular Staff** if you want the work done for you and checked before you see it, on code and on all other work. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. From Windows, you [[Can I use it on Windows?|use it in a browser]].
 
 You can also keep both: write the code that you care most about in Paradev, and give Regular Staff the other jobs. Your plan's limits count for both.
 

@@ -1,7 +1,7 @@
 ---
 description: Run your agents in the cloud, and they work day and night with your laptop closed. On your Mac, they work while it is awake.
 ---
-Run your agents in the cloud, and they work day and night with your laptop closed. On your Mac, they work while it is awake. You can also use both.
+Run your agents in the cloud, and they work day and night with your laptop closed. On your Mac, they work while it is awake. You can also link both, and use them from the same app.
 
 You give out work and answer from your Mac, your phone or [[Your other devices|another device]]. That device can be off in between, and the work goes on.
 
@@ -12,6 +12,10 @@ A customer writes at 3 in the morning, and the answer is ready when you get up. 
 The cloud is a Linux server that you rent, and the app sets it up for you: choose **My server + this Mac**, and give the server's address and password. You type no commands. You pay the company that you rent it from, and we do not run it for you. [[Install it]] says which server to choose.
 
 Your Mac can work too. Say yes when the app asks "Should agents work on this Mac too?", and your agents can use it for what only a Mac can do, such as an iPhone app. See [[More machines]].
+
+## A cloud computer for one task
+
+One task can have a computer of its own in the cloud. Say: "Run this task in the cloud." Regular Staff makes the computer, and it goes away when the task is done. If you close your laptop, it goes on for a time with the step that is running, and the next step starts when your laptop is open again. See [[Cloud computers]].
 
 ## On your Mac
 

@@ -59,4 +59,4 @@ Not you, for now:
 - **Script.** A small program of an agent that looks at a connected account on a timer. See [[Schedules]].
 - **Machine.** A computer that your agents work on. See [[More machines]].
 - **Home.** Where your Regular Staff lives and your work is kept: your Mac, or your server in the cloud. See [[Does my computer have to stay on?]]
-- **The cloud.** A Linux server that you rent and the app sets up, so that your agents work with your laptop closed. See [[Install it]].
+- **The cloud.** A server that you rent and the app sets up, so that your agents work with your laptop closed, or a computer for one task. See [[Install it]] and [[Cloud computers]].

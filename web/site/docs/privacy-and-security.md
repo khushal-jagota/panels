@@ -37,7 +37,7 @@ Our [privacy page](/privacy) covers the iPhone app, the packages and the website
 
 ## Who can open it
 
-You, from your own devices. Your phone and your other computers reach Regular Staff through a private network that you make for them, and not over the public internet. [[Your other devices]] shows how you choose what is in it.
+You, from your own devices. Tailscale links them to your Regular Staff, and it is not on the public internet. [[Your other devices]] shows how you choose what is in it.
 
 If you share the computer itself with other people, run Regular Staff under a user account of your own. What runs under the same account can read your work, as your agents do.
 

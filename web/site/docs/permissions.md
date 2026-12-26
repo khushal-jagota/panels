@@ -1,21 +1,23 @@
 ---
-description: Your agents get on with the job. You choose what they ask you first.
+description: One place to choose what your agents can do, and what they ask you first.
 ---
-Your agents get on with the job. You choose what they ask you first, and you can change it on any day.
+You choose in one place what your agents can do in your accounts and what they ask you first. Every agent starts with that choice, whichever computer it works on, and you can change it on any day.
 
-In a new account, such as your mail, they ask before each change from the start. GitHub is the exception. For the computer that they work on, pick one of these:
+## In your accounts
+
+Open **Settings**, then [[Connections]]. For each account you choose what your agents must ask you. A new account, such as your mail, starts on **Ask before changes**: reading goes ahead, and a change asks first. GitHub starts on **No permissions**, so agents push their code without a question. You can set it to **Ask before changes** too.
+
+## On the computer
+
+Your agents get on with the job here too, with the files and programs of the computer that they work on. Pick how:
 
 | You choose | What happens |
 | --- | --- |
-| **They go ahead** | Claude Code and Codex start this way, with full access to the computer. It is a mode that both programs have. You are asked about a plan, a design or a result, and not about each command. |
+| **They go ahead** | Claude Code and Codex start this way, with full access to the computer. You are asked about a plan, a design or a result, and not about each command. |
 | **They ask first** | [Claude Code asks you](#make-claude-code-ask) before it changes a file or runs most commands. |
 | **They go ahead, except where you say** | [A rule](#set-a-rule-for-one-command) keeps single commands for you, in Claude Code and in Codex. |
 
 You also choose [what is there for them to use](#choose-what-an-agent-can-reach).
-
-## Choose what your accounts ask
-
-In **Settings**, [[Connections]], you choose for each account what your agents must ask you. A new account, such as your mail, starts on **Ask before changes**: reading goes ahead, and a change asks first. GitHub starts on **No permissions**, so agents push their code without a question. You can set it to **Ask before changes** too.
 
 ## Make Claude Code ask
 
@@ -78,7 +80,7 @@ An agent works with the files, sign-ins and tools of the computer that it is on.
 - **Connect only what your agents need.** Every agent on every computer can use an account in [[Connections]]. Choose there what must ask you first.
 - **Give a key that can only read,** if the job only reads. When an agent needs a key, a card appears in its chat. What you type there stays out of the chat, and a script that uses the key can read it.
 - **Use a second GitHub account.** Invite it only to the code that the agents work on, and connect that one.
-- **Give the agents a computer of their own,** such as a spare Mac or a server in the cloud. [[Install it]] there, and [[Your other devices|use it from your own computer and phone]].
+- **Give the agents a computer of their own,** such as a spare Mac, a server in the cloud or a [[Cloud computers|cloud computer for one task]]. For the first two, [[Install it|install Regular Staff]] there, and [[Your other devices|use it from your own computer and phone]].
 
 ## How this fits with your reviews
 

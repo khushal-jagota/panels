@@ -1,7 +1,7 @@
 ---
-description: An app where AI agents work for you like staff, so that you work at a higher level.
+description: A Mac app where AI agents work for you like staff, so that you work at a higher level.
 ---
-Regular Staff is an app where AI agents work for you like staff. Run them on your Mac, in the cloud, or both. They get work done day and night, and you step in where you want to.
+Regular Staff is a Mac app where AI agents work for you like staff. Run them on your Mac, on your other computers and in the cloud, all from the same app. They get work done day and night, and you step in where you want to.
 
 So you work at a higher level, and go into the detail only where you are needed or want to be. More gets done, and you have to do less.
 
@@ -19,7 +19,9 @@ Expect what you expect from a person who works for you: a finished change in you
 
 They also find the work. Your staff can read what your users write and what your error reports say, find the bugs behind it, put the worst first, and get them repaired. See [[What your staff can do]].
 
-They reach your work through your computers and through the accounts that you connect, such as your mail and your calendar. You can connect [[What you can connect|more than 1,700 services]]. You allow all of it, or only a part. See [[Connections]].
+## One place for accounts and permissions
+
+You connect an account once, such as your mail, your calendar or your code, and choose how it is used: all of it, or only a part. Every agent then starts with that, whichever AI it is and whichever computer it works on. You can connect [[What you can connect|more than 1,700 services]]. See [[Connections]].
 
 ## You set it up by talking
 
@@ -66,6 +68,8 @@ You download the app, and it sets up the rest. Regular Staff is free, and your a
 
 - **On your Mac.** Your agents work with your files and apps, while the Mac is awake. Any Mac with an Apple chip (M1 or later) and macOS 15 or newer runs it.
 - **In the cloud.** Your agents work day and night with your laptop closed. You rent a server, and the app sets it up from your Mac. See [[Does my computer have to stay on?]]
+- **On more of your computers.** Link them together, and your agents work across all of them. See [[More machines]].
+- **On a cloud computer for one task.** Ask for it, and Regular Staff makes one. It goes away when the task is done. See [[Cloud computers]].
 - **With the AI account that you have,** for example with Claude or ChatGPT. [[AI accounts]] shows which ones work.
 
 You can give work and answer from a browser or your [[iPhone]]. Your agents get on with the job, and [[Permissions|you choose what they ask you first]]. Your work stays with you, on your Mac or your own server. An agent sends its AI company what it needs to answer, as it does in any other app. [[Privacy and security]] says more.

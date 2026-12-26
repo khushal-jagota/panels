@@ -48,7 +48,7 @@ Twenty agents can be harder on you than one, if you must follow them all. So the
 Bots are ahead in these:
 
 - **Help inside your chat apps.** You write to many bots in an app such as WhatsApp or Slack, and some can also buy things for you.
-- **A cloud that comes with it.** Many bots run on a computer of their maker. With Regular Staff, you rent the server yourself, and the app sets it up.
+- **No computer of your own.** Many bots run in the cloud. Regular Staff runs on your Mac, or on your own Linux server if the work must go on day and night.
 - **A quick start.** With many bots there is nothing to install, and many know more daily tasks on the first day.
 
 Mail and calendar are not a reason to choose a bot: your staff can look after them too. You [[Connections|connect your accounts]], from [[What you can connect|more than 1,700 services]], and you choose what must ask you first. A Manager can also [[How Regular Staff becomes more autonomous without you losing control|start work by itself]], for example each morning.
@@ -59,9 +59,9 @@ Review steps are not ours alone. [Hermes Agent](https://hermesagent.com/docs/use
 
 In Regular Staff, the check is there from the first job, for any kind of work. You do not set up a board or a main task for it. And the one that checks learns: a Manager writes down what you tell it, and checks the next work against that.
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
-Regular Staff is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]]. On your Mac, it is ready in about a minute. You use your own account with an AI company. Regular Staff is free, and you pay that company.
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On a Mac, it is one download, and the app installs the rest in about a minute. You use your own account with an AI company. Regular Staff is free, and you pay that company.
 
 On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 

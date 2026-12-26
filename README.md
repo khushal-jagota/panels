@@ -1,8 +1,8 @@
 # Regular Staff
 
-**An app where AI agents work for you like staff.**
+**A Mac app where AI agents work for you like staff.**
 
-Run them on your Mac, in the cloud, or both. They get work done day and night, and you step in where you want to. You say what you want, for your code, your mail or anything else. Your agents do the work and check it, and what needs you comes to one place.
+Run them on your Mac, on your other computers and in the cloud, all from the same app. They get work done day and night, and you step in where you want to. You say what you want, for your code, your mail or anything else. Your agents do the work and check it, and what needs you comes to one place.
 
 [**Download for macOS**](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg) · [Docs](https://regularstaff.com/docs/) · [iPhone beta](https://testflight.apple.com/join/xggptFBx)
 
@@ -16,13 +16,19 @@ Regular Staff is free. Your agents use the AI account that you have, such as Cla
 
 Your agents work day and night with your laptop closed. Rent a Linux server from any company, choose **My server + this Mac** in the app, and give the server's address and password. The app sets it up, and you type no commands. [Install it](https://regularstaff.com/docs/install-it) says which server to choose, and how to do it without a Mac.
 
+One task can also have a cloud computer of its own. Say "Run this task in the cloud", and it goes away when the task is done: [Cloud computers](https://regularstaff.com/docs/cloud-computers).
+
+## Link your computers
+
+Add another Mac or a Linux server, and your agents work across all of them. Tailscale, a free app, links the computers: sign in to the same account on each one. [More machines](https://regularstaff.com/docs/more-machines) shows how.
+
 ## Work from your phone
 
-[Join the Regular Staff for iPhone beta on TestFlight](https://testflight.apple.com/join/xggptFBx), or add the browser app to your home screen, also on Android. Your phone reaches your Regular Staff through Tailscale, a private network of your own devices. [Your other devices](https://regularstaff.com/docs/your-other-devices) shows how, and [Notifications](https://regularstaff.com/docs/notifications) tells you how to hear when something needs you.
+[Join the Regular Staff for iPhone beta on TestFlight](https://testflight.apple.com/join/xggptFBx), or add the browser app to your home screen, also on Android. Your phone reaches your Regular Staff through Tailscale too. [Your other devices](https://regularstaff.com/docs/your-other-devices) shows how, and [Notifications](https://regularstaff.com/docs/notifications) tells you how to hear when something needs you.
 
-## Choose what your agents ask you
+## One place for accounts and permissions
 
-Your agents get on with the job. You choose what they ask you first, in your accounts and on the computer: [Permissions](https://regularstaff.com/docs/permissions).
+Connect an account once, such as your mail or GitHub, and choose how it is used. Every agent starts with the same permissions, whichever computer it works on. There are more than 1,700 services: [Connections](https://regularstaff.com/docs/connections). For what agents do on the computer itself, see [Permissions](https://regularstaff.com/docs/permissions).
 
 ## Use the agents you already use
 

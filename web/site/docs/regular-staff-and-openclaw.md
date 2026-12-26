@@ -39,8 +39,8 @@ You can tell [[The Boss]]: "Look after the mail from my customers. Show me the a
 
 Choose it if you want one assistant inside your chat apps. You cannot message Regular Staff from there. OpenClaw also has more that is ready for daily tasks on the first day. It installs on [Windows](https://docs.openclaw.ai/platforms/windows), and it has an [Android app](https://docs.openclaw.ai/platforms/android).
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
-Regular Staff is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]]. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 _Checked on 25 December 2026. What we say about OpenClaw comes from its [website](https://openclaw.ai/) and its [docs](https://docs.openclaw.ai/). It changes often, so check there for what is new._

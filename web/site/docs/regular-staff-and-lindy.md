@@ -1,7 +1,7 @@
 ---
 description: Lindy is an AI employee for office work. Regular Staff is a staff of agents that check each other and learn how you like it, on your own AI plan.
 ---
-Lindy takes office work off your plate, in its cloud. Regular Staff is an app that gives you a staff of your own, for your website, your mail and your projects: agents do the work, and a Manager checks it and learns how you like it.
+Lindy takes office work off your plate, in its cloud. Regular Staff is a staff on your own computer, for your website, your mail and your projects: agents do the work, and a Manager checks it and learns how you like it.
 
 ## Lindy can work on your website too
 
@@ -37,7 +37,7 @@ Your staff can also do your mail and your reports. [[Connections|Connect your ma
 
 [Lindy](https://www.lindy.ai/) is an "AI employee" for the work of a business, such as email, meetings, sales and reports. It is ahead in these:
 
-- **Its cloud comes with it.** You install nothing and rent no server.
+- **It is ready in minutes.** It runs in the cloud, so your own computer can be off.
 - **It works where your business works.** It connects to more than 3,000 tools. Regular Staff has [[What you can connect|more than 1,700 services]]. You can text it, or ask it in Slack or Teams.
 - **It can talk.** It makes and answers phone calls, and it takes notes in your meetings.
 
@@ -47,7 +47,7 @@ Your staff can also do your mail and your reports. [[Connections|Connect your ma
 
 **Regular Staff** is free. You pay your AI company, such as Anthropic for Claude or OpenAI for ChatGPT, and the work counts against [[Can I use my Claude or ChatGPT plan?|your plan there]].
 
-Regular Staff is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]]. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 You can also keep both: Lindy for your calls and your meetings, and Regular Staff for your website, your mail and your projects.
 

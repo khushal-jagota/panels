@@ -7,7 +7,7 @@ The AI that does the work is not free. You pay your AI company for it, as you do
 
 ## Why you pay your AI company
 
-Regular Staff sells no AI. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
+Regular Staff works with the AI that you already pay for. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
 
 A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. [[Costs and limits]] says more. If you sign in with an API key, you pay for each use instead of a plan.
 

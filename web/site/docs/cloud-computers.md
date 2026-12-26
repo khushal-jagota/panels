@@ -1,13 +1,13 @@
 ---
-description: Give a task its own computer in the cloud, so its work does not run on yours.
+description: Give a task its own computer in the cloud. Regular Staff makes it, and it goes away when the task is done.
 ---
-A task or a [[Managers|Manager]] can run on its own computer in the cloud. Use it when you do not want the work on your own computer, or when you want the step that is running to go on after you close it.
+Give a task or a [[Managers|Manager]] its own computer in the cloud, with one sentence. Your own computer stays free, and the step that is running goes on after you close it.
 
 For example, you tell your Manager: "Let people reset their password. Run this task in the cloud, and show me the plan first." The task gets a computer of its own and works there, not on yours.
 
 ## What goes on when your computer is off
 
-Your own computer is still the home of Regular Staff. If you close it, the cloud computer goes on with the step that is running, for a time. A Codex task can also pause in the middle of that step. New messages and the next step wait for your computer. The work waits, and goes on by itself when your computer is back.
+If you close your own computer, the cloud computer goes on with the step that is running, for a time. A Codex task can also pause in the middle of that step. New messages and the next step wait for your computer. The work waits, and goes on by itself when your computer is back.
 
 Say you close your laptop while the Worker writes the plan. The cloud computer goes on with the plan for a time, but you see it, and answer it, when your laptop is on again. If work must go on all night or while you travel, see [[Does my computer have to stay on?]]
 
@@ -41,4 +41,4 @@ Regular Staff does not delete a computer that holds work which is not pushed. On
 
 ## What you pay
 
-You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. Regular Staff has no [[Costs and limits|spending limit]] of its own, so watch it at Fly.io.
+You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. Watch what you use at Fly.io, because Regular Staff sets no [[Costs and limits|spending limit]] on it.

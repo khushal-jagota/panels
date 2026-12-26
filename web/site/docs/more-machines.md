@@ -1,7 +1,9 @@
 ---
-description: Give your agents a second computer to work on, for example a Mac for an iPhone app.
+description: Link your computers together, and your agents work across all of them.
 ---
-Your agents can work on more than one computer: in the cloud and on your Mac, or on two Macs. Regular Staff calls each one a machine. Each machine that you add gives your agents something more:
+Link your computers together, and your agents work across all of them: a server in the cloud, the Mac on your desk, the old Mac in a drawer. You see everything in the same app. Regular Staff calls each computer a machine, and each one that you add starts with your [[Connections]] and the permissions that you chose there.
+
+Each one gives your agents something more:
 
 - **Room.** More work runs at the same time than one computer can carry.
 - **Another system.** Your agents work in the cloud, and you want an iPhone app. Your Mac can build it.
@@ -9,13 +11,15 @@ Your agents can work on more than one computer: in the cloud and on your Mac, or
 
 The first machine is your home. It keeps your work and starts each step. This page follows one case: the home is your server in the cloud, and you add your Mac for the iPhone app.
 
+For one task, you do not even need a second machine: it can get [[Cloud computers|its own computer in the cloud]], and give it back at the end.
+
 ## What stays the same
 
 Your work, [[Review]] and the record of what was said and done stay on the home. You use the app as before. The Workers for your iPhone app run on your Mac, and their results come to you in the same place as all the others.
 
 ## Add the machine
 
-You can add a Mac with Apple silicon and macOS 15 or newer, or a Linux server with Ubuntu 24.04 or Debian 13 on an Intel or AMD processor. Both the home and the new machine must be in your Tailscale account. [[Your other devices]] explains Tailscale.
+You can add a Mac with Apple silicon and macOS 15 or newer, or a Linux server with Ubuntu 24.04 or Debian 13 on an Intel or AMD processor. Tailscale links them: sign in to the same account on the home and on the new machine. See [[Your other devices]].
 
 If your home is a Mac that other devices cannot reach yet, start on the home: open Settings, Machines, choose **Add a machine**, then **Continue**, and turn on sharing.
 

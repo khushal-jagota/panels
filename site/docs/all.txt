@@ -2,10 +2,10 @@
 
 This text holds every page of the docs of Regular Staff. First comes a list of the pages. If you cannot read this whole text, open the address of the page that you need. Each page starts with its name and its address. When you answer from a page, give its address.
 
-- Start here (https://regularstaff.com/docs/): An app where AI agents work for you like staff, on your Mac, in the cloud, or both.
-- What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): An app where AI agents work for you like staff, so that you work at a higher level.
+- Start here (https://regularstaff.com/docs/): A Mac app where AI agents work for you like staff, on your computers and in the cloud.
+- What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): A Mac app where AI agents work for you like staff, so that you work at a higher level.
 - What your staff can do (https://regularstaff.com/docs/what-your-staff-can-do): Almost anything, almost anywhere. What you expect from a person who works for you.
-- Connections (https://regularstaff.com/docs/connections): Your staff can do what you do on your computer and in your accounts, or only the part that you allow.
+- Connections (https://regularstaff.com/docs/connections): One place for all your accounts. Connect each one once, choose how it is used, and every agent has it.
 - What you can connect (https://regularstaff.com/docs/what-you-can-connect): More than 1,700 services that your staff can use, from Gmail and WhatsApp to Shopify, and what you need to connect each one.
 - You set it up by talking (https://regularstaff.com/docs/you-set-it-up-by-talking): As simple as talking to a person in your team. They work it out and ask when only you know, or you tell them exactly how.
 - How Regular Staff reduces cognitive load (https://regularstaff.com/docs/how-regular-staff-reduces-cognitive-load): Your attention goes to the right place, at the right level, for the right problem.
@@ -34,11 +34,12 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - iPhone (https://regularstaff.com/docs/iphone): Answer what waits for you and give new work, away from your desk.
 - Notifications (https://regularstaff.com/docs/notifications): Be told when something needs you, and choose how often.
 - Your other devices (https://regularstaff.com/docs/your-other-devices): Open your Regular Staff from your phone or another computer.
-- More machines (https://regularstaff.com/docs/more-machines): Give your agents a second computer to work on, for example a Mac for an iPhone app.
+- More machines (https://regularstaff.com/docs/more-machines): Link your computers together, and your agents work across all of them.
+- Cloud computers (https://regularstaff.com/docs/cloud-computers): Give a task its own computer in the cloud. Regular Staff makes it, and it goes away when the task is done.
 - Schedules (https://regularstaff.com/docs/schedules): Ask one time, say when, and the job starts without you.
 - Shortcuts (https://regularstaff.com/docs/shortcuts): The keys, so that you can work without the mouse.
 - AI accounts (https://regularstaff.com/docs/ai-accounts): The AI account that you have is enough. Sign in with it, and choose which model does which job.
-- Permissions (https://regularstaff.com/docs/permissions): Your agents get on with the job. You choose what they ask you first.
+- Permissions (https://regularstaff.com/docs/permissions): One place to choose what your agents can do, and what they ask you first.
 - Privacy and security (https://regularstaff.com/docs/privacy-and-security): Who can see your work, what leaves your computer, and what reaches us.
 - Backups (https://regularstaff.com/docs/backups): Regular Staff saves your record each night. One folder in your usual backup brings back the rest.
 - Costs and limits (https://regularstaff.com/docs/costs-and-limits): Regular Staff is free. You pay your AI company, and you can see and control how much you use.
@@ -48,7 +49,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Can I use it on Windows? (https://regularstaff.com/docs/can-i-use-it-on-windows): Yes, in your browser. Your agents work in the cloud or on a Mac.
 - Can two Workers break each other's work? (https://regularstaff.com/docs/can-two-workers-break-each-others-work): They do not work in the same files. Each Worker has its own copy of your code.
 - How do I stop an agent? (https://regularstaff.com/docs/how-do-i-stop-an-agent): Press the stop button in its chat. The work stays, and you can say what to do instead.
-- Does it release things without asking me? (https://regularstaff.com/docs/does-it-release-things-without-asking-me): No. With the Coding package, agents are told to leave each release to you.
+- Does it release things without asking me? (https://regularstaff.com/docs/does-it-release-things-without-asking-me): No. You choose what waits for your yes, and the release stays with you.
 - Is it free? (https://regularstaff.com/docs/is-it-free): Yes. You pay only your AI company, as you do now.
 - Regular Staff and AI bots (https://regularstaff.com/docs/regular-staff-and-ai-bots): A bot is one assistant. Regular Staff is a staff of agents that do the work, check each other and learn how you like it.
 - Regular Staff and coding apps (https://regularstaff.com/docs/regular-staff-and-coding-apps): Coding apps help you work with your agents. In Regular Staff, agents work for you like staff, on code and on other work.
@@ -79,7 +80,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 
 Address: https://regularstaff.com/docs/
 
-Regular Staff is an app where AI agents work for you like staff. Run them on your Mac, in the cloud, or both. They get work done day and night, and you step in where you want to.
+Regular Staff is a Mac app where AI agents work for you like staff. Run them on your Mac, on your other computers and in the cloud, all from the same app. They get work done day and night, and you step in where you want to.
 
 So you work at a higher level, and go into the detail only where you are needed or want to be. More gets done, and you have to do less.
 
@@ -89,7 +90,8 @@ You say what you want and why, for your code, your mail, your research or a trip
 
 - **You work at a higher level.** You decide what matters and what good looks like. You go as deep as you like into one thing, and come back up. What Regular Staff is has the whole idea on one page.
 - **Your staff can do almost anything.** They also find what there is to do, such as the bugs that your users write about. What your staff can do
-- **They can get to it.** Your accounts and your computers: all of them, or only what you allow. You can connect more than 1,700 services. Connections
+- **One place for your accounts.** Connect an account once and choose how it is used. Every agent has it, with the same permissions, on every computer. There are more than 1,700 services. Connections
+- **They work where you like.** Link your computers together, run everything in the cloud, or give one task a cloud computer of its own. More machines, Cloud computers
 - **You set it up by talking.** Tell them exactly how, or let them work it out. They ask when something is new, and remember the answer. You set it up by talking
 - **It is calm, by design.** Your attention goes to the right place. The whole app is designed so that you hold less in your head: one thing at a time, the point first, and quiet when nothing needs you. How Regular Staff reduces cognitive load
 - **The work gets good before you see it.** Somebody who did not do the work checks it, and it goes back until it is right. How the work gets good
@@ -119,7 +121,7 @@ To see how the app is arranged, read Who does what and How work moves.
 
 Address: https://regularstaff.com/docs/what-regular-staff-is
 
-Regular Staff is an app where AI agents work for you like staff. Run them on your Mac, in the cloud, or both. They get work done day and night, and you step in where you want to.
+Regular Staff is a Mac app where AI agents work for you like staff. Run them on your Mac, on your other computers and in the cloud, all from the same app. They get work done day and night, and you step in where you want to.
 
 So you work at a higher level, and go into the detail only where you are needed or want to be. More gets done, and you have to do less.
 
@@ -137,7 +139,9 @@ Expect what you expect from a person who works for you: a finished change in you
 
 They also find the work. Your staff can read what your users write and what your error reports say, find the bugs behind it, put the worst first, and get them repaired. See What your staff can do.
 
-They reach your work through your computers and through the accounts that you connect, such as your mail and your calendar. You can connect more than 1,700 services. You allow all of it, or only a part. See Connections.
+## One place for accounts and permissions
+
+You connect an account once, such as your mail, your calendar or your code, and choose how it is used: all of it, or only a part. Every agent then starts with that, whichever AI it is and whichever computer it works on. You can connect more than 1,700 services. See Connections.
 
 ## You set it up by talking
 
@@ -184,6 +188,8 @@ You download the app, and it sets up the rest. Regular Staff is free, and your a
 
 - **On your Mac.** Your agents work with your files and apps, while the Mac is awake. Any Mac with an Apple chip (M1 or later) and macOS 15 or newer runs it.
 - **In the cloud.** Your agents work day and night with your laptop closed. You rent a server, and the app sets it up from your Mac. See Does my computer have to stay on?
+- **On more of your computers.** Link them together, and your agents work across all of them. See More machines.
+- **On a cloud computer for one task.** Ask for it, and Regular Staff makes one. It goes away when the task is done. See Cloud computers.
 - **With the AI account that you have,** for example with Claude or ChatGPT. AI accounts shows which ones work.
 
 You can give work and answer from a browser or your iPhone. Your agents get on with the job, and you choose what they ask you first. Your work stays with you, on your Mac or your own server. An agent sends its AI company what it needs to answer, as it does in any other app. Privacy and security says more.
@@ -233,11 +239,11 @@ You do not have to write any of this. Say: "Tell me when a supplier has not answ
 
 ## With any agent that you use
 
-Regular Staff is not a new AI. It gives the work to agents such as Claude Code and Codex, with the account that you already pay for. One can do the work and another can check it. AI accounts shows which ones you can use.
+Regular Staff works with the AI that you already pay for. It gives the work to agents such as Claude Code and Codex, on your own account. One can do the work and another can check it. AI accounts shows which ones you can use.
 
 ## In your accounts and on your computers
 
-Your staff uses the files and programs on your computer, and the accounts that you connect: your mail, your calendar, your code, your shop. They can work with more than 1,700 services. You can add more computers, and each piece of work runs on one of them.
+Your staff uses the files and programs on your computer, and the accounts that you connect: your mail, your calendar, your code, your shop. They can work with more than 1,700 services. You can link more computers, or give one task its own computer in the cloud.
 
 How far they can go is your choice. Connections opens the door to your accounts, and Permissions says what an agent can reach on the computer.
 
@@ -251,7 +257,9 @@ What one person calls a good answer, another calls too long. Tell a Manager one 
 
 Address: https://regularstaff.com/docs/connections
 
-Your staff can do what you do on your computer and in your accounts, or only the part that you allow. You connect an account once, such as your mail, your calendar or your code on GitHub, and every agent can use it. This is the door to almost all of what your staff can do. Regular Staff uses the login for the agent and does not give it to the agent.
+All your accounts are in one place, and so is what your agents can do with them. You connect an account once, such as your mail, your calendar or your code on GitHub, and choose how it is used. Every agent then starts with exactly that, whichever AI it is and whichever computer it works on.
+
+So you do not set up each agent, or each computer, again. Regular Staff uses the login for the agent and does not give it to the agent. This is the door to almost all of what your staff can do.
 
 How much you allow is your choice:
 
@@ -317,7 +325,7 @@ The Manager writes a small script that reads the orders through the connection. 
 
 The number comes new once a day. If you want it at once, ask the Manager. The script runs where your Regular Staff lives, on your Mac or in the cloud.
 
-## What these settings do not cover
+## Accounts that you connected somewhere else
 
 If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so the settings here do not apply to it. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
 
@@ -370,9 +378,9 @@ Some services take a minute, and others need some work at the service first. The
 - **A key from the service.** A key is a long password that a service makes for a program. You make it in your account there and paste it into the app. 1,676 services work this way: all those that the other lines here do not name. Some also ask for one more thing, such as the address of your shop, and some give a key only to a business account or on a paid plan.
 - **An ID and a secret from the service.** You register an app of your own at the service, and copy its ID and its secret into Regular Staff. Then you sign in. This takes the longest, and at work you can need the help of your administrator. It is for 64 services: Amazon Selling Partner API, apaleo, Baidu Netdisk, Bilibili, Bitbucket, Bling, Box, Cal.com, Canva, Canva China, ClickUp MCP, ClosedLoop AI, Conta Azul, Dida365, Discord, Dropbox, eBay, Etsy, Excel, Feishu, Futunn, Helium 10, Help Scout, HubSpot, Indeed, Lark, Lazada, Linear MCP, LinkedIn, LinkedIn Community Management, Linkhut, Longbridge, Mendeley, Microsoft Teams, Microsoft To Do, Miro, Notion MCP, Nuvemshop, Olist Tiny, OneDrive, OpenAlex MCP, ORCID, Oura, Outlook, Outlook Calendar, QuickBooks Online, Reddit, Salesforce, Shopee, Slack Bot, Spotify, Strava, Sunsama MCP, Tencent Docs, TikTok for Business MCP, TikTok Shop, Vimeo, Webex, Withings, Workday, Xero, Zeplin, Zoho Mail, Zoom.
 
-WhatsApp shows the difference. It needs a WhatsApp Business account at Meta and a key from there. Your staff can then send messages from your business number, but they cannot read the messages that come in, or the chats on your phone.
+WhatsApp is an example. With a WhatsApp Business account at Meta and a key from there, your staff sends messages from your business number. What comes in, and the chats on your phone, you read in WhatsApp yourself.
 
-So look at what a service allows before you build on it. Telegram Bot, for example, works as a bot and not as you. Discord cannot send messages, and Discord Bot can. When an account is connected, choose **Custom** to see each thing that an agent can do with it.
+Each service decides what a program can do with it. Telegram Bot, for example, writes as a bot. To send messages on Discord, choose Discord Bot. When an account is connected, choose **Custom** to see each thing that an agent can do with it.
 
 ## Every service
 
@@ -444,7 +452,7 @@ Many services have an MCP server, which is a door for AI agents. Look for "MCP" 
 
 If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar. They cannot change anything at Airbnb or Booking.com this way.
 
-The iCloud calendar is not in the list either. Your staff can use Google Calendar or Outlook Calendar.
+For your calendar, connect Google Calendar or Outlook Calendar. The iCloud calendar is not in the list.
 
 ---
 
@@ -609,7 +617,7 @@ You read one page, one time. The rest went between the agents.
 
 Tell a Manager one time what matters to you. It writes that down, and gives it to the next Worker at the start. If a mistake comes back, ask the Manager to add a check for it to the steps.
 
-An agent that checks can be wrong too. So keep for yourself what is hard to undo. Choose what to review helps you to find it.
+So the work that reaches you is already read, checked and corrected, and you give your time to the few things that are yours to decide. Keep what is hard to undo on that list. Choose what to review helps you to find it.
 
 ---
 
@@ -672,7 +680,7 @@ Download the app on your Mac, press **Set up**, and give your agents the first j
 
 [Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
 
-It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. That is nearly every model since the end of 2020, and the update to macOS 15 is free. The file name still has the older name, Panels.
+It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. That is nearly every model since the end of 2020, and the update to macOS 15 is free. The file is called Panels.
 
 Regular Staff is free. Your agents use the account that you have with an AI company, such as Claude or ChatGPT. See AI accounts.
 
@@ -683,7 +691,7 @@ The app asks where Regular Staff should live:
 - **This Mac.** Your agents work with the files and apps on your Mac, while it is awake. This is ready in about a minute.
 - **My server + this Mac.** Your agents work in the cloud, day and night, also when your laptop is closed. They can work on your Mac too.
 
-You can start with either one. Does my computer have to stay on? helps you to choose.
+You can start with either one. Does my computer have to stay on? helps you to choose. With both, you can also give a single task its own computer in the cloud.
 
 ## This Mac
 
@@ -1684,7 +1692,7 @@ You can also add a package from another person. It is text that your agents foll
 
 Address: https://regularstaff.com/docs/iphone
 
-Work that needs your answer waits for it, so two hours away from your desk can be two hours in which that work does not move. With Regular Staff on your iPhone, you answer from where you are and the work goes on.
+Answer from where you are, and the work goes on. Regular Staff on your iPhone shows you what waits for you and takes new work, on the train or in a queue.
 
 ## Answer what waits
 
@@ -1704,16 +1712,14 @@ You can also start from another app. Share a link, photo, video or file, choose 
 
 ## Connect your iPhone
 
-You need iOS 18 or newer. The app is a beta version, which you get through TestFlight, Apple's app for trying betas.
-
 1. Install Tailscale on your iPhone, and sign in with the same account as on your Mac or server. Tailscale is a private network between your own devices.
-2. [Get Regular Staff for iPhone on TestFlight](https://testflight.apple.com/join/xggptFBx), and open it.
+2. [Get Regular Staff for iPhone on TestFlight](https://testflight.apple.com/join/xggptFBx), and open it. TestFlight is Apple's app for beta versions, and this one runs on iOS 18 or newer.
 3. On your computer, open Regular Staff, go to Settings and choose **Add iPhone**. If your Mac is not ready for other devices yet, the app takes you through that first.
 4. Scan the code with your iPhone, and confirm the connection.
 
 ## Get notifications
 
-Your iPhone can tell you when something needs you. In this version, the notifications come from the browser version of Regular Staff, added to your Home Screen, and not from the app. Notifications has the steps.
+Your iPhone can tell you when something needs you. Add the browser version of Regular Staff to your Home Screen, and the notifications come from there. Notifications has the steps.
 
 Keep both: the app to work in, and the Home Screen version to tell you when to look.
 
@@ -1757,7 +1763,7 @@ To reach Regular Staff from a second computer, set up Your other devices first.
 
 ### An iPhone
 
-On an iPhone, the browser version of Regular Staff tells you, when it is on your Home Screen. In this version, the iPhone app itself does not send notifications.
+Put the browser version of Regular Staff on your Home Screen, and it tells you when something needs you. It does this job for the iPhone app too, so keep both.
 
 1. In the iPhone app, open Settings. The top row shows the address of your Regular Staff. Press and hold it to copy the address.
 2. Open that address in Safari, tap Share, then **Add to Home Screen**.
@@ -1765,7 +1771,7 @@ On an iPhone, the browser version of Regular Staff tells you, when it is on your
 
 ### The Mac app
 
-There is nothing to turn on. Leave the app running: you can close its window. If you quit the app, notifications stop, and the Mac app does not show the missed ones later.
+The Mac app tells you while it runs, and there is nothing to turn on. You can close its window. If you quit it, look in Review when you are back: everything that needs you is there.
 
 ## It tells you once
 
@@ -1807,11 +1813,9 @@ Start something at your desk, and approve it from your phone. Your work is the s
 
 Your agents stay where they are, on your Mac or in the cloud. Each other device opens the same Regular Staff.
 
-## Your own private network
+## Link your devices
 
-Your devices find each other through Tailscale, a free app that makes a private network for them. Sign in to the same account on each device, and it is in. Your Regular Staff is not on the public internet.
-
-You choose who can open your Regular Staff by choosing what is in that network: every device in it can. An account of your own, with only your devices, is the simplest.
+Tailscale, a free app, links your devices, at home and away. Sign in to the same account on each one, and it can open your Regular Staff. Use an account of your own, and it opens on your devices only.
 
 ## Turn it on
 
@@ -1860,7 +1864,9 @@ Your agents can also work on a second computer: see More machines.
 
 Address: https://regularstaff.com/docs/more-machines
 
-Your agents can work on more than one computer: in the cloud and on your Mac, or on two Macs. Regular Staff calls each one a machine. Each machine that you add gives your agents something more:
+Link your computers together, and your agents work across all of them: a server in the cloud, the Mac on your desk, the old Mac in a drawer. You see everything in the same app. Regular Staff calls each computer a machine, and each one that you add starts with your Connections and the permissions that you chose there.
+
+Each one gives your agents something more:
 
 - **Room.** More work runs at the same time than one computer can carry.
 - **Another system.** Your agents work in the cloud, and you want an iPhone app. Your Mac can build it.
@@ -1868,13 +1874,15 @@ Your agents can work on more than one computer: in the cloud and on your Mac, or
 
 The first machine is your home. It keeps your work and starts each step. This page follows one case: the home is your server in the cloud, and you add your Mac for the iPhone app.
 
+For one task, you do not even need a second machine: it can get its own computer in the cloud, and give it back at the end.
+
 ## What stays the same
 
 Your work, Review and the record of what was said and done stay on the home. You use the app as before. The Workers for your iPhone app run on your Mac, and their results come to you in the same place as all the others.
 
 ## Add the machine
 
-You can add a Mac with Apple silicon and macOS 15 or newer, or a Linux server with Ubuntu 24.04 or Debian 13 on an Intel or AMD processor. Both the home and the new machine must be in your Tailscale account. Your other devices explains Tailscale.
+You can add a Mac with Apple silicon and macOS 15 or newer, or a Linux server with Ubuntu 24.04 or Debian 13 on an Intel or AMD processor. Tailscale links them: sign in to the same account on the home and on the new machine. See Your other devices.
 
 If your home is a Mac that other devices cannot reach yet, start on the home: open Settings, Machines, choose **Add a machine**, then **Continue**, and turn on sharing.
 
@@ -1929,6 +1937,54 @@ If your Mac sleeps or is off, the work on it waits. It does not move to another 
 To remove a machine, open Settings, Machines, and select it. Move its work first. If it holds work that is nowhere else, such as code that was not pushed, Regular Staff does not remove it, and shows you where that work is.
 
 If the machine is lost or broken, choose **This machine is gone**. Its work then moves to a machine that you pick. What was only on the lost machine does not come back.
+
+---
+
+# Cloud computers
+
+Address: https://regularstaff.com/docs/cloud-computers
+
+Give a task or a Manager its own computer in the cloud, with one sentence. Your own computer stays free, and the step that is running goes on after you close it.
+
+For example, you tell your Manager: "Let people reset their password. Run this task in the cloud, and show me the plan first." The task gets a computer of its own and works there, not on yours.
+
+## What goes on when your computer is off
+
+If you close your own computer, the cloud computer goes on with the step that is running, for a time. A Codex task can also pause in the middle of that step. New messages and the next step wait for your computer. The work waits, and goes on by itself when your computer is back.
+
+Say you close your laptop while the Worker writes the plan. The cloud computer goes on with the plan for a time, but you see it, and answer it, when your laptop is on again. If work must go on all night or while you travel, see Does my computer have to stay on?
+
+## Start a task in the cloud
+
+Ask an agent to run the task in the cloud. You can also open the task or the Manager, press **Move machine** and choose **Cloud**.
+
+The first time, a card in the chat or on the task page says **Needs a setup**. Press **Set up**. If you started with **Move machine**, the button there says **Set up and move**. One sheet opens with three steps, and a step that you already did is ticked:
+
+- **Fly.io**, the company that runs the cloud computers. You give your email and confirm a code. If you have no account, you make one there.
+- **GitHub**, where the computer gets your code.
+- **Your agent**: for Codex you sign in with ChatGPT, and some other agents use a key.
+
+You set up Fly.io and GitHub once. The agent step is once for each kind of agent, so if you later start another agent, you see that one step again. A task that was waiting then starts by itself.
+
+## You do not look after the computer
+
+Regular Staff makes one computer for each task or Manager that runs in the cloud. It sleeps when there is nothing to do and wakes when you send a message. The computer of a task goes away when the task is done. The computer of a Manager goes away when the Manager moves off it or is deleted.
+
+To see your cloud computers and what each one does, open Settings, Machines, **Cloud**. To use a second computer that you own, see More machines.
+
+## What is on it
+
+It gets your code from GitHub, the files of the task and your access to GitHub, so push the code that it must start from. Your lasting sign-ins to ChatGPT and Fly.io stay at home, but an agent that uses a key can read that key while it runs.
+
+## Push what you want to keep
+
+When the reset works, tell the Worker to push it, so that a copy is on GitHub. Until then, the work is only on the cloud computer.
+
+Regular Staff does not delete a computer that holds work which is not pushed. Only you can delete it, after you see the list of that work. But if the computer itself is lost, the work that was not pushed is lost with it. The conversation and the pushed work stay, and you can start on a new computer.
+
+## What you pay
+
+You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. Watch what you use at Fly.io, because Regular Staff sets no spending limit on it.
 
 ---
 
@@ -2126,21 +2182,23 @@ All agents on one account share its limits. Costs and limits shows how to see wh
 
 Address: https://regularstaff.com/docs/permissions
 
-Your agents get on with the job. You choose what they ask you first, and you can change it on any day.
+You choose in one place what your agents can do in your accounts and what they ask you first. Every agent starts with that choice, whichever computer it works on, and you can change it on any day.
 
-In a new account, such as your mail, they ask before each change from the start. GitHub is the exception. For the computer that they work on, pick one of these:
+## In your accounts
+
+Open **Settings**, then Connections. For each account you choose what your agents must ask you. A new account, such as your mail, starts on **Ask before changes**: reading goes ahead, and a change asks first. GitHub starts on **No permissions**, so agents push their code without a question. You can set it to **Ask before changes** too.
+
+## On the computer
+
+Your agents get on with the job here too, with the files and programs of the computer that they work on. Pick how:
 
 | You choose | What happens |
 | --- | --- |
-| **They go ahead** | Claude Code and Codex start this way, with full access to the computer. It is a mode that both programs have. You are asked about a plan, a design or a result, and not about each command. |
+| **They go ahead** | Claude Code and Codex start this way, with full access to the computer. You are asked about a plan, a design or a result, and not about each command. |
 | **They ask first** | [Claude Code asks you](#make-claude-code-ask) before it changes a file or runs most commands. |
 | **They go ahead, except where you say** | [A rule](#set-a-rule-for-one-command) keeps single commands for you, in Claude Code and in Codex. |
 
 You also choose [what is there for them to use](#choose-what-an-agent-can-reach).
-
-## Choose what your accounts ask
-
-In **Settings**, Connections, you choose for each account what your agents must ask you. A new account, such as your mail, starts on **Ask before changes**: reading goes ahead, and a change asks first. GitHub starts on **No permissions**, so agents push their code without a question. You can set it to **Ask before changes** too.
 
 ## Make Claude Code ask
 
@@ -2203,7 +2261,7 @@ An agent works with the files, sign-ins and tools of the computer that it is on.
 - **Connect only what your agents need.** Every agent on every computer can use an account in Connections. Choose there what must ask you first.
 - **Give a key that can only read,** if the job only reads. When an agent needs a key, a card appears in its chat. What you type there stays out of the chat, and a script that uses the key can read it.
 - **Use a second GitHub account.** Invite it only to the code that the agents work on, and connect that one.
-- **Give the agents a computer of their own,** such as a spare Mac or a server in the cloud. Install it there, and use it from your own computer and phone.
+- **Give the agents a computer of their own,** such as a spare Mac, a server in the cloud or a cloud computer for one task. For the first two, install Regular Staff there, and use it from your own computer and phone.
 
 ## How this fits with your reviews
 
@@ -2253,7 +2311,7 @@ Our [privacy page](https://regularstaff.com/privacy) covers the iPhone app, the 
 
 ## Who can open it
 
-You, from your own devices. Your phone and your other computers reach Regular Staff through a private network that you make for them, and not over the public internet. Your other devices shows how you choose what is in it.
+You, from your own devices. Tailscale links them to your Regular Staff, and it is not on the public internet. Your other devices shows how you choose what is in it.
 
 If you share the computer itself with other people, run Regular Staff under a user account of your own. What runs under the same account can read your work, as your agents do.
 
@@ -2360,7 +2418,7 @@ Regular Staff is free. For the agents, you pay only your AI company, on the acco
 
 You can see how much your agents use and how much is left, and you can [get more out of your plan](#get-more-out-of-your-plan).
 
-You can also run your agents in the cloud. You then pay for the server, at the company where you rent it.
+You can also run your agents in the cloud. You then pay for the server, at the company where you rent it. For a cloud computer for one task, you pay Fly.io, and you see and watch that cost there.
 
 ## The same work uses about as much as in any other app
 
@@ -2383,7 +2441,7 @@ All your agents use your account: The Boss, your Managers and your Workers. They
 
 The work waits, and it is not lost. The agent stops and says that the limit was reached, and when it resets if your AI company says so.
 
-A Worker that stopped this way shows an error and **does not start again by itself**. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same Ticket and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
+A Worker that stopped this way shows an error and waits for you. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same Ticket and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
 
 If you cannot wait, choose another model that still has room in the chat with The Boss or a Manager. They can restart the Worker on it for you.
 
@@ -2412,7 +2470,7 @@ It tells you how much more work you can give out. For another agent, look at the
 
 Address: https://regularstaff.com/docs/does-my-computer-have-to-stay-on
 
-Run your agents in the cloud, and they work day and night with your laptop closed. On your Mac, they work while it is awake. You can also use both.
+Run your agents in the cloud, and they work day and night with your laptop closed. On your Mac, they work while it is awake. You can also link both, and use them from the same app.
 
 You give out work and answer from your Mac, your phone or another device. That device can be off in between, and the work goes on.
 
@@ -2423,6 +2481,10 @@ A customer writes at 3 in the morning, and the answer is ready when you get up. 
 The cloud is a Linux server that you rent, and the app sets it up for you: choose **My server + this Mac**, and give the server's address and password. You type no commands. You pay the company that you rent it from, and we do not run it for you. Install it says which server to choose.
 
 Your Mac can work too. Say yes when the app asks "Should agents work on this Mac too?", and your agents can use it for what only a Mac can do, such as an iPhone app. See More machines.
+
+## A cloud computer for one task
+
+One task can have a computer of its own in the cloud. Say: "Run this task in the cloud." Regular Staff makes the computer, and it goes away when the task is done. If you close your laptop, it goes on for a time with the step that is running, and the next step starts when your laptop is open again. See Cloud computers.
 
 ## On your Mac
 
@@ -2442,7 +2504,7 @@ Choose **This Mac** to try it today. Choose **My server + this Mac** for work at
 
 Address: https://regularstaff.com/docs/how-is-this-different-from-claude-code-or-codex-alone
 
-Claude Code and Codex are agents. Regular Staff is not one more agent. It is an app that runs them, on your Mac or in the cloud, and makes them work for you like staff: other agents find the work, hand it out, check it, and learn how you like it. So you work at a higher level, and go into the detail where you want to.
+Claude Code and Codex are agents. Regular Staff is the app that runs them, on your Mac or in the cloud, and makes them work for you like staff: other agents find the work, hand it out, check it, and learn how you like it. So you work at a higher level, and go into the detail where you want to.
 
 ## Why
 
@@ -2491,7 +2553,7 @@ Yes, if your plan includes Claude Code, which is Anthropic's agent, or Codex, wh
 
 ## Why
 
-Regular Staff has no AI of its own. It runs Claude Code and Codex, signed in as you, and their work counts against your plan, as when you use them yourself.
+Regular Staff works with the AI that you already pay for. It runs Claude Code and Codex, signed in as you, and their work counts against your plan, as when you use them yourself.
 
 A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. Costs and limits says more.
 
@@ -2515,7 +2577,7 @@ For other agents and for API keys, see AI accounts.
 
 Address: https://regularstaff.com/docs/can-i-use-it-on-windows
 
-Yes, in your browser. Your agents work in the cloud or on a Mac, and you do everything from your PC. There is no app for Windows itself.
+Yes, in your browser. Your agents work in the cloud or on a Mac, and you do everything from your PC.
 
 ## Why
 
@@ -2595,20 +2657,17 @@ A long command that the agent runs in the background can go on after the agent s
 
 Address: https://regularstaff.com/docs/does-it-release-things-without-asking-me
 
-No. With the Coding package, your agents are told to add finished work to your code, and to leave the release to you.
+No. You choose what waits for your yes. With the Coding package, your agents add finished work to your code and are told to leave the release to you.
 
 Say you ask for a button on your website that copies the link of a page. A Worker builds it and puts it into your project's code. This is called a merge. There it stops. Your visitors get the button when you release it.
 
 In some projects, a merge publishes by itself: the code goes in, and the website changes. There the merge is the release, so the Worker is told to ask you before it merges. Its Manager is also told to ask before a release.
 
-## Make it certain
+## Choose what waits for you
 
-Keep the keys that publish your product to yourself. An agent cannot use a key that it cannot reach. Permissions shows how to choose what it can reach. With a key in reach, the agent follows its written instructions, and it can miss one, as a person can.
-
-Two more choices:
-
-- **If a merge publishes, tell your Manager.** Keeping keys away does not stop this, because the agent needs no key to merge.
-- **To see each change before it goes in, ask for that.** Tell your Manager: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
+- **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. With a key in reach, your agents go by their written instructions. Permissions shows how to choose what it can reach.
+- **See each change before it goes in.** Tell your Manager: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
+- **If a merge publishes, tell your Manager.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**.
 
 When you add the Coding package, the Manager asks what must always wait for you. That is a good time to say all this.
 
@@ -2624,7 +2683,7 @@ The AI that does the work is not free. You pay your AI company for it, as you do
 
 ## Why you pay your AI company
 
-Regular Staff sells no AI. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
+Regular Staff works with the AI that you already pay for. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
 
 A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. Costs and limits says more. If you sign in with an API key, you pay for each use instead of a plan.
 
@@ -2687,7 +2746,7 @@ Twenty agents can be harder on you than one, if you must follow them all. So the
 Bots are ahead in these:
 
 - **Help inside your chat apps.** You write to many bots in an app such as WhatsApp or Slack, and some can also buy things for you.
-- **A cloud that comes with it.** Many bots run on a computer of their maker. With Regular Staff, you rent the server yourself, and the app sets it up.
+- **No computer of your own.** Many bots run in the cloud. Regular Staff runs on your Mac, or on your own Linux server if the work must go on day and night.
 - **A quick start.** With many bots there is nothing to install, and many know more daily tasks on the first day.
 
 Mail and calendar are not a reason to choose a bot: your staff can look after them too. You connect your accounts, from more than 1,700 services, and you choose what must ask you first. A Manager can also start work by itself, for example each morning.
@@ -2698,9 +2757,9 @@ Review steps are not ours alone. [Hermes Agent](https://hermesagent.com/docs/use
 
 In Regular Staff, the check is there from the first job, for any kind of work. You do not set up a board or a main task for it. And the one that checks learns: a Manager writes down what you tell it, and checks the next work against that.
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
-Regular Staff is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. On your Mac, it is ready in about a minute. You use your own account with an AI company. Regular Staff is free, and you pay that company.
+With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. On a Mac, it is one download, and the app installs the rest in about a minute. You use your own account with an AI company. Regular Staff is free, and you pay that company.
 
 On Windows, you open it in a browser. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
@@ -2762,7 +2821,7 @@ You can still open the Worker at any time, to read along or talk to it.
 
 ## With ten jobs
 
-Many coding apps can make a plan first too. Some can also hold work at steps. [Warp Factories](https://docs.warp.dev/factories/blueprints/gates/) is a cloud service where a team runs its work through steps and approvals. [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md) has Workflows, an experimental feature that you turn on, where you or an agent write the steps as a script. With the Coding package of Regular Staff, the steps are there from your first job, with no script to write.
+Many coding apps can make a plan first too. Some can also hold work at steps. [Warp Factories](https://docs.warp.dev/factories/blueprints/gates/) is a cloud service where a team runs its work through steps and approvals. [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md) has Workflows, an experimental feature that you turn on, where you or an agent write the steps as a script. With the Coding package of Regular Staff, the steps are there from your first job, on your own computer, with no script to write.
 
 Each job has a set of steps, called stages, and each step has a Reviewer: you, a Manager, another agent or None. A Manager is an agent that reads a result, and approves it or sends it back. With None, the work goes on at once.
 
@@ -2771,12 +2830,6 @@ When a job comes back every day, a Manager can start it, check it and use what y
 You also do not have to bring every job yourself. A Manager can find the bugs in the mail from your users and in your error reports, and put the worst first.
 
 The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day. It can use the accounts that you connect, and it can start the work by itself. You do not have to teach it first: the Manager learns the work with you.
-
-## On your Mac, in the cloud, or both
-
-Regular Staff is an app that you download. Run your agents on your Mac, with your files and apps. Run them in the cloud, and ten jobs go on day and night with your laptop closed. You rent a server, give the app its address and password, and the app sets it up.
-
-You answer from your Mac, your phone or a browser, and it is the same Review everywhere.
 
 ## The app is designed for a clear head
 
@@ -2788,7 +2841,7 @@ Choose a coding app for these:
 
 - **You want a terminal or an editor.** Your agents and your own work are in one window.
 - **You review code line by line.** Many coding apps have better tools for this.
-- **You want the cloud as part of the price.** Some coding apps host the agents for you. With Regular Staff, you rent the server yourself, and the app sets it up.
+- **You want agents in the cloud.** Some coding apps run them there. Regular Staff runs on your Mac, or on your own Linux server if the work must go on day and night.
 - **You want an app for Windows or Android.** Several have one. Regular Staff opens in a browser there.
 
 You can steer an agent in Regular Staff too. Open the Worker, see each step, and write to it while it works.
@@ -2813,9 +2866,9 @@ You can also use both. Regular Staff runs Claude Code and Codex with your own ac
 
 For a closer look at one app, read Regular Staff and Claude desktop, Regular Staff and ChatGPT with Codex, Regular Staff and Conductor, Regular Staff and T3 Code, Regular Staff and Orca, Regular Staff and Herdr, Regular Staff and Warp, or Regular Staff and Paradev. For an assistant that acts for you, see Regular Staff and AI bots.
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
-A Mac with an Apple chip, or a server in the cloud, and the AI plan that you have. Regular Staff is free. Install it takes you through both. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
+With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. You use the AI plan that you have, and Regular Staff is free. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
 _Checked on 25 December 2026. The links go to each maker's own pages._
 
@@ -2863,9 +2916,9 @@ You can tell The Boss: "Look after the mail from my customers. Show me the answe
 
 Choose it if you want one assistant inside your chat apps. You cannot message Regular Staff from there. OpenClaw also has more that is ready for daily tasks on the first day. It installs on [Windows](https://docs.openclaw.ai/platforms/windows), and it has an [Android app](https://docs.openclaw.ai/platforms/android).
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
-Regular Staff is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. On Windows, you open it in a browser. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
+With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
 _Checked on 25 December 2026. What we say about OpenClaw comes from its [website](https://openclaw.ai/) and its [docs](https://docs.openclaw.ai/). It changes often, so check there for what is new._
 
@@ -2909,7 +2962,7 @@ The jobs do not have to be code. A Manager can look after the bookings that come
 
 Hermes, from Nous Research, remembers you from one talk to the next, and writes down how it solved a problem so that it can do it again. You can write to it in [more than 20 chat apps](https://hermesagent.com/compare). It can stay on in [Hermes Cloud](https://hermesagent.com/) while your laptop is closed. It runs on Windows, works with hundreds of models, and has iPhone and Android apps that [notify you](https://hermesagent.com/docs/user-guide/mobile). Before it runs a command that looks dangerous, it [checks it](https://hermesagent.com/docs/user-guide/security), and asks you when it is not sure.
 
-Regular Staff is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. You write to your staff in the app, and not in a chat app. On Windows, you open it in a browser. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
+Regular Staff has no cloud of its own and no chat apps. With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
 ## You can have both
 
@@ -2954,18 +3007,18 @@ Now say you have ten such jobs. A Manager answers the steps that you gave to it.
 
 Your dot is an agent in ChatGPT that stays on. For quick help in your day, it is the better choice:
 
-- You install nothing. It has its own computer in OpenAI's cloud.
+- You install nothing. It has its own computer in OpenAI's cloud, so it works while your computer is off.
 - It can use the apps that you connect to it.
 - You can call it, or write to it in Slack.
 - It is in the ChatGPT app on your phone. Our iPhone app is a beta.
 
 It can build software too, also on your own computer if you connect it. It comes with [ChatGPT Plus, Pro and business plans](https://learn.chatgpt.com/docs/dots#access).
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
 Your agents work on your own computer, with your own sign-in. Use Codex, Claude Code or another of twenty agents. Regular Staff is free, and you pay your AI company.
 
-Regular Staff is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up.
+With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night.
 
 ## Keep your dot
 
@@ -3012,11 +3065,11 @@ Duet watches your mail and calendar and can [start work before you ask](https://
 
 Choose it if you want help with messages, meetings and admin today, with nothing to set up.
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
 Regular Staff is free. It runs agents such as Claude Code and Codex, with your own account. Duet comes with the [Pro, Max, Ultra and Team plans](https://claude.com/pricing) of Claude. As of today, Anthropic [does not offer it](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) on plans billed in the European Economic Area, the UK or Switzerland.
 
-Regular Staff is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
+With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
 ## You can use both
 
@@ -3081,9 +3134,9 @@ Choose Muse for errands and personal goals. It does these things better than we 
 
 Meta opens Muse country by country, so check that you can get it where you live.
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
-Regular Staff is free, and you use your own AI account. It is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
+Regular Staff is free, and you use your own AI account. With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
 ## Which one to choose
 
@@ -3091,7 +3144,7 @@ Regular Staff is free, and you use your own AI account. It is an app that you do
 | --- | --- | --- |
 | **Give it** | Errands, plans and personal goals | Your work, such as a shop, its mail and its website |
 | **You say yes** | Before actions such as sending and buying | At the steps that you choose, such as the plan and the result |
-| **The work runs on** | Its own computer in the cloud | Your Mac, a cloud server that you rent, or both |
+| **The work runs on** | Its own computer in the cloud | Your Mac or a Linux server |
 | **You pay** | Nothing for most needs, or a Muse plan | Nothing for the app. You pay your AI company |
 
 Keep Muse for your errands, and give your shop to Regular Staff.
@@ -3141,7 +3194,7 @@ The newsletter also needs a text each week. Tell the same Manager, and it can st
 
 Choose Manus if you want something made, with little to set up:
 
-- **Nothing to install.** Its cloud version comes with the computer that does the work.
+- **Nothing to install.** In its cloud version, the work goes on while your computer is off.
 - **A website from one description.** It can [build the site, host it and publish it](https://manus.im/docs/website-builder/getting-started), and you can click a part of the page to change it.
 - **Slides and video.** It has ready tools for [slides](https://manus.im/docs/features/slides) and [video](https://manus.im/docs/features/video-editor).
 - **More devices.** It has [apps](https://manus.im/download) for iPhone, Android and Windows. Our iPhone app is a beta, and on Android and Windows you use Regular Staff in a browser.
@@ -3152,10 +3205,10 @@ Choose Manus if you want something made, with little to set up:
 | --- | --- | --- |
 | **Good for** | Having the thing made for you | A project that goes on, with checks at the steps that you chose |
 | **Who does the work** | The Manus agent | Agents such as Claude Code and Codex |
-| **Where it runs** | Its cloud, or your computer | Your Mac, a cloud server that you rent, or both |
+| **Where it runs** | Its cloud, or your computer | Your Mac or your Linux server |
 | **What you pay** | A free plan, or [paid plans](https://help.manus.im/en/articles/11711111-what-is-the-current-membership-pricing-for-manus) with more credits. With [your own API key](https://manus.im/docs/models/manus-flex) (beta), your provider bills the model | Nothing for the app. You pay your AI company |
 
-Choose Manus to get a site, a deck or a video made for you. Choose Regular Staff for the work that goes on: your website, your newsletter, your mail. It is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up.
+Choose Manus to get a site, a deck or a video made for you. Choose Regular Staff for the work that goes on: your website, your newsletter, your mail. With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night.
 
 You can use both: Manus for your decks, and Regular Staff for your project.
 
@@ -3167,7 +3220,7 @@ _Checked on 25 December 2026. What we say about Manus comes from its [website](h
 
 Address: https://regularstaff.com/docs/regular-staff-and-lindy
 
-Lindy takes office work off your plate, in its cloud. Regular Staff is an app that gives you a staff of your own, for your website, your mail and your projects: agents do the work, and a Manager checks it and learns how you like it.
+Lindy takes office work off your plate, in its cloud. Regular Staff is a staff on your own computer, for your website, your mail and your projects: agents do the work, and a Manager checks it and learns how you like it.
 
 ## Lindy can work on your website too
 
@@ -3203,7 +3256,7 @@ Your staff can also do your mail and your reports. Connect your mail and tell Th
 
 [Lindy](https://www.lindy.ai/) is an "AI employee" for the work of a business, such as email, meetings, sales and reports. It is ahead in these:
 
-- **Its cloud comes with it.** You install nothing and rent no server.
+- **It is ready in minutes.** It runs in the cloud, so your own computer can be off.
 - **It works where your business works.** It connects to more than 3,000 tools. Regular Staff has more than 1,700 services. You can text it, or ask it in Slack or Teams.
 - **It can talk.** It makes and answers phone calls, and it takes notes in your meetings.
 
@@ -3213,7 +3266,7 @@ Your staff can also do your mail and your reports. Connect your mail and tell Th
 
 **Regular Staff** is free. You pay your AI company, such as Anthropic for Claude or OpenAI for ChatGPT, and the work counts against your plan there.
 
-Regular Staff is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. On Windows, you open it in a browser. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
+With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
 You can also keep both: Lindy for your calls and your meetings, and Regular Staff for your website, your mail and your projects.
 
@@ -3225,7 +3278,7 @@ _Checked on 25 December 2026. What we say about Lindy comes from its [website](h
 
 Address: https://regularstaff.com/docs/regular-staff-and-grok-bot
 
-Grok Bot puts AI teammates in your team chat, and they work in the cloud. Regular Staff is an app that gives you a staff of your own: agents such as Claude Code or Codex do the jobs, and a Manager checks them and learns how you like things. You see the plans and results that you choose.
+Grok Bot puts AI teammates in your team chat, and they work in the cloud. Regular Staff is a staff on your own computer: agents such as Claude Code or Codex do the jobs, and a Manager checks them and learns how you like things. You see the plans and results that you choose.
 
 ## One change, with each of them
 
@@ -3259,7 +3312,7 @@ Your staff can do the rest too. Connect your mail, and a Manager can answer peop
 
 [Grok Bot](https://grok.com/product/bot) is from xAI. You give a Bot its job in chat, and it works on a computer in the cloud. Before some actions it [shows you a card and waits for your OK](https://docs.grok.com/grok-bot/approvals-security-and-privacy), and you can set rules for this. In these points it is ahead of us:
 
-- **Its cloud comes with it.** You rent no server and install nothing. Like your staff, a Bot can start work at a set time, or [when something happens in an app that you use](https://docs.grok.com/grok-bot/skills-routines-and-automations).
+- **It needs no computer of yours.** It works in the cloud, day and night. Like your staff, a Bot can start work at a set time, or [when something happens in an app that you use](https://docs.grok.com/grok-bot/skills-routines-and-automations).
 - **It works where your team talks.** It joins Slack and Teams, and you can add it to a meeting.
 - **It learns when you show it.** Show a Bot a task once, and it can save the steps and do them again.
 - **It has ready Bots** for work such as sales and support.
@@ -3269,7 +3322,7 @@ Your staff can do the rest too. Connect your mail, and a Manager can answer peop
 
 Keep Grok Bot for your team chat, and give your project to Regular Staff. If you have a Grok Build plan, Grok Build is one of the agents that Regular Staff can run.
 
-Regular Staff is free, and you pay your AI company on your own account. It is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. To start, Install it.
+Regular Staff is free, and you pay your AI company on your own account. With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. To start, Install it.
 
 _Checked on 25 December 2026. What we say about Grok Bot comes from its [product page](https://grok.com/product/bot), its [docs](https://docs.grok.com/grok-bot/overview) and its [changelog](https://grok.com/product/bot/changelog). It changes often, so check there for what is new._
 
@@ -3333,7 +3386,7 @@ Decide which part you want: to run the company, or to decide on the work.
 
 You can also use both: keep your company in Paperclip, and give the changes to your shop to Regular Staff.
 
-Run your Regular Staff on your Mac, in the cloud, or both. In the cloud, your agents work day and night with your laptop closed: you rent a server, and the app sets it up.
+When you run either one yourself, the computer that runs your agents must stay on.
 
 _Checked on 25 December 2026. What we say about Paperclip comes from its [docs](https://docs.paperclip.ing/) and its [repository](https://github.com/paperclipai/paperclip). It changes often, so check there for what is new._
 
@@ -3383,13 +3436,13 @@ It is made for working close to the job, as its [guide](https://code.claude.com/
 - You comment on a changed line, and Claude makes the change.
 - You watch your app run beside the chat.
 - You can have it ask before each edit and command.
-- Cloud sessions go on when your computer is off, with no server to rent.
+- Cloud sessions go on when your computer is off.
 - It runs on Windows, macOS and Linux (in beta), with [iPhone and Android apps](https://code.claude.com/docs/en/mobile).
 - It works with your calendar, messages and other connected apps.
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
-Regular Staff is free, and you pay your AI companies as before. It is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. On Windows, you open it in a browser. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
+Regular Staff is free, and you pay your AI companies as before. With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
 _Checked on 25 December 2026. What we say about Claude desktop comes from Anthropic's [docs](https://code.claude.com/docs/en/desktop). It changes often, so check there for what is new._
 
@@ -3437,16 +3490,16 @@ Codex can do other work for you too. Tell The Boss: "Every Friday, write the new
 In the ChatGPT app, you choose [Codex in the sidebar](https://learn.chatgpt.com/docs/app) to work on code. Stay there if you like to steer each chat yourself, or if these matter to you:
 
 - **One app for all of it.** Chat, office files and code are in one place.
-- **A cloud with no server to rent.** Tasks in [Codex Cloud](https://learn.chatgpt.com/docs/cloud) go on while your computer sleeps.
+- **Work while your computer sleeps.** Tasks in [Codex Cloud](https://learn.chatgpt.com/docs/cloud) go on.
 - **Windows.** The app runs on your Windows PC.
 - **A second AI before risky actions.** By default, [a second AI checks](https://learn.chatgpt.com/docs/permission-modes) an action that needs approval, before Codex does it.
 
 ## Which one to choose
 
 - **Choose Regular Staff** if you want more done than you can steer yourself, on code or other work. It also runs Claude Code, and the work of both agents waits in one Review.
-- **Choose ChatGPT** if you like to steer each chat, or if you want a Windows app, a cloud that OpenAI runs, or the second AI that checks actions.
+- **Choose ChatGPT** if you like to steer each chat, or if you need a Windows app, cloud tasks or the second AI that checks actions.
 
-Regular Staff is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you. In the [ChatGPT phone app](https://learn.chatgpt.com/docs/mobile), you can approve what Codex asks to do and read the changed code.
+With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you. In the [ChatGPT phone app](https://learn.chatgpt.com/docs/mobile), you can approve what Codex asks to do and read the changed code.
 
 _Checked on 25 December 2026. What we say about ChatGPT comes from OpenAI's [docs](https://learn.chatgpt.com/docs/app). It changes often, so check there for what is new._
 
@@ -3486,7 +3539,7 @@ The work does not have to be code. A Manager can also look after the mail of you
 ## What Conductor does better
 
 - **The code is in front of you.** You read each change and [comment on its lines](https://www.conductor.build/docs/guides/review-and-merge). One button has an agent open the pull request, repair failed checks and merge it.
-- **It has a cloud of its own.** With a [Pro, Teams or Enterprise plan](https://www.conductor.build/docs/cloud/faq), agents [keep running when you close your Mac](https://www.conductor.build/docs/cloud), and you rent no server.
+- **Agents can run in its cloud.** With a [Pro, Teams or Enterprise plan](https://www.conductor.build/docs/cloud/faq), they [keep running when you close your Mac](https://www.conductor.build/docs/cloud).
 - **A team can share the work.** In the cloud, teammates [open the same chats](https://www.conductor.build/docs/cloud/collaboration) and write to the agents.
 
 ## What part do you want to play?
@@ -3494,9 +3547,9 @@ The work does not have to be code. A Manager can also look after the mail of you
 - **You want to be in the work:** in each chat, in the changed lines and in the pull request. Choose Conductor.
 - **You want the work done for you,** checked before you see it, with your yes where it matters: is this the right plan, and is this the right result? Choose Regular Staff.
 
-## How you run Regular Staff
+## What you need for Regular Staff
 
-Regular Staff is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
+With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
 To try it, install Regular Staff and give it one change that you can check yourself.
 
@@ -3568,7 +3621,7 @@ Choose T3 Code if you like to steer each thread yourself. It does these things b
 | **On a phone** | iPhone and Android apps | An iPhone beta, or the browser |
 | **On Windows** | An app | The browser, with the agents on a Mac or Linux server |
 
-Regular Staff is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up.
+With either one, the computer that runs your agents must stay on. For Regular Staff, a Linux server can do that day and night.
 
 _Checked on 25 December 2026. What we say about T3 Code comes from its [website](https://t3.codes/) and its [docs](https://t3.codes/docs). It changes often, so check there for what is new._
 
@@ -3618,7 +3671,7 @@ The shop also has mail to answer and orders to follow. A Manager can look after 
 
 **Choose Orca** if you like to be in the work: to open each agent's copy, edit the code yourself and steer. Choose it too if you want your team to ask for jobs in Slack.
 
-**Choose Regular Staff** if you would sooner say what you want, decide at the steps that matter to you and leave the running to a Manager. It is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
+**Choose Regular Staff** if you would sooner say what you want, decide at the steps that matter to you and leave the running to a Manager. With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
 _Checked on 25 December 2026. What we say about Orca comes from its [website](https://orca.dev/) and its [docs](https://orca.dev/docs). It changes often, so check there for what is new._
 
@@ -3674,7 +3727,7 @@ The work does not have to be code. A Manager can also look after your mail, and 
 
 If you like to be in each terminal, see each command and steer as you go, use Herdr.
 
-If you want to say what you want, and get it back checked, use Regular Staff. It is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
+If you want to say what you want, and get it back checked, use Regular Staff. With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
 _Checked on 25 December 2026. What we say about Herdr comes from its [website](https://herdr.dev/), its [phone page](https://herdr.dev/mobile/) and the [description of the app](https://github.com/herdrdev/herdr-app#readme). It changes often, so check there for what is new._
 
@@ -3728,7 +3781,7 @@ The work does not have to be code. A Manager can also collect your receipts from
 
 It [costs money](https://www.warp.dev/pricing) for each hour that an agent works, plus the AI model, and a ChatGPT or Claude plan [does not work there](https://docs.warp.dev/factories/harnesses/). To start, its site asks you to [request early access](https://www.warp.dev/factories).
 
-Regular Staff is free, and you pay your AI company, with the plan that you may have already. It is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. Your code must be on GitHub.
+Regular Staff is free, and you pay your AI company, with the plan that you may have already. With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. Your code must be on GitHub.
 
 ## Which one to choose
 
@@ -3783,7 +3836,7 @@ The work does not have to be code. A Manager can also answer the customers who a
 ## Where Paradev is better
 
 - **Close to the code.** You read each change, edit files and merge the pull request inside the app.
-- **A cloud of its own.** Its paid plans have [cloud workspaces](https://docs.paradev.com/cloud-workspaces). With Regular Staff, you rent the server yourself, and the app sets it up.
+- **With your computer off.** Its paid plans have [cloud workspaces](https://docs.paradev.com/cloud-workspaces). Regular Staff runs on your Mac, or on your own Linux server if the work must go on day and night.
 - **On your phone.** It has [apps for iPhone and Android](https://docs.paradev.com/mobile), where you can comment on single lines. They need the Pro plan. With Regular Staff, you use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 - **For a team,** and on Intel Macs.
 
@@ -3793,7 +3846,7 @@ Paradev is [free for one person](https://paradev.com/pricing) on their own compu
 
 **Choose Paradev** if you like to have your hands in the code, work in a team, or need the work to go on while your computer is off.
 
-**Choose Regular Staff** if you want the work done for you and checked before you see it, on code and on all other work. It is an app that you download. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and the app sets it up. From Windows, you use it in a browser.
+**Choose Regular Staff** if you want the work done for you and checked before you see it, on code and on all other work. With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. From Windows, you use it in a browser.
 
 You can also keep both: write the code that you care most about in Paradev, and give Regular Staff the other jobs. Your plan's limits count for both.
 
@@ -3967,4 +4020,4 @@ Not you, for now:
 - **Script.** A small program of an agent that looks at a connected account on a timer. See Schedules.
 - **Machine.** A computer that your agents work on. See More machines.
 - **Home.** Where your Regular Staff lives and your work is kept: your Mac, or your server in the cloud. See Does my computer have to stay on?
-- **The cloud.** A Linux server that you rent and the app sets up, so that your agents work with your laptop closed. See Install it.
+- **The cloud.** A server that you rent and the app sets up, so that your agents work with your laptop closed, or a computer for one task. See Install it and Cloud computers.
