@@ -29,7 +29,7 @@
   {#if email.files.length}
     <div class="files">
       {#each email.files as { index, name, byte_count } (index)}
-        {#if filesOpen}<a class="file" href={fileHref(index)} download={name}>{@render file(name, byte_count)}</a>{:else}<span class="file">{@render file(name, byte_count)}</span>{/if}
+        {#if filesOpen}<a class="file email-file" href={fileHref(index)} download={name}>{@render file(name, byte_count)}</a>{:else}<span class="file">{@render file(name, byte_count)}</span>{/if}
       {/each}
     </div>
   {/if}
@@ -57,7 +57,7 @@
   .body { white-space:pre-wrap; overflow-wrap:anywhere; font-size:15px; line-height:1.62; }
   .files { display:flex; flex-wrap:wrap; gap:var(--space-2); margin-top:18px; }
   .file { display:flex; align-items:center; gap:9px; max-width:100%; padding:var(--space-2) var(--space-3); border-radius:var(--radius-md); background:rgb(var(--lift-rgb) / 6%); color:var(--tone-primary); font-size:13px; text-decoration:none; }
-  a.file:hover { background:rgb(var(--lift-rgb) / 10%); }
+  .email-file { position:relative; isolation:isolate; }
   .file b { overflow:hidden; font-weight:500; color:var(--tone-strong); text-overflow:ellipsis; white-space:nowrap; }
   .file small { color:var(--tone-tertiary); font-size:var(--type-small); white-space:nowrap; }
   .other { margin:var(--space-4) 0 0; color:var(--tone-secondary); font-size:13px; overflow-wrap:anywhere; }

@@ -42,7 +42,5 @@
   [data-tone="good"] svg { color:var(--accent-done); }
   [data-tone="bad"] svg { color:var(--accent-error); }
   [data-tone="warn"] svg { color:var(--accent-attention); }
-  .spin { animation:spin .9s linear infinite; }
-  @keyframes spin { to { transform:rotate(360deg); } }
-  @media (prefers-reduced-motion:reduce) { .spin { animation-duration:3s; } }
+  .spin { animation:panels-spin var(--motion-loop-spin) linear infinite; }
 </style>
