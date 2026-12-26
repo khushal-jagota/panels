@@ -1,7 +1,15 @@
 ---
-description: Connect an account once, and decide what your agents must ask you about.
+description: Your staff can do what you do on your computer and in your accounts, or only the part that you allow.
 ---
-Connections lets your agents use your mail, your calendar, your code on GitHub and other services. You connect an account once, every agent can use it, and you decide what must wait for you. Regular Staff uses the login for the agent and does not give it to the agent.
+Your staff can do what you do on your computer and in your accounts, or only the part that you allow. You connect an account once, such as your mail, your calendar or your code on GitHub, and every agent can use it. Regular Staff uses the login for the agent and does not give it to the agent.
+
+How much you allow is your choice:
+
+- **All of it.** Your agents read, write, send and change things without a question. You have the least to do.
+- **Some of it.** They read freely, and ask you before they change something. A new account starts this way, except GitHub.
+- **A small part.** You allow single tools, and turn off the rest. For the computer itself, [[Permissions]] shows how to allow less.
+
+You can start small and allow more when you see how the work goes.
 
 ## Why it exists
 
