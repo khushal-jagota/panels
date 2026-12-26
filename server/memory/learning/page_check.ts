@@ -68,21 +68,29 @@ export function remarks_and_summary(content: string): { remarks: string; summary
 const point_of = (page: string) =>
   one_line([...(page.match(/^(type|title):.*$/gm) ?? []), above_timeline(page)].join('\n'));
 
+/** These have no space between words. */
+const JOINED_WORDS =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 /** Each piece is there, in this order and with whole words. */
 function has_in_order(message: string, pieces: readonly string[]): boolean {
   let from = 0;
   return pieces.every((piece) => {
     for (let at = message.indexOf(piece, from); at >= 0; at = message.indexOf(piece, at + 1)) {
       from = at + piece.length;
-      const cuts_a_word = (where: number) =>
-        /^[\p{L}\p{N}]{2}$/u.test(message.slice(where - 1, where + 1));
+      const cuts_a_word = (where: number) => {
+        const around = message.slice(where - 1, where + 1);
+        return /^[\p{L}\p{N}]{2}$/u.test(around) && !JOINED_WORDS.test(around);
+      };
       if (!cuts_a_word(at) && !cuts_a_word(from)) return true;
     }
     return false;
   });
 }
 /** A model leaves out a sentence in the middle, with or without a mark for it. */
-function are_words_of(messages: readonly string[], words: string): boolean {
+export function are_words_of(said: readonly string[], quoted: string): boolean {
+  const messages = said.map(plain);
+  const words = plain(quoted);
+  if (!/[\p{L}\p{N}]/u.test(words)) return false;
   const parts = words.split(/ ?\[?(?:…|\.\.\.)\]? ?/).filter(Boolean);
   const sentences = parts.flatMap((part) => part.split(/(?<=[.!?]["')]?) /));
   return [[words], parts, sentences].some(
@@ -95,7 +103,7 @@ const folder_of = (slug: string) => slug.slice(0, slug.lastIndexOf('/'));
 /** What is wrong with the changes. Empty when each one is allowed. */
 export function wrong_changes(old_pages: Pages, pages: Pages, allowed: AllowedChange): string[] {
   const [before, after] = [text_of(old_pages), text_of(pages)];
-  const messages = allowed.kind === 'filing' ? allowed.own_words.map(plain) : [];
+  const messages = allowed.kind === 'filing' ? allowed.own_words : [];
   const in_folder = (pages: Pages, folder: string) =>
     [...pages].flatMap(([slug, page]) =>
       folder_of(slug) === folder && !slug.includes(IS_JOINED) ? remarks_of(page) : [],

@@ -72,6 +72,7 @@ gh release create build-<version>-<count> --repo khushal-jagota/gbrain --target 
    ```
 
 2. Read GBrain's list of changes for a new setting, a new step of the night or a changed command. Ask the owner about each one that changes what GBrain does here.
-   The agents that file and join pages have a list of commands of their own, `AGENT_COMMANDS` in `server/memory/agents/tools.ts`. Compare the code and the input of each one in the old and the new GBrain, and ask the owner about a new input. Add a command only when a skill of that work needs it, and ask the owner first. The proof below fails if GBrain does not have one of them any more.
-3. Build the package and run `server/memory/testing/package_proof.ts` with it, on Linux and on a Mac. It uses invented text and its own folder. The hosted run `typescript-lifecycle-native.yml` with `prove_first_install` builds both packages.
-4. Try the update of an older memory: the database must be copied first and the notes must still be there.
+   `server/memory/commands.ts` holds the commands of GBrain that somebody looked at. The agents that file and join pages have the shorter list, `MEMORY_AGENT_COMMANDS`. Compare the code and the input of each one of it in the old and the new GBrain, and ask the owner about a new input. Add a command to it only when a skill of that work needs it, and ask the owner first.
+3. The proof of step 4 fails if GBrain has a command that is on no list, or if a listed one is gone. Then read the code of each new command in GBrain. Can it open an address, use a file outside the memory, or start a program? If the answer to each question is no, add it to `AGENT_COMMANDS`. If one is yes, add it to `REFUSED_COMMANDS` and tell the owner of the permissions of agents. Remove a command that is gone.
+4. Build the package and run `server/memory/testing/package_proof.ts` with it, on Linux and on a Mac. It uses invented text and its own folder. The hosted run `typescript-lifecycle-native.yml` with `prove_first_install` builds both packages.
+5. Try the update of an older memory: the database must be copied first and the notes must still be there.

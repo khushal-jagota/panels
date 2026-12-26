@@ -216,7 +216,7 @@
     if (!frame || event.source !== frame.contentWindow) return;
     // Only a proposal that waits for a decision has somewhere to send answers.
     const scope = place?.closest<HTMLElement>("[data-answers-scope]")?.dataset.answersScope;
-    if (scope && hearAnswers(scope, id, name, event.data, say)) return;
+    if (scope && hearAnswers(scope, id, name, event.data, say, closedPage !== null)) return;
     if (closedPage && event.data?.panels === "waits") return say({ panels: "page", ...closedPage });
     // A closed page ended itself, and the page around it opens it again without its scripts.
     if (closedPage && event.data?.panels === "height") above = Number(event.data.top) || 0;

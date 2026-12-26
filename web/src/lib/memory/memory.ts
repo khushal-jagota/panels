@@ -64,6 +64,7 @@ export function setupFailure(problem: MemoryProblem | null): string {
   if (problem?.kind === "did_not_answer") return `${problem.agent_label} did not answer on the home machine. Nothing was read.`;
   if (problem?.kind === "signed_out") return `${problem.agent_label} is not signed in on the home machine. Nothing was read.`;
   if (problem?.kind === "no_model") return "An agent does not have the chosen model now. Nothing was read.";
+  if (problem?.kind === "disk_is_full") return "The home machine does not have enough free disk space. The memory needs 1 GB. Nothing was read.";
   return "The memory could not start. Nothing was read.";
 }
 

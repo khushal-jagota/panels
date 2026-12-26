@@ -37,6 +37,7 @@ export const EXTERNAL_RUNTIME_ENVIRONMENT_KEYS: ReadonlySet<string> = new Set([
   'PLAN_NOTIFICATIONS_ENABLED',
   'PLAN_READ_THREADS_LISTS',
   'PLAN_SHOW_SELF_IMPROVING_STAFF',
+  'PLAN_SHOW_UNTRIED_SERVICES',
   'PLAN_DISPATCHER_LOCK_PATH',
   'PLAN_LOGS_DIR',
   'PLAN_BACKUP_DIR',
@@ -81,6 +82,7 @@ export interface Config {
   trusted_ingress_canonical_origin: string | null;
   /** Empty means no list. */
   package_list_url: string;
+  push_service_url: string;
   /** Without trusted ingress, one more name of the home, for example through the owner's proxy. */
   home_name: string | null;
   /** Only the public demo sets this, in code. It holds fictional work. */
@@ -255,6 +257,8 @@ export function loadConfig(
   if (file !== null && (typeof file !== 'object' || Array.isArray(file)))
     throw new PlannerError('validation', `config root must be a mapping: ${path}`);
   const values = (file ?? {}) as Record<string, unknown>;
+  // A person who empties this line turns the service off, and YAML reads an empty value as null.
+  if (values.push_service_url === null) values.push_service_url = '';
   const raw = (key: string, variable: string, fallback?: unknown): unknown =>
     env[variable] ?? values[key] ?? fallback;
   const text = (key: string, variable: string, fallback: string): string =>
@@ -416,6 +420,11 @@ export function loadConfig(
       'PLAN_PACKAGE_LIST_URL',
       test_mode ? '' : 'https://packages.regularstaff.com',
     ),
+    push_service_url: text(
+      'push_service_url',
+      'PLAN_PUSH_SERVICE_URL',
+      test_mode ? '' : 'https://push.regularstaff.com',
+    ).trim(),
     home_name: optional('home_name', 'PLAN_HOME_NAME'),
     voice_transcription_base_url: text(
       'voice_transcription_base_url',
