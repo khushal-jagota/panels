@@ -176,6 +176,7 @@ extension APIClient {
                 answers[question.id] = entry
             }
             body["answers"] = answers
+        case .connection: throw URLError(.unsupportedURL)
         case .decline(let requestID):
             path = "user-input-declines"; body["request_id"] = requestID
         }

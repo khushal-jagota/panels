@@ -19,6 +19,7 @@ Connections holds the logins and keys that people and agents use for outside ser
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
 - **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it. `suggested.ts` beside it holds the order that a person sees first. The icons are two pictures in `assets/connections/`, one for each theme, and the list says where each icon is in them.
 - **The screens.** Settings, Connections is `ConnectionSettings.svelte`. `connections/SavedKeys.svelte` is its "Keys" part. It shows names, and never a saved value. `connections/ConnectSheet.svelte` is the one sheet that connects a service or signs an account in again, from any screen.
+- **The iPhone app.** It has the same page, sheet, cards and sidebar card as the web. [The app’s README](../ios/README.md) says how.
 - **The commands.** `panels service` lists accounts and tools, runs a tool and asks for a sign-in. `panels credential` lists the names of saved keys, asks for a key and renames one.
 
 ```
