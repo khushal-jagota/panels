@@ -12,6 +12,7 @@ import SwiftUI
     @ObservationIgnored private var live: LiveSocket
     private let liveTransport: (any LiveSocketTransport)?
     @ObservationIgnored lazy var resources = ResourceOwner(api: client)
+    @ObservationIgnored lazy var memory = StaffMemory(resources: resources) { [unowned self] in client }
     let pageEdits = PageSessionRoute()
     /// Edits of Worker types that this home does not have yet. No other home gets them.
     private let workerTypes = WorkerTypeEditors()
@@ -347,6 +348,7 @@ import SwiftUI
         connectionCatalog.reset()
 #endif
         sidebarCards = SidebarCards()
+        memory.reset()
         for id in archives.leaving.union(archives.failures.keys) { archives.forget(id) }
         updateActions.reset()
         workerTypes.close()

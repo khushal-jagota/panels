@@ -298,6 +298,19 @@ final class ReviewSkipsTests: XCTestCase {
         session.update(review: review([]), store: app, savedWork: ReviewSavedWork(), connected: true)
         XCTAssertNil(session.shown)
         XCTAssertEqual(session.summary.headline, "All clear.")
+
+        // Risk: Review says "All clear." while claims wait on the web, or counts them.
+        var claims = review([])
+        claims.claims = 2
+        session.update(review: claims, store: app, savedWork: ReviewSavedWork(), connected: true)
+        XCTAssertEqual(session.summary.headline, "Claims wait on the web.")
+        XCTAssertNil(session.summary.detail)
+        XCTAssertTrue(session.summary.passes.isEmpty)
+        claims = review([chief])
+        claims.claims = 2
+        session.update(review: claims, store: app, savedWork: ReviewSavedWork(), connected: true)
+        XCTAssertEqual(session.summary, ReviewSummary(newCount: 1, skippedCount: 0, claims: 2))
+        XCTAssertEqual(session.summary.headline, ReviewSummary(newCount: 1, skippedCount: 0).headline)
     }
 
     /// Risk: an offline skip does not hide the card across a relaunch, a server restart closes

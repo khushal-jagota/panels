@@ -202,6 +202,7 @@ struct SidebarView: View {
         .padding(.bottom, PanelsTheme.Web.Rail.gap)
     }
 
+    private var claims: Int { store.review?.claims ?? 0 }
     /// Review: the whole card is the button. It reads as the Review page does, "341 to
     /// review", or "All clear". When the words no longer fit, the count and the icon stay.
     private var reviewCard: some View {
@@ -212,7 +213,7 @@ struct SidebarView: View {
             .foregroundStyle(reviewColor)
         let count = Text(String(reviewBadge)).panelsScaledFont(size: 17, weight: .semibold).monospacedDigit()
             .foregroundStyle(reviewColor)
-        let words = Text(reviewBadge > 0 ? "to review" : "All clear")
+        let words = Text(reviewBadge > 0 ? "to review" : claims > 0 ? "Claims wait" : "All clear")
             .foregroundStyle(onReview ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
         return Button { select(.review) } label: {
             ViewThatFits(in: .horizontal) {
@@ -235,7 +236,7 @@ struct SidebarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SidebarCardStyle())
-        .accessibilityLabel(reviewBadge > 0 ? "Review, \(reviewBadge) to review" : "Review, all clear")
+        .accessibilityLabel(reviewBadge > 0 ? "Review, \(reviewBadge) to review" : claims > 0 ? "Review. " + ReviewSummary.claimsWait(claims) : "Review, all clear")
         .accessibilityIdentifier("sidebar-review")
         .accessibilityAddTraits(onReview ? .isSelected : [])
     }
