@@ -37,11 +37,6 @@ struct ConversationStatusLine: Equatable {
 }
 
 enum ConversationItemPresentation {
-    static func duration(_ seconds: Int) -> String {
-        if seconds >= 3600 { return "\(seconds / 3600)h \((seconds % 3600) / 60)m" }
-        if seconds >= 60 { return seconds % 60 == 0 ? "\(seconds / 60)m" : "\(seconds / 60)m \(seconds % 60)s" }
-        return "\(seconds)s"
-    }
     static func agentName(_ principal: ConversationBody.Principal?, senderLabel: String?, title: String?) -> String {
         if principal?.kind == "chief" { return RoleName.boss }
         if let title = title?.trimmingCharacters(in: .whitespaces), !title.isEmpty { return title }
@@ -235,7 +230,7 @@ enum ConversationItemPresentation {
             if body.automaticCompactionResult == "not_compacted" { return .init(mark: nil, words: "context was not compacted") }
             if body.ending == "interrupted" {
                 let seconds = Int(turnDuration ?? 0)
-                return .init(mark: .icon(.stop), words: seconds > 0 ? "Stopped after " + ConversationItemPresentation.duration(seconds) : "Stopped before it finished")
+                return .init(mark: .icon(.stop), words: seconds > 0 ? "Stopped after " + WorkedLine.duration(seconds) : "Stopped before it finished")
             }
             return nil
         case "unsupported": return .init(mark: .icon(.info), words: body.title ?? ConversationItem.unsupportedText)
