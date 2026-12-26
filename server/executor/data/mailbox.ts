@@ -8,6 +8,7 @@ import {
  * Row fences do not authenticate an executor. These helpers never own a connection.
  */
 import { randomUUID } from 'node:crypto';
+import { forget_unwritten_frame } from '../../managers/data.ts';
 import { current_manager_id } from '../../managers/id_replacements.ts';
 import { close_settled_worker_setups } from '../../tickets/core/worker_setups.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -1024,6 +1025,22 @@ function close_setups_of_settled_starts(
       close_settled_worker_setups(tx, row.conversation_id, Math.floor(now / 1000));
   }
 }
+/** Older machine code ignores the frame and does not name it in its result, so the home keeps it. */
+function forget_written_frames(tx: TransactionSql, settled: MailboxSettlements): void {
+  for (const [{ child_command }, { child_outcome }] of settled) {
+    const start = child_command?.arguments;
+    if (
+      start?.kind !== 'start' ||
+      start.manager_frame === undefined ||
+      child_outcome?.result.manager_frame_written !== true
+    )
+      continue;
+    const identity = new Map(
+      start.resolved_start.role_materials?.identity_environment_variables ?? [],
+    );
+    forget_unwritten_frame(tx, identity.get('PLAN_MANAGER_ID')!, start.manager_frame);
+  }
+}
 export function fetch(
   tx: TransactionSql,
   incarnation: string,
@@ -1337,6 +1354,7 @@ export function record(
     settled.push([row!.command, value]);
   }
   close_setups_of_settled_starts(tx, settled, now);
+  forget_written_frames(tx, settled);
   return { reply: { recorded, rejected }, settled };
 }
 export function withdraw(

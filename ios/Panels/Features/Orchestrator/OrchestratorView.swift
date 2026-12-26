@@ -44,8 +44,6 @@ struct OrchestratorView: View {
                         HolderContent(holder: .manager(detail.id), editOwner: editOwner)
                         VStack(spacing: 0) {
                             Divider().overlay(PanelsTheme.border)
-                            ManagerGoalRow(goal: contentResource.value?.goal ?? detail.goal)
-                                .modifier(ProseLinkNavigation(dock: .conversation(.manager(currentManagerID))))
                             ArtifactsRow(owner: ArtifactOwner(kind: .manager, id: detail.id), count: detail.artifacts.count)
                         }.font(PanelsTheme.TypeScale.body)
                     }
@@ -84,40 +82,6 @@ struct OrchestratorView: View {
         _ = await (detail, content)
     }
 
-}
-
-private struct ManagerGoalRow: View {
-    let goal: String
-    @Environment(AppStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var opened = false
-    private var isSet: Bool { !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { opened.toggle() }
-            } label: {
-                HStack(spacing: PanelsTheme.Space.sm) {
-                    Image(systemName: "flag").foregroundStyle(PanelsTheme.faint)
-                    Text("Goal")
-                    Spacer()
-                    if !isSet { Text("Not set").foregroundStyle(PanelsTheme.faint) }
-                    Image(systemName: opened ? "chevron.up" : "chevron.down").font(.caption).foregroundStyle(PanelsTheme.faint)
-                }
-                .font(.body).foregroundStyle(PanelsTheme.text).frame(minHeight: 50).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .accessibilityLabel("Goal")
-                .accessibilityValue((isSet ? "" : "Not set, ") + (opened ? "expanded" : "collapsed"))
-                .accessibilityIdentifier("manager-goal")
-            if opened {
-                Group {
-                    if isSet { PanelsMarkdown(source: goal, baseURL: store.baseURL) }
-                    else { Text("No goal set.").foregroundStyle(PanelsTheme.muted) }
-                }.padding(.bottom, PanelsTheme.Space.md).transition(.opacity)
-            }
-        }.clipped()
-    }
 }
 
 /// A Chief or Manager page title. It carries no status mark: the conversation dock shows
