@@ -39,6 +39,7 @@ What an agent can do in your accounts is a separate choice, and it stays yours t
 
 Keep for yourself what is hard to undo, and what only you can judge. [[Choose what to review]] helps you to find it.
 
-## Good to know
+## Go further
 
-What you tell one Manager stays with that Manager. If all of them must know it, tell [[The Boss]] to pass it on. And the computer with your agents must be on when the work starts: [[Does my computer have to stay on?]]
+- **Tell all of them at once.** What you tell one Manager stays with that Manager. If all of them must know it, tell [[The Boss]] to pass it on.
+- **Let the work go on at night.** The computer with your agents must be on when the work starts, and a Linux server is on day and night. [[Does my computer have to stay on?]] helps you to choose.

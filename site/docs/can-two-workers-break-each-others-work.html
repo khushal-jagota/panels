@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Can two Workers break each other's work? · Regular Staff docs</title>
-<meta name="description" content="Not while they work. Each Worker has its own copy of your code.">
+<meta name="description" content="They do not work in the same files. Each Worker has its own copy of your code.">
 <link rel="canonical" href="https://regularstaff.com/docs/can-two-workers-break-each-others-work">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Regular Staff">
 <meta property="og:url" content="https://regularstaff.com/docs/can-two-workers-break-each-others-work">
 <meta property="og:title" content="Can two Workers break each other's work? · Regular Staff docs">
-<meta property="og:description" content="Not while they work. Each Worker has its own copy of your code.">
+<meta property="og:description" content="They do not work in the same files. Each Worker has its own copy of your code.">
 <meta property="og:image" content="https://regularstaff.com/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="../favicon.ico" sizes="any">
@@ -39,13 +39,15 @@
 </div></nav>
 <main class="sheet">
 <header class="head"><div class="cols"><div><div class="crumb">Short answers</div><h1>Can two Workers break each other's work?</h1></div></div><a class="get" href="./install-it">Get Regular Staff</a></header>
-<div class="cols body"><article><div class="intro"><p>Not while they work. When your code comes from <a href="./projects-and-code" aria-description="Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made." data-name="Projects and code" data-line="Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made." class="w">GitHub</a>, each <a href="./workers" aria-description="One agent with one job, which stops where someone must say yes." data-name="Workers" data-line="One agent with one job, which stops where someone must say yes." class="w">Worker</a> gets its own copy of it, so neither one writes over a file that the other is changing. A folder on your computer that is not in GitHub gets no copy, and two Workers there can write over each other.</p></div>
-<section id="when-the-changes-meet"><h2>When the changes meet</h2><div class="in"><p>The two changes meet when they are merged into your code. If both changed the same lines, the second Worker to merge solves the conflict and checks again before it merges. A merge without a conflict does not prove that the two changes work together, so try the result when both are in.</p></div></section>
-<section id="what-to-do"><h2>What to do</h2><div class="in"><p>Ask what the two jobs share, such as the same screen or one test database. Only your code is copied, so a database or an account is the same one for both Workers. If the jobs share something, tell the <a href="./managers" aria-description="An agent that looks after one line of work, and learns how you like it done." data-name="Managers" data-line="An agent that looks after one line of work, and learns how you like it done." class="w">Manager</a> to let one wait:</p>
+<div class="cols body"><article><div class="intro"><p>Not while they work. Each <a href="./workers" aria-description="One agent with one job, which stops where someone must say yes." data-name="Workers" data-line="One agent with one job, which stops where someone must say yes." class="w">Worker</a> gets its own copy of your code from <a href="./projects-and-code" aria-description="Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made." data-name="Projects and code" data-line="Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made." class="w">GitHub</a>, so neither one writes over a file that the other is changing. Ten can work on the same app at the same time.</p></div>
+<section id="when-the-changes-meet"><h2>When the changes meet</h2><div class="in"><p>The two changes meet when they are merged into your code. If both changed the same lines, the second Worker to merge solves the conflict and checks again before it merges. Two changes can merge well and still not fit together, so try the result when both are in, or ask the Manager to.</p></div></section>
+<section id="what-to-do"><h2>What to do</h2><div class="in"><p>If the two jobs share nothing, give out both now.</p>
+<p>Only your code is copied, so a database or an account is the same one for both Workers. If the jobs share something, such as one test database or the same screen, tell the <a href="./managers" aria-description="An agent that looks after one line of work, and learns how you like it done." data-name="Managers" data-line="An agent that looks after one line of work, and learns how you like it done." class="w">Manager</a> to let one wait:</p>
 <blockquote>
 <p>Add the export button after the new settings page is finished. Both change the same screen.</p>
 </blockquote>
-<p>The Manager that comes with Coding is already told to do this when two jobs change the same files. If they share nothing, give out the second job now.</p></div></section>
+<p>The Manager that comes with Coding is already told to do this when two jobs change the same files.</p>
+<p>Keep your code on GitHub. A folder on your computer that is not there gets no copy, and two Workers in it can write over each other.</p></div></section>
 <section class="back" id="back"><h2>Pages that link here</h2><ul><li><a href="./projects-and-code"><span><b>Projects and code</b><small>Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made.</small></span></a></li><li><a href="./run-many-workers-at-once"><span><b>Run many Workers at once</b><small>Give out ten jobs as easily as one. A Manager runs them, and only what needs you comes to you.</small></span></a></li></ul></section></article>
 <aside class="out"><b>On this page</b><a href="#when-the-changes-meet">When the changes meet</a><a href="#what-to-do">What to do</a><a href="#back">Pages that link here</a></aside></div>
 </main>

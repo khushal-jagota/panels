@@ -67,6 +67,6 @@ When you open Review, you see how many cards are new and how many you skipped. *
 - **The same on each device.** A card that you decide or skip on your phone is also gone on your computer.
 - **Keys.** On a Mac, ⌘ Return approves, ⇧⌘ Return sends back, S skips and O opens the Worker. On other computers, use Ctrl for ⌘. [[Shortcuts]] has all the keys.
 
-## When there are too many cards
+## When you want fewer cards
 
-Do not read faster. Let a [[Managers|Manager]] review more of the stages. [[Choose what to review]] says which ones.
+Let a [[Managers|Manager]] review more of the stages. The work goes on, and you read less. [[Choose what to review]] says which ones.

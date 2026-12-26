@@ -1,9 +1,9 @@
 ---
-description: Say yes in fewer places, where your answer can still change what happens.
+description: Look only where your answer can still change what happens, and hand over the rest.
 ---
-Ask to see fewer things, and read each one. A yes that you give without reading catches nothing. Then the mistake comes back, and you approved it.
+You do not have to see everything. Choose the few places where your answer can still change what happens, and let your staff check the rest. Then you have time to read what reaches you, and more work goes on beside it.
 
-So choose your places: the ones where your answer can still change what happens. Each [[Stages|stage]] of a piece of work has a [[Reviewers|Reviewer]]. That is you, a [[Managers|Manager]], [[The Boss]], another agent or nobody.
+Each [[Stages|stage]] of a piece of work has a [[Reviewers|Reviewer]]. That is you, a [[Managers|Manager]], [[The Boss]], another agent or nobody.
 
 As an example, you ask for a new sign-up screen.
 
@@ -59,4 +59,4 @@ The easy way is to tell the Manager, in your own words:
 
 You can also change one piece of work yourself. Open its [[Workers|Worker]] and choose the **Reviewer** next to a stage that is not finished. **User** is you, and **None** is nobody.
 
-If many cards still reach you, [[Run many Workers at once]] shows what else helps.
+With fewer cards to read, you have room for more work. [[Run many Workers at once]] shows how to use it.

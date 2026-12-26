@@ -31,9 +31,7 @@ Work moves in [[Stages|stages]], and each stage ends with a result. When a Manag
 
 Some results should still come to you. Say which ones, as in "Show me the design before anyone builds it." The Manager can also bring you a result because it needs your decision. You can set the [[Reviewers]] of a piece of work yourself.
 
-A Manager is an agent, and it can be wrong. For anything that you would hate to get wrong, ask to see it.
-
-You can also go the other way, and let a Manager start the work and finish it without you. [[How Regular Staff becomes more autonomous without you losing control]] shows how.
+You can also let a Manager start the work and finish it without you. [[How Regular Staff becomes more autonomous without you losing control]] shows how.
 
 ## You can always look
 
@@ -41,9 +39,9 @@ What you must decide comes to [[Review]]. For the rest, open the Manager. Its pa
 
 ## When to make one
 
-One task needs no Manager. When a second and a third task share one aim, make one.
+Make one for each part of your work that goes on: your app, your mail, the launch in May. Each one learns its own work, and they run side by side.
 
-Ask [[The Boss]]: "Make a Manager for the launch in May." It needs nothing else to begin. For code, there is a [[Packages|package]] with the steps ready from the start.
+Ask [[The Boss]]: "Make a Manager for the launch in May." It needs nothing else to begin. A single task can go to The Boss itself. For code, there is a [[Packages|package]] with the steps ready from the start.
 
 ## When the work ends
 

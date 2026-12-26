@@ -1,22 +1,11 @@
 ---
 description: Work with Claude yourself, or have agents work for you like staff. Choose by the part that you want to play.
 ---
-Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. Stay with Claude desktop if you want to work with Claude yourself. Choose Regular Staff if you want agents to work for you like staff: a [[Managers|Manager]] hands out the work, checks it and learns how you like things. Both can do code, mail and other work.
+Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. In Claude desktop, you work with Claude yourself. In Regular Staff, agents work for you like staff: a [[Managers|Manager]] hands out the work, checks it and learns how you like things. Both can do code, mail and other work.
 
 ## What part do you want to play?
 
 Both can tell you when a job needs you. In Claude desktop, [Projects](https://code.claude.com/docs/en/claude-projects#see-what-needs-you-in-overview) (a beta that not everyone has yet) lists what is "Waiting on you". The choice is what you do next: work in each chat yourself, or leave the work to a Manager and see only as much as you choose.
-
-## What Claude desktop does better
-
-It is made for working close to the job, as its [guide](https://code.claude.com/docs/en/desktop) shows:
-
-- You comment on a changed line, and Claude makes the change.
-- You watch your app run beside the chat.
-- You can have it ask before each edit and command.
-- Cloud sessions go on when your computer is off.
-- It runs on Windows, macOS and Linux (in beta), with [iPhone and Android apps](https://code.claude.com/docs/en/mobile).
-- It works with your calendar, messages and other connected apps.
 
 ## One change, from start to finish
 
@@ -39,14 +28,25 @@ In Regular Staff, a job comes with its [[Stages|steps]], and each has a [[Review
 
 You do not need to write code. On the first day, you can [[Connections|connect your mail]] and tell [[The Boss]]: "Make a Manager for my mail. Every morning, write the answers and show them to me." You tell the Manager what is wrong with the first ones, and it writes that down. Later you let it check them itself. [[How Regular Staff becomes more autonomous without you losing control]] shows each step.
 
-Claude desktop can work with your mail and files too, and it is quicker to start: you ask in the chat. The difference is who looks after the work the next morning.
+Claude desktop can work with your mail and files too: you ask in the chat. The difference is who looks after the work the next morning. In Regular Staff, the Manager does.
 
 ## Claude and Codex in one Review
 
 Claude desktop runs Claude. Regular Staff runs Claude Code, Codex and other agents, each with your own account. You choose which agent does each kind of job: the Coding package suggests Codex to build a change and Claude to design a screen. What waits for you from both is in the same Review.
 
-## What you need
+## What Claude desktop does better
 
-Regular Staff is free, and you pay your AI companies as before. Your agents run on a Mac with Apple silicon or a Linux server, which must stay on while they work. On Windows you use a browser, and there is no Android app. The iPhone app is a beta, and on the phone, [[Notifications|notifications come from the browser version]]. [[Install it]] has the steps.
+It is made for working close to the job, as its [guide](https://code.claude.com/docs/en/desktop) shows:
+
+- You comment on a changed line, and Claude makes the change.
+- You watch your app run beside the chat.
+- You can have it ask before each edit and command.
+- Cloud sessions go on when your computer is off.
+- It runs on Windows, macOS and Linux (in beta), with [iPhone and Android apps](https://code.claude.com/docs/en/mobile).
+- It works with your calendar, messages and other connected apps.
+
+## What you need for Regular Staff
+
+Regular Staff is free, and you pay your AI companies as before. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 _Checked on 25 December 2026. What we say about Claude desktop comes from Anthropic's [docs](https://code.claude.com/docs/en/desktop). It changes often, so check there for what is new._

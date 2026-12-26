@@ -1,23 +1,13 @@
 ---
-description: Do you want one assistant, or a staff of agents that check each other's work and learn how you like it?
+description: A bot is one assistant. Regular Staff is a staff of agents that do the work, check each other and learn how you like it.
 ---
-A bot is one assistant. Regular Staff is a whole staff: agents do your mail, your projects and your code, and a Manager checks the work and learns how you like it. Choose a bot if one assistant is enough, or if you want it in the cloud.
+A bot is one assistant. Regular Staff is a whole staff: agents do your mail, your projects and your code at the same time, and a Manager checks the work and learns how you like it. So more gets done, and you read less.
 
 ## What each one is
 
 A bot is an assistant or a teammate that you send messages to. Some bots answer mail and book things. Some do large work, such as a whole website or a project for a team.
 
 Regular Staff is an app that runs AI agents, such as Claude Code and Codex, on your own computer. You say what you want. A [[Managers|Manager]], which is also an agent, hands out the work, checks it, and writes down how you like things. [[What Regular Staff is]] has the whole idea.
-
-## What a bot does better
-
-Choose a bot for these:
-
-- **Help inside your chat apps.** You write to many bots in an app such as WhatsApp or Slack, and some can also buy things for you.
-- **Work while your computer is off.** Many bots run on a computer in the cloud. Regular Staff needs your computer or your server to be on.
-- **A quick start.** With many bots there is nothing to install on a computer.
-
-Mail and calendar are not a reason to choose a bot: your staff can look after them too. You [[Connections|connect your accounts]], and you choose what must ask you first. A Manager can also [[How Regular Staff becomes more autonomous without you losing control|start work by itself]], for example each morning.
 
 ## One job: a booking form
 
@@ -49,25 +39,35 @@ You also do not have to check all of it. Each step of a job is a [[Stages|stage]
 - **A Manager,** where someone can compare the work with what you asked. It approves the work or sends it back.
 - **None,** where a mistake costs little. The work goes on at once.
 
+## What a bot does better
+
+Bots are ahead in these:
+
+- **Help inside your chat apps.** You write to many bots in an app such as WhatsApp or Slack, and some can also buy things for you.
+- **No computer of your own.** Many bots run in the cloud. Regular Staff runs on your Mac, or on your own Linux server if the work must go on day and night.
+- **A quick start.** With many bots there is nothing to install, and many know more daily tasks on the first day.
+
+Mail and calendar are not a reason to choose a bot: your staff can look after them too. You [[Connections|connect your accounts]], and you choose what must ask you first. A Manager can also [[How Regular Staff becomes more autonomous without you losing control|start work by itself]], for example each morning.
+
 ## Some bots check work too
 
 Review steps are not ours alone. [Hermes Agent](https://hermesagent.com/docs/user-guide/features/kanban) has a task board where a second agent can review a task and ask for changes. [Manus](https://manus.im/docs/features/parallel-tasks) has a main task that reads the results of other tasks and sends changes to them. [Paperclip](https://docs.paperclip.ing/guides/power/execution-policy/) lets you set review and approval steps on a task, and the app itself sends the work to the reviewer.
 
-If you want this inside one of those products, compare it with Regular Staff before you choose.
+In Regular Staff, the check is there from the first job, for any kind of work. You do not set up a board or a main task for it. And the one that checks learns: a Manager writes down what you tell it, and checks the next work against that.
 
-## What Regular Staff asks of you
+## What you need for Regular Staff
 
-- A Mac with Apple silicon or a Linux server, which stays on while the agents work.
-- Your own account with an AI company. Regular Staff is free, and you pay that company.
-- Windows works through a browser, but you cannot install Regular Staff on it.
-- On a phone you get less than many bots give you. The iPhone app is a beta and sends no notifications. A web version on your Home Screen sends them. There is no Android app.
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. You use your own account with an AI company. Regular Staff is free, and you pay that company.
 
-You can start with any kind of work on the first day: tell [[The Boss]] what you want. For work that goes on, you get a Manager. You do not have to teach it first, because it learns how you like things as you go. Many bots know more daily tasks from the start.
+On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+
+You can start with any kind of work on the first day: tell [[The Boss]] what you want. For work that goes on, you get a Manager. You do not have to teach it first, because it learns how you like things as you go.
 
 ## Which one to pick
 
 | Pick | When |
 | --- | --- |
+| **Regular Staff** | You want more done than one assistant can do: mail, projects, code or a bit of everything. You want agents that check each other and learn how you like it, while you choose how much you see. |
 | [[Regular Staff and OpenClaw\|OpenClaw]] | You want one assistant on your own computer, also Windows, that you message from your chat apps. |
 | [[Regular Staff and Hermes Agent\|Hermes Agent]] | You want an agent that remembers you and can run all the time in the cloud. |
 | [[Regular Staff and Dots\|Dots]] | You use ChatGPT and want an agent that keeps work moving across your tools. |
@@ -77,11 +77,10 @@ You can start with any kind of work on the first day: tell [[The Boss]] what you
 | [[Regular Staff and Lindy\|Lindy]] | You want repeated business work done, such as leads and invoices. |
 | [[Regular Staff and Grok Bot\|Grok Bot]] | Your team works in Slack or Teams and wants several bots, each with its own job. |
 | [Viktor](https://www.getviktor.com/) | You want one AI colleague in Slack, Teams or email. |
-| [[Regular Staff and Paperclip\|Paperclip]] | You want to run agents as a company, with an org chart, budgets that can stop the spending, and review steps that the app enforces, for one person or several. It is free, runs on your computer or a server, and can run agents such as Claude Code and Codex. |
-| Regular Staff | You have a bit of everything, such as mail, projects and code, and want agents that check each other and learn how you like it, while you choose how much you see. |
+| [[Regular Staff and Paperclip\|Paperclip]] | You want to run agents as a company, for one person or several, with an org chart, budgets that can stop the spending, and review steps that the app enforces. |
 
 Some of these bots are not sold in every country, so check that before you choose. For one bot in detail, read [[Regular Staff and OpenClaw]], [[Regular Staff and Hermes Agent|Hermes Agent]], [[Regular Staff and Dots|Dots]], [[Regular Staff and Claude Duet|Claude Duet]], [[Regular Staff and Muse|Muse]], [[Regular Staff and Manus|Manus]], [[Regular Staff and Lindy|Lindy]], [[Regular Staff and Grok Bot|Grok Bot]] or [[Regular Staff and Paperclip|Paperclip]]. To work on code with your agents, see [[Regular Staff and coding apps]].
 
-You can also use both: a bot for quick help on your phone, and Regular Staff for work that somebody must check.
+You can also use both: a bot for quick help on your phone, and Regular Staff for all the work that you want to hand over.
 
 _Checked on 25 December 2026. The links go to each maker's own pages._

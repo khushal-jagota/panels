@@ -51,7 +51,7 @@ When the finished change comes to you, try it if you can. For the checkout, chan
 
 If it is wrong, send it back. Say what you saw and what you expected: "I changed the address, and the last page still shows the old one." If it is right, approve it, and the Worker brings the change into your code.
 
-That was one piece of work. Give the next one in the same way, and see [[Write a good Brief]] when a result is not what you meant. [[Ship a change to your code]] follows a code change in more detail.
+That was one piece of work. Now give out the next three or five together. They run at the same time, and you answer them in one place: [[Run many Workers at once]] shows how. [[Ship a change to your code]] follows a code change in more detail.
 
 ## If nothing happens
 

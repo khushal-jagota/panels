@@ -1,7 +1,7 @@
 ---
-description: T3 Code is for steering your agents yourself. Regular Staff is for handing them jobs that stop where you choose.
+description: T3 Code is for steering your agents yourself. Regular Staff is a staff that runs the jobs for you, checks them and learns how you like it.
 ---
-T3 Code is a very good app for steering your agents yourself. Regular Staff is for when you want to hand them a job, and look only at the steps that you chose.
+T3 Code is a very good app for steering your agents yourself. In Regular Staff, a Manager runs them for you: it hands out the jobs, checks them and learns how you like things, and you look only at the steps that you chose.
 
 Both are free apps that run agents such as Claude Code and Codex on your own computer, with your own sign-in. So the choice is about how you want to work.
 
@@ -15,14 +15,6 @@ In [T3 Code](https://t3.codes/), each task gets its own thread, which is a chat 
 4. You say what comes next: repair this, commit it, open a pull request.
 
 All your threads are in one list, also those on other machines. An agent can hand parts of its task to other agents. You decide where each thread goes.
-
-## Where T3 Code is better
-
-Choose T3 Code if you like to work this way. It does it better than we do:
-
-- **On your phone.** It has apps for iPhone and Android, and they can [tell you when an agent finishes or needs you](https://t3.codes/docs/mobile-notifications). For that, you sign in to T3 Connect, its connection service. Our iPhone app is a beta that needs Tailscale, a private network for your own devices, and it sends no notifications. We have no Android app. Our browser version, added to your Home Screen, [[Notifications|can notify you]].
-- **On Windows.** It has a Windows app. Regular Staff runs on a Mac with Apple silicon or on Linux, and from Windows you [[Can I use it on Windows?|use it in a browser]].
-- **Close to the code.** You can [read each change and comment on its lines](https://t3.codes/docs/diffs) inside the app.
 
 ## In Regular Staff, you give a job
 
@@ -43,11 +35,21 @@ You chose two places where the work needs your yes: the plan and the finished ch
 
 That is what we mean by **More agents. Less to watch.** A sixth job does not give you a sixth chat to steer. It brings you a plan or a result when it is your turn to decide.
 
+The work does not have to be code. A Manager can also look after your mail or your next event. It can [[Schedules|start by itself]], and it writes down what you tell it, so you say a thing one time.
+
 ## T3 Code can work in steps too
 
 T3 Code has [Workflows](https://t3.codes/docs/workflows). A workflow is a script of steps, and it can stop to ask for your approval. You write the script, or an agent writes it for you. Workflows are experimental and off at the start.
 
 Choose this if you want to design your own process as code. Choose Regular Staff if you want steps for code that are ready, and Managers that find the way for all other work.
+
+## Where T3 Code is better
+
+Choose T3 Code if you like to steer each thread yourself. It does these things better than we do:
+
+- **On your phone.** It has apps for iPhone and Android, and they can [tell you when an agent finishes or needs you](https://t3.codes/docs/mobile-notifications). For that, you sign in to T3 Connect, its connection service. With Regular Staff, you use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+- **On Windows.** It has a Windows app. Regular Staff runs on a Mac with Apple silicon or on Linux, and from Windows you [[Can I use it on Windows?|use it in a browser]].
+- **Close to the code.** You can [read each change and comment on its lines](https://t3.codes/docs/diffs) inside the app.
 
 ## Which one to choose
 
@@ -59,6 +61,6 @@ Choose this if you want to design your own process as code. Choose Regular Staff
 | **On a phone** | iPhone and Android apps | An iPhone beta, or the browser |
 | **On Windows** | An app | The browser, with the agents on a Mac or Linux server |
 
-With either one, the computer that runs your agents must stay on.
+With either one, the computer that runs your agents must stay on. For Regular Staff, a Linux server can do that day and night.
 
 _Checked on 25 December 2026. What we say about T3 Code comes from its [website](https://t3.codes/) and its [docs](https://t3.codes/docs). It changes often, so check there for what is new._

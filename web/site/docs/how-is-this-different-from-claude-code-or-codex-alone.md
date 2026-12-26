@@ -10,7 +10,7 @@ An agent works when you ask. You start each job, check what it made and say what
 Regular Staff takes much of that off you:
 
 - Each [[Workers|Worker]] has one piece of work, written down: what you asked for, what the agent made and what you decided.
-- The work stops at the [[Stages|stages]] where you want to look.
+- The work stops only at the [[Stages|stages]] where you want to look.
 - A [[Managers|Manager]] writes down how you like things, and checks the stages that you leave to it.
 - The work can [[How Regular Staff becomes more autonomous without you losing control|start and go on without you]], and it does not have to be code.
 - What needs you from Claude Code and from Codex is in one place, [[Review]].
@@ -21,9 +21,11 @@ Yes, and Codex can as well. Subagents help an agent with the task that you gave 
 
 A Manager stays. It looks after a line of work for months, such as your app or your mail. It knows what you told it last week, starts the next job, checks it, and sends it back if it is wrong.
 
-## When you do not need it
+## If you use only one or two agents
 
-If you like to work side by side with one agent, and no job comes back often enough to bother you, stay with it. Regular Staff is worth a try when you say the same things again, when you start the same job again and again, or when agents wait for you.
+You gain from the first job that comes back. Say that you check the mail from your customers each morning with an agent. Now you start it, explain it and check it each time. A Manager starts it by itself, knows what you said yesterday, and shows you only the answers that need you.
+
+You can still work side by side with one agent. Open any Worker, read each step, and [[Talk to an agent|write to it while it works]]. Your Claude Code and Codex also stay as they are, for the work that you want to do by hand.
 
 ## What to do
 

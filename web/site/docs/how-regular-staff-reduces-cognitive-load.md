@@ -31,7 +31,7 @@ You know who it is before you read the name. Each [[Managers|Manager]] gets its 
 
 You open a Manager, and what matters for its work is in front of you. The Manager arranges its own page: a shop shows its orders, and a trip shows its dates. We gave up pages that all look the same.
 
-You do not have to remember to look up the numbers. Connect a service one time in [[Connections]], and a chart can collect them from there by itself. New numbers come once a day, or when you ask. We gave up numbers to the minute.
+You do not have to remember to look up the numbers. Connect a service one time in [[Connections]], and a chart can collect them from there by itself. New numbers come once a day, or when you ask, so a page does not call you back every minute.
 
 ![A chart on the page of a Manager: the orders of each day, and 37 today so far.](chart)
 

@@ -1,7 +1,7 @@
 ---
-description: Yes, the computer that runs your agents, but your phone and other devices can be off.
+description: Yes, the computer that runs your agents. On a server, they work day and night while your laptop is closed.
 ---
-Yes, the computer that runs your agents must be on and awake while you want work done. You can close the Mac app, and your phone and [[Your other devices|other devices]] can be off.
+Yes, the computer that runs your agents must be on and awake while you want work done. On a Linux server, your staff works day and night, also when your laptop is closed. You can close the Mac app, and your phone and [[Your other devices|other devices]] can be off.
 
 ## Why
 

@@ -1,18 +1,9 @@
 ---
-description: Keep Codex and your ChatGPT plan. Choose whether to work in each chat, or to judge what comes back.
+description: Keep Codex and your ChatGPT plan, and get a staff around it that hands out the work, checks it and learns how you like it.
 ---
-Regular Staff runs Codex for you, with your own ChatGPT sign-in. So you do not have to give up Codex. You choose what part you play: work in each chat and in the code, or judge the plans and results that come back.
+Regular Staff runs Codex for you, with your own ChatGPT sign-in. So you keep Codex, and get a staff around it: a Manager hands out the work, checks it and learns how you like things. You judge the plans and results that you choose to see.
 
 Regular Staff is a free app that runs AI agents on your computer. It uses the ChatGPT plan that you have, [[Can I use my Claude or ChatGPT plan?|if the plan includes Codex]], with the [[Costs and limits|same limits]].
-
-## When ChatGPT is the better choice
-
-In the ChatGPT app, you choose [Codex in the sidebar](https://learn.chatgpt.com/docs/app) to work on code. Stay there if you like to steer each chat yourself, or if these matter to you:
-
-- **One app for all of it.** Chat, office files and code are in one place.
-- **Work while your computer sleeps.** Tasks in [Codex Cloud](https://learn.chatgpt.com/docs/cloud) go on.
-- **Windows.** The app runs on your Windows PC.
-- **A check before risky actions.** By default, [a second AI checks](https://learn.chatgpt.com/docs/permission-modes) an action that needs approval, before Codex does it.
 
 ## The difference
 
@@ -39,11 +30,24 @@ For each step, you say who answers: you, a [[Managers|Manager]] or nobody. A Man
 
 ChatGPT has agents that check work too. You can ask it to [use helper agents](https://learn.chatgpt.com/docs/agent-configuration/subagents) to review a change, and it can [review pull requests](https://learn.chatgpt.com/docs/third-party/github). It also has dots, an agent that stays on and works for you: see [[Regular Staff and Dots]].
 
+## Not only code
+
+Codex can do other work for you too. Tell [[The Boss]]: "Every Friday, write the news for our customers, and show it to me before it goes out." A Manager starts it each week, checks it against what you told it before, and comes to you when it needs you. [[How Regular Staff becomes more autonomous without you losing control]] shows how.
+
+## When ChatGPT is the better choice
+
+In the ChatGPT app, you choose [Codex in the sidebar](https://learn.chatgpt.com/docs/app) to work on code. Stay there if you like to steer each chat yourself, or if these matter to you:
+
+- **One app for all of it.** Chat, office files and code are in one place.
+- **Work while your computer sleeps.** Tasks in [Codex Cloud](https://learn.chatgpt.com/docs/cloud) go on.
+- **Windows.** The app runs on your Windows PC.
+- **A second AI before risky actions.** By default, [a second AI checks](https://learn.chatgpt.com/docs/permission-modes) an action that needs approval, before Codex does it.
+
 ## Which one to choose
 
-- **Choose ChatGPT** if you like to work in one or two chats that you steer, or if you need Windows, cloud tasks or the check before actions.
-- **Choose Regular Staff** if you have many jobs and want to judge what comes back. It also runs Claude Code, and the work of both agents waits in one Review.
+- **Choose Regular Staff** if you want more done than you can steer yourself, on code or other work. It also runs Claude Code, and the work of both agents waits in one Review.
+- **Choose ChatGPT** if you like to steer each chat, or if you need a Windows app, cloud tasks or the second AI that checks actions.
 
-For Regular Staff, you need a Mac with Apple silicon or a Linux server, which [[Does my computer have to stay on?|stays on]] while the agents work. In the [ChatGPT phone app](https://learn.chatgpt.com/docs/mobile), you can approve what Codex asks to do and read the changed code. Our [[iPhone|iPhone app]] is still a beta without notifications.
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]]. In the [ChatGPT phone app](https://learn.chatgpt.com/docs/mobile), you can approve what Codex asks to do and read the changed code.
 
 _Checked on 25 December 2026. What we say about ChatGPT comes from OpenAI's [docs](https://learn.chatgpt.com/docs/app). It changes often, so check there for what is new._

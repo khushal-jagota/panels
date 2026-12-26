@@ -1,7 +1,7 @@
 ---
-description: Paperclip is for running a company of agents. Regular Staff is for handing out jobs and deciding at the steps you choose.
+description: Paperclip is for running a company of agents. Regular Staff is a staff that you talk to, which does the work, checks it and learns how you like it.
 ---
-Paperclip is for running a company of AI agents toward a goal. Regular Staff is for handing over jobs, and judging each one at the steps that you chose.
+Paperclip is for running a company of AI agents toward a goal. Regular Staff is for handing over the work: you say what you want, a Manager runs it, checks it and learns how you like things, and you judge the steps that you chose.
 
 The two are close. Both are free and use your own AI accounts, such as Claude or ChatGPT. Both run agents on your computer or a server. In both, a person or an agent can check work and send it back.
 
@@ -10,16 +10,6 @@ The two are close. Both are free and use your own AI accounts, such as Claude or
 [Paperclip](https://paperclip.ing/) gives your agents an org chart, goals, tasks and budgets. Its makers put it as ["Manage business goals, not pull requests"](https://github.com/paperclipai/paperclip).
 
 You name the company and hire its first agent, the CEO. Then you [talk through what you want](https://docs.paperclip.ing/guides/getting-started/your-first-company/) with it, and it suggests a task. The CEO can hand work to other agents and ask to hire more. You set the direction and [approve the big calls](https://docs.paperclip.ing/guides/day-to-day/approvals/), such as a strategy.
-
-## Where Paperclip is better
-
-Choose Paperclip if you want that company. It is built for it, and it does these things better:
-
-- **Review stages that the app enforces.** You name a reviewer or an approver on a task, and [the app sends the work to them](https://docs.paperclip.ing/guides/power/execution-policy/) before the task can count as done.
-- **Spending limits.** If you pay for each use, a [monthly budget can pause an agent](https://docs.paperclip.ing/guides/day-to-day/costs/) when it reaches the limit.
-- **More kinds of agents.** It also runs [others](https://docs.paperclip.ing/guides/org/agent-adapters/), such as Cursor and OpenClaw.
-- **Several people.** You can [invite others](https://docs.paperclip.ing/guides/org/members-and-access/) into the same company.
-- **Windows.** It [runs on Windows](https://docs.paperclip.ing/guides/welcome/what-is-paperclip/) too.
 
 ## In Regular Staff, you give out jobs
 
@@ -38,13 +28,27 @@ Paperclip can do this too. You turn on [Plan mode](https://docs.paperclip.ing/gu
 
 That matters when the jobs add up. With ten of them, the Manager checks the steps that you gave to it and sends weak work back. You see the steps that you kept, in one list, [[Review]]. **More agents. Less to watch.**
 
+## You do not have to build a company
+
+You begin with one sentence to [[The Boss]]. It finds the right place for the work, or makes a Manager for it. You draw no org chart and hire nobody. It works for your mail and your events as it does for your shop, and the Manager writes down what you tell it. [[How Regular Staff becomes more autonomous without you losing control]] shows where that leads.
+
+## Where Paperclip is better
+
+Choose Paperclip if you want that company. It is built for it, and it does these things better:
+
+- **Review stages that the app enforces.** You name a reviewer or an approver on a task, and [the app sends the work to them](https://docs.paperclip.ing/guides/power/execution-policy/) before the task can count as done.
+- **Spending limits.** If you pay for each use, a [monthly budget can pause an agent](https://docs.paperclip.ing/guides/day-to-day/costs/) when it reaches the limit.
+- **Some agents that we do not run.** It works with [Cursor and OpenClaw](https://docs.paperclip.ing/guides/org/agent-adapters/), for example. Regular Staff runs [[AI accounts|twenty agents]].
+- **Several people.** You can [invite others](https://docs.paperclip.ing/guides/org/members-and-access/) into the same company.
+- **Windows.** It [runs on Windows](https://docs.paperclip.ing/guides/welcome/what-is-paperclip/) too.
+
 ## Which one to choose
 
 Decide which part you want: to run the company, or to decide on the work.
 
 | | Paperclip | Regular Staff |
 | --- | --- | --- |
-| **You look after** | A company: its goals, agents and budgets | Your jobs, and the steps that you kept |
+| **You look after** | A company: its goals, agents and budgets | What you want, and the steps that you kept |
 | **A plan before the work** | You choose Plan mode | A step of the job |
 | **To install** | [A terminal command](https://docs.paperclip.ing/guides/getting-started/installation/), with Node.js | [[Install it\|A Mac app]], or one command on a Linux server |
 | **On Windows** | It runs there | The browser, with the agents on a Mac or Linux server |

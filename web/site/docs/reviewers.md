@@ -5,7 +5,7 @@ At the end of each [[Stages|stage]], a [[Workers|Worker]] hands in a result. The
 
 ## Who chose them
 
-Probably not you. When a Manager or The Boss starts a Worker for you, it sets a Reviewer for each stage. So if you get too many cards, or you first see a mistake in the finished work, you can change that.
+You do not have to. When a Manager or The Boss starts a Worker for you, it sets a Reviewer for each stage. If you want to see more of the work, or less, you can change that.
 
 ## What each choice does
 

@@ -1,15 +1,11 @@
 ---
-description: Duet is one assistant that is ready at once. Regular Staff is a staff of agents, with as much control as you want.
+description: Duet is one assistant that is ready at once. Regular Staff is a staff of agents that check each other and learn how you like it.
 ---
 Claude Duet, from Anthropic, and Regular Staff both work while you are away and come back to you. The difference is the part that you play. Duet is one assistant that finds things to do in your day. In Regular Staff, agents work for you like staff: a Manager hands out the work, whether mail, a project or code, checks it, and learns how you like things. You choose how much you see.
 
-## For a quick start with your day, Duet is the better choice
+## Your mail, looked after
 
-Duet watches your mail and calendar and can [start work before you ask](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet). It works in the apps that you connect, and it can pay for things when you say yes. It has phone apps, and it runs on a computer in the cloud, so your own can be off.
-
-Choose it if you want help with messages, meetings and admin today, with nothing to set up.
-
-Regular Staff can look after your mail too. You [[Connections|connect it]] and ask [[The Boss]] for a Manager on the first day. The first answers come to you. You tell the Manager what is wrong with them, it keeps that, and soon it can check the answers for you. [[How Regular Staff becomes more autonomous without you losing control]] shows it step by step.
+In Regular Staff, you [[Connections|connect your mail]] and ask [[The Boss]] for a Manager on the first day. The first answers come to you. You tell the Manager what is wrong with them, it keeps that, and soon it can check the answers for you. [[How Regular Staff becomes more autonomous without you losing control]] shows it step by step.
 
 ## One change to your website, in both
 
@@ -32,16 +28,22 @@ One job is easy to follow in a chat. With ten, you do not want every plan and ev
 
 The Manager answers the steps that you leave to it, and you see the ones that you kept. More agents, less to watch. [[Choose what to review]] helps you to decide which to keep.
 
-## What you need
+## For a quick start with your day, Duet is the better choice
+
+Duet watches your mail and calendar and can [start work before you ask](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet). It works in the apps that you connect, and it can pay for things when you say yes. It has phone apps, and it runs on a computer in the cloud, so your own can be off.
+
+Choose it if you want help with messages, meetings and admin today, with nothing to set up.
+
+## What you need for Regular Staff
 
 Regular Staff is free. It runs agents such as Claude Code and Codex, with [[Can I use my Claude or ChatGPT plan?|your own account]]. Duet comes with the [Pro, Max, Ultra and Team plans](https://claude.com/pricing) of Claude. As of today, Anthropic [does not offer it](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) on plans billed in the European Economic Area, the UK or Switzerland.
 
-Regular Staff needs [[Install it|a Mac with Apple silicon or a Linux server]], and it must stay on while the agents work. Its [[iPhone|iPhone app]] is still a beta, and there is no Android app.
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 ## You can use both
 
-Keep Duet for quick help on your phone, and give Regular Staff the work that somebody must check. If both run on your Claude plan, they share its limits.
+Keep Duet for quick help on your phone, and give Regular Staff the work that you want to hand over. If both run on your Claude plan, they share its limits.
 
-To try it, [[Ship a change to your code|take one small change from a sentence to your code]].
+To try it, give it [[Your first piece of work|one job that you really want done]].
 
 _Checked on 25 December 2026. What we say about Claude Duet comes from its [product page](https://claude.com/product/claude-duet) and its [help page](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet). It changes often, so check there for what is new._

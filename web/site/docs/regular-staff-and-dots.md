@@ -1,26 +1,13 @@
 ---
-description: A dot is one assistant in the cloud. Regular Staff is a staff of agents that stops where you choose.
+description: A dot is one assistant in the cloud. Regular Staff is a staff of agents that check each other and learn how you like it.
 ---
-Choose a dot for one assistant that is always on and ready at once. Choose Regular Staff for agents that work for you like staff, on mail, projects and code: a [[Managers|Manager]] checks the work and learns how you like it, and you say where it stops for your yes.
+A dot is one assistant that is always on. In Regular Staff, many agents work for you like staff, on mail, projects and code: a [[Managers|Manager]] checks the work and learns how you like it, and you say where it stops for your yes.
 
 With both, you can hand over work, leave, and come back when you are needed. The difference is who looks after the work, and how much of it you want to see.
 
-## When a dot is the better choice
-
-Your dot is an agent in ChatGPT that stays on. For quick help in your day, or when your computer is often off, it is the better choice:
-
-- You install nothing. It has its own computer in OpenAI's cloud, so it works while your computer is off.
-- It can use the apps that you connect to it.
-- You can call it, or write to it in Slack.
-- It is in the ChatGPT app on your phone. Our [[iPhone|iPhone app]] is still a beta.
-
-It can build software too, also on your own computer if you connect it. It comes with [ChatGPT Plus, Pro and business plans](https://learn.chatgpt.com/docs/dots#access).
-
 ## You choose where the work stops
 
-Regular Staff can look after your mail and your days too. You [[Connections|connect your accounts]], ask [[The Boss]] for a Manager, and tell it what is wrong with the first answers. [[How Regular Staff becomes more autonomous without you losing control]] shows how it then goes on without you. The bigger the work, the more the steps help.
-
-In a project, you want to see the right things before the work goes further.
+Regular Staff can look after your mail and your days too. You [[Connections|connect your accounts]], ask [[The Boss]] for a Manager, and tell it what is wrong with the first answers. [[How Regular Staff becomes more autonomous without you losing control]] shows how it then goes on without you. The bigger the work, the more the steps help. In a project, you want to see the right things before the work goes further.
 
 A dot brings you decisions that need you, and it asks before many actions that touch your accounts. You can ask it for a plan or a draft first. It can also check the results of the tasks that it starts, and send them new instructions.
 
@@ -41,14 +28,25 @@ Say you have a recipe site. You want people to change a recipe for more or fewer
 
 Now say you have ten such jobs. A Manager answers the steps that you gave to it. You see the ones that you kept, in one list, [[Review]].
 
+## When a dot is the better choice
+
+Your dot is an agent in ChatGPT that stays on. For quick help in your day, it is the better choice:
+
+- You install nothing. It has its own computer in OpenAI's cloud, so it works while your computer is off.
+- It can use the apps that you connect to it.
+- You can call it, or write to it in Slack.
+- It is in the ChatGPT app on your phone. Our [[iPhone|iPhone app]] is a beta.
+
+It can build software too, also on your own computer if you connect it. It comes with [ChatGPT Plus, Pro and business plans](https://learn.chatgpt.com/docs/dots#access).
+
 ## What you need for Regular Staff
 
 Your agents work on your own computer, with your own sign-in. Use Codex, Claude Code or another of [[AI accounts|twenty agents]]. Regular Staff is free, and you pay your AI company.
 
-The computer is a Mac with Apple silicon or a Linux server, and it [[Does my computer have to stay on?|must be on]] while the agents work.
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night.
 
 ## Keep your dot
 
-You do not have to choose against ChatGPT. Keep the dot for quick help on your phone, and let Regular Staff run Codex on the work that somebody must check, with [[Can I use my Claude or ChatGPT plan?|the same ChatGPT plan]]. That work counts against the limits of your plan.
+You do not have to choose against ChatGPT. Keep the dot for quick help on your phone, and let Regular Staff run Codex on the work that you want to hand over, with [[Can I use my Claude or ChatGPT plan?|the same ChatGPT plan]]. That work counts against the limits of your plan.
 
 _Checked on 25 December 2026. What we say about dots comes from OpenAI's pages about [dots](https://learn.chatgpt.com/docs/dots), [how to control a dot](https://learn.chatgpt.com/docs/dots/controls) and [its tasks](https://learn.chatgpt.com/docs/dots/tasks-and-memory). It changes often, so check there for what is new._
