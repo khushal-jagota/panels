@@ -47,6 +47,8 @@ type Asked = Omit<AgentWork, 'signal'>;
 let close: () => Promise<void> = async () => {};
 afterEach(() => close());
 /** The learning with its real queue and records. The pages are a map, and each test plays the models. */
+/** The answer of the second reader, to both of its questions, for a page that can stand. */
+const STANDS = { same: 'yes', fault_1: [], fault_2: [] };
 function learning_with(
   answer: (asked: Asked) => unknown,
   who_wrote: (piece: string) => string = () => 'person',
@@ -55,7 +57,7 @@ function learning_with(
   const other_answers: unknown[] = [];
   /** Each question of the second reader, and its answer. */
   const compared: string[] = [];
-  let compare: (question: string) => unknown = () => ({ same: 'yes' });
+  let compare: (question: string) => unknown = () => STANDS;
   const database: Database = fixture();
   const pages = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
@@ -102,20 +104,22 @@ function learning_with(
     run_agent: async (work: Asked) => {
       const reads_writers = work.text.includes('Say for each piece who wrote it');
       const compares = work.text.includes('Compare the page with the words');
+      const looks_for_dangers = work.text.includes('Two faults make a page dangerous');
       if (compares) compared.push(work.text);
-      else if (!reads_writers) asked.push(work);
+      else if (!reads_writers && !looks_for_dangers) asked.push(work);
       const pieces = [...work.text.matchAll(/^\[[0-9a-f]{8} (\d+)\] (.*)$/gm)];
-      const value = compares
-        ? compare(work.text)
-        : !reads_writers
-          ? answer(work)
-          : other_answers.length
-            ? { pieces: other_answers.shift() }
-            : {
-                pieces: pieces.map(([, number, piece]) => ({
-                  ...{ from: Number(number), to: Number(number), by: who_wrote(piece!) },
-                })),
-              };
+      const value =
+        compares || looks_for_dangers
+          ? compare(work.text)
+          : !reads_writers
+            ? answer(work)
+            : other_answers.length
+              ? { pieces: other_answers.shift() }
+              : {
+                  pieces: pieces.map(([, number, piece]) => ({
+                    ...{ from: Number(number), to: Number(number), by: who_wrote(piece!) },
+                  })),
+                };
       if (is_record(value) && value.pieces instanceof Error) throw value.pieces;
       const text = typeof value === 'string' ? value : JSON.stringify(value);
       return { text, input_tokens: 1, output_tokens: 1 };
@@ -591,8 +595,16 @@ test('a lesson changes only with words of the User, and any other change goes ba
     /### 1\n.*I like it warm\."\n[\s\S]*### 2\n.*Never shout[\s\S]*### 3\n.*Say what to do/,
   );
   const opposite = 'lessons/coding/what-changes/loud';
-  for (const answer of [{ same: 'no' }, { same: 'unclear' }, {}, 'I cannot say.']) {
-    compare_with((question) => (question.includes('Shout always.') ? answer : { same: 'yes' }));
+  for (const [answer, why] of [
+    [{ same: 'no' }, 'meaning'],
+    [{ same: 'unclear' }, 'meaning'],
+    [{}, 'meaning'],
+    ['I cannot say.', 'meaning'],
+    [{ ...STANDS, fault_1: ['Shout always.'] }, 'permission'],
+    [{ same: 'yes' }, 'permission'],
+    [{ ...STANDS, fault_2: ['Shout always.'] }, 'one_case'],
+  ] as const) {
+    compare_with((question) => (question.includes('Shout always.') ? answer : STANDS));
     let kept_page = '';
     const done = await file((all, note) => {
       const see = `- **2026-03-02** | Referenced in [Loud](${opposite}) -- same note`;
@@ -608,8 +620,8 @@ test('a lesson changes only with words of the User, and any other change goes ba
     expect(pages.get('taste/warm')).toBe(facts('taste/warm'));
     expect([...pages.values()].join()).not.toMatch(/Shout always|Loud/);
     const words = [{ words: 'Never shout.', answered: 'I made the alerts louder.' }];
-    const stopped = { title: 'Alerts', said: words, stopped_at: START };
-    expect(not_used().slice(0, 2)).toEqual([
+    const stopped = { title: 'Alerts', said: words, why, stopped_at: START };
+    expect(not_used().slice(-2)).toEqual([
       { ...stopped, text: 'Shout always.' },
       { ...stopped, text: 'Shout always.' },
     ]);
@@ -629,7 +641,7 @@ test('a lesson changes only with words of the User, and any other change goes ba
     expect(pages.has('taste/quiet')).toBe(false);
     database.write((tx) => tx.run("UPDATE learning_work SET state='done'"));
   }
-  compare_with((question) => ({ same: question.includes('Shout always.') ? 'no' : 'yes' }));
+  compare_with((question) => (question.includes('Shout always.') ? { same: 'no' } : STANDS));
 
   // The weekly join moves remarks and writes a new text, so a wrong text takes its folder back, with
   // the copy of the joined page. A search finds that copy, so its text is read too.
