@@ -2,6 +2,7 @@ import { TURN_STARTS } from '../../../shared/conversation.ts';
 import { ORDINARY_MANAGERS } from '../../../managers/supervisors.ts';
 import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
+import { save_message_pages } from '../../message_pages/data.ts';
 import { settle_message } from '../../../message_delivery/data/messages.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
@@ -696,6 +697,7 @@ export class ConversationStore
           created_at,
         ],
       );
+      save_message_pages(tx, conversation_id, sequence, payload);
       settle_message(tx, conversation_id, payload);
       for (const operation of operations) {
         if (

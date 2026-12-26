@@ -61,4 +61,6 @@ export type ComposerSendContext = {
   uploads?: PendingAttachment[];
   /** The composer state the send came from, so Edit can put it back. */
   attempt?: import("../../../components/conversation/composer/draftTransaction").ComposerSendAttempt;
+  /** The page that the message answers. Home takes one answer for each page. */
+  answersPage?: import("../wire").OwnerSendBody["answers_page"];
 };

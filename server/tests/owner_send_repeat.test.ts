@@ -1,6 +1,7 @@
 import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { read_account } from '../conversation/account_readings/index.ts';
 import {
+  AgentMessageCompleted,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
   VendorSessionCursorRebound,
@@ -8,6 +9,7 @@ import {
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
 import { once } from 'node:events';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import WebSocket from 'ws';
 import type { LiveEnvelope, LiveResponse } from '../live_updates/contracts.ts';
@@ -27,6 +29,7 @@ import {
   canonical_ticket_execution_refusal,
   conversation_execution_refusal,
 } from '../tickets/execution_admission.ts';
+import { text_message_content } from '../conversation/message_content.ts';
 import { create_manager } from '../managers/data.ts';
 import { live_frames } from '../live_updates/testing/client.ts';
 import { create, fixture, fixture_path } from './ticket_fixture.ts';
@@ -329,6 +332,102 @@ test('a repeated first message reaches each owner once and the repeat is answere
         media_type === 'application/octet-stream' ? null : 'sandbox',
       );
     }
+    // Gap: two devices could each answer a live page, and a page could change after its message.
+    const worker = owners.find(({ kind }) => kind === 'ticket')!;
+    const conversation_id = worker.link()!;
+    const artifacts = join(root, 'files', 'tickets', ticket.id, 'artifacts');
+    await mkdir(artifacts, { recursive: true });
+    await writeFile(join(artifacts, 'dot.png'), 'dot');
+    await writeFile(join(artifacts, 'notes.txt'), 'private');
+    await writeFile(join(artifacts, 'look.css'), '@import "look.css";');
+    const others = '<img src="notes.txt"><link rel="stylesheet" href="look.css">';
+    await writeFile(join(artifacts, 'plan.html'), `<h1>First</h1><img src="dot.png">${others}`);
+    const folder = `/files/tickets/${ticket.id}/artifacts`;
+    const question =
+      '<title>Pick</title>\n<form data-answers><button name="Size">Small</button></form>';
+    await registry.child(conversation_id).emit(
+      new AgentMessageCompleted({
+        content: text_message_content(
+          `Two pages:\n\n${question}\n\n![Plan](${folder}/plan.html)\n\nEnd.`,
+        ),
+      }),
+    );
+    await registry.child(conversation_id).flush_events();
+    const conversation = `/conversation/conversations/${conversation_id}`;
+    const rows = async (build?: number) =>
+      (await call('GET', `${conversation}/view?lens=full`, undefined, build)).body.page.items;
+    const message = await vi.waitFor(async () => {
+      const row = (await rows()).find((item: { pages?: number[] }) => item.pages);
+      expect(row?.pages).toEqual([0, 1]);
+      return row;
+    });
+    const open_copy = (place: number, headers = {}) =>
+      fetch(
+        `${server!.address}/api${conversation}/files/page_${message.source_sequence}_${place}`,
+        { headers },
+      );
+    const copy = async (place: number) => (await open_copy(place)).text();
+    const plan = await copy(1);
+    // A page can send what it holds, so it gets no text file. A style that names itself must end.
+    expect(plan).toBe(
+      `<h1>First</h1><img src="data:image/png;base64,${btoa('dot')}">` +
+        others.replace('look.css', `data:text/css;base64,${btoa('@import "look.css";')}`),
+    );
+    // The copy can hold private files of its agent.
+    const other = await open_copy(1, { authorization: 'Bearer other' });
+    expect(await other.json()).toMatchObject({ error: { code: 'agent_forbidden' } });
+    expect(await copy(0)).toBe(question);
+    await writeFile(join(artifacts, 'plan.html'), 'Second');
+    expect(await copy(1)).toBe(plan);
+    // The released iPhone app shows code for a page, so it gets a link that opens the copy.
+    const on_phone = (await rows(MINIMUM_SUPPORTED_BUILD)).find(
+      (item: { source_sequence: number }) => item.source_sequence === message.source_sequence,
+    );
+    const file = `/api${conversation}/files/page_${message.source_sequence}`;
+    expect(on_phone.body.value.content).toEqual([
+      {
+        piece: 'text',
+        text: `Two pages:\n\n[Pick.html](${file}_0)\n\n[Plan.html](${file}_1)\n\nEnd.`,
+      },
+    ]);
+    const answer = (device: string, size: string, place = 0, mode = 'steer') =>
+      call(
+        'POST',
+        worker.base + '/send',
+        JSON.stringify({
+          conversation_id,
+          content: [{ piece: 'text', text: `Size: ${size}` }],
+          sender_label: 'You',
+          mode,
+          sender_message_id: `answer-${device}`,
+          answers_page: {
+            sequence: message.source_sequence,
+            place,
+            fields: [['Size', [size]]],
+          },
+        }),
+      );
+    const answers = await Promise.all([answer('laptop', 'Small'), answer('phone', 'Large')]);
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const [taken, refused] = answers[0].status === 200 ? ['laptop', 'phone'] : ['phone', 'laptop'];
+    expect(await settled(worker.kind, worker.id, `answer-${refused}`)).toMatchObject({
+      outcome: 'refused',
+      refusal_reason: 'page_answered',
+    });
+    expect(
+      (await call('GET', `${conversation}/page-answers/page_${message.source_sequence}_0`)).body,
+    ).toEqual({ fields: [['Size', [taken === 'laptop' ? 'Small' : 'Large']]] });
+    expect((await call('GET', `${conversation}/view`)).body.status.answered_pages).toEqual([
+      `${message.source_sequence}:0`,
+    ]);
+    expect((await answer('no-page', 'Small', 7)).status).toBe(400);
+    // A message that the User withdraws gives its page back.
+    expect((await answer('withdrawn', 'Small', 1, 'queue')).status).toBe(200);
+    const answered = async () =>
+      (await call('GET', `${conversation}/view`)).body.status.answered_pages.length;
+    expect(await answered()).toBe(2);
+    await call('DELETE', `${conversation}/held-prompts/answer-withdrawn`);
+    expect(await answered()).toBe(1);
     // A list can lose a model that still runs, as Claude's did after an account switch. Each
     // owner route must still deliver to an agent on that model.
     for (const owner of owners) {
