@@ -104,6 +104,11 @@ struct SmallPicture: @unchecked Sendable {
     }
 }
 
+private extension ConversationMediaFile {
+    /// The document removes its file when nobody reads it any more.
+    convenience init(_ document: ArtifactDocument) { self.init(url: document.localURL, owned: false, owner: document) }
+}
+
 extension APIClient {
     /// The address of the original. A picture that still goes out has none.
     func pictureURL(_ picture: StripPicture) throws -> URL {
