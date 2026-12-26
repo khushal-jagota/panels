@@ -35,12 +35,7 @@ import {
   SessionLoadFailed,
   BackendAdapterError,
 } from '../backends/contracts.ts';
-import {
-  access_at_start,
-  child_full_access,
-  starts_with_full_access,
-  take_current_access,
-} from './access.ts';
+import { access_now, child_access, start_access, take_current_access } from './access.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import {
   PromptDeliveryRefusalReason as R,
@@ -185,13 +180,13 @@ async function ensure_child(
   );
   if ('refusal' in account) throw new BackendSpawnFailed(account.refusal);
   const instance = host.options.backend_registry.require_live(program);
-  const full_access = starts_with_full_access(host, state);
+  const access = access_now(host, state);
   const resolved = new ResolvedConversationStart({
     ...previous,
     // An older machine does not know an account, so the first one is not named.
     ...(account.account_id === program ? {} : { account_id: account.account_id }),
     ...message.selection_change,
-    ...access_at_start(full_access, instance.capabilities.sessions),
+    ...start_access(access, instance.capabilities.sessions),
   });
   const sink = host.make_sink(state);
   state.child_event_sink = sink;
@@ -200,7 +195,7 @@ async function ensure_child(
     event_sink: sink,
     message_files: host.options.message_files,
   });
-  child_full_access.set(child, full_access);
+  child_access.set(child, access);
   const retained = host.retained_run(state);
   if (retained === null) throw new BackendSpawnFailed('Backend did not retain its run identity');
   state.retained_child_reference = retained.reference;

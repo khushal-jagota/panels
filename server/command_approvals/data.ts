@@ -1,6 +1,6 @@
 /** The one record of what Regular Staff may run, and which script may use a connected account. */
 import { createHash, randomUUID } from 'node:crypto';
-import { has_full_access } from '../agent_access/index.ts';
+import { is_free } from '../agent_access/index.ts';
 import { read_dangerous_mode } from '../dangerous_mode/data.ts';
 import type { BuiltInScript, ConnectionScript, ScriptApproval } from '../connections/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
@@ -149,7 +149,7 @@ export function record_commands(
   );
   if (!unknown.length) return;
   const program = program_of(tx, author);
-  const needs_no_answer = author.kind === 'owner' || has_full_access(tx, program);
+  const needs_no_answer = author.kind === 'owner' || is_free(tx, program);
   for (const command of unknown) {
     const answered_by_user = user_allowed_before(tx, owner, author, command.sha256);
     const state = needs_no_answer || answered_by_user ? 'allowed' : 'waiting';

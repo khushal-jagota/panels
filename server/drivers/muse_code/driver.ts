@@ -22,9 +22,7 @@ export const muse_driver: AgentDriver<null> = {
     // On a Mac, Muse keeps its login in one keychain entry.
     accounts: 'one',
     access: {
-      choice: 'always_asks',
-      starts_with: 'ask_first',
-      without_full_access: 'It has no full access.',
+      modes: { detail: 'It always asks.', acts: 'asks' },
     },
     launcher_environment_names: ['PLAN_MUSE_EXECUTABLE', 'MUSE_AUTH_PATH'],
     reserved_environment_prefixes: ['MUSE_'],

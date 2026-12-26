@@ -68,7 +68,7 @@ async function question(world: World): Promise<ConnectionCardRowBody> {
 }
 const answer = async (world: World, { card_id }: ConnectionCardRowBody, answer: string) =>
   await ok(world.owner.request('POST', `/connections/cards/${card_id}/answer`, { answer }));
-const access = async (world: World, codex: 'full' | 'ask_first') =>
+const access = async (world: World, codex: 'full_access' | 'approve_for_me') =>
   await ok(world.owner.request('PUT', '/agent-access', { programs: { codex } }));
 const dangerous_mode = async (world: World, enabled: boolean) =>
   await ok(world.owner.request('PUT', '/dangerous-mode', { enabled }));
@@ -78,7 +78,7 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   const id = await world.create_manager();
   const manager = world.manager(id);
   await world.settle();
-  await access(world, 'ask_first');
+  await access(world, 'approve_for_me');
   const at_work = async (add: object, by: Actor = manager) => {
     const ticket = await world.create({
       supervisor: { manager: id },
@@ -166,11 +166,11 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   await answer(world, await question(world), 'decline');
 
   // With a program that does not ask, nothing asks either. A person never gets a question.
-  await access(world, 'full');
+  await access(world, 'full_access');
   const trusted = await at_work(checks('npm run all'));
   await finish_work(trusted);
   expect(runs(trusted)).toHaveLength(1);
-  await access(world, 'ask_first');
+  await access(world, 'approve_for_me');
   const services = world.services();
   const by_a_person = await at_work(checks('npm run mine'), world.owner);
   await finish_work(by_a_person);

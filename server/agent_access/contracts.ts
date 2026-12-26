@@ -1,24 +1,32 @@
-/** What an agent program can do: everything, or a question before it leaves its own folder. */
-export type ProgramAccess = 'full' | 'ask_first';
 /**
- * What a person can choose. A `skip` program cannot ask, so it leaves out what needs a yes.
- * The last two have no choice.
+ * One mode of an agent program, with the program's own name. `free`: an agent in it can do everything
+ * without a yes. `asks`: something can still stop it, a person or the program's own check.
  */
-export type AccessChoice = 'ask' | 'skip' | 'always_full' | 'always_asks';
-
-/** How a driver declares it. Without it, a program has the choice and starts with Ask first. */
+export interface AgentMode {
+  readonly id: string;
+  readonly label: string;
+  /** For Settings: when it asks. */
+  readonly detail: string;
+  readonly acts: 'free' | 'asks';
+  /** On a computer without the sandbox, it asks before almost everything. */
+  readonly needs_sandbox?: true;
+}
+/** How a driver declares its modes. Without it, a program has none, and it can ask. */
 export interface DriverAccess {
   /** For Settings, if the program has a longer name than its agents. */
   readonly name?: string;
-  readonly choice: AccessChoice;
-  readonly starts_with: ProgramAccess;
-  /** For Settings: what it does while it has no full access. */
-  readonly without_full_access?: string;
+  /** The modes that a person can choose, or what the program always does. */
+  readonly modes: readonly AgentMode[] | Pick<AgentMode, 'detail' | 'acts'>;
+  /** The mode of a home where nobody chose. */
+  readonly starts_with?: string;
+  /** It cannot send a question, so nothing can say yes. Dangerous mode starts it free. */
+  readonly cannot_ask?: true;
 }
-export interface AgentProgramAccess {
-  readonly program: string;
-  readonly choice: AccessChoice;
-  readonly access: ProgramAccess;
+/** What the start of an agent says to its driver. */
+export interface StartAccess {
+  readonly free: boolean;
+  /** Absent: nobody chose, and the program starts as it did before it had a choice here. */
+  readonly mode?: string;
 }
 /** A computer where the sandbox of the program cannot start, so it asks before each command. */
 export interface MissingSandbox {
@@ -27,9 +35,14 @@ export interface MissingSandbox {
   readonly tools: readonly string[];
   readonly install_command: string | null;
 }
-export interface AgentProgramSettings extends AgentProgramAccess {
+export interface AgentProgramSettings {
+  readonly program: string;
   readonly label: string;
-  readonly without_full_access: string | null;
+  /** Empty: the program has no modes, and `detail` says what it does. */
+  readonly modes: readonly AgentMode[];
+  /** Null: no modes, or a mode that this version does not know. */
+  readonly mode: string | null;
+  readonly detail: string | null;
   /** At least one computer has it. */
   readonly installed: boolean;
   /** Its agents that work now. */

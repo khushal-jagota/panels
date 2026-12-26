@@ -168,7 +168,7 @@ export type CanonicalSkillSnapshot = {
   sources: CanonicalSkillSource[];
 };
 export type CanonicalSkillSource = { skill_name: string; source_text: string };
-export type ChangeAccess = { asks_first: boolean; kind?: 'change_access' };
+export type ChangeAccess = { asks_first: boolean; kind?: 'change_access'; mode?: string };
 export type ChildCommand = {
   arguments: ChildCommandArguments;
   child: ChildReference;
@@ -614,6 +614,7 @@ export type ResolvedConversationStart = {
   backend_key: ConversationBackendKey;
   conversation_id: string;
   dangerous_mode?: boolean;
+  mode?: string;
   model: string;
   reasoning_effort: string | null;
   role_materials: ConversationRoleMaterials | null;

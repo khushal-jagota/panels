@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
 import {
   BackendPermissionAsk,
+  type ChangedAccess,
   PermissionAskRaised,
   RetainedBackendRun,
 } from '../conversation/backends/contracts.ts';
@@ -42,8 +43,7 @@ async function conversation(dangerous_mode: { on: boolean; next?: boolean[]; sta
     binds_session_cursor: true,
     core: {
       dangerous_mode: () => dangerous_mode.next?.shift() ?? dangerous_mode.on,
-      access_at_start: () =>
-        (dangerous_mode.starts?.shift() ?? dangerous_mode.on) ? 'full' : 'ask_first',
+      access_at_start: () => ({ free: dangerous_mode.starts?.shift() ?? dangerous_mode.on }),
       save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations),
     },
   });
@@ -200,7 +200,7 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
     ).capabilities.sessions,
     { changesAccessWhileRunning: true },
   );
-  const change_access = vi.fn(async (_asks_first: boolean) => {});
+  const change_access = vi.fn(async (_access: ChangedAccess) => {});
   const running = f.core.conversations.get('core')!.child!;
   Object.assign(running, { change_access });
   dangerous_mode.on = true;
@@ -211,7 +211,11 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
   await f.core.apply_program_access();
   dangerous_mode.on = false;
   await f.core.apply_program_access();
-  expect(change_access.mock.calls).toEqual([[false], [false], [true]]);
+  expect(change_access.mock.calls).toEqual([
+    [{ dangerous_mode: true }],
+    [{ dangerous_mode: true }],
+    [{ dangerous_mode: false }],
+  ]);
   expect(f.core.conversations.get('core')!.child).toBe(running);
   await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
 });
@@ -317,7 +321,7 @@ test.each([
     core: {
       backend_registry: registry_of_factories(for_every_built_in_backend(() => remote)),
       // The question of a program with full access waits too, while Dangerous mode is off.
-      access_at_start: () => 'full',
+      access_at_start: () => ({ free: true }),
       dangerous_mode: () => c.now,
       unix_time_now: () => 160,
     },

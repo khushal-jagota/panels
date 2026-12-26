@@ -3,7 +3,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { expect, test } from 'vitest';
-import { choose_program_access } from '../agent_access/index.ts';
+import { choose_program_modes } from '../agent_access/index.ts';
+import { write_dangerous_mode } from '../dangerous_mode/data.ts';
 import { createApp } from '../app.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { loadConfig } from '../core/config.ts';
@@ -63,8 +64,8 @@ test('each address of a page follows the access of the agents that wrote it', as
         [`made_${++made}`, program, JSON.stringify(Object.entries(identity))],
       ),
     );
-  const choose = (access: Record<string, 'full' | 'ask_first'>) =>
-    database.write((tx) => choose_program_access(tx, access, 1));
+  const choose = (access: Record<string, string>) =>
+    database.write((tx) => choose_program_modes(tx, access, 1));
   const write = (folder: string, name: string, content: string) => {
     const path = join(dirname(db_path), 'files', folder, 'artifacts', name);
     mkdirSync(dirname(path), { recursive: true });
@@ -116,9 +117,18 @@ test('each address of a page follows the access of the agents that wrote it', as
     const open = await get(pages.ticket);
     expect(open.body).toBe('<title>One</title><img src="fern.svg">');
     expect(open.headers['content-security-policy']).toBeUndefined();
-    choose({ codex: 'ask_first' });
+    choose({ codex: 'approve_for_me' });
     expect(await closed()).toEqual(['other', 'manager', 'chief']);
-    choose({ codex: 'full', claude: 'ask_first' });
+    const dangerous_mode = (on: boolean) => database.write((tx) => write_dangerous_mode(tx, on, 1));
+    dangerous_mode(true);
+    expect(await closed()).toEqual([]);
+    dangerous_mode(false);
+    choose({ codex: 'full_access' });
+    expect(await closed()).toEqual([]);
+    // A mode of another version of Regular Staff.
+    database.write((tx) => tx.run("UPDATE agent_access SET mode='new'"));
+    expect(await closed()).toEqual(['other', 'manager', 'chief']);
+    choose({ codex: 'full_access', claude: 'auto' });
     expect(await closed()).toEqual(['ticket']);
     // An ID that this home does not have, also in capital letters.
     for (const id of ['t_gone', ticket.toUpperCase()])
@@ -289,7 +299,7 @@ test('each address of a page follows the access of the agents that wrote it', as
       expect(await is_closed(file_with(file)), file).toBe(true);
     expect(await is_closed(await show(file_with(pages.ticket), same))).toBe(true);
     expect(await is_closed(await show(file_with('page.html'), `${same}2`))).toBe(false);
-    choose({ claude: 'full' });
+    choose({ claude: 'bypassPermissions' });
     expect(await is_closed(await show(pages.ticket, same))).toBe(false);
 
     // An agent writes into the folder of another one: both count, for the content that it wrote.
@@ -303,7 +313,7 @@ test('each address of a page follows the access of the agents that wrote it', as
       ]),
     );
     const boss = launch_headers(database, `made_${made}`);
-    choose({ codex: 'ask_first' });
+    choose({ codex: 'ask_for_approval' });
     const put = async (name: string, content: string, headers: Record<string, string> = {}) => {
       const url = `/files/managers/${garden}/artifacts/${name}`;
       const answer = await app.inject({ method: 'PUT', url, headers, payload: { content } });

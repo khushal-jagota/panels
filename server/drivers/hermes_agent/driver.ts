@@ -26,10 +26,28 @@ export const hermes_agent_driver: AgentDriver<null> = {
     // The login is in `auth.json`.
     accounts: 'several',
     access: {
-      choice: 'ask',
-      starts_with: 'ask_first',
-      without_full_access:
-        'Asks before file changes. If you do not answer in one minute, it takes that as a no.',
+      modes: [
+        {
+          id: 'default',
+          label: 'Ask before edits',
+          detail:
+            'Asks before file changes and risky commands. After one minute, it takes no answer as a no.',
+          acts: 'asks',
+        },
+        {
+          id: 'accept_edits',
+          label: 'Accept Edits',
+          detail: 'Changes files in its own folder. Asks for sensitive files and risky commands.',
+          acts: 'asks',
+        },
+        {
+          id: 'dont_ask',
+          label: 'Don’t Ask',
+          detail: 'Changes files anywhere. Asks for sensitive files and risky commands.',
+          acts: 'asks',
+        },
+      ],
+      starts_with: 'default',
     },
     launcher_environment_names: ['PLAN_HERMES_EXECUTABLE'],
     reserved_environment_prefixes: ['HERMES_'],
@@ -61,7 +79,11 @@ export const hermes_agent_driver: AgentDriver<null> = {
   home_instructions_file: 'AGENTS.md',
   capabilities: {
     ...ACP_CHILD_CAPABILITIES,
-    sessions: { ...ACP_CHILD_CAPABILITIES.sessions, requiresVerifiedResume: true },
+    sessions: {
+      ...ACP_CHILD_CAPABILITIES.sessions,
+      requiresVerifiedResume: true,
+      fixesAccessAtStart: true,
+    },
     turns: { ...ACP_CHILD_CAPABILITIES.turns, permissionAskLimitSeconds: 60 },
   },
   config: NO_DRIVER_CONFIG,

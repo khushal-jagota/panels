@@ -73,6 +73,11 @@ const COMMANDS = ALLOWED_PANELS_COMMANDS.map((command) => `panels ${command}:*`)
 /** Claude Code asks for its own settings by itself, and for its skills, agents and commands. */
 const asks_by_itself = (name: string) => name === '.claude' || name === '.mcp.json';
 
+/** A rule for the check of Claude Code, which decides in place of a person in the mode "auto". */
+const ONLY_THE_USER =
+  'Only the User changes the settings of Regular Staff (also called Panels): the modes of the agent programs, Dangerous mode, its permission cards and its approvals. ' +
+  'Never do this for the User, in any way. An agent talks to Regular Staff only with the `panels` command.';
+
 /**
  * Without a sandbox, Claude Code asks before each command. With one, it must refuse to start if the
  * sandbox fails, because it runs the commands inside without a question.
@@ -80,7 +85,8 @@ const asks_by_itself = (name: string) => name === '.claude' || name === '.mcp.js
 export const asks_first_settings = (
   has_sandbox: boolean,
   folder: string,
-): Pick<Settings, 'permissions' | 'sandbox'> => ({
+): Pick<Settings, 'permissions' | 'sandbox' | 'autoMode'> => ({
+  autoMode: { hard_deny: ['$defaults', ONLY_THE_USER] },
   permissions: {
     allow: COMMANDS.map((command) => `Bash(${command})`),
     // Two slashes start an absolute path.
@@ -104,15 +110,24 @@ export const asks_first_settings = (
       }
     : { enabled: false },
 });
-export const ASKS_FIRST_MODE: Options['permissionMode'] = 'acceptEdits';
+/** All of them work inside the same sandbox, and our settings ask in each one. */
+const ASKING_MODES = ['default', 'acceptEdits', 'auto'] as const;
 
 export type ClaudeAccess =
-  { readonly asks_first: false } | { readonly asks_first: true; readonly has_sandbox: boolean };
+  | { readonly asks_first: false }
+  | {
+      readonly asks_first: true;
+      readonly mode?: string | undefined;
+      readonly has_sandbox: boolean;
+    };
 
-export const access_mode = ({ asks_first }: ClaudeAccess) =>
-  asks_first ? ASKS_FIRST_MODE : CLAUDE_PERMISSION_MODE;
+/** An unknown mode becomes the one that asks the most. */
+export const access_mode = (access: ClaudeAccess): Options['permissionMode'] =>
+  access.asks_first
+    ? (ASKING_MODES.find((mode) => mode === access.mode) ?? 'default')
+    : CLAUDE_PERMISSION_MODE;
 /** For a running Claude Code. Null takes our value away again. */
 export const access_settings = (access: ClaudeAccess, folder: string) =>
   access.asks_first
     ? asks_first_settings(access.has_sandbox, folder)
-    : { permissions: null, sandbox: { enabled: false } };
+    : { permissions: null, sandbox: { enabled: false }, autoMode: null };

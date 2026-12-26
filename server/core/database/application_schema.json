@@ -1,6 +1,6 @@
 {
   "statements": [
-    "CREATE TABLE agent_access (program TEXT PRIMARY KEY, access TEXT NOT NULL CHECK (access IN ('full','ask_first')), changed_at INTEGER NOT NULL)",
+    "CREATE TABLE agent_access (program TEXT PRIMARY KEY, mode TEXT NOT NULL, changed_at INTEGER NOT NULL)",
     "CREATE TABLE agent_accounts (\n      account_id TEXT PRIMARY KEY, backend_key TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE,\n      owner_kind TEXT NOT NULL CHECK(owner_kind IN ('person','team')), owner_id TEXT NOT NULL,\n      is_default INTEGER NOT NULL CHECK(is_default IN (0,1)), created_at INTEGER NOT NULL, removed_at INTEGER,\n      CHECK(is_default=0 OR removed_at IS NULL))",
     "CREATE TABLE agent_launch_tokens (token_hash TEXT PRIMARY KEY, conversation_id TEXT NOT NULL UNIQUE REFERENCES conversations(conversation_id) ON DELETE CASCADE)",
     "CREATE TABLE agent_reset_ownership (\n      agent_key TEXT PRIMARY KEY,\n      generation INTEGER NOT NULL,\n      conversation_id TEXT\n    )",

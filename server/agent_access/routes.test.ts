@@ -18,7 +18,7 @@ import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type { AgentAccessResponse } from './contracts.ts';
 import { routes } from './routes.ts';
 
-// Risk: only the User may change access, which is stricter than the Chief's rule for Panels itself.
+// Risk: only the User may change a mode, which is stricter than the Chief's rule for Panels itself.
 const OWNER_LOGIN = { 'tailscale-user-login': 'owner@example.test' };
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -31,7 +31,7 @@ async function host() {
   setup.exec(
     `CREATE TABLE recipient_lifecycles(recipient_kind TEXT,recipient_id TEXT,generation INTEGER,retiring INTEGER); CREATE TABLE managers(id TEXT PRIMARY KEY); CREATE TABLE tickets(id TEXT PRIMARY KEY,manager_id TEXT,conversation_id TEXT); CREATE TABLE ticket_conversations(conversation_id TEXT PRIMARY KEY,ticket_id TEXT); CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT); CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE); INSERT INTO managers VALUES ('m'),('chief'); INSERT INTO tickets VALUES ('t','m','c_worker'); INSERT INTO agents VALUES ('manager_chief','c_chief'),('manager_m','c_manager');
      CREATE TABLE dangerous_mode (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, changed_at INTEGER NOT NULL);
-     CREATE TABLE agent_access (program TEXT PRIMARY KEY, access TEXT NOT NULL, changed_at INTEGER NOT NULL);
+     CREATE TABLE agent_access (program TEXT PRIMARY KEY, mode TEXT NOT NULL, changed_at INTEGER NOT NULL);
      CREATE TABLE machines(machine_id TEXT PRIMARY KEY,name TEXT,removed_at_ms INTEGER);
      CREATE TABLE machine_backend_snapshots(machine_id TEXT,backend_key TEXT,account_id TEXT,snapshot_json TEXT,read_at TEXT,refresh_failure_json TEXT,PRIMARY KEY(machine_id,backend_key,account_id));
      CREATE TABLE machine_backend_state(machine_id TEXT,backend_key TEXT,account_id TEXT,capabilities_json TEXT,usage_json TEXT);
@@ -67,10 +67,10 @@ async function host() {
   });
   const choose = (headers: Record<string, string>, programs: Record<string, string>) =>
     app.inject({ method: 'PUT', url: '/api/agent-access', headers, payload: { programs } });
-  const access = async (): Promise<Record<string, string>> => {
+  const access = async (): Promise<Record<string, string | null>> => {
     const read = await app.inject({ url: '/api/agent-access', headers: OWNER_LOGIN });
     return Object.fromEntries(
-      (read.json() as AgentAccessResponse).programs.map(({ program, access }) => [program, access]),
+      (read.json() as AgentAccessResponse).programs.map(({ program, mode }) => [program, mode]),
     );
   };
   return { app, database, choose, access, settle };
@@ -91,42 +91,42 @@ const callers: [
     }),
   ],
 ];
-test('only the User changes the access of a program, and each change settles the waiting asks', async () => {
+test('only the User changes the mode of a program, and each change settles the waiting asks', async () => {
   const { database, choose, access, settle, app } = await host();
   // A home that never chose starts each program as before.
   expect(await access()).toMatchObject({
-    claude: 'full',
-    codex: 'full',
-    antigravity: 'full',
-    hermes_agent: 'ask_first',
-    pi_coding_agent: 'full',
-    muse_code: 'ask_first',
+    claude: 'bypassPermissions',
+    codex: 'full_access',
+    antigravity: 'skip_permissions',
+    hermes_agent: 'default',
+    pi_coding_agent: null,
+    muse_code: null,
   });
   const before = await access();
   for (const [name, headers] of callers) {
-    const refused = await choose(headers(database), { claude: 'ask_first' });
+    const refused = await choose(headers(database), { claude: 'acceptEdits' });
     expect(refused.statusCode, name).toBe(400);
     expect(refused.json().error.code, name).toBe('agent_forbidden');
   }
-  // One program without a choice refuses the whole change.
-  const fixed = await choose(OWNER_LOGIN, { codex: 'ask_first', pi_coding_agent: 'ask_first' });
+  // One mode that its program does not have refuses the whole change.
+  const fixed = await choose(OWNER_LOGIN, { codex: 'ask_for_approval', claude: 'full_access' });
   expect(fixed.json().error.code).toBe('validation');
   expect(await access()).toEqual(before);
   expect(settle).not.toHaveBeenCalled();
 
   settle.mockRejectedValueOnce(new Error('a release failed'));
-  expect((await choose(OWNER_LOGIN, { claude: 'ask_first' })).statusCode).toBe(200);
-  expect(await access()).toEqual({ ...before, claude: 'ask_first' });
+  expect((await choose(OWNER_LOGIN, { claude: 'acceptEdits' })).statusCode).toBe(200);
+  expect(await access()).toEqual({ ...before, claude: 'acceptEdits' });
   // A window reads its pages again after each change, also while the answer stays yes.
   database.write((tx) => tx.run("INSERT INTO conversations VALUES('a','claude'),('b','codex')"));
   const pages = async () =>
     (await app.inject({ url: '/api/agent-access/asks-first', headers: OWNER_LOGIN })).json();
   const one = await pages();
-  await choose(OWNER_LOGIN, { codex: 'ask_first' });
+  await choose(OWNER_LOGIN, { codex: 'ask_for_approval' });
   const both = await pages();
   expect([one.asks_first, both.asks_first]).toEqual([true, true]);
   expect(both.version).not.toBe(one.version);
-  await choose(OWNER_LOGIN, { codex: 'full', claude: 'full' });
+  await choose(OWNER_LOGIN, { codex: 'full_access', claude: 'bypassPermissions' });
   const none = await pages();
   expect(none.version).not.toBe(both.version);
   // One more agent changes nothing while no program asks first.
@@ -178,5 +178,5 @@ test('the list says what is on the computers, who works now and when a change re
     takes_change: 'next_message',
     missing_sandbox: [],
   });
-  expect(of('hermes_agent')).toMatchObject({ installed: false, working: 0, takes_change: 'now' });
+  expect(of('hermes_agent')).toMatchObject({ installed: false, working: 0 });
 });

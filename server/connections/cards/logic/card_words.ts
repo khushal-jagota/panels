@@ -83,10 +83,10 @@ function own_words({
           ? null
           : state === 'declined'
             ? `You said no. The ${what} does not run.`
-            : state === 'allowed_by_full_access' || state === 'allowed_by_dangerous_mode'
+            : state === 'allowed_by_program_mode' || state === 'allowed_by_dangerous_mode'
               ? [
-                  state === 'allowed_by_full_access'
-                    ? 'Allowed by full access.'
+                  state === 'allowed_by_program_mode'
+                    ? 'Allowed, because the agent program does not ask.'
                     : 'Allowed while Dangerous mode is on.',
                   ...card.accounts.map(({ service_name }) => `${service_name} still asks.`),
                 ].join(' ')

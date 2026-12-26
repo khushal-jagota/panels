@@ -1,5 +1,6 @@
 import { CHIEF_LABEL } from '../../../shared/identity.ts';
-import { BUILT_IN_MANIFESTS, built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
+import { find_mode } from '../../../agent_access/modes.ts';
+import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -133,8 +134,7 @@ interface LocalizedFolder {
 }
 /** An older home sends `dangerous_mode: false` for a program that always starts with full access. */
 const asks_first = ({ asks_first, dangerous_mode, backend_key }: StartRun['resolved_start']) =>
-  asks_first === true ||
-  (!dangerous_mode && built_in_driver_of(backend_key)?.manifest.access?.starts_with !== 'full');
+  asks_first === true || (!dangerous_mode && find_mode(backend_key, undefined)?.acts !== 'free');
 async function localize_ticket_folder(
   input: StartRun,
   ticket_id: string,

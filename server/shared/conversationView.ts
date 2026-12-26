@@ -475,7 +475,7 @@ export interface ConnectionCardRowBody {
     | 'everything_allowed'
     | 'allowed_by_dangerous_mode'
     /** The program of the agent does not ask any more. */
-    | 'allowed_by_full_access'
+    | 'allowed_by_program_mode'
     | 'declined'
     /** The account went away, a permission now blocks it, or the conversation ended. */
     | 'canceled'

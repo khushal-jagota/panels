@@ -165,11 +165,13 @@ export class ResolvedConversationStart {
   readonly workspace_folder: string;
   readonly access: ConversationAccess;
   readonly workspace_path_policy: WorkspacePathPolicy;
-  /** The program had full access when this process started. The name is the one of the machine
+  /** The program was free when this process started. The name is the one of the machine
    * protocol. */
   readonly dangerous_mode: boolean;
   /** Absent: a program that starts with full access unless it is told otherwise does so. */
   readonly asks_first?: true;
+  /** The mode that the User chose. Only the driver knows it. */
+  readonly mode?: string;
   constructor(values: {
     conversation_id: string;
     backend_key: BackendInstanceId;
@@ -182,6 +184,7 @@ export class ResolvedConversationStart {
     workspace_path_policy?: WorkspacePathPolicy;
     dangerous_mode?: boolean;
     asks_first?: boolean;
+    mode?: string;
   }) {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
@@ -197,6 +200,7 @@ export class ResolvedConversationStart {
         : values.workspace_path_policy;
     this.dangerous_mode = values.dangerous_mode ?? false;
     if (values.asks_first) this.asks_first = true;
+    if (values.mode !== undefined) this.mode = values.mode;
   }
 }
 export class DeploymentRecoveryReference {
