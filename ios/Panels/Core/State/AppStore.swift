@@ -383,20 +383,22 @@ import SwiftUI
 
     private func restore() {
         let server = LocalStore.server(baseURL)
+        var restored = Date.distantPast
         for name in ["workspace", "latest"] {
             guard let record = try? LocalStore.shared.record(server: server, kind: "cache", id: savedViewID(name)),
-                  record.updated > Date.now.addingTimeInterval(-DisplayCacheConfiguration.maximumAge),
+                  record.updated > Date.now.addingTimeInterval(-DisplayCacheConfiguration.maximumAge), record.updated >= restored,
                   let snapshot = try? APIClient.decoder().decode(ViewSnapshot.self, from: record.payload),
                   snapshot.wireVersion == NavigationViewVersion.wire,
                   snapshot.projectionVersion == NavigationViewVersion.projection else { continue }
             admit(snapshot.savedDisplay, persist: false, request: nil)
-            viewFreshAt = record.updated
+            viewFreshAt = record.updated; restored = record.updated
         }
     }
 
     private func checkpointNavigation(_ snapshot: ViewSnapshot) {
-        pendingDisplays["latest"] = snapshot
-        if snapshot.window("rail_parents") != nil { pendingDisplays["workspace"] = snapshot }
+        // "workspace" is the last view that lists the Managers. "latest" is for a newer view without them.
+        if snapshot.window("rail_parents") != nil { pendingDisplays = ["workspace": snapshot] }
+        else { pendingDisplays["latest"] = snapshot }
         let delay = max(0, DisplayCacheConfiguration.checkpointInterval - Date().timeIntervalSince(lastDisplaySave))
         guard displaySaveTask == nil else { return }
         let generation = displayGeneration
@@ -428,7 +430,8 @@ import SwiftUI
                 }
             }.value
             guard let self, generation == self.displayGeneration, sequence == self.displayCheckpointSequence else { return }
-            for (name, data) in encoded {
+            // The newer view is saved last, so it has the later date.
+            for (name, data) in encoded.sorted(by: { $0.0 > $1.0 }) {
                 guard let id = ids[name] else { continue }
                 LocalStore.shared.enqueueCacheResponse(server: server, id: id, data: data)
             }

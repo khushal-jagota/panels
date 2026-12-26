@@ -134,8 +134,8 @@ writer coalesces bounded replacement work. Live publication does not wait for di
 Restored responses remain stale. Cache errors do not clear durable user-work errors.
 Drafts and commands stay outside this replaceable queue.
 
-Navigation and conversation owners checkpoint admitted display at five-second
-intervals during updates and on background entry. Checkpoint encoding runs off the
+Navigation and conversation owners checkpoint admitted display at most once in 30
+seconds during updates, and when the person leaves the screen or the app. Checkpoint encoding runs off the
 main actor. Restored display stays stale and never supplies
 stream coverage or read credit. Conversation display retains at most 300 items
 and 512 KiB of inline and expanded bodies. Visible rows keep their neighborhood.
@@ -161,7 +161,8 @@ Opening the full conversation marks it read, as on the desktop: while it is in
 front, it reads through its newest row from a current server copy, and rows that
 arrive while it stays open are read too. Saved display, the dock, hidden screens
 and inactive scenes earn no read credit. The read point for that conversation and
-sequence moves on screen at once, and the outbox carries it to the server. Read positions never
+sequence moves on screen at once. The newest point goes to the server at most once in
+ten seconds and when the person leaves the chat or the app. Read positions never
 move backwards when an older configuration arrives.
 Overlapping refresh requests share a following read instead of being dropped.
 The transcript projection is retained until its message, expanded body, outgoing

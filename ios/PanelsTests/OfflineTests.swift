@@ -33,6 +33,8 @@ import UserNotifications
         XCTAssertEqual(reopened.draft(server: "a", id: "text"), "Keep my words")
         XCTAssertNil(reopened.draft(server: "b", id: "text"))
         XCTAssertEqual(try reopened.records(server: "a", kind: "cache").count, LocalStore.cacheLimit)
+        try await reopened.cacheResponse(server: "a", id: "after launch", data: Data([1]))
+        XCTAssertEqual(try reopened.records(server: "a", kind: "cache").count, LocalStore.cacheLimit, "Pages from before the launch count too")
         XCTAssertEqual(try reopened.outgoing.work(server: "a", id: "send")?.message?.senderMessageId, "send")
         XCTAssertNil(try reopened.outgoing.work(server: "b", id: "send"))
     }
@@ -96,8 +98,11 @@ import UserNotifications
         store.saveError = "Couldn’t save on this phone: temporary failure"
         try await store.cacheResponse(server: "a", id: "same", data: Data([1]), updated: Date(timeIntervalSince1970: 3))
         XCTAssertEqual(store.saveError, "Couldn’t save on this phone: temporary failure")
-        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: 3))
-        try await store.cacheResponse(server: "a", id: "same", data: Data([2]), updated: Date(timeIntervalSince1970: 4))
+        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: 1), "The same page is not written again only for its date")
+        let later = 1 + ResponseCacheWriter.unchangedPageDateInterval
+        try await store.cacheResponse(server: "a", id: "same", data: Data([1]), updated: Date(timeIntervalSince1970: later))
+        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: later))
+        try await store.cacheResponse(server: "a", id: "same", data: Data([2]), updated: Date(timeIntervalSince1970: later + 1))
         XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.payload, Data([2]))
         XCTAssertNil(try store.record(server: "b", kind: "cache", id: "same"))
         XCTAssertEqual(store.workRevision, revision)
@@ -3202,6 +3207,28 @@ import UserNotifications
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
         try outbox.store.outgoing.enqueueMarkRead(server: server, owner: .chief, conversationID: "conversation", through: 9)
         XCTAssertEqual(outbox.entries(server).count, 2, "A point already sent is not saved again")
+    }
+
+    func testAnOpenChatSendsItsNewestReadPointOnceInEachIntervalAndSavesTheRestWhenThePersonLeaves() async throws {
+        let open = Outbox(store: store, openReadInterval: 60)
+        var outbox = open
+        func read(_ through: Int) { open.readOpenChat(owner: .chief, conversationID: "conversation", through: through, api: api) }
+        for through in 1...3 { read(through) }
+        for _ in 0..<200 where outbox.entries(server).isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3])
+        XCTAssertEqual(outbox.entries(server).map(\.readThroughSequence), [3])
+        for through in 4...9 { read(through) }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3], "New rows wait for the interval")
+        OfflineProtocol.state.offline = true
+        await outbox.saveOpenReads()
+        await outbox.drain(api: api)
+        outbox = relaunch()
+        XCTAssertEqual(outbox.entries(server).compactMap(\.readThroughSequence).max(), 9, "Review knows it after a relaunch, also with no connection")
+        OfflineProtocol.state.offline = false
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.entries(server).map(\.readThroughSequence), [9], "One sent read point stays for each chat")
     }
 
     // MARK: Ask answers
