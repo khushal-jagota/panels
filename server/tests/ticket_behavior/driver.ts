@@ -167,6 +167,7 @@ export interface Actor {
   restart_worker(ticket: string, run_on?: Body): Promise<Response>;
   add_account(program: string, name: string): Promise<Response>;
   make_default_account(account_id: string): Promise<Response>;
+  remove_account(account_id: string): Promise<Response>;
   /** `panels ticket rerun`. */
   rerun(ticket: string): Promise<Response>;
   /** Clear the Ticket's conversation, as the workspace's reset does. */
@@ -249,14 +250,15 @@ export interface World {
   machine_is_in_the_cloud(): void;
   /** The machine has no login for this account. */
   sign_out(account_id: string): void;
-  /** No route removes an account yet, so this writes the stored fact. */
-  remove_account(account_id: string): void;
+  /** The User removes it while the home has a saved run for each agent on it, as machine code has. */
+  remove_running_account(account_id: string): Promise<Response>;
   /** The account that the machine got with each start of the Ticket's agent. Null: its own login. */
   started_on(ticket: string): (string | null)[];
   /** Every new conversation fails with an unexpected error, until the answer is called. */
   break_starts(message: string): () => void;
   create_manager(title?: string): Promise<string>;
   archive_manager(id: string): Promise<Response>;
+  restore_manager(id: string): Promise<Response>;
   /** Create a Ticket as the owner. Its Brief is approved at creation. */
   create(options?: CreateOptions): Promise<string>;
   /** The Worker files a proposal and ends its turn. */
@@ -271,6 +273,8 @@ export interface World {
   /** The revision an open browser reads for the Ticket's workspace. */
   workspace_revision(ticket: string): Promise<string>;
   review(): Promise<any>;
+  /** The Tickets that the list of open work and the sidebar show. */
+  open_work(): Promise<{ list: string[]; sidebar: string }>;
   /** What asks for the owner's attention about the Ticket: the flags that are on, and how many
    * times each flag rose. A rise is what the owner's devices hear. */
   attention(ticket: string): Attention;
@@ -284,6 +288,8 @@ export interface World {
   reach_limit(ticket: string, limit: AccountLimit): Promise<void>;
   /** End the running turn of a supervisor. */
   end_supervisor_turn(supervisor: Supervisor): Promise<void>;
+  /** The Worker asks the User questions in its running turn. */
+  ask_questions(ticket: string): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
   /** A conversation's turn runs, read by its id: it outlives a deleted Ticket. */
   conversation_running(conversation_id: string): Promise<boolean>;
@@ -309,6 +315,28 @@ export interface World {
   /** While on, every stop of a running turn fails, as one to a machine that does not answer. */
   interrupts_fail(failing: boolean): void;
 }
+
+/** What an open browser asks for its sidebar. */
+const SIDEBAR = encodeURIComponent(
+  JSON.stringify({
+    projection_version: 8,
+    scope_generation: 1,
+    locale: 'en-US',
+    selected: { kind: 'chief', id: 'chief' },
+    selected_conversation_id: null,
+    windows: [
+      {
+        section: 'active_tickets',
+        owner: null,
+        group: 'all',
+        child_filter: 'all',
+        anchor: null,
+        direction: 'after',
+        limit: 0,
+      },
+    ],
+  }),
+);
 
 function holder_body(holder: Holder): Body {
   if (holder === 'owner') return { kind: 'owner', id: 'owner' };
@@ -716,6 +744,7 @@ export async function open_world(): Promise<World> {
         as('POST', `/tickets/${ticket}/restart-worker`, run_on),
       add_account: (program, name) => as('POST', '/agent-accounts', { program, name }),
       make_default_account: (id) => as('PATCH', `/agent-accounts/${id}`, { is_default: true }),
+      remove_account: (id) => as('POST', `/agent-accounts/${id}/remove`, {}),
       rerun: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, { rerun_command: true }),
       reset_conversation: (ticket) => as('POST', `/tickets/${ticket}/conversation/reset`, {}),
       message(to, text) {
@@ -937,10 +966,21 @@ export async function open_world(): Promise<World> {
     machine_is_in_the_cloud: () =>
       current.context.database.write((tx) => mark(tx, HOME_MACHINE_ID)),
     sign_out: (account_id) => void signed_out.add(account_id),
-    remove_account(account_id) {
-      current.context.database.write((tx) =>
-        tx.run('UPDATE agent_accounts SET removed_at=1 WHERE account_id=?', [account_id]),
+    async remove_running_account(account_id) {
+      const { database } = current.context;
+      database.write((tx) =>
+        tx.run(
+          `INSERT INTO machine_runs SELECT f.conversation_id,'behavior',f.conversation_id,'ticket',t.id,f.turn_number,0,'open',?
+           FROM conversation_lifecycle_facts f JOIN conversations c USING(conversation_id) JOIN tickets t USING(conversation_id)
+           WHERE f.kind='turn' AND f.status='running' AND c.account_id=?`,
+          [HOME_MACHINE_ID, account_id],
+        ),
       );
+      const removed = await call('POST', `/agent-accounts/${account_id}/remove`, {}, null);
+      database.write((tx) =>
+        tx.run("DELETE FROM machine_runs WHERE executor_incarnation='behavior'"),
+      );
+      return removed;
     },
     started_on(ticket) {
       const id = ticket_conversation(ticket);
@@ -966,7 +1006,9 @@ export async function open_world(): Promise<World> {
       expect(body.startup).toMatchObject({ fate: 'started' });
       return body.id as string;
     },
+    // An iPhone app that is not updated still sends this body.
     archive_manager: (id) => call('POST', `/managers/${id}/archive`, { tickets_to: 'chief' }, null),
+    restore_manager: (id) => call('POST', `/managers/${id}/restore`, {}, null),
     async create(options = {}) {
       const body = ok(
         await call(
@@ -1025,6 +1067,16 @@ export async function open_world(): Promise<World> {
       return body.resources[0].revision;
     },
     review: async () => ok(await call('GET', '/review', undefined, null)),
+    open_work: async () => ({
+      list: (
+        ok(await call('GET', '/tickets?detail=summary', undefined, null)).tickets as {
+          id: string;
+        }[]
+      ).map((ticket) => ticket.id),
+      sidebar: JSON.stringify(
+        ok(await call('GET', `/navigation/view/snapshot?view=${SIDEBAR}`, undefined, null)),
+      ),
+    }),
     attention: (ticket) =>
       current.context.database.read((sql) => ({
         on: sql
@@ -1036,7 +1088,7 @@ export async function open_world(): Promise<World> {
         raised: Object.fromEntries(
           sql
             .all<{ notification_type: string; rises: number }>(
-              "SELECT notification_type,count(*) rises FROM notification_attention_edges WHERE subject_kind='ticket' AND subject_id=? GROUP BY notification_type ORDER BY notification_type",
+              "SELECT notification_type,count(*) rises FROM notification_attention_edges WHERE subject_kind='ticket' AND subject_id=? AND decided=0 GROUP BY notification_type ORDER BY notification_type",
               [ticket],
             )
             .map((row) => [row.notification_type, row.rises]),
@@ -1071,6 +1123,8 @@ export async function open_world(): Promise<World> {
       await child.flush_events();
     },
     end_supervisor_turn: (supervisor) => end(supervisor_conversation(supervisor), 'completed'),
+    ask_questions: (ticket) =>
+      current.registry.child(ticket_conversation(ticket)!).request_questions(),
     turn_running: (ticket) => running(ticket_conversation(ticket)),
     conversation_running: running,
     async compact(ticket) {

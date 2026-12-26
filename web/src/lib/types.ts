@@ -100,6 +100,8 @@ export type BlockedByTicket = {
   title: string;
   stage: string;
   href: string;
+  /** It waits, archived with its Manager. */
+  archived: boolean;
 };
 
 export type BlockerSummary = {
@@ -203,6 +205,8 @@ export type TicketDetail = Partial<ReviewChoices> & EmployeeConfigurationSnapsho
   project?: string | null;
   manager_id?: string | null;
   manager_title: string | null;
+  /** When its Manager was archived, and this Ticket with it. */
+  manager_archived_at?: number | null;
   ticket_status?: string;
   conversation_id: string | null;
   conversation_history?: TicketConversationHistoryEntry[];
