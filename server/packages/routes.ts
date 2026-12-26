@@ -20,7 +20,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   );
   app.post<Listed>('/packages/:package_id/add', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    return add_package(services, request.params.package_id, request.body.content_hash);
+    const { principal } = services.identity(request);
+    return add_package(services, request.params.package_id, principal, request.body.content_hash);
   });
   app.get<OfManager>('/managers/:item_id/package', (request) =>
     database.read((sql) => read_manager_package(sql, request.params.item_id, services.config)),

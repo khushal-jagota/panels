@@ -832,7 +832,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
         stages: stored.stages.map((one) => (one.id === stage().id ? { ...one, ...change } : one)),
       },
       null,
-      { ...options(), change: { by } },
+      { ...options(), author: OWNER, change: { by } },
       stored,
     );
   };
