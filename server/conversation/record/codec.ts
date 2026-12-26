@@ -546,6 +546,7 @@ export function conversation_event_payload_from_canonical_json(
         ticket_id: text(stored, 'ticket_id'),
         ticket_title: text(stored, 'ticket_title'),
         field_label: text(stored, 'field_label'),
+        ...('text' in stored ? { text: optionalText(stored, 'text') } : {}),
       });
     case 'proposal_decided': {
       const decision = text(stored, 'decision');
@@ -806,6 +807,7 @@ export function conversation_event_payload_json_object(
         ticket_id: payload.ticket_id,
         ticket_title: payload.ticket_title,
         field_label: payload.field_label,
+        ...(payload.text === undefined ? {} : { text: payload.text }),
       };
     case 'proposal_decided':
       return {

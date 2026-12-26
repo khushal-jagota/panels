@@ -781,10 +781,19 @@ export class ProposalFiledEventPayload {
   readonly ticket_id: string;
   readonly ticket_title: string;
   readonly field_label: string;
-  constructor(values: { ticket_id: string; ticket_title: string; field_label: string }) {
+  /** Its whole text at the filing, for a later message about it. No page shows it from here. Older
+   *  events do not have it, and null says that it was not kept. */
+  readonly text?: string | null;
+  constructor(values: {
+    ticket_id: string;
+    ticket_title: string;
+    field_label: string;
+    text?: string | null;
+  }) {
     this.ticket_id = values.ticket_id;
     this.ticket_title = values.ticket_title;
     this.field_label = values.field_label;
+    if (values.text !== undefined) this.text = values.text;
   }
 }
 
