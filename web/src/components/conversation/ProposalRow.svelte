@@ -5,10 +5,12 @@
   import FiledProposal from "./items/FiledProposal.svelte";
   import ConversationItem from "./items/ConversationItem.svelte";
 
-  let { ticketId, ticketTitle, fieldLabel, text = null, decision = null }: {
+  let { ticketId, ticketTitle, fieldLabel, filedAt, text = null, decision = null }: {
     ticketId: string;
     ticketTitle: string;
     fieldLabel: string;
+    /** The time of the line, in seconds. */
+    filedAt: number;
     text?: string | null;
     decision?: "approve" | "send_back" | null;
   } = $props();
@@ -16,7 +18,7 @@
   const action = $derived(decision === null ? "Proposed" : decision === "approve" ? "Approved" : "Sent back");
 </script>
 
-{#snippet proposal()}<FiledProposal {ticketId} {fieldLabel} text={text!} />{/snippet}
+{#snippet proposal()}<FiledProposal {ticketId} {fieldLabel} {filedAt} text={text!} />{/snippet}
 
 <ConversationItem icon={decision === null ? "ticket" : decision === "approve" ? "check" : "send-back"}
   label={`${action} ${fieldLabel}`} preview={ticketTitle}
