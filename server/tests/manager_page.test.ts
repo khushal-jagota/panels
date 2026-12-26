@@ -23,6 +23,8 @@ import {
 import { createRoutes as resource_routes } from '../resource_versions/routes.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { document_edit } from '../pages/logic/revisions.ts';
+import { load_worker_runtime_definitions } from '../worker_types/configuration.ts';
+import { delete_definition } from '../worker_types/store.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 
 // A stale save is refused, whatever number names its revision.
@@ -44,6 +46,8 @@ function page_revisions_are_exact_integers() {
 // the other.
 // Risk: a press on a button does its work twice, does more than its Manager can do, or reads as the
 // words of the User. No other route starts work from words that an agent saved on a page.
+// Risk: a tick fails because an old button names something that is gone. The iPhone app sends the
+// fields of a button in any order, so a comparison as text takes each old button for a new one.
 // Risk: the final page of Review shows old numbers, or a chart there writes a number for the User.
 test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone app, and a press works once, as its Manager, and only for the User', async () => {
   page_revisions_are_exact_integers();
@@ -310,7 +314,10 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
       [{ ...tell, do: { kind: 'approve' } }, 'do.kind'],
       [{ ...tell, do: { ...tell.do, to: 'chief' } }, 'do.to'],
       [{ ...later, do: { ...later.do, at: '25:00' } }, 'button later'],
-      [{ ...read, do: { ...read.do, ticket: { ...ticket, worker_type: 'none' } } }, 'button read'],
+      [
+        { ...read, do: { ...read.do, ticket: { ...ticket, worker_type: 'none' } } },
+        'button read: The Worker type "none" does not exist.',
+      ],
     ] as const) {
       const refused = await save_buttons([wrong]);
       expect(refused.statusCode, reason).toBeGreaterThanOrEqual(400);
@@ -364,6 +371,84 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     expect((await press('read', 'i', 'x', agent)).json().error.code).toBe('agent_forbidden');
     expect((await press('gone', 'j')).statusCode).toBe(404);
     expect(tickets()).toHaveLength(3);
+
+    // Things that buttons name go away. The page still saves, whatever the order of the fields.
+    const other = database.write((tx) =>
+      create_manager(tx, { title: 'Moss', project_id: 'project_other', clock }),
+    );
+    const machine_id = 'machine_shed';
+    database.write((tx) =>
+      tx.run(
+        "INSERT INTO machines(machine_id,name,icon,color,is_home) SELECT ?,'Shed',icon,color,0 FROM machines WHERE is_home=1",
+        [machine_id],
+      ),
+    );
+    const naming = (name: string, extra: object) => ({
+      name,
+      label: name,
+      do: {
+        kind: 'create_ticket',
+        ticket: { title: 'Rake', brief: 'All', worker_type: 'coding', ...extra },
+      },
+    });
+    const gone = [
+      [naming('kind', { worker_type: 'exploration' }), 'The Worker type "exploration" does not'],
+      [naming('place', { machine_id }), 'The machine "Shed" was removed.'],
+      [naming('holder', { manager: { kind: 'manager', id: other.id } }), '"Moss" is archived.'],
+      [naming('job', { project_id: 'project_none' }), 'The Project "project_none" does not'],
+      [naming('wait', { blocked_by_ticket_ids: ['t_none'] }), 'The blocking Worker "t_none" does'],
+      [naming('login', { employee_account_id: 'none' }), 'The account "none" does not'],
+      [
+        naming('brain', { employee_backend: 'codex', employee_launch_model: 'fern-1' }),
+        'Model "Fern 1" is disabled.',
+      ],
+    ] as const;
+    const old = gone.map(([action]) => action);
+    const final_actions = [{ ...tell, to: other.id }, gone[0][0]];
+    expect((await save_final({ file, actions: final_actions })).json().error).toBeUndefined();
+    database.write((tx) => {
+      const { page } = tx.get<{ page: string }>('SELECT page FROM managers WHERE id=?', [
+        manager.id,
+      ])!;
+      const saved = JSON.parse(page);
+      saved.blocks[0].actions = old;
+      tx.run('UPDATE managers SET page=? WHERE id=?', [JSON.stringify(saved), manager.id]);
+      tx.run('UPDATE machines SET removed_at_ms=1 WHERE machine_id=?', [machine_id]);
+      tx.run('UPDATE managers SET archived_at=1,settled=1 WHERE id=?', [other.id]);
+      tx.run("INSERT INTO backend_model_enablement VALUES('codex','fern-1',0)");
+      delete_definition(tx, 'exploration');
+    });
+    database.read(load_worker_runtime_definitions);
+    const reversed = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(reversed)
+        : value && typeof value === 'object'
+          ? Object.fromEntries(
+              Object.entries(value)
+                .reverse()
+                .map(([key, one]) => [key, reversed(one)]),
+            )
+          : value;
+    const again = (await save_buttons(reversed(old) as object[])).json();
+    expect(again.error).toBeUndefined();
+    expect(again.page.blocks[0].actions).toEqual(old);
+    for (const [action, reason] of gone) {
+      const changed = await save_buttons([{ ...action, label: 'New' }]);
+      expect(changed.json().error.message).toContain(`button ${action.name}: `);
+      expect(changed.json().error.message).toContain(reason);
+      const pressed = (await press(action.name, action.name)).json().error.message;
+      expect(pressed).toContain(reason);
+      expect(pressed).toContain('Ask the Manager "Garden" to repair the button.');
+    }
+    expect(tickets()).toHaveLength(3);
+    const kept_final = await save_final({ file, actions: reversed(final_actions) });
+    expect(kept_final.json().page.actions).toEqual(final_actions);
+    const moved = await save_final({ file, actions: [{ ...gone[0][0], to: manager.id }] });
+    expect(moved.json().error.message).toContain('button kind: The Worker type');
+    const to_archived = await app.inject({ ...press_final, payload: { press_id: 'archived' } });
+    expect(to_archived.json().error.message).toBe(
+      'This button does not work now. The Manager "Moss" is archived. Ask The Boss to repair the button.',
+    );
   } finally {
     await app.close();
   }
