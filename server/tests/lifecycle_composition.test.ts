@@ -7,18 +7,14 @@ import { Readable, Transform } from 'node:stream';
 import { randomBytes } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import {
-  accept,
   create as create_ticket,
-  edit,
   fixture,
   fixture_path,
-  manager,
   now,
   read,
   propose,
 } from './ticket_fixture.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
-import { set_manager_settled } from '../managers/data.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { capture_gate } from '../attention/history.ts';
 import { SCHEMA_VERSION } from '../navigation/contracts.ts';
@@ -291,97 +287,6 @@ test('both delivery channels expire at 300 seconds and reject inactive or supers
   console.info(
     `Notification freshness selector proof: ${(performance.now() - began).toFixed(3)} ms`,
   );
-});
-
-// Risk: one press on reopen or move sends an alert for every old proposal that returns to Review.
-test('proposals that return from a settled Manager make no delivery, and later ones do', () => {
-  const { context, database } = setup(),
-    time = context.clock.nowUnix();
-  const [settling, live] = [manager(database, 'Settling'), manager(database, 'Live')];
-  const ticket = () => create(database, { now: time, manager_id: settling });
-  database.write((sql) => {
-    notificationData.initialize_notifications(sql, time);
-    notificationData.register_subscription(sql, {
-      endpoint: 'https://quiet.invalid',
-      p256dh: 'key',
-      auth: 'auth',
-      now: time,
-    });
-    apnsData.register_device(sql, {
-      device_token: 'aa',
-      bundle_id: 'invalid.panels',
-      environment: 'development',
-      now: time,
-    });
-  });
-  const settle = (settled: boolean) =>
-    database.write((tx) =>
-      set_manager_settled(tx, settling, { settled, principal: OWNER, clock: context.clock }),
-    );
-  const move = (id: string) =>
-    edit(database, read(database, id), { manager: { kind: 'manager', id: live } }, OWNER, time);
-  /** The Tickets of the deliveries that one pass adds, on each channel. */
-  const delivered = () =>
-    database.write((sql) => {
-      const tables = ['notification_deliveries', 'notification_apns_deliveries'];
-      for (const table of tables) sql.run(`DELETE FROM ${table}`);
-      notificationData.queue_deliveries(sql, time);
-      return tables.map((table) =>
-        sql
-          .all<{ subject_id: string }>(`SELECT subject_id FROM ${table} ORDER BY subject_id`)
-          .map((row) => row.subject_id),
-      );
-    });
-  const waiting = () =>
-    database.read((sql) =>
-      sql
-        .all<{ subject_id: string }>(
-          "SELECT subject_id FROM notification_attention_state WHERE notification_type='awaiting_approval' AND active=1 ORDER BY subject_id",
-        )
-        .map((row) => row.subject_id),
-    );
-  const both = (...ids: string[]) => [ids.sort(), ids.sort()];
-
-  const [seen, unseen, moved] = [ticket(), ticket(), ticket()];
-  const manager_held = edit(
-    database,
-    ticket(),
-    { ceiling_holder: { kind: 'manager', id: settling } },
-    OWNER,
-    time,
-  );
-  propose(database, seen, 'Seen', time);
-  propose(database, moved, 'Moved', time);
-  propose(database, manager_held, 'For the Manager', time);
-  expect(delivered()).toEqual(both(seen.id, moved.id));
-
-  settle(true);
-  propose(database, unseen, 'Filed while settled', time);
-  expect(waiting()).toEqual([]);
-  move(moved.id);
-  expect(waiting()).toEqual([moved.id]);
-  expect(delivered()).toEqual([[], []]);
-  settle(false);
-  expect(waiting()).toEqual([seen.id, unseen.id, moved.id].sort());
-  expect(delivered()).toEqual([[], []]);
-
-  // What comes after the return alerts as usual, also on a Ticket that returned.
-  const later = ticket();
-  propose(database, later, 'Later', time);
-  accept(database, read(database, seen.id), 'what_changes', 'needs_implementation', OWNER, time);
-  propose(database, read(database, seen.id), 'Next stage', time);
-  expect(delivered()).toEqual(both(later.id, seen.id));
-
-  // A review that the move takes from the settled Manager is new to the User.
-  settle(true);
-  edit(
-    database,
-    read(database, manager_held.id),
-    { manager: { kind: 'manager', id: live }, ceiling_holder: OWNER },
-    OWNER,
-    time,
-  );
-  expect(delivered()).toEqual(both(manager_held.id));
 });
 
 test.each(['web', 'apns'] as const)(

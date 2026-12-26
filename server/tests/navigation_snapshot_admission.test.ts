@@ -30,6 +30,12 @@ import { buildClock } from '../core/clock.ts';
 import type { CurrentViewSnapshot } from '../shared/navigation.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import type { ReviewQueueTicketEntry } from '../navigation/views/review_queue_contracts.ts';
+import {
+  initialize_notifications,
+  queue_deliveries,
+  register_subscription,
+} from '../notifications/data.ts';
+import { register_device } from '../notifications/apns_data.ts';
 import { read_review_cards } from '../notifications/live_activity.ts';
 import type { ReviewSkipEntry } from '../review_skips/contracts.ts';
 import { skip_claims_card, write_claims_card } from '../review_skips/claims.ts';
@@ -1302,6 +1308,72 @@ test('settling a Manager drops child Ticket proposals, messages and asks from Re
     expect(advance(f.database, read(f.database, childMsg.id)).stage).toBe('done');
     expect(await crew()).toEqual([]);
     expect(everySidebarIsTold()).toBe(true);
+
+    // One press on reopen or move must not send an alert for every old proposal that returns.
+    f.database.write((sql) => {
+      initialize_notifications(sql, now);
+      register_subscription(sql, {
+        endpoint: 'https://quiet.invalid',
+        p256dh: 'key',
+        auth: 'auth',
+        now,
+      });
+      register_device(sql, {
+        device_token: 'aa',
+        bundle_id: 'invalid.panels',
+        environment: 'development',
+        now,
+      });
+    });
+    /** The Tickets whose proposal one pass delivers, on the web and on the iPhone. */
+    const delivered = () =>
+      f.database.write((sql) => {
+        const tables = ['notification_deliveries', 'notification_apns_deliveries'];
+        for (const table of tables) sql.run(`DELETE FROM ${table}`);
+        queue_deliveries(sql, now);
+        return tables.map((table) =>
+          sql
+            .all<{ subject_id: string }>(
+              `SELECT subject_id FROM ${table} WHERE notification_type='awaiting_approval' ORDER BY subject_id`,
+            )
+            .map((row) => row.subject_id),
+        );
+      });
+    const both = (...ids: string[]) => [ids.sort(), ids.sort()];
+    const inReview = () => ticketEntries().map((entry) => entry.id);
+    const ticket = () => create(f.database, { manager_id: 'm-settled' });
+    delivered();
+    const [seen, unseen, moved] = [ticket(), ticket(), ticket()];
+    const managerHeld = edit(f.database, ticket(), {
+      ceiling_holder: { kind: 'manager', id: 'm-settled' },
+    });
+    for (const parked of [seen, moved, managerHeld]) propose(f.database, parked, 'Parked');
+    expect(delivered()).toEqual(both(seen.id, moved.id));
+
+    settle(true);
+    propose(f.database, unseen, 'Filed while settled');
+    expect(inReview()).toEqual([]);
+    f.database.write((tx) => assign(tx, moved.id, 'm-live'));
+    expect(inReview()).toEqual([moved.id]);
+    expect(delivered()).toEqual(both());
+    settle(false);
+    expect(inReview()).toEqual(expect.arrayContaining([seen.id, unseen.id, moved.id]));
+    expect(delivered()).toEqual(both());
+
+    // What comes after the return alerts as usual, also on a Ticket that returned.
+    const later = ticket();
+    propose(f.database, later, 'Later');
+    accept(f.database, read(f.database, seen.id), 'what_changes', 'needs_implementation');
+    propose(f.database, read(f.database, seen.id), 'Next stage');
+    expect(delivered()).toEqual(both(later.id, seen.id));
+
+    // A review that the move takes from the settled Manager is new to the User.
+    settle(true);
+    edit(f.database, read(f.database, managerHeld.id), {
+      manager: { kind: 'manager', id: 'm-live' },
+      ceiling_holder: OWNER,
+    });
+    expect(delivered()).toEqual(both(managerHeld.id));
   } finally {
     await f.app.close();
     f.navigation.close();
