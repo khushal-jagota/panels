@@ -1,15 +1,21 @@
 ---
-description: An agent that looks after one line of work, so that you do not have to carry it all yourself.
+description: An agent that looks after one line of work, so that you can work at a higher level.
 ---
 You have given out three pieces of work on your app. Each time you explained the app again. You checked each result, and you made sure that it fitted the other two. The agents did the work, and you held it together.
 
-A Manager takes that job from you. It is an agent that looks after one line of work, such as your app, your website or a product launch.
+A Manager takes that job from you. It is an agent that looks after one line of work, such as your app, your mail or a product launch. It hands out the work, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
 
-## One place for what you know
+## It learns how you like things
 
-You talk to a Manager in its own chat. Tell it what the work is for, what matters and how you like things done. It keeps a goal, a page and its own files, so the next piece of work does not start from nothing.
+You talk to a Manager in its own chat. Tell it what the work is for and what matters. It can look at what you did before, and it asks you when it needs something that only you know: "Do we give a discount to schools?"
 
-Its page can also show charts, such as the orders of your shop by week. A chart can read a [[Connections|connected account]], and then it updates by itself once a day.
+You say it one time. The Manager writes it down, reads it again each time it starts, and checks the next work against it. It uses your answer in cases that are close to it, and asks again when something is really new. You can also tell it more at any time, in your own words: "Say the price first." [[How Regular Staff becomes more autonomous without you losing control]] says more.
+
+A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a [[Connections|connected account]], and then it updates by itself once a day.
+
+## It also finds the work
+
+A Manager does not have to wait for your next idea. Ask the Manager of your app to read the mail from your users and the error reports, and it can find the bugs, put the worst first and start a [[Workers|Worker]] on each. [[What your staff can do]] shows how.
 
 ## From a wish to finished work
 
@@ -29,7 +35,7 @@ Work moves in [[Stages|stages]], and each stage ends with a result. When a Manag
 
 Some results should still come to you. Say which ones, as in "Show me the design before anyone builds it." The Manager can also bring you a result because it needs your decision. You can set the [[Reviewers]] of a piece of work yourself.
 
-A Manager is an agent, and it can be wrong. For anything that you would hate to get wrong, ask to see it.
+You can also let a Manager start the work and finish it without you. [[How Regular Staff becomes more autonomous without you losing control]] shows how.
 
 ## You can always look
 
@@ -37,9 +43,9 @@ What you must decide comes to [[Review]]. For the rest, open the Manager. Its pa
 
 ## When to make one
 
-One task needs no Manager. When a second and a third task share one aim, make one.
+Make one for each part of your work that goes on: your app, your mail, the launch in May. Each one learns its own work, and they run side by side.
 
-Ask [[The Boss]]: "Make a Manager for the launch in May." Or add a [[Packages|package]], which is a ready Manager for one kind of work, with its own instructions.
+Ask [[The Boss]]: "Make a Manager for the launch in May." It needs nothing else to begin. A single task can go to The Boss itself. For code, there is a [[Packages|package]] with the steps ready from the start.
 
 ## When the work ends
 

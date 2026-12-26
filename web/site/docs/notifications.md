@@ -29,7 +29,7 @@ To reach Regular Staff from a second computer, set up [[Your other devices]] fir
 
 ### An iPhone
 
-In this version, the [[iPhone|iPhone app]] does not send you notifications. You can get them from the browser version of Regular Staff, added to your Home Screen:
+On an iPhone, the browser version of Regular Staff tells you, when it is on your Home Screen. In this version, the [[iPhone|iPhone app]] itself does not send notifications.
 
 1. In the iPhone app, open Settings. The top row shows the address of your Regular Staff. Press and hold it to copy the address.
 2. Open that address in Safari, tap Share, then **Add to Home Screen**.
@@ -47,7 +47,7 @@ So when you come back, open [[Review]]. Your messages, questions and results wai
 
 ## If it calls too often
 
-### First, review less
+### First, let a Manager review more
 
 Each result that waits for your review can notify you. When a [[Managers|Manager]] or [[The Boss]] reviews a stage, its result goes to them, and you are not told.
 

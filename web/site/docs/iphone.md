@@ -30,7 +30,7 @@ You need iOS 18 or newer. The app is a beta version, which you get through TestF
 
 ## Get notifications
 
-In this version, the iPhone app does not send you notifications. You can get them from the browser version of Regular Staff, added to your Home Screen. [[Notifications]] has the steps.
+Your iPhone can tell you when something needs you. In this version, the notifications come from the browser version of Regular Staff, added to your Home Screen, and not from the app. [[Notifications]] has the steps.
 
 Keep both: the app to work in, and the Home Screen version to tell you when to look.
 

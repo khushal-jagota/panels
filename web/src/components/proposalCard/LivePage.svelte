@@ -1,17 +1,31 @@
 <script lang="ts">
   /** HTML that stands in the text of a proposal or on a page of the page kit, as wide as its place. */
+  import type { AnswerFields, AnswerPress } from "../../lib/htmlAnswers";
   import "./card.css";
   import FullScreenButton from "./FullScreenButton.svelte";
   import SealedFrame from "./SealedFrame.svelte";
 
-  let { address, name, onPage = false }: { address: string; name: string; onPage?: boolean } = $props();
+  let { address = "", html, read, id = address, name, onPage = false, answered = null }: {
+    address?: string;
+    /** HTML that is here already, such as in a chat message. */
+    html?: string;
+    /** Reads HTML that can come later. */
+    read?: () => Promise<string>;
+    /** Names HTML that has no address of its own. */
+    id?: string;
+    name: string;
+    onPage?: boolean;
+    /** What was sent from the page, which then takes no other answer. */
+    answered?: AnswerFields | null;
+  } = $props();
   let frame = $state<SealedFrame>();
+  export const pressedAnswer = (): AnswerPress | null => frame?.pressedAnswer() ?? null;
 </script>
 
-<div class="sp-card live-page" class:on-page={onPage} data-live-page={address}>
+<div class="sp-card live-page" class:on-page={onPage} data-live-page={id}>
   <section class="sp-part" data-kind="html">
     <div class="sp-label"><span>{name}</span><FullScreenButton name={name || "HTML"} onclick={() => frame?.openFull()} /></div>
-    <SealedFrame bind:this={frame} id={address} title={name} part inText scrolls={onPage} />
+    <SealedFrame bind:this={frame} {id} {address} {html} {read} answers={answered} title={name} part inText scrolls={onPage} />
   </section>
 </div>
 

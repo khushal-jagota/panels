@@ -19,6 +19,7 @@ import {
   require_conversation_backend_key,
 } from './contracts.ts';
 import type { ProposalStage } from '../proposal_editor/contracts.ts';
+import type { AnsweredPage } from './message_pages/data.ts';
 import type { NamedChoice } from './logic/run_choice.ts';
 import type { AttachmentUploadError } from './attachment_uploads/contracts.ts';
 
@@ -85,7 +86,24 @@ export interface OwnerSendBody {
   proposal_stage?: ProposalStage;
   /** The name on the alert that the User answered, for a reply from an iPhone notification. */
   notification_name?: string;
+  /** The live page that this message answers. */
+  answers_page?: AnsweredPage;
   provided_fields: Set<string>;
+}
+function answered_page(value: unknown): AnsweredPage | null {
+  if (!object(value) || !Array.isArray(value.fields)) return null;
+  const { sequence, place, fields } = value;
+  const is_count = (one: unknown): one is number =>
+    Number.isSafeInteger(one) && (one as number) >= 0;
+  const are_fields = fields.every(
+    (field) =>
+      Array.isArray(field) &&
+      field.length === 2 &&
+      typeof field[0] === 'string' &&
+      Array.isArray(field[1]) &&
+      field[1].every((one: unknown) => typeof one === 'string'),
+  );
+  return is_count(sequence) && is_count(place) && are_fields ? { sequence, place, fields } : null;
 }
 export function named_choice(body: OwnerSendBody): NamedChoice {
   return {
@@ -279,6 +297,14 @@ export function parse_owner_send_body(
     worker_type: text(place, 'worker_type', ['proposal_stage'], false, true)!,
     stage: text(place, 'stage', ['proposal_stage'], false, true)!,
   };
+  const answers_page = answered_page(raw.answers_page);
+  if (raw.answers_page !== undefined && answers_page === null)
+    add(
+      'value_error',
+      ['answers_page'],
+      'Input should name a page and its answers',
+      raw.answers_page,
+    );
   if (errors.length) {
     reply.code(422).send({ detail: errors });
     return null;
@@ -298,6 +324,7 @@ export function parse_owner_send_body(
     reconciles_sequence,
     ...(proposal_stage && { proposal_stage }),
     ...(notification_name && { notification_name }),
+    ...(answers_page && { answers_page }),
     provided_fields: new Set(Object.keys(raw)),
   };
 }

@@ -27,6 +27,7 @@ import {
 } from '../../conversation/contracts.ts';
 import type { ConversationEventPayload } from '../../conversation/events.ts';
 import { delivery_fate_json } from '../../conversation/http.ts';
+import { drop_page_answers } from '../../conversation/message_pages/data.ts';
 import { is_task_notice } from '../../conversation/logic/held_line.ts';
 import {
   message_content_from_stored,
@@ -762,6 +763,7 @@ function tell_of_outcome(
     (state === 'refused' || state === 'discarded')
   ) {
     tell_the_sender_it_failed(tx, before, state, reason, now);
+    if (before.sender_kind === 'owner') drop_page_answers(tx, message_id);
     // A message that the User withdrew has no reason.
     if (state === 'refused' || reason !== null) push_refused_reply(tx, before.message_order);
   }

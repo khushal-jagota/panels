@@ -8,7 +8,6 @@ import { file_type } from '../files/mime.ts';
 import { ARTIFACTS_DIRECTORY } from '../files/logic/ticket_folder.ts';
 import type { Invocation } from './contracts.ts';
 
-/** A page can name a page that names it again. */
 const DEPTH = 4;
 
 /** A file in this Worker's own `artifacts/`, or a copy from the home. */
@@ -32,15 +31,29 @@ export async function pack_page(
   address: string,
   html: string,
   missing: Set<string>,
+  /** The most characters that the files can add, also for a file that the page uses many times. */
+  most = Infinity,
 ): Promise<string> {
-  const packed = new Map<string, Promise<string | null>>();
+  const packed = new Map<string, string | null>();
+  let added = 0;
   const pack = (from: string, source: string, depth: number): Promise<string> =>
     replace_references(
       from,
       source,
-      (needed) => {
-        if (!packed.has(needed)) packed.set(needed, data_address(needed, depth));
-        return packed.get(needed)!;
+      async (needed) => {
+        if (!packed.has(needed)) {
+          // A file can name itself, also through another file. That name stays as it is.
+          packed.set(needed, null);
+          packed.set(needed, await data_address(needed, depth));
+        }
+        const content = packed.get(needed)!;
+        if (content === null) return null;
+        if (added + content.length > most) {
+          missing.add(address_names(needed).at(-1)!);
+          return null;
+        }
+        added += content.length;
+        return content;
       },
       (link) => missing.add(link),
     );

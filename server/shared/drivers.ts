@@ -24,3 +24,5 @@ export type DriversResponse = {
   drivers: DriverPresentation[];
   default_backend_instance_id: string;
 };
+/** The detail of a login that is only the key in the machine's environment. No sign-out ends it. */
+export const MACHINE_KEY_LOGIN = 'API key';
