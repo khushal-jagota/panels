@@ -611,7 +611,10 @@ test('a removal that stops at any step leaves the home whole or goes on to the e
     // A home that ran has them.
     f.file(join(root, 'data/update-installer.lock'), '');
     f.file(join(root, 'machine/data/updates/machine-service-trial.json.lock'), '');
-    if (system === 'linux') lines.add(join(f.login, 'com.panels.home.machine.service'));
+    if (system === 'linux') {
+      lines.add(join(f.login, 'com.panels.home.machine.service'));
+      f.file(join(f.account, '.local/share/systemd/timers/stamp-com.panels.home.backup.timer'), '');
+    }
     const [all, whole] = [f.snapshot(), files_in(f.account)];
 
     f.crash(at);

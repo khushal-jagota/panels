@@ -428,6 +428,7 @@ export function linux_home_control(
       units.change(['start', ...(part.role === 'machine_update' ? ['--no-block'] : []), part.name]),
     async start_files(home) {
       const names: string[] = [],
+        stamps: string[] = [],
         unsure: string[] = [];
       const present = (name: string) =>
         lstatSync(join(units.directory, name), { throwIfNoEntry: false });
@@ -438,7 +439,11 @@ export function linux_home_control(
         const own = content !== null && unit_works_in(content, home.root, host.account_home);
         if (content !== null) (own ? names : unsure).push(service);
         const starts = suffix === '' ? null : await units.read(timer);
-        if (starts !== null) (own && timer_starts(starts, timer) ? names : unsure).push(timer);
+        if (starts === null) continue;
+        (own && timer_starts(starts, timer) ? names : unsure).push(timer);
+        // systemd keeps the time of the last run there.
+        const stamp = join(host.account_home, '.local/share/systemd/timers', 'stamp-' + timer);
+        if (own && existsSync(stamp)) stamps.push(stamp);
       }
       const machines: string[] = [];
       for (const machine of home.machines)
@@ -451,7 +456,7 @@ export function linux_home_control(
       if (present(update)) names.push(update);
       const path = (name: string) => join(units.directory, name);
       return {
-        own: names.map(path),
+        own: [...names.map(path), ...stamps],
         comeback_units: machines.map(path),
         // A person writes such a folder.
         unsure: [
