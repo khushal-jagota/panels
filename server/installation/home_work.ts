@@ -185,9 +185,8 @@ export async function count_running_agents(
   if (!existsSync(folder)) return 0;
   const commands = new OneShotChildren(child_processes);
   const runtime = create_worker_supervision_runtime({ one_shot_children: commands });
-  const deadline = () => performance.now() / 1000 + INSPECTION_SECONDS;
   try {
-    const context = await runtime.context(deadline());
+    const context = await runtime.context(performance.now() / 1000 + INSPECTION_SECONDS);
     let running = 0;
     for (const name of await names_in(folder)) {
       if (!name.endsWith('.json')) continue;
@@ -199,13 +198,24 @@ export async function count_running_agents(
       if (!record || record.state === 'complete' || record.boot !== context.host.boot) continue;
       if (record.launchd) {
         if (!runtime.jobs) throw new Error('The jobs of the agents could not be read.');
-        if ((await runtime.jobs.status(record.launchd, deadline())) !== 'absent') running++;
+        if (
+          (await runtime.jobs.status(
+            record.launchd,
+            performance.now() / 1000 + INSPECTION_SECONDS,
+          )) !== 'absent'
+        )
+          running++;
         continue;
       }
       const known = [record.root ?? record.owner, ...record.processes];
       let lives = false;
       for (const process of known)
-        lives ||= process != null && !(await context.primitives.is_absent(process, deadline()));
+        lives ||=
+          process != null &&
+          !(await context.primitives.is_absent(
+            process,
+            performance.now() / 1000 + INSPECTION_SECONDS,
+          ));
       if (!lives && record.cgroup && runtime.cgroups)
         lives =
           (
