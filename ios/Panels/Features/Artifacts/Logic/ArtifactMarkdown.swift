@@ -344,8 +344,10 @@ enum ArtifactInlineMedia {
         var seen = Set<String>()
         return prose.flatMap(links).compactMap { link in
             if let page = ShownMedia.page(link.url, isImage: link.isImage, name: link.label, baseURL: baseURL) { return pages ? page : nil }
-            guard link.isImage, let picture = StripPicture(address: link.url.absoluteString, alt: link.label, baseURL: baseURL),
+            guard link.isImage, var picture = StripPicture(address: link.url.absoluteString, alt: link.label, baseURL: baseURL),
                   seen.insert(picture.key).inserted else { return nil }
+            // The words above it already hold its name.
+            picture.caption = ""
             return .picture(picture)
         }
     }

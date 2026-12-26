@@ -261,6 +261,9 @@ final class ArtifactLogicTests: XCTestCase {
         // A document shows its pictures in the same places and runs no page.
         let other = ArtifactMarkdownDocument(source: source, baseURL: base)
         XCTAssertEqual(other.blocks.compactMap(\.shown).map(name) + other.under.values.joined().map(name), ["filed/s1/a.png:A [1]", "filed/s1/b.mp4:B"])
+        // Words that hold the name of a picture stand over it, so the picture says no name again.
+        func caption(_ shown: ShownMedia) -> String? { if case .picture(let picture) = shown { picture.caption } else { nil } }
+        XCTAssertEqual(other.blocks.compactMap(\.shown).map(caption) + other.under.values.joined().map(caption), ["A [1]", ""])
         // The home sends each live page of a message as a link in a paragraph of its own.
         let kept = "/api/conversation/conversations/c_1/files/"
         let answer = "Two:\n\n[Pick \\[1\\].html](\(kept)page_12_0)\n\nSee [Page.html](\(kept)page_12_1).\n\n[Page.html](\(kept)page_12_1)\n\n[a.pdf](\(kept)f_1)"
