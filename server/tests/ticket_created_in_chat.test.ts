@@ -9,6 +9,7 @@ import { loadConfig } from '../core/config.ts';
 import { RealClock } from '../core/clock.ts';
 import { manager_agent_key } from '../managers/supervisors.ts';
 import { create_manager } from '../managers/data.ts';
+import { is_record } from '../core/records.ts';
 import { CODING_PACKAGE } from '../packages/coding/package.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket, read_ticket_by_conversation_id } from '../tickets/data/index.ts';
@@ -208,9 +209,21 @@ test('an agent creation records the real Ticket in the chat that asked, and only
         manager_agent_key(orchard),
       ]),
     );
-    // Only an official package can hold the card of its Coder.
     const { avatar: _avatar, colour: _colour, ...text } = CODING_PACKAGE;
-    const draft = { ...text, ticket_types: [] };
+    // A Manager must take the HTML of a card out of its own package.
+    const draft = {
+      ...text,
+      ticket_types: text.ticket_types.map(({ line, definition }) => ({
+        line,
+        definition: {
+          ...definition,
+          stages: definition.stages.map((stage) => {
+            const { design, ...rest } = stage;
+            return is_record(design) && 'html' in design ? rest : stage;
+          }),
+        },
+      })),
+    };
     for (const line of ['First line', 'Second line']) {
       const before = changes;
       const saved = await app.inject({
