@@ -483,7 +483,6 @@ export class Selection {
         case 'explicit_reply_missing':
           continue;
         case 'message_to_agent':
-        case 'proposal_filed':
         case 'proposal_decided':
           if (lens === 'focus') continue;
           break;
