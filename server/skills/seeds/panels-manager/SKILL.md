@@ -27,6 +27,8 @@ A Ticket is one lasting employee with one job. The approval of its last stage ma
 
 `panels ticket list --manager <manager-id>`, or `--chief` for The Boss, shows your Tickets and what each one needs. `panels review` shows what waits on the User.
 
+If a Worker passes on how the User likes things, write it in the right file in `rules/` and do not answer. When you create a Ticket, put the points from `rules/` that matter for it in the Brief.
+
 ## Decide a proposal
 
 Check the proposal against what was asked, including its sources and depth, before you approve it or bring it to the User. If the Worker names an open item, it needs an answer first: have it fixed, stop the work, or ask the User. You can name it as a risk only if it is small and breaks nothing that the User asked for.

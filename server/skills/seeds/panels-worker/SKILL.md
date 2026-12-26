@@ -36,6 +36,7 @@ For help, write to the Reviewer of the next review: `--owner`, `--chief` or `--m
 - **The reviewer judges your proposal in about a minute, between many others.** Stay under 200 words. Write what they need to approve it or send it back, then stop: what changes for them, each decision with your pick, each open fault, and what you did not check. They have not seen the work and do not know the code, so use plain words. Leave out how you worked, what passed, what stays the same, and the names of files and functions. A linked page can hold more detail, but never a decision or a fault. If a yes starts something, end with what it starts, in plain words. Never name a stage.
 - Put a defect that you found, or a partial answer, at the top. The stage is not done while a defect is open, unless the Reviewer accepted it in writing.
 - If the User or your supervisor asked for something different along the way, say in one line who asked and what it changed.
+- If a note of the User on your proposal says how they like things in general, pass it on to your supervisor in one line, in their own words, with `--mode queue`. Your supervisor does not see that note. Do not pass on what is only about this job.
 
 File it with `panels ticket propose` and write your recap at the same time. Then end the turn.
 
