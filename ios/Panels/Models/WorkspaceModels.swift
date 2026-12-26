@@ -1,15 +1,21 @@
 import Foundation
 
 struct Principal: Codable, Hashable, Sendable { let kind: String; let id: String }
-/// An agent Reviewer. Its ID is `backend/model/reasoning`, and a model name can hold a slash.
+/// An agent Reviewer. Its ID is `backend/model/reasoning` or `backend@account/model/reasoning`, and a model name can hold a slash.
 extension Principal {
+    /// `backend` is the row of a model picker, so it can name an account.
     static func agent(backend: String, model: String, effort: String) -> Principal {
         Principal(kind: "agent", id: "\(backend)/\(model)/\(effort)")
     }
     var agentRun: ModelChoice? {
         guard kind == "agent", let first = id.firstIndex(of: "/"), let last = id.lastIndex(of: "/"), first < last else { return nil }
-        return ModelChoice(backend: String(id[..<first]), model: String(id[id.index(after: first)..<last]),
+        // The program can have an account after it: PROGRAM@ACCOUNT.
+        return ModelChoice(backend: String(id[..<first].prefix { $0 != "@" }), model: String(id[id.index(after: first)..<last]),
                            effort: String(id[id.index(after: last)...]))
+    }
+    /// The account that the ID names.
+    var agentAccount: String? {
+        kind == "agent" ? id.firstIndex(of: "/").flatMap { PickerRow.account(String(id[..<$0])) } : nil
     }
     /// The port of `agentReviewerName` in server/shared/agentReviewer.ts.
     var agentName: String? {

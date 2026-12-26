@@ -355,13 +355,22 @@ struct ConversationComposer: View {
         let catalog = store.modelCatalog(owner, machineID: chatTurn?.presentedMachineId)
         let backend = DriverCatalog.composerBackend(chatTurn?.backendKey, in: store.drivers)
         let card = catalog.value?.backends.first { $0.id == backend }
+        // An older home does not name the account of a conversation, and a new one can still be without a choice.
+        let account = chatTurn.flatMap { turn -> String? in
+            guard let backend else { return nil }
+            if let id = turn.accountID { return store.agentAccounts?.shownName(id, of: backend) }
+            guard turn.conversationID == nil, turn.backendKey != nil else { return nil }
+            let saved = store.savedChoice(owner)
+            return catalog.value?.card(backend, account: saved?.employeeBackend == backend ? saved?.employeeAccountId : nil, in: store.agentAccounts)?.account?.name
+        }
         Button { textEntry?.endEditing(); modelSheet = chatTurn } label: {
             HStack(spacing: 4) {
                 ConversationBackendMark(backend: backend)
                 Text(ModelName.display(chatTurn?.selectedModel, in: card) ?? "Model").lineLimit(1)
+                if let account { Text(account).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail) }
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
-        }.accessibilityLabel("Choose model")
+        }.accessibilityLabel("Choose model" + (account.map { ", account \($0)" } ?? ""))
         .resourceDemand(catalog, active: self.card)
     }
 

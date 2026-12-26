@@ -109,7 +109,7 @@ struct ConversationTailWaits {
         heldPrompts = []; pendingMessages = []; seenInQueue = []; machineWaitingReason = nil; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; settledSequences = [:]; newestPageStart = nil
         outgoingAttachments = [:]
-        backendKey = nil; selectedModel = nil; reasoningEffort = nil
+        backendKey = nil; accountID = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
         syncOutbox()
     }
@@ -786,6 +786,8 @@ struct ConversationTailWaits {
     }
     /// The message whose menu asked for a new conversation. The page asks the User first.
     var newConversationFor: String?
+    /// The line about a saved account asks for a new conversation. The page asks the User first.
+    var asksForNewConversation = false
     /// `takesMessage`: a message that cannot go goes back to the box, so there is a draft.
     func resetWarning(takesMessage: Bool = false) -> String {
         var words = ["This ends the current one."]
@@ -814,6 +816,8 @@ struct ConversationTailWaits {
     }
     private var outgoingAttachments: [String: [ConversationSend.Piece]] = [:]
     var backendKey: String?
+    /// The account of this conversation, or the one that a new conversation starts on.
+    var accountID: String?
     var selectedModel: String?
     var reasoningEffort: String?
     // The server holds a message that names a different model until a new turn, so only a real
@@ -821,14 +825,16 @@ struct ConversationTailWaits {
     private var runningModel: String?
     private var runningEffort: String?
     /// The model sheet's Use button. A pick of what already runs keeps the saved ID, or no ID.
-    func choose(_ choice: ModelChoice, on card: TicketBackend) {
-        if card.id != backendKey || !card.keeps(selectedModel, picked: choice.model) { selectedModel = choice.model }
-        backendKey = card.id
+    func choose(_ choice: ModelChoice, on card: TicketBackend, account: String? = nil) {
+        if card.backendKey != backendKey || !card.keeps(selectedModel, picked: choice.model) { selectedModel = choice.model }
+        backendKey = card.backendKey
+        if conversationID == nil { accountID = account }
         reasoningEffort = choice.effort.isEmpty ? nil : choice.effort
     }
     private func configureIntent(_ message: inout ConversationSend) {
         message.mode = effectiveDeliveryMode
         message.backendKey = conversationID == nil ? backendKey : nil
+        message.accountId = conversationID == nil ? accountID : nil
         message.model = conversationID == nil || selectedModel != runningModel ? selectedModel : nil
         let effortChanged = conversationID == nil || reasoningEffort != runningEffort
         message.reasoningEffort = effortChanged ? reasoningEffort : nil
@@ -1060,6 +1066,7 @@ struct ConversationTailWaits {
             selectedModel = configuration.model
             reasoningEffort = configuration.reasoningEffort
         }
+        accountID = configuration.accountId
         runningModel = configuration.model
         runningEffort = configuration.reasoningEffort
         supportsSteer = configuration.supportsSteer

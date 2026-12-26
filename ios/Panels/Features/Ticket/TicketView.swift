@@ -228,13 +228,56 @@ private struct WorkerErrorCard: View {
     let ticket: TicketDetail
     let reason: String
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var expanded = false
     @State private var rerunFailure: String?
     /// Lives as long as this error, so a press after Cancel still checks for a lost answer first.
     @State private var action = ConfirmedAction()
+    /// The row that a person took. Nil is the present account.
+    @State private var picked: String?
+    private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(.ticket(ticket.id), machineID: ticket.machineId) }
+    private var restart: RestartAccount {
+        RestartAccount(program: ticket.employeeBackend, saved: ticket.employeeAccountId, reason: reason, catalog: catalog.value, known: store.agentAccounts)
+    }
+    private var choosesAccount: Bool { !ticket.isCommandStage && (restart.mustChoose || store.agentAccounts?.several(ticket.employeeBackend) == true) }
+
+    private func accountName(_ card: TicketBackend) -> String {
+        card.account?.name ?? store.agentAccounts?.of(card.backendKey).first?.name ?? card.label(in: store.drivers)
+    }
+    /// The restart uses the saved account, also while its machine's list cannot be read.
+    private var savedName: String? { restart.mustChoose ? nil : store.agentAccounts?.shownName(ticket.employeeAccountId, of: ticket.employeeBackend) }
+    private var accountChoice: some View {
+        let machine = store.machineName(ticket.machineId)
+        let restart = self.restart, pickedCard = restart.card(picked)
+        let shown = pickedCard.map(accountName) ?? savedName ?? "Choose"
+        let large = typeSize.isAccessibilitySize
+        let row = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
+        return VStack(alignment: .leading, spacing: 0) {
+            PanelsTheme.border.frame(height: 1)
+            row {
+                Text("Account").accessibilityHidden(true)
+                if !large { Spacer() }
+                Menu {
+                    Picker("Account", selection: Binding(get: { pickedCard?.id ?? "" }, set: { picked = $0; Haptics.play(.selection) })) {
+                        if pickedCard == nil { Text("Choose").tag("") }
+                        ForEach(restart.cards) { card in
+                            Text(accountName(card) + (card.accountDetail(machine: machine).map { ", " + $0 } ?? "")).tag(card.id).selectionDisabled(!card.selectable)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: PanelsTheme.Space.xs) {
+                        Text(shown).multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                    }.foregroundStyle(PanelsTheme.accent).frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Account, \(shown)").accessibilityIdentifier("ticket-restart-account")
+            }
+            PanelsTheme.border.frame(height: 1)
+        }
+    }
 
     var body: some View {
         let command = ticket.isCommandStage ? CommandErrorPresentation(reason: reason) : nil
+        let restart = self.restart
         let words = WorkerErrorPresentation(reason: reason, feedback: ticket.unresolvedDecisionFeedback ?? [],
             machine: TicketMachine.name(ticket.locale, machineId: ticket.machineId, machineName: ticket.machineName, machines: store.machines))
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
@@ -260,6 +303,7 @@ private struct WorkerErrorCard: View {
                 if command == nil, words.uncertain {
                     Text("Restart and retry sends it again, so the task may receive it twice.")
                 }
+                if choosesAccount { accountChoice }
                 HStack {
                     Button("Cancel") { expanded = false }
                     Spacer()
@@ -267,20 +311,23 @@ private struct WorkerErrorCard: View {
                         WorkerRestartButton(ticketID: ticket.id, label: "Rerun", cardAction: action, rerunFailure: $rerunFailure)
                             .buttonStyle(.bordered)
                     } else {
-                        WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry", cardAction: action)
-                            .buttonStyle(.bordered)
+                        WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry", choice: restart.choice(picked, model: ticket.employeeLaunchModel, effort: ticket.employeeLaunchReasoningEffort),
+                                            cardAction: action)
+                            .buttonStyle(.bordered).disabled(restart.mustChoose && restart.card(picked) == nil)
                     }
                 }
             }
         }
         .padding(expanded ? 16 : 0)
         .panelsCard(expanded ? PanelsTheme.Web.cardFill : .clear, radius: PanelsTheme.Web.cardRadius, edge: expanded ? PanelsTheme.cardEdge : .clear)
+        .resourceDemand(catalog, active: expanded && choosesAccount)
     }
 }
 
 struct WorkerRestartButton: View {
     let ticketID: String
     let label: String
+    var choice: EmployeeConfiguration? = nil
     /// The card's own, which outlives the button.
     var cardAction: ConfirmedAction? = nil
     var rerunFailure: Binding<String?>? = nil
@@ -312,7 +359,7 @@ struct WorkerRestartButton: View {
             // A repeat would end the new Worker's conversation, or run the command twice.
             _ = try await action.run(recorded: {
                 try await store.client.ticket(ticketID).restarted(since: earlier, rerun: rerun)
-            }, send: { try await store.client.restartWorker(ticketID, rerun: rerun) })
+            }, send: { try await store.client.restartWorker(ticketID, rerun: rerun, choice: choice) })
             await resource.refreshNow()
             await store.refresh()
         } catch {

@@ -52,6 +52,7 @@ struct SheetForm<Content: View>: View {
     var hasUnsavedChanges = false
     var showsError = true
     var isFullHeight = false
+    var confirmColor = PanelsTheme.text
     @State private var confirmDiscard = false
     let action: SheetAction
     var confirm: () -> Void = {}
@@ -88,7 +89,7 @@ struct SheetForm<Content: View>: View {
                     if action.busy { ProgressView().accessibilityIdentifier("sheet-progress") }
                     else if let confirmTitle {
                         // The app's text color would hide that the button is off.
-                        Button(confirmTitle, action: confirm).foregroundStyle(canConfirm ? PanelsTheme.text : PanelsTheme.faint)
+                        Button(confirmTitle, action: confirm).foregroundStyle(canConfirm ? confirmColor : PanelsTheme.faint)
                             .disabled(!canConfirm).accessibilityIdentifier("sheet-confirm")
                     }
                 }
@@ -101,6 +102,7 @@ struct SheetForm<Content: View>: View {
 
 struct CheckRow: View {
     let label: String
+    var detail: String? = nil
     let selected: Bool
     var busy = false
     var face: ReviewerAvatar? = nil
@@ -121,6 +123,7 @@ struct CheckRow: View {
                     Text(InlineMarkdown.label(label))
                 }
                 Spacer()
+                if let detail { Text(detail).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
                 if busy { ProgressView() }
                 else if selected { Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent) }
             }.contentShape(Rectangle())

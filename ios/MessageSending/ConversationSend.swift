@@ -36,6 +36,8 @@ struct ConversationSend: Codable, Sendable {
     var senderLabel = "You"
     var mode = "steer"
     var backendKey: String? = nil
+    /// The account of a new conversation. A conversation keeps its account.
+    var accountId: String? = nil
     var model: String? = nil
     var reasoningEffort: String? = nil
     // Presence distinguishes an explicit reset from an unchanged omitted effort.
@@ -96,7 +98,7 @@ struct AnsweredPage: Codable, Equatable, Sendable {
 }
 extension ConversationSend {
     enum CodingKeys: String, CodingKey {
-        case conversationId, content, senderLabel, mode, backendKey, model, reasoningEffort
+        case conversationId, content, senderLabel, mode, backendKey, accountId, model, reasoningEffort
         case senderMessageId, sentAtUnixMilliseconds, ownerReadThroughSequence, reconcilesSequence, notificationName, answersPage
     }
     init(from decoder: any Decoder) throws {
@@ -106,6 +108,7 @@ extension ConversationSend {
         senderLabel = try c.decodeIfPresent(String.self, forKey: .senderLabel) ?? "You"
         mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? "steer"
         backendKey = try c.decodeIfPresent(String.self, forKey: .backendKey)
+        accountId = try c.decodeIfPresent(String.self, forKey: .accountId)
         model = try c.decodeIfPresent(String.self, forKey: .model)
         reasoningEffort = try c.decodeIfPresent(String.self, forKey: .reasoningEffort)
         reasoningEffortIsSet = c.contains(.reasoningEffort)
@@ -121,6 +124,7 @@ extension ConversationSend {
         try c.encodeIfPresent(conversationId, forKey: .conversationId)
         try c.encode(content, forKey: .content); try c.encode(senderLabel, forKey: .senderLabel)
         try c.encode(mode, forKey: .mode); try c.encodeIfPresent(backendKey, forKey: .backendKey)
+        try c.encodeIfPresent(accountId, forKey: .accountId)
         try c.encodeIfPresent(model, forKey: .model)
         if let reasoningEffort { try c.encode(reasoningEffort, forKey: .reasoningEffort) }
         else if reasoningEffortIsSet { try c.encodeNil(forKey: .reasoningEffort) }

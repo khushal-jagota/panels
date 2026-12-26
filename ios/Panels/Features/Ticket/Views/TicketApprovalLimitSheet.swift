@@ -220,14 +220,19 @@ private struct ReviewerAgentSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var read = ModelListRead()
     @State private var picks = ModelChoice()
-    private var saved: ModelChoice { start.agentRun ?? ModelChoice() }
+    private var saved: ModelChoice {
+        guard var run = start.agentRun else { return ModelChoice() }
+        run.backend = catalog.value?.row(run.backend, account: start.agentAccount, in: store.agentAccounts) ?? run.backend
+        return run
+    }
     private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(.ticket(ticket.id), machineID: ticket.machineId) }
 
     var body: some View {
         NavigationStack {
             Form {
-                ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: saved.backend) { card in
-                    choose(.agent(backend: card.id, model: picks.model, effort: picks.effort))
+                ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: saved.backend, machine: store.machineName(ticket.machineId)) { card in
+                    let account = card.accountToSave(replacing: start.agentAccount, of: start.agentRun?.backend ?? "", in: store.agentAccounts)
+                    choose(.agent(backend: PickerRow.id(card.backendKey, account: account), model: picks.model, effort: picks.effort))
                     dismiss()
                 }
             }
