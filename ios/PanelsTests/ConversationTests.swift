@@ -1838,6 +1838,24 @@ struct StubUploads {
             XCTAssertEqual(model.connectionAsk?.cardId, shown)
             XCTAssertEqual(model.items.map(\.key), ["e1", "e2", "e3", "e4"])
         }
+        // The connection ends before the old row is here. The live stream then goes on with changes only.
+        let service = ConversationStub()
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        await service.setSnapshot(Self.snapshot([row(1, state: "pending"), row(2)]))
+        await model.refresh(using: service, transcript: true)
+        var newest = try JSONSerialization.jsonObject(with: Data(Self.snapshot([row(2)]).utf8)) as! [String: Any]
+        newest["page"] = (newest["page"] as! [String: Any]).merging(["older": ["projection_version": 4, "lens": "focus", "scope": ["kind": "timeline", "key": NSNull()], "order": ["sequence": 2, "slot": 0]]]) { _, new in new }
+        newest["coverage"] = ["through_sequence": 2]
+        let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: JSONSerialization.data(withJSONObject: newest))
+        _ = await model.applyTail(.snapshot(snapshot), generation: model.beginTail(), using: service)
+        await model.settleEarlierAsks()
+        XCTAssertNil(model.connectionAsk)
+        await service.setPage(try APIClient.decoder().decode(ConversationPage.self, from: JSONSerialization.data(withJSONObject: ["items": [row(1, state: "pending")], "older": NSNull()])))
+        let resumed = ConversationTailChanges(lens: "focus", fromSequence: 2, coverage: .init(throughSequence: 2), upserts: [], scopeChanges: [], removedKeys: [], invalidatedScopes: [], status: snapshot.status)
+        let admitted = await model.applyTail(.changes(resumed), generation: model.beginTail(resuming: true), using: service)
+        XCTAssertTrue(admitted)
+        await model.settleEarlierAsks()
+        XCTAssertEqual(model.connectionAsk?.cardId, "card-1")
     }
 
     func testHistoryBoundsKeepVisibleAnchorAndExposeOlderAndLatestRecovery() async throws {

@@ -586,6 +586,8 @@ struct ConversationTailWaits {
     /// only after the home gave its row again.
     @ObservationIgnored private var earlierRows: Set<String> = [] { didSet { if oldValue != earlierRows { readConnectionAsk() } } }
     @ObservationIgnored private var earlierAskRead: Task<Void, Never>?
+    /// Where a read that failed goes on when the live stream is back.
+    @ObservationIgnored private var earlierAsksFrom: ConversationCursor?
     private func isOpenAsk(_ item: ConversationItem) -> Bool { (expandedBodies[item.key] ?? item.body?.value)?.isConnectionAsk == true }
     private func readConnectionAsk() {
         let open = items.first { !earlierRows.contains($0.key) && isOpenAsk($0) }.flatMap { expandedBodies[$0.key] ?? $0.body?.value }
@@ -596,12 +598,14 @@ struct ConversationTailWaits {
     /// Reads the pages above the newest one until each row with an open request is here again.
     private func readEarlierAsks(from start: ConversationCursor?, id: String, using service: any ConversationServing) {
         earlierAskRead?.cancel()
+        earlierAsksFrom = nil
         let generation = readerGeneration, history = historyGeneration
         earlierAskRead = Task { [weak self] in
             var cursor = start
             while let from = cursor, let self, self.items.contains(where: { self.earlierRows.contains($0.key) && self.isOpenAsk($0) }) {
-                guard let page = try? await service.conversationPage(id, cursor: from), !Task.isCancelled,
-                      generation == self.readerGeneration, history == self.historyGeneration, id == self.conversationID else { return }
+                let page = try? await service.conversationPage(id, cursor: from)
+                guard !Task.isCancelled, generation == self.readerGeneration, history == self.historyGeneration, id == self.conversationID else { return }
+                guard let page else { self.earlierAsksFrom = from; return }
                 let read = Dictionary(page.items.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
                 let next = self.items.map { self.earlierRows.contains($0.key) ? read[$0.key] ?? $0 : $0 }
                 for (old, new) in zip(self.items, next) where old.body != new.body { self.expandedBodies[old.key] = nil }
@@ -1404,6 +1408,7 @@ struct ConversationTailWaits {
                 tailTranscript = true
                 transcriptReadFailed = false
                 saveDisplay()
+                if let from = earlierAsksFrom { readEarlierAsks(from: from, id: id, using: service) }
                 followSideReads(id: id, transcript: true, using: service)
                 let invalidated = changes.invalidatedScopes.filter { $0.kind != "timeline" && scopeKeys[$0] != nil }
                 for scope in invalidated {
