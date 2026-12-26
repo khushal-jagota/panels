@@ -79,6 +79,7 @@ export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
   'schedule show',
   'schedule stop',
   'memory commands',
+  'memory use',
   'preview show',
   'preview stop',
 ];
