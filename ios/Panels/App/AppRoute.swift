@@ -84,3 +84,62 @@ enum AppRoute: Hashable {
         }
     }
 }
+
+/// On an opened iPhone Duo, a chat that lies directly on its owner's page opens inside that page.
+/// The path keeps the chat, so the other layout, notifications and the check of the chat on
+/// screen read one record. Only the page stack does not see it.
+struct ChatInPage {
+    let root: AppDestination
+    /// The owner's current conversation. A link to an older one reads as history, on a page of its own.
+    let current: (ConversationOwner) -> String??
+
+    func sits(at index: Int, in path: [AppRoute]) -> Bool {
+        guard case .conversation(let owner, let id, let linked) = path[index],
+              owner == (index == 0 ? root.conversationOwner : path[index - 1].conversationOwner) else { return false }
+        return !linked || current(owner) == .some(id)
+    }
+
+    /// The owner of the open chat on the top page.
+    func open(_ path: [AppRoute]) -> ConversationOwner? {
+        guard let last = path.indices.last, sits(at: last, in: path), case .conversation(let owner, _, _) = path[last] else { return nil }
+        return owner
+    }
+
+    /// The pages that the stack shows.
+    func pages(_ path: [AppRoute]) -> [AppRoute] {
+        path.indices.filter { !sits(at: $0, in: path) }.map { path[$0] }
+    }
+
+    /// The path after the stack changed its pages. A page that stays keeps its open chat.
+    func path(_ path: [AppRoute], showing pages: [AppRoute]) -> [AppRoute] {
+        var rest = pages[...], kept: [AppRoute] = []
+        for index in path.indices {
+            if sits(at: index, in: path) { kept.append(path[index]); continue }
+            guard rest.first == path[index] else { break }
+            kept.append(rest.removeFirst())
+        }
+        return kept + rest
+    }
+}
+
+extension AppDestination {
+    var conversationOwner: ConversationOwner? {
+        switch self {
+        case .chief: .chief
+        case .manager(let id): .manager(id)
+        case .review, .settings: nil
+        }
+    }
+}
+
+extension AppRoute {
+    /// The owner of the message field on this page.
+    var conversationOwner: ConversationOwner? {
+        switch self {
+        case .chief: .chief
+        case .orchestrator(let id): .manager(id)
+        case .ticket(let id): .ticket(id)
+        default: nil
+        }
+    }
+}
