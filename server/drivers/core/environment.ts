@@ -1,3 +1,4 @@
+import { ADDED_ACCOUNT_ENV } from '../../worker_supervision/config.ts';
 import type { DriverManifest } from './manifest.ts';
 
 // Launcher settings can include provider keys, and only conversations opt into them.
@@ -7,7 +8,16 @@ export function driver_environment(
   settings: readonly string[] = [],
 ): Record<string, string> {
   const environment: Record<string, string> = {};
-  const names = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER', ...settings];
+  const names = [
+    'HOME',
+    'LOGNAME',
+    'PATH',
+    'SHELL',
+    'TERM',
+    'USER',
+    ADDED_ACCOUNT_ENV,
+    ...settings,
+  ];
   if (home) names.push(home.environment_name, ...(home.extra_environment_names ?? []));
   for (const name of names) {
     const value = source[name];
