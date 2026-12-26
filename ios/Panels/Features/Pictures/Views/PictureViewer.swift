@@ -32,7 +32,8 @@ struct PictureViewer: View {
         let current = min(at ?? 0, max(pictures.count - 1, 0))
         NavigationStack {
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 0) {
+                // Not lazy, because the next page loads before it shows. A page that loads nothing is empty.
+                HStack(spacing: 0) {
                     ForEach(pictures.indices, id: \.self) { index in
                         PicturePage(picture: pictures[index], isOpen: index == current, loads: index == current || index == current + 1) { files[index] = $0 }
                             .containerRelativeFrame([.horizontal, .vertical])

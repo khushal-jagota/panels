@@ -59,7 +59,7 @@ final class ProposalCardTests: XCTestCase {
     /// Risk: a press on a picture of a drawn card opens another picture or none, or an upright picture is too small.
     func testADrawnCardNumbersItsPictures() async throws {
         let json = #"""
-        {"structure":[{"id":"shots","kind":"images","label":"Shots"}],"design":"/files/d.html","edited_at":null,
+        {"structure":[{"id":"shots","kind":"images","label":"Shots"}],"design":{"html":"/files/d.html"},"edited_at":null,
          "values":{"shots":[{"address":"/files/a.png","caption":""},{"address":"/files/b.png","caption":"B"},{"address":"/files/a.png","caption":""}]}}
         """#
         let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
