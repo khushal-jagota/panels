@@ -1,0 +1,95 @@
+name: Login item proof (throwaway)
+on:
+  push:
+    branches: [ticket/t_4a0wjqst-login-item-proof]
+permissions: {contents: read, actions: read}
+jobs:
+  build:
+    runs-on: macos-15
+    strategy: {fail-fast: false, matrix: {what: [A home, B home, B machine]}}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22'}
+      - run: brew install icu4c pkgconf >/dev/null
+      - run: |
+          set -- ${{ matrix.what }}
+          if [ "$2" = spoiled ]; then SPOIL=1 bash proof/build.sh A home; else bash proof/build.sh "$1" "$2"; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: {name: '${{ matrix.what }}', path: '${{ runner.temp }}/out', retention-days: 5, compression-level: 0}
+  new:
+    needs: [build]
+    runs-on: ${{ matrix.os }}
+    strategy: {fail-fast: false, matrix: {include: [{os: macos-26, what: new}]}}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22'}
+      - run: |
+          scripts/dev npm --prefix server ci >/dev/null 2>&1
+          for n in 'A home' 'B home' 'B machine'; do gh run download "${BUILDS:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" -n "$n" -D "$RUNNER_TEMP/packages/$n"; done
+          set -- ${{ matrix.what }}; bash "proof/$1.sh" ${2:-}
+        env: {GH_TOKEN: '${{ github.token }}', BUILDS: ''}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: {name: 'result ${{ matrix.os }} ${{ matrix.what }}', path: '${{ runner.temp }}/mac', retention-days: 14}
+  old_with:
+    needs: [build]
+    runs-on: ${{ matrix.os }}
+    strategy: {fail-fast: false, matrix: {include: [{os: macos-26, what: old B}]}}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22'}
+      - run: |
+          scripts/dev npm --prefix server ci >/dev/null 2>&1
+          for n in 'B home' 'B machine'; do gh run download "${BUILDS:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" -n "$n" -D "$RUNNER_TEMP/packages/$n"; done
+          set -- ${{ matrix.what }}; bash "proof/$1.sh" ${2:-}
+        env: {GH_TOKEN: '${{ github.token }}', BUILDS: ''}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: {name: 'result ${{ matrix.os }} ${{ matrix.what }}', path: '${{ runner.temp }}/mac', retention-days: 14}
+  old_without:
+    runs-on: ${{ matrix.os }}
+    strategy: {fail-fast: false, matrix: {include: [{os: macos-26, what: old S}]}}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22'}
+      - run: |
+          scripts/dev npm --prefix server ci >/dev/null 2>&1
+          gh run download "$BUILDS" -R "$GITHUB_REPOSITORY" -n 'S home' -D "$RUNNER_TEMP/packages/S home"; gh run download 51959221087 -R "$GITHUB_REPOSITORY" -n 'S machine' -D "$RUNNER_TEMP/packages/S machine"
+          set -- ${{ matrix.what }}; bash "proof/$1.sh" ${2:-}
+        env: {GH_TOKEN: '${{ github.token }}', BUILDS: '51946894883'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: {name: 'result ${{ matrix.os }} ${{ matrix.what }}', path: '${{ runner.temp }}/mac', retention-days: 14}
+  login:
+    needs: [build]
+    runs-on: ${{ matrix.os }}
+    strategy: {fail-fast: false, matrix: {include: [{os: macos-26, what: login on}, {os: macos-26, what: login off}]}}
+    timeout-minutes: 40
+    permissions: {contents: write, actions: read}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22'}
+      - run: |
+          scripts/dev npm --prefix server ci >/dev/null 2>&1
+          for n in 'A home' 'B home' 'B machine'; do gh run download "${BUILDS:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" -n "$n" -D "$RUNNER_TEMP/packages/$n"; done
+          set -- ${{ matrix.what }}; bash "proof/$1.sh" ${2:-}
+        env: {GH_TOKEN: '${{ github.token }}', BUILDS: ''}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: {name: 'result ${{ matrix.os }} ${{ matrix.what }}', path: '${{ runner.temp }}/mac', retention-days: 14}
+      - run: (sleep 5; sudo shutdown -r now) & sleep 900
