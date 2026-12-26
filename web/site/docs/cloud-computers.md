@@ -1,9 +1,9 @@
 ---
-description: Give a task its own computer in the cloud, so its work does not run on yours.
+description: Say "run this in the cloud", and the task gets a computer of its own.
 ---
-A task or a [[Managers|Manager]] can run on its own computer in the cloud. Use it when you do not want the work on your own computer, or when you want the step that is running to go on after you close it.
+Give any task or [[Managers|Manager]] its own computer in the cloud. You ask for it in one sentence, and Regular Staff makes the computer, puts it to sleep when it has nothing to do, and removes it when the task is done.
 
-For example, you tell your Manager: "Let people reset their password. Run this task in the cloud, and show me the plan first." The task gets a computer of its own and works there, not on yours.
+For example, you tell your Manager: "Let people reset their password. Run this task in the cloud, and show me the plan first." The task gets a computer of its own and works there, and your own computer stays free.
 
 ## What goes on when your computer is off
 
@@ -19,7 +19,7 @@ The first time, a card in the chat or on the task page says **Needs a setup**. P
 
 - **Fly.io**, the company that runs the cloud computers. You give your email and confirm a code. If you have no account, you make one there.
 - **GitHub**, where the computer gets your [[Projects and code|code]].
-- **Your agent**: for Codex you [[AI accounts|sign in]] with ChatGPT, and some other agents use a key.
+- **Your agent**: for Codex, OpenCode and Pi you [[AI accounts|sign in]] with ChatGPT, and some other agents use a key.
 
 You set up Fly.io and GitHub once. The agent step is once for each kind of agent, so if you later start another agent, you see that one step again. A task that was waiting then starts by itself.
 
@@ -31,14 +31,14 @@ To see your cloud computers and what each one does, open Settings, Machines, **C
 
 ## What is on it
 
-It gets your code from GitHub, the files of the task and your [[Permissions|access to GitHub]], so push the code that it must start from. Your lasting sign-ins to ChatGPT and Fly.io stay at home, but an agent that uses a key can read that key while it runs.
+It gets your code from GitHub, the files of the task and your [[Connections]]. So its agents start with the same accounts and the same permissions as all the others. Push the code that it must start from. Your lasting sign-ins to ChatGPT and Fly.io stay at home, but an agent that uses a key can read that key while it runs.
 
 ## Push what you want to keep
 
 When the reset works, tell the Worker to push it, so that a copy is on GitHub. Until then, the work is only on the cloud computer.
 
-Regular Staff does not delete a computer that holds work which is not pushed. Only you can delete it, after you see the list of that work. But if the computer itself is lost, the work that was not pushed is lost with it. The conversation and the pushed work stay, and you can start on a new computer.
+Regular Staff does not delete a computer that holds work which is not pushed. Only you can delete it, after you see the list of that work.
 
 ## What you pay
 
-You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. Regular Staff has no [[Costs and limits|spending limit]] of its own, so watch it at Fly.io.
+You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. You see what the computers cost in your Fly.io account.

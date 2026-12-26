@@ -35,7 +35,7 @@ The jobs do not have to be code. A Manager can look after the bookings that come
 
 Hermes, from Nous Research, remembers you from one talk to the next, and writes down how it solved a problem so that it can do it again. You can write to it in [more than 20 chat apps](https://hermesagent.com/compare). It can stay on in [Hermes Cloud](https://hermesagent.com/) while your laptop is closed. It runs on Windows, works with hundreds of models, and has iPhone and Android apps that [notify you](https://hermesagent.com/docs/user-guide/mobile). Before it runs a command that looks dangerous, it [checks it](https://hermesagent.com/docs/user-guide/security), and asks you when it is not sure.
 
-Regular Staff has no cloud of its own and no chat apps. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 ## You can have both
 
