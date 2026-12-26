@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One local HTTP stub and the existing UI test host; never operates simulator lifecycle."""
 
+import base64
 import copy
 import http.server
 import json
@@ -1710,11 +1711,7 @@ def main() -> int:
                 return
             if state.get("workspace_fixture") and path == "/files/tickets/offline-1/buttons.html":
                 content = b'<button data-panels="notes">Start the notes</button>'
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html")
-                self.send_header("Content-Length", str(len(content)))
-                self.end_headers()
-                self.wfile.write(content)
+                self.respond(dict(base64=base64.b64encode(content).decode(), size=len(content)))
                 return
             if state.get("workspace_fixture") and path == "/files/tickets/offline-1/kit-proof.md":
                 content = b"# Release evidence\nNative page artifact."
