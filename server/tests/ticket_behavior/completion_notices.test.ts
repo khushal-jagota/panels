@@ -55,7 +55,7 @@ test('the Manager hears one batch of outside approvals, with a deleted Ticket re
   expect(notices[0]!.text).not.toContain('Extra details.');
 });
 
-test('the Manager hears about automatic acceptance but never its own approval, and The Boss gets a note that it can no longer hear', async () => {
+test('the Manager hears about automatic acceptance but never its own approval, and gets a note after its archive ends', async () => {
   const world = await open_world();
   const manager = await world.create_manager();
   const supervisor = { manager };
@@ -91,8 +91,12 @@ test('the Manager hears about automatic acceptance but never its own approval, a
   world.take();
   expect((await world.archive_manager(manager)).status).toBe(200);
   await world.settle();
-  const heard = world.take().filter((delivery) => delivery.text.includes('Start a second part.'));
-  expect(heard).toMatchObject([{ to: 'chief', kind: 'notice' }]);
+  const heard = () =>
+    world.take().filter((delivery) => delivery.text.includes('Start a second part.'));
+  expect(heard()).toEqual([]);
+  expect((await world.restore_manager(manager)).status).toBe(200);
+  await world.settle();
+  expect(heard()).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
 });
 
 test('final approval during a pause marks the Ticket Done and notifies the Chief', async () => {

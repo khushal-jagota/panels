@@ -16,6 +16,7 @@ import { command_run_record_path } from './contracts.ts';
 import { safe_component } from '../executor/files.ts';
 import { secret_values } from '../connections/keys/index.ts';
 import type { CredentialSecret, SavedKeys } from '../connections/keys/index.ts';
+import { ticket_is_archived } from '../managers/supervisors.ts';
 import { read_machine } from '../machines/data.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { is_running_command_attempt, read_open_attempt } from '../tickets/data/step_attempts.ts';
@@ -59,13 +60,14 @@ export function command_run_is_live(sql: ReadSql, ticket_id: string, machine_id:
   );
 }
 /**
- * Unfinished runs that no active attempt owns: the work moved on, so the mover stops them. The
+ * Unfinished runs that no active attempt owns, and those of an archived Ticket. The mover stops them. The
  * rows outlive their Ticket, so a delete needs nothing of its own.
  */
 export function unowned_command_runs(sql: ReadSql): CommandRunRow[] {
   return sql.all<CommandRunRow>(
     'SELECT attempt_id,ticket_id,machine_id,command_id,ended_at_ms FROM command_runs r WHERE ended_at_ms IS NULL AND NOT EXISTS ' +
-      "(SELECT 1 FROM ticket_step_attempts a WHERE a.attempt_id=CAST(r.attempt_id AS INTEGER) AND a.state='active')",
+      '(SELECT 1 FROM ticket_step_attempts s JOIN tickets t ON t.id=s.ticket_id ' +
+      `WHERE s.attempt_id=CAST(r.attempt_id AS INTEGER) AND s.state='active' AND NOT ${ticket_is_archived('t')})`,
   );
 }
 /** One run for each attempt. The mailbox command and this row commit together. */
