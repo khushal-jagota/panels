@@ -290,6 +290,7 @@ test.skipIf(!admitted)(
                   value,
                   host,
                   true,
+                  true,
                   fault === 'none' ? crash_restart_jobs : undefined,
                 )
               : create_linux_home_service(value, host));
@@ -348,10 +349,12 @@ test.skipIf(!admitted)(
           },
           // This service-custody fixture retains its mini application boundary. The separate
           // full-command hosted proof covers actual machine enrollment and protocol traffic.
-          prepare_machine: async (_candidate, runtime) => {
+          prepare_machine: async (candidate, runtime) => {
             await mkdir(join(runtime, 'server/installation'), { recursive: true });
             await mkdir(join(runtime, 'node/bin'), { recursive: true });
             await cp(process.execPath, join(runtime, 'node/bin/node'));
+            if (system === 'darwin')
+              await cp(join(candidate, 'launcher'), join(runtime, 'launcher'), { recursive: true });
             await writeFile(
               join(runtime, 'server/installation/machine_main.ts'),
               "process.on('SIGTERM',()=>process.exit(0));setInterval(()=>{},1000);\n",
@@ -410,6 +413,8 @@ test.skipIf(!admitted)(
               const home_io = create_darwin_home_io(execution(), { HOME: account }, { command });
               const job = await read_home_job(home_path, home_io);
               const info = await command(['/bin/launchctl', 'print', target], execution(), 10);
+              const snapshot = await primitives.snapshot(performance.now() / 1000 + 5);
+              // The signed program is between launchd and the supervisor.
               expect(
                 authenticate_loaded_job(
                   info.stdout,
@@ -418,15 +423,15 @@ test.skipIf(!admitted)(
                   ['PLAN_DB_PATH', 'PLAN_CONFIG_PATH'],
                   realpathSync,
                 ),
-              ).toBe(old.parent.pid);
-              const snapshot = await primitives.snapshot(performance.now() / 1000 + 5);
+              ).toBe(snapshot.get(old.parent.pid)?.parent);
               expect(snapshot.get(old.parent.pid)?.birth).toBe(old.parent.birth);
               await command(['/bin/launchctl', 'kill', 'SIGKILL', target], execution(), 10);
-              await wait_for(async () =>
-                (await primitives.is_absent(old.app, performance.now() / 1000 + 5))
-                  ? true
-                  : undefined,
-              );
+              for (const process of [old.app, old.parent])
+                await wait_for(async () =>
+                  (await primitives.is_absent(process, performance.now() / 1000 + 5))
+                    ? true
+                    : undefined,
+                );
               await wait_for(async () => {
                 try {
                   const next = await observe();
