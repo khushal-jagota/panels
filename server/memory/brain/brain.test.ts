@@ -20,6 +20,7 @@ import { MemoryFolder } from '../folder.ts';
 import { Brain } from './brain.ts';
 import { renew_copy } from './copy.ts';
 import { MemoryPostgres } from './postgres.ts';
+import { FIRST_START_BYTES, LATER_START_BYTES } from './configuration.ts';
 import { DiskIsFull, PACKED_PROGRAMS, shipped_programs } from './programs.ts';
 import { POSTGRES_PROGRAMS, pack_programs } from '../release_programs.ts';
 
@@ -105,9 +106,11 @@ function home() {
   const folder = new MemoryFolder(join(root, 'planner.db'));
   folder.make();
   writeFileSync(folder.choices_file, '{}');
+  const free_ram = vi.fn(async (_needed_bytes: number, _signal: AbortSignal) => Infinity);
   stops.push(async () => rmSync(root, { recursive: true, force: true }));
   return {
     folder,
+    free_ram,
     cut_off_mark: join(programs, 'cut-off'),
     service_is_away: join(programs, 'service-is-away'),
     starts_slowly: join(programs, 'starts-slowly'),
@@ -121,6 +124,7 @@ function home() {
         programs: shipped_programs(folder, { PLAN_APP_ROOT: await app(gbrain_version) }),
         children: new ChildProcesses(),
         home_environment: { PATH: process.env.PATH },
+        free_ram,
         activity_changed: () => {},
       });
       stops.unshift(() => brain.stop({ deadline: monotonic_seconds() + 20 }));
@@ -291,7 +295,7 @@ test('a reading adds its source once, and a stop ends it', async () => {
 // Risk: a new GBrain changes the only database, so the older Panels cannot open it any more.
 // Risk: the notes from after the update are gone on the way back.
 test('a new version copies the database first, and the older version gets that copy back', async () => {
-  const { app, brain: make, folder, calls, cut_off_mark } = home();
+  const { app, brain: make, folder, calls, cut_off_mark, free_ram } = home();
   const note = join(folder.pages, 'note.md');
   const mark_of_owner = join(folder.pages, '.gbrain-owner.json');
   const run = async (version: string) => {
@@ -299,13 +303,27 @@ test('a new version copies the database first, and the older version gets that c
     await brain.run(SETTINGS);
     await brain.stop();
   };
+  // A start without room freezes a small home, so then nothing starts, first and later.
+  const refused = async (version: string, needed_bytes: number) => {
+    free_ram.mockResolvedValueOnce(needed_bytes - 1);
+    await expect(run(version)).rejects.toMatchObject({
+      free_bytes: needed_bytes - 1,
+      needed_bytes,
+    });
+  };
+  await refused('1', FIRST_START_BYTES);
+  expect(existsSync(folder.programs)).toBe(false);
+  expect(existsSync(folder.database)).toBe(false);
   await run('1');
+  await refused('1', LATER_START_BYTES);
   const unpacked = () => readdirSync(folder.programs);
   const [first] = unpacked();
   writeFileSync(note, 'old');
   const mail = join(folder.clones, 'gmail-1/mail.md');
   mkdirSync(dirname(mail), { recursive: true });
   writeFileSync(mail, 'old');
+  await refused('2', FIRST_START_BYTES);
+  expect(unpacked()).toEqual([first]);
   // A broken file or a full disk leaves only the old programs, and nothing of a sudden stop stays.
   const packed = join(await app('2'), PACKED_PROGRAMS);
   const whole = readFileSync(packed);

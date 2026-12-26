@@ -4,7 +4,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { saveFailureText } from "../../lib/settings/saveFailure";
-  import { allowRemoval, MEMORY_NAME, readNotesAgain, saveMemory, searchKeyFailure, searchService, SETUP_HREF, setupFailure, setupState, tryMemoryAgain,
+  import { allowRemoval, freeRam, MEMORY_NAME, readNotesAgain, saveMemory, searchKeyFailure, searchService, SETUP_HREF, setupFailure, setupState, tryMemoryAgain,
     type ModelChoice, type MemoryChoices, type ModelUse, type SearchKey, type SearchServiceId } from "../../lib/memory/memory";
   import { formatTokens } from "../../lib/usage/usageFormat";
   import Button from "../Button.svelte";
@@ -88,6 +88,7 @@
     switch (problem.kind) {
       case "signed_out": return [`Learning has stopped: ${problem.agent_label} is signed out.`, ""];
       case "did_not_start": return [problem.copied_at === null ? "Learning has stopped: it could not start." : `Learning has stopped: the copy of the memory from ${day(problem.copied_at)} did not load.`, "Regular Staff tries again each minute."];
+      case "too_little_ram": return ["Learning has stopped: the home machine has too little free memory (RAM).", `${freeRam(problem)} Regular Staff tries again each minute. Your notes are safe.`];
       case "old_copy": return [problem.copied_at === null ? "The backup has no copy of the memory yet." : `The backup has an older copy of the memory, from ${day(problem.copied_at)}.`, choices?.enabled ? "The memory itself works. The next backup tries again." : "A new copy needs the memory on."];
       case "night_failed": return ["The last night did not finish.", "It runs again at its next time. Your agent can be at its usage limit."];
       default: return [`Learning has stopped: ${PROBLEMS[problem.kind][0]}`, PROBLEMS[problem.kind][1]];
@@ -138,7 +139,7 @@
         </SettingsSection>
       {/if}
       <SettingsSection first={!view.problem && !view.learning.set_aside && !view.learning.first_removal}>
-        {#if setup === "starting"}<SettingsRow label="Turning on">{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
+        {#if setup === "starting" || view.activity === "starting"}<SettingsRow label={setup === "starting" ? "Turning on" : "Starting"}>{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
         <SettingsSwitchRow label="Learn from my work" description="Off stops the whole memory. Your staff then cannot search it. What it has stays." rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
         <SettingsSwitchRow label="Only my taste" description="Makes no lessons about jobs and does not change the guidance. It still keeps notes of finished work." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
       </SettingsSection>

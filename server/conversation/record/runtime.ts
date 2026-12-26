@@ -5,6 +5,7 @@ import { LIVE_HEARTBEAT_MS } from '../../live_updates/contracts.ts';
 import { ConversationViewLiveOutput } from '../views/live_output.ts';
 import { createConversationViewRoutes } from '../views/routes.ts';
 import type { ConversationViewRuntime } from '../views/routes.ts';
+import { KeptMessagePages } from '../message_pages/kept.ts';
 import { ConversationMessageFiles } from './message_files.ts';
 import { ConversationStore } from './data/store.ts';
 import { retained_run_is_unresolved } from './data/lifecycle.ts';
@@ -35,11 +36,15 @@ export function createConversationRuntime() {
       database.write((tx) => store.reconcile_in_transaction(tx, open_runs), {
         changeSignal: 'silent',
       });
+      const message_files = new ConversationMessageFiles(config.db_path);
+      const message_pages = new KeptMessagePages(database, config.db_path, message_files);
       const live_tail = new ConversationViewLiveOutput(
         join(dirname(config.db_path), 'conversation-view-output'),
+        (event) => message_pages.keep_new(event),
       );
       runtime = {
-        message_files: new ConversationMessageFiles(config.db_path),
+        message_files,
+        message_pages,
         database,
         store,
         live_tail,
@@ -62,6 +67,7 @@ export function createConversationRuntime() {
     },
     async close(): Promise<void> {
       runtime?.live_tail.close_subscriptions();
+      await runtime?.message_pages.close();
       await runtime?.store.finish_writes();
       runtime?.live_tail.close();
       runtime = undefined;

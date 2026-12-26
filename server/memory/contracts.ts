@@ -123,6 +123,11 @@ export type MemoryProblem =
   /** Null when there is no copy at all. */
   | { readonly kind: 'old_copy'; readonly copied_at: string | null }
   | { readonly kind: 'disk_is_full' }
+  | {
+      readonly kind: 'too_little_ram';
+      readonly free_bytes: number;
+      readonly needed_bytes: number;
+    }
   | { readonly kind: 'night_failed' };
 
 export interface MemoryModelOption {

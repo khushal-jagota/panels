@@ -199,6 +199,17 @@ At each start of the memory, `brain/programs.ts` looks for `data/memory/programs
 - The programs of an older release go away only after the new ones are complete. A new release has another file, so the memory goes on with the new programs after an update, and with the old ones after a way back. Both need no internet.
 - A backup does not hold the programs. Its own process uses the ones that the memory runs with, because during an update it is the new release already.
 
+## The free memory (RAM) before a start
+
+A start needs much more RAM than the memory uses later. On a server with 2 GB and no swap it takes all of it, and then the home answers nobody. So `brain/ram.ts` looks at the free RAM before each start: when a person turns the memory on, after a restart and after an update. The numbers are in `brain/configuration.ts`.
+
+- "Free" is what the system can give at once: `MemAvailable` on Linux and `kern.memorystatus_level` on a Mac. The usual number for a Mac leaves out all that macOS can take back.
+- If a container or a service around the home has a memory limit (cgroup v2), the smaller number counts. Files that Linux only keeps for speed count as free there too.
+- In the first minute of the server the home still loads. If there is not at least 1 GB more than the memory needs, the server waits for that minute and looks again. The page says "Starting".
+- With too little, nothing starts. The page names the free and the needed RAM. If the memory was on, it stays chosen, and the server tries again each minute. The notes stay.
+- This is a look and not a limit. A program that takes the RAM after the look can still fill the computer.
+- If one program of GBrain ends by itself and starts again, nothing looks at the RAM before that start.
+
 ## The iPhone app
 
 It has the same setup, page and rows as the web, in `ios/Panels/Features/More/Memory`. `StaffMemory` is its one entry point: each screen reads the memory there, and changes it with `change`.
