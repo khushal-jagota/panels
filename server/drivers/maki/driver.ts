@@ -8,7 +8,6 @@ export const maki_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('maki'),
   client: {
     label: 'Maki',
-    offers_add_account: true,
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#14856b',
   },

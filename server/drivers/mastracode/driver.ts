@@ -7,7 +7,6 @@ export const mastracode_driver: AgentDriver<null> = {
   client: {
     label: 'MastraCode',
     account_name: 'Mastra',
-    offers_add_account: true,
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#258867',
   },

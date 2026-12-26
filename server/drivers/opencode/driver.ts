@@ -47,7 +47,6 @@ export const opencode_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('opencode'),
   client: {
     label: 'OpenCode',
-    offers_add_account: true,
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#78716c',
   },
