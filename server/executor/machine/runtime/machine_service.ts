@@ -10,12 +10,19 @@ import {
   installed_environment_lines,
   joined_machine_job,
   joined_machine_unit,
+  mac_job_start,
+  login_link,
   MACHINE_SUFFIX,
+  names_mac_app,
   unit_command,
   unit_value,
 } from '../../../installation/service_definition.ts';
+import { INSTALLED_NAMES } from '../../../installation/names.ts';
 import { replace_existing_text } from '../../../environments/updates/attempts.ts';
-import { launchd_field } from '../../../environments/updates/darwin/logic/launchd.ts';
+import {
+  launchd_field,
+  loaded_job_file,
+} from '../../../environments/updates/darwin/logic/launchd.ts';
 import { WORKER_LAUNCHER_MODE } from '../../../platform_runtime/darwin/launchd/configuration.ts';
 import {
   darwin_worker_process_birth,
@@ -32,6 +39,7 @@ import { MACHINE_SERVICE_STOP_TIMEOUT_SECONDS, MACHINE_WORKER_APP_ENV } from '..
 const linux_control = '/usr/bin/systemctl';
 const mac_control = '/bin/launchctl';
 const domain = () => 'gui/' + process.getuid!();
+const login_file = (label: string) => login_link(userInfo().homedir, label);
 
 export type MachineService = {
   label: string;
@@ -41,6 +49,8 @@ export type MachineService = {
   installed_app?: string;
   previous_app?: string;
   launcher?: string;
+  /** The job names the desktop app, so the job of its update does too. */
+  names_app?: boolean;
 };
 
 export async function machine_service_command(argv: string[], allow_nonzero = false) {
@@ -118,7 +128,7 @@ export async function installed_machine_service(
   if (loaded.code !== 0 && at_joined_path && !(await file_exists(path))) return null;
   if (loaded.code !== 0) throw new Error('Cannot inspect the installed Mac machine service.');
   path = await realpath(path);
-  if ((await realpath(launchd_field(loaded.stdout, 'path') ?? '')) !== path)
+  if ((await realpath(loaded_job_file(loaded.stdout, login_file(label)))) !== path)
     throw new Error('The loaded Mac machine service has a different definition.');
   const previous = await readFile(path, 'utf8');
   const job = JSON.parse(
@@ -129,6 +139,7 @@ export async function installed_machine_service(
   const launcher = at_joined_path
     ? joined.app_executable
     : join(runtime, MAC_RUNTIME_LAUNCHER_APP, 'Contents/MacOS/Panels');
+  const names_app = !at_joined_path && names_mac_app(job);
   const start = [
     launcher,
     WORKER_LAUNCHER_MODE,
@@ -147,7 +158,12 @@ export async function installed_machine_service(
           stdout: joined.stdout,
           stderr: joined.stderr,
         })
-      : home_machine_job(home_root, label, start, environment),
+      : home_machine_job(
+          home_root,
+          label,
+          { ...mac_job_start(runtime, [], names_app), ProgramArguments: start },
+          environment,
+        ),
   );
   const previous_launcher = job.EnvironmentVariables[MACHINE_WORKER_APP_ENV];
   return {
@@ -156,6 +172,7 @@ export async function installed_machine_service(
     previous,
     candidate,
     launcher,
+    ...(names_app && { names_app }),
     ...(at_joined_path
       ? { installed_app: joined.app }
       : typeof previous_launcher === 'string'
@@ -183,7 +200,7 @@ export async function stop_machine_service(service: MachineService) {
     if (loaded.code !== 0 && /Could not find service/i.test(loaded.stderr)) return;
     if (
       loaded.code !== 0 ||
-      (await realpath(launchd_field(loaded.stdout, 'path') ?? '')) !== service.path
+      (await realpath(loaded_job_file(loaded.stdout, login_file(service.label)))) !== service.path
     )
       throw new Error('Cannot identify the loaded Mac machine service for stop.');
     const pid = Number(launchd_field(loaded.stdout, 'pid'));
@@ -234,7 +251,11 @@ export async function start_machine_coordinator(
       path,
       plist({
         Label: helper_label,
-        AssociatedBundleIdentifiers: [mac_installation_paths(userInfo().homedir).bundle_id],
+        AssociatedBundleIdentifiers: [
+          service.names_app
+            ? INSTALLED_NAMES.mac_app_identifier.newest
+            : mac_installation_paths(userInfo().homedir).bundle_id,
+        ],
         ProgramArguments: args,
         RunAtLoad: true,
         KeepAlive: { SuccessfulExit: false },
