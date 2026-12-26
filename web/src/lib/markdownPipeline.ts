@@ -466,6 +466,7 @@ function domNodeToHast(
   const preservesSourceToken =
     element.getAttribute("data-markdown-atomic-slot") === "true" ||
     element.tagName === "A" ||
+    element.hasAttribute("data-outside-picture") ||
     element.tagName === "IMG";
   if (preservesSourceToken && sourceToken !== null) {
     const placeholder = `${placeholderBase}${placeholders.length}END`;

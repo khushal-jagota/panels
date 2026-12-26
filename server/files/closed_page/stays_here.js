@@ -11,6 +11,10 @@
     return (one) => apply(get, one, []);
   };
   const typeOf = getter(Node, "nodeType");
+  const altOf = getter(MouseEvent, "altKey");
+  const eventType = getter(Event, "type");
+  const targetOf = getter(Event, "target");
+  const submitterOf = getter(SubmitEvent, "submitter");
   const later = setTimeout.bind(window);
   const say = parent.postMessage.bind(parent);
   const leftOut = () => say({ panels: "left-out" }, "*");
@@ -27,7 +31,7 @@
     defineProperty(event, "preventDefault", { configurable: true, value: () => cancel(event) });
     defineProperty(event, "returnValue", { configurable: true, get: () => !isCancelled(event), set: (value) => { if (!value) cancel(event); } });
     // `onclick="return false"` cancels too.
-    const name = `on${event.type}`;
+    const name = `on${eventType(event)}`;
     for (let i = 0; i < path.length; i += 1) {
       const handler = path[i][name];
       if (typeof handler !== "function" || apply(has, asks, [handler])) continue;
@@ -48,11 +52,12 @@
   }
   function press(event) {
     const path = apply(composedPath, event, []);
+    const isOther = eventType(event) === "auxclick";
     let link = null;
     for (let i = 0; i < path.length && !link; i += 1) if (isElement(path[i], "a, area")) link = path[i];
     // A press with Alt or another button does nothing.
-    if (link || event.altKey || event.type === "auxclick") take(event, path);
-    if (!link || event.type === "auxclick") return;
+    if (link || isOther || (event.isTrusted && altOf(event))) take(event, path);
+    if (!link || isOther) return;
     later(() => {
       const href = apply(getAttribute, link, ["href"]);
       if (href === null || isCancelled(event)) return;
@@ -62,9 +67,12 @@
     });
   }
   function submit(event) {
-    const { target, submitter } = event;
-    const method = (submitter && apply(getAttribute, submitter, ["formmethod"])) ?? apply(getAttribute, target, ["method"]);
-    if (/^dialog$/i.test(method ?? "")) return;
+    if (!event.isTrusted) return;
+    const submitter = submitterOf(event);
+    const isDialog = submitter && apply(matches, submitter, ["[formmethod]"])
+      ? apply(matches, submitter, ["[formmethod=dialog i]"])
+      : apply(matches, targetOf(event), ["[method=dialog i]"]);
+    if (isDialog) return;
     take(event, apply(composedPath, event, []));
     later(() => { if (!isCancelled(event)) leftOut(); });
   }

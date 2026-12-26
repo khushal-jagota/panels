@@ -247,7 +247,7 @@ export function createManagedMarkdownSurface(
 
   function holdsNothing(): boolean {
     return !(host.textContent ?? "").replaceAll(EDITABLE_CARET_GUARD, "").trim()
-      && host.querySelector("img, hr, input, [data-markdown-atomic-slot]") === null;
+      && host.querySelector("img, hr, input, [data-markdown-atomic-slot], [data-outside-picture]") === null;
   }
 
   function caretGuard(position: "before" | "after"): HTMLSpanElement {

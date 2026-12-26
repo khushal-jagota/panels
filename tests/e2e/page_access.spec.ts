@@ -44,7 +44,13 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     <script>
       for (const mode of ['open', 'closed']) document.getElementById(mode === 'open' ? 'open' : 'shut').attachShadow({ mode })
         .innerHTML = '<a href="${other}/shadow" style="display:block;width:200px;height:30px">Shadow</a>';
-      document.getElementById('late').addEventListener('click', (event) => { event.target.href = '${other}/late'; });
+      // The page has its own values for a press.
+      for (const [type, name, value] of [[MouseEvent, 'altKey', false], [MouseEvent, 'button', 0], [Event, 'type', 'none'], [Event, 'target', null], [Node, 'nodeType', 3]])
+        Object.defineProperty(type.prototype, name, { configurable: true, get: () => value });
+      Event.prototype.composedPath = () => [];
+      Event.prototype.preventDefault = () => {};
+      Element.prototype.matches = () => false;
+      document.getElementById('late').addEventListener('click', () => { document.getElementById('late').href = '${other}/late'; });
     </script>`;
   const card = `<p id="ran">Not run</p><script>document.getElementById('ran').textContent = 'Run';</script>
     <label><input type="checkbox" name="fern" data-answers>Fern</label> <button id="go" data-panels="tell">Tell all</button> <a id="usage" href="#/settings/usage">Usage</a> <a id="site" href="${other}/link">Site</a>${asks}`;
@@ -125,6 +131,8 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     const paper = await context.request.get(server.base + address('paper.pdf'));
     expect(paper.headers()['content-disposition']).toMatch(/^attachment/);
 
+    // The test browser has no viewer for a PDF.
+    await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'pdfViewerEnabled', { get: () => true }));
     const page = await openPage(context, server, `#/workspace/manager/${id}`, '[data-manager-workspace]');
     const block = page.locator('[data-own-buttons]').first();
     const inside = block.frameLocator('iframe').frameLocator('iframe');
@@ -167,8 +175,13 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await file.locator('#next').click();
     await expect(page.frameLocator('iframe[data-file-preview-html]').last().frameLocator('iframe').locator('h1')).toHaveText('Next');
     await page.waitForTimeout(1500);
+    const questions: string[] = [];
+    page.on('request', (request) => { if (request.url().endsWith('/paper.pdf')) questions.push(request.method()); });
     await page.goto(`${server.base}/#/preview?source=manager&manager=${id}&path=artifacts%2Fpaper.pdf`);
     await expect(page.getByRole('link', { name: 'Download paper.pdf' })).toBeVisible();
+    // The app asks one time for each opening.
+    await page.waitForTimeout(1000);
+    expect(questions).toEqual(['HEAD']);
 
     expect(answered).toEqual([]);
     expect(heard).toEqual([]);

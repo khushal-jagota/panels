@@ -46,8 +46,9 @@
   let pdf = $state<"" | "shows" | "downloads">("");
   $effect(() => {
     if (!mounted || resolved.kind !== "pdf") return;
-    pdf = programAsksFirst() === false ? "shows" : "";
-    if (pdf) return;
+    const isOpen = programAsksFirst() === false;
+    pdf = isOpen ? "shows" : "";
+    if (isOpen) return;
     const controller = new AbortController();
     clientFetch(resolved.href, { method: "HEAD", signal: controller.signal }, FILE_READ_LIMIT_MS)
       .then(({ headers }) => { pdf = headers.get("content-disposition")?.startsWith("attachment") ? "downloads" : "shows"; })
