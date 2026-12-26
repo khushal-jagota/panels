@@ -5,7 +5,7 @@ Regular Staff is free. For the agents, you pay only your AI company, on the acco
 
 You can see how much your agents use and how much is left, and you can [get more out of your plan](#get-more-out-of-your-plan).
 
-One thing that you can choose to add costs money elsewhere: a server that you rent to run the agents.
+You can also run your agents [[Does my computer have to stay on?|in the cloud]]. You then pay for the server, at the company where you rent it.
 
 ## The same work uses about as much as in any other app
 

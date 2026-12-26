@@ -41,12 +41,12 @@ It is made for working close to the job, as its [guide](https://code.claude.com/
 - You comment on a changed line, and Claude makes the change.
 - You watch your app run beside the chat.
 - You can have it ask before each edit and command.
-- Cloud sessions go on when your computer is off.
+- Cloud sessions go on when your computer is off, with no server to rent.
 - It runs on Windows, macOS and Linux (in beta), with [iPhone and Android apps](https://code.claude.com/docs/en/mobile).
 - It works with your calendar, messages and other connected apps.
 
-## What you need for Regular Staff
+## How you run Regular Staff
 
-Regular Staff is free, and you pay your AI companies as before. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+Regular Staff is free, and you pay your AI companies as before. It is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]]. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 _Checked on 25 December 2026. What we say about Claude desktop comes from Anthropic's [docs](https://code.claude.com/docs/en/desktop). It changes often, so check there for what is new._

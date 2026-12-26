@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Permissions · Regular Staff docs</title>
-<meta name="description" content="Choose what your agents ask you, and what they can reach.">
+<meta name="description" content="Your agents get on with the job. You choose what they ask you first.">
 <link rel="canonical" href="https://regularstaff.com/docs/permissions">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Regular Staff">
 <meta property="og:url" content="https://regularstaff.com/docs/permissions">
 <meta property="og:title" content="Permissions · Regular Staff docs">
-<meta property="og:description" content="Choose what your agents ask you, and what they can reach.">
+<meta property="og:description" content="Your agents get on with the job. You choose what they ask you first.">
 <meta property="og:image" content="https://regularstaff.com/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="../favicon.ico" sizes="any">
@@ -39,36 +39,32 @@
 </div></nav>
 <main class="sheet">
 <header class="head"><div class="cols"><div><div class="crumb">Your setup</div><h1>Permissions</h1></div></div><a class="get" href="./install-it">Get Regular Staff</a></header>
-<div class="cols body"><article><div class="intro"><p>You decide how much your staff does without you, and you can change it on any day.</p>
-<p>At the start, Claude Code and Codex have full access to the computer that they work on. Both programs offer this mode themselves, and it lets an agent finish a job while you do something else. So you are asked about a plan, a design or a result, and not about each command.</p>
-<p>If you want to be asked more, or want an agent to reach less, choose it here:</p>
+<div class="cols body"><article><div class="intro"><p>Your agents get on with the job. You choose what they ask you first, and you can change it on any day.</p>
+<p>In a new account, such as your mail, they ask before each change from the start. GitHub is the exception. For the computer that they work on, pick one of these:</p>
 <div class="table"><table class="sentences">
 <thead>
 <tr>
-<th>You want to</th>
-<th>What to do</th>
+<th>You choose</th>
+<th>What happens</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Say yes to each change in an account,</strong> such as your mail</td>
-<td>It starts that way. See the next part.</td>
+<td><strong>They go ahead</strong></td>
+<td>Claude Code and Codex start this way, with full access to the computer. It is a mode that both programs have. You are asked about a plan, a design or a result, and not about each command.</td>
 </tr>
 <tr>
-<td><strong>Say yes to commands and file changes</strong></td>
-<td>Make Claude Code ask</td>
+<td><strong>They ask first</strong></td>
+<td><a href="#make-claude-code-ask" class="w">Claude Code asks you</a> before it changes a file or runs most commands.</td>
 </tr>
 <tr>
-<td><strong>Keep one command for yourself</strong></td>
-<td>Set a rule for it</td>
-</tr>
-<tr>
-<td><strong>Keep some files or accounts to yourself</strong></td>
-<td>Choose what an agent can reach</td>
+<td><strong>They go ahead, except where you say</strong></td>
+<td><a href="#set-a-rule-for-one-command" class="w">A rule</a> keeps single commands for you, in Claude Code and in Codex.</td>
 </tr>
 </tbody>
-</table></div></div>
-<section id="choose-what-your-accounts-ask"><h2>Choose what your accounts ask</h2><div class="in"><p>In <strong>Settings</strong>, <a href="./connections" aria-description="Your staff can do what you do on your computer and in your accounts, or only the part that you allow." data-name="Connections" data-line="Your staff can do what you do on your computer and in your accounts, or only the part that you allow." class="w">Connections</a>, you choose for each account what your agents must ask you. A new account, such as your mail, starts on <strong>Ask before changes</strong>: reading goes ahead, and a change asks first. GitHub starts on <strong>No permissions</strong>, which means that nothing asks. You can set it to <strong>Ask before changes</strong> too.</p></div></section>
+</table></div>
+<p>You also choose <a href="#choose-what-an-agent-can-reach" class="w">what is there for them to use</a>.</p></div>
+<section id="choose-what-your-accounts-ask"><h2>Choose what your accounts ask</h2><div class="in"><p>In <strong>Settings</strong>, <a href="./connections" aria-description="Your staff can do what you do on your computer and in your accounts, or only the part that you allow." data-name="Connections" data-line="Your staff can do what you do on your computer and in your accounts, or only the part that you allow." class="w">Connections</a>, you choose for each account what your agents must ask you. A new account, such as your mail, starts on <strong>Ask before changes</strong>: reading goes ahead, and a change asks first. GitHub starts on <strong>No permissions</strong>, so agents push their code without a question. You can set it to <strong>Ask before changes</strong> too.</p></div></section>
 <section id="make-claude-code-ask"><h2>Make Claude Code ask</h2><div class="in"><p>One line in Claude Code's own settings makes it ask you before it changes a file or runs most commands. The question waits for you in <a href="./review" aria-description="The one place for every decision that waits for you." data-name="Review" data-line="The one place for every decision that waits for you." class="w">Review</a>. Simple steps, such as listing files, need no question.</p>
 <ol>
 <li>
@@ -94,7 +90,7 @@
 <p>Save the file, and start a new conversation with the agent.</p>
 </li>
 </ol>
-<p>The first line inside <code>permissions</code> makes Claude Code ask. With the lines under <code>allow</code>, agents can read their job and report without a question.</p>
+<p>The first line inside <code>permissions</code> makes Claude Code ask. With the lines under <code>allow</code>, agents can read their job and report without a question. This choice is for Claude Code. In Codex, a rule keeps single commands for you: see the next part.</p>
 <p>This helps you to set it up well:</p>
 <ul>
 <li><strong>Fewer questions.</strong> The work waits for each answer. If a command that you trust asks too often, add a line for it under <code>allow</code>, such as <code>"Bash(npm test *)"</code>. Put a comma between the lines.</li>
@@ -119,9 +115,9 @@
 <li><strong>Connect only what your agents need.</strong> Every agent on every computer can use an account in <a href="./connections" aria-description="Your staff can do what you do on your computer and in your accounts, or only the part that you allow." data-name="Connections" data-line="Your staff can do what you do on your computer and in your accounts, or only the part that you allow." class="w">Connections</a>. Choose there what must ask you first.</li>
 <li><strong>Give a key that can only read,</strong> if the job only reads. When an agent needs a key, a card appears in its chat. What you type there stays out of the chat, and a script that uses the key can read it.</li>
 <li><strong>Use a second GitHub account.</strong> Invite it only to the code that the agents work on, and connect that one.</li>
-<li><strong>Give the agents a computer of their own,</strong> such as a spare Mac or a Linux server. <a href="./install-it" aria-description="On a Mac, download the app and press Set up. You need no terminal." data-name="Install it" data-line="On a Mac, download the app and press Set up. You need no terminal." class="w">Install it</a> there, and <a href="./your-other-devices" aria-description="Open your Regular Staff from your phone or another computer." data-name="Your other devices" data-line="Open your Regular Staff from your phone or another computer." class="w">use it from your own computer and phone</a>.</li>
+<li><strong>Give the agents a computer of their own,</strong> such as a spare Mac or a server in the cloud. <a href="./install-it" aria-description="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." data-name="Install it" data-line="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." class="w">Install it</a> there, and <a href="./your-other-devices" aria-description="Open your Regular Staff from your phone or another computer." data-name="Your other devices" data-line="Open your Regular Staff from your phone or another computer." class="w">use it from your own computer and phone</a>.</li>
 </ul></div></section>
-<section id="how-this-fits-with-your-reviews"><h2>How this fits with your reviews</h2><div class="in"><p>The <a href="./stages" aria-description="The steps of a piece of work, and why it stops at the end of some of them." data-name="Stages" data-line="The steps of a piece of work, and why it stops at the end of some of them." class="w">Stages</a> of a piece of work decide when it comes to you. The choices on this page decide what an agent can open and what it asks. Some other agents ask first, as they come. If you want them to go ahead too, turn on <strong>Dangerous mode</strong> in Settings.</p>
+<section id="how-this-fits-with-your-reviews"><h2>How this fits with your reviews</h2><div class="in"><p>The <a href="./stages" aria-description="The steps of a piece of work, and why it stops at the end of some of them." data-name="Stages" data-line="The steps of a piece of work, and why it stops at the end of some of them." class="w">Stages</a> of a piece of work decide when it comes to you. The choices on this page decide what an agent can open and what it asks on the way. Some other agents ask first, as they come. If you want them to go ahead too, turn on <strong>Dangerous mode</strong> in Settings.</p>
 <p>For where your work goes and who can see it, read <a href="./privacy-and-security" aria-description="Who can see your work, what leaves your computer, and what reaches us." data-name="Privacy and security" data-line="Who can see your work, what leaves your computer, and what reaches us." class="w">Privacy and security</a>.</p></div></section>
 <section class="back" id="back"><h2>Pages that link here</h2><ul class="many"><li><a href="./what-regular-staff-is"><span><b>What Regular Staff is</b></span></a></li><li><a href="./what-your-staff-can-do"><span><b>What your staff can do</b></span></a></li><li><a href="./connections"><span><b>Connections</b></span></a></li><li><a href="./reviewers"><span><b>Reviewers</b></span></a></li><li><a href="./review"><span><b>Review</b></span></a></li><li><a href="./projects-and-code"><span><b>Projects and code</b></span></a></li><li><a href="./more-machines"><span><b>More machines</b></span></a></li><li><a href="./schedules"><span><b>Schedules</b></span></a></li><li><a href="./privacy-and-security"><span><b>Privacy and security</b></span></a></li><li><a href="./how-is-this-different-from-claude-code-or-codex-alone"><span><b>How is this different from Claude Code or Codex alone?</b></span></a></li><li><a href="./does-it-release-things-without-asking-me"><span><b>Does it release things without asking me?</b></span></a></li></ul></section></article>
 <aside class="out"><b>On this page</b><a href="#choose-what-your-accounts-ask">Choose what your accounts ask</a><a href="#make-claude-code-ask">Make Claude Code ask</a><a href="#set-a-rule-for-one-command">Set a rule for one command</a><a href="#choose-what-an-agent-can-reach">Choose what an agent can reach</a><a href="#how-this-fits-with-your-reviews">How this fits with your reviews</a><a href="#back">Pages that link here</a></aside></div>

@@ -31,7 +31,7 @@ The work does not have to be code. A Manager can also look after the mail of you
 ## What Conductor does better
 
 - **The code is in front of you.** You read each change and [comment on its lines](https://www.conductor.build/docs/guides/review-and-merge). One button has an agent open the pull request, repair failed checks and merge it.
-- **Agents can run in its cloud.** With a [Pro, Teams or Enterprise plan](https://www.conductor.build/docs/cloud/faq), they [keep running when you close your Mac](https://www.conductor.build/docs/cloud).
+- **It has a cloud of its own.** With a [Pro, Teams or Enterprise plan](https://www.conductor.build/docs/cloud/faq), agents [keep running when you close your Mac](https://www.conductor.build/docs/cloud), and you rent no server.
 - **A team can share the work.** In the cloud, teammates [open the same chats](https://www.conductor.build/docs/cloud/collaboration) and write to the agents.
 
 ## What part do you want to play?
@@ -39,9 +39,9 @@ The work does not have to be code. A Manager can also look after the mail of you
 - **You want to be in the work:** in each chat, in the changed lines and in the pull request. Choose Conductor.
 - **You want the work done for you,** checked before you see it, with your yes where it matters: is this the right plan, and is this the right result? Choose Regular Staff.
 
-## What you need for Regular Staff
+## How you run Regular Staff
 
-With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+Regular Staff is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]]. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 To try it, [[Install it|install Regular Staff]] and give it one change that you can check yourself.
 

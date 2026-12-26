@@ -13,6 +13,6 @@ A piece of work uses about as much as it does in any other app that runs the sam
 
 ## What to do
 
-Start with the plan that you have. Settings, Usage, Limits shows how much of it is left, so you can see when there is room for more.
+Start with the plan that you have, on your Mac. If you run your agents [[Does my computer have to stay on?|in the cloud]], you also pay the company that you rent the server from. Settings, Usage, Limits shows how much of it is left, so you can see when there is room for more.
 
 To sign in, read [[Can I use my Claude or ChatGPT plan?]].

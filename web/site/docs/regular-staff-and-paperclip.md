@@ -55,6 +55,6 @@ Decide which part you want: to run the company, or to decide on the work.
 
 You can also use both: keep your company in Paperclip, and give the changes to your shop to Regular Staff.
 
-When you run either one yourself, the computer that runs your agents must stay on.
+Run your Regular Staff on your Mac, in the cloud, or both. In the cloud, your agents work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]].
 
 _Checked on 25 December 2026. What we say about Paperclip comes from its [docs](https://docs.paperclip.ing/) and its [repository](https://github.com/paperclipai/paperclip). It changes often, so check there for what is new._

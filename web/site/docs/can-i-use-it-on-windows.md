@@ -1,17 +1,17 @@
 ---
-description: Yes, in your browser. Your agents run on a Mac or a Linux server, not on Windows.
+description: Yes, in your browser. Your agents work in the cloud or on a Mac.
 ---
-Yes, in your browser. You install Regular Staff on a Mac or a Linux server, and not on Windows itself, and then you do everything from your PC.
+Yes, in your browser. Your agents work in the cloud or on a Mac, and you do everything from your PC. There is no app for Windows itself.
 
 ## Why
 
-The computer that you install it on does more than show your work. It runs your agents, and that part works only on a Mac with Apple silicon or on Linux. Your PC is where you give out work, answer questions and approve what comes back.
+Regular Staff also runs your agents, and that part works on a Mac with Apple silicon or on Linux. Your PC is where you give out work, answer questions and approve what comes back.
 
 ## What to do
 
-**If you have a Mac,** [[Install it|install Regular Staff]] on it. The Mac does the work, so read [[Does my computer have to stay on?]]
+**In the cloud.** Rent a Linux server and [[Install it|run one command on it]]. Your agents then work day and night, also when your PC is off.
 
-**If you have only Windows,** rent a Linux server and [[Install it|install Regular Staff]] there. You do not need a Mac for this: you run one command on the server.
+**On a Mac that you have.** [[Install it|Download the app]] there. Your agents work while that Mac is awake.
 
 In both cases, your PC reaches it through Tailscale, a private network for your own devices. [[Your other devices]] shows how to connect.
 

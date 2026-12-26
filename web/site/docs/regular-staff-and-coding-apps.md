@@ -29,7 +29,7 @@ You can still open the Worker at any time, to read along or talk to it.
 
 ## With ten jobs
 
-Many coding apps can make a plan first too. Some can also hold work at steps. [Warp Factories](https://docs.warp.dev/factories/blueprints/gates/) is a cloud service where a team runs its work through steps and approvals. [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md) has Workflows, an experimental feature that you turn on, where you or an agent write the steps as a script. With the Coding package of Regular Staff, the steps are there from your first job, on your own computer, with no script to write.
+Many coding apps can make a plan first too. Some can also hold work at steps. [Warp Factories](https://docs.warp.dev/factories/blueprints/gates/) is a cloud service where a team runs its work through steps and approvals. [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md) has Workflows, an experimental feature that you turn on, where you or an agent write the steps as a script. With the Coding package of Regular Staff, the steps are there from your first job, with no script to write.
 
 Each job has a set of steps, called [[Stages|stages]], and each step has a [[Reviewers|Reviewer]]: you, a Manager, another agent or None. A Manager is an agent that reads a result, and approves it or sends it back. With None, the work goes on at once.
 
@@ -38,6 +38,12 @@ When a job comes back every day, a Manager can start it, check it and use what y
 You also do not have to bring every job yourself. A Manager can [[What your staff can do|find the bugs]] in the mail from your users and in your error reports, and put the worst first.
 
 The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day. It can use the accounts that you [[Connections|connect]], and it can [[How Regular Staff becomes more autonomous without you losing control|start the work by itself]]. You do not have to teach it first: the Manager learns the work with you.
+
+## On your Mac, in the cloud, or both
+
+Regular Staff is [[Install it|an app that you download]]. Run your agents on your Mac, with your files and apps. Run them in the cloud, and ten jobs go on day and night with your laptop closed. You rent a server, give the app its address and password, and [[Does my computer have to stay on?|the app sets it up]].
+
+You answer from your Mac, your phone or a browser, and it is the same Review everywhere.
 
 ## The app is designed for a clear head
 
@@ -49,7 +55,7 @@ Choose a coding app for these:
 
 - **You want a terminal or an editor.** Your agents and your own work are in one window.
 - **You review code line by line.** Many coding apps have better tools for this.
-- **You want agents in the cloud.** Some coding apps run them there. Regular Staff runs on your Mac, or on your own Linux server if the work must go on day and night.
+- **You want the cloud as part of the price.** Some coding apps host the agents for you. With Regular Staff, you rent the server yourself, and the app sets it up.
 - **You want an app for Windows or Android.** Several have one. Regular Staff opens in a browser there.
 
 You can steer an agent in Regular Staff too. Open the Worker, see each step, and [[Talk to an agent|write to it while it works]].
@@ -74,8 +80,8 @@ You can also use both. Regular Staff runs Claude Code and Codex with your own ac
 
 For a closer look at one app, read [[Regular Staff and Claude desktop]], [[Regular Staff and ChatGPT with Codex]], [[Regular Staff and Conductor]], [[Regular Staff and T3 Code]], [[Regular Staff and Orca]], [[Regular Staff and Herdr]], [[Regular Staff and Warp]], or [[Regular Staff and Paradev]]. For an assistant that acts for you, see [[Regular Staff and AI bots]].
 
-## What you need for Regular Staff
+## How you run Regular Staff
 
-With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. You use the AI plan that you have, and Regular Staff is free. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+A Mac with an Apple chip, or a server in the cloud, and the AI plan that you have. Regular Staff is free. [[Install it]] takes you through both. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 _Checked on 25 December 2026. The links go to each maker's own pages._

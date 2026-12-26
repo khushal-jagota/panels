@@ -34,11 +34,11 @@ Duet watches your mail and calendar and can [start work before you ask](https://
 
 Choose it if you want help with messages, meetings and admin today, with nothing to set up.
 
-## What you need for Regular Staff
+## How you run Regular Staff
 
 Regular Staff is free. It runs agents such as Claude Code and Codex, with [[Can I use my Claude or ChatGPT plan?|your own account]]. Duet comes with the [Pro, Max, Ultra and Team plans](https://claude.com/pricing) of Claude. As of today, Anthropic [does not offer it](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) on plans billed in the European Economic Area, the UK or Switzerland.
 
-With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+Regular Staff is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]]. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 ## You can use both
 

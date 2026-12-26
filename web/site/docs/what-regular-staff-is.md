@@ -1,7 +1,9 @@
 ---
-description: You work at a higher level, because AI agents work for you like regular staff.
+description: An app where AI agents work for you like staff, so that you work at a higher level.
 ---
-Regular Staff is an app that lets you work at a higher level: AI agents do the work for you, much like regular staff, and you go into the detail only where you are needed or want to be. More gets done, and you have to do less.
+Regular Staff is an app where AI agents work for you like staff. Run them on your Mac, in the cloud, or both. They get work done day and night, and you step in where you want to.
+
+So you work at a higher level, and go into the detail only where you are needed or want to be. More gets done, and you have to do less.
 
 An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day in ten chats, and each new agent can give you less than the one before. Good staff is different. They know what you want, see what has to be done, check each other's work, and come to you with the few things that only you can decide.
 
@@ -58,14 +60,15 @@ This is the best way that we know to work with many agents. We believe that you 
 
 The first person gets there too. The Manager only needs a little longer, because it works out the steps for you.
 
-## What you need
+## How you run it
 
-Regular Staff is free. You pay only your AI company, on your own plan.
+You download the app, and it sets up the rest. Regular Staff is free, and your agents use your own AI plan.
 
-- **A computer for the agents.** Any Mac with an Apple chip (M1 or later) is enough. That is nearly every model since the end of 2020. It needs macOS 15 or newer, which is a free update. Or rent a Linux server for work that goes on day and night: the app sets it up for you from your Mac. The computer must be on while the agents work. [[Does my computer have to stay on?|Read why]].
-- **An account with an AI company.** Use the one that you have, for example with Claude or ChatGPT. [[AI accounts]] shows which ones work.
+- **On your Mac.** Your agents work with your files and apps, while the Mac is awake. Any Mac with an Apple chip (M1 or later) and macOS 15 or newer runs it.
+- **In the cloud.** Your agents work day and night with your laptop closed. You rent a server, and the app sets it up from your Mac. See [[Does my computer have to stay on?]]
+- **With the AI account that you have,** for example with Claude or ChatGPT. [[AI accounts]] shows which ones work.
 
-You can give work and answer from a browser or your [[iPhone]]. Your work stays on your computer. An agent sends its AI company what it needs to answer, as it does when you use it without Regular Staff. [[Privacy and security]] says more, and [[Permissions]] says what an agent can reach.
+You can give work and answer from a browser or your [[iPhone]]. Your agents get on with the job, and [[Permissions|you choose what they ask you first]]. Your work stays with you, on your Mac or your own server. An agent sends its AI company what it needs to answer, as it does in any other app. [[Privacy and security]] says more.
 
 ## Where to go next
 

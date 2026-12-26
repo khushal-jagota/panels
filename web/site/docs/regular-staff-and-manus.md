@@ -38,7 +38,7 @@ The newsletter also needs a text each week. Tell the same Manager, and it can [[
 
 Choose Manus if you want something made, with little to set up:
 
-- **Nothing to install.** In its cloud version, the work goes on while your computer is off.
+- **Nothing to install.** Its cloud version comes with the computer that does the work.
 - **A website from one description.** It can [build the site, host it and publish it](https://manus.im/docs/website-builder/getting-started), and you can click a part of the page to change it.
 - **Slides and video.** It has ready tools for [slides](https://manus.im/docs/features/slides) and [video](https://manus.im/docs/features/video-editor).
 - **More devices.** It has [apps](https://manus.im/download) for iPhone, Android and Windows. Our [[iPhone|iPhone app]] is a beta, and on Android and Windows you use Regular Staff in a browser.
@@ -49,10 +49,10 @@ Choose Manus if you want something made, with little to set up:
 | --- | --- | --- |
 | **Good for** | Having the thing made for you | A project that goes on, with checks at the steps that you chose |
 | **Who does the work** | The Manus agent | Agents such as Claude Code and Codex |
-| **Where it runs** | Its cloud, or your computer | Your Mac or your Linux server |
+| **Where it runs** | Its cloud, or your computer | Your Mac, a cloud server that you rent, or both |
 | **What you pay** | A free plan, or [paid plans](https://help.manus.im/en/articles/11711111-what-is-the-current-membership-pricing-for-manus) with more credits. With [your own API key](https://manus.im/docs/models/manus-flex) (beta), your provider bills the model | Nothing for the app. You pay your AI company |
 
-Choose Manus to get a site, a deck or a video made for you. Choose Regular Staff for the work that goes on: your website, your newsletter, your mail. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night.
+Choose Manus to get a site, a deck or a video made for you. Choose Regular Staff for the work that goes on: your website, your newsletter, your mail. It is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]].
 
 You can use both: Manus for your decks, and Regular Staff for your project.
 

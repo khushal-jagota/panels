@@ -7,13 +7,12 @@ Say you ask for a button on your website that copies the link of a page. A [[Wor
 
 In some projects, a merge publishes by itself: the code goes in, and the website changes. There the merge is the release, so the Worker is told to ask you before it merges. Its [[Managers|Manager]] is also told to ask before a release.
 
-## How sure is that?
+## Make it certain
 
-These are written instructions, and an agent can miss one. If a release must never happen without you, keep the keys that publish your product away from your agents.
+Keep the keys that publish your product to yourself. An agent cannot use a key that it cannot reach. [[Permissions]] shows how to choose what it can reach. With a key in reach, the agent follows its written instructions, and it can miss one, as a person can.
 
-## What to do
+Two more choices:
 
-- **Keep the release keys yourself.** An agent cannot use a key that it cannot reach. [[Permissions]] shows how to choose what it can reach.
 - **If a merge publishes, tell your Manager.** Keeping keys away does not stop this, because the agent needs no key to merge.
 - **To see each change before it goes in, ask for that.** Tell your Manager: "Show me the finished change before you merge it." The change then comes to [[Review]] and waits for your yes.
 

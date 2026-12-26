@@ -17,7 +17,7 @@ Say that you rent out two holiday flats, and guests write at all hours. You ask 
 
 From then on, a guest who writes at 3 in the morning can have an answer a few minutes later, while you sleep. If you like to keep an eye on it, say: "Show me three of your answers each Friday."
 
-For the last step, you also allow the mail account to send without a question, in [[Connections]]. That permission is for all mail from the account. Which answers go out is what you told the Manager, so begin with the usual ones. And the computer with your agents must be awake at that hour. A Linux server is, day and night.
+For the last step, you also allow the mail account to send without a question, in [[Connections]]. That permission is for all mail from the account. Which answers go out is what you told the Manager, so begin with the usual ones. Run your agents [[Does my computer have to stay on?|in the cloud]], and they answer at that hour with your laptop closed.
 
 ## You choose how much you see
 
@@ -44,4 +44,4 @@ Keep for yourself what is hard to undo, and what only you can judge. [[Choose wh
 ## Go further
 
 - **Tell all of them at once.** What you tell one Manager stays with that Manager. If all of them must know it, tell [[The Boss]] to pass it on.
-- **Let the work go on at night.** [[Does my computer have to stay on?]] helps you to choose between your Mac and a server.
+- **Let the work go on at night.** [[Does my computer have to stay on?]] shows how to run your agents in the cloud.

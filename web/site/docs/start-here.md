@@ -1,7 +1,9 @@
 ---
-description: Work at a higher level, and go into the detail where you want to. AI agents that work for you like regular staff.
+description: An app where AI agents work for you like staff, on your Mac, in the cloud, or both.
 ---
-Regular Staff is an app that lets you work at a higher level: AI agents do the work for you, much like regular staff, and you go into the detail only where you are needed or want to be. More gets done, and you have to do less.
+Regular Staff is an app where AI agents work for you like staff. Run them on your Mac, in the cloud, or both. They get work done day and night, and you step in where you want to.
+
+So you work at a higher level, and go into the detail only where you are needed or want to be. More gets done, and you have to do less.
 
 You say what you want and why, for your code, your mail, your research or a trip. Your staff finds the work, does it and checks it. When a design or a decision needs you, you are right there with it. Then you let go again. We believe that you can run about five times as many agents this way, and read less.
 
@@ -17,7 +19,7 @@ You say what you want and why, for your code, your mail, your research or a trip
 
 ## Begin
 
-1. **Put it on your computer.** On a Mac, it is one download, and it runs on a Linux server too. [[Install it]] takes you through it.
+1. **Download the app.** On your Mac, it is ready in about a minute. It can also set up the cloud for you, so that your agents work with your laptop closed. [[Install it]]
 2. **Give it one small real task.** [[Your first piece of work]] helps you to choose one, and to answer what comes back.
 
 To see how the app is arranged, read [[Who does what]] and [[How work moves]].
@@ -26,7 +28,8 @@ To see how the app is arranged, read [[Who does what]] and [[How work moves]].
 
 - **Do I have to set up a package?** No. [[You set it up by talking]]
 - **What does it cost?** [[Is it free?]]
-- **What can an agent reach?** [[Permissions]]
+- **What do my agents ask me first?** [[Permissions]]
+- **Can they work with my laptop closed?** [[Does my computer have to stay on?]]
 - **Where does my work go?** [[Privacy and security]]
 - **I use Claude Code or Codex already. Why this?** [[How is this different from Claude Code or Codex alone?]]
 - **How do I use it for my code?** [[Ship a change to your code]]

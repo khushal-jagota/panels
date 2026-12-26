@@ -41,6 +41,6 @@ The shop also has mail to answer and orders to follow. A Manager can look after 
 
 **Choose Orca** if you like to be in the work: to open each agent's copy, edit the code yourself and steer. Choose it too if you want your team to ask for jobs in Slack.
 
-**Choose Regular Staff** if you would sooner say what you want, decide at the steps that matter to you and leave the running to a Manager. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+**Choose Regular Staff** if you would sooner say what you want, decide at the steps that matter to you and leave the running to a Manager. It is [[Install it|an app that you download]]. Run your agents on your Mac with an Apple chip, in the cloud, or both. In the cloud, they work day and night with your laptop closed: you rent a server, and [[Does my computer have to stay on?|the app sets it up]]. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 _Checked on 25 December 2026. What we say about Orca comes from its [website](https://orca.dev/) and its [docs](https://orca.dev/docs). It changes often, so check there for what is new._
