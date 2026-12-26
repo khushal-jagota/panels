@@ -1,6 +1,7 @@
 export { WorkerSupervisor } from './service.ts';
 export { WorkerSupervisionRuntime } from './runtime.ts';
 export {
+  agent_can_still_run,
   cleanup_uncertainties,
   delete_finished_records,
   inspect_record,

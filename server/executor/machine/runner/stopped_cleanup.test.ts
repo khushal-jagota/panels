@@ -227,11 +227,33 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
       conversation_id: 'left',
       source_child_id: 'left-child',
       source_incarnation: 'old-inc',
+      added_account: 'claude/acc_work',
     });
+    // Before that kill, the agent holds back the removal of its own account alone. Its Manager has
+    // no Ticket. A record of another computer, or one without an account, holds nothing back.
+    const with_account = join(folder, 'c'.repeat(32) + '.json');
+    const { killed: _, added_account: __, ...running } = await records.read(record_path);
+    for (const [change, holds_back] of [
+      [{ added_account: 'claude/acc_work' }, true],
+      [{ added_account: 'claude/acc_work', host: 'darwin:other' }, false],
+      [{ added_account: 'claude/acc_team' }, false],
+      [{}, false],
+    ] as const) {
+      await records.write(with_account, {
+        ...running,
+        ticket_id: '',
+        state: 'running',
+        ...change,
+      });
+      const answer = await runner.can_still_use_account('claude', 'acc_work');
+      expect(answer, JSON.stringify(change)).toBe(holds_back);
+    }
+    await rm(with_account);
     // The kill was accepted before the restart, so the Ticket is free while the process hangs.
     expect((await reconcile(folder, { runtime: supervision })).complete).toBe(true);
     await runner.refresh_worker_cleanup();
     expect(runner.cleanup_uncertainties).toEqual([]);
+    expect(await runner.can_still_use_account('claude', 'acc_work')).toBe(false);
     const repeat = async () => {
       supervision.unfinished.set(record_path, { delay: 60, due: 0 });
       await runner.repeat_open_cleanups();

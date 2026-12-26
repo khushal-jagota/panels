@@ -194,11 +194,12 @@ struct TicketMachineLabel: View {
     var machineName: String? = nil
     var selectable = false
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         let name = TicketMachine.name(locale, machineId: machineId, machineName: machineName, machines: store.machines)
         Label {
             if selectable {
-                PanelsSelectableText(name, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                PanelsSelectableText(name, font: typeSize.uiFont(.footnote), color: UIColor(PanelsTheme.muted))
             } else { Text(name) }
         } icon: { Image(systemName: TicketMachine.symbol(machineId: machineId, machines: store.machines)) }
             .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
