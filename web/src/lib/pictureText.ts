@@ -135,15 +135,15 @@ export function liftPictures<Item>(source: string, { item, unnamed, wordsBefore 
   return { text, items };
 }
 
-type OpenedMedia = { href: string; fileName?: string | null };
+type OpenedMedia = { href: string; downloadName: string };
 
 /** The place in the strip of the picture that a pressed link names, or -1. */
 export function pictureOfLink(event: MouseEvent, items: readonly OpenedMedia[]): number {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return -1;
   const address = event.target.closest("a[href]")?.getAttribute("href");
   if (!address) return -1;
-  return items.findIndex(({ href, fileName }) => {
-    if (address === href || (fileName && (address === fileName || address === encodeURI(fileName) || address === encodeURIComponent(fileName)))) return true;
+  return items.findIndex(({ href, downloadName }) => {
+    if ([href, downloadName, encodeURI(downloadName), encodeURIComponent(downloadName)].includes(address)) return true;
     const target = targetFromHref(href);
     return target.kind !== "external-link" && (address === resolvePreview(target).previewHref || (isManagedFile(target) && address === previewHashHref(target)));
   });
