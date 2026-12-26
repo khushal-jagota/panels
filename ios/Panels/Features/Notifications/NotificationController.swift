@@ -809,7 +809,8 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         // off-main crashed on resume.
         let content = response.notification.request.content
         // The extension could not open an alert that arrived before the first unlock.
-        let userInfo: [AnyHashable: Any] = LockedAlert.open(content.userInfo) ?? content.userInfo
+        let opened: [AnyHashable: Any]? = LockedAlert.open(content.userInfo)
+        let userInfo = opened ?? content.userInfo
         let open = isDefaultTap ? NotificationRouting.parse(userInfo) : nil
         let proof = PushProof.value(in: content.userInfo)
         let text = response.actionIdentifier == NotificationActions.reply ? (response as? UNTextInputNotificationResponse)?.userText : nil
