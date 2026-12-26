@@ -276,7 +276,7 @@ private struct WorkerErrorCard: View {
                     HStack(spacing: PanelsTheme.Space.xs) {
                         Text(shown).multilineTextAlignment(.leading)
                         Image(systemName: "chevron.up.chevron.down").font(.footnote)
-                    }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.foregroundStyle(PanelsTheme.accent).frame(minHeight: 44).contentShape(Rectangle())
                 }.accessibilityLabel("Account, \(shown)").accessibilityIdentifier("ticket-restart-account")
             }
             PanelsTheme.border.frame(height: 1)
