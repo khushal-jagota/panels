@@ -1,4 +1,3 @@
-import { card_words } from '../../../connections/cards/logic/card_words.ts';
 import { current_attention } from '../../publication/attention.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import type { Database } from '../../../core/database/index.ts';
@@ -10,7 +9,11 @@ import {
 } from '../../message_content.ts';
 import { ConversationStorePrimitives } from '../../record/data/store.ts';
 import { encode_wire, read_page } from '../data/storage.ts';
-import type { ConnectionCard, ConnectionCardRowBody } from '../../../shared/conversationView.ts';
+import type {
+  ConnectionCard,
+  ConnectionCardRowBody,
+  ConnectionCardWords,
+} from '../../../shared/conversationView.ts';
 import { CONVERSATION_VIEW_LENSES } from '../contracts.ts';
 import { read_status, type ViewStatusLiveOutput } from '../status.ts';
 
@@ -62,6 +65,14 @@ const account = {
 const connection_card = (
   card_id: string,
   state: ConnectionCardRowBody['state'],
+  {
+    title,
+    line,
+    detail = null,
+    settled = null,
+    about = null,
+    recipients = null,
+  }: Pick<ConnectionCardWords, 'title' | 'line'> & Partial<ConnectionCardWords>,
   card: ConnectionCard,
 ): [ConversationEventKind, object] => [
   'connection_card',
@@ -70,7 +81,7 @@ const connection_card = (
       kind: 'connection_card',
       card_id,
       card,
-      words: card_words({ card, state }),
+      words: { title, line, detail, settled, about, recipients },
       state,
       delivery: null,
     },
@@ -360,34 +371,58 @@ const EVENTS: [ConversationEventKind, object][] = [
       ],
     },
   ],
-  connection_card('cc1', 'pending', {
-    type: 'action',
-    ...account,
-    tool: 'send_email',
-    description: 'Sends one email.',
-    effect: 'change',
-    tools: [{ tool: 'send_email', effect: 'change' }],
-    done_by: 'connector',
-    used: false,
-    input: '{"to":"sam@example.com","subject":"Hello","body":"One\\nTwo"}',
-    outcome: null,
-    failure: null,
-  }),
-  connection_card('cc2', 'connected', {
-    type: 'sign_in',
-    ...account,
-    account_id: null,
-    account_name: null,
-    reason: 'Read the calendar',
-  }),
-  connection_card('cc3', 'changed', {
-    type: 'permission_change',
-    ...account,
-    change_id: 'cg1',
-    before: 'custom',
-    after: 'custom',
-    tools: [{ tool: 'delete_email', before: null, after: 'off' }],
-  }),
+  connection_card(
+    'cc1',
+    'pending',
+    {
+      title: 'Send email in Gmail',
+      line: 'With sam@example.com.',
+      about: 'Hello',
+      recipients: 'To sam@example.com',
+    },
+    {
+      type: 'action',
+      ...account,
+      tool: 'send_email',
+      description: 'Sends one email.',
+      effect: 'change',
+      tools: [{ tool: 'send_email', effect: 'change' }],
+      done_by: 'connector',
+      used: false,
+      input: '{"to":"sam@example.com","subject":"Hello","body":"One\\nTwo"}',
+      outcome: null,
+      failure: null,
+    },
+  ),
+  connection_card(
+    'cc2',
+    'connected',
+    { title: 'Needs a sign-in', line: 'Gmail', settled: 'Gmail connected' },
+    {
+      type: 'sign_in',
+      ...account,
+      account_id: null,
+      account_name: null,
+      reason: 'Read the calendar',
+    },
+  ),
+  connection_card(
+    'cc3',
+    'changed',
+    {
+      title: 'Changed permissions',
+      line: 'sam@example.com: Delete email is on Off',
+      detail: 'Before: custom.\nDelete email: Off',
+    },
+    {
+      type: 'permission_change',
+      ...account,
+      change_id: 'cg1',
+      before: 'custom',
+      after: 'custom',
+      tools: [{ tool: 'delete_email', before: null, after: 'off' }],
+    },
+  ),
 ];
 
 const no_live_output: ViewStatusLiveOutput = {
