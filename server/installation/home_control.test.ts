@@ -58,10 +58,12 @@ function fixture(system: System) {
   const linked = new Map<string, string>();
   const changes: string[] = [];
   let steps = 0;
+  let on_step = () => {};
   /** A stopped process does nothing more. */
   const step = () => {
     if (steps >= crash_at) throw new Error('crash');
     steps++;
+    on_step();
   };
   /** Services that do not end in the time of a stop. */
   const stuck = new Set<string>();
@@ -229,6 +231,7 @@ function fixture(system: System) {
     },
     sign_out: async () => (step(), []),
     remove_tailscale_entries: async () => (step(), []),
+    mount_points: async () => ['/', '/mnt/backup'],
     remove_simulators: async () => step(),
     go_on_in: () => null,
   };
@@ -248,6 +251,9 @@ function fixture(system: System) {
     home,
     joined,
     snapshot,
+    each_step: (action: () => void) => {
+      on_step = action;
+    },
     crash: (at: number) => {
       crash_at = steps + at;
     },
@@ -266,9 +272,18 @@ function files_in(folder: string): Record<string, string> {
     const info = lstatSync(path);
     if (info.isDirectory()) Object.assign(found, files_in(path));
     else
-      found[path] = info.isSymbolicLink() ? `-> ${readlinkSync(path)}` : readFileSync(path, 'utf8');
+      found[path] = info.isSymbolicLink()
+        ? `-> ${readlinkSync(path)}`
+        : readFileSync(path, 'latin1');
   }
   return found;
+}
+/** The opposite of `files_in`. */
+function put_back(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  rmSync(path, { force: true });
+  if (content.startsWith('-> ')) symlinkSync(content.slice(3), path);
+  else writeFileSync(path, content, 'latin1');
 }
 const attempt = (state: string, seconds_ago: number, steps = {}) =>
   JSON.stringify({
@@ -422,6 +437,10 @@ test('turn off refuses a live update or move without any change, and goes on aft
     assert.match(answer.reason, words);
     assert.deepEqual(f.snapshot(), all);
   };
+  const { mount_points } = f.deps;
+  Object.assign(f.deps, { mount_points: async () => ['/', join(f.usual, 'workspaces/disk')] });
+  await removal_refused(/connected at .*workspaces\/disk/);
+  Object.assign(f.deps, { mount_points });
   f.file(f.usual + '.removed/mine', '');
   await removal_refused(/is in the way/);
   rmSync(f.usual + '.removed', { recursive: true });
@@ -560,8 +579,7 @@ test('the program answers when the app folder is a link, as after an update', ()
 
 // Risk: a removal that stops half way loses the work of a home that stays, or of its neighbors.
 test('a removal that stops at any step leaves the home whole or goes on to the end, and touches nothing of others', async () => {
-  /** False when the removal needed no step after this one. */
-  const stops_at = async (system: System, at: number): Promise<boolean> => {
+  const prepare = async (system: System) => {
     const f = fixture(system);
     const lines = new Set<string>();
     const host = {
@@ -616,7 +634,11 @@ test('a removal that stops at any step leaves the home whole or goes on to the e
       f.file(join(f.account, '.local/share/systemd/timers/stamp-com.panels.home.backup.timer'), '');
     }
     const [all, whole] = [f.snapshot(), files_in(f.account)];
-
+    return { f, root, lines, others, before, all, whole };
+  };
+  /** False when the removal needed no step after this one. */
+  const stops_at = async (system: System, at: number): Promise<boolean> => {
+    const { f, root, lines, others, before, all, whole } = await prepare(system);
     f.crash(at);
     const first = await f.ask('remove').catch((error: Error) => error);
     f.crash(Infinity);
@@ -634,8 +656,10 @@ test('a removal that stops at any step leaves the home whole or goes on to the e
         assert.deepEqual(listed.removals, [{ root, state: 'removing' }], where);
       }
     }
+    if (first instanceof Error && !existsSync(root))
+      assert.equal((await f.ask('finish_removal')).answer, 'removed', where);
     // At the end, the link is gone too.
-    const done = await f.ask('remove', first instanceof Error ? f.usual : root);
+    const done = await f.ask('remove', existsSync(f.usual) ? f.usual : root);
     assert(done.answer === 'removed', `${where}: ${JSON.stringify(done)}`);
     assert.deepEqual(
       done.left.map(({ what }) => what).filter((what) => what.startsWith(f.account)),
@@ -649,16 +673,68 @@ test('a removal that stops at any step leaves the home whole or goes on to the e
     assert.equal((await f.ask('remove')).answer, 'refused');
     return first instanceof Error;
   };
-  await Promise.all(
-    (['linux', 'darwin'] as const).map(async (system) => {
-      for (let at = 0; ; at += 8) {
-        const steps = [...Array(8).keys()].map((step) => stops_at(system, at + step));
-        if ((await Promise.all(steps)).every(Boolean)) continue;
-        assert(at > 15, `${system}: ${at} steps`);
-        return;
-      }
-    }),
-  );
+  /**
+   * A person puts the home back from a backup, with the same files, while its removal is stopped or
+   * still runs. False when the removal needed no step after this one.
+   */
+  const comes_back_at = async (
+    system: System,
+    at: number,
+    is_stopped: boolean,
+  ): Promise<boolean> => {
+    const { f, root, lines, whole } = await prepare(system);
+    const own_line = join(f.login, 'com.panels.home.machine.service');
+    let steps = 0;
+    let is_back = false;
+    f.each_step(() => {
+      if (is_back || !existsSync(root + '.removing') || steps++ < at) return;
+      if (is_stopped) f.crash(0);
+      for (const [path, content] of Object.entries(whole)) put_back(path, content);
+      if (system === 'linux') lines.add(own_line);
+      is_back = true;
+    });
+    const where = `${system}, back at step ${at}, ${is_stopped ? 'stopped' : 'running'}`;
+    let done = await f.ask('remove').catch((error: Error) => error);
+    f.crash(Infinity);
+    if (!is_back) return false;
+    if (is_stopped && done instanceof Error) {
+      const wrong = await f.ask('remove');
+      assert(
+        wrong.answer === 'refused' && /older removal/.test(wrong.reason),
+        `${where}: ${JSON.stringify(wrong)}`,
+      );
+      done = await f.ask('finish_removal');
+    }
+    assert(!(done instanceof Error) && done.answer === 'removed', `${where}: ${String(done)}`);
+    rmSync(done.folder, { recursive: true });
+    assert.deepEqual(files_in(f.account), whole, where);
+    assert.deepEqual(
+      [...lines].sort(),
+      ['another line', ...(system === 'linux' ? [own_line] : [])].sort(),
+      where,
+    );
+    // What went before the home came back is not in the answer.
+    const left = new Set(done.left.map(({ what }) => what));
+    for (const kept of ['.local/bin/panels', '.claude/skills/own', '.pw/t_11111111-0a1b2c'])
+      assert(at > 0 || left.has(join(f.account, kept)), `${where}: ${kept} is not named`);
+    assert.equal((await f.ask('finish_removal')).answer, 'refused');
+    return true;
+  };
+  const at_each_step = async (try_at: (at: number) => Promise<boolean>, least: number) => {
+    for (let reached = 0, at = 0; ; at += 8) {
+      const tries = await Promise.all([...Array(8).keys()].map((step) => try_at(at + step)));
+      reached += tries.filter(Boolean).length;
+      if (tries.every(Boolean)) continue;
+      assert(reached >= least, `${reached} steps`);
+      return;
+    }
+  };
+  for (const system of ['linux', 'darwin'] as const)
+    await Promise.all([
+      at_each_step((at) => stops_at(system, at), 16),
+      at_each_step((at) => comes_back_at(system, at, true), 6),
+      at_each_step((at) => comes_back_at(system, at, false), 6),
+    ]);
 }, 60_000);
 
 // Risk: a person reads the zero of a failed check as "nothing to lose".

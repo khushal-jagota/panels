@@ -4,7 +4,15 @@
  * and only while it still is what the list says.
  */
 import { createHash } from 'node:crypto';
-import { closeSync, constants, existsSync, lstatSync, openSync, readFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+} from 'node:fs';
 import { access, lstat, readFile, readlink, rename, rmdir } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -20,6 +28,7 @@ import { resolve_path_sync } from '../core/path_resolution.ts';
 import { atomic_write_json } from '../environments/updates/attempts.ts';
 import { selected_release } from '../environments/updates/installer/selection.ts';
 import { ExecutorPaths } from '../executor/machine/configuration.ts';
+import { login_folders_on_disk } from '../executor/machine/login_folders/delete.ts';
 import { account_folders, LOGIN_FOLDERS } from '../executor/machine/login_folders/index.ts';
 import {
   erase_failure,
@@ -27,7 +36,7 @@ import {
   own_skills,
   remove_tree,
 } from '../executor/machine/removal/erase.ts';
-import { names_in, own_scratch_folders } from '../executor/machine/removal/owned.ts';
+import { absent, names_in, own_scratch_folders } from '../executor/machine/removal/owned.ts';
 import { account_driver_folders } from '../executor/machine/skills/legacy_server_links.ts';
 import { resolve_server_lifecycle_lease_path } from '../lifecycle/lease.ts';
 import { HELPER_APP_NAME } from '../memory/mac/helper_app.ts';
@@ -55,9 +64,10 @@ export interface HomeRemovalDependencies {
     others: readonly ExecutorPaths[],
   ) => Promise<LeftThing[]>;
   readonly remove_tailscale_entries: (port: number) => Promise<LeftThing[]>;
+  readonly mount_points: () => Promise<readonly string[]>;
   readonly remove_simulators: (ids: readonly string[]) => Promise<void>;
   /**
-   * The rest of the removal in a new process of the home's own program, from its new place. Null when
+   * Asks for `finish_removal` in a new process of the home's own program, from its new place. Null when
    * this process does not run from the home, so it can go on itself.
    */
   readonly go_on_in: (root: string, folder: string) => Promise<HomeRemovalAnswer> | null;
@@ -67,6 +77,8 @@ export type HomeRemovalAnswer =
   | { readonly answer: 'removed'; readonly folder: string; readonly left: readonly LeftThing[] }
   | {
       readonly answer: 'not_finished';
+      /** The request that goes on from here. */
+      readonly try_again: 'turn_off' | 'turn_on' | 'look_at_work' | 'remove' | 'finish_removal';
       readonly reason: string;
       readonly still_running: readonly string[];
     };
@@ -128,7 +140,10 @@ function read_list(folder: string): RemovalList {
 /** A person can have a folder with such a name. */
 const has_list = (folder: string): boolean => present(join(folder, LIST));
 export interface StartedRemoval {
-  /** Where the home was. A new request to remove it goes on. */
+  /**
+   * Where the home was. `finish_removal` goes on. A new home can be there now, and `remove` would
+   * mean that one.
+   */
   readonly root: string;
   readonly state: 'removing' | 'removed';
 }
@@ -155,11 +170,20 @@ export const removal_ended = (root: string): boolean => has_list(removed_folder(
 
 // --- Before anything changes ----------------------------------------------------------------
 
+/** A deletion goes into a mount. A folder of the same disk can be mounted too. */
+async function mount_inside(
+  folders: readonly string[],
+  deps: HomeRemovalDependencies,
+): Promise<string | undefined> {
+  return (await deps.mount_points()).find((mount) =>
+    folders.some((folder) => path_is_within(folder, mount)),
+  );
+}
 /** Every reason to refuse that can be known now. */
 export async function refuse_removal(
   home: RemovableHome,
   { homes, joined }: Neighbors,
-  { host }: HomeRemovalDependencies,
+  deps: HomeRemovalDependencies,
 ): Promise<void> {
   const { root } = home;
   const own = join(root, 'machine/data');
@@ -167,7 +191,7 @@ export async function refuse_removal(
     throw new HomeRefusal(
       'This home moved to this computer, and the part that runs its agents is in another folder. Regular Staff cannot remove such a home yet. You can turn it off.',
     );
-  const inside = [host.account_home, ...homes.map((other) => other.root), joined].find(
+  const inside = [deps.host.account_home, ...homes.map((other) => other.root), joined].find(
     (path) => path !== null && path_is_within(root, path),
   );
   if (inside != null)
@@ -175,15 +199,19 @@ export async function refuse_removal(
   const around = homes.find((other) => path_is_within(other.root, root));
   if (around) throw new HomeRefusal(`This home is inside the folder ${around.root}, so it stays.`);
   const parent = dirname(root);
-  const [info, above] = [await lstat(root), await lstat(parent)];
+  const info = await lstat(root);
   if (!info.isDirectory() || info.uid !== process.getuid!())
     throw new HomeRefusal(`The folder ${root} belongs to another account.`);
-  const can_rename =
-    info.dev === above.dev &&
-    (await access(parent, constants.W_OK | constants.X_OK).then(
-      () => true,
-      () => false,
-    ));
+  const scratch = await own_scratch_folders(home_paths(root), deps.host.account_home);
+  const mount = await mount_inside([root, ...scratch], deps);
+  if (mount !== undefined)
+    throw new HomeRefusal(
+      `Another disk or folder is connected at ${mount}. The removal can delete what is on it, so the home stays. Disconnect it, then try again.`,
+    );
+  const can_rename = await access(parent, constants.W_OK | constants.X_OK).then(
+    () => true,
+    () => false,
+  );
   if (!can_rename)
     throw new HomeRefusal(
       `This account cannot rename the folder ${root}, so the home cannot be removed.`,
@@ -381,12 +409,14 @@ export async function remove_off_home(
 ): Promise<HomeRemovalAnswer | null> {
   const { root } = home;
   const { signal } = deps.execution;
+  let signed_out = false;
   try {
     const list = await find_outside(home, neighbors, usual_links, deps);
     const path = join(root, LIST);
     atomic_write_json(path, { ...list });
     // On a Mac a login is named for the path of its folder, so this comes before the rename.
     const { HOME, PATH, XDG_RUNTIME_DIR } = deps.host.environment;
+    signed_out = login_folders_on_disk(join(root, 'machine/data')).length > 0;
     const signed_in = await deps.sign_out(
       root,
       {
@@ -407,12 +437,26 @@ export async function remove_off_home(
     signal.throwIfAborted();
     return {
       answer: 'not_finished',
-      reason: `Regular Staff is off, and none of your files is deleted yet. Try again. (${refusal_words(error)})`,
+      try_again: 'remove',
+      reason: `Regular Staff is off, and none of your files is deleted yet. ${signed_out ? 'The agent accounts that you added can be signed out already. ' : ''}Try again. (${refusal_words(error)})`,
       still_running: [],
     };
   }
 }
-/** After the rename. It can run any number of times. */
+/**
+ * True also when nobody can read the folder. An install writes here before it writes anything
+ * outside.
+ */
+export function home_is_there(root: string): boolean {
+  try {
+    return readdirSync(root).length > 0;
+  } catch (error) {
+    return !absent(error);
+  }
+}
+const is_there_again = (root: string) =>
+  `Not sure. A home is in ${root} again, and this can belong to it.`;
+/** After the rename. It can run any number of times. It never touches a home in `root`. */
 export async function finish_removal(
   root: string,
   deps: HomeRemovalDependencies,
@@ -428,15 +472,20 @@ export async function finish_removal(
       deps.execution.signal.throwIfAborted();
       return {
         answer: 'not_finished',
+        try_again: 'finish_removal',
         reason: `The removal is not finished. ${erase_failure(error)} Try again, and it goes on.`,
         still_running: [],
       };
     }
   }
   const removed = removed_folder(root);
-  const { links, left } = read_list(removed);
-  for (const link of links)
-    if (present(link.path) && (await still_proven(link))) await remove_tree(link.path);
+  const { links, left: kept } = read_list(removed);
+  const left = [...kept];
+  for (const link of links) {
+    if (!present(link.path) || !(await still_proven(link))) continue;
+    if (home_is_there(root)) left.push({ what: link.path, reason: is_there_again(root) });
+    else await remove_tree(link.path);
+  }
   return { answer: 'removed', folder: removed, left };
 }
 /** One removal at a time. The system frees the lock when its owner ends. */
@@ -452,6 +501,7 @@ async function with_list_held(
       if (performance.now() >= until)
         return {
           answer: 'not_finished',
+          try_again: 'finish_removal',
           reason: 'Another try of this removal still runs. Wait some seconds, then try again.',
           still_running: [],
         };
@@ -490,51 +540,64 @@ async function delete_everything(
     remove_tree(path).catch((error: unknown) => {
       left.push({ what: path, reason: erase_failure(error) });
     });
+  const mount = await mount_inside([folder, ...list.scratch], deps);
+  if (mount !== undefined)
+    throw new Error(`Another disk or folder is connected at ${mount}. Disconnect it.`);
+  // A person can install or restore a home here at any moment. Its files can have the same content,
+  // so a proof is not enough, and each deletion outside looks again.
+  const leave = (what: string) => left.push({ what, reason: is_there_again(root) });
+  const paths_now = home_paths(root);
   // An entry of a work folder can go only after that folder.
   for (const path of list.scratch) {
     execution.signal.throwIfAborted();
-    await remove(path);
+    const taken =
+      home_is_there(root) &&
+      (await own_scratch_folders(paths_now, host.account_home)).includes(path);
+    if (taken) leave(path);
+    else await remove(path);
   }
   await rmdir(join(host.account_home, SCRATCH_ROOT_NAME)).catch(() => {});
-  // Everything else outside names the path of the home. A new home in the same place owns it now.
-  if ((await names_in(root)).length) {
-    const reason = `Not sure. ${root} is there again, so a new home can use it.`;
-    for (const { path } of list.files) if (present(path)) left.push({ what: path, reason });
-    for (const unit of list.comeback_units)
-      left.push({ what: `The crontab line for ${unit}`, reason });
-    if (list.tailscale_port !== null) left.push({ what: 'The address in Tailscale', reason });
-  } else {
-    for (const file of list.files) {
-      execution.signal.throwIfAborted();
-      if (!present(file.path)) continue;
-      if (await still_proven(file)) await remove(file.path);
-      else
-        left.push({
-          what: file.path,
-          reason: 'Not sure. It is not the same as at the start of the removal.',
-        });
-    }
-    await services.forget_files().catch((error: unknown) => {
-      execution.signal.throwIfAborted();
+  for (const file of list.files) {
+    execution.signal.throwIfAborted();
+    if (!present(file.path)) continue;
+    const is_proven = await still_proven(file);
+    if (home_is_there(root)) leave(file.path);
+    else if (is_proven) await remove(file.path);
+    else
       left.push({
-        what: 'The service manager',
-        reason: `It can still know the deleted start files. The next login clears that. (${refusal_words(error)})`,
+        what: file.path,
+        reason: 'Not sure. It is not the same as at the start of the removal.',
       });
-    });
-    for (const unit of list.comeback_units)
-      if (host.remove_comeback?.(unit) === false)
-        left.push({
-          what: `The crontab line for ${unit}`,
-          reason: 'Not sure. The crontab could not be read or written. Look with: crontab -l',
-        });
-    if (list.tailscale_port !== null)
-      left.push(...(await deps.remove_tailscale_entries(list.tailscale_port)));
   }
-  if (list.simulators.length)
-    await deps.remove_simulators(list.simulators).catch((error: unknown) => {
+  await services.forget_files().catch((error: unknown) => {
+    execution.signal.throwIfAborted();
+    left.push({
+      what: 'The service manager',
+      reason: `It can still know the deleted start files. The next login clears that. (${refusal_words(error)})`,
+    });
+  });
+  for (const unit of list.comeback_units) {
+    execution.signal.throwIfAborted();
+    const what = `The crontab line for ${unit}`;
+    if (home_is_there(root)) leave(what);
+    else if (host.remove_comeback?.(unit) === false)
+      left.push({
+        what,
+        reason: 'Not sure. The crontab could not be read or written. Look with: crontab -l',
+      });
+  }
+  execution.signal.throwIfAborted();
+  if (list.tailscale_port !== null)
+    if (home_is_there(root)) leave('The address in Tailscale');
+    else left.push(...(await deps.remove_tailscale_entries(list.tailscale_port)));
+  const kept = home_is_there(root) ? await own_simulators(paths_now) : [];
+  for (const id of list.simulators) if (kept.includes(id)) leave(`The simulator ${id} of Xcode`);
+  const simulators = list.simulators.filter((id) => !kept.includes(id));
+  if (simulators.length)
+    await deps.remove_simulators(simulators).catch((error: unknown) => {
       execution.signal.throwIfAborted();
       left.push({
-        what: `Simulators of Xcode: ${list.simulators.join(', ')}`,
+        what: `Simulators of Xcode: ${simulators.join(', ')}`,
         reason: `Not sure. Xcode did not delete them. (${refusal_words(error)})`,
       });
     });

@@ -29,6 +29,7 @@ import {
   darwin_home_control,
   remove_darwin_home_service,
 } from './darwin.ts';
+import { read_mounts } from '../core/mounts.ts';
 import { path_is_within } from '../core/path_containment.ts';
 import { is_record } from '../core/records.ts';
 import { remove_simulators } from '../executor/machine/removal/erase.ts';
@@ -185,7 +186,8 @@ async function go_on_in(
   );
   // One that cannot start says so with its end.
   child.stdin!.on('error', () => {});
-  child.stdin!.end(JSON.stringify({ command: 'remove', root }));
+  // "remove" can mean a new home in the same place.
+  child.stdin!.end(JSON.stringify({ command: 'finish_removal', root }));
   const [output, [code]] = await Promise.all([text(child.stdout!), once(child, 'close')]);
   if (code !== 0) throw new Error('The program of the home stopped.');
   return JSON.parse(output) as HomeRemovalAnswer;
@@ -254,6 +256,8 @@ export async function production_home_control_dependencies(
         }
       });
     },
+    mount_points: async () =>
+      (await read_mounts(execution.child_processes)).map(({ path }) => path),
     remove_simulators: (ids) => remove_simulators(ids, execution.child_processes),
     go_on_in(root, folder) {
       if (!path_is_within(root, fileURLToPath(import.meta.url))) return null;

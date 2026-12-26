@@ -41,6 +41,7 @@ import type {
 } from './contracts.ts';
 import {
   finish_removal,
+  home_is_there,
   refuse_removal,
   removal_ended,
   removal_started,
@@ -72,17 +73,25 @@ export interface HomeOnThisComputer {
   /** The data folders of the machine code that works for this home on this computer. */
   readonly machine_roots: readonly string[];
 }
+const HOME_COMMANDS = [
+  'turn_off',
+  'turn_on',
+  'look_at_work',
+  /** The home that is there now. */
+  'remove',
+  /** Only a removal that passed the rename. It never touches a home that is there again. */
+  'finish_removal',
+] as const;
 export type HomeControlRequest =
   | { readonly command: 'list' }
   | {
-      readonly command: 'turn_off' | 'turn_on' | 'look_at_work' | 'remove';
+      readonly command: (typeof HOME_COMMANDS)[number];
       readonly root: string;
     };
 export type HomeControlAnswer =
   | {
       readonly answer: 'homes';
       readonly homes: readonly HomeOnThisComputer[];
-      /** These are no homes any more. */
       readonly removals: readonly StartedRemoval[];
     }
   | { readonly answer: 'off' }
@@ -120,18 +129,10 @@ export function home_control_request(value: unknown): HomeControlRequest {
   if (is_record(value)) {
     const { command, root } = value;
     if (command === 'list') return { command };
-    if (
-      (command === 'turn_off' ||
-        command === 'turn_on' ||
-        command === 'look_at_work' ||
-        command === 'remove') &&
-      typeof root === 'string'
-    )
-      return { command, root };
+    const known = HOME_COMMANDS.find((name) => name === command);
+    if (known !== undefined && typeof root === 'string') return { command: known, root };
   }
-  throw new Error(
-    'The request must be list, turn_off, turn_on, look_at_work or remove, and all but list need a root',
-  );
+  throw new Error(`The request must be list, or ${HOME_COMMANDS.join(', ')} with a root`);
 }
 export async function control_home(
   request: HomeControlRequest,
@@ -153,19 +154,21 @@ export async function control_home(
   const { command } = request;
   const root = real(request.root);
   try {
-    if (command === 'remove' && removal_started(root)) {
-      const done = await finish_removal(root, deps);
-      // A person can install a new home in the same folder before the old one is gone.
-      if (done.answer !== 'removed' || !existsSync(root)) return done;
+    if (command === 'finish_removal') {
+      if (removal_started(root) || removal_ended(root)) return await finish_removal(root, deps);
+      throw new Refusal(`No removal of a home in ${request.root} started.`);
+    }
+    if (command === 'remove' && (removal_started(root) || removal_ended(root))) {
+      if (!home_is_there(root)) return await finish_removal(root, deps);
+      if (removal_started(root))
+        throw new Refusal(
+          `An older removal of a home in ${request.root} is not at its end. End it first, and then remove the home that is there now.`,
+        );
     }
     const unread: string[] = [];
     const homes = await account_homes(deps.host, root, unread);
     const home = homes.find((found) => found.root === root);
-    if (home === undefined) {
-      if (command === 'remove' && !existsSync(root) && removal_ended(root))
-        return await finish_removal(root, deps);
-      return { answer: 'refused', reason: `There is no Regular Staff home in ${request.root}.` };
-    }
+    if (home === undefined) throw new Refusal(`There is no Regular Staff home in ${request.root}.`);
     if (command === 'look_at_work') return await look(home, deps);
     if (command === 'remove') return await remove(home, homes, unread, deps);
     return await (command === 'turn_off' ? turn_off : turn_on)(home, deps);
@@ -174,6 +177,7 @@ export async function control_home(
     if (!(error instanceof ServicesDidNotAnswer)) throw error;
     const state = command === 'turn_on' ? 'on' : command === 'turn_off' ? 'off' : 'removed';
     return {
+      try_again: command,
       answer: 'not_finished',
       reason: `Regular Staff is not ${state} yet. ${error.message}`,
       still_running: [],
@@ -414,12 +418,13 @@ function turn_off(home: FoundHome, deps: HomeControlDependencies): Promise<HomeC
       `A person chose the folder ${home.root} for this home, so it cannot be turned off here.`,
     );
   return with_updates_held(home, deps, async () =>
-    stop_all(home, await refuse_live_work(home, deps), deps),
+    stop_all(home, await refuse_live_work(home, deps), 'turn_off', deps),
   );
 }
 async function stop_all(
   home: FoundHome,
   found: readonly HomePart[],
+  try_again: 'turn_off' | 'remove',
   deps: HomeControlDependencies,
 ): Promise<HomeControlAnswer> {
   const parts = in_order(found, LEAVE_ORDER);
@@ -436,6 +441,7 @@ async function stop_all(
     ? { answer: 'off' }
     : {
         answer: 'not_finished',
+        try_again,
         reason: `Regular Staff is not off yet. This still runs: ${still_running.join(', ')}. Try again.`,
         still_running,
       };
@@ -460,6 +466,7 @@ async function turn_on(home: FoundHome, deps: HomeControlDependencies): Promise<
     if (deps.now_ms() >= until)
       return {
         answer: 'not_finished',
+        try_again: 'turn_on',
         reason: `Regular Staff started, but it does not answer. Look in ${join(home.root, 'logs')} for the reason, or try again.`,
         still_running: [],
       };
@@ -501,10 +508,12 @@ async function remove(
       lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() && real(path) === home.root,
   );
   const stopped = await with_updates_held(home, deps, async () => {
+    // Another try renamed the folder while this one waited, so a home here now is a new one.
+    if (removal_started(home.root)) return null;
     // All of this comes before the first change, so a refusal costs the person nothing.
     const parts = await refuse_live_work(home, deps);
     await refuse_removal(home, neighbors, deps);
-    const off = await stop_all(home, parts, deps);
+    const off = await stop_all(home, parts, 'remove', deps);
     return off.answer === 'off' ? remove_off_home(home, neighbors, usual_links, deps) : off;
   }).catch((error: unknown) => {
     // Another try can rename the folder while this one waits.

@@ -275,7 +275,7 @@ echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/serve
 
 | Answer | Meaning |
 |---|---|
-| `homes` | Each home of this account: folder, service, address and state. The state is `on`, `off`, `partly` or `moved`. A damaged home is left out, with its reason on stderr. `removals` names each removal beside the usual folders that is not at its end. |
+| `homes` | Each home of this account: folder, service, address and state. The state is `on`, `off`, `partly` or `moved`. A damaged home is left out, with its reason on stderr. `removals` names each removal beside the usual folders that is not at its end. `finish_removal` ends it. |
 | `off` | The home is off. |
 | `on` | The home answers at `address`. |
 | `refused` | Nothing changed. `reason` says why and what to do. |
@@ -295,6 +295,7 @@ The same program looks at the work on this computer, and removes a home. There i
 ```sh
 echo "{\"command\":\"look_at_work\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
 echo "{\"command\":\"remove\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"finish_removal\",\"root\":\"$HOME/.local/share/panels-home\"}" | <program of the home, or of a newer package>
 ```
 
 **Look** changes nothing. It prints one line `work_part` as soon as each count is ready, and then one line `work` with all of them. The counts are `open_tickets`, `running_agents`, `other_machines` and `folders`. A part has a `count`, or `failed` with the reason. Never read `failed` as zero. With many folders this can take minutes. Ctrl-C stops it. `folders` counts code that is not on its remote and files in folders without Git. It does not count the notes of Managers and The Boss.
@@ -305,7 +306,7 @@ echo "{\"command\":\"remove\",\"root\":\"$PWD\"}" | app/node/bin/node app/server
 2. It turns the home off, with proof.
 3. It writes `home-removal.json` in the home's folder: all that belongs to this home outside that folder, each with its proof.
 4. It signs out the agent accounts that a person added to this home.
-5. It renames the folder to `<folder>.removing`. **This is the point of no return.** Before it, the home is whole and can start again. After it, the same request goes on to the end.
+5. It renames the folder to `<folder>.removing`. **This is the point of no return.** Before it, the home is whole and can start again, and a new try is `remove`. After it, a new try is `finish_removal`, and it goes on to the end.
 6. It deletes what the list names and what still has its proof, and then all in the folder but the program and the list.
 7. It renames the folder to `<folder>.removed` and answers `removed`. The caller then deletes that folder.
 
@@ -313,8 +314,11 @@ echo "{\"command\":\"remove\",\"root\":\"$PWD\"}" | app/node/bin/node app/server
 |---|---|
 | `removed` | Delete `folder`. `left` names each thing that stays, with its reason. |
 | `refused` | Nothing changed. |
-| `not_finished` | `reason` says if the home still can start. The same request goes on. |
+| `not_finished` | `reason` says if the home still can start. `try_again` names the request that goes on: `remove` before the rename, `finish_removal` after it. |
 
+- **`remove` means the home that is there now.** `finish_removal` only ends a removal that passed the rename. A person can install or restore a home in the same folder while an old removal is not at its end. `finish_removal` never touches that home, and leaves and names each thing outside that this home can use. `remove` refuses there until the old removal is at its end. For a removal that `list` names in `removals`, always send `finish_removal`.
+- It refuses while a disk or another folder is mounted inside the home, and names it, because the deletion would go into it.
+- If it stops after the sign-out and before the rename, the home can start, but the added agent accounts can need a new sign-in.
 - A home with a broken program, or one without this command: send the request to the program of a newer unpacked package. `root` names the home.
 - It refuses while an update or a move runs, and for a home that moved. It also refuses a home whose machine code is in another folder, as after a move back.
 - It never follows a link out of the folder. A file without proof stays, and `left` names it.
