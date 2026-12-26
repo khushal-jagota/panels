@@ -1,46 +1,33 @@
 ---
-description: OpenClaw is one assistant that you message. Regular Staff is a staff of agents that check each other and learn how you like it.
+description: Get a staff that checks its own work before you see it, and learns how you like it.
 ---
-OpenClaw is one assistant that you message about anything. Regular Staff is a staff: each piece of work gets its own agent, and a Manager checks the work and learns how you like it. You see as much as you choose.
+With Regular Staff, the work is checked before it comes to you. Each job gets its own agent, a Manager looks at the result, and what is wrong goes back. You see good work, and decide what only you can decide.
 
-Both are free and run AI agents on your own computer, with your own AI account. You pay your AI company. So choose by the work that you want to hand over.
+If an agent both does the work and tells you that it is done, you are the only check. So you read everything, or you find the mistake later.
 
-## One job in both
+## How a job goes
 
-Say that customers must be able to cancel a booking on your website.
+Your customers want to cancel a booking on your website. You add the [[Packages|Coding package]] and tell the [[Managers|Manager]] of your website. You ask to see the plan and the result.
 
-**In OpenClaw,** you send the assistant a message. You can ask it for a plan first, and answer in the chat. It can also [ask you before it runs a command](https://docs.openclaw.ai/gateway/permission-modes), if you set it up that way.
+1. A [[Workers|Worker]] reads your code and plans a **Cancel** button.
+2. You send the plan back: "A customer can cancel until the day before, and not later." The rule is right before any code is written.
+3. The Worker builds it. The Manager checks it against what you said, and finds that the email to the customer still says "confirmed". It sends the work back.
+4. The Worker repairs it. You see a button that works, and approve it.
 
-**In Regular Staff,** with the Coding [[Packages|package]], you tell the [[Managers|Manager]] of your website. It starts a [[Workers|Worker]], an agent for this one job. The job has set steps, called [[Stages|stages]], and here you chose to approve two of them: the plan and the result.
+You gave one sentence and one yes. For each [[Stages|step]] of a job, you choose who checks it: you, a Manager or another agent. So with ten jobs, you still see only the steps that you kept, one after the other in [[Review]].
 
-1. The Worker reads your code and hands in a plan: a **Cancel** button on the booking page.
-2. You send it back: "A customer can cancel until the day before, and not later."
-3. The Worker hands in a new plan, and you approve it.
-4. The Worker makes the change, checks it and shows you the result.
-5. You approve it, and the change goes into your code.
+## The mail works the same way
 
-The wrong rule was fixed in the plan, before any code was written. The job has other steps too, and the Manager answered those.
+Tell [[The Boss]]: "Look after the mail from my customers. Show me the answers before they go out." When an answer is wrong, you say so one time. The Manager writes that down and checks the next answers against it. When you like what you see, [[How Regular Staff becomes more autonomous without you losing control|you let it send the usual ones]].
 
-That matters more with many jobs. You do not follow ten chats. Each job comes to [[Review]] at the steps that you kept, and the Manager checks the others and sends back what is wrong. More agents. Less to watch.
+You connect the mail one time, and choose in [[Connections]] what must ask you first. Every agent then starts with the same permissions, on your Mac, on a server in the cloud or on a [[Cloud computers|one-off cloud computer]].
 
-## Many agents in OpenClaw
+## Who OpenClaw is for
 
-OpenClaw can also run [several agents](https://docs.openclaw.ai/concepts/multi-agent). It has a [board](https://docs.openclaw.ai/plugins/workboard) that you can turn on. Finished work goes to a review column, and you move it to done when you accept it. Another agent can record a check there, but the check does not stop the work from being done.
+[OpenClaw](https://openclaw.ai/) is an assistant that you message from [your chat apps](https://docs.openclaw.ai/channels), such as WhatsApp or Telegram. It works with your email, files and browser, and can do tasks [on a schedule](https://docs.openclaw.ai/automation/cron-jobs). It can also run [several agents](https://docs.openclaw.ai/concepts/multi-agent).
 
-In Regular Staff, a Manager that reviews a step can send the work back, and the Worker does the step again.
+**Choose OpenClaw** if you want to talk to an assistant inside your chat apps.
 
-## Your mail works the same way
-
-You can tell [[The Boss]]: "Look after the mail from my customers. Show me the answers before they go out." You get a Manager for it on the first day. When an answer is wrong, you say so one time. The Manager writes that down, and checks the next answers against it. Later, it can check them all itself. [[How Regular Staff becomes more autonomous without you losing control]] shows how.
-
-## What OpenClaw does better
-
-[OpenClaw](https://openclaw.ai/) is an assistant that you message from [your chat apps](https://docs.openclaw.ai/channels), such as WhatsApp or Telegram. It can work with your email, files and browser, and do tasks [on a schedule](https://docs.openclaw.ai/automation/cron-jobs).
-
-Choose it if you want one assistant inside your chat apps. You cannot message Regular Staff from there. OpenClaw also has more that is ready for daily tasks on the first day. It installs on [Windows](https://docs.openclaw.ai/platforms/windows), and it has an [Android app](https://docs.openclaw.ai/platforms/android).
-
-## What you need for Regular Staff
-
-With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+**Choose Regular Staff** if you want work handed over, checked and brought back finished. It is free, and it uses [[AI accounts|the AI account that you have]]. [[Install it]] and give it one job.
 
 _Checked on 25 December 2026. What we say about OpenClaw comes from its [website](https://openclaw.ai/) and its [docs](https://docs.openclaw.ai/). It changes often, so check there for what is new._

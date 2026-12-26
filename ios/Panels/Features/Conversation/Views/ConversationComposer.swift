@@ -560,7 +560,8 @@ private struct ComposerEditor: UIViewRepresentable {
         func displayDraft(_ draft: String) {
             guard let view, view.text != draft else { return }
             let previous = view.text ?? ""
-            let keepSelection = view.isFirstResponder && !previous.isEmpty && draft.hasPrefix(previous)
+            // A chosen command also begins with the typed text. The cursor must then go after the command.
+            let keepSelection = view.isFirstResponder && !previous.isEmpty && draft.hasPrefix(previous) && editor.model.commandQuery == nil
             let selection = view.selectedRange
             applyingDraft = true
             defer { applyingDraft = false }

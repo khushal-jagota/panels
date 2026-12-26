@@ -10,12 +10,6 @@ export function mediaSizeOf(piece: { width?: number; height?: number }): MediaSi
   return side(width) && side(height) ? { width, height } : null;
 }
 
-export function mediaFrame(size: MediaSize | null): { kind: "sized" | "fixed"; style: string | undefined } {
-  return size
-    ? { kind: "sized", style: `--media-w: ${size.width}px; --media-ratio: ${size.width} / ${size.height}` }
-    : { kind: "fixed", style: undefined };
-}
-
 /** Hide a picture or video until it can be drawn, then let the CSS fade it in.
  *  An element that already loaded, or failed, shows at once. `shown` hears it once, unless it failed. */
 export function revealWhenLoaded(element: HTMLImageElement | HTMLVideoElement, shown?: (element: HTMLImageElement | HTMLVideoElement) => void) {
