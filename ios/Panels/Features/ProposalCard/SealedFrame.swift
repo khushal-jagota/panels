@@ -194,7 +194,7 @@ import WebKit
             guard let html = try? await read(), !Task.isCancelled, webView === shown else { return }
             access = now
             guard html.isClosed != isClosed else { return }
-            stop("closed"); restart()
+            stop("closed"); answersKind = nil; restart()
         }
     }
 

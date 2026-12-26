@@ -41,7 +41,7 @@ struct AgentsAskFirst: Codable, Equatable, Sendable {
     private var heard: [String: AgentsAskFirst] = [:]
     @ObservationIgnored private var asking: [String: Task<AgentsAskFirst?, Never>] = [:]
     @ObservationIgnored private var failed: [String: ContinuousClock.Instant] = [:]
-    private static let copyID = "agents-ask-first", copyPath = "/agents-ask-first"
+    nonisolated private static let copyID = "agents-ask-first", copyPath = "/agents-ask-first"
 
     /// Nil until the home answered since the app started.
     func heard(_ server: String) -> AgentsAskFirst? { heard[server] }
