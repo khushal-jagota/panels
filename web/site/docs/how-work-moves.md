@@ -1,7 +1,7 @@
 ---
 description: The path of one job, from your message to Done, and where it stops for you.
 ---
-Each job takes the same path: you ask, an agent works in steps, and the job stops where somebody must say yes. You choose where that somebody is you.
+A wrong turn is cheap when somebody sees it early. So each job goes in steps, and it stops where somebody must say yes. You choose where that somebody is you.
 
 ## The path of a job
 

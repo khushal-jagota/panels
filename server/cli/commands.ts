@@ -1252,7 +1252,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'send-message',
-    'Send one message to the User, The Boss, a Ticket, or a Manager.',
+    'Send one message to the User, The Boss, a Ticket, or a Manager. HTML in a message to the User runs in the chat, as in a proposal: a complete `<div>...</div>` that starts on its own line, or `![Name](/files/.../page.html)` alone on its line. The home keeps a copy with the local pictures. A form with `data-answers` sends what the User chose back as one message, once for each page. HTML in a code block stays code.',
     [
       option('owner', '--owner', boolean, { default: false, description: 'Send to the User.' }),
       option('chief', '--chief', boolean, {
@@ -1293,7 +1293,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   });
 
   const skill_change_help =
-    "The User can edit skills directly. The Boss must first get the User's explicit approval in chat for the exact change. If the proposal changes, The Boss must ask again. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
+    "The User can edit skills directly. The Boss must first get the User's explicit approval in chat for the exact change. If the proposal changes, The Boss must ask again. The User can give The Boss a lasting permission to change skills without this approval. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
   const worker_type_save_help =
     "A save also writes the skill of the Worker type. The Boss and Managers must first get the User's explicit approval in chat for the exact change. If the change is different after that, ask again. The one exception is a message from the Proposal part of a Worker type page: The Boss answers it with structure answer. The server does not check consent. Only the User and The Boss can delete a Worker type.";
   const skill_change_command = (

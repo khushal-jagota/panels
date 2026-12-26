@@ -1,13 +1,7 @@
 ---
-description: Hermes Agent is an agent of your own that goes where you go. Regular Staff runs jobs that stop for your yes at the steps you chose.
+description: Hermes Agent is one agent of your own that goes where you go. Regular Staff is a staff that does your jobs, checks them and learns how you like it.
 ---
-Choose [Hermes Agent](https://hermesagent.com/) if you want an agent of your own that remembers you and goes where you go. Choose Regular Staff if you want to hand out jobs, and say yes to each one at the steps that you chose.
-
-## What Hermes does better
-
-Hermes, from Nous Research, remembers you from one talk to the next, and writes down how it solved a problem so that it can do it again. You can write to it in [more than 20 chat apps](https://hermesagent.com/compare). It can stay on in [Hermes Cloud](https://hermesagent.com/) while your laptop is closed. It runs on Windows, works with hundreds of models, and has iPhone and Android apps that [notify you](https://hermesagent.com/docs/user-guide/mobile). Before it runs a command that looks dangerous, it [checks it](https://hermesagent.com/docs/user-guide/security), and asks you when it is not sure.
-
-Regular Staff runs your agents on your own computer, so [[Does my computer have to stay on?|that computer must stay on]]. It [[Can I use it on Windows?|does not install on Windows]], and its [[iPhone|iPhone app]] does not send notifications. [[Notifications|The browser version does]].
+[Hermes Agent](https://hermesagent.com/) is an agent of your own that remembers you and goes where you go. Regular Staff is a staff: agents do your jobs, a Manager checks them and learns how you like things, and you say yes only at the steps that you chose.
 
 ## Your part in a job
 
@@ -34,6 +28,14 @@ In Hermes, you can do the same job: ask for `/plan`, read it, correct it and tel
 ## With ten jobs
 
 A menu is one job. With ten, the question is how much comes to you. Give the small steps to a Manager. It reads each result, and approves it or sends it back. The steps that you kept wait for you in [[Review]]. More agents, less to watch.
+
+The jobs do not have to be code. A Manager can look after the bookings that come by mail too. It writes down what you tell it, so the next answer starts from there. [[How Regular Staff becomes more autonomous without you losing control]] says more.
+
+## What Hermes does better
+
+Hermes, from Nous Research, remembers you from one talk to the next, and writes down how it solved a problem so that it can do it again. You can write to it in [more than 20 chat apps](https://hermesagent.com/compare). It can stay on in [Hermes Cloud](https://hermesagent.com/) while your laptop is closed. It runs on Windows, works with hundreds of models, and has iPhone and Android apps that [notify you](https://hermesagent.com/docs/user-guide/mobile). Before it runs a command that looks dangerous, it [checks it](https://hermesagent.com/docs/user-guide/security), and asks you when it is not sure.
+
+Regular Staff has no cloud of its own and no chat apps. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 ## You can have both
 

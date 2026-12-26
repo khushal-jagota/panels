@@ -1,17 +1,7 @@
 ---
-description: Grok Bot is a teammate in your team chat. Regular Staff runs your own agents on jobs that stop at the steps you choose.
+description: Grok Bot is a teammate in your team chat. Regular Staff is your own staff of agents, which check each other and learn how you like it.
 ---
-Choose Grok Bot if you want AI teammates in your team chat that work in the cloud, day and night. Choose Regular Staff if you want agents such as Claude Code or Codex to do jobs on your own computer, and to bring you the plan and the result.
-
-## What Grok Bot does better
-
-[Grok Bot](https://grok.com/product/bot) is from xAI. You give a Bot its job in chat, and it works on a computer in the cloud. Before some actions it [shows you a card and waits for your OK](https://docs.grok.com/grok-bot/approvals-security-and-privacy), and you can set rules for this. In these points it is ahead of us:
-
-- **It works while your computer is off.** A Bot can start work at a set time, or [when something happens in an app that you use](https://docs.grok.com/grok-bot/skills-routines-and-automations).
-- **It works where your team talks.** It joins Slack and Teams, and you can add it to a meeting.
-- **It learns when you show it.** Show a Bot a task once, and it can save the steps and do them again.
-- **It has ready Bots** for work such as sales and support.
-- **It is on your phone,** with apps for iPhone and Android. Our [[iPhone|iPhone app]] is a beta, and we have no Android app.
+Grok Bot puts AI teammates in your team chat, and they work in the cloud. Regular Staff is a staff on your own computer: agents such as Claude Code or Codex do the jobs, and a Manager checks them and learns how you like things. You see the plans and results that you choose.
 
 ## One change, with each of them
 
@@ -37,10 +27,24 @@ One job is easy to follow. With ten, you do not want to read each step of each o
 
 So you choose, for each step, who says yes: you, a Manager that can send work back, or nobody. The plans and results that wait for you are in one list, [[Review]]. **More agents. Less to watch.**
 
+## The café is more than its website
+
+Your staff can do the rest too. [[Connections|Connect your mail]], and a Manager can answer people who ask for a table. It can [[Schedules|start by itself]] each Friday with the menu for the next week. When you change something, it writes that down, and the next menu starts from there. [[How Regular Staff becomes more autonomous without you losing control]] says more.
+
+## What Grok Bot does better
+
+[Grok Bot](https://grok.com/product/bot) is from xAI. You give a Bot its job in chat, and it works on a computer in the cloud. Before some actions it [shows you a card and waits for your OK](https://docs.grok.com/grok-bot/approvals-security-and-privacy), and you can set rules for this. In these points it is ahead of us:
+
+- **It needs no computer of yours.** It works in the cloud, day and night. Like your staff, a Bot can start work at a set time, or [when something happens in an app that you use](https://docs.grok.com/grok-bot/skills-routines-and-automations).
+- **It works where your team talks.** It joins Slack and Teams, and you can add it to a meeting.
+- **It learns when you show it.** Show a Bot a task once, and it can save the steps and do them again.
+- **It has ready Bots** for work such as sales and support.
+- **It is on your phone,** with apps for iPhone and Android. Our [[iPhone|iPhone app]] is a beta, and on Android you use the browser.
+
 ## You can use both
 
 Keep Grok Bot for your team chat, and give your project to Regular Staff. If you have a Grok Build plan, Grok Build is one of the agents that Regular Staff can run.
 
-Regular Staff is free, and you pay your AI company on [[AI accounts|your own account]]. It runs on a Mac with Apple silicon or on a Linux server, and that computer [[Does my computer have to stay on?|must stay on]] while the agents work. To start, [[Install it]].
+Regular Staff is free, and you pay your AI company on [[AI accounts|your own account]]. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. To start, [[Install it]].
 
 _Checked on 25 December 2026. What we say about Grok Bot comes from its [product page](https://grok.com/product/bot), its [docs](https://docs.grok.com/grok-bot/overview) and its [changelog](https://grok.com/product/bot/changelog). It changes often, so check there for what is new._

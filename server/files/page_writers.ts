@@ -84,6 +84,13 @@ export function file_writers(
   }
 }
 
+/** All writers of a copy of a page in a message. `holder` is the agent that sent the message. */
+export const message_page_writers = (
+  sql: ReadSql,
+  holder: PageWriter,
+  copy_id: string,
+): Writers => [holder, ...other_writers(sql, holder, copy_id)];
+
 /** The names under which a Worker filed this copy. */
 const filed_names = (sql: ReadSql, ticket_id: string, stored_id: string): string[] =>
   sql

@@ -1038,6 +1038,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { cards: 0 },
     };
   },
+  ts_20270220_message_pages() {
+    // No message from before the update gets a live page.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS pages FROM conversation_message_pages'),
+      expected: { pages: 0 },
+    };
+  },
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(

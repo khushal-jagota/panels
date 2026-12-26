@@ -48,7 +48,7 @@ A handoff acts on the Ticket under its current supervisor. Its Manager can hand 
 
 ## What an action affects
 
-- **Agent controls** follow the Ticket, Manager or Chief being controlled. The same applies to their conversations, pending questions, attachments and requests. A queued move checks the current assignment when it runs.
+- **Agent controls** follow the Ticket, Manager or Chief being controlled. The same applies to their conversations, pending questions, attachments and requests. Each agent can read a conversation, but only its own agent and those above it can open the kept copy of a page in it, because the copy can hold private files. A queued move checks the current assignment when it runs.
 - **Personal acts** keep their author. A Worker files its own proposals and writes its recap. It can also rerun the command of its own Ticket at a [command stage](worker-steps.md#command-stages), but it cannot restart itself. A Manager maintains its goal, recap, page and artifacts. Any identified agent can message another agent directly. A message grants no control over either party. Only the uploader can attach a file, and only to its original destination.
 - **A Worker type** can be saved by a Manager, after the User's yes in chat. Only the owner and Chief can answer a message from the [proposal of a stage](worker-types.md#changing-a-type), which is itself the yes to that change. Only the owner and Chief can delete one.
 - **[Schedules](managers.md#schedules)** belong to the Manager or The Boss that set them. Only that principal can read the definition, change it or stop it. The User can view summaries for active Managers and The Boss. A scheduled Ticket needs the same authority at creation as a direct request.
