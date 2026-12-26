@@ -423,7 +423,7 @@ import SwiftUI
         let ids = displays.keys.reduce(into: [String: String]()) { $0[$1] = savedViewID($1) }
         let task = Task { [weak self] in
             let encoded = await Task.detached(priority: .utility) {
-                let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
+                let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase; encoder.outputFormatting = .sortedKeys
                 return displays.compactMap { name, snapshot -> (String, Data)? in
                     guard let data = try? encoder.encode(snapshot.savedDisplay) else { return nil }
                     return (name, data)

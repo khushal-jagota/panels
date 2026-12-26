@@ -374,7 +374,10 @@ struct ConversationTailWaits {
     /// Keep the last checkpoint alive through Back. A changed reader still rejects old bytes.
     private func encodeDisplay(_ write: DisplayWrite) {
         displayEncodingTask = Task {
-            let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(write.snapshot) }.value
+            let data = await Task.detached(priority: .utility) {
+                let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
+                return try? encoder.encode(write.snapshot)
+            }.value
             if let data, write.generation == self.readerGeneration {
                 store.enqueueCacheResponse(server: write.server, id: write.id, data: data)
             }

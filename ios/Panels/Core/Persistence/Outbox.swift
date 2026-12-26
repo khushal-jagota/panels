@@ -44,7 +44,7 @@ import os
     /// While the connection is lost these items go when the server answers one of the
     /// connection's tries. A try can hang, so they also go by themselves after the longest wait.
     @ObservationIgnored private var unreached: [String: Set<String>] = [:]
-    private struct OpenRead { let owner: ConversationOwner?; let conversationID: String; let through: Int; let api: APIClient }
+    private struct OpenRead { let owner: ConversationOwner?; let conversationID: String; let through: Int; let api: APIClient; var sent = false }
     /// The newest read point of each open chat that is not saved yet. A lost one does no harm.
     @ObservationIgnored private var openReads: [String: OpenRead] = [:]
     @ObservationIgnored private var openReadTasks: [String: Task<Void, Never>] = [:]
@@ -187,35 +187,36 @@ import os
         Task { await drain(api: api) }
     }
     /// Each new row moves the read point of an open chat, so it goes to the home at most once in
-    /// each interval, and it is saved in one write.
+    /// each interval. It is saved in one write when the person leaves.
     func readOpenChat(owner: ConversationOwner?, conversationID: String, through: Int, api: APIClient) {
         let key = LocalStore.key(LocalStore.server(api.baseURL), "open-read", conversationID)
         guard through > openReads[key]?.through ?? 0 else { return }
         openReads[key] = OpenRead(owner: owner, conversationID: conversationID, through: through, api: api)
         guard openReadTasks[key] == nil else { return }
         openReadTasks[key] = Task {
-            while let read = openReads[key] {
-                await sendOpenRead(read)
+            while let read = openReads[key], !read.sent {
+                let sent = await sendOpenRead(read)
                 guard !Task.isCancelled else { return }
-                if openReads[key]?.through == read.through { openReads[key] = nil }
+                if openReads[key]?.through == read.through {
+                    if sent { openReads[key]?.sent = true } else { openReads[key] = nil }
+                }
                 do { try await Task.sleep(for: .seconds(openReadInterval)) } catch { return }
             }
             openReadTasks[key] = nil
         }
     }
-    private func sendOpenRead(_ read: OpenRead) async {
-        let api = read.api, server = LocalStore.server(api.baseURL)
+    /// The outbox takes a read point that the home did not get.
+    private func sendOpenRead(_ read: OpenRead) async -> Bool {
+        let api = read.api
         do {
             guard networkAvailable, SettingsServerAddress.latest(api.baseURL) == api.baseURL,
                   !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate else { throw URLError(.notConnectedToInternet) }
             _ = try await api.markConversationRead(read.conversationID, through: read.through)
-            guard !Task.isCancelled else { return }
-            try await store.writeOutgoing(server: server) {
-                try $0.saveSentRead(server: server, owner: read.owner, conversationID: read.conversationID, through: read.through)
-            }
+            return true
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return false }
             try? await enqueueMarkRead(owner: read.owner, conversationID: read.conversationID, through: read.through, api: api)
+            return false
         }
     }
     /// The person left the chat or the app. Review must know at once what they read.
@@ -224,7 +225,13 @@ import os
         let reads = openReads.values
         openReadTasks = [:]; openReads = [:]
         for read in reads {
-            try? await enqueueMarkRead(owner: read.owner, conversationID: read.conversationID, through: read.through, api: read.api)
+            if read.sent {
+                try? await store.writeOutgoing(server: LocalStore.server(read.api.baseURL)) {
+                    try $0.saveSentRead(server: LocalStore.server(read.api.baseURL), owner: read.owner, conversationID: read.conversationID, through: read.through)
+                }
+            } else {
+                try? await enqueueMarkRead(owner: read.owner, conversationID: read.conversationID, through: read.through, api: read.api)
+            }
         }
     }
     @discardableResult

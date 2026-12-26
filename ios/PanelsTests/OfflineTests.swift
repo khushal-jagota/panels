@@ -3214,12 +3214,18 @@ import UserNotifications
         var outbox = open
         func read(_ through: Int) { open.readOpenChat(owner: .chief, conversationID: "conversation", through: through, api: api) }
         for through in 1...3 { read(through) }
-        for _ in 0..<200 where outbox.entries(server).isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3])
-        XCTAssertEqual(outbox.entries(server).map(\.readThroughSequence), [3])
-        for through in 4...9 { read(through) }
+        for _ in 0..<200 where OfflineProtocol.state.reads.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         try await Task.sleep(for: .milliseconds(50))
-        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3], "New rows wait for the interval")
+        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3])
+        XCTAssertTrue(outbox.entries(server).isEmpty, "An open chat writes no read points")
+        await outbox.saveOpenReads()
+        XCTAssertEqual(outbox.entries(server).map(\.state), [.sent])
+        XCTAssertEqual(OfflineProtocol.state.reads.count, 1, "A sent point is only saved")
+        read(4)
+        for _ in 0..<200 where OfflineProtocol.state.reads.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        for through in 5...9 { read(through) }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3, 4], "New rows wait for the interval")
         OfflineProtocol.state.offline = true
         await outbox.saveOpenReads()
         await outbox.drain(api: api)
