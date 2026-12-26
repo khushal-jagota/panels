@@ -12,6 +12,8 @@ import UIKit
     /// The owner of the chat that is open inside the top page.
     var openChat: ConversationOwner? { openChatAt.flatMap { chats[$0] } }
     @ObservationIgnored var closeChat: () -> Void = {}
+    /// The page belongs to Review, so a task goes back to its card.
+    var inReview = false
     /// Opens a Manager or The Boss as the Sidebar does.
     @ObservationIgnored var select: (AppDestination) -> Void = { _ in }
 

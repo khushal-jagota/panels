@@ -76,8 +76,8 @@ struct TicketView: View {
         .modifier(DecisionNoteInSight(focused: decision.noteFocused))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar { if frame?.openChat == nil { ToolbarItem(placement: .topBarTrailing) { ticketMenu } } }
-        // Beside the page, the Sidebar shows the way back.
-        .navigationBarBackButtonHidden(frame?.beside == true)
+        // Beside the page, the Sidebar shows the way back. A task from a Review card returns to that card.
+        .navigationBarBackButtonHidden(frame?.beside == true && (frame?.inReview == false || frame?.openChat != nil))
         .scrollContentBackground(.hidden).textCase(nil)
         .background(PanelsTheme.Web.surface).foregroundStyle(PanelsTheme.Web.text)
         .conversationNavigation(owner: .ticket(ticketID), conversationID: detail?.conversationId, refreshError: error, retry: { await load() }, textEntry: textEntry)

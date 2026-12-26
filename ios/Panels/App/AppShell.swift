@@ -111,6 +111,7 @@ struct AppShell: View {
                 frame.setBeside(beside)
                 if beside { sidebar.reset() }
             }
+            .onChange(of: destination, initial: true) { _, shown in frame.inReview = shown == .review }
             .onChange(of: OpenChats(all: openChats, last: currentPath.indices.last), initial: true) { _, open in show(open) }
             .onChange(of: width, initial: true) { _, width in
                 sidebarWidth = width
