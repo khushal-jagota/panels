@@ -3,7 +3,7 @@ import Foundation
 
 /// Felt 2 on the phone: paints one avatar, at rest, into a bitmap. It is a port of
 /// web/src/lib/avatars/felt.ts at its resting pose (the phone's avatars are still), and it
-/// reads the same 19 artwork files, bundled from web/src/lib/avatars/felt. Each file is
+/// reads the same 21 artwork files, bundled from web/src/lib/avatars/felt. Each file is
 /// zlib-deflated; inflated, it is four 344 × 344 planes: R, G, B, then coverage. Green and
 /// red keyed pixels take the owner's colour and its accent; the eyes are drawn from fixed
 /// geometry. One unit square is 100 × 100. Like the web canvas, it paints in sRGB.
@@ -39,7 +39,7 @@ final class FeltPainter: @unchecked Sendable {
     // MARK: Artwork
 
     // The artwork numbers its cutouts; the catalog order maps to them.
-    private static let kinds = [21, 22, 20, 19, 23, 18, 6, 7, 9, 10, 11, 12, 13, 14, 16, 5, 2, 4]
+    private static let kinds = [21, 22, 20, 19, 23, 18, 6, 7, 9, 10, 11, 12, 13, 14, 16, 5, 2, 4, 24, 25]
     private static let orbit = 14
     static let edge = 344
     private static let area = edge * edge
@@ -362,16 +362,17 @@ final class FeltPainter: @unchecked Sendable {
         [56, 224, 274], [56, 224, 254], [56, 224, 235], [57, 219, 276], [57, 219, 254], [57, 219, 240],
         [59, 164, 255], [51, 255, 242], [59, 227, 234], [42, 354, 256], [53, 245, 255], [42, 226, 250],
         [56, 235, 236], [40, 230, 257], [66, 254, 256], [55, 260, 264], [53, 362, 255], [67, 236, 257],
+        [77.824, 188.5116279, 256], [58, 187.0232558, 257.4883721],
     ]
 
     private func felt(_ p: CGContext, role: Role, kind: Int, look: Look, upper: CGImage, moon: CGImage?, tiny: Bool) {
         let socket = Self.sockets[kind], (space, level, middle) = (socket[0], socket[1], socket[2])
-        let object = kind >= 12 && kind != 18 && kind != 21, swatch = role == .eyes
+        let object = kind >= 12 && kind != 18 && kind != 21 && kind != 25, swatch = role == .eyes
         let cx = (middle / 512 - 0.5) * 100
         let lift: Double = kind >= 9 && kind <= 11 ? 19 : kind == 18 ? 0 : kind >= 15 ? 2 : 0
         let cy = ((level + lift) / (kind == 11 ? 530 : kind >= 6 && kind < 9 ? 493 : 512) - 0.5) * 100
         let studio = kind >= 6 && kind < 12 || kind == 18 || kind == 21
-        let base: Double = swatch ? 1 : kind == 23 ? 0.87 : kind == 20 ? 0.972 : kind == 14 ? 0.83 : studio ? 0.902 : tiny ? 0.943 : 0.916
+        let base: Double = swatch ? 1 : kind == 23 ? 0.87 : kind == 20 ? 0.972 : kind == 14 ? 0.83 : studio || kind >= 24 ? 0.902 : tiny ? 0.943 : 0.916
         if swatch {
             p.addPath(Self.roundRect(-45, -31, 90, 62, 11)); p.clip()
             let mag = object ? 1.54 : 1.98
@@ -414,15 +415,15 @@ final class FeltPainter: @unchecked Sendable {
     }
 
     private func drawEyes(_ p: CGContext, role: Role, kind: Int, eyes: Int, tiny: Bool, colour: Int, spacing: Double) {
-        let object = kind >= 12 && kind != 18 && kind != 21
+        let object = kind >= 12 && kind != 18 && kind != 21 && kind != 25
         let (w, h) = Self.eyeSizes[eyes]
         var scaleX = 1.0, scaleY = 1.0, gap = spacing, dy = 0.0
         if object {
             let flower = kind == 13, flare = kind == 16, pc = kind == 12
-            let boost = kind == 19 ? 1.08 : kind == 20 ? 1.61 : kind == 22 ? 1.29 : kind == 23 ? 1.48 : flower ? 1.25 : flare ? 1.32 : 1.56
+            let boost = kind == 19 ? 1.08 : kind == 20 ? 1.61 : kind == 22 ? 1.29 : kind == 23 ? 1.48 : kind == 24 ? 1.5 : flower ? 1.25 : flare ? 1.32 : 1.56
             let squareCorner = eyes == 2
             let edge: Double = kind == 19 ? (squareCorner ? 16 : 17.65) : kind == 20 ? 29.7 : kind == 22 ? 21.18
-                : kind == 23 ? (squareCorner ? 23.03 : 24.41) : flower ? (squareCorner ? 19.9 : 21.78)
+                : kind == 23 ? (squareCorner ? 23.03 : 24.41) : kind == 24 ? 30 : flower ? (squareCorner ? 19.9 : 21.78)
                 : flare ? (squareCorner ? 22 : 23.8) : pc ? 24.25 : 31.6
             scaleX = boost; scaleY = boost
             if !pc {
@@ -451,6 +452,7 @@ final class FeltPainter: @unchecked Sendable {
         if eyes == 9 && tiny { scaleX *= 1.07; scaleY *= 1.06 }
         for s in [-1.0, 1.0] {
             p.saveGState()
+            if kind == 25 { p.translateBy(x: s * 0.8, y: 0); p.scaleBy(x: 0.86, y: 0.86) }
             let fringe = kind == 8 && s == 1
             if !object {
                 let outline = kind == 3 ? "M3.3 -6.68L25.26 -6.34V5.52L3.3 7.11Z"

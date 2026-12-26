@@ -953,6 +953,13 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270216_agent_accounts: agent_accounts_upgrade,
+  ts_20270217_removal_notices() {
+    // No account was removed before this release.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS notices FROM removal_notices'),
+      expected: { notices: 0 },
+    };
+  },
   ts_20270215_account_readings: account_readings_upgrade,
   ts_20270215_review_final_page() {
     // Review shows its own final page until The Boss makes one.
@@ -1026,6 +1033,31 @@ const assertions: Record<string, UpgradeAssertion> = {
         })),
         notes: [],
       },
+    };
+  },
+  ts_20270220_lessons_not_used(tx) {
+    // The words of each message stay, in their order. An older home has no notes before the update.
+    const has_notes = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_notes'");
+    const notes = has_notes
+      ? [
+          ['sources/notes/two', ['Say "why".', 'Zwei\nZeilen.']],
+          ['sources/notes/none', []],
+        ]
+      : [];
+    for (const [note, words] of notes)
+      tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
+        note as string,
+        JSON.stringify(words),
+      ]);
+    return {
+      read: (sql) => sql.all('SELECT * FROM learning_notes ORDER BY rowid'),
+      expected: notes.map(([note, words]) => ({
+        note,
+        own_words: JSON.stringify(
+          (words as string[]).map((text) => ({ text, answers: '', answered: null })),
+        ),
+        not_used: '[]',
+      })),
     };
   },
   ts_20270218_waiting_claims() {

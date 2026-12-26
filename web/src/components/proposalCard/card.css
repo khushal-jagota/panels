@@ -68,18 +68,19 @@
 .sp-track { min-width: 0; }
 .sp-images figure { min-width: 0; margin: 0; }
 .sp-picture { display: block; width: 100%; height: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; cursor: zoom-in; }
-.sp-images img { display: block; width: 100%; border-radius: 8px; box-shadow: 0 0 0 1px rgb(var(--lift-rgb, 128 128 128) / 10%); }
-.sp-images figcaption { margin-top: 8px; color: var(--tone-secondary, var(--quiet)); font-size: 12.5px; line-height: 17px; }
-.sp-images[data-as="single"] .sp-picture { width: fit-content; max-width: 100%; }
-.sp-images[data-as="single"] img { width: auto; max-width: 100%; max-height: 420px; object-fit: contain; }
+/* The web app gives each picture its limit in its style (lib/pictureSize.ts). Without one, as on the
+ * iPhone, this height holds for each shape. A limit in % would make a picture in a design with
+ * `width: min-content` around it 0 wide. */
+.sp-images img { display: block; width: auto; max-width: 100cqw; height: auto; max-height: 160px; object-fit: cover; object-position: top; border-radius: 8px; box-shadow: 0 0 0 1px rgb(var(--lift-rgb, 128 128 128) / 10%); }
+/* A caption breaks at the width of its picture. */
+.sp-images figcaption { width: 0; min-width: 100%; margin-top: 8px; color: var(--tone-secondary, var(--quiet)); font-size: 12.5px; line-height: 17px; }
 :is(.sp-images, .sp-items)[data-as="strip"] > .sp-track { overflow-x: auto; margin-right: calc(-1 * var(--card-bleed, 0px)); scroll-snap-type: x mandatory; scrollbar-width: none; }
-.sp-images[data-as="strip"] .sp-track { display: flex; gap: 14px; padding: 1px calc(var(--card-bleed, 0px) + 1px) 1px 1px; }
-.sp-images[data-as="strip"] figure { flex: none; width: min-content; scroll-snap-align: start; }
-.sp-images[data-as="strip"] img { width: auto; max-width: none; height: 380px; }
-.sp-images[data-as="grid"] .sp-track { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
+.sp-images[data-as="strip"] .sp-track { display: flex; gap: 10px; padding: 1px calc(var(--card-bleed, 0px) + 1px) 1px 1px; }
+.sp-images[data-as="strip"] figure { flex: none; width: fit-content; max-width: 100%; scroll-snap-align: start; }
+.sp-images[data-as="grid"] .sp-track { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 10px; }
 .sp-images[data-as="cover"] .sp-track { display: flex; gap: 6px; overflow: hidden; }
 .sp-images[data-as="cover"] figure { flex: none; width: 100%; }
-.sp-images[data-as="cover"] img { aspect-ratio: 4 / 3; object-fit: cover; }
+.sp-images[data-as="cover"] img { width: 100%; max-height: none; max-width: 240px; height: 160px; }
 .sp-images[data-as="cover"] figcaption { display: none; }
 .sp-dots { display: none; justify-content: center; gap: 6px; margin-top: 12px; }
 .sp-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--sp-quiet); opacity: .35; }
@@ -131,9 +132,6 @@
   .sp-card { gap: 20px; }
   .sp-facts { gap: 14px 30px; }
   .sp-figure { font-size: 20px; line-height: 26px; }
-  .sp-images[data-as="strip"] .sp-track { gap: 10px; }
-  .sp-images[data-as="strip"] :is(figure, img) { width: 228px; }
-  .sp-images[data-as="strip"] img { height: auto; max-height: 444px; object-fit: cover; object-position: top; }
   .sp-items[data-as="strip"] > .sp-track { grid-auto-columns: min(290px, 88%); gap: 14px; }
   .sp-dots { display: flex; }
 }

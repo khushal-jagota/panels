@@ -22,6 +22,11 @@ export interface DriverSignInController {
    */
   submit_return_url?(session_id: string, return_url: string): Promise<SignInSession>;
   sign_out?(): Promise<void>;
+  /**
+   * For an account that leaves for good. `unconfirmed`: nobody is signed in here any more, but
+   * nothing says that the provider ended the login. It throws if the login is still here.
+   */
+  sign_out_for_removal?(): Promise<'confirmed' | 'unconfirmed'>;
 }
 export class SignInUnavailable extends Error {}
 export class UnknownSignInSession extends Error {}
@@ -70,6 +75,8 @@ export type SignOutRecipe =
       readonly arguments: readonly string[];
       readonly terminal?: boolean;
       readonly answers?: readonly SignInAnswer[];
+      /** What the agent prints if the provider did not confirm the sign-out. It can end with code 0. */
+      readonly unconfirmed?: RegExp;
     }
   | { readonly kind: 'acp'; readonly arguments: readonly string[] }
   | { readonly kind: 'remove_files'; readonly paths: readonly string[] };
