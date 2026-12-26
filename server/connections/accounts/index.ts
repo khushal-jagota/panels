@@ -476,11 +476,10 @@ export class Accounts {
       if (this.runtime.logins.own_login(replaced) !== own_login)
         await this.runtime.ways(service).end(replaced);
     }
-    await cards.close(
+    await cards.end_sign_ins(
       (card) =>
-        card.type === 'sign_in' &&
         card.service === service &&
-        (card.account_id === null || card.account_id === row.account_id),
+        (card.known_account_id === null || card.known_account_id === row.account_id),
       `${row.service_name} is connected. Continue the work.`,
       (body) => {
         body.state = 'connected';

@@ -532,6 +532,14 @@ export interface ConversationAttention {
   readonly awaiting_answer: boolean;
   /** Oldest first. A key request is not one of them, because it outlives the turn. */
   readonly open_questions: readonly OpenQuestion[];
+  /**
+   * What the row of this conversation in Review asks, or null without a row. A conversation that
+   * waits for a sign-in has none while another one has the row of that sign-in.
+   */
+  readonly review_ask:
+    { readonly kind: 'question' } | { readonly kind: 'sign_in'; readonly card_id: string } | null;
+  /** The sign-in cards that wait here, with a row or without. */
+  readonly waiting_sign_ins: readonly string[];
   /** Work that started again clears it, also when the agent started that work itself. */
   readonly last_turn_failed: boolean;
   /** The newest unread message to the User that its sender marked as urgent. */
