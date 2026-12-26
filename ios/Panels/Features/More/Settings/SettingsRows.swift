@@ -148,6 +148,19 @@ private struct SettingsSwitchDetail: View {
     }
 }
 
+/// A row's name, with quiet words after it. One text, so the words wrap with the name at large text sizes.
+struct SettingsRowTitle: View {
+    let title: String
+    var tag: String?
+    var color = PanelsTheme.text
+
+    var body: some View {
+        let name = Text(title).foregroundStyle(color)
+        if let tag { Text("\(name)  \(Text(tag).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted))") }
+        else { name }
+    }
+}
+
 struct SettingsSwitchRow: View {
     let title: String
     /// What kind of thing the row is, in quiet words after the title.
@@ -167,10 +180,7 @@ struct SettingsSwitchRow: View {
     var body: some View {
         Toggle(isOn: Binding(get: { isOn }, set: { save($0) })) {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                    Text(title).foregroundStyle(titleColor)
-                    if let tag { Text(tag).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
-                }
+                SettingsRowTitle(title: title, tag: tag, color: titleColor)
                 SettingsSwitchDetail(description: description, failure: failure, retryIdentifier: identifier + ".retry", retry: retry)
                 if let problem { Text(problem).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
             }

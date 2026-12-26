@@ -103,10 +103,7 @@ private struct ScriptRow: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.md))
             : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.lg))
         return VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-            HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                Text(script.name).foregroundStyle(PanelsTheme.text)
-                Text("Script").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
-            }
+            SettingsRowTitle(title: script.name, tag: "Script")
             Text(Self.question).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
             buttons {
                 Button("Cancel") { asking = false; deletion = SheetAction() }
