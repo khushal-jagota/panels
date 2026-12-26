@@ -41,4 +41,4 @@ Regular Staff does not delete a computer that holds work which is not pushed. On
 
 ## What you pay
 
-You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. Watch what you use at Fly.io, because Regular Staff sets no [[Costs and limits|spending limit]] on it.
+You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. You see what you use at Fly.io, so watch it there. **Usage** in Regular Staff counts [[Costs and limits|your AI plan]].

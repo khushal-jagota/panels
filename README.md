@@ -137,7 +137,7 @@ Install `@github/copilot` ([GitHub Copilot CLI](https://docs.github.com/en/copil
 
 Install `@earendil-works/pi-coding-agent` 1.1.0 or later ([Pi](https://pi.dev/)). Put `pi` on PATH or set `PLAN_PI_EXECUTABLE`. In Pi, use `/login` or [configure a local provider](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/models.md). Check `/model`. Settings are in `PI_CODING_AGENT_DIR` or `~/.pi/agent`.
 
-Pi has no permission prompts: its tools [read, write and execute files](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md) as the machine account. You set its reach by choosing the account that runs it.
+Pi goes ahead without prompts: its tools [read, write and execute files](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md) as the machine account. You set its reach by choosing the account that runs it.
 
 ### Oh My Pi
 

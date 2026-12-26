@@ -1577,7 +1577,7 @@ How much you keep depends on how well you know the work.
 | --- | --- |
 | **New.** The first screen that an agent builds for you. | The plan and the finished change. |
 | **Known.** This kind of work went well before. | The finished change only. |
-| **Risky.** You change how people sign in, and a fault locks them out. | Every stage. |
+| **Hard to undo.** You change how people sign in, and a fault locks them out. | Every stage. |
 
 Move work between these as you learn. If the plans are good each time, stop reading them. If a result surprises you, read the plans again.
 
@@ -1984,7 +1984,7 @@ Regular Staff does not delete a computer that holds work which is not pushed. On
 
 ## What you pay
 
-You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. Watch what you use at Fly.io, because Regular Staff sets no spending limit on it.
+You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. You see what you use at Fly.io, so watch it there. **Usage** in Regular Staff counts your AI plan.
 
 ---
 
@@ -2285,7 +2285,7 @@ It is where you chose to run Regular Staff: on your Mac, or on the server that y
 
 To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. A script that asks a small agent a question sends that text to Anthropic in the same way. So choose a company and a plan whose terms suit you.
 
-An agent can also use the internet for its work. You choose what it can reach and what it asks you first, and Permissions shows how. If something must never go out, keep it and its keys where your agents cannot reach them.
+An agent can also use the internet for its work. You choose what it can reach and what it asks you first, and Permissions shows how. What you want to keep to yourself, together with its keys, put where your agents do not work.
 
 ## What else leaves
 
@@ -2311,7 +2311,7 @@ Our [privacy page](https://regularstaff.com/privacy) covers the iPhone app, the 
 
 ## Who can open it
 
-You, from your own devices. Tailscale links them to your Regular Staff, and it is not on the public internet. Your other devices shows how you choose what is in it.
+You, from your own devices. Tailscale links them to your Regular Staff, and Your other devices shows how you choose them.
 
 If you share the computer itself with other people, run Regular Staff under a user account of your own. What runs under the same account can read your work, as your agents do.
 
@@ -2335,9 +2335,7 @@ An update can also make a copy, and that copy counts in the three. So the oldest
 
 If a new copy fails its check, Regular Staff does not keep it, and sends you a **Backup failed** notification.
 
-## What a copy brings back
-
-A copy brings back:
+## What the nightly copy holds
 
 - your Tickets, their stages and the text of each result
 - what you and your agents said
@@ -2345,14 +2343,16 @@ A copy brings back:
 - your schedules and scripts
 - the skills of your agents
 
-A copy does not bring back:
+## What the whole folder adds
+
+[Your own copy of the Regular Staff folder](#keep-a-copy-for-a-new-computer) holds all of that, and also:
 
 - the files of a Ticket, such as pictures and documents
 - the files that you attached to messages
 - the notes and files that Managers and The Boss keep
-- your code
-- the sign-ins of your AI accounts
-- on a new computer, the accounts and keys that you saved in Connections (a copy of the whole Regular Staff folder does bring them back)
+- the accounts and keys that you saved in Connections, also for a new computer
+
+Two things come back in their own way: push your code to GitHub, and sign in to your AI accounts again.
 
 ## If your record is damaged
 
@@ -2665,7 +2665,7 @@ In some projects, a merge publishes by itself: the code goes in, and the website
 
 ## Choose what waits for you
 
-- **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. With a key in reach, your agents go by their written instructions. Permissions shows how to choose what it can reach.
+- **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. Permissions shows how to choose what it can reach.
 - **See each change before it goes in.** Tell your Manager: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
 - **If a merge publishes, tell your Manager.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**.
 

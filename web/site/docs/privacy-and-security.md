@@ -11,7 +11,7 @@ It is where you chose to run Regular Staff: on your Mac, or on the server that y
 
 To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. A [[Schedules|script]] that asks a small agent a question sends that text to Anthropic in the same way. So choose a company and a plan whose terms suit you.
 
-An agent can also use the internet for its work. You choose what it can reach and what it asks you first, and [[Permissions]] shows how. If something must never go out, keep it and its keys where your agents cannot reach them.
+An agent can also use the internet for its work. You choose what it can reach and what it asks you first, and [[Permissions]] shows how. What you want to keep to yourself, together with its keys, put where your agents do not work.
 
 ## What else leaves
 
@@ -37,7 +37,7 @@ Our [privacy page](/privacy) covers the iPhone app, the packages and the website
 
 ## Who can open it
 
-You, from your own devices. Tailscale links them to your Regular Staff, and it is not on the public internet. [[Your other devices]] shows how you choose what is in it.
+You, from your own devices. Tailscale links them to your Regular Staff, and [[Your other devices]] shows how you choose them.
 
 If you share the computer itself with other people, run Regular Staff under a user account of your own. What runs under the same account can read your work, as your agents do.
 

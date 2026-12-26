@@ -11,9 +11,7 @@ An [[Install it|update]] can also make a copy, and that copy counts in the three
 
 If a new copy fails its check, Regular Staff does not keep it, and sends you a **Backup failed** [[Notifications|notification]].
 
-## What a copy brings back
-
-A copy brings back:
+## What the nightly copy holds
 
 - your [[Tickets]], their [[Stages|stages]] and the text of each result
 - what you and your agents said
@@ -21,14 +19,16 @@ A copy brings back:
 - your [[Schedules|schedules and scripts]]
 - the skills of your agents
 
-A copy does not bring back:
+## What the whole folder adds
+
+[Your own copy of the Regular Staff folder](#keep-a-copy-for-a-new-computer) holds all of that, and also:
 
 - the files of a Ticket, such as pictures and documents
 - the files that you attached to messages
 - the notes and files that Managers and The Boss keep
-- your code
-- the sign-ins of your AI accounts
-- on a new computer, the accounts and keys that you saved in [[Connections]] (a copy of the whole Regular Staff folder does bring them back)
+- the accounts and keys that you saved in [[Connections]], also for a new computer
+
+Two things come back in their own way: push your code to GitHub, and sign in to your AI accounts again.
 
 ## If your record is damaged
 

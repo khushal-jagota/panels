@@ -9,7 +9,7 @@ In some projects, a merge publishes by itself: the code goes in, and the website
 
 ## Choose what waits for you
 
-- **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. With a key in reach, your agents go by their written instructions. [[Permissions]] shows how to choose what it can reach.
+- **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. [[Permissions]] shows how to choose what it can reach.
 - **See each change before it goes in.** Tell your Manager: "Show me the finished change before you merge it." The change then comes to [[Review]] and waits for your yes.
 - **If a merge publishes, tell your Manager.** An agent needs no release key to merge, so this is where your yes belongs. In [[Connections]], you can also set GitHub to **Ask before changes**.
 
