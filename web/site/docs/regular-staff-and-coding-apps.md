@@ -49,7 +49,6 @@ Choose a coding app for these:
 
 - **You want a terminal or an editor.** Your agents and your own work are in one window.
 - **You review code line by line.** Many coding apps have better tools for this.
-- **You want agents in the cloud.** Some coding apps run them there. Regular Staff runs on your Mac, or on your own Linux server if the work must go on day and night.
 - **You want an app for Windows or Android.** Several have one. Regular Staff opens in a browser there.
 
 You can steer an agent in Regular Staff too. Open the Worker, see each step, and [[Talk to an agent|write to it while it works]].

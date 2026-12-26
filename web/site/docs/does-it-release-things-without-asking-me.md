@@ -1,5 +1,5 @@
 ---
-description: No. You choose what waits for your yes, and the release stays with you.
+description: No. You choose what waits for your yes.
 ---
 No. You choose what waits for your yes. With the Coding [[Packages|package]], your agents add finished work to your code and are told to leave the release to you.
 
