@@ -1,10 +1,10 @@
 import Foundation
 
 enum RoleName {
-    static let user = "User"
+    static let user = "You"
     static let boss = "The Boss"
     static let manager = "Manager"
-    static let worker = "Worker"
+    static let worker = "Task"
 
     static func title(_ kind: String, fallback: String) -> String {
         switch kind {

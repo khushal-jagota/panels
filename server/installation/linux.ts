@@ -7,6 +7,7 @@ import {
   assert_release_execution,
   ReleaseCommandTimedOut,
 } from '../environments/release/process.ts';
+import { turn_on_lingering } from './lingering.ts';
 import { first_machine_arguments } from './machine.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
 import { service_answer } from './service_answer.ts';
@@ -128,14 +129,8 @@ export async function create_linux_home_service(
     files,
     links: [],
     async preflight(execution) {
-      const linger = await host.command(
-        ['loginctl', 'show-user', String(host.uid), '--property=Linger', '--value'],
-        execution,
-        HOME_SERVICE_OBSERVATION_TIMEOUT_SECONDS,
-        true,
-      );
-      if (linger.code !== 0 || linger.stdout.trim() !== 'yes')
-        throw new Error('Enable user lingering before installation');
+      // Lingering also starts the service manager that the next command asks.
+      await turn_on_lingering(host, execution);
       await command(['show-environment'], execution);
       for (const file of files) {
         await require_absent(file.path);

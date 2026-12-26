@@ -17,7 +17,7 @@ struct StageReviewerSheet: View {
     var body: some View {
         SheetForm(title: "Reviewer", action: action) {
             Section {
-                CheckRow(label: "None", selected: selected == nil, face: ReviewerAvatar.none) { choose(nil) }
+                CheckRow(label: ReviewWords.waiting(nil), selected: selected == nil, face: ReviewerAvatar.none) { choose(nil) }
                     .accessibilityIdentifier("decision.reviewer.none")
                 ForEach(ticket.holders(chosen: selected), id: \.self) { person in
                     CheckRow(label: ticket.reviewerRole(person), selected: selected == person, face: .forReviewer(person)) { choose(person) }
@@ -112,10 +112,10 @@ struct ReviewMoveSheet: View {
             if choice.kind != "owner" {
                 if moves, ticket.canNoteReview {
                     Section {
-                        TextField("Any notes for \(name)'s review", text: $note, axis: .vertical)
+                        TextField("Any notes for the review", text: $note, axis: .vertical)
                             .lineLimit(4...10)
                             .disabled(action.unconfirmed)
-                            .accessibilityLabel("Notes for \(name)")
+                            .accessibilityLabel("Notes for the review")
                             .accessibilityIdentifier("review-move.note")
                     }
                 } else if !moves, case .text(let text) = ticket.reviewNote {

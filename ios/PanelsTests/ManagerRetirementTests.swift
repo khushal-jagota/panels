@@ -24,13 +24,13 @@ import os
         XCTAssertEqual(model.facts?.total, 3)
         XCTAssertEqual(model.facts?.others.map(\.id), ["orchard"], "Not itself, and no settled Manager")
         model.deletesTickets = true
-        XCTAssertEqual(model.confirmTitle, "Delete Manager and 3 Workers")
+        XCTAssertEqual(model.confirmTitle, "Delete Manager and 3 tasks")
 
         home.state.withLock { $0.open = 3; $0.code = "code-2" }
         await model.submit()
         XCTAssertEqual(model.phase, .question)
         XCTAssertEqual(model.refusal, ManagerHome.changed)
-        XCTAssertEqual(model.confirmTitle, "Delete Manager and 4 Workers")
+        XCTAssertEqual(model.confirmTitle, "Delete Manager and 4 tasks")
         XCTAssertEqual(home.writes, ["DELETE /api/managers/garden?delete_tickets=true&confirmation=code-1"])
 
         async let first: Void = model.submit()
@@ -149,7 +149,7 @@ import os
         }
         typealias Words = ManagerRetirementWords
         XCTAssertEqual(Words.question(facts(0, 0)), "Delete “Garden beds”?")
-        XCTAssertEqual([facts(2, 1), facts(1, 0), facts(0, 2)].map(Words.count), ["It has 2 unfinished and 1 done Workers.", "It has 1 unfinished Worker.", "It has 2 done Workers."])
+        XCTAssertEqual([facts(2, 1), facts(1, 0), facts(0, 2)].map(Words.count), ["It has 2 unfinished and 1 done tasks.", "It has 1 unfinished task.", "It has 2 done tasks."])
         XCTAssertEqual(Words.unblocks(facts(1, 0, blocks: ["A", "B", "C", "D", "E"])),
                        "This removes a block on “A”, “B”, “C” and 2 more. Work can start if all other checks pass.")
         var calendar = Calendar(identifier: .gregorian)
@@ -158,7 +158,7 @@ import os
         func archived(_ now: Date, _ tickets: Int) -> String {
             Words.archived(day.timeIntervalSince1970, tickets: tickets, now: now, calendar: calendar, locale: Locale(identifier: "en_GB"))
         }
-        XCTAssertEqual(archived(day, 1), "Archived 4 July with 1 Worker")
+        XCTAssertEqual(archived(day, 1), "Archived 4 July with 1 task")
         XCTAssertEqual(archived(day.addingTimeInterval(300 * 86400), 0), "Archived 4 July 2026")
     }
 

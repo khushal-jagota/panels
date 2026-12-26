@@ -187,8 +187,8 @@ struct StageHeader<Mark: View, Key: View>: View {
     let label: String
     var current = true
     var row: Row? = nil
-    /// A moved proposal's Reviewer title, if wider than the standard role words.
-    var reviewerTitle: String? = nil
+    /// The words on the Reviewer key.
+    var reviewWords: String? = nil
     @ViewBuilder let mark: Mark
     @ViewBuilder let reviewer: (_ showsFace: Bool) -> Key
     @Environment(\.dynamicTypeSize) private var size
@@ -201,7 +201,7 @@ struct StageHeader<Mark: View, Key: View>: View {
             }
         } else {
             let needed = StageHeaderFit.requiredWidth(label: label, hasMark: row != nil,
-                                                      reviewerTitle: reviewerTitle, dynamicTypeSize: size)
+                                                      reviewWords: reviewWords, dynamicTypeSize: size)
             ViewThatFits(in: .horizontal) {
                 headerRow(showsFace: true)
                     .frame(minWidth: needed)
@@ -243,7 +243,8 @@ struct ReviewerKey: View {
     var open = false
     var showsFace = true
     let person: Principal?
-    let name: String
+    /// Who decided, on a completed step.
+    var passed: String? = nil
     let show: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -251,31 +252,26 @@ struct ReviewerKey: View {
 
     private var avatar: ReviewerAvatar { .forReviewer(person) }
     private var showFace: Bool { showsFace && !typeSize.isAccessibilitySize && avatar != .none }
-    static func spokenLabel(for name: String) -> String { "Reviewer \(InlineMarkdown.label(name))" }
 
     var body: some View {
         let server = LocalStore.server(store.baseURL)
         let proposal = stage == ticket.stage ? ticket.pendingProposal : nil
         let draft = proposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) } ?? ""
-        let reviewer = InlineMarkdown.label(name)
-        let spoken = Self.spokenLabel(for: name)
+        let words = passed ?? ReviewWords.waiting(person)
         Button(action: show) {
-            HStack(spacing: showFace ? 0 : 4) {
-                Text("Reviewer").opacity(0.75)
+            HStack(spacing: StageHeaderFit.faceGap) {
+                Text(words).fontWeight(.medium)
                 if showFace {
                     ReviewerFaceView(avatar: avatar, size: StageHeaderFit.buttonFaceSize, showDashForNone: false)
-                        .padding(.leading, 8)
-                        .padding(.trailing, 4)
                 }
-                Text(reviewer).fontWeight(.medium)
             }
             .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
             .padding(.horizontal, 12).frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(StageKeyStyle(reviewer: true, open: open))
-        .systemCopyText(spoken)
-        .accessibilityLabel(spoken)
+        .systemCopyText(words)
+        .accessibilityLabel(words)
         .accessibilityIdentifier("decision.reviewer")
         // A handoff changes the draft identity. Wait for any voice note or decision on this proposal.
         .disabled(held)
@@ -454,7 +450,7 @@ struct DecisionNoteActions: View {
                     .accessibilityIdentifier("review.approve")
             }
             if showsSendBack && !canReturn {
-                Text("No Worker conversation exists for this revision.").textSelection(.enabled)
+                Text("This task has no conversation for this version.").textSelection(.enabled)
                     .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
             }
             if let error {
@@ -472,7 +468,7 @@ struct DecisionNoteActions: View {
         .onChange(of: blurRequest) { _, _ in textEntry?.endEditing() }
     }
     private var noteField: some View {
-        let prompt = requestedNote && empty ? "Add a note to send back" : "Add a note for the Worker…"
+        let prompt = requestedNote && empty ? "Add a note to send back" : "Add a note…"
         return TextField(prompt, text: $note, prompt: .panelsPrompt(prompt), axis: .vertical)
             .lineLimit(1...5).panelsScaledFont(size: 15)
             .foregroundStyle(PanelsTheme.Web.strong)

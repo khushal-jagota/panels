@@ -1,6 +1,7 @@
 import type {
   LayoutItem, LayoutPart, ProposalPart, ProposalStructure, SimplePart, StageDesign
 } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
+import { worker_designs } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
 
 /* The edits of the proposal of a stage. A patch says what changed: fields of a part, a new part,
    a part that went, or the order. So it can go on a newer proposal, and Undo can take back one
@@ -124,7 +125,7 @@ function arranged(proposal: StageProposal, layout: readonly LayoutItem[]): Stage
   const at = new Map(idsIn(layout).map((id, index) => [id, index]));
   const structure = [...listOf(proposal, "")].sort((one, other) => (at.get(one.id) ?? at.size) - (at.get(other.id) ?? at.size));
   const { design: _design, ...rest } = proposal;
-  if (htmlOf(proposal) !== null) return { ...proposal, structure };
+  if (htmlOf(proposal) !== null || worker_designs(proposal)) return { ...proposal, structure };
   return { ...rest, structure, ...(layout.some((item) => typeof item !== "string") ? { design: { layout: tidy(layout) } } : {}) };
 }
 
@@ -157,7 +158,7 @@ export function drop(proposal: StageProposal, path: string): StageProposal {
   const parent = parentOf(path), id = nameOf(path);
   const list = listOf(proposal, parent).filter((part) => part.id !== id);
   // Items with nothing in them, and a proposal with no parts, cannot be saved.
-  if (!list.length) return parent ? proposal : {};
+  if (!list.length) return parent ? proposal : worker_designs(proposal) ? { design: proposal.design } : {};
   const layout = parent ? null : layoutOf(proposal);
   const next = withList(proposal, parent, list);
   return layout ? arranged(next, withoutParts(fullLayout(proposal), (other) => other === id)) : next;

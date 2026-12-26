@@ -129,7 +129,7 @@ struct ConversationBodyChunk: Decodable, Sendable {
 }
 private func otherSenderLabel(_ label: String?) -> String? {
     guard let label, !["You", "owner"].contains(label) else { return nil }
-    return label
+    return label == "User" ? "You" : label
 }
 
 struct ConversationBody: Equatable, Codable, Sendable {
