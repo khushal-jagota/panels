@@ -5,6 +5,7 @@ import {
   ORDINARY_MANAGERS,
   supervisor_with_id,
   ticket_manager_fields,
+  ticket_is_archived,
 } from '../managers/supervisors.ts';
 import { reviewChoices } from './logic/review_choices.ts';
 /** Public Ticket reads. All queries share the caller's read snapshot. */
@@ -89,7 +90,13 @@ export function blocker_summary_json(summary: ReturnType<typeof blocker_summary>
   return {
     blocked_by: summary.blocked_by
       .filter((r) => r.active)
-      .map((r) => ({ ticket_id: r.ticket_id, title: r.title, stage: r.stage, href: r.href })),
+      .map((r) => ({
+        ticket_id: r.ticket_id,
+        title: r.title,
+        stage: r.stage,
+        href: r.href,
+        archived: r.archived,
+      })),
   };
 }
 function approval_label(approval: TicketFieldApproval): string {
@@ -109,6 +116,7 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
   );
   return {
     is_backlogged: ticket.is_backlogged,
+    manager_archived_at: ticket.manager_archived_at,
     id: ticket.id,
     title: ticket.title,
     worker_type: ticket.worker_type,
@@ -123,6 +131,8 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     stage: ticket.stage,
     deadline: ticket.deadline,
     starting_branch: ticket.starting_branch,
+    without_memory: ticket.without_memory,
+    slowed_down: ticket.slowed_down,
     project_id: ticket.project_id,
     project: ticket.project_name,
     manager_id: ticket_manager_fields(ticket.manager_id).manager_id,
@@ -343,9 +353,12 @@ interface SummaryRecord {
 interface ListedTickets {
   manager: LegacyTicketListFilters['manager'];
   manager_id: string | null;
+  with_archived: boolean;
   done: boolean | null;
   is_backlogged: boolean | null;
 }
+/** Open work of an archived Manager. Only a list of that Manager, or of everything, has it. */
+const PUT_AWAY = `t.stage<>'done' AND ${ticket_is_archived('t')}`;
 /** A broken Ticket passes `done` and `is_backlogged`: each list decides itself if it shows one. */
 function listed_where(listed: ListedTickets): { where: string; params: string[] } {
   const clauses = ['TRUE'],
@@ -359,6 +372,7 @@ function listed_where(listed: ListedTickets): { where: string; params: string[] 
     clauses.push('t.manager_id=?');
     params.push(listed.manager_id);
   }
+  if (!listed.with_archived) clauses.push(`NOT (${PUT_AWAY})`);
   if (listed.done !== null) settled.push(listed.done ? "t.stage='done'" : "t.stage<>'done'");
   if (listed.is_backlogged !== null)
     settled.push(listed.is_backlogged ? 't.is_backlogged' : 'NOT t.is_backlogged');
@@ -404,7 +418,13 @@ function hidden_counts(
   manager: ListedTickets['manager'],
   manager_id: string | null,
 ): { backlog: number; done: number } {
-  const { where, params } = listed_where({ manager, manager_id, done: null, is_backlogged: null });
+  const { where, params } = listed_where({
+    manager,
+    manager_id,
+    with_archived: manager !== null || manager_id !== null,
+    done: null,
+    is_backlogged: null,
+  });
   return sql.get<{ backlog: number; done: number }>(
     `SELECT COUNT(*) FILTER (WHERE t.stage<>'done' AND t.is_backlogged) AS backlog,COUNT(*) FILTER (WHERE t.stage='done') AS done FROM tickets t WHERE ${where} AND t.integrity_error_reason IS NULL`,
     params,
@@ -466,6 +486,7 @@ export function list_ticket_summaries_by_flags(
   const records = summary_records(sql, filters.search, {
     manager: filters.manager,
     manager_id,
+    with_archived: filters.manager !== null || manager_id !== null,
     done: live_only
       ? false
       : filters.stages.length === 1 && filters.stages[0] === 'done'
@@ -569,6 +590,7 @@ export function list_ticket_summaries(
   const records = summary_records(sql, filters.search, {
     manager: filters.manager,
     manager_id,
+    with_archived: filters.scope === 'all' || filters.manager !== null || manager_id !== null,
     done:
       filters.scope === 'done'
         ? true

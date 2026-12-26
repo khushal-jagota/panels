@@ -10,53 +10,16 @@ export function mediaSizeOf(piece: { width?: number; height?: number }): MediaSi
   return side(width) && side(height) ? { width, height } : null;
 }
 
-export function mediaFrame(size: MediaSize | null): { kind: "sized" | "fixed"; style: string | undefined } {
-  return size
-    ? { kind: "sized", style: `--media-w: ${size.width}px; --media-ratio: ${size.width} / ${size.height}` }
-    : { kind: "fixed", style: undefined };
-}
-
-export type MessageMediaFrame = {
-  kind: "sized" | "small" | "fixed";
-  style: string | undefined;
-  /** Which side of the picture the frame cuts. */
-  cut: "tall" | "wide" | null;
-  /** The frame hides more than a fifth of the picture. */
-  seeAll: boolean;
-};
-
-const TALLEST_SHAPE = 3 / 4;
-const WIDEST_SHAPE = 2;
-const SMALL_SIDE = 96;
-
-/** The frame of one picture or video in a message. The largest box is in assets/app.css. */
-export function messageMediaFrame(size: MediaSize | null): MessageMediaFrame {
-  if (!size) return { kind: "fixed", style: undefined, cut: null, seeAll: false };
-  const { width, height } = size;
-  const own = width / height;
-  if (width <= SMALL_SIDE && height <= SMALL_SIDE) {
-    return { kind: "small", style: `--media-w: ${width}px; --media-shape: ${own}`, cut: null, seeAll: false };
-  }
-  const shape = Math.min(WIDEST_SHAPE, Math.max(TALLEST_SHAPE, own));
-  const hidden = own < shape ? 1 - own / shape : 1 - shape / own;
-  return {
-    kind: "sized",
-    style: `--media-w: ${Math.round(Math.min(width, height * shape))}px; --media-shape: ${shape}`,
-    cut: own < shape ? "tall" : own > shape ? "wide" : null,
-    seeAll: hidden > .2
-  };
-}
-
 /** Hide a picture or video until it can be drawn, then let the CSS fade it in.
  *  An element that already loaded, or failed, shows at once. `shown` hears it once, unless it failed. */
-export function revealWhenLoaded(element: HTMLImageElement | HTMLVideoElement, shown?: () => void) {
+export function revealWhenLoaded(element: HTMLImageElement | HTMLVideoElement, shown?: (element: HTMLImageElement | HTMLVideoElement) => void) {
   const ready = element instanceof HTMLImageElement
     ? () => element.complete
     : () => element.readyState >= HTMLMediaElement.HAVE_METADATA || element.error !== null;
   const show = (event?: Event) => {
     if (element.dataset.mediaLoaded !== undefined) return;
     element.dataset.mediaLoaded = "";
-    if (event?.type !== "error") shown?.();
+    if (event?.type !== "error") shown?.(element);
   };
   element.dataset.mediaReveal = "";
   if (ready()) show();

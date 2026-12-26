@@ -23,7 +23,7 @@ The driver manifest names the kind of sign-in that an agent takes (`home_sign_in
 
 ### The accounts of a person
 
-A marked machine has none of the [accounts](conversations.md#several-accounts-of-one-agent) that a person has on the other machines. `account_for_start` in `server/agent_accounts/index.ts` is the one rule. A start without a named account uses the sign-in of the home, whatever the default account is. An added account is refused, also before a move to the cloud reserves a computer. The model menu and the messages show no account there. So a choice there that names no account means the first account (`account_choice` in `server/agent_accounts/choice.ts`). A restart without a choice keeps the saved account and is refused again. The refusal names the first account, and the red line of the Ticket offers it in the Account menu. Nothing is selected there before the person chooses, because another account can mean another bill.
+A marked machine has none of the [accounts](conversations.md#several-accounts-of-one-agent) that a person has on the other machines. `account_for_start` in `server/agent_accounts/index.ts` is the one rule. A start without a named account uses the sign-in of the home, whatever the default account is. An added account is refused, also before a move to the cloud reserves a computer. The model menu and the messages show no account there. So a choice there that names no account means the first account (`account_choice` in `server/agent_accounts/choice.ts`). The same rule holds for the choice on the first message of a conversation (`pick_against` in `server/message_delivery/service.ts`). The iPhone names the saved values on each first message, so only a change of them is a choice. The model menu of the web page names the first account at each choice there; it learns from `runs_on_first_account` in the start values that the machine is marked. A restart without a choice keeps the saved account and is refused again. The refusal names the first account, and the red line of the Ticket offers it in the Account menu. Nothing is selected there before the person chooses, because another account can mean another bill.
 
 ### Which agents a machine can ask for
 
@@ -40,6 +40,8 @@ The home does not ask the machine for the card of another agent. It makes that c
 ### A home that does not run the agents
 
 A trial home, or a second home on the same data, does not renew a sign-in (`may_renew`), because each renewal uses up the last one. It gives the present token until its end.
+
+When the server stops, it starts no renewal. It waits up to 10 seconds for a renewal that runs (`RENEWAL_STOP_MS`), also when the program of an agent does it. After that a program is killed. On Linux the service of the home has `KillMode=mixed`, so systemd signals only the main process and the wait also protects the program of an agent.
 
 ### ChatGPT
 

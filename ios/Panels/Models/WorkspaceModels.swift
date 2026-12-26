@@ -26,6 +26,7 @@ enum UserAttentionLabel {
     static let answer = "Needs User answer"
     static let permission = "Needs User permission"
     static let input = "Needs User input"
+    static let key = "Needs a key"
 }
 
 enum ConversationActivity: String, Codable, Sendable {

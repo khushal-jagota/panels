@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { CHIEF_LABEL, reviewerLabel } from '../shared/identity.ts';
 import { agentReviewerChoice } from '../shared/agentReviewer.ts';
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
@@ -11,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { send_proposal_files } from './proposal_files.ts';
+import { is_of_another } from '../files/cli/links.ts';
 import { read_design_files, write_design_files } from './stage_designs.ts';
 import { read_served_file } from '../files/cli/index.ts';
 import { design_address } from '../tickets/logic/proposal_parts/addresses.ts';
@@ -352,10 +354,15 @@ async function card_design(inv: Invocation, data: Body, field: string): Promise<
   return html ? (await read_served_file(inv, html)).toString('utf8') : null;
 }
 /** The parts and the design of one proposal, with the HTML in place of its file name. */
-async function read_card_file(inv: Invocation, file: string) {
+async function read_card_file(inv: Invocation, ticket_id: string, file: string) {
+  if (is_of_another(resolve(file), `tickets/${ticket_id}/`))
+    fail_validation(
+      inv,
+      `${file} is in the folder of another agent. Make a card file of your own.`,
+    );
   const from_file = { ...inv, values: { ...inv.values, input_json: file } };
   const card = await read_json_input(from_file, 'card file');
-  await read_design_files(from_file, [card]);
+  await read_design_files(from_file, [card], ticket_id);
   return card;
 }
 const read_design = async (inv: Invocation, sha256: string) =>
@@ -730,7 +737,7 @@ async function list_managers(inv: Invocation): Promise<CommandResult> {
   if (!page.complete) output.push(...paging_lines(page));
   return raw(output.join('\n') + '\n');
 }
-const MANAGER_PARTS = ['goal', 'recap'];
+const MANAGER_PARTS = ['recap'];
 async function manager_show(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
   const positional = [v.manager_id, ...(v.part_names ?? [])].filter(
@@ -780,10 +787,7 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
     page_edit: `panels page edit --manager ${id}`,
   });
   header.tickets = need_counts_display(response_field(inv, data, 'ticket_needs'));
-  const parts: RecordParts = new Map([
-    ['goal', part(data.goal)],
-    ['recap', part(data.recap)],
-  ]);
+  const parts: RecordParts = new Map([['recap', part(data.recap)]]);
   return emit_record(inv, header, parts, positional);
 }
 async function review(inv: Invocation): Promise<CommandResult> {
@@ -801,26 +805,33 @@ async function review(inv: Invocation): Promise<CommandResult> {
   }
   if (inv.values.as_json) return emit(data, true, '');
   const cards: Body[] = data.cards;
-  if (!cards.length) return raw('Nothing waits on the User.\n');
+  const { claims } = data;
+  if (!cards.length && !claims) return raw('Nothing waits on the User.\n');
   const label = (card: Body) =>
     card.kind === 'chief'
       ? CHIEF_LABEL
       : `${card.kind === 'manager' ? 'Manager' : 'Ticket'} ${JSON.stringify(scalar(card.title))}`;
-  const table = columns(
-    cards.map((card, index) => [
-      String(index + 1),
-      label(card),
-      (card.skipped ? 'skipped' : 'new') + (card.placed ? ', placed' : ''),
-      (card.waits as string[]).join(', '),
-      card.waiting_since == null ? '-' : age_text(card.waiting_since),
-    ]),
-  );
-  const head = `${cards.length === 1 ? '1 card waits' : `${cards.length} cards wait`} on the User, ${cards.some((card) => card.placed) ? 'placed cards first, then ' : ''}oldest first: ${review_counts(data)}.`;
+  const rows = cards.map((card) => [
+    label(card),
+    (card.skipped ? 'skipped' : 'new') + (card.placed ? ', placed' : ''),
+    (card.waits as string[]).join(', '),
+    card.waiting_since == null ? '-' : age_text(card.waiting_since),
+  ]);
+  if (claims)
+    rows.push([
+      'Claims',
+      claims.skipped ? 'skipped' : 'new',
+      `${scalar(claims.claims)} to judge`,
+      age_text(claims.waiting_since),
+    ]);
+  const table = columns(rows.map((row, index) => [String(index + 1), ...row]));
+  const head = `${rows.length === 1 ? '1 card waits' : `${rows.length} cards wait`} on the User, ${cards.some((card) => card.placed) ? 'placed cards first, then ' : ''}oldest first: ${review_counts(data)}.`;
   return raw([head, ...table].join('\n') + '\n');
 }
 function review_counts(data: Body): string {
-  const skipped = data.cards.filter((card: Body) => card.skipped).length;
-  return `${data.cards.length - skipped} new, ${skipped} skipped`;
+  const cards: Body[] = data.claims ? [...data.cards, data.claims] : data.cards;
+  const skipped = cards.filter((card) => card.skipped).length;
+  return `${cards.length - skipped} new, ${skipped} skipped`;
 }
 async function move_review_cards(inv: Invocation): Promise<CommandResult> {
   const { to, ticket_ids, manager_ids, chief, as_json } = inv.values;
@@ -1384,7 +1395,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket propose': {
       const tid = own_ticket(inv);
       const body = await read_text(inv, { inline: 'message', label: 'proposal' });
-      const card = v.card == null ? null : await read_card_file(inv, v.card);
+      const card = v.card == null ? null : await read_card_file(inv, tid, v.card);
       const { missing = [], ...filed } = await send_proposal_files(
         inv,
         tid,
@@ -1613,7 +1624,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'manager create': {
       const body: Body = {
         title: v.title,
-        goal: v.goal_file != null ? await read_named_file(inv, v.goal_file) : '',
+        frame: v.frame_file != null ? await read_named_file(inv, v.frame_file) : '',
       };
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'manager create needs --backend and --model together, or neither');
@@ -1638,7 +1649,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       if (v.project_id != null) body.project_id = v.project_id;
       data = await send(inv, 'POST', '/api/managers', { json_body: body });
       let human = `Created manager ${scalar(data.id)}.`;
-      if (data.startup == null) human += ' Idle (no goal).';
+      if (data.startup == null) human += ' Idle (no frame).';
       else {
         const startup = data.startup;
         const fate = startup.fate;
@@ -1651,7 +1662,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           human += `\nThe manager is saved. Inspect: panels manager show ${scalar(data.id)}`;
           human += ['uncertain', 'failed'].includes(fate)
             ? '\nCheck its conversation before any resend. Do not create it again.'
-            : `\nRetry on this manager: panels send-message --manager ${scalar(data.id)} --message "<goal>"`;
+            : `\nRetry on this manager: panels send-message --manager ${scalar(data.id)} --message "Start now."`;
         }
       }
       return emit(data, as_json, human);
@@ -1737,17 +1748,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             : ''),
       );
     case 'manager archive':
-      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, {
-        json_body: drop_none({ tickets_to: v.tickets_to }),
-      });
-      return emit(
-        data,
-        as_json,
-        `${scalar(v.manager_id)} archived` +
-          (data.moved_ticket_ids.length
-            ? `. ${plural(data.moved_ticket_ids.length, 'open Ticket', 'open Tickets')} moved to ${scalar(v.tickets_to)}`
-            : ''),
-      );
+      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, { json_body: {} });
+      return emit(data, as_json, `${scalar(v.manager_id)} and its Workers archived`);
     case 'manager restore':
       data = await send(inv, 'POST', `/api/managers/${v.manager_id}/restore`);
       return emit(data, as_json, `${scalar(v.manager_id)} active`);

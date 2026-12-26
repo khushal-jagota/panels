@@ -1,7 +1,16 @@
 import { expect, test, vi } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
-import { BackendPermissionAsk, PermissionAskRaised } from '../conversation/backends/contracts.ts';
-import { scripted_instance_controls } from '../drivers/testing/registry.ts';
+import {
+  BackendPermissionAsk,
+  type ChangedAccess,
+  PermissionAskRaised,
+  RetainedBackendRun,
+} from '../conversation/backends/contracts.ts';
+import {
+  for_every_built_in_backend,
+  registry_of_factories,
+  scripted_instance_controls,
+} from '../drivers/testing/registry.ts';
 import {
   DangerousModeReleasedEventPayload,
   PermissionAnsweredEventPayload,
@@ -27,13 +36,14 @@ const deny = new PermissionAskOption({
 // Distinct gap: no test answered an ask without a person. Reuse the scripted-child core fixture,
 // whose asks and answers cross the same core path as every backend's, local or remote.
 // `next` holds the switch's next reads, so a test can turn it off between two of them.
-async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
+async function conversation(dangerous_mode: { on: boolean; next?: boolean[]; starts?: boolean[] }) {
   let producer: SignalPublicationCoordinator | undefined;
   const f = setup({
     database: { commitSteps: [(tx) => producer?.finalize_signal(tx)] },
     binds_session_cursor: true,
     core: {
       dangerous_mode: () => dangerous_mode.next?.shift() ?? dangerous_mode.on,
+      access_at_start: () => ({ free: dangerous_mode.starts?.shift() ?? dangerous_mode.on }),
       save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations),
     },
   });
@@ -79,7 +89,7 @@ async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
 }
 
 test('Dangerous mode allows an ask at once; a failed or switched-off answer and the next ask wait; agents restart', async () => {
-  const dangerous_mode: { on: boolean; next?: boolean[] } = { on: true };
+  const dangerous_mode: { on: boolean; next?: boolean[]; starts?: boolean[] } = { on: true };
   const { f, child, raise, rows, pending_ask, published, waiting, answer_calls } =
     await conversation(dangerous_mode);
   await child.configure('answer_permission_ask', { barrier: 'answer' });
@@ -93,7 +103,7 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
   // and is not given back.
   dangerous_mode.on = false;
   let settled = false;
-  const settling = f.core.settle_permission_asks_for_dangerous_mode(0.3).then(() => {
+  const settling = f.core.apply_program_access(0.3).then(() => {
     settled = true;
   });
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -104,7 +114,7 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
   await child.release('answer');
   await vi.waitFor(() =>
     expect(rows(PermissionAnsweredEventPayload)).toMatchObject([
-      { option_id: 'allow', fate: 'applied', answered_by_dangerous_mode: true },
+      { option_id: 'allow', fate: 'applied', answered_by: 'dangerous_mode' },
     ]),
   );
   dangerous_mode.on = true;
@@ -151,36 +161,67 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
     });
   published.length = 0;
   dangerous_mode.on = true;
-  await f.core.settle_permission_asks_for_dangerous_mode();
+  await f.core.apply_program_access();
   expect(await answer_calls()).toEqual(['allow', 'allow', 'deny', 'allow', 'allow']);
   expect(waiting()).toHaveLength(2);
   expect(pending_ask()).toBe(true);
   expect(published).not.toContain(false);
   dangerous_mode.on = false;
 
-  // Letta Code and MastraCode fix Dangerous mode when their child starts, so a switch change
+  // Letta Code and MastraCode fix their access when their child starts, so a change
   // needs a fresh child.
   scripted_instance_controls(
     f.core.options.backend_registry,
     f.core.conversations.get('core')!.record.backend_key,
-  ).capabilities.sessions.fixesDangerousModeAtStart = true;
+  ).capabilities.sessions.fixesAccessAtStart = true;
   const started = async (index: number) =>
     (await f.children[index]!.inspect()).calls.find((call) => call.command === 'start')
       ?.arguments as { resolved_start: { dangerous_mode: boolean } };
   expect((await started(0)).resolved_start.dangerous_mode).toBe(true);
   await child.finish();
   await f.core.wait_until_quiescent();
+  // The next message goes to a child with the access of now.
+  const { conversations } = f.core;
+  f.core.discard_child(conversations.get('core')!, conversations.get('core')!.child!);
+  await f.core.wait_until_quiescent();
+  dangerous_mode.starts = [true];
   await f.send('two', 'two');
-  await vi.waitFor(() => expect(f.children).toHaveLength(2));
-  expect((await started(1)).resolved_start.dangerous_mode).toBe(false);
+  await vi.waitFor(() => expect(f.children).toHaveLength(3));
+  expect((await started(2)).resolved_start.dangerous_mode).toBe(false);
   await vi.waitFor(async () =>
-    expect((await f.children[1]!.inspect()).delivered_text.join('')).toContain('two'),
+    expect((await f.children[2]!.inspect()).delivered_text.join('')).toContain('two'),
   );
+
+  // Claude Code takes a change at once, also while it works, and keeps its process.
+  Object.assign(
+    scripted_instance_controls(
+      f.core.options.backend_registry,
+      f.core.conversations.get('core')!.record.backend_key,
+    ).capabilities.sessions,
+    { changesAccessWhileRunning: true },
+  );
+  const change_access = vi.fn(async (_access: ChangedAccess) => {});
+  const running = f.core.conversations.get('core')!.child!;
+  Object.assign(running, { change_access });
+  dangerous_mode.on = true;
+  const program = f.core.conversations.get('core')!.record.backend_key;
+  change_access.mockRejectedValueOnce(new Error('no answer'));
+  expect(await f.core.apply_program_access()).toEqual({ [program]: 1 });
+  expect(await f.core.apply_program_access()).toEqual({});
+  await f.core.apply_program_access();
+  dangerous_mode.on = false;
+  await f.core.apply_program_access();
+  expect(change_access.mock.calls).toEqual([
+    [{ dangerous_mode: true }],
+    [{ dangerous_mode: true }],
+    [{ dangerous_mode: false }],
+  ]);
+  expect(f.core.conversations.get('core')!.child).toBe(running);
   await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
 });
 
 // Risk: an ACP agent that does not say what it will touch offers a person its allow choice.
-test('a withheld allow choice is refused to people, and switching Dangerous mode on uses it', async () => {
+test('a withheld allow choice is refused to people, and an ask with a time limit closes with a no', async () => {
   const dangerous_mode = { on: false };
   const { f, child, raise, rows } = await conversation(dangerous_mode);
   await raise('untargeted', {
@@ -194,9 +235,9 @@ test('a withheld allow choice is refused to people, and switching Dangerous mode
   expect(rows(PermissionAnsweredEventPayload)).toEqual([]);
 
   dangerous_mode.on = true;
-  await f.core.settle_permission_asks_for_dangerous_mode();
+  await f.core.apply_program_access();
   expect(rows(PermissionAnsweredEventPayload)).toMatchObject([
-    { ask_id: ask, option_id: 'allow', fate: 'applied', answered_by_dangerous_mode: true },
+    { ask_id: ask, option_id: 'allow', fate: 'applied', answered_by: 'dangerous_mode' },
   ]);
   expect(
     (await child.inspect()).calls
@@ -204,4 +245,99 @@ test('a withheld allow choice is refused to people, and switching Dangerous mode
       .map((call) => call.arguments?.option_id),
   ).toEqual(['allow']);
   await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
+
+  // Risk: the agent already took silence as a no, and the card still offers a yes that does nothing.
+  const limited = await conversation({ on: false });
+  Object.assign(
+    scripted_instance_controls(
+      limited.f.core.options.backend_registry,
+      limited.f.core.conversations.get('core')!.record.backend_key,
+    ).capabilities.turns,
+    { permissionAskLimitSeconds: 5.3 },
+  );
+  await limited.raise('silent');
+  await vi.waitFor(() => expect(limited.rows(PermissionAnsweredEventPayload)).toHaveLength(1));
+  expect(limited.waiting()).toEqual([]);
+  expect(await limited.answer_calls()).toEqual(['deny']);
+  const silent = limited.rows(PermissionAnsweredEventPayload)[0]!;
+  expect(silent).toMatchObject({ option_id: 'deny', answered_by: 'time_limit' });
+  expect(
+    row_body(limited.rows(PermissionAskedEventPayload).at(-1)!, {
+      created_at: 0,
+      settlement: silent,
+    }),
+  ).toMatchObject({ state: 'answered', answered_by_time_limit: true });
+  await limited.f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
+});
+
+// Risk: the choice changes, or the time of the agent ends, while the home is off, and the ask of
+// the agent that went on waits for ever. Gap: every other test settles asks without a restart.
+test.each([
+  { name: 'Dangerous mode on now', before: false, now: true, limit: null, answered: ['allow'] },
+  {
+    name: 'Dangerous mode off now',
+    before: true,
+    now: false,
+    limit: null,
+    answered: [],
+    released: 1,
+  },
+  { name: 'the time limit passed', before: false, now: false, limit: 60, answered: ['deny'] },
+  { name: 'Dangerous mode stays off', before: false, now: false, limit: null, answered: [] },
+])('a restarted home settles a waiting ask: $name', async (c) => {
+  const first = await conversation({ on: c.before });
+  // The first home stops before its automatic answer.
+  if (c.before)
+    vi.spyOn(first.f.core, 'answer_permission_ask').mockReturnValue(new Promise(() => {}));
+  await first.raise('waits');
+  await vi.waitFor(() => expect(first.waiting()).toHaveLength(1));
+  const answered: string[] = [];
+  const child = {
+    answer_permission_ask: async (_ask: string, option_id: string) => {
+      answered.push(option_id);
+      return 'saved';
+    },
+    detach: async () => {},
+  };
+  const remote = Object.assign(
+    () => {
+      throw new Error('No child starts after a restart');
+    },
+    {
+      recover: () => child as never,
+      retained_runs: () => [
+        new RetainedBackendRun({
+          reference: { conversation_id: 'core', executor_incarnation: 'machine', child_id: 'c' },
+          turn: first.f.core.runtime_turn('core')!.token,
+          delivery_uncertain: false,
+          retirement_confirmed: false,
+          incarnation_current: true,
+        }),
+      ],
+    },
+  );
+  const restarted = setup({
+    restart_of: first.f.database,
+    core: {
+      backend_registry: registry_of_factories(for_every_built_in_backend(() => remote)),
+      // The question of a program with full access waits too, while Dangerous mode is off.
+      access_at_start: () => ({ free: true }),
+      dangerous_mode: () => c.now,
+      unix_time_now: () => 160,
+    },
+  });
+  const { backend_key } = restarted.core.conversations.get('core')!.record;
+  if (c.limit !== null)
+    Object.assign(
+      scripted_instance_controls(restarted.core.options.backend_registry, backend_key).capabilities
+        .turns,
+      { permissionAskLimitSeconds: c.limit },
+    );
+  expect(restarted.core.runtime_turn('core')!.pending_permission_ask_ids.size).toBe(1);
+  await restarted.core.settle_permission_asks_after_restart();
+  await vi.waitFor(() => expect(answered).toEqual(c.answered));
+  expect(first.rows(DangerousModeReleasedEventPayload)).toHaveLength(c.released ?? 0);
+  expect(restarted.core.runtime_turn('core')!.pending_permission_ask_ids.size).toBe(
+    c.answered.length === 0 ? 1 : 0,
+  );
 });

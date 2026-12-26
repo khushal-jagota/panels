@@ -21,9 +21,10 @@ import type { ForTheHomeOnly, SignInAsked } from '../contracts.ts';
 import type { Permissions } from '../permissions/index.ts';
 import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
-import { is_same_login } from './logins.ts';
 import type { Logins } from './logins.ts';
 import { own_account_id } from './logic/account_identity.ts';
+import { has_string } from './logic/has_string.ts';
+import { is_same_login, signed_in_again } from './logic/made_for.ts';
 import type { NewLogin, SignInState, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
 
 interface Attempt {
@@ -80,6 +81,13 @@ export class Accounts {
         ),
     );
   }
+  /**
+   * The ID that the service gives this person, for Google the address. It outlives the account. If
+   * the service gives none, each sign-in is somebody new. A renewal of the login is no sign-in.
+   */
+  person(row: AccountRow): string {
+    return row.provider_account_id ?? row.connector_id ?? row.account_id;
+  }
   /** The accounts that only the home uses. No agent sees them. */
   cloud(): CloudAccount[] {
     return this.runtime.database.read((sql) =>
@@ -111,6 +119,20 @@ export class Accounts {
     return data.named_account(
       rows.filter((row) => !this.runtime.home_only(row.service)),
       named,
+    );
+  }
+  /** The accounts that a program names in its text, with a name that `find` takes. */
+  named_in(text: string): AccountRow[] {
+    const rows = this.runtime.database.read(data.list_accounts);
+    return rows.filter((row) =>
+      [row.account_id, ...data.names_of(row)].some((name) => {
+        if (!has_string(text.toLowerCase(), name.toLowerCase())) return false;
+        try {
+          return this.find(name).account_id === row.account_id;
+        } catch {
+          return false;
+        }
+      }),
     );
   }
   /** For the home itself, which already has the ID. */
@@ -412,19 +434,16 @@ export class Accounts {
     const stopped = database.write((tx) => {
       const { current, is_same } = account_of(of_service(tx));
       if (!current || is_same) return null;
-      permissions.end_trust(tx, current.account_id);
       data.stop_account(tx, current.account_id, now());
       return current.account_id;
     });
-    if (stopped)
-      await cards.close_for_account(
-        stopped,
-        `The User signed in to ${known.name} again, and it can be another account. So this did not happen. Look at the account before you ask again.`,
-      );
+    if (stopped) await cards.close_for_account(stopped, signed_in_again(known.name));
     const script = this.runtime.home_only(service)?.script;
     const { row, replaced } = database.write((tx) => {
-      const { current } = account_of(of_service(tx));
+      const { current, is_same } = account_of(of_service(tx));
       if (current) {
+        // Here, because the User can still answer a card until the last one is closed.
+        if (!is_same) permissions.end_trust(tx, current.account_id);
         data.use_login(tx, current.account_id, next, now());
         if (script) permissions.approve_built_in(tx, current.account_id, script, 'everything');
         const row = data.read_account(tx, current.account_id);

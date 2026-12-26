@@ -14,6 +14,8 @@
   // draft republishes its list, but pass the original transfer to Retry and Remove.
   const tiles = $derived(attachments.map(upload => ({ ...upload, upload })));
 
+  const notices = $derived([...new Set(attachments.flatMap(({ phase, notice }) => phase === "ready" && notice ? [notice] : []))]);
+
   /** The browser owns this local preview URL until the tile leaves the DOM. */
   function localFrame(node: HTMLVideoElement, file: File) {
     const url = URL.createObjectURL(file);
@@ -73,6 +75,7 @@
       </div>
     {/each}
   </div>
+  {#each notices as notice (notice)}<p class="chat-att-notice" role="status">{notice}</p>{/each}
 {/if}
 
 <style>
@@ -106,6 +109,7 @@
   /* The reason is the server's sentence: it takes two lines, and the title holds all of it. */
   .chat-att.file.failed { max-width: 360px; }
   .chat-att.file.failed .chat-att-type { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
+  .chat-att-notice { margin: 0; padding: 0 var(--cv-s3) var(--cv-s2); color: var(--cv-t2); font-family: var(--cv-font); font-size: var(--cv-type-control); line-height: var(--cv-leading-control); overflow-wrap: anywhere; user-select: text; }
   .chat-att-again { flex: none; margin-inline-start: auto; }
   .chat-att-progress { position: absolute; inset: auto var(--cv-s2) 4px var(--cv-s2); height: 2px; border-radius: 1px; background: rgb(var(--lift-rgb) / 10%); overflow: hidden; }
   .chat-att-progress::after { content: ""; display: block; width: var(--chat-att-progress, 0%); height: 100%; background: var(--cv-t2); transition: width var(--cv-dur-base) linear; }

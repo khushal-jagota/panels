@@ -12,6 +12,8 @@ export type PageAnswers = {
   /** The words that were last sent from this page in a chat. */
   sent?: string;
 };
+/** The button of a question that a person pressed. Only our own script in the frame says it. */
+export type AnswerPress = { name: string; value: string; words: string };
 export type AnswersMessage = PageAnswers & {
   /** The page just opened and waits for the answers that were kept. */
   first: boolean;
@@ -46,6 +48,15 @@ export function answerLines({ fields, initial, hidden }: PageAnswers): string[] 
     if (hidden.includes(name) && JSON.stringify(values) === JSON.stringify(before.get(name))) return [];
     return `- ${oneLine(name)}: ${indented(words.join(", ")) || "(empty)"}`;
   });
+}
+
+/** What goes to the agent after this press, or null when the page says another answer than its button.
+ *  The button can show other words than its value, and then both go. */
+export function pressedText(page: PageAnswers, { name, value, words }: AnswerPress): string | null {
+  if (JSON.stringify(page.fields) !== JSON.stringify([[name, [value]]])) return null;
+  const shown = oneLine(words);
+  const isSame = !shown || shown.toLowerCase() === oneLine(value).toLowerCase();
+  return answersText([isSame ? page : { ...page, fields: [[name, [`${shown} (${value})`]]] }]) || null;
 }
 
 export const answersChanged = ({ fields, initial }: PageAnswers): boolean => JSON.stringify(fields) !== JSON.stringify(initial);

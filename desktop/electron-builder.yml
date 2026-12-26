@@ -22,6 +22,7 @@ mac:
   extendInfo:
     CFBundleIconName: Panels
     PanelsResumesMachineUpdates: true
+    NSMicrophoneUsageDescription: Regular Staff records the messages that you speak.
   artifactName: Panels-mac-${arch}.${ext}
   category: public.app-category.productivity
   target:

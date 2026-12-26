@@ -166,6 +166,8 @@ export type PendingAsk =
       ask_id: string;
       title: string;
       detail: string | null;
+      /** The agent's own words. Absent if it gave none. */
+      reason?: string;
       options: Array<{ option_id: string; label: string; option_kind: string }>;
     }
   | {
@@ -654,4 +656,13 @@ export interface NavigationReviewTicketItem {
 
 export type ReviewItem = ReviewTicketItem | ReviewMessageItem;
 
-export type NavigationReviewItem = NavigationReviewTicketItem | ReviewMessageItem | ReviewAskItem;
+/** All claims of the memory that wait for the User. */
+export interface NavigationReviewClaimsItem {
+  review_item_type: 'claims';
+  title: string;
+  waiting_since: number;
+  newest: number;
+}
+
+export type NavigationReviewItem =
+  NavigationReviewTicketItem | ReviewMessageItem | ReviewAskItem | NavigationReviewClaimsItem;

@@ -276,7 +276,7 @@
   .paper :global(:is(.sp-facts, .sp-item) [data-path]::before), .paper :global(:is(.sp-facts, .sp-item) [data-path]::after) { inset:-6px -8px -5px; }
   .paper :global([data-lead][data-kind="choice"] + [data-lead]::before), .paper :global([data-lead][data-kind="choice"] + [data-lead]::after) { inset-block:-5px -8px; }
   /* A row that runs to the edge of the card has a fill that runs there too. */
-  .paper :global([data-path]:has(> :is(.sp-items, .sp-images)[data-as="strip"])::before), .paper :global([data-path]:has(> :is(.sp-items, .sp-images)[data-as="strip"])::after) { inset-inline:calc(-1 * var(--page-card-pad)); border-radius:0; }
+  .paper :global([data-path]:has(> :is(.sp-items[data-as="strip"], .sp-strip))::before), .paper :global([data-path]:has(> :is(.sp-items[data-as="strip"], .sp-strip))::after) { inset-inline:calc(-1 * var(--page-card-pad)); border-radius:0; }
   .paper :global([data-path][data-open-part]::before) { background:var(--wash-selected); }
   @media (hover:hover) { :global(body:not([data-part-drag])) .paper :global([data-path]:hover:not(:has([data-path]:is(:hover, [data-open-part])))::before) { background:var(--wash-selected); } }
   .paper :global([data-path][data-in-hand]) { opacity:.3; }

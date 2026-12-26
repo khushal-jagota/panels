@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
+import type { Principal } from '../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import {
   backend_is_ready,
@@ -23,6 +24,7 @@ import { write_first_message } from '../needs/data.ts';
 import { read_skill_source_rows } from '../skills/data.ts';
 import { save_worker_type_definition } from '../worker_settings/service.ts';
 import { RETIRED_WORKER_TYPES, type WorkerTypeDefinition } from '../worker_types/contracts.ts';
+import { read_stage_design } from '../worker_types/stage_designs.ts';
 import {
   definition_from_json,
   definition_to_json,
@@ -30,7 +32,7 @@ import {
 } from '../worker_types/store.ts';
 import { packages_here, prepare_publish, record_added_package, record_published } from './data.ts';
 import { publish_to_list, read_list, read_listed } from './list_client.ts';
-import { first_message, home_files } from './logic/home.ts';
+import { first_message, home_files, package_frame } from './logic/home.ts';
 import { fit_names, type HomeNames } from './logic/names.ts';
 import { parse_package } from './logic/package.ts';
 import { package_summary } from './logic/summary.ts';
@@ -74,7 +76,7 @@ export async function read_package(services: AreaServices, id: string): Promise<
   const found = shipped
     ? { official: true, package: shipped.package }
     : await read_listed(services.config.package_list_url, id);
-  const value = parse_package(found.package);
+  const value = parse_package(found.package, shipped !== undefined);
   return {
     id,
     official: found.official,
@@ -87,9 +89,13 @@ export async function read_package(services: AreaServices, id: string): Promise<
 const as_definition = (record: PackageWorkerType): WorkerTypeDefinition =>
   definition_from_json(JSON.stringify(record));
 function home_names(sql: ReadSql): HomeNames {
-  const types = read_definitions(sql).map(
-    (type) => JSON.parse(definition_to_json(type)) as PackageWorkerType,
-  );
+  const types = read_definitions(sql).map((type) => {
+    const record = JSON.parse(definition_to_json(type)) as PackageWorkerType;
+    // A saved stage names its HTML by hash, and a package holds the HTML itself.
+    for (const { design } of record.stages as { design?: { html?: string } }[])
+      if (design?.html) design.html = read_stage_design(sql, design.html) ?? design.html;
+    return record;
+  });
   return {
     types: new Map(types.map((type) => [type.worker_type, type])),
     taken_types: new Set([...types.map((type) => type.worker_type), ...RETIRED_WORKER_TYPES]),
@@ -144,10 +150,16 @@ export function add_package(...input: Parameters<typeof add_one>): ReturnType<ty
 async function add_one(
   services: AreaServices,
   id: string,
+  author: Principal,
   read_hash?: unknown,
 ): Promise<{ manager: Manager; worker_types: string[] }> {
   const { database, clock, config } = services;
-  const { package: source, content_hash, added_manager_id } = await read_package(services, id);
+  const {
+    package: source,
+    official,
+    content_hash,
+    added_manager_id,
+  } = await read_package(services, id);
   if (added_manager_id !== null)
     throw new PlannerError('validation', 'You already have the Manager of this package.', {
       manager_id: added_manager_id,
@@ -159,7 +171,7 @@ async function add_one(
     );
   const { fitted: renamed, reused } = database.read((sql) => fit_names(source, home_names(sql)));
   // Renaming a reference can make two choices or column names identical.
-  const fitted = parse_package(renamed);
+  const fitted = parse_package(renamed, official);
   validate_manager_title(fitted.title);
   const definitions = await Promise.all(
     fitted.ticket_types
@@ -175,13 +187,13 @@ async function add_one(
       database,
       definition,
       { description: line },
-      { now: clock.nowUnix(), database_parent: dirname(resolve(config.db_path)) },
+      { now: clock.nowUnix(), database_parent: dirname(resolve(config.db_path)), author },
     );
   const manager = database.write((tx) => {
     const now = clock.nowUnix();
     const created = create_manager(tx, {
       title: fitted.title,
-      goal: fitted.goal,
+      frame: package_frame(fitted),
       project_id: null,
       clock,
     });

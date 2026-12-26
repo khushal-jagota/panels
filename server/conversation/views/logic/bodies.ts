@@ -100,7 +100,7 @@ function shown_decisions(payload: StepOpenerRecord): readonly StepDecision[] {
   return opener_words(payload).startsWith(decisions_prefix(payload)) ? payload.step_decisions : [];
 }
 /** The owner's own message, including one recorded before prompts carried their sender. */
-function from_owner(payload: {
+export function from_owner(payload: {
   sender: Principal | null;
   recipient: Principal | null;
   sender_label: string;
@@ -269,6 +269,7 @@ export function row_body(
         mode: source.mode,
         sent_at_unix_milliseconds: sent_at_milliseconds(source, created_at),
         ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
+        ...(source.memory_pages === null ? {} : { memory_pages: source.memory_pages }),
       };
     case 'prompt_delivery_refused':
       return {
@@ -363,7 +364,8 @@ export function row_body(
         body.answer_fate =
           answer.fate === 'saved' ? (dead_reason !== null ? 'unconfirmed' : 'saved') : 'applied';
       }
-      if (answer?.answered_by_dangerous_mode) body.answered_by_dangerous_mode = true;
+      if (answer?.answered_by === 'dangerous_mode') body.answered_by_dangerous_mode = true;
+      if (answer?.answered_by === 'time_limit') body.answered_by_time_limit = true;
       return body;
     }
     case 'user_input_requested':

@@ -121,6 +121,8 @@ enum AnswersGo: Equatable {
         let count: Int
         let changed: Bool
         let sent: String?
+        /// The text as the screen shows it.
+        var shown: String { HiddenCharacters.visible(text) }
         /// A decision without answers keeps its note as it is.
         func under(_ note: String) -> String {
             [note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : note, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
@@ -174,6 +176,23 @@ enum AnswersGo: Equatable {
         var pages = saved(scope)
         pages[page]?.sent = text
         keep(pages, in: scope)
+    }
+}
+
+/// The words on the screen when a press began.
+struct PressedWords {
+    private var began: String?
+    private var ended: Date?
+
+    mutating func press(_ isPressed: Bool, words: String, at time: Date = .now) {
+        if isPressed { began = words; ended = nil } else { ended = time }
+    }
+    /// True when `words` are those from the start of the press. A press by VoiceOver or a keyboard has no start and uses `shown`.
+    mutating func take(shown: String, now words: String, at time: Date = .now) -> Bool {
+        defer { began = nil; ended = nil }
+        let isOld = ended.map { time.timeIntervalSince($0) > 0.5 } ?? false
+        let first = isOld ? nil : began
+        return (first ?? shown) == words
     }
 }
 

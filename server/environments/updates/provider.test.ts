@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'vitest';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { UpdateProviderUnavailable } from './contracts.ts';
 import { GitHubUpdateProvider } from './provider.ts';
 import { update_repository_configuration } from '../../core/config.ts';
 import { MAC_HOME } from '../release/contracts.ts';
@@ -262,14 +263,35 @@ test('a configured token that GitHub refuses does not fall back to an anonymous 
   const token_file = join(root, 'token');
   await writeFile(token_file, 'revoked');
   const requests: (string | null)[] = [];
+  let answer: ResponseInit = { status: 401 };
   const provider = new GitHubUpdateProvider('owner/repo', token_file, {
     fetch: async (_url, options) => {
       requests.push(new Headers(options?.headers).get('authorization'));
-      return new Response(null, { status: 401 });
+      return new Response(null, answer);
     },
   });
   await expect(provider.available()).rejects.toThrow('refused');
   expect(requests).toEqual(['Bearer revoked']);
+  // Risk: the home hides a refusal that will not pass, or shows one that will.
+  for (const [refusal, may_pass] of [
+    [{ status: 401 }, false],
+    [{ status: 404 }, false],
+    [{ status: 403 }, false],
+    [{ status: 403, headers: { 'x-ratelimit-remaining': '0' } }, true],
+    [{ status: 429 }, true],
+    [{ status: 502 }, true],
+  ] as const) {
+    answer = refusal;
+    for (const read of [
+      () => provider.available(),
+      () => provider.download_artifact(21, join(root, 'asset.zip')),
+    ]) {
+      const error = await read().catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(Error);
+      expect(error instanceof UpdateProviderUnavailable, JSON.stringify(refusal)).toBe(may_pass);
+    }
+  }
+  requests.length = 1;
   await rm(token_file);
   await expect(provider.available()).rejects.toThrow();
   expect(requests).toHaveLength(1);

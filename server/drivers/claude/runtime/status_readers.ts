@@ -7,10 +7,13 @@ import type { ClaudeModelCatalogSource } from './contracts.ts';
 import { ClaudeModelCatalogUnavailable } from './contracts.ts';
 import { answer, model } from '../../../conversation/snapshot/catalogs/readers.ts';
 import { identity } from '../../../conversation/snapshot/identity.ts';
+import { MACHINE_KEY_LOGIN } from '../../../shared/drivers.ts';
 const optional_text = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null;
-export function read_claude_identity(outcome: CommandOutcome): BackendIdentity {
-  if (outcome.exit_code !== 0) return identity('unknown');
+export function read_claude_identity(
+  outcome: CommandOutcome,
+  environment: Readonly<NodeJS.ProcessEnv>,
+): BackendIdentity {
   let reported: unknown;
   try {
     reported = JSON.parse(outcome.standard_output);
@@ -21,7 +24,13 @@ export function read_claude_identity(outcome: CommandOutcome): BackendIdentity {
     return identity('unknown');
   const value = reported as Record<string, unknown>;
   if (typeof value.loggedIn !== 'boolean') return identity('unknown');
-  if (!value.loggedIn) return identity('unauthenticated');
+  // Claude ends with code 1 when nobody is signed in.
+  // It is asked without the API key of the machine, but a start gets that key.
+  if (!value.loggedIn)
+    return environment.ANTHROPIC_API_KEY
+      ? identity('authenticated', null, MACHINE_KEY_LOGIN)
+      : identity('unauthenticated');
+  if (outcome.exit_code !== 0) return identity('unknown');
   const subscription = optional_text(value.subscriptionType);
   const method = optional_text(value.authMethod);
   const detail =

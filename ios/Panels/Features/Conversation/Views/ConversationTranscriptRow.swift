@@ -132,7 +132,7 @@ struct ConversationTranscriptRow: View {
     @ViewBuilder private var turn: some View {
         if let item = row.item {
             let clock = ConversationTurnClock(model: model, key: item.key, startedAt: item.startedAtUnixMilliseconds,
-                                              settled: item.settled == true, duration: item.durationSeconds, activityUnknown: activityUnknown)
+                                              settled: item.settled == true, duration: item.durationSeconds, worked: row.worked, activityUnknown: activityUnknown)
             let head = clock.head
             let folded = model.lens == .team && item.settled == true && (item.foldedMessageCount ?? 0) > 0
             Group {
@@ -295,7 +295,12 @@ struct ConversationTranscriptRow: View {
     // MARK: The thread's other items and lines
 
     @ViewBuilder private var system: some View {
-        if let body = row.body {
+        if let item = row.item, item.rowKind == "connection_card", row.body == nil {
+            // A large request comes on its own, so that it can be answered.
+            let failure = model.bodyErrors[item.key]
+            ConversationItemRow(line: .init(mark: .icon(.info), label: UserAttentionLabel.permission, preview: failure?.text ?? "Loading"))
+                .task(id: store.connectionSession) { await model.loadBody(item, using: store.client) }
+        } else if let body = row.body {
             switch body.kind {
             case "background_task_started", "background_task_ended":
                 let status = model.lastKnownStatus ?? model.status
@@ -341,6 +346,8 @@ struct ConversationTranscriptRow: View {
                     if waiting, let words { InlineProse(words).font(ConversationTypography.body).conversationNote() }
                 }
                 .accessibilityIdentifier("conversation-ask")
+            case "connection_card":
+                ConversationConnectionRow(row: body, model: model, readOnly: readOnly, open: $open)
             case "turn_ended" where body.ending == "failed":
                 turnFailed(body)
             case "proposal_filed", "proposal_decided":
@@ -419,7 +426,7 @@ struct ConversationTranscriptRow: View {
             agentMessage(ConversationItemPresentation.messageSent(body, name: agentName(body.recipient, label: nil)), body: body,
                          failure: ConversationItemPresentation.sentFailureSentence(body.deliveryFailure), principal: body.recipient)
         } else if let body = row.body, body.isPrompt, !row.own, body.isFromPanels {
-            ConversationItemRow(line: ConversationItemPresentation.panelsMessage(), open: $open) {
+            ConversationItemRow(line: ConversationItemPresentation.panelsMessage(memoryPages: body.memoryPages), open: $open) {
                 ConversationItemWords { pieces }
             }
             .accessibilityIdentifier("conversation-panels-message")
@@ -698,6 +705,7 @@ struct ConversationTurnClock: View {
     let startedAt: Int64?
     let settled: Bool
     let duration: Double?
+    var worked: WorkedLine? = nil
     let activityUnknown: Bool
 
     private var work: ConversationStatus.BackgroundWork? { model.status?.rest.backgroundWork.flatMap { $0.key == key ? $0 : nil } }
@@ -707,7 +715,7 @@ struct ConversationTurnClock: View {
         return model.lastKnownStatus?.waitingWords
     }
     var head: ConversationStatusLine {
-        ConversationItemPresentation.turnHead(settled: !live, durationSeconds: work?.durationSeconds ?? duration,
+        ConversationItemPresentation.turnHead(settled: !live, worked: worked ?? WorkedLine(turns: 1, seconds: Int(work?.durationSeconds ?? duration ?? 0)),
                                               activityUnknown: activityUnknown, waitingFor: waitingFor)
     }
     var body: some View {

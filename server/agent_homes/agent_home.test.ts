@@ -1,21 +1,37 @@
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
-import { agent_home_text, prepare_agent_home } from './agent_home.ts';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { agent_home_text, prepare_agent_home, write_manager_frame } from './agent_home.ts';
+import { starter_rules } from './starter_files.ts';
 
 let home: string;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'panels-agent-home-'));
 });
-afterEach(() => rmSync(home, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(home, { recursive: true, force: true });
+});
 
-test('a new home gets the initial files and folders for its role', async () => {
+test('a new home gets the initial files and folders for its role, and what a Manager is for stands once at the top', async () => {
   await prepare_agent_home(home, 'manager');
   expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe(agent_home_text('manager'));
-  expect(readdirSync(join(home, 'rules'))).toEqual([]);
+  expect(readdirSync(join(home, 'rules'))).toEqual(['start-rules.md']);
   expect(readdirSync(join(home, 'logs'))).toEqual([]);
+  // Risk: a rule that the agent took out comes back at the next start.
+  rmSync(join(home, 'rules', 'start-rules.md'));
+  await prepare_agent_home(home, 'manager');
+  expect(readdirSync(join(home, 'rules'))).toEqual([]);
   const worker = mkdtempSync(join(tmpdir(), 'panels-agent-home-'));
   try {
     await prepare_agent_home(worker, 'worker');
@@ -24,6 +40,28 @@ test('a new home gets the initial files and folders for its role', async () => {
   } finally {
     rmSync(worker, { recursive: true, force: true });
   }
+
+  // Risk: the one write into a file that its Manager edited loses text, or a second try after a
+  // failed start doubles it.
+  const frame = `Grow ferns.\n\n${'A long old line. '.repeat(400)}`;
+  const mine = '\nNotes first.\n\n## Map\n\nGrow ferns.\n\n# Not the title\n';
+  writeFileSync(join(home, 'CLAUDE.md'), `# My router\n${mine}`);
+  writeFileSync(join(home, 'AGENTS.md'), 'No title here.\n');
+  await write_manager_frame(home, frame);
+  await write_manager_frame(home, frame);
+  const claude = readFileSync(join(home, 'CLAUDE.md'), 'utf8');
+  expect(claude).toMatch(/^# My router\n\n## What this Manager is for\n\nThis is yours/);
+  expect(claude.split(frame.trim())).toHaveLength(2);
+  expect(claude.endsWith(`${frame.trim()}\n${mine}`)).toBe(true);
+  const agents = readFileSync(join(home, 'AGENTS.md'), 'utf8');
+  expect(agents).toMatch(/^## What this Manager is for\n/);
+  expect(agents.endsWith(`${frame.trim()}\n\nNo title here.\n`)).toBe(true);
+  expect(readdirSync(home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'logs', 'rules']);
+  // The two names can be one file.
+  rmSync(join(home, 'AGENTS.md'));
+  symlinkSync('CLAUDE.md', join(home, 'AGENTS.md'));
+  await write_manager_frame(home, 'Grow moss.');
+  expect(readFileSync(join(home, 'AGENTS.md'), 'utf8').split('Grow moss.')).toHaveLength(2);
 });
 
 // Risk: Workers lost builds in TMPDIR, and ran Git in the Ticket folder.
@@ -48,6 +86,8 @@ test.each(['manager', 'worker'] as const)(
     writeFileSync(join(home, 'notes.md'), 'notes');
     mkdirSync(join(home, 'rules'));
     writeFileSync(join(home, 'rules', 'distribution.md'), 'a rule');
+    mkdirSync(join(home, 'logs'));
+    writeFileSync(join(home, 'logs', 'tools.md'), '- a problem');
 
     await prepare_agent_home(home, role);
     await prepare_agent_home(home, role);
@@ -56,19 +96,58 @@ test.each(['manager', 'worker'] as const)(
     expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe('my own router, for Codex');
     expect(readFileSync(join(home, 'notes.md'), 'utf8')).toBe('notes');
     expect(readFileSync(join(home, 'rules', 'distribution.md'), 'utf8')).toBe('a rule');
-    expect(readdirSync(join(home, 'logs'))).toEqual([]);
+    expect(readdirSync(join(home, 'rules'))).toEqual(['distribution.md']);
+    expect(readFileSync(join(home, 'logs', 'tools.md'), 'utf8')).toBe('- a problem');
   },
 );
 
-// A router copied from one install's home names that install's owner, machines or projects, and
-// every new install then starts with them.
+// Risk: an old home goes on asking for lists of problems, or loses what the agent wrote around
+// that request. Or the request goes away while the memory is hidden, and nothing replaces it.
+test('an old home stops asking for lists of problems', async () => {
+  // A link without its target must not stop the start.
+  symlinkSync('missing.md', join(home, 'AGENTS.md'));
+  const starts = {
+    worker: 'Write down problems in `logs/`, so that they',
+    manager: 'Write each problem in `logs/` the moment that it happens, so that it',
+  };
+  for (const role of ['worker', 'manager'] as const) {
+    const old = `## logs/
+
+${starts[role]} can be found and fixed later. A problem is anything that went badly: a tool that failed, an instruction that was wrong or not clear, work that you had to do again, or time that you lost.
+
+- Keep one Markdown file for each kind of problem. Give the file a name that tells what it holds, for example \`tools.md\`. Make the file when you first need it.
+- Add one bullet for each problem. Start the bullet with the date. Tell what went badly, with enough detail for a reader who was not there.
+- Add a fix only when the fix is very clear. Record the problem. Do not try to find a solution.
+- Add new bullets at the end of the file. Do not change or delete bullets.
+${role === 'worker' ? '\nPanels keeps `logs/` when it cleans up the rest of this home.\n' : ''}`;
+    const router = `# My router\n\n${old}\n## My notes\n\nA line of my own.\n`;
+    writeFileSync(join(home, 'CLAUDE.md'), router);
+    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '');
+    expect(agent_home_text(role)).toContain(old.replace('Panels keeps', 'Regular Staff keeps'));
+    await prepare_agent_home(home, role);
+    expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(router);
+    expect(readdirSync(home)).toContain('logs');
+    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
+    expect(agent_home_text(role)).not.toContain('## logs/');
+    await prepare_agent_home(home, role);
+    expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(
+      '# My router\n\n## My notes\n\nA line of my own.\n',
+    );
+  }
+});
+
+// A text copied from one install's home names that install's owner, machines or projects, and every
+// new install then starts with them.
 test.each(['manager', 'chief'] as const)(
-  'the %s file is a short router for any install that names its folders and holds no rules',
+  'the %s start files fit any install, and are short because each session reads them',
   (role) => {
-    const text = agent_home_text(role);
-    for (const part of ['`rules/`', '`logs/`']) expect(text).toContain(part);
-    expect(text.includes('## Your page')).toBe(role === 'chief');
+    const files = starter_rules(role);
+    const text = [agent_home_text(role), ...Object.values(files)].join('\n');
+    // Each file about the User is named, so The Boss knows what goes in it.
+    for (const name of Object.keys(files).filter((one) => one !== 'start-rules.md'))
+      expect(agent_home_text(role)).toContain(`\`${name}\``);
+    expect(text).toContain('`rules/`');
     expect(text).not.toMatch(/Khushal|Wren|VPS|Mac 1/);
-    expect(text.split('\n').length).toBeLessThan(40);
+    expect(text.split(/\s+/).length).toBeLessThan(1000);
   },
 );

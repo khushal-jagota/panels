@@ -61,7 +61,6 @@ export async function seed_active_histories(
   assert.equal(typeof project.id, 'string');
   const manager = await post('/api/managers', {
     title: 'Active qualification Manager',
-    goal: '',
     project_id: project.id,
   });
   assert.equal(typeof manager.id, 'string');

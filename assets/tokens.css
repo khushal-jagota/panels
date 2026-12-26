@@ -122,21 +122,14 @@
    * its sentence; pictures and videos keep their own shape and open one at a time in
    * a near-black expanded view. Media overlays sit on arbitrary pictures, so they are
    * fixed black and white rather than surface tones. */
-  --media-max-width: min(100%, 28rem);
-  --media-max-height: 20rem;
-  --media-max-height-phone: 280px;
-  --media-grid-width: min(100%, 28rem);
-  --media-play-size: 56px;
-  --media-play-size-grid: 44px;
+  --media-play-size: 48px;
   --media-play-fill: rgb(0 0 0 / 55%);
   --media-play-edge: rgb(255 255 255 / 25%);
   --media-overlay-text: #fff;
   --media-duration-fill: rgb(0 0 0 / 60%);
   --media-duration-pad-block: 2px;
   --media-duration-line-height: 1.5;
-  /* One picture, video or card in a message. A narrow screen has its own sizes, below. */
-  --msg-box-w: 360px;
-  --msg-box-h: 320px;
+  /* One card in a message. A narrow screen has its own size, below. */
   --msg-card-w: 360px;
   --msg-part-gap: 4px;
   --msg-gap: 14px;
@@ -146,7 +139,6 @@
   --media-viewer-blur: 12px;
   --media-viewer-button-size: 40px;
   --media-viewer-button-fill: rgb(255 255 255 / 8%);
-  --media-viewer-chrome-height: 140px;
   --media-viewer-layer: 1000;
 
   --text-strong: var(--tone-strong);
@@ -221,6 +213,7 @@
   --timing-colour-duration: 350ms;
   --timing-make-room: 113ms;
   --motion-focus-exit: 110ms;
+  --motion-lamps: 700ms;
   --timing-ease: cubic-bezier(0, 0, 0.58, 1);
   /* timings: end */
   --motion-fast: 90ms;
@@ -1284,7 +1277,7 @@
 }
 
 @media (max-width: 720px) {
-  :root { --msg-box-w: 264px; --msg-box-h: 300px; --msg-card-w: 264px; }
+  :root { --msg-card-w: 264px; }
 }
 
 /* The largest text on the smallest phone: a long word must still fit in a title. */

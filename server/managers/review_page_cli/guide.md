@@ -46,7 +46,7 @@ facts = {
 }
 ```
 
-- `kind` is `proposal`, `question` or `message`. `waiting_since` is in Unix seconds. `from` is the `id` of one of the staff.
+- `kind` is `proposal`, `question`, `message` or `claims`. The one card of `claims` holds what the memory found in the night, and it is always last. `waiting_since` is in Unix seconds. `from` is the `id` of one of the staff.
 - `staff` has The Boss (`"chief"`) and each active Manager. `cards` is how many of their cards wait. `face` is their character for `<img src>`. It is empty until it is drawn.
 - You can write your own words about a card, for example what it asks. Find the card by its `title`, draw it only while it is in `facts.cards`, and give the cards that you do not know a place too.
 

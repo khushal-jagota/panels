@@ -137,6 +137,34 @@ import XCTest
         XCTAssertEqual(thread.top(id), top, accuracy: 0.5)
     }
 
+    // Risk: a layout pass that waits when rows arrive or leave runs before the list has the new
+    // rows. UIKit can then ask for a row that does not exist, and the app stops.
+    func testALayoutThatWaitsPlacesOnlyTheRowsOfTheList() async throws {
+        let changes: [(String, (inout [Row]) -> Void)] = [
+            ("arrive below", { $0 += self.rows("b", 3) }),
+            ("arrive above", { $0.insert(contentsOf: self.rows("c", 20), at: 0) }),
+            ("leave", { $0.removeLast(4) }),
+        ]
+        for animates in [false, true] {
+            for (name, change) in changes {
+                let thread = try await thread(rows("a", 8)), view = thread.view, placed = thread.layout.ids
+                thread.rows.animates = animates
+                try await settle(view)
+                var wrong: [String] = []
+                thread.layout.ids = {
+                    let ids = placed(), has = view.dataSource!.collectionView(view, numberOfItemsInSection: 0)
+                    if ids.count != has { wrong.append("places \(ids.count) rows of \(has)") }
+                    return ids
+                }
+                change(&thread.rows.rows)
+                thread.layout.invalidateLayout()
+                try await settle(view)
+                XCTAssertEqual(wrong, [], "\(name), animated: \(animates)")
+                XCTAssertEqual(placed(), thread.rows.rows.map(\.id), "\(name), animated: \(animates)")
+            }
+        }
+    }
+
     // Risk: rows that change above the reader while a finger holds the thread move the row under
     // the finger, or the correction waits until the finger lifts.
     func testRowsChangingAboveAHeldRowKeepItUnderTheFinger() async throws {
@@ -704,6 +732,37 @@ import XCTest
             XCTAssertEqual(try textTop("Harbor report 0", in: view), top, accuracy: 0.5, "\(lens)")
             XCTAssertEqual(try textTop("Harbor report 1", in: view), next, accuracy: 0.5, "\(lens)")
             XCTAssertEqual(try textTop("Harbor report 0", in: view) - textTop("Pier report 7", in: view), next - top, accuracy: 0.5)
+        }
+    }
+
+    // Risk: a quiet turn that joins the shared line replaces its row, and the words the reader reads
+    // move or an opened row closes.
+    func testAQuietTurnThatJoinsTheSharedLineMovesNothing() async throws {
+        func turn(_ sequence: Int) throws -> ConversationItem {
+            try Self.item(["kind": "turn", "key": "turn:\(sequence)", "order": ["sequence": sequence, "slot": 1], "settled": true, "stopped": false,
+                           "ending": "completed", "duration_seconds": 60])
+        }
+        for lens in [ConversationLens.focus, .team] {
+            let model = try Self.chat(try (0..<20).map { try Self.message("m\($0)", "Harbor report \($0)") } + [turn(100), turn(101)], lens: lens)
+            let openedRows = ConversationOpenedRows()
+            openedRows.isOpen("m19").wrappedValue = true
+            let view = try await mount(model, openedRows: openedRows)
+            try await settle(view, frames: 30)
+            let end = try textTop("Harbor report 19", in: view)
+            model.items.append(try turn(102))
+            try await settle(view, frames: 30)
+            XCTAssertEqual(model.threadLayout.shown.last?.worked, WorkedLine(turns: 3, seconds: 180))
+            XCTAssertEqual(try textTop("Harbor report 19", in: view), end, accuracy: 0.5, "\(lens), at the end")
+
+            view.delegate?.scrollViewWillBeginDragging?(view)
+            view.contentOffset.y -= 60
+            view.delegate?.scrollViewDidEndDragging?(view, willDecelerate: false)
+            try await settle(view)
+            let higher = try textTop("Harbor report 15", in: view)
+            model.items.append(try turn(103))
+            try await settle(view, frames: 30)
+            XCTAssertEqual(try textTop("Harbor report 15", in: view), higher, accuracy: 0.5, "\(lens), higher up")
+            XCTAssertTrue(openedRows.isOpen("m19").wrappedValue)
         }
     }
 

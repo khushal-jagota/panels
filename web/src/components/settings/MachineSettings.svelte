@@ -232,13 +232,14 @@
     {#if machines.data?.removed_with_work.length}
       <SettingsSection title="Removed, but not finished">
         {#each machines.data.removed_with_work as machine (machine.machine_id)}
-          <SettingsRow label={machine.name} rowId={`machines:removed:${machine.machine_id}`} description={machine.erase_error ? "Regular Staff stopped there, but could not delete everything." : machine.count ? "It came back and does no work. This is only there:" : undefined}>
+          <SettingsRow label={machine.name} rowId={`machines:removed:${machine.machine_id}`} description={machine.erase_error && !machine.count ? "Regular Staff stopped there, but could not delete everything." : machine.count ? "It came back and does no work. This is only there:" : undefined}>
             {#snippet lead()}<span class="machine-mark" data-machine-color={machine.color}><MachineSymbol icon={machine.icon} /></span>{/snippet}
             {#snippet after()}
               {#if machine.erase_error}
                 <p class="machine-error" role="alert">{machine.erase_error}</p>
-                <p class="settings-note">Correct this on {machine.name}. It tries again every ten minutes, and then this row goes.</p>
-              {:else if machine.count}
+                {#if !machine.count}<p class="settings-note">Correct this on {machine.name}. It tries again every ten minutes, and then this row goes.</p>{/if}
+              {/if}
+              {#if machine.count}
                 <KeptWorkList kept={machine.kept} count={machine.count} />
                 <p class="settings-note">Push or copy it, or delete it on {machine.name}. Then {machine.name} removes the rest itself, and this row goes.</p>
               {/if}

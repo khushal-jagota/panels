@@ -229,6 +229,8 @@ export class PromptEventPayload {
   readonly reconciles_sequence: number | null;
   readonly system_generated: boolean;
   readonly step_decisions: readonly StepDecision[];
+  /** How many pages the memory brought. Only the prompt that holds them has a number. */
+  readonly memory_pages: number | null;
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -241,6 +243,7 @@ export class PromptEventPayload {
     reconciles_sequence?: number | null;
     system_generated?: boolean;
     step_decisions?: readonly StepDecision[];
+    memory_pages?: number | null;
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -257,6 +260,7 @@ export class PromptEventPayload {
       values.reconciles_sequence === undefined ? null : values.reconciles_sequence;
     this.system_generated = values.system_generated === undefined ? false : values.system_generated;
     this.step_decisions = values.step_decisions ?? [];
+    this.memory_pages = values.memory_pages ?? null;
   }
 }
 
@@ -522,7 +526,7 @@ export class PermissionAskedEventPayload {
   readonly options: readonly PermissionAskOption[];
   /** Allow choices that Panels does not show. Only Dangerous mode can choose one. */
   readonly withheld_options: readonly PermissionAskOption[];
-  /** The choice Dangerous mode made when this ask was recorded. Panels answers with it at once,
+  /** The choice that Dangerous mode made when this ask was recorded. Panels answers with it at once,
    * so the ask waits for no one and raises no alert. */
   readonly dangerous_mode_option_id: string | null;
   constructor(values: {
@@ -544,6 +548,9 @@ export class PermissionAskedEventPayload {
   }
 }
 
+/** `time_limit`: the agent counts silence as a no, so Regular Staff said it just before. */
+export type AutomaticAnswer = 'dangerous_mode' | 'time_limit';
+
 export class PermissionAnsweredEventPayload {
   readonly kind = ConversationEventKind.permission_answered;
   readonly ask_id: string;
@@ -552,21 +559,22 @@ export class PermissionAnsweredEventPayload {
   readonly answer_id: string | null;
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
-  readonly answered_by_dangerous_mode: boolean;
+  /** Null: a person answered. */
+  readonly answered_by: AutomaticAnswer | null;
   constructor(values: {
     ask_id: string;
     option_id: string;
     fate?: AnswerFate;
     answer_id?: string | null;
     operation_id?: string | null;
-    answered_by_dangerous_mode?: boolean;
+    answered_by?: AutomaticAnswer | null;
   }) {
     this.ask_id = values.ask_id;
     this.option_id = values.option_id;
     this.fate = values.fate === undefined ? AnswerFate.applied : values.fate;
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
-    this.answered_by_dangerous_mode = values.answered_by_dangerous_mode ?? false;
+    this.answered_by = values.answered_by ?? null;
   }
 }
 
@@ -619,6 +627,8 @@ export class UserInputAnsweredEventPayload {
    * which carries no selections. A row without the tag is an answer, so older rows read
    * correctly. Decline is never inferred from an empty `answers`. */
   readonly user_input_action: UserInputAction;
+  /** Null for a decline, and in rows from before the sender was saved. */
+  readonly answered_by: Principal | null;
   constructor(values: {
     request_id: string;
     answers: readonly UserInputAnswer[];
@@ -626,6 +636,7 @@ export class UserInputAnsweredEventPayload {
     answer_id?: string | null;
     operation_id?: string | null;
     user_input_action?: UserInputAction;
+    answered_by?: Principal | null;
   }) {
     this.request_id = values.request_id;
     this.answers = values.answers;
@@ -633,6 +644,7 @@ export class UserInputAnsweredEventPayload {
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
     this.user_input_action = values.user_input_action ?? UserInputAction.answer;
+    this.answered_by = values.answered_by ?? null;
   }
 }
 
@@ -769,10 +781,19 @@ export class ProposalFiledEventPayload {
   readonly ticket_id: string;
   readonly ticket_title: string;
   readonly field_label: string;
-  constructor(values: { ticket_id: string; ticket_title: string; field_label: string }) {
+  /** Its whole text at the filing, for a later message about it. No page shows it from here. Older
+   *  events do not have it, and null says that it was not kept. */
+  readonly text?: string | null;
+  constructor(values: {
+    ticket_id: string;
+    ticket_title: string;
+    field_label: string;
+    text?: string | null;
+  }) {
     this.ticket_id = values.ticket_id;
     this.ticket_title = values.ticket_title;
     this.field_label = values.field_label;
+    if (values.text !== undefined) this.text = values.text;
   }
 }
 

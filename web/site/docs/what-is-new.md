@@ -1,11 +1,45 @@
 ---
-description: What changed in the latest release of Regular Staff.
+description: The newest things that you can do with Regular Staff.
 ---
-This page is for you after an update. It says first what you must do, and then what you can do now.
+What you can do now, with the newest first.
+
+## 26 December 2026
+
+### Your accounts, your computers
+
+- **Connect an account once, and every agent has it.** Your mail, your calendar, your shop, your code on GitHub: more than 1,700 services. You choose what asks you first. See [[Connections]].
+- **Give a task its own computer in the cloud.** Say "run this in the cloud". See [[Cloud computers]].
+- **Use two Claude or Codex accounts side by side.** You choose which one does the work. See [[Several accounts]].
+- **Work goes on when your main computer is off.** The agents on your other machines can still use your connected accounts. See [[More machines]].
+
+### Your staff does more by itself
+
+- **It learns what you like.** What you liked in one piece of work reaches the next Worker. See [[Self-improving staff]].
+- **It notices when something happens.** A small script watches your mail or your shop, uses no tokens to look, and starts the work. See [[Scripts that watch for you]].
+- **Another agent can check the work.** Let Codex review what Claude made. See [[Reviewers]].
+- **A failed test gets repaired.** The Worker repairs it, and the test runs again. See [[Tests that run and get repaired]].
+- **One Worker can change several repositories.** See [[One job across several repositories]].
+
+### Less for you to do
+
+- **Answer with a press.** An agent can put choices, pictures and fields right in the chat or in a result. See [[Answer with a press]].
+- **Give the page of a Manager its own buttons.** One press starts the work that you ask for again and again. See [[The page of a Manager]].
+- **Hear at once what cannot wait.** Urgent messages have a switch of their own. See [[Notifications]].
+- **Keep it on your phone.** The browser version fits a phone, opens full screen from the Home Screen, and tells you when something needs you. See [[Android phone]].
+- **Speak your messages.** Say it out loud, and it stands in the message box as text. See [[Speak your messages]].
+- **Choose the look of your staff,** and how much color you see. You can also order real stickers of them. See [[The look of your staff]].
 
 ## 23 December 2026
 
-### What you must do
+### What you can do now
+
+- **Your messages wait.** A message that cannot go yet stays saved and goes later, also if you close the page or Regular Staff restarts. See [[Talk to an agent]].
+- **Start work later, or again and again.** Ask [[The Boss]] or a [[Managers|Manager]] to schedule it: once, every day, or on chosen days of the week. **Schedules** in Settings shows each one. See [[Schedules]].
+- **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a stage that the [[Tickets|Ticket]] has not reached. See [[Stages]].
+- **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it. See [[Managers]].
+- **Set up more in the app.** Settings now shows [[Your other devices|your devices]], [[Projects and code|GitHub]] and [[Packages]]. If an agent is missing, **Sign in** can install it. See [[AI accounts]].
+
+### After this update
 
 **If you have the [[iPhone|iPhone app]]**, update it in TestFlight. The new Regular Staff does not accept the old app.
 
@@ -21,11 +55,3 @@ The file is on the computer where Regular Staff runs:
 - On a Mac: `~/Library/Application Support/PanelsHome/data/config.yaml`
 
 Then restart that computer.
-
-### What you can do now
-
-- **Your messages wait.** A message that cannot go yet stays saved and goes later, also if you close the page or Regular Staff restarts. See [[Talk to an agent]].
-- **Start work later, or again and again.** Ask [[The Boss]] or a [[Managers|Manager]] to schedule it: once, every day, or on chosen days of the week. **Schedules** in Settings shows each one. See [[Schedules]].
-- **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a stage that the [[Tickets|Ticket]] has not reached. See [[Stages]].
-- **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it. See [[Managers]].
-- **Set up more in the app.** Settings now shows [[Your other devices|your devices]], [[Projects and code|GitHub]] and [[Packages]]. If an agent is missing, **Sign in** can install it. See [[AI accounts]].

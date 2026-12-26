@@ -14,7 +14,7 @@ import type {
   ToolChoice,
 } from '../shared/connections.ts';
 import { with_words } from './cards/data.ts';
-import { find_service, service_catalog, service_of_address } from './catalog/index.ts';
+import { find_service, service_of_address, shown_catalog } from './catalog/index.ts';
 import {
   CONNECTION_WAITS_PATH,
   CONNECTOR_MOUNT_PATH,
@@ -28,7 +28,7 @@ import type { ConnectionOperations } from './service.ts';
 
 const PERMISSIONS: readonly ConnectionPermission[] = ['none', 'changes', 'custom'];
 const CHOICES: readonly ToolChoice[] = ['allow', 'ask', 'off'];
-const ANSWERS: readonly CardAnswer[] = ['once', 'always', 'everything', 'decline'];
+const ANSWERS: readonly CardAnswer[] = ['once', 'always', 'everything', 'allow_command', 'decline'];
 
 function body_of(request: FastifyRequest): Record<string, unknown> {
   if (!is_record(request.body)) throw invalid('Send a JSON object.');
@@ -66,6 +66,8 @@ export function createConnectionRoutes(
       if (operations === null) throw new HttpError(503, 'the conversation system is unavailable');
       return operations;
     };
+    const connected = (): ReadonlySet<string> =>
+      new Set(operations?.accounts.list().map(({ service }) => service));
     const home_origin = (request: FastifyRequest): string =>
       services.config.trusted_ingress_canonical_origin ?? requestOrigin(request);
     const public_origin = (request: FastifyRequest): string =>
@@ -80,7 +82,7 @@ export function createConnectionRoutes(
       return {
         service: mcp_address
           ? service_of_address(mcp_address)
-          : find_service(text(body, 'service')),
+          : find_service(text(body, 'service'), connected()),
         mcp_address,
         account_id: optional_text(body, 'account_id'),
       };
@@ -100,12 +102,12 @@ export function createConnectionRoutes(
     });
     app.get('/connections/catalog', async (_request, reply) => {
       reply.header('cache-control', 'private, max-age=3600');
-      return service_catalog();
+      return shown_catalog(connected());
     });
     app.get<{ Params: { service: string } }>(
       '/connections/services/:service/setup',
       async (request): Promise<ServiceSetup> => {
-        const service = find_service(request.params.service);
+        const service = find_service(request.params.service, connected());
         const ways = await active().accounts.ways(service);
         const client_fields = (ways.find((way) => way.type === 'oauth2')?.clientFields ?? []).map(
           setup_field,
@@ -159,7 +161,7 @@ export function createConnectionRoutes(
       const body = body_of(request);
       return await active().accounts.request_sign_in(
         services.identity(request),
-        find_service(text(body, 'service')),
+        find_service(text(body, 'service'), connected()),
         text(body, 'reason'),
       );
     });

@@ -61,6 +61,12 @@ export interface BackendUpdateAdvisory {
 }
 export const cancelled_catalog = Symbol('cancelled catalog');
 export const pending_advisory = Symbol('pending update check');
+export interface MissingSandboxTools {
+  /** Empty: the tools are there, and the system stops them. */
+  readonly names: readonly string[];
+  /** Null: we do not know the installer of this system. */
+  readonly install_command: string | null;
+}
 export interface BackendSnapshot {
   readonly [cancelled_catalog]?: boolean;
   readonly [pending_advisory]?: Promise<
@@ -86,6 +92,8 @@ export interface BackendSnapshot {
   readonly default_reasoning_effort: string | null;
   readonly update_advisory: BackendUpdateAdvisory | null;
   readonly diagnoses: readonly string[];
+  /** Present: this program asks before each command here, because its sandbox cannot start. */
+  readonly missing_sandbox_tools?: MissingSandboxTools;
   readonly models_complete: boolean;
   readonly model_read?: ModelRead;
   readonly [model_read_facts]?: ModelReadFacts;
@@ -94,10 +102,17 @@ export interface BackendCardRead {
   readonly read_at: Date | null;
   readonly refresh_failure: { readonly failed_at: Date; readonly reason: string } | null;
 }
+/** Bytes on the disk. The total is the size that the vendor published. */
+export type InstallProgress = {
+  readonly installed_bytes: number;
+  readonly total_bytes: number;
+};
 export interface BackendUpdateResult {
   readonly outcome: 'succeeded' | 'unchanged' | 'failed' | 'queued' | 'cancelled';
   readonly update_id?: string;
   readonly workers?: number;
+  /** Absent: this install, or an older machine, cannot tell. */
+  readonly progress?: InstallProgress;
   readonly detail: string;
   readonly output_tail: string;
 }
@@ -111,6 +126,7 @@ export interface ProbeCommandOptions extends Pick<
   'timeout_seconds' | 'signal' | 'environment_overrides'
 > {
   readonly home?: DriverManifest['home'];
+  readonly progress?: (progress: InstallProgress | undefined) => void;
 }
 export interface BackendProbeEnvironment {
   site_updater?(path: string): readonly string[] | undefined;
@@ -131,6 +147,8 @@ export interface BackendProbeEnvironment {
   broken_override?(executable_name: string): string | null;
   remove_install_leftovers?(): Promise<void>;
   shutdown?(): Promise<void>;
+  /** Ends what this environment runs. A shutdown also stops the owner of all commands. */
+  end?(): Promise<void>;
   executable_path(executable_name: string): string | null;
   real_path(path: string): string;
   modified_time_ms?(path: string): number | null;
@@ -185,7 +203,7 @@ export interface BackendInstaller {
    */
   install_backend(
     backend_key: BackendInstanceId,
-    options?: { signal?: AbortSignal },
+    options?: Pick<ProbeCommandOptions, 'signal' | 'progress'>,
   ): Promise<BackendUpdateResult>;
 }
 export interface BackendHttpRuntime {

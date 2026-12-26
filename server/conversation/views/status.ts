@@ -1,4 +1,5 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
+import { answered_pages } from '../message_pages/data.ts';
 import { message_content_text } from '../message_content.ts';
 import { STATUS_INLINE_BODY_BYTES } from './configuration.ts';
 import type {
@@ -16,7 +17,12 @@ import type {
 import { diagnostics_expired } from './omissions.ts';
 import { Selection } from './data/selection.ts';
 import { shown_in, turn_drawn_in, type RowRecord, type Segment } from './logic/layout.ts';
-import { excerpt, owner_message_preview, event_has_rest_text } from './logic/rest.ts';
+import {
+  agent_message_excerpt,
+  excerpt,
+  owner_message_preview,
+  event_has_rest_text,
+} from './logic/rest.ts';
 import { conversation_activity } from '../activity.ts';
 import type { ConversationAttention, OpenQuestion } from '../contracts.ts';
 import { shown_of_each_kind } from '../publication/questions.ts';
@@ -43,7 +49,8 @@ function rest_event(sql: ReadSql, conversation_id: string, row: RowRecord): View
     ) {
       throw new Error('Message row source does not match its kind');
     }
-    const text = excerpt(message_content_text(source.content));
+    const words = message_content_text(source.content);
+    const text = source.kind === 'prompt' ? excerpt(words) : agent_message_excerpt(words);
     if (!text) {
       return null;
     }
@@ -177,7 +184,7 @@ export function read_status(
     latest_happened = {
       kind: 'streaming_agent_message',
       sender_label: null,
-      excerpt: excerpt(chunk.text),
+      excerpt: agent_message_excerpt(chunk.text, true),
     };
   }
   let latest_tool: ViewRestTool | null = null;
@@ -301,5 +308,6 @@ export function read_status(
     live_output: output,
     live_tool_key: live.latest_tool_id(conversation_id),
     live_tool_progress: live.progress(conversation_id),
+    answered_pages: answered_pages(sql, conversation_id),
   };
 }

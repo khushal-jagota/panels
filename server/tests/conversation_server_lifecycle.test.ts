@@ -28,6 +28,7 @@ import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
 import { create_machine_update_composition } from '../environments/updates/machine/composition.ts';
 import type { ApplicationSchemaSeed, ReadSql } from '../core/database/contracts.ts';
 import { afterEach, expect, test, vi } from 'vitest';
+import { choose_program_modes } from '../agent_access/index.ts';
 import { create, fixture, fixture_path } from './ticket_fixture.ts';
 import { startServer } from '../core/start.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
@@ -436,6 +437,8 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
   });
   // The first read after a restart works even when the update gate holds all writes.
   f.database.write((tx) => {
+    // Without a question, nobody would see the permission asks of this test.
+    choose_program_modes(tx, { claude: 'default', codex: 'ask_for_approval' }, 0);
     for (const id of ['replay-first', 'replay-second']) {
       tx.run(
         `INSERT INTO conversations
@@ -618,11 +621,11 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
         ),
       ),
     ).toEqual({ exact_match: 1, recovery_state: 'resumed' });
-    const cleanup_timer = intervals.mock.calls
+    // The memory and its accounts also look once a minute. The count below shows that one cleans.
+    const minute_timers = intervals.mock.calls
       .map((args, index) => ({ args, timer: intervals.mock.results[index].value }))
       .filter(({ args }) => args[1] === CLEANUP_INTERVAL_SECONDS * 1000);
-    expect(cleanup_timer).toHaveLength(1);
-    const tick_cleanup = cleanup_timer[0].args[0] as () => void;
+    const tick_cleanup = () => minute_timers.forEach(({ args }) => (args[0] as () => void)());
     const cleanup_calls = attachment_cleanup.mock.calls.length;
     const cleanup_error = new Error('Synthetic transient cleanup failure');
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -632,7 +635,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     tick_cleanup();
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(errors).toHaveBeenCalledWith('Attachment upload cleanup failed', cleanup_error);
-    expect(clear_interval).not.toHaveBeenCalledWith(cleanup_timer[0].timer);
+    for (const { timer } of minute_timers) expect(clear_interval).not.toHaveBeenCalledWith(timer);
     tick_cleanup();
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(attachment_cleanup).toHaveBeenCalledTimes(cleanup_calls + 2);

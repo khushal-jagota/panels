@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { createServer as http_server } from 'node:http';
 import { shell_quote } from '../conversation/worker_unit/logic.ts';
 import {
@@ -15,9 +16,10 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { basename, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, test, vi } from 'vitest';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
@@ -622,6 +624,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     assert.deepEqual(suffixes('HOME_LAUNCH_AGENTS'), home_service_names(f.request.service).sort());
     const machine_unit = units['com.panels.test.machine.service']!;
     assert.match(units['com.panels.test.service']!, /^OOMScoreAdjust=-500$/m);
+    assert.match(units['com.panels.test.service']!, /^KillMode=mixed$/m);
     assert(!Object.values(units).some((unit) => unit.includes('PrivateTmp')));
     // systemd reads one dollar sign as the start of a variable, and two as a plain dollar sign.
     assert(machine_unit.includes('exec \\"$$@\\""'));
@@ -667,6 +670,36 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     );
     assert(!existsSync(second.root));
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
+    // The first machine writes a crontab line when it starts, so an install that stops after that
+    // takes the line away, and only after the machine stopped.
+    commands.length = 0;
+    const removed: string[] = [];
+    await assert.rejects(
+      install_home(
+        { ...second, skip_command_link: true },
+        {
+          ...deps,
+          admit: async () => {},
+          initialize_database: async (_app, path) => writeFileSync(path, 'new database'),
+          machine_healthy: async () => {
+            throw new Error('stopped while the machine connects');
+          },
+          async command(argv, ...rest) {
+            if (argv.includes('is-active')) return { code: 3, stdout: 'inactive\n', stderr: '' };
+            if (argv.includes('--property=FragmentPath'))
+              return { code: 0, stdout: join(unit_directory, argv[3]!) + '\n', stderr: '' };
+            return deps.command(argv, ...rest);
+          },
+          remove_comeback(unit) {
+            assert(commands.includes('systemctl --user stop com.panels.other.machine.service'));
+            removed.push(unit);
+          },
+        },
+      ),
+      /stopped while the machine connects/,
+    );
+    assert.deepEqual(removed, [join(unit_directory, 'com.panels.other.machine.service')]);
+    assert(!existsSync(second.root));
   } finally {
     await f.close();
   }
@@ -724,6 +757,47 @@ test('a refused first machine rolls back the whole new home, and a test home nev
   }
 });
 
+// Risk: a stopped install leaves a whole release in a hidden folder, or the next install deletes
+// the folder that another installer still unpacks into.
+test('an install removes the hidden folders of stopped installers, and no other', async () => {
+  const f = await fixture();
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  const hidden = '.panels-home-admission-';
+  const folder = (name: string, before_start = false) => {
+    const path = join(f.base, hidden + name);
+    mkdirSync(join(path, 'app'), { recursive: true });
+    writeFileSync(join(path, 'app/file'), 'release');
+    if (before_start) utimesSync(path, 1, 1);
+  };
+  folder(`${gone}-AbC123`);
+  folder(`${process.pid}-AbC123`);
+  // The clock can jump, so the age says nothing about a folder that names a process.
+  folder(`${process.pid}-old123`, true);
+  folder('AbC123');
+  folder('old123', true);
+  folder(`${gone}-`);
+  writeFileSync(join(f.base, hidden + 'file'), 'kept');
+  let left: string[] = [];
+  try {
+    await assert.rejects(
+      install_home(f.request, {
+        ...f.deps,
+        extract: async (_archive, destination) => {
+          const own = basename(dirname(destination));
+          assert(own.startsWith(`${hidden}${process.pid}-`));
+          left = readdirSync(f.base).filter((name) => name.startsWith(hidden) && name !== own);
+          throw new Error('stop here');
+        },
+      }),
+      /stop here/,
+    );
+    const kept = [`${process.pid}-AbC123`, `${process.pid}-old123`, 'AbC123', `${gone}-`, 'file'];
+    assert.deepEqual(left.sort(), kept.map((name) => hidden + name).sort());
+  } finally {
+    await f.close();
+  }
+});
+
 test('setup after a power loss removes only an untouched unfinished folder that carries its mark', async () => {
   const f = await fixture();
   const request: HomeInstallSubmission = { ...f.request, root: join(f.base, 'home') };
@@ -731,7 +805,7 @@ test('setup after a power loss removes only an untouched unfinished folder that 
     start_file = join(f.account, 'home.plist');
   const deps: HomeInstallDependencies = {
     ...f.deps,
-    service: async () => ({ ...f.service, files: [], async start_home() {} }),
+    service: async () => ({ ...f.service, async start_home() {} }),
     initialize_database: async (_app, path) => {
       writeFileSync(path, 'new database');
       begin_home_setup(path);
@@ -760,7 +834,10 @@ test('setup after a power loss removes only an untouched unfinished folder that 
       install_home(request, {
         ...deps,
         prepare_machine: async () => {
-          assert(!existsSync(command) && !existsSync(start_file), 'nothing outside the folder yet');
+          assert(
+            ![command, start_file, f.unit].some((path) => existsSync(path)),
+            'nothing outside the folder yet',
+          );
           cpSync(request.root, lost, { recursive: true, verbatimSymlinks: true });
           throw new Error('power lost');
         },
@@ -836,7 +913,7 @@ test('setup after a power loss removes only an untouched unfinished folder that 
       for (const name of names) writeFileSync(join(request.root, name), '');
       await assert.rejects(install_home(request, deps), /already exists/);
       await install_home(again, deps);
-      for (const path of [command, start_file]) rmSync(path);
+      for (const path of [command, start_file, f.unit]) rmSync(path);
     }
     // A link in place of the folder is not followed.
     restore();

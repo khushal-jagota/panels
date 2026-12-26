@@ -2,8 +2,16 @@ import { remove_watches } from '../../watches/lifecycle.ts';
 import { isReviewerKind, reviewerLabel } from '../../shared/identity.ts';
 import { require_account } from '../../agent_accounts/choice.ts';
 import { agentReviewerChoice, reviewedStage } from '../../shared/agentReviewer.ts';
-import { CHIEF_ID, ORDINARY_MANAGERS, supervisor_with_id } from '../../managers/supervisors.ts';
-import { end_messages_without_conversation } from '../../message_delivery/data/messages.ts';
+import {
+  CHIEF_ID,
+  ORDINARY_MANAGERS,
+  supervisor_with_id,
+  ticket_is_archived,
+} from '../../managers/supervisors.ts';
+import {
+  end_messages_without_conversation,
+  keep_waiting_messages,
+} from '../../message_delivery/data/messages.ts';
 import { randomUUID } from 'node:crypto';
 import { revoke_agents } from '../../executor/data/agent_revocation.ts';
 import { require_sources_handed_off } from '../../measure_sources/responsibility.ts';
@@ -19,6 +27,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql, SqlValue } from '../../core/database/contracts.ts';
 import { PlannerError, CHIEF, OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
+import { record_commands, ticket_owners, workflow_commands } from '../../command_approvals/data.ts';
 import { newId } from '../../core/ids.ts';
 import { require_conversation_backend_key } from '../../conversation/contracts.ts';
 import {
@@ -40,6 +49,8 @@ import type {
   WorkflowDefinition,
 } from '../../worker_types/contracts.ts';
 import { worker_stage } from '../../worker_types/guidance.ts';
+import { text_of } from '../../worker_types/versions.ts';
+import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { keep_stage_designs } from '../../worker_types/stage_designs.ts';
 import { LONG_TEXT } from '../logic/proposal_parts/content.ts';
 import { keep_worker_card } from './worker_cards.ts';
@@ -61,6 +72,11 @@ import {
   keep_filed_text,
   stage_of_field,
 } from './filed_texts.ts';
+import { end_wait, review_again } from '../../needs/data.ts';
+import {
+  begin_recipient_lifecycle,
+  finish_recipient_lifecycle,
+} from '../../message_delivery/data/lifecycles.ts';
 import { forget_review_agent, review_agents } from '../../agent_identity/review_agents.ts';
 import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
 import * as admission from '../logic/admission.ts';
@@ -165,6 +181,8 @@ export const TICKET_STORED_COLUMNS = [
   'stage',
   'deadline',
   'starting_branch',
+  'without_memory',
+  'slowed_down',
   'project_id',
   'manager_id',
   'recap',
@@ -200,7 +218,7 @@ type Stored = Record<string, unknown> & {
 export function _ticket_row(sql: ReadSql, id: string): Stored {
   const row = sql.get<Stored>(
     `SELECT ${TICKET_STORED_COLUMNS.map((c) => 't.' + c).join(',')},
-       p.name AS project_name, m.title AS manager_title,
+       p.name AS project_name, m.title AS manager_title, m.archived_at AS manager_archived_at,
        EXISTS(SELECT 1 FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id
               WHERE ticket_blocks.blocked_ticket_id=t.id AND blocker.stage != 'done') AS has_live_blocker
      FROM tickets t LEFT JOIN ${ORDINARY_MANAGERS} m ON m.id=t.manager_id
@@ -248,10 +266,13 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     stage: r.stage,
     deadline: r.deadline as string | null,
     starting_branch: r.starting_branch as string | null,
+    without_memory: r.without_memory === 1,
+    slowed_down: r.slowed_down ? (JSON.parse(r.slowed_down as string) as string[]) : [],
     project_id: r.project_id as string | null,
     project_name: r.project_name as string | null,
     manager_id: String(r.manager_id),
     manager_title: r.manager_title as string | null,
+    manager_archived_at: r.manager_archived_at as number | null,
     recap: String(r.recap),
     recap_updated_at: r.recap_updated_at == null ? null : Number(r.recap_updated_at),
     recap_stage_changed: Boolean(r.recap_stage_changed),
@@ -563,6 +584,20 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
   if (o.starting_branch != null) normalizeDefaultBranch(o.starting_branch);
   return { id, m, workflow, preset, context, initial, plan, ceiling, ceiling_holder };
 }
+function record_ticket_commands(
+  tx: TransactionSql,
+  ticket: Pick<Ticket, 'id' | 'worker_type' | 'workflow'>,
+  { principal, now }: { principal: Principal; now: number },
+  before: Ticket['workflow'] | null,
+): void {
+  const [own, ...also] = ticket_owners(ticket);
+  record_commands(tx, own, workflow_commands(ticket.workflow.stages), {
+    author: principal,
+    now,
+    before: workflow_commands(before?.stages ?? []),
+    also,
+  });
+}
 export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   const { id, m, workflow, context, initial, plan, ceiling, ceiling_holder } =
     resolve_ticket_creation_context(tx, o);
@@ -628,6 +663,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       stage: stage_of_field(workflow, 'brief')!,
       body: o.brief,
       files: null,
+      principal: o.principal,
       no_files: 'A new Ticket cannot take files. Leave its Brief empty, and its Worker writes it.',
     });
     if (plain !== o.brief)
@@ -637,6 +673,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
         id,
       ]);
   }
+  record_ticket_commands(tx, { id, worker_type: o.worker_type, workflow }, o, null);
   step_attempts.open_next_attempt(tx, id, o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
   return load_ticket_for_write(tx, id);
@@ -790,6 +827,7 @@ export function file_current_proposal(
     stage: designed.stage,
     body: o.body,
     files: o.files ?? null,
+    principal: o.principal,
     no_files: o.command_run
       ? 'A command cannot send files. It can print HTML in its output.'
       : 'Update this machine: its version cannot send files with a proposal.',
@@ -960,6 +998,65 @@ function remember_known_stages(tx: TransactionSql, before: Ticket): void {
     'UPDATE ticket_conversations SET known_stages=? WHERE conversation_id=? AND known_stages IS NULL',
     [stages_for_worker(before.workflow), before.conversation_id],
   );
+}
+interface TakenBackGuidance {
+  /** The stage as its Worker type has it now. */
+  readonly stage: StageDefinition;
+  readonly taken_back: readonly StageGuidanceText[];
+}
+/** The open Tickets that did not start this stage, and have exactly one of these texts for it. */
+export function tickets_with_guidance(
+  sql: ReadSql,
+  worker_type: string,
+  { stage, taken_back }: TakenBackGuidance,
+): string[] {
+  const text = ({ learned, instructions, review_questions }: StageGuidanceText) =>
+    JSON.stringify([learned, instructions, review_questions]);
+  const old = new Set(taken_back.map(text));
+  old.delete(text(text_of(stage)));
+  return sql
+    .all<{ id: string; stage: string }>(
+      `SELECT tickets.id,copy.value AS stage FROM tickets,
+         json_each(tickets.workflow_json,'$.stages') copy,
+         json_each(tickets.workflow_json,'$.stages') present
+       WHERE tickets.worker_type=? AND tickets.integrity_error_reason IS NULL
+         AND json_extract(copy.value,'$.id')=? AND json_extract(present.value,'$.id')=tickets.stage
+         AND (copy.key>present.key OR (copy.key=present.key AND tickets.pending_proposal IS NULL
+           AND NOT EXISTS(SELECT 1 FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id
+             AND a.stage=tickets.stage AND a.opener_message_id IS NOT NULL
+             AND NOT (a.state='closed' AND a.opener_dispatch='prepared'))))
+       ORDER BY tickets.id`,
+      [worker_type, stage.id],
+    )
+    .filter((row) => old.has(text(text_of(JSON.parse(row.stage) as StageDefinition))))
+    .map(({ id }) => id);
+}
+export function take_back_guidance(
+  tx: TransactionSql,
+  worker_type: string,
+  o: TakenBackGuidance & { now: number },
+): void {
+  const { learned, instructions, review_questions, version } = o.stage;
+  for (const id of tickets_with_guidance(tx, worker_type, o)) {
+    const t = load_ticket_for_write(tx, id);
+    const stages = t.workflow.stages.map((stage) => {
+      if (stage.id !== o.stage.id) return stage;
+      const { learned: _learned, ...rest } = stage;
+      return {
+        ...rest,
+        ...(learned ? { learned } : {}),
+        instructions,
+        review_questions,
+        version,
+      };
+    });
+    tx.run('UPDATE tickets SET workflow_json=?,updated_at=? WHERE id=?', [
+      workflow_to_json({ ...t.workflow, stages }),
+      o.now,
+      id,
+    ]);
+    remember_known_stages(tx, t);
+  }
 }
 /** False when the Ticket has nothing to do after a fail, or did it often enough. */
 export function continue_after_fail(
@@ -1138,7 +1235,7 @@ function edit_filed_text(
   t: Ticket,
   { field, body, parts }: { field: string; body: string; parts: boolean },
   e: TicketEdit,
-  now: number,
+  { principal, now }: { principal: Principal; now: number },
 ): string {
   const stage = stage_of_field(t.workflow, field);
   if (parts) {
@@ -1160,6 +1257,7 @@ function edit_filed_text(
     stage: stage!,
     body,
     files: null,
+    principal,
     no_files: 'An edit cannot bring a new file.',
     edited_at: now,
   }).plain;
@@ -1216,6 +1314,7 @@ export function edit_ticket(
       'starting_branch' in e ? normalizeDefaultBranch(e.starting_branch!) : t.starting_branch,
     ],
     ['project_id', t.project_id, project_id],
+    ['without_memory', Number(t.without_memory), Number(e.without_memory ?? t.without_memory)],
   ] as const)
     if (before !== after) changes[key] = after;
   if ('recap' in e) {
@@ -1235,7 +1334,7 @@ export function edit_ticket(
       const { field, parts } = change;
       const decision = decisions.decide_edit_settled_field(d, {
         field,
-        new_body: edit_filed_text(tx, t, change, e, o.now),
+        new_body: edit_filed_text(tx, t, change, e, o),
         replaced_body: parts ? t.field_values[field] : e.replaced_field_values?.[field],
         worker_type_definition: t.workflow,
       });
@@ -1253,7 +1352,7 @@ export function edit_ticket(
       field_ids(t),
     );
   }
-  return write_ticket_edit(
+  const edited_ticket = write_ticket_edit(
     tx,
     t,
     o.now,
@@ -1262,6 +1361,8 @@ export function edit_ticket(
     e,
     o.principal.kind === 'reviewer' ? reviewerLabel(o.principal) : undefined,
   );
+  if (e.add_stages) record_ticket_commands(tx, edited_ticket, o, t.workflow);
+  return edited_ticket;
 }
 /** Whether this review still waits for this agent. */
 export function holds_review(t: Ticket, reviewer: Principal): boolean {
@@ -1550,10 +1651,13 @@ function ticket_turn_refusal(
   sender: Principal | null,
 ): turns.TurnRefusal | null {
   const ticket = sql.get<
-    Pick<Stored, 'stage' | 'is_backlogged' | 'workflow_json' | 'pending_proposal'>
-  >('SELECT stage,is_backlogged,workflow_json,pending_proposal FROM tickets WHERE id=?', [
-    ticket_id,
-  ]);
+    Pick<Stored, 'stage' | 'is_backlogged' | 'workflow_json' | 'pending_proposal'> & {
+      is_archived: number;
+    }
+  >(
+    `SELECT stage,is_backlogged,workflow_json,pending_proposal,${ticket_is_archived('t')} AS is_archived FROM tickets t WHERE id=?`,
+    [ticket_id],
+  );
   if (ticket === undefined) return null;
   const workflow = JSON.parse(ticket.workflow_json) as TicketWorkflowDefinition;
   return turns.may_start_turn(
@@ -1562,6 +1666,7 @@ function ticket_turn_refusal(
         codec.proposal_from_json(ticket.pending_proposal),
       ),
       is_terminal: !!workflow.stages?.find((stage) => stage.id === ticket.stage)?.is_terminal,
+      is_archived: !!ticket.is_archived,
       is_backlogged: !!ticket.is_backlogged,
       is_blocked: blocks.is_blocked(sql, ticket_id),
     },
@@ -1768,6 +1873,16 @@ export function awaited_ticket_files(
 export function record_files_arrived(tx: TransactionSql, id: string, _: { now: number }): void {
   tx.run('UPDATE tickets SET files_await_machine=0 WHERE id=?', [id]);
 }
+export function record_what_slowed(
+  tx: TransactionSql,
+  id: string,
+  { list }: { now: number; list: readonly string[] },
+): void {
+  tx.run('UPDATE tickets SET slowed_down=? WHERE id=?', [
+    list.length ? JSON.stringify(list) : null,
+    id,
+  ]);
+}
 /** The Ticket whose Worker talks in this conversation, while the note of its move is unread. */
 export function unread_move_note_ticket(sql: ReadSql, conversation_id: string): string | null {
   return (
@@ -1835,6 +1950,36 @@ function reviews_passed_on(t: Ticket, from: string, to: Principal): TicketEdit {
   for (const [stage, p] of Object.entries(t.stage_reviewers))
     if (p?.kind === 'manager' && p.id === from) stage_reviewers[stage] = to;
   return Object.keys(stage_reviewers).length ? { stage_reviewers } : {};
+}
+/**
+ * The Manager is archived or restored, and its Tickets with it. The row of the Manager says so. An
+ * archive takes the rights of every agent of these Tickets, and a review agent that lost its turn
+ * gets its review again after a restore. A restore ends the wait of what the archive dropped.
+ */
+export function follow_manager_archive(
+  tx: TransactionSql,
+  manager_id: string,
+  o: { archived: boolean; now: number },
+): void {
+  if (!o.archived) end_wait(tx, { kind: 'manager', id: manager_id });
+  for (const { id, conversation_id } of tx.all<{ id: string; conversation_id: string | null }>(
+    'SELECT id,conversation_id FROM tickets WHERE manager_id=? ORDER BY id',
+    [manager_id],
+  )) {
+    const ticket = { kind: 'ticket' as const, id };
+    if (!o.archived) {
+      end_wait(tx, ticket);
+      continue;
+    }
+    revoke_agents(tx, { ...ticket, conversation_id }, o.now);
+    // A restart or a move that still waits for its stop finds a newer lifecycle and writes nothing.
+    finish_recipient_lifecycle(tx, ticket, begin_recipient_lifecycle(tx, ticket));
+    if (conversation_id !== null) keep_waiting_messages(tx, conversation_id, ticket);
+    for (const agent of review_agents(tx, id)) {
+      revoke_agents(tx, agent, o.now);
+      review_again(tx, agent);
+    }
+  }
 }
 /** Tickets of another holder that still name this Manager as a Reviewer, in old data. */
 export function tickets_reviewed_from_outside(sql: ReadSql, manager_id: string): string[] {

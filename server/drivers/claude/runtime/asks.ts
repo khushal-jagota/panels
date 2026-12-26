@@ -10,6 +10,7 @@ import * as B from '../../../conversation/backends/contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import type { TurnInFlight, UserQuestion, ParkedPermission, ParkedUserInput } from './turn.ts';
 import { canonical_json, record } from './events.ts';
+import { RUN_A_COMMAND, USE_THE_INTERNET } from '../../core/ask_words.ts';
 import { error_text } from '../../../conversation/backends/failure_summary.ts';
 
 const PERMISSION_OPTIONS = [
@@ -51,6 +52,30 @@ export function user_questions(input: Record<string, unknown>): UserQuestion[] |
     parsed.push({ text, header: asked.header, choices, multi_select: asked.multiSelect });
   }
   return parsed;
+}
+function ask_words(
+  tool_name: string,
+  input: Record<string, unknown>,
+  context: { title?: string; decisionReason?: string },
+): { title: string; detail: string | null; reason: string | null } {
+  const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
+  const command = tool_name === 'Bash' ? text(input.command) : null;
+  if (command !== null)
+    return { title: RUN_A_COMMAND, detail: command, reason: text(input.description) };
+  const site =
+    tool_name === 'SandboxNetworkAccess'
+      ? text(input.host)
+      : tool_name === 'WebFetch'
+        ? text(input.url)
+        : tool_name === 'WebSearch'
+          ? text(input.query)
+          : null;
+  if (site !== null) return { title: USE_THE_INTERNET, detail: site, reason: null };
+  return {
+    title: text(context.title) ?? tool_name,
+    detail: canonical_json(input),
+    reason: text(context.decisionReason),
+  };
 }
 export class ClaudeAsks {
   private count = 0;
@@ -123,20 +148,20 @@ export class ClaudeAsks {
         new B.PermissionAskRaised({
           ask: new B.BackendPermissionAsk({
             ask_id,
-            title: typeof context.title === 'string' && context.title ? context.title : tool_name,
-            detail: canonical_json(tool_input),
-            reason: typeof context.decisionReason === 'string' ? context.decisionReason : null,
-            options: context.suppressAlwaysAllowRule
-              ? [PERMISSION_OPTIONS[0]!, PERMISSION_OPTIONS[1]!]
-              : [
-                  PERMISSION_OPTIONS[0]!,
-                  new PermissionAskOption({
-                    option_id: 'always_allow_this_session',
-                    label: 'Always allow this session',
-                    option_kind: 'allow_always',
-                  }),
-                  PERMISSION_OPTIONS[1]!,
-                ],
+            ...ask_words(tool_name, tool_input, context),
+            // Without a rule from Claude Code, the next command of the same kind asks again.
+            options:
+              context.suppressAlwaysAllowRule || !context.suggestions?.length
+                ? [PERMISSION_OPTIONS[0]!, PERMISSION_OPTIONS[1]!]
+                : [
+                    PERMISSION_OPTIONS[0]!,
+                    new PermissionAskOption({
+                      option_id: 'always_allow_this_session',
+                      label: 'Always allow this session',
+                      option_kind: 'allow_always',
+                    }),
+                    PERMISSION_OPTIONS[1]!,
+                  ],
           }),
         }),
       );
@@ -171,7 +196,15 @@ export class ClaudeAsks {
       answer = {
         behavior: 'allow',
         updatedInput: { ...parked.tool_input },
-        ...(parked.suggestions.length ? { updatedPermissions: [...parked.suggestions] } : {}),
+        // The label of this answer says how long it counts.
+        ...(parked.suggestions.length
+          ? {
+              updatedPermissions: parked.suggestions.map((rule) => ({
+                ...rule,
+                destination: 'session' as const,
+              })),
+            }
+          : {}),
       };
     else if (option_id === 'decline')
       answer = { behavior: 'deny', message: 'User declined tool execution.' };
