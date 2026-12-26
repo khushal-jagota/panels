@@ -50,6 +50,36 @@ struct AppShell: View {
     private var connections: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
 
     var body: some View {
+        followingPlaces
+        .onChange(of: store.serverConnection.banner) { _, banner in
+            if banner == .homeBack { tellHomeIsBack() }
+        }
+        .onChange(of: store.serverConnection.networkAvailable, initial: true) { _, available in
+            Outbox.shared.networkAvailable = available
+            if available, scenePhase == .active {
+                store.resources.resumeActiveReads()
+                Task { await store.refresh(afterWrite: false) }
+            }
+        }
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active { await store.serverConnection.watchNetwork() }
+        }
+        .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
+            guard scenePhase == .active else { return }
+            await Outbox.shared.takeFailedShares()
+            await Outbox.shared.run(api: store.client)
+        }
+        // The Sidebar's cards join the scope first and stay in it, so opening the Sidebar never
+        // changes the stream.
+        .task(id: "\(store.baseURL.absoluteString):\(AppStore.follows(scenePhase))") {
+            store.setNavigationDemand("sidebar", [ViewWindowRequest(section: "rail_parents", limit: NavigationScope.maximumWindowRows)])
+            if AppStore.follows(scenePhase) { await store.run() }
+        }
+    }
+
+    // One chain of modifiers in five parts, from the inside to the outside. As one expression it is
+    // too long for the compiler.
+    private var pages: some View {
         frame.turns(to: beside)
         return GeometryReader { geometry in
             let width = min(geometry.size.width * 0.85, 400)
@@ -65,20 +95,7 @@ struct AppShell: View {
                                             began: edgeDragBegan,
                                             changed: { sidebar.drag($0, width: width) },
                                             ended: { edgeDragEnded(velocity: $0, width: width) }))
-                if beside {
-                    PageGround(sidebar: side).fill(ground, style: FillStyle(eoFill: true))
-                        .ignoresSafeArea().allowsHitTesting(false)
-                    SidebarView(width: side, current: destination, reviewBadge: reviewBadge, beside: true, holder: holder, ticket: openTicketID,
-                                openTicket: { id, manager in go(AppPlace(destination: manager, paths: paths.merging([manager: [.ticket(id)]]) { $1 })) },
-                                select: select, openSettings: openSettings, openConnections: openConnections)
-                        .frame(width: side).background(ground)
-                        .ignoresSafeArea()
-                    if fold == nil {
-                        SidebarGrip(width: side, resize: resizeBeside, ended: { savedBesideWidth = Double(besideWidth ?? side) })
-                            .frame(width: 24).offset(x: side - 8)
-                            .ignoresSafeArea()
-                    }
-                }
+                if beside { staying(width: side, folded: fold != nil) }
                 if !beside, sidebar.shown {
                     SidebarOverlay(presentation: sidebar, width: width, current: destination, reviewBadge: reviewBadge,
                                    select: select, openSettings: openSettings, openConnections: openConnections, close: closeSidebar,
@@ -99,6 +116,10 @@ struct AppShell: View {
                 sidebar.fit(width: width)
             }
         }
+    }
+
+    private var watchingUpdates: some View {
+        pages
         .task {
             while !Task.isCancelled {
                 updateRequired = NativeBuildGate.requiresUpdate(store.baseURL)
@@ -130,6 +151,10 @@ struct AppShell: View {
             do { try await Task.sleep(for: .seconds(max(0, hold))) } catch { return }
             store.sidebarCards.expire(id)
         }
+    }
+
+    private var takingNotifications: some View {
+        watchingUpdates
         .allowsHitTesting(!store.contentCovered)
         .accessibilityHidden(store.contentCovered)
         .environment(savedReviewWork)
@@ -148,6 +173,10 @@ struct AppShell: View {
         .alert("Notification", isPresented: Binding(get: { notifications.routingError != nil }, set: { if !$0 { notifications.routingError = nil } })) {
             Button("OK") { notifications.routingError = nil }
         } message: { Text(notifications.routingError ?? "") }
+    }
+
+    private var followingReview: some View {
+        takingNotifications
         .onChange(of: ReviewSavedWork.Key(server: LocalStore.server(store.baseURL), revision: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))), initial: true) { _, key in
             savedReviewWork.refresh(key.server)
             let url = store.baseURL
@@ -170,6 +199,10 @@ struct AppShell: View {
                 saveWorkerTypes()
             }
         }
+    }
+
+    private var followingPlaces: some View {
+        followingReview
         // Khushal chose that a destination change gives a selection haptic, and that pushes and
         // back navigation give a light impact. One observer, because Settings and a notification
         // change both at once.
@@ -198,30 +231,6 @@ struct AppShell: View {
         .modifier(SharePortraits())
         .modifier(SidebarPictures())
         .modifier(RowActionSheets(actions: rowActions, store: store))
-        .onChange(of: store.serverConnection.banner) { _, banner in
-            if banner == .homeBack { tellHomeIsBack() }
-        }
-        .onChange(of: store.serverConnection.networkAvailable, initial: true) { _, available in
-            Outbox.shared.networkAvailable = available
-            if available, scenePhase == .active {
-                store.resources.resumeActiveReads()
-                Task { await store.refresh(afterWrite: false) }
-            }
-        }
-        .task(id: scenePhase == .active) {
-            if scenePhase == .active { await store.serverConnection.watchNetwork() }
-        }
-        .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
-            guard scenePhase == .active else { return }
-            await Outbox.shared.takeFailedShares()
-            await Outbox.shared.run(api: store.client)
-        }
-        // The Sidebar's cards join the scope first and stay in it, so opening the Sidebar never
-        // changes the stream.
-        .task(id: "\(store.baseURL.absoluteString):\(AppStore.follows(scenePhase))") {
-            store.setNavigationDemand("sidebar", [ViewWindowRequest(section: "rail_parents", limit: NavigationScope.maximumWindowRows)])
-            if AppStore.follows(scenePhase) { await store.run() }
-        }
     }
 
     private func tellHomeIsBack() {
@@ -316,6 +325,26 @@ struct AppShell: View {
         let owner: AvatarOwner = if case .manager(let id) = holder { .manager(id) } else { .chief }
         let look = AvatarDrafts.shared.shown(owner, in: store.resources.handle(AvatarResources.all).value)
         return PanelsTheme.Web.pageGround(PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")], scheme: colorScheme)
+    }
+
+    @ViewBuilder private func staying(width side: CGFloat, folded: Bool) -> some View {
+        PageGround(sidebar: side).fill(ground, style: FillStyle(eoFill: true))
+            .ignoresSafeArea().allowsHitTesting(false)
+        SidebarView(width: side, current: destination, reviewBadge: reviewBadge, beside: true, holder: holder, ticket: openTicketID,
+                    openTicket: { id, manager in
+                        var next = place
+                        next.paths[manager] = [.ticket(id)]
+                        next.destination = manager
+                        go(next)
+                    },
+                    select: select, openSettings: openSettings, openConnections: openConnections)
+            .frame(width: side).background(ground)
+            .ignoresSafeArea()
+        if !folded {
+            SidebarGrip(width: side, resize: resizeBeside, ended: { savedBesideWidth = Double(besideWidth ?? side) })
+                .frame(width: 24).offset(x: side - 8)
+                .ignoresSafeArea()
+        }
     }
 
     private func resizeBeside(_ next: CGFloat) {

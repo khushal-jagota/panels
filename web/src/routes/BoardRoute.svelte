@@ -553,7 +553,7 @@
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
         <div tabindex="0" class="rail-grip" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" aria-valuemin={RAIL_MIN_WIDTH} aria-valuemax={RAIL_MAX_WIDTH} aria-valuenow={Math.round(measuredRailWidth)} onpointerdown={resizePointer} onpointermove={resizeMove} onpointerup={() => resizing = false} onpointercancel={() => resizing = false} onlostpointercapture={() => resizing = false} onkeydown={resizeKey} ondblclick={() => setWidth(null)}></div>
         <!-- The page's place in the window. The page and its copies move in it: a phone's pages (lib/phone), and the page swipe of the Mac app. -->
-        <div class="page-frame" bind:this={pageFrame} inert={phoneSidebarOpen}>
+        <div class="page-frame" data-page-frame bind:this={pageFrame} inert={phoneSidebarOpen}>
         <section
           class:board-workspace-right--destination={Boolean(externalPane)}
           class:board-workspace-right--ticket={Boolean(opening.markedTicketId)}
@@ -631,6 +631,7 @@
   }
   /* The page swipe (lib/pageSwipe). The copies stand under the page while it slides off them, and
      over it while the next page arrives behind them. The layer is empty at any other time. */
+  .page-frame > :global(.media-viewer) { position:absolute; }
   .page-copies { position:absolute; inset:0; z-index:1; contain:strict; pointer-events:none; }
   .page-copies:empty { display:none; }
   .page-frame:global(:is([data-page-swipe="back"], [data-page-swipe-plain])) .board-workspace-right { z-index:2; }

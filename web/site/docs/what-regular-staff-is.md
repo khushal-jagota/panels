@@ -1,55 +1,79 @@
 ---
-description: An app that runs many AI agents for you, and brings you only what needs you.
+description: A Mac app where AI agents work for you like staff, so that you work at a higher level.
 ---
-Regular Staff is an app that runs AI agents for you. It is not a new AI. It runs agents that you may know already, such as Claude Code and Codex, with your own account.
+Regular Staff is a Mac app where AI agents work for you like staff. Run them on your Mac, on your other computers and in the cloud, all from the same app. They get work done day and night, and you step in where you want to.
 
-You give them work. They do it on your own computer, many at the same time, and come to you when they need a decision. It is for you if you want several pieces of work to move at once, without watching each one.
+So you work at a higher level, and go into the detail only where you are needed or want to be. More gets done, and you have to do less.
 
-## Why it exists
+An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day in ten chats, and each new agent can give you less than the one before. Good staff is different. They know what you want, see what has to be done, check each other's work, and come to you with the few things that only you can decide.
 
-One agent is easy to follow. You ask, you wait, you read the answer.
+## You work at a higher level
 
-Ten agents are not. One is finished and waits for you. One has a question. One went the wrong way an hour ago. To find out which, you open each chat and read. The agents do the work, and you spend your day watching them.
+You decide what matters and what good looks like. Your staff takes care of the rest: which job comes first, how it is done, and if it is right.
 
-Regular Staff gives each agent a job and follows the work. It brings a piece of work to you when it needs you.
+That does not put you far away from the work. If the look of a page matters to you, you are with the agent that designs it, and you change it until you like it. If you want to know why an answer says what it says, you open it and ask. You go as deep as you like, and come back up when you are done.
 
-## How it works
+## Your staff can do almost anything, almost anywhere
 
-Your agents work like a staff, in three roles:
+Expect what you expect from a person who works for you: a finished change in your code, an answered customer, a plan for a trip, an idea, a dashboard that updates by itself. They work with the AI agents that you already use, such as Claude Code or Codex, with your own account. They can start at a set time, or when something happens.
 
-- [[The Boss]] is at the top. Tell it what you want, and it finds the right place for the work.
-- A [[Managers|Manager]] looks after one line of work, such as your app or a product launch.
-- A [[Workers|Worker]] does one piece of work, and nothing else.
+They also find the work. Your staff can read what your users write and what your error reports say, find the bugs behind it, put the worst first, and get them repaired. See [[What your staff can do]].
 
-Here is one change to your app, from start to finish. It uses the Coding [[Packages|package]], and you chose to approve two things: the plan and the result.
+## One place for accounts and permissions
 
-You write to The Boss: "Let people reset their password from the app."
+You connect an account once, such as your mail, your calendar or your code, and choose how it is used: all of it, or only a part. Every agent then starts with that, whichever AI it is and whichever computer it works on. You can connect [[What you can connect|more than 1,700 services]]. See [[Connections]].
 
-1. The Boss gives the task to the Manager of your app.
-2. The Manager starts a Worker, and tells it what you want and why.
-3. The Worker reads your code and hands in a short plan. You read it and say yes.
-4. The Worker makes the change, checks it, and shows you the result. You say yes again.
-5. The change goes into your code, and the Worker is done.
+## You set it up by talking
 
-You asked once and made two decisions. In between, you did something else.
+It is as simple as talking to a person in your team. Say what you want, and they work out the rest: from what is there already, such as your earlier mail, and from a question when only you know the answer. Or tell them exactly how you want it done. You do not need a package. See [[You set it up by talking]].
 
-Your agents can also work with your mail, your calendar or your code on GitHub. You [[Connections|connect an account]] once, every agent can use it, and you decide what must wait for you.
+You begin with [[The Boss]]. It is your first Manager and your main one, the Manager of the Managers. Each [[Managers|Manager]] looks after one line of work, and a [[Workers|Worker]] does one piece of it.
 
-## You choose when work stops for you
+## The app is designed for a clear head
 
-Each step that ends with a result is a [[Stages|stage]]. You choose which stages need your yes. A Manager can check the others for you, or they go on by themselves.
+Twenty agents can be harder on you than one, if you must follow them all. So we designed the whole app around what you have to hold in your head:
 
-Every decision that waits for you is in one place, [[Review]]. You can use Regular Staff in the Mac app, in a browser and in the [[iPhone|iPhone app]], so you can start something at your desk and approve it on the train. You can also look at any piece of work at any time.
+- **One thing at a time.** What needs you is in one place, one card after the other, with the work itself in front of you.
+- **The point first.** Agents write to you in short, plain words, and a proposal can show the choice, the reason and the cost in the same place each time.
+- **Quiet when nothing needs you.** Work in progress is gray. Color means that something is for you.
+- **You know who it is.** Each Manager has its own character and color, and a page that shows how its work goes.
 
-## What you need
+You answer, and then you do not think about it any more. So one more agent does not have to mean one more thing to follow. See [[How Regular Staff reduces cognitive load]].
 
-Regular Staff is free. You pay only your AI company, on your own plan.
+## The work gets good before you see it
 
-- **A computer for the agents.** Your own Mac is enough to start, with Apple silicon and macOS 15 or newer. It must be on while the agents work. [[Does my computer have to stay on?|Read why]]. A Linux server works too.
-- **An account with an AI company.** Use the one that you have, for example with Claude or ChatGPT.
+Each kind of work has its own steps. A Manager, or another agent that did not do the work, checks the result and sends it back until it is right. See [[How the work gets good]].
 
-Your work stays on your computer. An agent sends its AI company what it needs to answer, as it does when you use it without Regular Staff. [[Privacy and security]] says more, and [[Permissions]] says what an agent can reach.
+## They need you less over time, and you keep control
+
+Tell a Manager one time how you want something, in its chat, and it writes that down. It uses it in the next job, also when that job is a little different, and asks you when something is really new.
+
+Say that guests write to you at all hours. At first, the answers wait for your yes. When you like what you see, you can let the Manager send them, also at 3 in the morning, and look at a few now and then if you want to. You choose what you see and what waits for you, and you can change it any day. See [[How Regular Staff becomes more autonomous without you losing control]].
+
+## What we believe
+
+This is the best way that we know to work with many agents. We believe that you can run about five times as many agents as you do now, without getting less from each one, that the work comes back at a very high quality, and that you read less and keep less in your head.
+
+## Is it for you?
+
+**You want something that just works.** Say what you want, and check only what you care about. Your staff finds the way.
+
+**You want to build a factory.** Tune one kind of work: its steps, who checks them, when it starts and what it can use, until almost all of it runs by itself.
+
+The first person gets there too. The Manager only needs a little longer, because it works out the steps for you.
+
+## How you run it
+
+You download the app, and it sets up the rest. Regular Staff is free, and your agents use your own AI plan.
+
+- **On your Mac.** Your agents work with your files and apps, while the Mac is awake. Any Mac with an Apple chip (M1 or later) and macOS 15 or newer runs it.
+- **In the cloud.** Your agents work day and night with your laptop closed. You rent a server, and the app sets it up from your Mac. See [[Does my computer have to stay on?]]
+- **On more of your computers.** Link them together, and your agents work across all of them. See [[More machines]].
+- **On a cloud computer for one task.** Ask for it, and Regular Staff makes one. It goes away when the task is done. See [[Cloud computers]].
+- **With the AI account that you have,** for example with Claude or ChatGPT. [[AI accounts]] shows which ones work.
+
+You can give work and answer from a browser or your [[iPhone]]. Your agents get on with the job, and [[Permissions|you choose what they ask you first]]. Your work stays with you, on your Mac or your own server. An agent sends its AI company what it needs to answer, as it does in any other app. [[Privacy and security]] says more.
 
 ## Where to go next
 
-[[Install it]], see how [[Ship a change to your code|one change goes from an idea to finished code]], or read about [[Review]], the part that you will use most.
+[[Install it]], and then choose [[Your first piece of work]].
