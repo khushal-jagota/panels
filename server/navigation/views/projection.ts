@@ -17,6 +17,7 @@ import { binaryCompare, sortKey } from './ordering.ts';
 import {
   canonicalReviewAddress,
   messageWaitingSince,
+  parentManagerSettled,
   record,
   ticketReviewMessage,
   reviewOwnerIsLive,
@@ -51,7 +52,8 @@ function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
   if (kind === 'ticket') {
     const message = ticketReviewMessage(sql, id, value);
     const waiting = message ? [message.waiting_since] : [];
-    if (eligibleForOwnerReview(value)) waiting.push(Number(value.proposal_created_at));
+    if (eligibleForOwnerReview(value, parentManagerSettled(sql, value)))
+      waiting.push(Number(value.proposal_created_at));
     const ask = askWaitingSince(sql, kind, value, value.conversation_id);
     if (ask !== null) waiting.push(ask);
     return waiting.length ? [Math.min(...waiting)] : [];

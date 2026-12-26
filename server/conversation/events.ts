@@ -1,5 +1,8 @@
 import type { Principal } from '../core/contracts.ts';
-import type { CredentialRequestRowBody } from '../shared/conversationView.ts';
+import type {
+  ConnectionCardRowBody,
+  CredentialRequestRowBody,
+} from '../shared/conversationView.ts';
 import type { MessageContent, MessageImage, MessageFile } from './message_content.ts';
 import {
   AnswerFate,
@@ -12,6 +15,7 @@ import type { RefusalCode } from './contracts.ts';
 
 export const ConversationEventKind = {
   credential_request: 'credential_request',
+  connection_card: 'connection_card',
   prompt: 'prompt',
   agent_turn_started: 'agent_turn_started',
   background_task_started: 'background_task_started',
@@ -225,6 +229,8 @@ export class PromptEventPayload {
   readonly reconciles_sequence: number | null;
   readonly system_generated: boolean;
   readonly step_decisions: readonly StepDecision[];
+  /** How many pages the memory brought. Only the prompt that holds them has a number. */
+  readonly memory_pages: number | null;
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -237,6 +243,7 @@ export class PromptEventPayload {
     reconciles_sequence?: number | null;
     system_generated?: boolean;
     step_decisions?: readonly StepDecision[];
+    memory_pages?: number | null;
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -253,6 +260,7 @@ export class PromptEventPayload {
       values.reconciles_sequence === undefined ? null : values.reconciles_sequence;
     this.system_generated = values.system_generated === undefined ? false : values.system_generated;
     this.step_decisions = values.step_decisions ?? [];
+    this.memory_pages = values.memory_pages ?? null;
   }
 }
 
@@ -615,6 +623,8 @@ export class UserInputAnsweredEventPayload {
    * which carries no selections. A row without the tag is an answer, so older rows read
    * correctly. Decline is never inferred from an empty `answers`. */
   readonly user_input_action: UserInputAction;
+  /** Null for a decline, and in rows from before the sender was saved. */
+  readonly answered_by: Principal | null;
   constructor(values: {
     request_id: string;
     answers: readonly UserInputAnswer[];
@@ -622,6 +632,7 @@ export class UserInputAnsweredEventPayload {
     answer_id?: string | null;
     operation_id?: string | null;
     user_input_action?: UserInputAction;
+    answered_by?: Principal | null;
   }) {
     this.request_id = values.request_id;
     this.answers = values.answers;
@@ -629,6 +640,7 @@ export class UserInputAnsweredEventPayload {
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
     this.user_input_action = values.user_input_action ?? UserInputAction.answer;
+    this.answered_by = values.answered_by ?? null;
   }
 }
 
@@ -721,17 +733,21 @@ export class TurnEndedEventPayload {
   readonly automatic_compaction_result: AutomaticCompactionResult | null;
   /** The saved session identifier is gone, so only a new conversation can continue. */
   readonly saved_session_missing: boolean;
+  /** Only a new sign-in at the home helps. */
+  readonly sign_in_needed: boolean;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
     automatic_compaction_result?: AutomaticCompactionResult | null;
     saved_session_missing?: boolean;
+    sign_in_needed?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
     this.automatic_compaction_result =
       values.automatic_compaction_result === undefined ? null : values.automatic_compaction_result;
     this.saved_session_missing = values.saved_session_missing ?? false;
+    this.sign_in_needed = values.sign_in_needed ?? false;
   }
 }
 
@@ -795,6 +811,14 @@ export class CredentialRequestEventPayload {
   }
 }
 
+export class ConnectionCardEventPayload {
+  readonly kind = ConversationEventKind.connection_card;
+  readonly card: ConnectionCardRowBody;
+  constructor(values: { card: ConnectionCardRowBody }) {
+    this.card = values.card;
+  }
+}
+
 export class AgentMessageDeltaFrame {
   readonly text_delta: string;
   constructor(values: { text_delta: string }) {
@@ -820,6 +844,7 @@ export type ConversationEventPayload =
   | BackgroundTaskStartedEventPayload
   | BackgroundTaskEndedEventPayload
   | CredentialRequestEventPayload
+  | ConnectionCardEventPayload
   | PromptEventPayload
   | PromptDeliveryRefusedEventPayload
   | PromptDeliveryUncertainEventPayload

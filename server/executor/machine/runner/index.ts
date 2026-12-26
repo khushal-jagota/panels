@@ -1,3 +1,5 @@
+import type { GitHubCaller } from '../../../github/relay/machine.ts';
+import { MachinePermissionDenied } from './contracts.ts';
 import { repeat_open_cleanups } from '../../../worker_supervision/index.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import { SHOWN_NAMES } from '../../../files/logic/name_list.ts';
@@ -114,6 +116,7 @@ export class MachineRunner implements MachineRunnerContract {
       mirror_root: join(paths.root, 'cache', 'git-mirrors'),
       workspace_lock,
       workspace_git: options.workspace_git,
+      github: options.native.github,
       supervision: options.cleanup.runtime,
       child_processes: options.child_processes,
       publication,
@@ -127,13 +130,14 @@ export class MachineRunner implements MachineRunnerContract {
       state,
       sources,
       publication,
-      machine_credential: options.machine_credential,
+      secrets: options.secrets,
       supports_agent_turns: options.supports_agent_turns,
       supports_native_timers: options.supports_native_timers,
       confirm_agent_turn: options.confirm_agent_turn,
     });
     const retirement = new MachineRetirement({ native_children: native, state, sources });
     const commands = new MachineCommandService({
+      secrets: options.secrets,
       report_failure: options.native.report_failure,
       incarnation: options.incarnation,
       native_children: native,
@@ -299,7 +303,7 @@ export class MachineRunner implements MachineRunnerContract {
     });
   }
   ticket_code(request: TicketCodeRequest, signal: AbortSignal): Promise<TicketCodeResult> {
-    const { native, workspace_git, pull_requests } = this.options;
+    const { native, workspace_git } = this.options;
     return answer_ticket_code(request, signal, {
       ticket_folders: native.paths.ticket_folders,
       workspace_lock: this.workspace_lock,
@@ -308,7 +312,6 @@ export class MachineRunner implements MachineRunnerContract {
         mirror_root: join(native.paths.root, 'cache', 'git-mirrors'),
       },
       tell_worker: (ticket_id, words) => this.native_children.tell_worker(ticket_id, words),
-      pull_requests,
     });
   }
   /** The home stays as it is, so its agent can work during the first pass. */
@@ -518,6 +521,17 @@ export class MachineRunner implements MachineRunnerContract {
     this.assert_admission();
     return this.native_children.authenticate(child_id, capability);
   }
+  /** Who sends a GitHub request: a running agent, a running command, or nobody. */
+  github_caller(id: string, secret: string): GitHubCaller | null {
+    const command_run = this.command_runs.identify(id, secret);
+    if (command_run) return { child: null, command_run };
+    try {
+      return { child: this.authenticate(id, secret).reference, command_run: null };
+    } catch (error) {
+      if (error instanceof MachinePermissionDenied) return null;
+      throw error;
+    }
+  }
   withdraw(command_id: string): boolean {
     return this.commands.withdraw(command_id);
   }
@@ -540,6 +554,9 @@ export class MachineRunner implements MachineRunnerContract {
   }
   working_turns() {
     return this.maintenance.working_turns();
+  }
+  works(): boolean {
+    return this.maintenance.works();
   }
   quiesce(signal: AbortSignal) {
     return this.maintenance.quiesce(signal);

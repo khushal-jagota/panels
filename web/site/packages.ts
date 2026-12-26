@@ -2,7 +2,8 @@ import { animate, face, load_characters, paint_characters, picture } from "./cha
 import { html, Html, markdown } from "./html";
 import { example_cards, read_cards, read_inside, type Card, type Inside, type Stage, type Worker } from "./list";
 
-const INSTALL = "https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md";
+const DOWNLOAD = "https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg";
+const GUIDE = "./docs/install-it";
 const OWN = "own", INSTRUCTIONS = "instructions";
 
 const icon = (path: string, kind = "") => new Html(`<svg class="${kind}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`);
@@ -65,8 +66,8 @@ function inside_text({ how_it_works, responsible_for, workers, instructions }: I
 function package_text(card: Card): Html {
   const soon = card.example?.coming_soon;
   return html`<div class="inside">${picture(card, 300, 2.9, "hero-pic")}<div class="ihead"><h2>${card.title}${seal(card)}</h2>${
-    soon ? html`<span class="soon">Coming soon</span>` : html`<a class="btn" href="${INSTALL}">Get Regular Staff</a>`}</div><p class="iline">${card.line}</p>${
-    soon ? null : html`<p class="have">Have it already? Add it in <b>Settings</b>, <b>Packages</b>.</p>`}<div class="body"></div></div>`;
+    soon ? html`<span class="soon">Coming soon</span>` : html`<a class="felt-key" href="${DOWNLOAD}">Download for macOS</a>`}</div><p class="iline">${card.line}</p>${
+    soon ? null : html`<p class="have">For Apple Silicon Macs with macOS 15 or newer. On Linux? <a href="${GUIDE}">Read the install guide</a>.</p><p class="have">Have it already? Add it in <b>Settings</b>, <b>Packages</b>.</p>`}<div class="body"></div></div>`;
 }
 const MAKE = html`<div class="make"><h2>Make your own</h2><p>In Regular Staff, tell one of your Managers this. It writes the package, and you decide if other people can add it.</p><span class="say">Turn yourself into a package.</span></div>`;
 async function draw_detail(): Promise<void> {

@@ -326,6 +326,7 @@ test('Another machine declares its setup while its start is open, and a withdraw
       const values = worker_resolve(database, ticket);
       const start = {
         ...values,
+        account_id: undefined,
         conversation_id,
         role_materials: {
           ...values.role_materials,

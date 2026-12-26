@@ -1,6 +1,5 @@
 <script lang="ts">
-  import type { ShellUtility } from "../lib/shellDestinations";
-  let { name }: { name: ShellUtility | "settled" } = $props();
+  let { name }: { name: "review" | "usage" | "vps" | "settings" | "settled" } = $props();
 </script>
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   {#if name === "review"}<path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5" /><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z" />

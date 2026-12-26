@@ -43,7 +43,9 @@ afterEach(() => {
 function home() {
   const database = fixture();
   database.write((tx) => {
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    );
     for (const machine_id of [ORIGINAL_MAC_MACHINE_ID, HOME_MACHINE_ID])
       tx.run(
         'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,1,?)',
@@ -164,7 +166,7 @@ async function check_folder_removal() {
   const warnings: string[] = [];
   const folders = new DeletedManagerFolders({
     paths,
-    folders_are_served: () => served,
+    keeps_folders: () => served,
     client: {
       async deleted_manager_ids(ids) {
         asked.push(ids);

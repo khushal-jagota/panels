@@ -6,7 +6,15 @@ import type {
   ReviewActivityContent,
   PhoneReviewActivity,
 } from '../contracts.ts';
-import { LIVE_ACTIVITY_LIFETIME_SECONDS, LIVE_ACTIVITY_RETRY_SECONDS } from '../config.ts';
+import {
+  LIVE_ACTIVITY_GENERATION_AHEAD_SECONDS,
+  LIVE_ACTIVITY_LIFETIME_SECONDS,
+  LIVE_ACTIVITY_RETRY_SECONDS,
+} from '../config.ts';
+
+/** False for a number that no home with a correct clock gives. A next card needs a higher one. */
+export const is_possible_generation = (generation: number, now: number): boolean =>
+  generation <= (now + LIVE_ACTIVITY_GENERATION_AHEAD_SECONDS) * 1000;
 
 /** Callback order never establishes which activity is newer. */
 export function newest_review_activity(
@@ -34,6 +42,9 @@ export function plan_live_activity(
   if (device.pending_attempt_id !== null) return null;
   if (device.last_attempt_at !== null && now - device.last_attempt_at < LIVE_ACTIVITY_RETRY_SECONDS)
     return null;
+  const generation = is_possible_generation(device.generation, now) ? device.generation : 0;
+  // An end does not wait, because the service permits 50 of them above its limit.
+  const waits = device.next_attempt_at !== null && now < device.next_attempt_at;
   const content: ReviewActivityContent = {
     count: cards.length,
     skipped: cards.filter((card) => card.skipped).length,
@@ -44,7 +55,8 @@ export function plan_live_activity(
       device.phase === 'ending' ||
       (device.started_at !== null && now - device.started_at >= LIVE_ACTIVITY_LIFETIME_SECONDS)
     )
-      return { kind: 'end', token: device.update_token, content, generation: device.generation };
+      return { kind: 'end', token: device.update_token, content, generation };
+    if (waits) return null;
     const known = device.last_cards;
     const shown = cards.map(shown_card);
     if (
@@ -57,9 +69,10 @@ export function plan_live_activity(
       known === null ? [] : cards.filter((card) => !card.skipped && !known.includes(card.key));
     const arrived = added.at(-1);
     if (arrived) content.arrivedTitle = notification_label(arrived.title);
-    return { kind: 'update', token: device.update_token, content, generation: device.generation };
+    return { kind: 'update', token: device.update_token, content, generation };
   }
   if (
+    !waits &&
     cards.length &&
     device.can_start &&
     device.phase === 'clear' &&
@@ -69,7 +82,7 @@ export function plan_live_activity(
       kind: 'start',
       token: device.push_to_start_token,
       content,
-      generation: Math.max(now * 1000, device.generation + 1),
+      generation: Math.max(now * 1000, generation + 1),
     };
   return null;
 }

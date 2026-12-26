@@ -6,6 +6,7 @@ import SwiftUI
     var baseURL: URL
 #if canImport(UIKit)
     let chatPreviews = ChatPreviews()
+    let connectionCatalog = ConnectionCatalog()
 #endif
     private let session: URLSession
     @ObservationIgnored private var live: LiveSocket
@@ -343,6 +344,7 @@ import SwiftUI
         guard !sameHome else { return }
 #if canImport(UIKit)
         chatPreviews.reset()
+        connectionCatalog.reset()
 #endif
         sidebarCards = SidebarCards()
         for id in archives.leaving.union(archives.failures.keys) { archives.forget(id) }

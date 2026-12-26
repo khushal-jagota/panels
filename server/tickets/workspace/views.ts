@@ -1,3 +1,4 @@
+import { cloud_view } from '../../cloud/view.ts';
 import { createHash } from 'node:crypto';
 import { reviewChoices } from '../logic/review_choices.ts';
 import type { WorkspaceFieldBody, WorkspaceTicket } from '../../shared/ticketWorkspace.ts';
@@ -9,6 +10,7 @@ import { blocker_summary } from '../data/blocks.ts';
 import { filed_card, filed_text_sha256, live_pages } from '../data/filed_texts.ts';
 import {
   broken_ticket,
+  github_wait,
   blocker_summary_json,
   review_conversations,
   ticket_json,
@@ -64,7 +66,9 @@ export function workspace_ticket(
     gate = definition.stages.find((s) => s.id === ticket.stage)?.gating_field;
   const detail: Record<string, unknown> = {
       ...ticket_json(ticket),
+      ...github_wait(sql, ticket),
       machine_name: ticket_machine_name(sql, ticket),
+      cloud: cloud_view(sql, ticket.machine_id),
     },
     pending = detail.pending_proposal as Record<string, unknown> | null,
     workflow = detail.workflow as { guidance?: string; stages: Record<string, unknown>[] };

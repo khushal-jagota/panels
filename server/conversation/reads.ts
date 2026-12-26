@@ -38,13 +38,14 @@ export function read_conversation_state(
   const record = sql.get<{
     machine_id: string;
     backend_key: BackendInstanceId;
+    account_id: string;
     model: string | null;
     reasoning_effort: string | null;
     workspace_folder: string;
     workspace_path_policy: WorkspacePathPolicy;
     owner_read_through_sequence: number;
   }>(
-    'SELECT machine_id,backend_key,model,reasoning_effort,workspace_folder,workspace_path_policy,' +
+    'SELECT machine_id,backend_key,account_id,model,reasoning_effort,workspace_folder,workspace_path_policy,' +
       'owner_read_through_sequence FROM conversations WHERE conversation_id=?',
     [conversation_id],
   );
@@ -58,6 +59,7 @@ export function read_conversation_state(
     conversation_id,
     machine_id: record.machine_id,
     backend_key: record.backend_key,
+    account_id: record.account_id,
     supports_steer: input.steering_backends.includes(record.backend_key),
     model: record.model,
     reasoning_effort: record.reasoning_effort,

@@ -186,21 +186,30 @@ struct ViewPendingAsk: Codable, Equatable, Sendable {
     let permission: ReviewAskState.Permission?
     let userInput: ReviewAskState.UserInput?
     let keyRequest: ConversationBody?
-    private enum CodingKeys: String, CodingKey { case kind, request }
-    init(permission: ReviewAskState.Permission? = nil, userInput: ReviewAskState.UserInput? = nil, keyRequest: ConversationBody? = nil) {
-        self.permission = permission; self.userInput = userInput; self.keyRequest = keyRequest
+    /// A connection card of a type that this app does not know.
+    let unknownCard: ConversationBody?
+    private enum CodingKeys: String, CodingKey { case kind, request, card }
+    init(permission: ReviewAskState.Permission? = nil, userInput: ReviewAskState.UserInput? = nil, keyRequest: ConversationBody? = nil, unknownCard: ConversationBody? = nil) {
+        self.permission = permission; self.userInput = userInput; self.keyRequest = keyRequest; self.unknownCard = unknownCard
     }
     /// An ask this build cannot read never makes the whole view unreadable.
     init(from decoder: Decoder) throws {
         let container = try? decoder.container(keyedBy: CodingKeys.self)
         let kind = try? container?.decode(String.self, forKey: .kind)
-        permission = kind == "permission" ? try? ReviewAskState.Permission(from: decoder) : nil
+        let card = kind == "connection_card" ? try? container?.decode(ConversationBody.self, forKey: .card) : nil
+        unknownCard = card?.card?.isKnown == false ? card : nil
+        permission = switch kind {
+        case "permission": try? ReviewAskState.Permission(from: decoder)
+        case "connection_card": card?.connectionPermission
+        default: nil
+        }
         userInput = kind == "user_input" ? try? ReviewAskState.UserInput(from: decoder) : nil
         keyRequest = kind == "credential_request" ? try? container?.decode(ConversationBody.self, forKey: .request) : nil
     }
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        if let permission { try container.encode("permission", forKey: .kind); try permission.encode(to: encoder) }
+        if let card = permission?.connection ?? unknownCard { try container.encode("connection_card", forKey: .kind); try container.encode(card, forKey: .card) }
+        else if let permission { try container.encode("permission", forKey: .kind); try permission.encode(to: encoder) }
         else if let userInput { try container.encode("user_input", forKey: .kind); try userInput.encode(to: encoder) }
         else if let keyRequest { try container.encode("credential_request", forKey: .kind); try container.encode(keyRequest, forKey: .request) }
     }

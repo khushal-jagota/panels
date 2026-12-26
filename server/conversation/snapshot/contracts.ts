@@ -94,10 +94,17 @@ export interface BackendCardRead {
   readonly read_at: Date | null;
   readonly refresh_failure: { readonly failed_at: Date; readonly reason: string } | null;
 }
+/** Bytes on the disk. The total is the size that the vendor published. */
+export type InstallProgress = {
+  readonly installed_bytes: number;
+  readonly total_bytes: number;
+};
 export interface BackendUpdateResult {
   readonly outcome: 'succeeded' | 'unchanged' | 'failed' | 'queued' | 'cancelled';
   readonly update_id?: string;
   readonly workers?: number;
+  /** Absent: this install, or an older machine, cannot tell. */
+  readonly progress?: InstallProgress;
   readonly detail: string;
   readonly output_tail: string;
 }
@@ -111,6 +118,7 @@ export interface ProbeCommandOptions extends Pick<
   'timeout_seconds' | 'signal' | 'environment_overrides'
 > {
   readonly home?: DriverManifest['home'];
+  readonly progress?: (progress: InstallProgress | undefined) => void;
 }
 export interface BackendProbeEnvironment {
   site_updater?(path: string): readonly string[] | undefined;
@@ -154,9 +162,21 @@ export interface SnapshotOptions {
   readonly refresh?: boolean;
   readonly discover_update_advisory?: boolean;
 }
+/** One login of each program. */
 export interface BackendSnapshotSource {
   retained(backend_key: BackendInstanceId): BackendSnapshot | null;
   snapshot(backend_key: BackendInstanceId, options?: SnapshotOptions): Promise<BackendSnapshot>;
+}
+export interface AccountSnapshotOptions extends SnapshotOptions {
+  readonly account_id: string;
+}
+/** Every login of each program on one machine. */
+export interface AccountSnapshotSource {
+  retained(backend_key: BackendInstanceId, account_id: string): BackendSnapshot | null;
+  snapshot(
+    backend_key: BackendInstanceId,
+    options: AccountSnapshotOptions,
+  ): Promise<BackendSnapshot>;
 }
 export interface BackendSnapshotServiceContract extends BackendSnapshotSource {
   snapshots(options?: SnapshotOptions): Promise<readonly BackendSnapshot[]>;
@@ -173,7 +193,7 @@ export interface BackendInstaller {
    */
   install_backend(
     backend_key: BackendInstanceId,
-    options?: { signal?: AbortSignal },
+    options?: Pick<ProbeCommandOptions, 'signal' | 'progress'>,
   ): Promise<BackendUpdateResult>;
 }
 export interface BackendHttpRuntime {

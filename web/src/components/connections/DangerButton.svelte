@@ -1,0 +1,25 @@
+<script lang="ts">
+  import { onDestroy } from "svelte";
+  import Button from "../Button.svelte";
+
+  /* Asks once more, in place, before it removes something. */
+  let { label, question, busy, armed = $bindable(false), onconfirm }: { label: string; question: string; busy?: string | null; /** It asks now. */ armed?: boolean; onconfirm: () => void } = $props();
+  const CALM_MS = 4000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function calm(): void { clearTimeout(timer); armed = false; }
+  function press(): void {
+    if (armed) { calm(); onconfirm(); return; }
+    armed = true;
+    timer = setTimeout(calm, CALM_MS);
+  }
+  onDestroy(calm);
+</script>
+
+<span class="danger" class:armed><Button variant="ghost" disabled={!!busy} onclick={press} onblur={calm}>{busy || (armed ? question : label)}</Button></span>
+
+<style>
+  .danger { display:flex; margin-right:calc(-1 * var(--button-pad-x)); }
+  .danger :global(.button:not(:disabled)) { color:var(--accent-error) !important; }
+  .danger.armed { margin-right:0; }
+  .danger.armed :global(.button) { background:color-mix(in srgb, var(--accent-error) 14%, transparent); }
+</style>

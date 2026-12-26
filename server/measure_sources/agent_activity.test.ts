@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import { registerArea } from '../core/authority/register.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
-import { create_credential_in_transaction } from '../credentials/actions.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
 import type { WorkActivityDay } from './contracts.ts';
 import { work_activity_routes } from './work_activity_routes.ts';
 import { expect, test } from 'vitest';
@@ -228,14 +228,15 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
   const config = loadConfig('/missing-activity-test-config', {
     PLAN_DB_PATH: fixture_path(database),
     PLAN_TEST_MODE: '1',
-    PLAN_CREDENTIAL_KEY_PATH: fixture_path(database) + '.key',
   });
+  const saved_keys = saved_keys_at(database, config.db_path, now);
   const dispatcher = new SourceDispatcher({
     context: {
       database,
       changes: new ChangeSignal(),
       clock,
       config,
+      saved_keys,
       assert_database_owned() {},
     },
     runtime: new Runtime(),
@@ -311,17 +312,11 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
       content: text_message_content('/compact'),
     }),
   );
-  database.write((tx) =>
-    create_credential_in_transaction(
-      tx,
-      {
-        reference: { scheme: 'local', name: 'Panels_work_activity_read' },
-        auth_kind: 'bearer',
-        secret: { kind: 'bearer', token: 'fixture-only' },
-      },
-      { now, key_path: config.credential_key_path },
-    ),
-  );
+  saved_keys.save({
+    reference: { scheme: 'local', name: 'Panels_work_activity_read' },
+    auth_kind: 'bearer',
+    secret: { kind: 'bearer', token: 'fixture-only' },
+  });
   // The Ticket's own Project wins over the Manager's, and each date counts on its own UTC day.
   const dates = (id: string, created: string, done: string | null) =>
     database.write((tx) =>

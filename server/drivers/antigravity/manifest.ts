@@ -1,5 +1,6 @@
 /** Antigravity's static facts. Panels runs the `agy` CLI already on PATH and installs nothing. */
 import type { DriverManifest } from '../core/manifest.ts';
+import { antigravity_offered_models } from './models.ts';
 
 export const antigravity_manifest: DriverManifest = {
   executable: { name: 'agy', override_environment_name: 'PLAN_ANTIGRAVITY_EXECUTABLE' },
@@ -7,9 +8,11 @@ export const antigravity_manifest: DriverManifest = {
     environment_name: 'GEMINI_HOME',
     default_path: '~/.gemini',
     isolated_directory_name: 'antigravity',
+    skills: { directory: 'config/skills', form: 'links' },
     // agy reads global skills from <home>/config/skills/<name>/SKILL.md.
-    skills_directory: 'config/skills',
   },
+  // Antigravity can keep its login in one keychain entry.
+  accounts: 'one',
   launcher_environment_names: ['PLAN_ANTIGRAVITY_EXECUTABLE'],
   account_install: {
     kind: 'script',
@@ -17,6 +20,7 @@ export const antigravity_manifest: DriverManifest = {
     program: '.local/bin/agy',
     needs: ['curl'],
   },
+  memory: { small_model_family: 'hydrogen', middle_model_family: 'carbon' },
   status_recipe: {
     executable_name: 'agy',
     missing_binary_diagnosis: '`agy` is not installed or not on PATH.',
@@ -28,6 +32,19 @@ export const antigravity_manifest: DriverManifest = {
     native_update_command: ['agy', 'update'],
     native_update_beside_active_files: true,
     manual_only_detail: 'Update this copy of Antigravity with its installer on this machine.',
+  },
+  // Google does not permit its Antigravity sign-in in other software, so the home keeps a Gemini
+  // key: https://antigravity.google/terms and https://antigravity.google/docs/cli/authentication
+  home_sign_in: {
+    company: 'Google',
+    page: 'https://aistudio.google.com/apikey',
+    pays: 'use',
+    test: {
+      address: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+      key_header: 'x-goog-api-key',
+      refused: [{ status: 400, says: 'API_KEY_INVALID' }],
+    },
+    models: antigravity_offered_models,
   },
   // agy 1.5.10 refuses ACP `authenticate` with no graphical display. `acp --login` prints a
   // Google link that returns to agy's hosted page, then reads that page's address from stdin.

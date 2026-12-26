@@ -1,0 +1,72 @@
+---
+description: Connect an account once, and decide what your agents must ask you about.
+---
+Connections lets your agents use your mail, your calendar, your code on GitHub and other services. You connect an account once, every agent can use it, and you decide what must wait for you. Regular Staff uses the login for the agent and does not give it to the agent.
+
+## Why it exists
+
+Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without your mail can only write the text. You copy it, paste it and send it yourself. With your mail connected, the agent sends it, and you can have it ask you first.
+
+## Connect an account
+
+Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account. A [[More machines|machine that you added]] keeps a copy of the login, so its agents can use it for a time while your home is off.
+
+An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
+
+- **Google.** The first time, the app takes you through four steps, partly on a Google page. You do them once for each Google account, for Gmail, Calendar and Drive.
+- **GitHub.** The screen shows a code. Press **Open GitHub** and type the code there. `git` and `gh` then work for your agents on every computer. This is for github.com only.
+- **Slack.** Paste a key, or sign in with an app that you make.
+- **Not in the list.** Choose **Something else** and give the address of its MCP server.
+
+## When an agent must ask
+
+A new account starts on **Ask before changes**. The agent reads your mail without a question. Before it sends the email to Sam, a card shows you what goes out and to whom. The card is in the chat and in [[Review]].
+
+| Answer | What happens |
+| --- | --- |
+| **Allow once** | This one email goes out. |
+| **Always allow** | Every agent can now send email with this account without asking. |
+| **Always allow everything in Gmail** | Nothing asks for this account any more. |
+| **No** | The email does not go out. |
+
+GitHub starts on **No permissions**, which means that nothing asks, so agents can push your code. If you want to be asked, change it to **Ask before changes**.
+
+## Choose how much asks
+
+Each account has one of three settings:
+
+| Setting | What happens |
+| --- | --- |
+| **No permissions** | Nothing asks. The agent can read, send, change and delete. |
+| **Ask before changes** | Reading goes ahead. A change asks first. A tool that may change something counts as a change. |
+| **Custom** | You set each tool to **Allow**, **Ask first** or **Off**. A tool that is Off is blocked. |
+
+For your mail, this can mean that agents read freely and ask before they send, and the tool that deletes is Off.
+
+[[The Boss]] can change what an account allows too. The change applies at once, the chat shows it, and you can press **Undo**. Only you can answer a card.
+
+**Dangerous mode for connections** stops the questions for all accounts at once. A tool that is Off stays blocked. Only you can turn it on, and it is separate from the Dangerous mode in [[Permissions]].
+
+An agent can also save a [[Schedules|script]] that watches an account. Through the connection, the script can only read.
+
+## Charts that update themselves
+
+Say you want to see the orders of your shop by week. Connect your shop here. Then ask your [[Managers|Manager]]:
+
+> Show the orders of our shop by week on your page.
+
+The Manager writes a small script that reads the orders through the connection. The next time that you open its page, the chart is there.
+
+The number comes new once a day. If you want it at once, ask the Manager. The script runs on your home, so while the home is off, the chart waits.
+
+## What these settings do not cover
+
+If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so the settings here do not apply to it. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
+
+These settings are for connected accounts. For the computer itself, see [[Permissions]].
+
+## Keys and voice input
+
+**Keys**, on the same screen, holds keys that agents and scripts use by name. [[Permissions]] says what that protects.
+
+Voice input needs one of them, a Groq key. In **Settings**, **Connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.

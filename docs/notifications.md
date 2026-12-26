@@ -35,19 +35,19 @@ The writer records the flag and the edge in the same transaction as the change t
 
 A background pass later turns edges into deliveries, so several commits stay distinct even when one pass sends them. The pass wakes only after a commit that changed a flag, a Review skip, or a phone's Live Activity report, because only those can make a push due. A rolled-back write wakes nothing. A timer runs the pass every minute for retries. Each device gets its own delivery, retried with backoff. Deleting a Ticket or Manager deletes its notification rows in the same transaction, so the pass never scans for orphans. Start removes any left from before that rule. An expired subscription disables that device. Before each send, Regular Staff checks that the attention is still current and fresh. Stale deliveries expire without clearing the attention that they describe.
 
-[Ticket rules](tickets.md) govern task alerts and queued delivery. Done and backlogged Tickets have no tasks. A blocker suspends assignment and approval. Open requests still qualify unless the Ticket's Manager is settled. Message and failure alerts still report events.
+[Ticket rules](tickets.md) govern task alerts and queued delivery. Done and backlogged Tickets have no tasks. A blocker suspends assignment and approval. Open requests still qualify. A settled Manager suspends the approval and request alerts of its Tickets. What still waits returns to Review and its count without an alert when the Manager is reopened or the Ticket moves, also if it was filed while the Manager was settled. A later proposal or request alerts as usual. Message and failure alerts still report events.
 
 At startup, each conversation publishes its status first, and the flags then follow it. Neither step reads the full history. A flag that rises at startup takes the time of the newest event, so an old failure sends no late alert.
 
 The flags are separate because the events are separate. Held as one flag, a message and an ask that arrived second would raise no edge and reach nobody. Questions and permission requests expire with their turn. A pending key request still needs an answer after the turn ends.
 
-[Review](review.md) and “Needs an answer” both check the Chief’s current conversation for pending [key requests](credentials.md). The switch controls only the alert, which contains no request details.
+[Review](review.md) and “Needs an answer” both check the Chief’s current conversation for pending [key requests](connections.md#saved-keys). The switch controls only the alert, which contains no request details.
 
 A message push names its sender and shows a short plain-text preview. An approval push names the Ticket and the stage that waits. Both native and browser push use these words. Notifications and Live Activity titles use link labels before text limits apply. Text limits preserve complete visible characters. The source write saves this context with its edge, so later messages or stage changes do not replace it. If context creation fails, the core write still commits and the alert uses generic text. A push also carries a link and one replacement tag per subject. A newer push replaces the older one on the device. The link opens the Ticket, Chief, or Manager it is about.
 
 The browser and iPhone Settings change the same preferences. A failed save keeps the confirmed value and shows an error. On the iPhone the error and Try again take the place of that switch's description, so no row moves. A preference change affects future edges and does not replay the past.
 
-Regular Staff can be installed from the browser. Pushes need HTTPS outside localhost, and on iPhone or iPad they work from the installed Home Screen app. The service worker handles pushes and tells the outbox when only one window is open. It does not cache the app, and there is no offline copy.
+Regular Staff can be installed from the browser. Pushes need HTTPS outside localhost, and on iPhone or iPad they work from the installed Home Screen app. The service worker handles pushes and tells the outbox when only one window is open. In a browser and on a computer it answers no page, and there is no offline copy. The app on a phone's Home Screen keeps one: see [Start with no connection](design.md#start-with-no-connection).
 
 ## Urgent messages
 

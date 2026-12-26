@@ -4,13 +4,18 @@ struct ConversationItemIcon: View {
     let mark: ConversationItemMark
     var size: CGFloat = PanelsTheme.Item.slot
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if case .service(let id, let name) = mark { ConnectionIcon(service: id, name: name, size: size) } else { drawn }
+    }
+
+    private var drawn: some View {
         Canvas { context, canvas in
             let parts: [ConversationIconPart]
             let grid: CGFloat
             switch mark {
             case .icon(let name): parts = name.parts; grid = 16
             case .glyph(let kind): parts = kind.glyphPaths.map { .stroke($0, width: 2) }; grid = 24
+            case .service: return
             }
             let scale = canvas.width / grid
             let transform = CGAffineTransform(scaleX: scale, y: scale)

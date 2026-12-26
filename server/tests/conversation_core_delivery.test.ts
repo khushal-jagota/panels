@@ -1,3 +1,4 @@
+import { list_readings, forget } from '../conversation/account_readings/index.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
 import {
   for_every_built_in_backend,
@@ -76,16 +77,22 @@ async function check_replaced_model(): Promise<void> {
   source.models = ['south-2-2', 'south', 'southern-3', 'south-2-9'];
   const card = await source.snapshot(parse_backend_instance_id('codex'));
   f.database.write((tx) => {
-    save_machine_model_list(tx, HOME_MACHINE_ID, {
-      ...card,
-      available_models: card.available_models.map((m) =>
-        m.model_id === 'south' ? { ...m, resolved_model_id: 'south-2-4' } : m,
-      ),
-    });
+    save_machine_model_list(
+      tx,
+      HOME_MACHINE_ID,
+      {
+        ...card,
+        available_models: card.available_models.map((m) =>
+          m.model_id === 'south' ? { ...m, resolved_model_id: 'south-2-4' } : m,
+        ),
+      },
+      card.backend_key,
+    );
     write_model_enablement(tx, parse_backend_instance_id('codex'), 'south-2-9', false);
   });
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'core',
       // A release date and a variant do not hide the newer model.
       model: 'south-2-3-20260101[1m]',
@@ -128,6 +135,7 @@ async function check_replaced_model(): Promise<void> {
   // An agent that is stopped at that moment does not go on, and its turn does not say so.
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'stopped',
       model: 'south-2-3',
       workspace_folder: '/workspace',
@@ -167,11 +175,12 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
     })),
   };
   f.database.write((tx) => {
-    save_machine_model_list(tx, HOME_MACHINE_ID, snapshot);
+    save_machine_model_list(tx, HOME_MACHINE_ID, snapshot, snapshot.backend_key);
     write_model_enablement(tx, backend, 'north-9', false);
   });
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'core',
       backend_key: backend,
       model: 'north',
@@ -215,13 +224,15 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
   const clock = new TestClock('2026-07-04T10:00:00Z');
   const ticket = create(db);
   const manager = db.write((tx) => {
-    tx.run('DELETE FROM machine_backend_snapshots');
+    for (const { machine_id } of list_readings(tx)) forget(tx, { machine_id });
     tx.run("UPDATE managers SET manager_model='',manager_reasoning_effort=NULL WHERE id='chief'");
     tx.run(
       "UPDATE tickets SET employee_launch_model='',employee_launch_reasoning_effort=NULL WHERE id=?",
       [ticket.id],
     );
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','',NULL)");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','',NULL)",
+    );
     return create_manager(tx, { title: 'Fresh', project_id: 'project_other', clock });
   });
   const probe = vi.fn(async () => {
@@ -277,6 +288,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
   db.write((tx) => write_model_enablement(tx, parse_backend_instance_id('codex'), 'alias', false));
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'disabled-default',
       model: '',
       workspace_folder: '/workspace',

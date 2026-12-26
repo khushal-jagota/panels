@@ -45,6 +45,7 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
 import { AgentWrites, agent_request_context, agent_response_json } from './home_agent_writes.ts';
+import { MAX_ENVELOPE_BYTES } from './configuration.ts';
 import type { FileStaging } from './home_files.ts';
 import type { JsonObject, QueuedEnvelope } from './wire.generated.ts';
 
@@ -186,6 +187,21 @@ test('an agent request runs its route once as the child and keeps that one recei
     });
     expect(seen).toHaveLength(3);
 
+    // Risk: an answer that no machine can take comes again and holds up the chat behind it.
+    answer = { status: 200, body: { text: 'x'.repeat(MAX_ENVELOPE_BYTES) } };
+    const inbox = new MachineInbox(writes.store, writes.clock, writes.runs);
+    inbox.agent_writes.app = app;
+    const large = {
+      sender_id: 'sender',
+      items: [{ envelope: envelope(6, probe), sender_refusal: null }],
+    };
+    for (let sent = 0; sent < 2; sent++)
+      expect(await inbox.accept_batch(child.conversation_id, large, identity)).toMatchObject({
+        receipts: [{ disposition: 'accepted', result: { error: { code: 'answer_too_large' } } }],
+        stop: null,
+      });
+    expect(seen).toHaveLength(4);
+
     // A nested relay continues admitted work after the external HTTP door seals.
     // It stays in the same scope until the real handler completes.
     scope.seal();
@@ -200,7 +216,7 @@ test('an agent request runs its route once as the child and keeps that one recei
       route_started = resolve;
     });
     answer = { status: 200, body: { continued: true } };
-    const continuation = send(envelope(6, probe));
+    const continuation = send(envelope(7, probe));
     await started;
     let settled = false;
     const settlement = scope.settled().then(() => {
@@ -222,8 +238,8 @@ test('an agent request runs its route once as the child and keeps that one recei
         child.child_id,
       ]),
     );
-    await expect(send(envelope(7, probe))).rejects.toMatchObject({ code: 'agent_forbidden' });
-    expect(seen).toHaveLength(4);
+    await expect(send(envelope(8, probe))).rejects.toMatchObject({ code: 'agent_forbidden' });
+    expect(seen).toHaveLength(5);
   } finally {
     await app.close();
   }
@@ -455,6 +471,7 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     }
   }
   const gateway = new AgentGateway({
+    connections: {} as GatewayOptions['connections'],
     runner: {
       admission_stopped: false,
       authenticate: () =>
@@ -507,6 +524,19 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     expect(seen).toEqual([JSON.parse(source)]);
     // The age limit of a relayed command counts from this saved time.
     expect(relayed_at).toEqual([expect.any(Number)]);
+    // Risk: an agent that waits for the home is never told, because the message came late.
+    await new ConnectedOutbox(store).add(
+      {
+        operation: 'cli.request',
+        arguments: { method: 'PATCH', path: '/api/probe', body: {} },
+        child: made.child,
+        turn: null,
+      },
+      'runs-late',
+      null,
+      true,
+    );
+    expect(relayed_at.at(-1)).toBeUndefined();
     const list = (...flags: string[]) =>
       run_schedule_command({
         ...invocation,
@@ -514,13 +544,18 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       });
     expect((await list()).stdout).toContain('Water · Manager wake');
     expect(JSON.parse((await list('--json')).stdout)).toEqual(rows);
-    for (const number of ['9007199254740993', '-9007199254740993'])
-      await expect(
-        cli_send(invocation, 'PATCH', '/api/probe', {
-          json_body: parse_numeric_json(`{"nested":[${number}]}`),
-        }),
-      ).rejects.toThrow('safe integer range');
-    expect(seen).toHaveLength(1);
+    // Risk: a number in the input of a service call goes out as a marker, and the call fails.
+    for (const [method, path] of [
+      ['PATCH', '/api/probe'],
+      ['POST', '/api/connections/run'],
+    ] as const)
+      for (const number of ['9007199254740993', '-9007199254740993'])
+        await expect(
+          cli_send(invocation, method, path, {
+            json_body: parse_numeric_json(`{"nested":[${number}]}`),
+          }),
+        ).rejects.toThrow('safe integer range');
+    expect(seen).toHaveLength(2);
     expect(store.pending_count()).toBe(0);
   } finally {
     await gateway.stop({ deadline: performance.now() / 1000 + 10 });
@@ -542,6 +577,7 @@ async function chief_inbox(behavior?: NonNullable<Parameters<typeof core_setup>[
   await f.start();
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: w.child.conversation_id,
       model: 'model',
       workspace_folder: '/workspace',
@@ -815,6 +851,7 @@ test('an interrupted recipient lifecycle refuses one inbox item and admits the n
   await f.start();
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: w.child.conversation_id,
       model: 'model',
       workspace_folder: '/workspace',
@@ -865,6 +902,7 @@ test('a queued Ticket creation and proposal each record once in the chat that as
   await f.start();
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: w.child.conversation_id,
       model: 'model',
       workspace_folder: '/workspace',

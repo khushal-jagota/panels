@@ -15,6 +15,68 @@ const retired_python_error_class =
 const fake_python_error_name =
   /(?:\.name\s*(?:={1,3}|!={1,2})|\bname\s*:)\s*['"](?:ValueError|RuntimeError|OSError|FileNotFoundError|PermissionError|NotADirectoryError|IsADirectoryError|JSONDecodeError|KeyError|IndexError|OverflowError|UnicodeDecodeError|UnicodeEncodeError|PydanticSerializationError|CalledProcessError|BlockingIOError)['"]/;
 
+/**
+ * The only ways into Connections from outside, with the files that can use each one. Null is any
+ * file. No permit, no login and no place of the key file leaves through these.
+ */
+const connection_doors: Readonly<Record<string, RegExp | null>> = {
+  'service.ts': null,
+  'contracts.ts': null,
+  'connected.ts': null,
+  'waiting.ts': null,
+  'configuration.ts': null,
+  'keys/index.ts': null,
+  /** Only the sign-ins of the home read its private texts. */
+  'private_texts.ts': /^server\/(?:agent_sign_ins\/|core\/server_services\.ts$)/,
+  'home_files.ts': /^server\/(?:environments\/(?:backup|server_state)|server_move)\//,
+  'compose.ts': /^server\/core\/server_services\.ts$/,
+  'routes.ts': /^server\/core\/server_services\.ts$/,
+  'keys/requests/routes.ts': /^server\/core\/server_services\.ts$/,
+  'keys/requests/service.ts': /^server\/core\/server_services\.ts$/,
+  'keys/routes.ts': /^server\/areas\.ts$/,
+  'keys/requests/data.ts': /^server\/areas\.ts$/,
+  'cards/data.ts': /^server\/areas\.ts$/,
+  'copies.ts': /^server\/(?:app\.ts$|cloud\/data\.ts$|executor\/app_transport\.ts$|machines\/)/,
+  'request.ts': /^server\/executor\/machine\/ipc\//,
+  'replica/door.ts': /^server\/(?:executor\/machine|github\/relay)\//,
+  'replica/contracts.ts': /^server\/executor\/(?:app_transport\.ts$|machine\/transport\/)/,
+  'cli/index.ts': /^server\/cli\/main\.ts$/,
+  'keys/cli/index.ts': /^server\/cli\/main\.ts$/,
+};
+const connection_path = /['"`][^'"`\s]*\bconnections\/([\w/.-]+\.ts)['"`]/;
+const connector_package = /['"`]@oomol-lab\/open-connector/;
+/** `areas.ts` puts two of these records into the conversations, and has no SQL. */
+const connection_tables =
+  /\bconnection_(?:accounts|copies|tool_choices|script_approvals|permission_changes|cards|card_delivery_attempts|files|dangerous_mode|store|keys|key_values|keys_to_move|key_requests|key_request_delivery_attempts|private_texts)\b/;
+const connection_table_owners =
+  /^server\/(?:areas\.ts$|connections\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
+const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;
+const connector_owners =
+  /^server\/connections\/(?:connector\/|accounts\/|act\.ts$|replica\/machine\.ts$|service\.ts$|compose\.ts$|testing\/(?:connector_borders|plain_addresses)\.ts$)/;
+const permission_tables =
+  /\bconnection_(?:tool_choices|script_approvals|permission_changes|dangerous_mode)\b/;
+const permission_table_owners =
+  /^server\/(?:connections\/permissions\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
+/** For one line, or for one whole import that has more lines. */
+export function goes_around_connections(path: string, text: string, imported: boolean): boolean {
+  if (connection_tables.test(text) && !connection_table_owners.test(path)) return true;
+  if (!path.startsWith('server/connections/') && !path.endsWith('.test.ts')) {
+    const door = connection_path.exec(text)?.[1];
+    if (door && connection_doors[door] !== null && !connection_doors[door]?.test(path)) return true;
+    if (connector_package.test(text)) return true;
+  }
+  return passes_permissions(path, text, imported);
+}
+function passes_permissions(path: string, text: string, imported: boolean): boolean {
+  if (permission_tables.test(text) && !permission_table_owners.test(path)) return true;
+  if (!imported || path.endsWith('.test.ts')) return false;
+  if (!path.startsWith('server/connections/')) return false;
+  // A type cannot act.
+  return (
+    !/^\s*import type\b/.test(text) && connector_import.test(text) && !connector_owners.test(path)
+  );
+}
+
 export function native_style_findings(diff: string): Finding[] {
   const findings: Finding[] = [];
   let path = '',
@@ -54,6 +116,10 @@ export function native_style_findings(diff: string): Finding[] {
           /['"][^'"]*\/(?:python_integer|whitespace)\.ts['"]/.test(text)))
     )
       add('Keep Python path, integer and whitespace compatibility at the executor wire boundary.');
+    if (goes_around_connections(path, text, imported))
+      add(
+        'Go through Connections: run or use in service.ts, SavedKeys in keys/index.ts, waiting.ts, connected.ts or home_files.ts.',
+      );
     if (fake_python_error_name.test(text))
       add('Use native error classes instead of Python error-name assignments or branches.');
     if (imported && /['"]koffi(?:\/[^'"]*)?['"]/.test(text) && path !== flock_owner)

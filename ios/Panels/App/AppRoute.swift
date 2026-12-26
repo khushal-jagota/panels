@@ -8,7 +8,9 @@ enum ArtifactDock: Hashable {
 }
 
 enum SettingsPage: Hashable {
-    case appearance, notifications, staff, workerTypes, archived, schedules, machines, backends
+    case appearance, notifications, staff, workerTypes, archived, schedules, machines, backends, connections
+    /// A connected service, and one account of it when there are two or more.
+    case connection(service: String), connectionAccount(service: String, account: String)
     case staffMember(StaffMember)
     case workerType(String)
     case workerTypeStage(type: String, stage: String?)

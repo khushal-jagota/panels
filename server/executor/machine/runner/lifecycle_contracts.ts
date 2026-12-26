@@ -31,6 +31,7 @@ import type {
   MachineNativeChildrenOptions,
   MachineRunningChild,
 } from './contracts.ts';
+import type { MachineSecrets } from './logic/key_redaction.ts';
 import type { MachineSourceWorkContract } from './retirement_contracts.ts';
 import type { HomeDepartures } from '../transport/home_departure.ts';
 import type { MoveFilesAnswer } from '../transport/artifact_sync.ts';
@@ -42,8 +43,8 @@ export interface MachineEventsDependencies {
   readonly state: MachineChildStateContract;
   readonly sources: MachineSourceWorkContract;
   readonly publication: MachineOutputPublication;
-  /** Null until the machine has read its saved key. */
-  readonly machine_credential: () => string | null;
+  /** Read for each event, because they change. */
+  readonly secrets: () => MachineSecrets;
   readonly supports_agent_turns?: () => boolean;
   /** The home decodes `NativeTimersReported` and the timer mark on an agent-started turn. */
   readonly supports_native_timers?: () => boolean;
@@ -89,8 +90,6 @@ export interface MachineRunnerOptions {
   readonly home_departures?: Pick<HomeDepartures, 'answer'>;
   /** What only this machine has. A removal would lose it. */
   readonly kept_work?: () => Promise<KeptWork>;
-  /** What GitHub has of a Ticket. Null when nobody can say. */
-  readonly pull_requests?: (ticket_id: string) => Promise<TicketPullRequest[] | null>;
   readonly check_workspace: (state: WorkspaceState) => Promise<boolean>;
   readonly retire_workspace: (
     state: WorkspaceState,
@@ -101,7 +100,7 @@ export interface MachineRunnerOptions {
   readonly child_processes: OwnedChildProcesses;
   readonly journal: MachineCommandDependencies['journal'];
   readonly outbox: OutboxStore;
-  readonly machine_credential: MachineEventsDependencies['machine_credential'];
+  readonly secrets: MachineEventsDependencies['secrets'];
   readonly supports_agent_turns?: MachineEventsDependencies['supports_agent_turns'];
   readonly supports_native_timers?: MachineEventsDependencies['supports_native_timers'];
   readonly confirm_agent_turn?: MachineEventsDependencies['confirm_agent_turn'];
