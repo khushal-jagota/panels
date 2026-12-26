@@ -137,7 +137,7 @@ below records the packaged files after later approved changes.
 
 ```text
 d1b5858ef290c26d7b38ca27c82d569377d284f6e7f99ecbcb42facc9a3dba64  panels/SKILL.md
-cdda2524aacad9a5c53bcf26fe2eb1d7d6dd8bcc4aca5f09a6ae18c83bae77dd  panels-chief-of-staff/SKILL.md
+47381755f41dd0f2b90c9a1f5133f19b5e05cd717ea5f1781005b2698c580d5a  panels-chief-of-staff/SKILL.md
 168c178b31056ae996d82dd3d4655db17a46169058111b985521598d7118bd87  panels-manager/SKILL.md
 9750511319fa7e1d5cd905667a9e3d2058c475de4f418e549cfbdad11f4b7014  panels-ticket-creation/SKILL.md
 3176bf3ddab84f5131bbdfc5175f21f875d877a2f7349ccbabb5fe4fde6281e0  panels-worker/SKILL.md
