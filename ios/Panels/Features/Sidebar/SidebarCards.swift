@@ -8,6 +8,7 @@ struct SidebarCard: Identifiable, Equatable {
     enum Action: Equatable {
         case install, retryServer, retryMachines
         case perform(StepAction)
+        case setUpMemory
         /// Nil shows the page with every stopped connection.
         case connections(ConnectionAccount?)
     }
@@ -103,6 +104,14 @@ struct SidebarCard: Identifiable, Equatable {
 }
 
 extension SidebarCard {
+    /// It stays until the memory is on or the person closes it.
+    static func memory(_ view: MemoryView?) -> SidebarCard? {
+        guard let view, view.available, !view.agents.isEmpty, [.new, .unfinished].contains(view.setupState) else { return nil }
+        let isNew = view.setupState == .new
+        return SidebarCard(id: "self-improving-staff", kind: .setup, size: .medium, picture: "self-improving", title: "Give your staff a memory",
+                           line: isNew ? "Say things once." : "Not on yet.", pill: isNew ? "Set up" : "Continue", action: .setUpMemory)
+    }
+
     static func stopped(_ accounts: [ConnectionAccount], hidden: [String]) -> SidebarCard? {
         func stop(_ account: ConnectionAccount) -> String { "\(account.accountId):\(Int(account.stoppedAt ?? 0))" }
         let stopped = accounts.filter { $0.isStopped && !hidden.contains(stop($0)) }

@@ -35,7 +35,12 @@ struct AppShell: View {
         }
         if let accounts = connections.value?.accounts,
            let stopped = SidebarCard.stopped(accounts, hidden: store.sidebarCards.hiddenStops) { cards.append(stopped) }
+        if offersMemory, let card = SidebarCard.memory(store.memory.view) { cards.append(card) }
         return cards
+    }
+    /// After the setup, only the pages of the memory read it.
+    private var offersMemory: Bool {
+        store.memory.isShown && store.memory.view.map { SidebarCard.memory($0) != nil } != false
     }
     private var connections: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
 
@@ -139,6 +144,11 @@ struct AppShell: View {
         .environment(rowActions)
         .resourceDemand(store.healthResources)
         .resourceDemand(connections)
+        .resourceDemand(store.memory.meta)
+        .resourceDemand(store.memory.page, active: offersMemory)
+        .fullScreenCover(isPresented: Bindable(store.memory).setupIsOpen) {
+            MemorySetup { store.memory.setupIsOpen = false; select(.review) }
+        }
         .sheet(item: $connecting) { ConnectSheet($0, store: store) }
         .onChange(of: notifications.verifiedMove, initial: true) { _, _ in store.adoptSavedMove() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { store.adoptSavedMove() } }

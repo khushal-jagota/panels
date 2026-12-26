@@ -46,6 +46,8 @@ struct SidebarCardSlot: View {
     @ViewBuilder private func content(_ card: SidebarCard) -> some View {
         if card.phase == .rest, case .perform(let step) = card.action {
             Button { step.run() } label: { SidebarCardView(card: card) }
+        } else if card.action == .setUpMemory {
+            Button { Haptics.play(.press); store.memory.setupIsOpen = true } label: { SidebarCardView(card: card) }
         } else if case .connections(let account) = card.action {
             Button { openConnections(account) } label: { SidebarCardView(card: card) }
         } else if card.phase == .rest, let status = store.updateStatus, card.action == .install {

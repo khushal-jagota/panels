@@ -20,6 +20,9 @@ struct SettingsPlaces: View {
             place("Worker types", symbol: "square.3.layers.3d", route: .settingsPage(.workerTypes))
             place("Schedules", symbol: "clock", route: .settingsPage(.schedules))
             place("Archived", symbol: "archivebox", route: .settingsPage(.archived))
+            if store.memory.isShown {
+                place(MemoryWords.name, symbol: "chart.line.uptrend.xyaxis", route: .settingsPage(.memory))
+            }
         }.listRowBackground(PanelsTheme.raised)
         Section {
             place("Connections", symbol: "powerplug", route: .settingsPage(.connections))

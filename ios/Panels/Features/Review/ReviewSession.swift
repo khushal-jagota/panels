@@ -80,10 +80,14 @@ struct ReviewSummary: Equatable, Sendable {
     static let skippedPassTitle = "Review skipped"
     let newCount: Int
     let skippedCount: Int
+    /// The count leaves these out, because only the web can answer them.
+    var claims = 0
+    static func claimsWait(_ claims: Int) -> String { claims == 1 ? "A claim waits on the web." : "Claims wait on the web." }
+    private var onlyClaims: Bool { claims > 0 && newCount + skippedCount == 0 }
     /// The words the Live Activity says too (ios/LiveActivity/ReviewActivityContentState.swift).
     var wording: ReviewCountWording { ReviewCountWording(newCount: newCount, skippedCount: skippedCount) }
-    var headline: String { wording.headline }
-    var detail: String { wording.detail }
+    var headline: String { onlyClaims ? Self.claimsWait(claims) : wording.headline }
+    var detail: String? { onlyClaims ? nil : wording.detail }
     var passes: [ReviewPass] { (newCount > 0 ? [.new] : []) + (skippedCount > 0 ? [.skipped] : []) }
     func otherPass(from pass: ReviewPass) -> (pass: ReviewPass, title: String, shortTitle: String)? {
         switch pass {
@@ -339,7 +343,12 @@ private extension ReviewItem {
     private(set) var exits = 0
     var shown: ReviewItem? { queue.shown }
     var notice: ReviewNotice? { queue.notice }
-    var summary: ReviewSummary { queue.counts(cards) }
+    var summary: ReviewSummary {
+        var summary = queue.counts(cards)
+        summary.claims = claims
+        return summary
+    }
+    private var claims = 0
     var pass: ReviewPass { queue.pass }
     private(set) var loaded = false
     private(set) var unavailable = false
@@ -356,6 +365,7 @@ private extension ReviewItem {
         self.server = server
         let decided = savedWork.decisions(server)
         self.unavailable = unavailable
+        claims = review?.claims ?? 0
         let decidedHere = Set(window.map(\.id)).subtracting(live.map(\.id))
         // The cards of a Manager leave at the press on Archive.
         window = (review?.items ?? []).filter { item in
