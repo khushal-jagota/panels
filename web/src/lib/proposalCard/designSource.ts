@@ -5,7 +5,8 @@ import cardCss from "../../components/proposalCard/card.css?raw";
 import StillPart from "../../components/proposalCard/StillPart.svelte";
 import { appearance } from "../appearance.svelte";
 import { fillDesign } from "./design";
-import { filedHtml, pictureData } from "./filedHtml";
+import { runs_closed_scripts } from "../../../../server/shared/closedPages.ts";
+import { filedHtml, isClosedPage, pictureData } from "./filedHtml";
 import { frameDocument, frameThemeCss } from "./frame";
 import { cardValue, type CardValues, type ImageValue, type ProposalCard, type ProposalPart } from "./layout";
 
@@ -23,6 +24,10 @@ async function readAll(all: string[], read: (address: string) => Promise<string>
   return (address) => found.get(address) ?? "";
 }
 
+/** The stricter access counts for a card with the HTML of more than one agent. */
+export const isClosedDesign = ({ structure, values }: ProposalCard, design: string): boolean =>
+  [design, ...addresses(structure, values, "html")].some(isClosedPage);
+
 export async function designSource(card: ProposalCard, design: string): Promise<string> {
   const { structure, values } = card;
   const [template, picture, html] = await Promise.all([
@@ -30,6 +35,9 @@ export async function designSource(card: ProposalCard, design: string): Promise<
     readAll(addresses(structure, values, "images"), pictureData),
     readAll(addresses(structure, values, "html"), filedHtml),
   ]);
+  // A part is a frame with scripts of ours, and they do not run there. The standard look has the same parts.
+  if (isClosedDesign(card, design) && addresses(structure, values, "html").length && !runs_closed_scripts(navigator.userAgent))
+    throw new Error("The design of this proposal opens in the Mac app or in a new version of Chrome.");
   const page = (address: string) => frameDocument(html(address), frameThemeCss(appearance.theme), "part");
   const context = { edited: card.edited_at !== null, still: { picture, page } };
   const filled = fillDesign(template, card, {

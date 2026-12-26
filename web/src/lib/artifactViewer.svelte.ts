@@ -6,6 +6,9 @@ import { TIMINGS, cssTiming } from "./motion/timings";
 import { isPlainLinkClick, type LinkClick } from "./linkClick";
 import { appPageHash, panelsOrigin } from "./appPreview";
 import { watchFrameDocuments } from "./framePage";
+import { managedFileTargetFromLinkHref } from "./artifactStrip";
+import { previewHashHref } from "./filePreview";
+import { askOutside } from "./outsideLink.svelte";
 import { frameLink, readFrameMessage, type FramePress } from "./proposalCard/frame";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 import { watchPagesAhead } from "./pagesAhead";
@@ -400,16 +403,27 @@ export function watchArtifactFrame(
 }
 
 /** Hear the presses on links to Panels in an HTML file that the server sealed (`sealed_page.ts`).
+ *  The file of an agent that asks first says each link, because its browser follows none.
  *  The page cannot leave its frame, and our own script in it speaks first. */
-export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => void): () => void {
+export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => void, openFile: (preview: string) => void): () => void {
   let presses: MessagePort | null = null;
-  function hear({ source, data, ports }: MessageEvent): void {
-    if (presses || source !== frame.contentWindow || readFrameMessage(data)?.kind !== "start" || !ports[0]) return;
+  let isClosed = false;
+  function hear({ source, origin, data, ports }: MessageEvent): void {
+    // Only a sealed page has no origin. Any other page could say by itself that a person pressed.
+    if (origin !== "null" || source !== frame.contentWindow) return;
+    // Our script speaks first in each sealed page. A closed page has one around it, which can open
+    // the page again.
+    if (!presses && data?.panels === "closed") isClosed = true;
+    if (isClosed && data?.panels === "again") { presses?.close(); presses = null; }
+    if (presses || readFrameMessage(data)?.kind !== "start" || !ports[0]) return;
     presses = ports[0];
     presses.onmessage = ({ data: press }: MessageEvent<FramePress>) => {
       if (press.href === undefined || !press.direct || navigator.userActivation?.isActive === false) return;
-      const link = frameLink(press.href, { origins: [location.origin, panelsOrigin()], files: new Set() });
+      const link = frameLink(press.href, { origins: [location.origin, panelsOrigin()], files: new Set([press.href]) });
       if (link?.kind === "page") open(link.href);
+      const file = link?.kind === "file" && managedFileTargetFromLinkHref(link.href);
+      if (file) openFile(previewHashHref(file));
+      if (link?.kind === "outside") askOutside(link.href);
     };
   }
   addEventListener("message", hear);

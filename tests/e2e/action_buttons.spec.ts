@@ -34,7 +34,7 @@ test('only a press of a person on a button that an agent drew does its action, o
   const buttons = (name: string, label: string, html: string) => {
     const sha = createHash('sha256').update(html).digest('hex');
     withDatabase(server, (db) => db.write((tx) =>
-      tx.run('INSERT INTO manager_page_html VALUES(?,?,?,?)', [String(id), sha, Buffer.byteLength(html), html])));
+      tx.run('INSERT INTO manager_page_html(manager_id,sha256,byte_count,html) VALUES(?,?,?,?)', [String(id), sha, Buffer.byteLength(html), html])));
     const ticket = { title: `Ticket of ${name}`, brief: 'Do it.', worker_type: 'coding' };
     return {
       type: 'buttons', id: name, file: `/files/managers/${id}/filed/${sha}/buttons.html`,

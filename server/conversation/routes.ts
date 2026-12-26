@@ -10,11 +10,14 @@ import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { sendFile } from '../core/http/static.ts';
 import { preview_missing } from '../files/chat_previews.ts';
+import { a_program_asks_first } from '../agent_access/pages.ts';
+import { close_file } from '../files/closed_page/file.ts';
+import { send_closed_page } from '../files/closed_page/index.ts';
 import { send_sealed_page } from '../files/sealed_page.ts';
 import { SEALED_PAGE_QUERY } from './logic/file_address.ts';
 import { body_fields, Fields, object } from './http/intake.ts';
@@ -481,17 +484,28 @@ export function createConversationRoutes(
             }
           }
           // A sent file has no media type of its own, so the address says that this is a page.
+          // The home does not keep who sent a file.
+          const closed = services.database.read(a_program_asks_first);
           if (SEALED_PAGE_QUERY in (request.query as object))
-            return send_sealed_page(reply, createReadStream(path, { encoding: 'utf8' }));
+            return closed
+              ? send_closed_page(request, reply, {
+                  html: await readFile(path, 'utf8'),
+                  misses: false,
+                })
+              : send_sealed_page(reply, createReadStream(path, { encoding: 'utf8' }));
+          const may_load = !closed || close_file(request, reply, path, media_type);
+          if (!may_load) throw new HttpError(404, 'this playlist opens as text only');
+          if (closed && /mpegurl/i.test(media_type)) media_type = 'text/plain';
           // The plain address is the download. The sender names the type, and HTML, XML and SVG can run
           // scripts, so none may run with the login of the User there.
-          if (/html|xml/i.test(media_type)) reply.header('content-security-policy', 'sandbox');
+          if (/html|xml/i.test(media_type) && !closed)
+            reply.header('content-security-policy', 'sandbox');
           if (media_type.startsWith('text/') && !media_type.toLowerCase().includes('charset='))
             media_type += '; charset=utf-8';
           reply.header('x-content-type-options', 'nosniff');
           return sendFile(request, reply, path, {
             mime: media_type,
-            cache: 'private, max-age=31536000, immutable',
+            cache: closed ? 'no-store' : 'private, max-age=31536000, immutable',
           });
         },
       });

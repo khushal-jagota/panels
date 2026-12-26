@@ -7,6 +7,7 @@ import rehypeToRemark from "rehype-remark";
 import remarkStringify from "remark-stringify";
 import { visit } from "unist-util-visit";
 import { parseChatChart } from "./markdown/charts/validation";
+import { linkForPicture } from "./markdown/outsidePictures";
 import type { MarkdownChart } from "./markdown/charts/contracts";
 
 type Position = {
@@ -321,6 +322,13 @@ function appendHastNode(parent: HTMLElement, node: HastNode, mapText?: MarkdownT
     return;
   }
   if (node.type !== "element" || !node.tagName) return;
+  const { src, alt, ...properties } = node.properties || {};
+  const link = node.tagName === "img" && linkForPicture(String(src ?? ""), String(alt ?? ""), parent.closest("a") !== null);
+  if (link) {
+    applySanitizedProperties(link, properties);
+    parent.appendChild(link);
+    return;
+  }
   const element = document.createElement(node.tagName);
   if (node.chart) chartsByElement.set(element, node.chart);
   if (element instanceof HTMLImageElement) {

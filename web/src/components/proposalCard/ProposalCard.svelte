@@ -4,7 +4,7 @@
   import { untrack } from "svelte";
   import { is_one_text } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
   import { markdownLinkHrefs } from "../../lib/markdownPipeline";
-  import { designSource } from "../../lib/proposalCard/designSource";
+  import { designSource, isClosedDesign } from "../../lib/proposalCard/designSource";
   import { cardRows, cardValue, type CardValues, type FileValue, type CardRow, type ProposalCard, type ProposalPart } from "../../lib/proposalCard/layout";
   import MarkdownBlock from "../MarkdownBlock.svelte";
   import "./card.css";
@@ -52,7 +52,7 @@
 {#if text !== undefined}<MarkdownBlock {text} />{:else}
 <div class="sp-box">
   {#if design}
-    {#key editing && JSON.stringify([design, shown.structure])}<SealedFrame id={design} title="Proposal" read={() => designSource(shown, design)} files={new Set(linksOf(shown.structure, shown.values))}>
+    {#key editing && JSON.stringify([design, shown.structure])}<SealedFrame id={design} title="Proposal" read={() => designSource(shown, design)} isClosed={() => isClosedDesign(shown, design)} files={new Set(linksOf(shown.structure, shown.values))}>
       {#snippet instead()}{@render standard()}{/snippet}
     </SealedFrame>{/key}
   {:else}{@render standard()}{/if}

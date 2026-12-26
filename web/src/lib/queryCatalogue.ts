@@ -286,5 +286,6 @@ export const queries = {
   connectionDangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["connection-dangerous-mode"], "/api/connections/dangerous-mode"),
   agentAccess: () =>
-    jsonQuery<import("../../../server/agent_access/contracts").AgentAccessResponse>(["agent-access"], "/api/agent-access")
+    jsonQuery<import("../../../server/agent_access/contracts").AgentAccessResponse>(["agent-access"], "/api/agent-access"),
+  agentAsksFirst: () => jsonQuery<{ asks_first: boolean }>(["agent-asks-first"], "/api/agent-access/asks-first")
 };

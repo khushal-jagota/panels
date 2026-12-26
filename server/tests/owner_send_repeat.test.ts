@@ -1,3 +1,4 @@
+import { choose_program_access } from '../agent_access/index.ts';
 import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { read_account } from '../conversation/account_readings/index.ts';
 import {
@@ -329,6 +330,15 @@ test('a repeated first message reaches each owner once and the repeat is answere
         media_type === 'application/octet-stream' ? null : 'sandbox',
       );
     }
+    // The home does not keep who sent a file, so one program that asks first is enough.
+    database.write((tx) => choose_program_access(tx, { codex: 'ask_first' }, 1));
+    const sent = await message_files.keep(chief_conversation, Buffer.from('<p>"Hi"</p>'), {
+      media_type: 'text/html',
+    });
+    const sent_address = `${server.address}/api/conversation/conversations/${chief_conversation}/files/${sent.stored_file_id}`;
+    for (const query of ['?sealed_page', ''])
+      expect((await fetch(sent_address + query)).headers.get('connection-allowlist')).toBe('()');
+    database.write((tx) => choose_program_access(tx, { codex: 'full' }, 1));
     // A list can lose a model that still runs, as Claude's did after an account switch. Each
     // owner route must still deliver to an agent on that model.
     for (const owner of owners) {

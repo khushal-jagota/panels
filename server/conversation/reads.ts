@@ -91,6 +91,7 @@ export function read_conversation_state(
             ask_id: permission.ask_id,
             title: permission.title,
             detail: permission.detail,
+            ...(permission.reason && { reason: permission.reason }),
             options: permission.options,
           }
         : null,

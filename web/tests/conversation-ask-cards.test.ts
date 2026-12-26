@@ -57,6 +57,15 @@ describe("the permission ask", () => {
     expect(label("time_limit")).toContain("Permission denied, no answer in one minute");
   });
 
+  it("says what a preview can do, before the command and apart from the agent's reason", () => {
+    const reason = "I show the page. ".repeat(200).trim();
+    const { body } = render(PermissionAskCard, { props: { ask: { ...ask, title: "Run a command", detail: "panels preview register --port 4000", reason }, onAnswer: () => {} } });
+    const order = ["Run a command", "<strong>Regular Staff:</strong> If you allow this, the preview opens with your login and can act as you.", "data-conversation-ask-detail", reason].map(text => body.indexOf(text));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(render(PermissionAskCard, { props: { ask, onAnswer: () => {} } }).body).not.toContain("Regular Staff:");
+  });
+
   it("omits the session-wide allow option when Claude suppresses it", () => {
     const restricted = { ...ask, title: "Read [the plan](/files/plan.md)?", options: ask.options.filter(option => option.option_id !== "always") };
     const { body } = render(PermissionAskCard, { props: { ask: restricted, onAnswer: () => {} } });
