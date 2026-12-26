@@ -27,8 +27,13 @@ const PART_OF_A_PAGE = /^(?:image|font|audio|video)\/|^text\/(?:css|html|javascr
 /** One copy: the HTML that it has, and how many files it does not have. */
 interface Copy {
   readonly html: string;
+  /** Files that can still come. */
   readonly missing: number;
+  /** Files that do not fit. A new try cannot change that. */
+  readonly too_large: number;
 }
+
+const NOTHING_TO_WAIT_FOR: Copy = { html: '', missing: 0, too_large: 0 };
 
 /** The address of HTML that stands in the text itself. Its pictures count from the agent's folder. */
 function written_address(agent: Principal): string {
@@ -140,22 +145,30 @@ export class KeptMessagePages {
       const agent = page && canonical_principal(sql, conversation_id);
       return page && agent && { page, agent };
     });
-    if (!found) return { html: '', missing: 0 };
+    if (!found) return NOTHING_TO_WAIT_FOR;
     const { page, agent } = found;
-    const read = (address: string) =>
-      read_file_for_agent(this.#database, this.#db_path, agent, address, MOST_BYTES);
-    const read_part = async (address: string) =>
-      PART_OF_A_PAGE.test(file_type(address).mime) ? read(address) : null;
+    const read = (address: string, most_bytes = MOST_BYTES) =>
+      read_file_for_agent(this.#database, this.#db_path, agent, address, most_bytes);
+    const read_part = async (address: string, most_bytes: number) =>
+      PART_OF_A_PAGE.test(file_type(address).mime)
+        ? read(address, Math.min(most_bytes, MOST_BYTES))
+        : null;
     const address = 'html' in page ? written_address(agent) : file_address(page.address);
     // The file can change while a picture is missing, and the copy stays as it was sent.
-    const html =
-      before?.html ??
-      ('html' in page ? page.html : address && (await read(address))?.toString('utf8'));
+    const source = before?.html ?? ('html' in page ? page.html : address && (await read(address)));
+    if (source === 'too_large') return NOTHING_TO_WAIT_FOR;
+    const html = source?.toString('utf8');
     if (!address || !html) return null;
     const missing = new Set<string>();
-    const packed = await pack_page(read_part, address, html, missing, MOST_BYTES);
-    const copy = { html, missing: missing.size };
-    if (before && copy.missing >= before.missing) return before;
+    const too_large = new Set<string>();
+    const packed = await pack_page(read_part, address, html, missing, {
+      most: MOST_BYTES,
+      too_large,
+    });
+    const copy = { html, missing: missing.size, too_large: too_large.size };
+    // The earlier copy stays, but only a file that can still come is worth a new try.
+    if (before && copy.missing + copy.too_large >= before.missing + before.too_large)
+      return { ...before, missing: copy.missing };
     // Another agent can have written the file, and it can change after this copy.
     if ('address' in page)
       this.#database.write((tx) => {

@@ -357,8 +357,8 @@ private final class SlowMachineStub: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(program.with(mode: "default").sandboxNotes.map { $0.words(for: program.label) },
                        ["Claude Code's own sandbox is not set up on Studio, so it asks before almost everything there."])
         XCTAssertEqual([0, 1, 3].map { program.afterTheChange(late: $0) },
-                       ["3 agents work now. The new mode counts now.", "3 agents work now. 1 takes the new mode at its next message.",
-                        "3 agents work now. They take the new mode at their next message."])
+                       ["3 agents are at work. The new mode counts now.", "3 agents are at work. 1 takes the new mode after it finishes what it does now.",
+                        "3 agents are at work. They take the new mode after they finish what they do now."])
         XCTAssertNil(try answer("default", working: 0).programs.first?.afterTheChange(late: 0))
         XCTAssertNil(try answer("future", working: 0).programs.first?.chosen)
     }

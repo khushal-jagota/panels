@@ -33,12 +33,13 @@ In the browser and desktop app, the top line shows **Refresh** only while the op
 
 In the browser and desktop app, Skip and the three dots stay together at the right of every card’s top line. The dots open the actions from the Ticket, Manager or Chief page. On narrow panels, the pass switch and then Open move into that menu. Delete asks for confirmation. After deletion or backlog, Review advances to the next card or the summary.
 
-**What the owner reads stays where it is until they act in this window.** The page has one list of parts, in `web/src/lib/review/arrivals.ts`. The queue can only add a part to it or mark one as ended. Only an act of the owner takes a part away. The change to the next card follows this list too.
+**What the owner reads stays where it is until they act in this window.** The page has one list of parts, in `web/src/lib/review/arrivals.ts`. The queue can only add a part to it or mark one as ended. Only an act of the owner takes a part away, except a proposal that ended before its text loaded. The change to the next card follows this list too.
 
 | What happens in the background | What the card shows |
 |---|---|
 | The proposal is filed again | The old version stays, with **Go to the new version**. The new version is below, with its own buttons. |
 | The proposal is decided or goes to another Reviewer, a message is read, or a question ends | The part stays, with a line that says what happened. Its button is **Next card**, or **Close** if another part still waits. |
+| The proposal ends before its text loaded | The proposal goes, because it has nothing to read. The other parts stay. With no other part, the next card comes. |
 | A read fails, or the queue is unavailable | The text stays, and the top line shows **Refresh**. |
 
 A note under an old version stays in its box, and no key decides that version. When the old version goes, the words and files move to the new version, unless the owner already decided the new one. The count drops at once. What ended while the owner was on another page is not there on the way back. A device that was removed clears its screen at once.

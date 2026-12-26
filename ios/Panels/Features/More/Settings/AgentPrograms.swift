@@ -45,11 +45,13 @@ struct AgentProgram: Codable, Equatable, Identifiable, Sendable {
     /// What a change does to the agents that work now. `late` of them could not take it at once.
     func afterTheChange(late: Int) -> String? {
         guard working > 0 else { return nil }
-        let agents = working == 1 ? "1 agent works now." : "\(working) agents work now."
+        let agents = working == 1 ? "1 agent is at work." : "\(working) agents are at work."
         let waits = takesChange == "now" ? min(late, working) : working
         if waits == 0 { return "\(agents) The new mode counts now." }
-        if waits == working { return "\(agents) \(waits == 1 ? "It takes the new mode at its" : "They take the new mode at their") next message." }
-        return "\(agents) \(waits) \(waits == 1 ? "takes the new mode at its" : "take the new mode at their") next message."
+        // A message that steers a running turn does not bring the new mode.
+        let end = waits == 1 ? "it finishes what it does now" : "they finish what they do now"
+        if waits == working { return "\(agents) \(waits == 1 ? "It takes" : "They take") the new mode after \(end)." }
+        return "\(agents) \(waits) \(waits == 1 ? "takes" : "take") the new mode after \(end)."
     }
 }
 
@@ -62,7 +64,7 @@ extension AgentProgram.MissingSandbox {
 
 struct AgentPrograms: Codable, Equatable, Sendable {
     let programs: [AgentProgram]
-    /// After a change: the agents that take it with their next message.
+    /// After a change: the agents that take it after they finish what they do now.
     var waitsForNextMessage: [String: Int]? = nil
 }
 
