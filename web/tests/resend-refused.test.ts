@@ -203,21 +203,17 @@ describe("sending again a message that was not delivered", () => {
     drawnFate.conversationId = "c1";
     expect(await sentAgain("exists", { ...model, accountId: undefined }, { conversationId: "c1" })).toEqual(["claude", "acc_work", "small"]);
     drawnFate.conversationId = null;
-  });
 
-  // Risk: a retry goes out as plain text, so the page can get a second answer that disagrees.
-  it("keeps the page of an answer that goes again", async () => {
-    const page = { sequence: 5, place: 0, fields: [["Size", ["Small"]]] as [string, string[]][] };
-    tabStorage();
-    drawnFate.page = page;
-    drawn.row = { ...refused, content: [{ piece: "text", text: "Size: Small" }] };
-    const sendMessage = vi.fn(async (_body: OwnerSendBody) => ({ fate: "started" }) as unknown as DeliveredMessage);
+    // Risk: a retry goes out as plain text, so the page can get a second answer that disagrees.
+    drawnFate.page = { sequence: 5, place: 0, fields: [["Size", ["Small"]]] };
+    const answerAgain = vi.fn(async (_body: OwnerSendBody) => ({ fate: "started" }) as unknown as DeliveredMessage);
+    const id = `answer_${expected}`;
     void render(LiveConversationWithQueryClient, {
-      props: { persistenceKey: "resend-page", label: "Manager", uploadOwner: { kind: "manager", id: "resend-page" }, sendMessage }
+      props: { persistenceKey: id, label: "Manager", uploadOwner: { kind: "manager", id }, sendMessage: answerAgain }
     }).body;
     drawn.tryAgain!();
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
-    expect(sendMessage.mock.calls[0]![0]).toMatchObject({ reconciles_sequence: 7, answers_page: page });
+    await vi.waitFor(() => expect(answerAgain).toHaveBeenCalledOnce());
+    expect(answerAgain.mock.calls[0]![0]).toMatchObject({ reconciles_sequence: 7, answers_page: drawnFate.page });
     drawnFate.page = undefined;
   });
 });
