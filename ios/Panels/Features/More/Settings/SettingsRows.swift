@@ -119,32 +119,52 @@ struct SettingsHeading: View {
 }
 
 /// The description stays laid out underneath the failure, so the row keeps its height and no row
-/// below it moves.
+/// below it moves. At accessibility text sizes the row grows instead, so the failure is never cut.
 private struct SettingsSwitchDetail: View {
     let description: String
     let failure: String?
     let retryIdentifier: String
     let retry: () async -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // Full width, so a short description still leaves the failure the whole line.
+        if typeSize.isAccessibilitySize {
+            ZStack(alignment: .topLeading) {
+                words
+                if let failure {
+                    VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) { message(failure); retryButton }
+                        .font(PanelsTheme.TypeScale.small)
+                }
+            }
+        } else {
+            words.overlay(alignment: .topLeading) {
+                if let failure {
+                    HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) { message(failure); retryButton }
+                        .font(PanelsTheme.TypeScale.small)
+                }
+            }
+        }
+    }
+
+    // Full width, so a short description still leaves the failure the whole line.
+    private var words: some View {
         Text(description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(failure == nil ? 1 : 0)
             .accessibilityHidden(failure != nil)
-            .overlay(alignment: .topLeading) {
-                if let failure {
-                    HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                        Text(ServerActionFailure.unsaved(failure)).foregroundStyle(PanelsTheme.error)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityLabel(ServerActionFailure.unsaved(failure, mark: ". "))
-                        // Borderless, so a tap on the rest of the row does not retry.
-                        Button("Try again") { Task { await retry() } }
-                            .buttonStyle(.borderless).foregroundStyle(PanelsTheme.Item.action).fixedSize()
-                            .accessibilityIdentifier(retryIdentifier)
-                    }.font(PanelsTheme.TypeScale.small)
-                }
-            }
+    }
+
+    private func message(_ failure: String) -> some View {
+        Text(ServerActionFailure.unsaved(failure)).foregroundStyle(PanelsTheme.error)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(ServerActionFailure.unsaved(failure, mark: ". "))
+    }
+
+    // Borderless, so a tap on the rest of the row does not retry.
+    private var retryButton: some View {
+        Button("Try again") { Task { await retry() } }
+            .buttonStyle(.borderless).foregroundStyle(PanelsTheme.Item.action).fixedSize()
+            .accessibilityIdentifier(retryIdentifier)
     }
 }
 
