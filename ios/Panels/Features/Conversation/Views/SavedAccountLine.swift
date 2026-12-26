@@ -34,8 +34,9 @@ struct SavedAccountLine: View {
     private var isCurrent: Bool { store.currentConversationID(owner).map { $0 == model.conversationID } ?? true }
     private var note: SavedAccountNote? {
         guard isCurrent else { return nil }
-        return SavedAccountNote(accounts: store.agentAccounts, owner: owner, hasConversation: model.conversationID != nil,
-                                present: model.accountID, saved: saved, chosen: model.conversationID == nil ? model.accountID : nil)
+        let picked = model.accountID != nil || (model.backendKey != nil && model.backendKey != saved?.employeeBackend)
+        return SavedAccountNote(accounts: store.agentAccounts, owner: owner, program: model.backendKey, hasConversation: model.conversationID != nil,
+                                present: model.accountID, saved: saved, chosen: picked)
     }
     private var managerID: String? { if case .manager(let id) = owner { id } else { nil } }
 
@@ -49,10 +50,7 @@ struct SavedAccountLine: View {
                     if note.hasNext {
                         HStack(spacing: PanelsTheme.Space.sm) {
                             Spacer()
-                            // A removed account cannot be saved again.
-                            if store.agentAccounts?.removedName(model.accountID) == nil {
-                                Button("Undo", action: undo).disabled(busy).accessibilityIdentifier("saved-account-undo")
-                            }
+                            Button("Undo", action: undo).disabled(busy).accessibilityIdentifier("saved-account-undo")
                             Button("New conversation") { model.asksForNewConversation = true }.buttonStyle(.bordered)
                                 .accessibilityIdentifier("saved-account-new-conversation")
                         }.font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.text)
@@ -65,7 +63,8 @@ struct SavedAccountLine: View {
     }
 
     private func undo() {
-        guard let saved, let id = owner.launchDefaultsID, let present = model.accountID else { return }
+        guard let saved, let id = owner.launchDefaultsID, let accounts = store.agentAccounts else { return }
+        let present = accounts.accountToRestore(model.accountID)
         let client = store.client
         busy = true; error = nil
         Task {

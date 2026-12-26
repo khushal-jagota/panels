@@ -46,6 +46,9 @@ struct AgentAccounts: Decodable, Sendable {
         return of(program).first { id == nil ? $0.isDefault : $0.accountId == id }?.name
     }
 
+    /// What Undo saves: the account of the open conversation. A default or removed one saves none, so the default runs.
+    func accountToRestore(_ present: String?) -> String? { accounts.first { $0.accountId == present && !$0.isDefault }?.accountId }
+
     static let nameLimit = 24
     /// The server's rule for a name, as a person types it.
     static func typed(_ text: String) -> String {
@@ -123,7 +126,8 @@ extension APIClient {
     func saveNextConversation(_ choice: EmployeeConfiguration, for managerID: String) async throws {
         var body: [String: String?] = ["employee_backend": choice.employeeBackend, "employee_launch_model": choice.employeeLaunchModel]
         body["employee_launch_reasoning_effort"] = .some(choice.employeeLaunchReasoningEffort)
-        if let account = choice.employeeAccountId { body["employee_account_id"] = .some(account) }
+        // Null follows the default account. Without the field, the home keeps the saved one.
+        body["employee_account_id"] = .some(choice.employeeAccountId)
         var request = try self.request(try url("/api/managers/\(managerID)/launch-defaults"))
         request.httpMethod = "PUT"
         request.timeoutInterval = RequestLimits.standard
@@ -197,6 +201,12 @@ extension TicketBackend {
         return known?.removedName(saved) == nil ? saved : backendKey
     }
 
+    /// The account that a first message names. Nil lets the home keep the saved one, or take the
+    /// first one on a cloud computer, whose cards show no account.
+    func accountToSend(replacing saved: String?, of program: String, in known: AgentAccounts?) -> String? {
+        account == nil && known?.removedName(saved) == nil ? nil : accountToSave(replacing: saved, of: program, in: known)
+    }
+
     /// Why this account cannot be chosen, below its name.
     func accountRefusal(machine: String) -> String? {
         guard !selectable else { return nil }
@@ -211,6 +221,58 @@ extension TicketBackendCatalog {
         let accounts = backends.first { $0.backendKey == program }?.accounts ?? []
         if accounts.count > 1 { return PickerRow.id(program, account: account ?? accounts.first(where: \.isDefault)?.accountId) }
         return PickerRow.id(program, account: known?.removedName(account) == nil ? nil : account)
+    }
+    /// The card of a saved choice. Nil when this machine has none for it.
+    func card(_ program: String, account: String?, in known: AgentAccounts?) -> TicketBackend? {
+        let row = row(program, account: account, in: known)
+        return backends.first { $0.backendKey == program }?.accountCards.first { $0.id == row }
+    }
+
+    /// Where the model sheet starts before there is a conversation. `chosen` is an earlier pick of
+    /// this new conversation. An account that is chosen or saved stays, also when it cannot be used.
+    func newConversationStart(chosen: EmployeeConfiguration?, saved: EmployeeConfiguration?, standard: String?,
+                              known: AgentAccounts?, cards: [TicketBackend]) -> ModelChoice {
+        let choice = chosen ?? (saved?.employeeAccountId == nil ? nil : saved)
+        let program = choice?.employeeBackend ?? standard
+        let account = choice?.employeeAccountId ?? (saved?.employeeBackend == program ? saved?.employeeAccountId : nil)
+        let current = program.map { row($0, account: account, in: known) }
+        let card = cards.first { $0.id == current && (choice != nil || $0.selectable) } ?? (account == nil ? cards.first(where: \.selectable) : nil)
+        let same = choice != nil && (card == nil || card?.backendKey == program)
+        return ModelChoice(backend: card?.id ?? (account == nil ? nil : current) ?? "", model: (same ? choice?.employeeLaunchModel : nil) ?? "",
+                           effort: (same ? choice?.employeeLaunchReasoningEffort : nil) ?? card?.defaultReasoningEffort ?? "")
+    }
+}
+
+/// The account choice above "Restart and retry".
+struct RestartAccount {
+    let cards: [TicketBackend]
+    private let program: String
+    private let present: String?
+    /// The task cannot start again on its account, so nothing is selected until a person chooses.
+    let mustChoose: Bool
+
+    init(program: String, saved: String?, reason: String, catalog: TicketBackendCatalog?, known: AgentAccounts?) {
+        self.program = program
+        cards = catalog?.backends.first { $0.backendKey == program }?.accountCards ?? []
+        present = catalog?.row(program, account: saved, in: known)
+        if let saved {
+            let ids = cards.map { $0.account?.accountId ?? $0.backendKey }
+            mustChoose = known?.removedName(saved) != nil || (!ids.isEmpty && !ids.contains(saved))
+        } else {
+            // The task ran on the default account, and that one is removed.
+            mustChoose = reason.hasPrefix("could not start (account_removed)")
+        }
+    }
+
+    func card(_ picked: String?) -> TicketBackend? {
+        let row = picked ?? (mustChoose ? nil : present)
+        return cards.first { $0.id == row }
+    }
+    /// Nil restarts on the saved choice.
+    func choice(_ picked: String?, model: String?, effort: String?) -> EmployeeConfiguration? {
+        guard let card = card(picked), mustChoose || card.id != present else { return nil }
+        return EmployeeConfiguration(employeeBackend: program, employeeLaunchModel: model ?? card.defaultModelId ?? card.availableModels.first(where: \.enabled)?.modelId,
+                                     employeeLaunchReasoningEffort: effort, employeeAccountId: card.account?.accountId ?? card.backendKey)
     }
 }
 
@@ -231,16 +293,17 @@ struct SavedAccountNote: Equatable {
     let hasNext: Bool
 
     /// `present` is the account of the open conversation. Without one, `saved` starts the next.
-    init?(accounts: AgentAccounts?, owner: ConversationOwner, hasConversation: Bool, present: String?, saved: EmployeeConfiguration?, chosen: String?) {
+    /// `chosen` says that a person already took another account or program for it.
+    init?(accounts: AgentAccounts?, owner: ConversationOwner, program: String?, hasConversation: Bool, present: String?, saved: EmployeeConfiguration?, chosen: Bool) {
         guard let accounts else { return nil }
         guard hasConversation else {
-            guard chosen == nil, let removed = accounts.removedName(saved?.employeeAccountId) else { return nil }
+            guard !chosen, let removed = accounts.removedName(saved?.employeeAccountId) else { return nil }
             text = Self.removed(removed); hasNext = false
             return
         }
         guard owner.savesNextAccount, let present else { return nil }
         let removed = accounts.removedName(present)
-        if let saved, let next = saved.employeeAccountId, next != present, accounts.removedName(next) == nil,
+        if let saved, saved.employeeBackend == program, let next = saved.employeeAccountId, next != present, accounts.removedName(next) == nil,
            let name = accounts.of(saved.employeeBackend).first(where: { $0.accountId == next })?.name {
             let stays = accounts.of(saved.employeeBackend).first { $0.accountId == present }?.name
             text = (removed == nil ? stays.map { "This conversation stays on \($0). " } ?? "" : "") + "The next one uses \(name)."

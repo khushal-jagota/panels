@@ -51,6 +51,8 @@ struct ModelChoiceSections: View {
     var locked = false
     /// The rows that a locked conversation can still take: the other accounts of its program.
     var unlockedProgram: String?
+    /// The conversation lost its account, so the rows show also with one account left.
+    var needsAccount = false
     /// Said below the list, when the pick is only for the next conversation.
     var note: String?
     var useTitle: String?
@@ -61,7 +63,7 @@ struct ModelChoiceSections: View {
     let use: (TicketBackend) -> Void
     @Environment(AppStore.self) private var store
     private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, byAccount: byAccount) ?? [] }
-    private var listsAccounts: Bool { backends.contains { $0.account != nil } }
+    private var listsAccounts: Bool { needsAccount || backends.contains { $0.account != nil } }
 
     private func pick(_ row: String) { picks.selectBackend(row, in: backends); Haptics.play(.selection) }
 

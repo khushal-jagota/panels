@@ -356,7 +356,13 @@ struct ConversationComposer: View {
         let backend = DriverCatalog.composerBackend(chatTurn?.backendKey, in: store.drivers)
         let card = catalog.value?.backends.first { $0.id == backend }
         // An older home does not name the account of a conversation, and a new one can still be without a choice.
-        let account = chatTurn?.accountID.flatMap { id in backend.flatMap { store.agentAccounts?.shownName(id, of: $0) } }
+        let account = chatTurn.flatMap { turn -> String? in
+            guard let backend else { return nil }
+            if let id = turn.accountID { return store.agentAccounts?.shownName(id, of: backend) }
+            guard turn.conversationID == nil, turn.backendKey != nil else { return nil }
+            let saved = store.savedChoice(owner)
+            return catalog.value?.card(backend, account: saved?.employeeBackend == backend ? saved?.employeeAccountId : nil, in: store.agentAccounts)?.account?.name
+        }
         Button { textEntry?.endEditing(); modelSheet = chatTurn } label: {
             HStack(spacing: 4) {
                 ConversationBackendMark(backend: backend)

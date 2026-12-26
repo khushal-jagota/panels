@@ -102,6 +102,37 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(single.row("claude", account: "acc_s", in: one), "claude@acc_s")
         XCTAssertEqual(card.accountToSave(replacing: "acc_s", of: "claude", in: one), "claude")
         XCTAssertNil(card.accountToSave(replacing: nil, of: "claude", in: nil), "An older home gets no account")
+        // A pick of only the model names no account, so the choice still follows the default.
+        XCTAssertNil(cards[1].accountToSend(replacing: nil, of: "claude", in: two))
+        XCTAssertEqual(cards[0].accountToSend(replacing: nil, of: "claude", in: two), "claude")
+        XCTAssertEqual(card.accountToSend(replacing: "acc_s", of: "claude", in: one), "claude")
+        XCTAssertNil(card.accountToSend(replacing: "acc_w", of: "claude", in: two), "A cloud computer has only the first account")
+        // The open conversation lost its account, and one is left: no row is the present one.
+        XCTAssertNil(single.card("claude", account: "acc_s", in: one))
+        XCTAssertEqual(single.card("claude", account: "claude", in: one)?.id, "claude")
+        // The model sheet stays on the saved account, also when it is removed or not signed in.
+        func start(_ list: TicketBackendCatalog, _ saved: String?, _ known: AgentAccounts) -> ModelChoice {
+            list.newConversationStart(chosen: nil, saved: .init(employeeBackend: "claude", employeeLaunchModel: "opus", employeeLaunchReasoningEffort: "low", employeeAccountId: saved),
+                                      standard: "claude", known: known, cards: list.backends.flatMap(\.accountCards))
+        }
+        XCTAssertEqual(start(several, "acc_s", two), ModelChoice(backend: "claude@acc_s", model: "opus", effort: "low"))
+        XCTAssertEqual(start(several, "claude", two).backend, "claude@claude")
+        XCTAssertEqual(start(single, "acc_s", one).backend, "claude@acc_s")
+        XCTAssertEqual(start(several, nil, two).backend, "claude@acc_w")
+        // A stopped task: nothing is selected while its account cannot run there, and a pick is always sent.
+        func restart(_ list: TicketBackendCatalog, _ saved: String?, _ known: AgentAccounts, _ reason: String = "the turn failed") -> RestartAccount {
+            RestartAccount(program: "claude", saved: saved, reason: reason, catalog: list, known: known)
+        }
+        for lost in [restart(single, "acc_w", two), restart(single, "acc_s", one), restart(single, nil, one, "could not start (account_removed): The account \"Studio\" was removed.")] {
+            XCTAssertNil(lost.card(nil))
+            XCTAssertNil(lost.choice(nil, model: "opus", effort: nil))
+            XCTAssertEqual(lost.choice("claude", model: "opus", effort: nil)?.employeeAccountId, "claude")
+        }
+        let limit = restart(several, "acc_w", two)
+        XCTAssertEqual(limit.card(nil)?.id, "claude@acc_w")
+        XCTAssertNil(limit.choice(nil, model: "opus", effort: nil), "The saved choice starts again")
+        XCTAssertEqual(limit.choice("claude@claude", model: "opus", effort: nil)?.employeeAccountId, "claude")
+        XCTAssertFalse(restart(single, nil, one).mustChoose)
         let reviewer = Principal.agent(backend: "claude@acc_w", model: "a/b", effort: "high")
         XCTAssertEqual(reviewer.agentAccount, "acc_w")
         XCTAssertEqual(reviewer.agentRun?.backend, "claude")
@@ -133,15 +164,18 @@ final class WorkerScreenTests: XCTestCase {
     /// Risk: the page says that an open conversation changes its account.
     func testTheLineAboveTheMessageBoxNamesTheNextAccount() throws {
         let two = try accounts([("claude", "Personal"), ("acc_w", "Work")], removed: studio)
-        func note(_ owner: ConversationOwner = .chief, open: Bool = true, present: String?, saved: String?) -> SavedAccountNote? {
-            SavedAccountNote(accounts: two, owner: owner, hasConversation: open, present: present,
-                             saved: .init(employeeBackend: "claude", employeeLaunchModel: "opus", employeeLaunchReasoningEffort: nil, employeeAccountId: saved), chosen: nil)
+        func note(_ owner: ConversationOwner = .chief, open: Bool = true, program: String = "claude", present: String?, saved: String?) -> SavedAccountNote? {
+            SavedAccountNote(accounts: two, owner: owner, program: program, hasConversation: open, present: present,
+                             saved: .init(employeeBackend: "claude", employeeLaunchModel: "opus", employeeLaunchReasoningEffort: nil, employeeAccountId: saved), chosen: false)
         }
         XCTAssertEqual(note(present: "claude", saved: "acc_w")?.text, "This conversation stays on Personal. The next one uses Work.")
         XCTAssertEqual(note(present: "claude", saved: "acc_w")?.hasNext, true)
         XCTAssertNil(note(present: "claude", saved: "claude"))
         XCTAssertNil(note(present: "claude", saved: nil))
         XCTAssertNil(note(.ticket("t"), present: "claude", saved: "acc_w"))
+        XCTAssertNil(note(program: "codex", present: "codex", saved: "acc_w"), "The saved choice is for another program")
+        // Undo follows the default again, and keeps any other account.
+        XCTAssertEqual(["claude", "acc_w", "acc_s"].map(two.accountToRestore), [nil, "acc_w", nil])
         XCTAssertEqual(note(present: "acc_s", saved: "acc_s")?.text, "The account \"Studio\" was removed. Choose another one in the model menu.")
         XCTAssertEqual(note(present: "acc_s", saved: "acc_w")?.text, "The next one uses Work.")
         XCTAssertEqual(note(open: false, present: nil, saved: "acc_s")?.hasNext, false)
@@ -324,6 +358,8 @@ final class WorkerScreenTests: XCTestCase {
         try await api.setManagerSettled("manager", settled: true)
         // The other account of a Manager waits for its next conversation.
         try await api.saveNextConversation(.init(employeeBackend: "claude", employeeLaunchModel: "opus", employeeLaunchReasoningEffort: nil, employeeAccountId: "acc_w"), for: "manager")
+        // Undo to the default account sends null, because a missing field keeps the saved one.
+        try await api.saveNextConversation(.init(employeeBackend: "claude", employeeLaunchModel: "opus", employeeLaunchReasoningEffort: nil), for: "boss")
         // Risk: a removal names a new default that nobody chose, or closes another notice.
         try await api.removeAccount("acc_w", newDefault: nil)
         try await api.removeAccount("acc_d", newDefault: "claude")
@@ -376,6 +412,8 @@ private final class WorkerScreenMockProtocol: URLProtocol, @unchecked Sendable {
                 case ("/api/managers/manager/settled", "PATCH"): valid = object == ["settled": true]
                 case ("/api/managers/manager/launch-defaults", "PUT"):
                     valid = object == ["employee_backend": "claude", "employee_launch_model": "opus", "employee_launch_reasoning_effort": NSNull(), "employee_account_id": "acc_w"]
+                case ("/api/managers/boss/launch-defaults", "PUT"):
+                    valid = object == ["employee_backend": "claude", "employee_launch_model": "opus", "employee_launch_reasoning_effort": NSNull(), "employee_account_id": NSNull()]
                 default: valid = false
                 }
                 guard valid, request.value(forHTTPHeaderField: "Content-Type") == "application/json" else { throw URLError(.badServerResponse) }

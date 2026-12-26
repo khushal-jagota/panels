@@ -828,7 +828,7 @@ struct ConversationTailWaits {
     func choose(_ choice: ModelChoice, on card: TicketBackend, account: String? = nil) {
         if card.backendKey != backendKey || !card.keeps(selectedModel, picked: choice.model) { selectedModel = choice.model }
         backendKey = card.backendKey
-        if conversationID == nil { accountID = card.account?.accountId ?? account }
+        if conversationID == nil { accountID = account }
         reasoningEffort = choice.effort.isEmpty ? nil : choice.effort
     }
     private func configureIntent(_ message: inout ConversationSend) {
