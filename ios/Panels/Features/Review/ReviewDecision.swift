@@ -447,10 +447,13 @@ struct ReviewFailedRead: Equatable {
                           isCurrent: isCurrent, didSave: didSave)
     }
 
-    func sendBack(api: APIClient, message: String) async -> Bool {
-        guard ready, canReturn, let ticket, let proposal, let manifest else { return false }
-        let captured = Snapshot(api: api, ticket: ticket, proposal: proposal, manifest: manifest, final: finalApproval,
-                                note: noteAttachments, text: message, fallbackLabel: proposal.field.capitalized)
+    func captureSendBack(api: APIClient, message: String) -> Snapshot? {
+        guard ready, canReturn, let ticket, let proposal, let manifest else { return nil }
+        return Snapshot(api: api, ticket: ticket, proposal: proposal, manifest: manifest, final: finalApproval,
+                        note: noteAttachments, text: message, fallbackLabel: proposal.field.capitalized)
+    }
+
+    func sendBack(_ captured: Snapshot, api: APIClient) async -> Bool {
         busy = true
         defer { busy = false }
         return await save(captured, api: api, sendBack: true)
