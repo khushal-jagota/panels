@@ -129,6 +129,14 @@ export type MemoryProblem =
       readonly needed_bytes: number;
     }
   | { readonly kind: 'night_failed' };
+/** The home writes these, so that an older app can also show a reason that it does not know. */
+export interface ProblemWords {
+  readonly title: string;
+  /** Empty when there is nothing to add. */
+  readonly text: string;
+  /** For a setup that did not turn on. */
+  readonly setup_text: string;
+}
 
 export interface MemoryModelOption {
   readonly model_id: string;
@@ -170,7 +178,7 @@ export interface MemoryView {
   readonly night_runs: boolean;
   readonly next_night: string | null;
   readonly last_night: MemoryNight | null;
-  readonly problem: MemoryProblem | null;
+  readonly problem: (MemoryProblem & ProblemWords) | null;
   readonly agents: readonly MemoryAgentOption[];
   /** The Macs that can give messages and contacts. */
   readonly macs: readonly MacChoice[];

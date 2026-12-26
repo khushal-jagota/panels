@@ -64,7 +64,9 @@ struct ConversationTailWaits {
             // Restore the question without granting the display live runtime authority.
             retainRequests([saved.status.pendingPermission, saved.status.pendingUserInput].compactMap { $0 })
             if let page = saved.page {
+                foldedTurns = saved.foldedTurns ?? [:]
                 items = page.items; older = page.older
+                openingDue = true
                 loadedLens = lens; loadedConversationID = id; pageProjectionVersion = page.projectionVersion
                 admitHistoryScope(page.scope ?? .init(kind: "timeline", key: nil), keys: Set(items.map(\.key)))
                 retainDisplay(openingAtLatest: true)
@@ -289,6 +291,7 @@ struct ConversationTailWaits {
         }.value
     }
     private func needsTrim(_ next: [ConversationItem], sizes: [String: (body: ConversationBody, count: Int)]) -> Bool {
+        let next = fold(next).items
         if next.count > ConversationRetention.itemLimit { return true }
         let result = ConversationRetention.retain(next, bodies: expandedBodies, visible: visibleRows,
             oversizedKey: oversizedBodyKey) { [self] key, body in
@@ -299,8 +302,21 @@ struct ConversationTailWaits {
         return result.removedOldest || result.removedNewest
     }
 
+    private func fold(_ next: [ConversationItem]) -> (items: [ConversationItem], held: [String: FoldedTurns]) {
+        lens == .full ? (next, foldedTurns) : FoldedTurns.fold(next, held: foldedTurns, backgroundKey: backgroundTurnKey(lastKnownStatus))
+    }
+    /// A folded turn that home sends again is in the count already.
+    private func isFolded(_ item: ConversationItem) -> Bool {
+        guard item.kind == "turn", let order = item.order, !foldedTurns.isEmpty else { return false }
+        return items.contains { held in
+            guard let first = foldedTurns[held.key]?.first, let last = held.order else { return false }
+            return (first.sequence, first.slot) <= (order.sequence, order.slot) && (order.sequence, order.slot) < (last.sequence, last.slot)
+        }
+    }
+
     private func retainDisplay(openingAtLatest: Bool = false) {
-        let retained = ConversationRetention.retain(items, bodies: expandedBodies, visible: visibleRows, openingAtLatest: openingAtLatest, oversizedKey: oversizedBodyKey) { [self] key, body in
+        let folded = fold(items)
+        let retained = ConversationRetention.retain(folded.items, bodies: expandedBodies, visible: visibleRows, openingAtLatest: openingAtLatest, oversizedKey: oversizedBodyKey) { [self] key, body in
             if let previous = displayByteSizes[key], previous.body == body { return previous.count }
             let count = (try? displayByteEncoder.encode(body).count) ?? 0
             displayByteSizes[key] = (body, count)
@@ -310,7 +326,8 @@ struct ConversationTailWaits {
             deferWindow(items)
             return
         }
-        if retained.removedOldest, let first = retained.items.first?.order, let projection = pageProjectionVersion ?? older?.projectionVersion {
+        foldedTurns = folded.held
+        if retained.removedOldest, let oldest = retained.items.first, let first = foldedTurns[oldest.key]?.first ?? oldest.order, let projection = pageProjectionVersion ?? older?.projectionVersion {
             older = ConversationCursor(projectionVersion: projection, lens: lens.rawValue,
                 scope: .init(kind: "timeline", key: nil), order: first)
         }
@@ -318,6 +335,7 @@ struct ConversationTailWaits {
         items = retained.items; expandedBodies = retained.bodies
         if let key = oversizedBodyKey, retained.bodies[key] == nil { releaseOversizedBody() }
         let keys = Set(items.map(\.key))
+        foldedTurns = foldedTurns.filter { keys.contains($0.key) }
         currentRemoteKeys.formIntersection(keys)
         bodyErrors = bodyErrors.filter { keys.contains($0.key) }
         historyScopes.retain(keys)
@@ -349,10 +367,11 @@ struct ConversationTailWaits {
         let stale = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: status.rest,
             pendingPermission: pendingRequests.first { $0.kind == "permission" },
             pendingUserInput: pendingRequests.first { $0.kind == "user_input" })
-        let saved = ConversationDisplaySnapshot(schema: 1, conversationID: id, lens: lens.rawValue,
-            page: loaded ? ConversationPage(items: items, older: older, projectionVersion: pageProjectionVersion) : savedDisplay(id, api: api)?.page,
-            status: stale)
-        let write = DisplayWrite(snapshot: saved, server: LocalStore.server(api.baseURL), id: displayID(id), generation: readerGeneration)
+        let saved = loaded ? nil : savedDisplay(id, api: api)
+        let next = ConversationDisplaySnapshot(schema: 1, conversationID: id, lens: lens.rawValue,
+            page: loaded ? ConversationPage(items: items, older: older, projectionVersion: pageProjectionVersion) : saved?.page,
+            status: stale, foldedTurns: loaded ? foldedTurns : saved?.foldedTurns)
+        let write = DisplayWrite(snapshot: next, server: LocalStore.server(api.baseURL), id: displayID(id), generation: readerGeneration)
         lastDisplaySave = .now
         if displayEncodingTask != nil { pendingDisplayWrite = write }
         else { encodeDisplay(write) }
@@ -590,6 +609,7 @@ struct ConversationTailWaits {
     }
 
     var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items); readConnectionAsk() } } }
+    private(set) var foldedTurns: [String: FoldedTurns] = [:] { didSet { if oldValue != foldedTurns { projectionRevision += 1 } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1; readConnectionAsk() } } }
     /// A part of the chat that did not load. A `lost` read never got its answer over the
     /// connection, so it runs again by itself when the live stream returns.
@@ -685,7 +705,9 @@ struct ConversationTailWaits {
 
     /// A saved display never fills it.
     private(set) var lastKnownStatus: ConversationStatus? {
-        didSet { if backgroundTurnKey(oldValue) != backgroundTurnKey(lastKnownStatus) { projectionRevision += 1 } }
+        didSet {
+            if backgroundTurnKey(oldValue) != backgroundTurnKey(lastKnownStatus) || oldValue?.rest.backgroundWork != lastKnownStatus?.rest.backgroundWork { projectionRevision += 1 }
+        }
     }
     func forgetLastKnownStatus() { lastKnownStatus = nil }
 
@@ -823,7 +845,9 @@ struct ConversationTailWaits {
         let rows: [ConversationRow]
         let lens: ConversationLens
         let openedTurns: [Int: String]
+        let backgroundWork: ConversationStatus.BackgroundWork?
         let backgroundKey: String?
+        let foldedTurns: [String: FoldedTurns]
     }
     @ObservationIgnored private var projectedLayoutInput: LayoutInput?
     @ObservationIgnored private var projectedLayout = ConversationThreadLayout(rows: [], lens: .focus)
@@ -847,11 +871,13 @@ struct ConversationTailWaits {
         for item in items where item.kind == "turn" {
             if let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
         }
-        let input = LayoutInput(rows: projectedRows, lens: lens, openedTurns: openedTurns, backgroundKey: backgroundTurnKey(lastKnownStatus))
+        let input = LayoutInput(rows: projectedRows, lens: lens, openedTurns: openedTurns, backgroundWork: lastKnownStatus?.rest.backgroundWork,
+                                backgroundKey: backgroundTurnKey(lastKnownStatus), foldedTurns: foldedTurns)
         // The thread compares its rows by their layout, so rows that did not change keep it.
         if input != projectedLayoutInput {
             projectedLayoutInput = input
-            projectedLayout = ConversationThreadLayout(rows: input.rows, lens: input.lens, openedTurns: input.openedTurns, backgroundKey: input.backgroundKey)
+            projectedLayout = ConversationThreadLayout(rows: input.rows, lens: input.lens, openedTurns: input.openedTurns, backgroundWork: input.backgroundWork,
+                                                       backgroundKey: input.backgroundKey, foldedTurns: input.foldedTurns)
         }
         var names: [String: String] = [:], durations: [String: Double] = [:]
         var lastCommand: String?
@@ -891,7 +917,7 @@ struct ConversationTailWaits {
             guard !supersededIDs.contains(item.id) || arrived.contains(item.id) else { return nil }
             let scope = item.historyScope
             if item.kind == "turn" {
-                if lens != .full && item.settled == true && item.ending == "interrupted" { return nil }
+                if lens != .full && item.settled == true && (item.ending == "interrupted" || item.stopped == true) { return nil }
                 if item.settled == true && item.stopped == true && (item.toolCallCount ?? 0) == 0 && (item.foldedMessageCount ?? 0) == 0 { return nil }
                 return ConversationRow(id: item.id, text: "", own: false, note: nil, item: item,
                     presentation: .turn, scopeExpanded: lens == .full || scope.map { expandedScopes.contains($0) } == true,
@@ -1412,6 +1438,7 @@ struct ConversationTailWaits {
                 for key in admittedKeys {
                     guard let item = upserts[key] else { continue }
                     if let at = next.firstIndex(where: { $0.key == key }) { next[at] = item; continue }
+                    if isFolded(item) { continue }
                     let at = next.firstIndex { other in
                         guard let order = item.order, let otherOrder = other.order else { return false }
                         return (order.sequence, order.slot) < (otherOrder.sequence, otherOrder.slot)
@@ -1515,7 +1542,8 @@ struct ConversationTailWaits {
             windowState = .current
             displayByteSizes.merge(sizes) { _, new in new }
             pageProjectionVersion = snapshot.page.projectionVersion ?? snapshot.page.older?.projectionVersion
-            if !sameWindow { visibleRows = [] }
+            if !sameWindow { visibleRows = []; foldedTurns = [:] }
+            if !sameWindow || openingDue { openingDue = false; openingPagesLeft = Self.pagesAtOnce; openingWindow += 1 }
             if !sameWindow { historyGeneration += 1; releaseOversizedBody(); items = []; expandedBodies = [:]; hasNewerHistory = false; replaceHistoryOnSnapshot = false; loadedConversationID = id; loadedLens = requestedLens; older = snapshot.page.older; liveRow = nil; liveTurnKey = nil }
             settleLiveRow(candidates: snapshot.page.items, output: snapshot.status.liveOutput)
             // A reconnect can resend the whole window during a drag. Only
@@ -1764,8 +1792,30 @@ struct ConversationTailWaits {
             }
         }
     }
+    // Quiet turns share one line, so a whole page can add nothing to read. A read then goes on, but
+    // only for a few pages, so a chat never reads its whole history by itself.
+    static let pagesAtOnce = 3
+    @ObservationIgnored private var openingPagesLeft = 0
+    @ObservationIgnored private var openingDue = false
+    /// Changes when a chat opens with fresh rows from home.
+    private(set) var openingWindow = 0
+    private var readableRows: Set<String> { Set(threadLayout.shown.lazy.filter { $0.presentation != .turn }.map(\.id)) }
+
     func loadOlder(using service: any ConversationServing) async {
-        guard !loadingOlder, let id = conversationID, let cursor = older else { return }
+        let before = readableRows
+        for _ in 0..<Self.pagesAtOnce {
+            guard await loadOlderPage(using: service), readableRows.isSubset(of: before) else { return }
+        }
+    }
+    /// The pages that a chat reads by itself as it opens.
+    func loadOpening(using service: any ConversationServing) async {
+        while openingPagesLeft > 0, !items.isEmpty, readableRows.isEmpty {
+            openingPagesLeft -= 1
+            guard await loadOlderPage(using: service) else { return }
+        }
+    }
+    private func loadOlderPage(using service: any ConversationServing) async -> Bool {
+        guard !Task.isCancelled, !loadingOlder, let id = conversationID, let cursor = older else { return false }
         let generation = readerGeneration
         let history = historyGeneration
         loadingOlder = true
@@ -1774,10 +1824,10 @@ struct ConversationTailWaits {
             let page = try await service.conversationPage(id, cursor: cursor)
             let sizes = await bodySizes(for: page.items)
             try await waitForRest(generation: generation)
-            guard generation == readerGeneration, history == historyGeneration, cursor.lens == lens.rawValue, id == conversationID else { return }
+            guard generation == readerGeneration, history == historyGeneration, cursor.lens == lens.rawValue, id == conversationID else { return false }
             let keys = Set(items.map(\.key))
             let earlier = page.items.filter { !keys.contains($0.key) }
-            guard hasVisibleItem(in: items) || !needsTrim(earlier + items, sizes: sizes) else { return }
+            guard hasVisibleItem(in: items) || !needsTrim(earlier + items, sizes: sizes) else { return false }
             displayByteSizes.merge(sizes) { _, new in new }
             items.insert(contentsOf: earlier, at: 0)
             older = page.older
@@ -1786,7 +1836,11 @@ struct ConversationTailWaits {
             admitHistoryScope(page.scope ?? cursor.scope, keys: Set(page.items.map(\.key)))
             retainDisplay()
             saveDisplay()
-        } catch { if !Task.isCancelled, generation == readerGeneration, history == historyGeneration { reportReadFailure(error) } }
+            return true
+        } catch {
+            if !Task.isCancelled, generation == readerGeneration, history == historyGeneration { reportReadFailure(error) }
+            return false
+        }
     }
     enum TicketTitle: Equatable { case title(String), deleted }
     private(set) var ticketTitles: [String: TicketTitle] = [:]

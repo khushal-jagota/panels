@@ -27,7 +27,7 @@ cp ios/PanelsTests/NotificationTests.swift ios/PanelsTests/FirstConnectionTests.
 cp -R ios/PanelsTests/Fixtures "$build/Tests/PanelsTests/"
 mkdir -p "$build/assets" "$build/web/src/lib/proposalCard" && cp assets/htmlAnswers.js "$build/assets/" && cp web/src/lib/proposalCard/insideFrame.js "$build/web/src/lib/proposalCard/"
 mkdir -p "$build/server/files/closed_page" && cp server/files/closed_page/says_left_out.js server/files/closed_page/without_scripts.js "$build/server/files/closed_page/"
-mkdir -p "$build/server/review_skips" && cp server/review_skips/skip_rule_cases.json "$build/server/review_skips/"
+mkdir -p "$build/server/review_skips" "$build/server/shared" && cp server/shared/workedLine.cases.json "$build/server/shared/" && cp server/review_skips/skip_rule_cases.json "$build/server/review_skips/"
 cat > "$build/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.0
 import PackageDescription
