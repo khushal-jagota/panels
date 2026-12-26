@@ -757,29 +757,35 @@ export function applySchemaSteps(
           throw new Error(
             `Schema step ${step.revision} expects ${step.previous_revision}, but the database is at ${revision}`,
           );
+        // SQLite can call a text function while it compiles, after the plan was recorded.
+        const alone = <T>(statement: () => T): T => {
+          if (!active) throw new TypeError('schema step transaction is no longer active');
+          if (running) throw new TypeError('schema step statements cannot be nested');
+          running = true;
+          try {
+            return statement();
+          } finally {
+            running = false;
+          }
+        };
         const transaction: SchemaTransaction = Object.freeze({
           run(sql: string): void {
-            if (!active) throw new TypeError('schema step transaction is no longer active');
-            // SQLite can call a text function while it compiles, after the plan was recorded.
-            if (running) throw new TypeError('schema step statements cannot be nested');
-            assertScopedStatement(sql);
-            running = true;
-            try {
+            alone(() => {
+              assertScopedStatement(sql);
               footprint.record(sql);
               connection.prepare(sql).run();
-            } finally {
-              running = false;
-            }
+            });
           },
         });
         const data = Object.freeze({
           all<Row>(sql: string): Row[] {
-            if (!active) throw new TypeError('schema step transaction is no longer active');
-            const statement = connection.prepare(sql);
-            if (!statement.readonly || firstWord(sql) !== 'SELECT')
-              throw new TypeError('schema step reads require SELECT');
-            footprint.record(sql);
-            return statement.all() as Row[];
+            return alone(() => {
+              const statement = connection.prepare(sql);
+              if (!statement.readonly || firstWord(sql) !== 'SELECT')
+                throw new TypeError('schema step reads require SELECT');
+              footprint.record(sql);
+              return statement.all() as Row[];
+            });
           },
           text_function(name: string, transform: (value: string) => string): void {
             if (!active) throw new TypeError('schema step transaction is no longer active');
