@@ -12,5 +12,8 @@ if (args.length !== 2 && args.length !== 3) {
     assert_test_database_path(expand_path(path));
   }
   if (args[2] !== undefined) restore_served_folders(expand_path(args[1]!), args[2]);
-  await restore_database_snapshot(args[0]!, args[1]!, { live_stopped: true });
+  await restore_database_snapshot(args[0]!, args[1]!, {
+    live_stopped: true,
+    failed_update: true,
+  });
 }

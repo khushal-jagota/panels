@@ -5,14 +5,14 @@ import { archivedText, machineStatus, managerDeleteWarning } from "../src/lib/se
 import { recheckWorkerCleanup, workerCleanupMessage } from "../src/lib/workerCleanup";
 
 const labels = (terminal: boolean, backlogged: boolean): string[][] => ticketMenuGroups(
-  { terminal, backlogged, busy: false, machineName: "VPS 1", startingBranch: null },
-  { setBacklogged: () => {}, moveMachine: () => {}, saveStartingBranch: () => {}, recheckCleanup: () => {}, deleteTicket: () => {} }
+  { terminal, backlogged, busy: false, machineName: "VPS 1", startingBranch: null, withoutMemory: false },
+  { setBacklogged: () => {}, moveMachine: () => {}, saveStartingBranch: () => {}, setWithoutMemory: () => {}, recheckCleanup: () => {}, deleteTicket: () => {} }
 ).map(group => group.map(entry => entry.value === undefined ? entry.label : `${entry.label} (${entry.value})`));
 
 describe("the Ticket's menu", () => {
   it("offers deferral or resume with the move, the branch and the cleanup check", () => {
     expect(labels(false, false)).toEqual([
-      ["Save for later", "Move machine… (VPS 1)", "Starting branch (Project default)"],
+      ["Save for later", "Move machine… (VPS 1)", "Use the memory (On)", "Starting branch (Project default)"],
       ["Recheck cleanup"], ["Delete task…"]
     ]);
     expect(labels(false, true)[0][0]).toBe("Resume");

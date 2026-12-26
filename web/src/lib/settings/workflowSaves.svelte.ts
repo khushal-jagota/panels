@@ -114,7 +114,7 @@ export class WorkflowSaves {
   /* ---------- Edits ---------- */
 
   /** `from` is the value that the person started from. */
-  type(change: Extract<WorkflowChange, { kind: "text" | "questions" | "name" }>, from: unknown): void {
+  type(change: Extract<WorkflowChange, { kind: "text" | "learned" | "questions" | "name" }>, from: unknown): void {
     if (change.kind === "name") this.notes.delete(change.stage);
     const key = partKey(change);
     const older = this.edits.find((edit) => partKey(edit.change) === key && edit.state !== "sending");
@@ -414,7 +414,7 @@ export class WorkflowSaves {
       return;
     }
     // Long text and a new stage stay on the page with Try again. A choice and a new name go back.
-    if (change.kind === "text" || change.kind === "questions" || change.kind === "add") this.#put(edit, { state: "failed", error });
+    if (change.kind === "text" || change.kind === "learned" || change.kind === "questions" || change.kind === "add") this.#put(edit, { state: "failed", error });
     else this.#giveBack(edit, note);
   }
 

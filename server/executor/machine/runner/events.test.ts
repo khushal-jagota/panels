@@ -50,6 +50,7 @@ test('offline event publication preserves every delta and its order with complet
   const turn = { conversation_id: 'one', turn_number: 1, generation: 'turn' };
   const capability = 'Zq7_'.repeat(10) + 'end';
   const machine_credential = 'mK4-'.repeat(10) + 'end';
+  const agent_sign_in = 'pT9_'.repeat(20) + 'end';
   const child = {
     reference,
     capability,
@@ -64,7 +65,10 @@ test('offline event publication preserves every delta and its order with complet
       sources,
       native_children: { get: () => child } as unknown as MachineNativeChildrenContract,
       publication: create_machine_output_publication(store),
-      machine_credential: () => machine_credential,
+      secrets: () => [
+        ['MACHINE_CREDENTIAL', machine_credential],
+        ['AGENT_SIGN_IN', agent_sign_in],
+      ],
     });
     const sink = events.event_sink(reference);
     for (let index = 0; index < 70; index++)
@@ -79,6 +83,7 @@ test('offline event publication preserves every delta and its order with complet
     const keys = [
       ...['gho', 'ghp', 'ghu', 'ghs', 'ghr'].map((prefix) => `${prefix}_${body.slice(0, 36)}`),
       `ghs_${'1234567'}_eyJ${body}.${body}.${body}`,
+      `eyJ${body}.eyJ${body}.${body}`,
       `github_pat_${body.slice(0, 22)}_${body.slice(0, 59)}`,
       `sk-ant-${'api03'}-${body}`,
       `sk-${'proj'}-${body}`,
@@ -109,9 +114,9 @@ test('offline event publication preserves every delta and its order with complet
     ].join('\n');
     const printed = `\u001b[32m${openai}\u001b[0m Credential=${aws}/20261222/x\n${keys.map((key) => `{"out":"a\\n${key}"}`).join('\n')}\n${normal}`;
     const hidden = `\u001b[32m[redacted]\u001b[0m Credential=[redacted]/20261222/x\n${keys.map(() => '{"out":"a\\n[redacted]"}').join('\n')}\n${normal}`;
-    const own = `PLAN_EXECUTOR_CAPABILITY=${capability}\n{"credential":"${machine_credential}"}\n`;
+    const own = `PLAN_EXECUTOR_CAPABILITY=${capability}\n{"credential":"${machine_credential}"}\nBearer ${agent_sign_in}\n`;
     const own_hidden =
-      'PLAN_EXECUTOR_CAPABILITY=[redacted:PLAN_EXECUTOR_CAPABILITY]\n{"credential":"[redacted:MACHINE_CREDENTIAL]"}\n';
+      'PLAN_EXECUTOR_CAPABILITY=[redacted:PLAN_EXECUTOR_CAPABILITY]\n{"credential":"[redacted:MACHINE_CREDENTIAL]"}\nBearer [redacted:AGENT_SIGN_IN]\n';
     await sink.report(
       turn,
       new ToolCallProgress({
@@ -171,6 +176,11 @@ test('offline event publication preserves every delta and its order with complet
     expect(
       error_outcome({ child: reference } as ChildCommand, new Error(printed)).result.error_message,
     ).toBe(hidden);
+    expect(
+      error_outcome({ child: reference } as ChildCommand, new Error(`Refused ${agent_sign_in}`), [
+        ['AGENT_SIGN_IN', agent_sign_in],
+      ]).result.error_message,
+    ).toBe('Refused [redacted:AGENT_SIGN_IN]');
     // Codex text and failure text are cut before they reach the sink.
     expect(shortened(`${'. '.repeat(90)}${keys[0]}`, 200)).toBe(`${'. '.repeat(90)}[redacted]`);
     expect(recorded_failure_detail(`Refused ${keys[0]}`)).toBe('Refused [redacted]');
@@ -238,7 +248,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
       sources,
       native_children: { get: () => child } as unknown as MachineNativeChildrenContract,
       publication: create_machine_output_publication(store),
-      machine_credential: () => null,
+      secrets: () => [],
       supports_agent_turns: () => presence.agent_started_turns,
       supports_native_timers: () => presence.native_timers,
       confirm_agent_turn: confirm,

@@ -961,6 +961,80 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { pages: 0 },
     };
   },
+  ts_20270216_learning(tx) {
+    // A finished Ticket and a Worker type from before the update stay as they were.
+    tx.run(
+      `INSERT INTO worker_types VALUES('orchard',90,'{"worker_type":"orchard","stages":[]}',30)`,
+    );
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,worker_type)
+      VALUES ('t_orchard','Prune the pear tree','codex','done','none','{}',1,30,'{"stages":[{"id":"done"}]}','orchard')`);
+    return {
+      read: (sql) => ({
+        ticket: sql.get(
+          "SELECT title,stage,updated_at,without_memory,slowed_down FROM tickets WHERE id='t_orchard'",
+        ),
+        worker_type: sql.get(
+          "SELECT definition_json,updated_at FROM worker_types WHERE worker_type='orchard'",
+        ),
+        // Work from before the memory is another Ticket, so the update puts nothing in the queue.
+        rows: sql.get(`SELECT (SELECT count(*) FROM stage_versions)+(SELECT count(*) FROM stage_learning)
+          +(SELECT count(*) FROM worker_type_learning)+(SELECT count(*) FROM learning_work) AS n`),
+      }),
+      expected: {
+        ticket: {
+          title: 'Prune the pear tree',
+          stage: 'done',
+          updated_at: 30,
+          without_memory: 0,
+          slowed_down: null,
+        },
+        worker_type: { definition_json: '{"worker_type":"orchard","stages":[]}', updated_at: 30 },
+        rows: { n: 0 },
+      },
+    };
+  },
+  ts_20270217_learning_notes(tx) {
+    // A note that waits for its filing is read again, and all other work stays as it was.
+    const has_work = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_work'");
+    const waits = [
+      ['ticket', 't_waits', 'file', 'sources/notes/waits'],
+      ['ticket', 't_set_aside', 'set_aside', 'sources/notes/set-aside'],
+      ['ticket', 't_done', 'done', 'sources/notes/done'],
+      ['remove', 'ideas', 'file', 'A list for the User.'],
+    ];
+    // An older home has no such work before the update.
+    const works = has_work ? waits : [];
+    for (const work of works)
+      tx.run(
+        `INSERT INTO learning_work(kind,subject_id,state,note,moment,attempts,created_at,updated_at)
+         VALUES(?,?,?,?,'1',2,1,1)`,
+        work,
+      );
+    return {
+      read: (sql) => ({
+        work: sql.all(
+          "SELECT subject_id,state,attempts,note FROM learning_work WHERE moment='1' ORDER BY rowid",
+        ),
+        notes: sql.all('SELECT * FROM learning_notes'),
+      }),
+      expected: {
+        work: works.map(([, subject_id, state, note], index) => ({
+          subject_id,
+          state: index < 2 ? 'read' : state,
+          attempts: index < 2 ? 0 : 2,
+          note,
+        })),
+        notes: [],
+      },
+    };
+  },
+  ts_20270218_waiting_claims() {
+    // The switch is off after the update, so no claim waits.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS cards FROM waiting_claims'),
+      expected: { cards: 0 },
+    };
+  },
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(
@@ -1832,6 +1906,43 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270215_cloud_computers(tx) {
+    // Older releases have this table under its earlier name, and their own checks cover the rename.
+    const has_presence = tx.get("SELECT 1 FROM sqlite_schema WHERE name='machine_presence'");
+    if (has_presence) {
+      tx.run(
+        "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('awake','Awake','laptop','jade',0)",
+      );
+      tx.run("INSERT INTO machine_presence(machine_id,last_lease_at_ms) VALUES('awake',5)");
+    }
+    return {
+      read: (sql) => ({
+        presence: sql.all(
+          "SELECT last_lease_at_ms,asleep_since_ms FROM machine_presence WHERE machine_id='awake'",
+        ),
+        boxes: sql.all('SELECT * FROM cloud_computers'),
+        on: sql.all('SELECT * FROM cloud_switch'),
+      }),
+      expected: {
+        presence: has_presence ? [{ last_lease_at_ms: 5, asleep_since_ms: null }] : [],
+        boxes: [],
+        on: [],
+      },
+    };
+  },
+  ts_20270215_private_texts() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS texts FROM connection_private_texts'),
+      expected: { texts: 0 },
+    };
+  },
+  ts_20270216_agent_sign_in_machines() {
+    // Each machine from before the update keeps its own sign-ins.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS machines FROM agent_sign_in_machines'),
+      expected: { machines: 0 },
+    };
+  },
   ts_20270216_check_waits(tx) {
     // A schedule wake that waits is still there, in its place, and nobody waits for checks yet.
     const has_shape = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='manager_schedules'");
@@ -1904,6 +2015,60 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: [],
     };
   },
+  ts_20270217_ticket_machine_index(tx) {
+    // The index is new and every Ticket survives. A search by machine does not read each Ticket.
+    const tickets = (sql: ReadSql) => sql.all('SELECT id,title,stage FROM tickets ORDER BY id');
+    const before = tickets(tx);
+    return {
+      read: (sql) => ({
+        tickets: tickets(sql),
+        plan: sql
+          .all<{ detail: string }>('EXPLAIN QUERY PLAN SELECT id FROM tickets WHERE machine_id=?', [
+            'awake',
+          ])
+          .map((row) => row.detail),
+      }),
+      expected: {
+        tickets: before,
+        plan: ['SEARCH tickets USING INDEX idx_tickets_machine_id (machine_id=?)'],
+      },
+    };
+  },
+  // The new tables start empty. No older home could choose what the memory reads.
+  ts_20270215_memory_sources() {
+    const count = (sql: ReadSql, table: string) =>
+      sql.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)!.n;
+    return {
+      read: (sql) => [count(sql, 'memory_source_accounts'), count(sql, 'memory_source_links')],
+      expected: [0, 0],
+    };
+  },
+  ts_20270219_phone_message_keys(tx) {
+    // A registered phone keeps its token and its card, and stays on the direct way.
+    const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
+    if (!has('notification_live_activities')) return { read: () => null, expected: null };
+    tx.run(`INSERT INTO notification_apns_devices
+      (device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at)
+      VALUES('sorrel-phone','owner','50e1','app.example','production',2,10,20)`);
+    tx.run(`INSERT INTO notification_live_activities(device_id,push_to_start_token,update_token,updated_at)
+      VALUES('sorrel-phone','50e2','50e3',20)`);
+    return {
+      read: (sql) =>
+        sql.get(
+          `SELECT device_token,registration_version,message_key,push_to_start_token,update_token,next_attempt_at
+          FROM notification_apns_devices JOIN notification_live_activities USING(device_id)
+          WHERE device_id='sorrel-phone'`,
+        ),
+      expected: {
+        device_token: '50e1',
+        registration_version: 2,
+        message_key: null,
+        push_to_start_token: '50e2',
+        update_token: '50e3',
+        next_attempt_at: null,
+      },
+    };
+  },
 };
 
 function pending(revision: string) {
@@ -1920,9 +2085,11 @@ export function require_upgrade_assertions(main: string) {
 }
 
 export function prepare_assertions(tx: TransactionSql, revision: string) {
-  // The command run check takes a snapshot of all attempts after the other fixtures insert theirs.
+  // These checks take a snapshot of all attempts or Tickets after the other fixtures insert theirs.
   const snapshot = (step: { revision: string }) =>
-    Number(step.revision === 'ts_20270112_command_runs');
+    Number(
+      ['ts_20270112_command_runs', 'ts_20270217_ticket_machine_index'].includes(step.revision),
+    );
   const checks = pending(revision)
     .filter((step) => Object.hasOwn(assertions, step.revision))
     .sort((a, b) => snapshot(a) - snapshot(b))

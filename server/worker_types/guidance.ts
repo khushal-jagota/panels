@@ -21,6 +21,7 @@ export function worker_stage({
   is_terminal,
   ownership_mode,
   instructions,
+  learned,
   command,
   after_fail,
   structure,
@@ -33,6 +34,7 @@ export function worker_stage({
   | 'is_terminal'
   | 'ownership_mode'
   | 'instructions'
+  | 'learned'
   | 'command'
   | 'after_fail'
   | 'structure'
@@ -45,6 +47,7 @@ export function worker_stage({
     is_terminal,
     ownership_mode,
     instructions,
+    ...(learned ? { learned } : {}),
     ...(command === undefined ? {} : { command }),
     ...(after_fail === undefined ? {} : { after_fail }),
     ...(structure ? { structure } : {}),
@@ -70,6 +73,7 @@ export function render_stage(stage: ReturnType<typeof worker_stage>): string[] {
     sections.push(
       `After a fail: ${after_fail_words(stage.after_fail)}. Regular Staff adds these stages itself, ${MAX_REPAIRS} times at most. Then it tells the supervisor.`,
     );
+  if (stage.learned) sections.push(stage.learned);
   if (stage.instructions) sections.push(stage.instructions);
   const shape = shape_of(stage);
   if (!is_one_text(shape))
@@ -211,19 +215,20 @@ export function render_worker_guide(workflow: WorkflowDefinition, specialist: st
     const structure = {
       ...workflow,
       guidance: '',
-      stages: once.stages.map((stage) => ({ ...stage, instructions: '' })),
+      stages: once.stages.map((stage) => ({ ...stage, instructions: '', learned: '' })),
     };
     const converted = convert_existing_skill(structure, specialist);
     if (
       guide_meaning(body) === guide_meaning(guide) ||
       (converted.guidance === workflow.guidance &&
+        once.stages.every((stage) => !stage.learned) &&
         converted.stages.every((stage, i) => stage.instructions === once.stages[i].instructions))
     ) {
       saved =
         'The specialist text above supplies the saved instructions.\n' +
         render_workflow_guide({
           ...structure,
-          stages: workflow.stages.map((stage) => ({ ...stage, instructions: '' })),
+          stages: workflow.stages.map((stage) => ({ ...stage, instructions: '', learned: '' })),
         });
     }
   }

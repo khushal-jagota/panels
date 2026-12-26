@@ -7,6 +7,9 @@
   import { loginNotEnded } from "../../lib/connections/loginNotEnded";
   import { showStopped } from "../../lib/connections/stopped";
   import { queries } from "../../lib/queryCatalogue";
+  import AgentSignInRow from "../cloud/AgentSignInRow.svelte";
+  import CloudSellerRow from "../cloud/CloudSellerRow.svelte";
+  import { cloudAccount, ownSignIns, signInLabel } from "../../lib/cloud/words";
   import Button from "../Button.svelte";
   import ConnectionDangerousMode from "../connections/ConnectionDangerousMode.svelte";
   import Fold from "../connections/Fold.svelte";
@@ -20,6 +23,8 @@
   const FIRST_ROWS = 6;
   const MORE_ROWS = 12;
   const connections = createQuery(() => queries.connections());
+  const signIns = createQuery(() => queries.agentSignIns());
+  const drivers = createQuery(() => queries.drivers());
   const catalog = createQuery(() => queries.connectionCatalog());
   let search = $state("");
   let category = $state<string | null>(null);
@@ -29,11 +34,17 @@
     for (const account of connections.data?.accounts ?? []) groups.set(account.service, [...groups.get(account.service) ?? [], account]);
     return [...groups.values()].sort((a, b) => a[0]!.service_name.localeCompare(b[0]!.service_name));
   });
+  /** The services, and the sign-ins that the home keeps for agents, in one order. */
+  const rowsConnected = $derived([
+    ...(connections.data?.cloud_accounts ?? []).map(account => ({ key: account.account_id, name: account.service_name, cloudAccount: account })),
+    ...services.map(accounts => ({ key: accounts[0]!.service, name: accounts[0]!.service_name, accounts })),
+    ...ownSignIns(signIns.data?.sign_ins ?? []).map(signIn => ({ key: `agent:${signIn.backend_key}`, ...cloudAccount(signIn.backend_key, drivers.data?.drivers, signIn), account: signInLabel(signIn, drivers.data?.drivers), signIn })),
+  ].sort((a, b) => a.name.localeCompare(b.name)));
   const connected = $derived(new Set(services.map(accounts => accounts[0]!.service)));
   const found = $derived(catalog.data ? findServices(catalog.data, { search, category, connected }) : []);
   const chips = $derived([{ label: "Popular", value: null }, ...(catalog.data?.groups ?? []).map(({ name }) => ({ label: name, value: name }))]);
 
-  onDestroy(() => loginNotEnded.set(false));
+  onDestroy(() => loginNotEnded.set(null));
   let page: HTMLElement;
   let flash = $state(false);
   $effect(() => {
@@ -53,18 +64,22 @@
     <section>
       <h2>Connected</h2>
       {#if $loginNotEnded}
-        <p class="not-ended" role="alert">GitHub is disconnected here, but GitHub did not confirm that the login ended. Remove "GitHub CLI" <a href="https://github.com/settings/applications" target="_blank" rel="noreferrer">on GitHub ↗</a>.</p>
+        <p class="not-ended" role="alert">{$loginNotEnded.name} is disconnected here, but {$loginNotEnded.name} did not confirm that the login ended. Remove "{$loginNotEnded.login}" <a href={$loginNotEnded.page} target="_blank" rel="noreferrer">on {$loginNotEnded.name} ↗</a>.</p>
       {/if}
       {#if connections.isError && !connections.data}
         <div class="note" role="alert"><span>Could not load your connections.</span><Button disabled={connections.isFetching} onclick={() => void connections.refetch()}>Try again</Button></div>
       {:else if !connections.data}
         <RowSkeletons rows={2} icon label="Loading your connections…" />
-      {:else if services.length === 0}
+      {:else if rowsConnected.length === 0}
         <p class="empty">Nothing is connected yet.</p>
       {:else}
-        {#each services as accounts (accounts[0]!.service)}
-          {@const stopped = accounts.some(account => account.state === "signed_out")}
-          <div data-stopped={stopped ? "" : undefined}><ServiceRow {accounts} flash={flash && stopped} /></div>
+        {#each rowsConnected as row (row.key)}
+          {#if "signIn" in row}<AgentSignInRow signIn={row.signIn} name={row.name} icon={row.icon} account={row.account} />
+          {:else if "cloudAccount" in row}<CloudSellerRow account={row.cloudAccount} />
+          {:else}
+            {@const stopped = row.accounts.some(account => account.state === "signed_out")}
+            <div data-stopped={stopped ? "" : undefined}><ServiceRow accounts={row.accounts} flash={flash && stopped} /></div>
+          {/if}
         {/each}
       {/if}
     </section>

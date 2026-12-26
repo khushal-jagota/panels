@@ -16,7 +16,6 @@ Fix that cause first. Then press **Restart and retry**.
 | The provider would not accept the sign-in | Open Settings, Backends, and sign in again. |
 | The model's rate limit was reached | Wait until the limit resets. [[Costs and limits]] shows how to see what is left. |
 | GitHub is not connected | Press **Connect GitHub**, next to the message. |
-| Git uses another account | Press the button next to the message, which starts with **Use**. |
 | GitHub does not let your account open the code | Get access to it on GitHub. |
 | Git is missing | Install Git on that computer. |
 | The connection to the model dropped | Nothing. Restart it. |

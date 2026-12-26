@@ -350,6 +350,13 @@ expected application/team identifiers. Verify the exported signature and version
 and build number, then upload. Check App Store Connect processing and internal
 tester access separately.
 
+Before you delete the archive, run `ios/scripts/keep-symbols.sh <archive>`. It checks that
+the app and its extensions have their symbols, and keeps them for 90 days in
+`~/Library/Developer/RegularStaff/iphone-symbols/<version>-<build>` on that Mac. A crash report
+that comes from an iPhone names the app's own code only with these symbols, and App Store
+Connect does not give them back. To read an address, run
+`xcrun atos -arch arm64 -o <app dSYM>/Contents/Resources/DWARF/Panels -l <load address> <address>`.
+
 Once external TestFlight is open, add every uploaded build to the external
 group after Apple processes it. Enter the build's **What to Test** notes.
 If App Store Connect asks for review, submit the build and wait for approval.

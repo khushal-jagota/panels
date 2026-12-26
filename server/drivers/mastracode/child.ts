@@ -24,7 +24,7 @@ import {
   type TurnToken,
   type CancellationResult,
 } from '../../conversation/backends/contracts.ts';
-import { mastracode_driver } from './driver.ts';
+import { mastracode_driver as driver } from './driver.ts';
 import { sdk_entry } from './installation.ts';
 import {
   error_text,
@@ -49,6 +49,8 @@ import { WorkerSupervisor } from '../../worker_supervision/index.ts';
 import { scratch_owner, worker_ticket_id } from '../../worker_supervision/logic/worker_launch.ts';
 import { RECORD_ROOT_ENV } from '../../worker_supervision/config.ts';
 import { acp_child_environment } from '../acp/environment.ts';
+import { acp_home_key } from '../acp/home_key.ts';
+import { without_texts } from '../acp/client.ts';
 import { AcpMessages } from '../acp/messages.ts';
 import type { ExecutorDriverHost } from '../core/executor.ts';
 
@@ -95,6 +97,7 @@ export class MastraChild implements BackendChild {
   private readonly skills: string;
   private identity = '';
   private stderr = '';
+  private secrets: readonly string[] = [];
   constructor(host: Host, options: Options, root?: string) {
     this.host = host;
     this.options = options;
@@ -107,7 +110,7 @@ export class MastraChild implements BackendChild {
       this.environment.MASTRA_APP_DATA_DIR ||
       join(this.environment.HOME ?? homedir(), '.local', 'share', 'mastracode');
     const key = createHash('sha256').update(options.resolved_start.conversation_id).digest('hex');
-    this.skills = join(home, mastracode_driver.manifest.home!.skills.directory);
+    this.skills = join(home, driver.manifest.home!.skills.directory);
     this.marker = join(home, 'panels-unresolved', key);
     this.binding = join(home, 'panels-sessions', key);
     const records = root ?? host.environment[RECORD_ROOT_ENV];
@@ -157,6 +160,8 @@ export class MastraChild implements BackendChild {
       throw new SessionLoadFailed(error_text(cause), { cause });
     }
     try {
+      const home_key = (await acp_home_key(driver, this.host.home_sign_in)?.environment()) ?? [];
+      this.secrets = home_key.map(([, key]) => key);
       const args = [
         process.execPath,
         bridge,
@@ -167,11 +172,15 @@ export class MastraChild implements BackendChild {
         start.dangerous_mode ? 'dangerous_mode' : 'approval_required',
         this.skills,
       ];
-      const supervisor = await WorkerSupervisor.create(this.environment, cwd, {
-        runtime: worker_supervision,
-        conversation_id,
-        worker_ticket_id: worker_ticket_id(start),
-      });
+      const supervisor = await WorkerSupervisor.create(
+        { ...this.environment, ...Object.fromEntries(home_key) },
+        cwd,
+        {
+          runtime: worker_supervision,
+          conversation_id,
+          worker_ticket_id: worker_ticket_id(start),
+        },
+      );
       this.supervisor = supervisor;
       const owner = scratch_owner(start);
       if (owner !== null) {
@@ -201,7 +210,9 @@ export class MastraChild implements BackendChild {
         await sink.record_local_child_custody(identity);
       }
       owned.child.stderr.setEncoding('utf8').on('data', (text: string) => {
-        this.stderr = (this.stderr + text).slice(-STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS);
+        this.stderr = without_texts(this.stderr + text, this.secrets).slice(
+          -STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
+        );
       });
       const failed = (error: Error) =>
         this.fail(error).catch((cause) =>
@@ -252,7 +263,7 @@ export class MastraChild implements BackendChild {
     throw new Error('MastraCode closed. ' + this.stderr.trim());
   }
   private async receive(msg: Record<string, unknown>, cursor: string | null) {
-    if (msg.type === 'error') throw new Error(String(msg.message));
+    if (msg.type === 'error') throw new Error(without_texts(String(msg.message), this.secrets));
     if (!this.ready.settled) {
       if (
         msg.type !== 'ready' ||

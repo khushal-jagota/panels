@@ -1,3 +1,4 @@
+import { account_choice } from '../agent_accounts/choice.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
@@ -35,6 +36,7 @@ import {
   refuse_message_the_ticket_would_drop,
   ticket_run_choice,
 } from '../tickets/data/index.ts';
+import { needs_new_cloud_computer, replace_cloud_computer } from '../work_moves/removed_machine.ts';
 import { read_manager, update_manager_launch_configuration } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
 import { validate_launch_configuration } from '../managers/launch_settings.ts';
@@ -171,14 +173,20 @@ async function send_message_owned(
     saved: () => RunChoice,
     machine: () => string,
   ): Promise<RunChoice | null> => {
-    const pick = names_a_choice(named)
-      ? whole_pick(
-          named,
-          (target === null ? null : database.read((sql) => read_next_run_choice(sql, target))) ??
-            saved(),
-          { backend_fixed: target !== null },
-        )
-      : null;
+    if (!names_a_choice(named)) return null;
+    const base =
+      (target === null ? null : database.read((sql) => read_next_run_choice(sql, target))) ??
+      saved();
+    const pick = whole_pick(named, base, { backend_fixed: target !== null });
+    if (target === null && pick !== null && named.account_id === undefined) {
+      // The iPhone names the saved values on each first message. Only a change of them is a choice.
+      const from = { employee_backend: base.backend_key, employee_account_id: base.account_id };
+      const machine_id = machine();
+      const account_id = database.read((sql) =>
+        account_choice(sql, undefined, pick.backend_key, from, machine_id),
+      );
+      return { ...pick, account_id };
+    }
     if (target !== null && pick)
       await discover_model(database, machine(), pick.backend_key, pick.model, pick.account_id);
     return pick;
@@ -247,8 +255,8 @@ async function send_message_owned(
       delivered = await conversation_start
         .conversation_link_lock(`ticket:${recipient.id}`)
         .run(async () => {
-          const ticket = database.read((sql) => read_ticket(sql, recipient.id));
-          const target = options.conversation_id ?? ticket.conversation_id;
+          let ticket = database.read((sql) => read_ticket(sql, recipient.id));
+          let target = options.conversation_id ?? ticket.conversation_id;
           if (admission !== null) {
             const prior = await admission.preflight(
               database.read((sql) => read_ticket(sql, recipient.id).conversation_id),
@@ -257,6 +265,14 @@ async function send_message_owned(
           }
           if (sender !== null)
             database.read((sql) => refuse_message_the_ticket_would_drop(sql, recipient.id, sender));
+          if (
+            target === ticket.conversation_id &&
+            database.read((sql) => needs_new_cloud_computer(sql, recipient.id))
+          ) {
+            await replace_cloud_computer(database, conversations, recipient.id, clock.nowUnix());
+            ticket = database.read((sql) => read_ticket(sql, recipient.id));
+            target = null;
+          }
           return conversation_start.send_to_ticket_conversation(
             conversations,
             database,

@@ -12,6 +12,7 @@ import { expand_path } from '../../environments/paths.ts';
 import { worker_process_root_environment } from '../../worker_supervision/config.ts';
 import { acp_command, create_catalog, type AcpCatalog } from '../acp/catalog.ts';
 import { create_acp_child_factory } from '../acp/child.ts';
+import { acp_home_key } from '../acp/home_key.ts';
 import type { DriverCreateInput, DriverInstance } from '../core/driver.ts';
 import type {
   ExecutorDriver,
@@ -79,6 +80,7 @@ function child_factory(host: Host, root?: string) {
     {
       label: driver.client.label,
       requires_sign_in: sign_in_error,
+      home_key: acp_home_key(driver, host.home_sign_in),
       // The fx ACP guide states that fx skips `resource_link` blocks, so a file attachment would
       // reach the model as nothing. Declare that here so the base refuses it instead.
       ignores_file_links: true,

@@ -9,51 +9,17 @@ import type {
   APNsDevice,
   APNsResult,
   LiveActivityPush,
-  NotificationIntent,
   PendingAPNsDelivery,
 } from './contracts.ts';
 import {
   APNS_DELIVERY_TTL_SECONDS,
   LIVE_ACTIVITY_EXPIRATION_SECONDS,
-  MESSAGE_REPLY_CATEGORY,
   APNS_JWT_LIFETIME_SECONDS,
   APNS_PAYLOAD_MAX_BYTES,
   APNS_TIMEOUT_SECONDS,
 } from './config.ts';
+import { canonical_server_origin, live_activity_payload, notification_payload } from './payload.ts';
 import { is_failed_reply_tag } from './logic/failed_reply.ts';
-export function notification_payload(intent: NotificationIntent, origin: string): Buffer {
-  const failed_reply = is_failed_reply_tag(intent.tag);
-  const reply = failed_reply ? null : intent.reply;
-  return Buffer.from(
-    JSON.stringify({
-      aps: {
-        alert: { title: intent.title, body: intent.body },
-        sound: 'default',
-        ...(intent.urgent ? { 'interruption-level': 'time-sensitive' } : {}),
-        'thread-id': intent.tag,
-        ...(reply === null ? {} : { category: MESSAGE_REPLY_CATEGORY }),
-      },
-      server_url: origin,
-      // iPhone build 21 understands only the older Manager route spelling.
-      route: intent.route.replace(/^\/#\/workspace\/manager\//, '/#/workspace/item/'),
-      ...(reply === null ? {} : { reply }),
-      ...(failed_reply ? { failed_reply_conversation: intent.reply?.conversation_id } : {}),
-    }),
-  );
-}
-export function canonical_server_origin(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  // Keep an explicit default port. URL.origin would drop it.
-  const match = /^https:\/\/([^/?#]+)(\/?)(?:\?([^#]*))?(?:#(.*))?$/i.exec(raw);
-  if (!match || match[1].includes('@') || match[3] || match[4]) return null;
-  try {
-    const parts = new URL(raw);
-    if (!parts.hostname) return null;
-    return `https://${match[1]}`;
-  } catch {
-    return null;
-  }
-}
 export class TokenAPNsAdapter implements APNsAdapter {
   private jwt: string | null = null;
   private jwt_issued_at = 0;
@@ -65,6 +31,9 @@ export class TokenAPNsAdapter implements APNsAdapter {
   close(): void {
     for (const session of this.sessions.values()) session.close();
     this.sessions.clear();
+  }
+  reaches(phone: { message_key: string | null }): boolean {
+    return phone.message_key === null;
   }
   private async provider_token(now: number): Promise<string> {
     if (
@@ -112,7 +81,8 @@ export class TokenAPNsAdapter implements APNsAdapter {
   async send_live_activity(push: LiveActivityPush, options: { now: number }): Promise<APNsResult> {
     if (!this.config.bundle_ids.includes(push.bundle_id))
       return { delivered: false, error: 'Native delivery configuration does not match' };
-    if (push.payload.length > APNS_PAYLOAD_MAX_BYTES)
+    const payload = live_activity_payload(push.plan, options.now);
+    if (payload.length > APNS_PAYLOAD_MAX_BYTES)
       return { delivered: false, error: 'Live Activity payload exceeds the size limit' };
     return this.deliver(
       {
@@ -123,7 +93,7 @@ export class TokenAPNsAdapter implements APNsAdapter {
         priority: '10',
         expiration: options.now + LIVE_ACTIVITY_EXPIRATION_SECONDS,
       },
-      push.payload,
+      payload,
       options.now,
     );
   }

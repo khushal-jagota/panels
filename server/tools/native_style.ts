@@ -26,6 +26,8 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'waiting.ts': null,
   'configuration.ts': null,
   'keys/index.ts': null,
+  /** Only the sign-ins of the home read its private texts. */
+  'private_texts.ts': /^server\/(?:agent_sign_ins\/|core\/server_services\.ts$)/,
   'home_files.ts': /^server\/(?:environments\/(?:backup|server_state)|server_move)\//,
   'compose.ts': /^server\/core\/server_services\.ts$/,
   'routes.ts': /^server\/core\/server_services\.ts$/,
@@ -34,7 +36,7 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'keys/routes.ts': /^server\/areas\.ts$/,
   'keys/requests/data.ts': /^server\/areas\.ts$/,
   'cards/data.ts': /^server\/areas\.ts$/,
-  'copies.ts': /^server\/(?:app\.ts$|executor\/app_transport\.ts$|machines\/)/,
+  'copies.ts': /^server\/(?:app\.ts$|cloud\/data\.ts$|executor\/app_transport\.ts$|machines\/)/,
   'request.ts': /^server\/executor\/machine\/ipc\//,
   'replica/door.ts': /^server\/(?:executor\/machine|github\/relay)\//,
   'replica/contracts.ts': /^server\/executor\/(?:app_transport\.ts$|machine\/transport\/)/,
@@ -45,7 +47,7 @@ const connection_path = /['"`][^'"`\s]*\bconnections\/([\w/.-]+\.ts)['"`]/;
 const connector_package = /['"`]@oomol-lab\/open-connector/;
 /** `areas.ts` puts two of these records into the conversations, and has no SQL. */
 const connection_tables =
-  /\bconnection_(?:accounts|copies|tool_choices|script_approvals|permission_changes|cards|card_delivery_attempts|files|dangerous_mode|store|keys|key_values|keys_to_move|key_requests|key_request_delivery_attempts)\b/;
+  /\bconnection_(?:accounts|copies|tool_choices|script_approvals|permission_changes|cards|card_delivery_attempts|files|dangerous_mode|store|keys|key_values|keys_to_move|key_requests|key_request_delivery_attempts|private_texts)\b/;
 const connection_table_owners =
   /^server\/(?:areas\.ts$|connections\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;

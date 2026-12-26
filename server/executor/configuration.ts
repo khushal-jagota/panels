@@ -45,6 +45,8 @@ export const BACKEND_CONTROL_LIMIT_SECONDS = 60;
 /** The Ticket's machine fetches the request, finds the listener and opens the relay. This
  * stays under the CLI's 30-second limits, so the Chief hears the outcome. */
 export const PREVIEW_REGISTRATION_LIMIT_SECONDS = 20;
+/** The first request installs and starts the helper on the Mac. */
+export const MAC_SOURCES_LIMIT_SECONDS = 45;
 /** A machine's first transcript scan builds its cache. A page does not wait for it. */
 export const USAGE_SUMMARY_LIMIT_SECONDS = 110;
 export const CATALOG_CLEANUP_SECONDS = 2;

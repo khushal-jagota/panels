@@ -37,6 +37,7 @@ export function cardReads(item: NavigationReviewItem) {
   return {
     proposals: item.review_item_type === 'ticket' && item.proposal ? [queries.workspaceTicket(item.ticket_id)] : [],
     messages: messagesOf(item).map(reviewMessages),
+    claims: item.review_item_type === 'claims' ? [queries.claims()] : [],
     questions: ask ? [reviewQuestion(ask)] : [],
   };
 }
