@@ -141,7 +141,7 @@ And the rest:`,
 
 // Risk: pictures that end exactly at the edge look like the whole row.
 describe("the boxes of a strip", () => {
-  it("shows a part of the next picture at each width, and every picture whole", () => {
+  it("shows a part of the next picture at each width, cuts only a very long picture, and makes none larger than itself", () => {
     const shapes = [[1600, 1000], [1170, 2532], [1200, 800], [1000, 1000], [2400, 600]].map(([width, height]) => ({ width: width!, height: height! }));
     for (let from = 0; from < shapes.length; from += 1) for (let clip = 240; clip <= 1000; clip += 1) {
       const sizes = [...shapes.slice(from), ...shapes.slice(0, from)];
@@ -155,8 +155,6 @@ describe("the boxes of a strip", () => {
       expect(cut || start - STRIP_GAP <= clip, `${from} at ${clip}`).toBe(true);
       boxes.forEach((box, at) => expect(Math.abs(box.width / box.height - sizes[at]!.width / sizes[at]!.height)).toBeLessThan(.12));
     }
-  });
-  it("cuts only a very long picture, and never makes one larger than itself", () => {
     expect(pictureBoxes([{ width: 1000, height: 5000 }], 700, 700, 340)).toEqual([{ width: 143, height: 340, cut: true }]);
     expect(pictureBoxes([{ width: 64, height: 64 }], 700, 700, 340)).toEqual([{ width: 64, height: 64, cut: false }]);
   });
