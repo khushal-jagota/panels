@@ -25,6 +25,7 @@ import {
   save_worker_type_definition,
   use_learned_guidance,
 } from '../../worker_settings/service.ts';
+import { render_stage, worker_stage } from '../../worker_types/guidance.ts';
 import { read_definition } from '../../worker_types/store.ts';
 import type { AgentWork } from '../agents/agents.ts';
 import { MemoryFolder } from '../folder.ts';
@@ -928,6 +929,10 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     instructions: 'Use git.',
     version: 4,
   });
+  // The Worker reads the learned text with its limit, before the rules that somebody wrote.
+  expect(render_stage(worker_stage(stage())).join('\n')).toMatch(
+    /Show the flow\.\n\nThe text above was learned[^]+no right to spend money[^]+Use git\./,
+  );
 
   await work_after(DAY);
   edit({ learned: 'Show the flow. My own line.' }, { kind: 'chief', id: 'chief' });
