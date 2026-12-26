@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WebKit
 
 @MainActor @Observable final class ConversationThreadScroll {
     @ObservationIgnored private(set) var policy = ConversationScrollPolicy()
@@ -29,7 +30,9 @@ import UIKit
 /// pictures only near the screen. `nil` until the list has placed the row.
 @MainActor @Observable final class ConversationRowViewport {
     static let space = "conversation-row"
-    var visible: CGRect?
+    var visible: CGRect? { didSet { if let visible { watchers.values.forEach { $0(visible) } } } }
+    /// The live pages of the row. A cell off screen gets no update from SwiftUI, and its pages must stop.
+    @ObservationIgnored var watchers: [String: (CGRect) -> Void] = [:]
     @ObservationIgnored private var strips: [ObjectIdentifier: (top: CGFloat, placed: CGFloat, next: CGFloat)] = [:]
 
     /// A picture that gets its size changes the height of its strip. The strip says so before the
@@ -76,6 +79,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     let scrolledFromTop: (CGFloat) -> Void
     let endEditing: () -> Void
     let drawing: AnyHashable
+    var place: ConversationThreadPlace? = nil
+    /// This thread takes the place of another one of the same chat.
+    var takesOver = false
     @ViewBuilder let cell: (Entry) -> Cell
     // A copy of the page's whole environment hides from VoiceOver that a button in a hosted row is disabled.
     @Environment(AppStore.self) private var store: AppStore?
@@ -104,6 +110,13 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
         coordinator.attach(view, layout: layout)
+        if let place {
+            if takesOver, let row = place.now?() ?? place.left { coordinator.opensAt = .row(row.id, row.top) }
+            place.left = nil
+            place.reader = layout
+            place.now = { [weak layout] in layout?.readerRow }
+            coordinator.place = place
+        }
         return view
     }
 
@@ -139,6 +152,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     static func dismantleUIView(_ view: ConversationThreadCollectionView, coordinator: Coordinator) {
         coordinator.stopReturn()
         coordinator.setMoving(false)
+        if let place = coordinator.place, place.reader === coordinator.layout { place.left = coordinator.layout.readerRow }
     }
 
     @MainActor final class Coordinator: NSObject, UICollectionViewDelegate, ConversationThreadListControl {
@@ -153,6 +167,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         var dragStarted: () -> Void = {}
         var scrolledFromTop: (CGFloat) -> Void = { _ in }
         var endEditing: () -> Void = {}
+        fileprivate var place: ConversationThreadPlace?
+        fileprivate var opensAt: ConversationThreadListLayout.Anchor?
         private var isMoving = false
         private var lastScrolledFromTop: CGFloat = -1
         /// SwiftUI updates the list now, and can drop a state that changes in the middle of it.
@@ -296,6 +312,20 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
                     view.layoutIfNeeded()
                 }
                 layout.endUpdate()
+                if !closes, let start = opensAt {
+                    opensAt = nil
+                    if case .row(let id, _) = start, ids.contains(id) {
+                        scroll?.update { $0.beginGesture() }
+                        owning {
+                            layout.go(to: start)
+                            view.layoutIfNeeded()
+                            layout.go(to: start)
+                        }
+                        scroll?.update { $0.endGesture(distance: distanceFromLatest) }
+                        publishVisibleRows()
+                        return
+                    }
+                }
                 scrollToLatest(animated: false)
                 publishVisibleRows()
                 return
@@ -527,7 +557,12 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             publishVisibleRows()
         }
 
-        @objc func tapped() { endEditing() }
+        @objc func tapped(_ tap: UITapGestureRecognizer) {
+            // A tap in a live page can open the keyboard for a field of the page.
+            var touched = view.hitTest(tap.location(in: view), with: nil)
+            while let current = touched, !(current is WKWebView) { touched = current.superview }
+            if touched == nil { endEditing() }
+        }
 
         func setMoving(_ moving: Bool) {
             guard moving != isMoving else { return }
@@ -787,6 +822,12 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
             return .row(order[item], frames[item].minY - top)
         }
         return .bottom
+    }
+
+    /// The first row that the reader sees, or nothing at the newest line.
+    var readerRow: (id: String, top: CGFloat)? {
+        if case .row(let id, let top) = currentAnchor() { return (id, top) }
+        return nil
     }
 
     /// The offset stays within the content's limits, except under a finger, which may hold the

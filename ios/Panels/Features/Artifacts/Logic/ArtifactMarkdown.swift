@@ -133,6 +133,7 @@ enum ShownMedia: Equatable {
     /// HTML that the home keeps for the proposal.
     case page(address: String, name: String)
     case picture(StripPicture)
+    case messagePage(MessagePageLink)
 
     private static let pagePath = #"^/files/tickets/[^/\s()?]+/filed/[^/\s()?]+/[^/\s()?]+\.html?$"#
 
@@ -160,6 +161,13 @@ enum ShownMedia: Equatable {
         guard let match = line.wholeMatch(of: /\s*(!?)\[((?:\\.|[^\\\]]|\](?!\())*)\]\(([^()\s]+)\)\s*/),
               let url = URL(string: String(match.3), relativeTo: baseURL)?.absoluteURL else { return nil }
         return (!match.1.isEmpty, String(match.2), url)
+    }
+
+    /// The live page of a message, which stands alone in its paragraph.
+    static func messagePage(_ paragraph: String, baseURL: URL) -> Self? {
+        guard let (isImage, label, url) = onlyLink(paragraph, baseURL: baseURL), !isImage,
+              let file = ConversationFileLink(url, baseURL: baseURL, label: String(InlineMarkdown.render(label, baseURL: nil).characters)) else { return nil }
+        return MessagePageLink(file).map { .messagePage($0) }
     }
 
     /// The picture, film or page of a line that holds nothing else. Only a proposal runs pages.
@@ -191,9 +199,14 @@ struct ArtifactMarkdownDocument {
     /// What stands between the words of a block shows under the block.
     let under: [Int: [ShownMedia]]
 
-    init(source: String, baseURL: URL, inPlace: Bool = false) {
+    /// `livePages`: the text is a message of an agent, which can hold live pages.
+    init(source: String, baseURL: URL, inPlace: Bool = false, livePages: Bool = false) {
         let parsed = ArtifactMarkdownBlock.parse(source)
-        blocks = Self.withShownLines(parsed, baseURL: baseURL, pages: inPlace)
+        let read = livePages && MessagePageLink.isIn(source) ? parsed.map { block in
+            guard block.kind == .paragraph, let page = ShownMedia.messagePage(block.text, baseURL: baseURL) else { return block }
+            return .init(id: block.id, kind: .paragraph, text: "", shown: page)
+        } : parsed
+        blocks = Self.withShownLines(read, baseURL: baseURL, pages: inPlace)
         var inline: [Int: AttributedString] = [:]
         var tables: [Int: [[AttributedString]]] = [:]
         var prose: [AttributedString] = []
@@ -232,7 +245,7 @@ struct ArtifactMarkdownDocument {
         }
         for block in parsed {
             guard block.kind == .paragraph, block.text.contains("]("), block.tableRows == nil else {
-                add(block.kind, block.text, chart: block.chart)
+                add(block.kind, block.text, chart: block.chart, shown: block.shown)
                 continue
             }
             var words: [String] = []

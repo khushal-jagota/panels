@@ -18,6 +18,8 @@ struct ConversationTopFade: View {
     /// first row at rest, so it shows only as messages scroll under it, fully once scrolled by
     /// its depth, as in iMessage. Under the bar the first row rests below the fade.
     let scrolledFromTop: CGFloat
+    /// The colour of the page behind the thread.
+    var ground = PanelsTheme.surface
     /// From the screen's top to the thread's top, while the thread starts under the bar.
     @State private var measuredAbove: CGFloat = 0
 
@@ -26,14 +28,14 @@ struct ConversationTopFade: View {
         // Under the bar: solid behind the status bar, translucent behind the buttons, clear at the
         // first row. Under a label: solid at the label, then fading away over the thread.
         let stops: [Gradient.Stop] = underBar ? [
-            .init(color: PanelsTheme.surface, location: 0),
-            .init(color: PanelsTheme.surface, location: measuredAbove * 0.6 / total),
-            .init(color: PanelsTheme.surface.opacity(0.85), location: measuredAbove / total),
-            .init(color: PanelsTheme.surface.opacity(0), location: 1),
+            .init(color: ground, location: 0),
+            .init(color: ground, location: measuredAbove * 0.6 / total),
+            .init(color: ground.opacity(0.85), location: measuredAbove / total),
+            .init(color: ground.opacity(0), location: 1),
         ] : [
-            .init(color: PanelsTheme.surface, location: 0),
-            .init(color: PanelsTheme.surface.opacity(0.85), location: 0.35),
-            .init(color: PanelsTheme.surface.opacity(0), location: 1),
+            .init(color: ground, location: 0),
+            .init(color: ground.opacity(0.85), location: 0.35),
+            .init(color: ground.opacity(0), location: 1),
         ]
         Color.clear
             .frame(height: underBar ? Self.tail : Self.belowLabel)
@@ -57,12 +59,18 @@ struct ConversationSurface: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.barAtSide) private var barAtSide
     @Bindable var model: ConversationModel
     let speech: VoiceRecorder
     var refreshError: String?
     var retry: (() async -> Void)?
     var checksCurrentConversation = false
     var passesKeyboard = true
+    /// Docked on a page beside the Sidebar, where the chat opens inside that page.
+    var beside = false
+    var chatOpen = false
+    /// The messages are on screen, so the tail also carries them.
+    private var readsMessages: Bool { isPage || chatOpen }
     /// The conversation that the home named as the owner's current one. It stays through a new
     /// check of the same conversation, so the composer does not leave and come back.
     @State private var confirmedConversation: String?
@@ -151,7 +159,7 @@ struct ConversationSurface: View {
             // has not started yet has only its owner's start values to read.
             if model.conversationID == nil { await readConfiguration() }
         }
-        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(model.scopeRevision)") {
+        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(readsMessages)|\(model.scopeRevision)") {
             guard active, scenePhase == .active, let id = model.conversationID else { return }
             var waits = ConversationTailWaits()
             // The next try can be some seconds away, so a chat that opens now with nothing saved
@@ -160,7 +168,7 @@ struct ConversationSurface: View {
                 model.reportReadFailure(failure)
             }
             while !Task.isCancelled {
-                let after = model.tailAfterSequence(transcript: isPage)
+                let after = model.tailAfterSequence(transcript: readsMessages)
                 let generation = model.beginTail(resuming: after != nil)
                 defer { model.endTail(generation: generation) }
                 var applied = false, failed = false
@@ -169,12 +177,12 @@ struct ConversationSurface: View {
                 let fallback = Task { @MainActor in
                     try await Task.sleep(for: .seconds(4))
                     guard !Task.isCancelled, model.tailAfterSequence == nil else { return }
-                    await model.refresh(using: store.client, transcript: isPage)
+                    await model.refresh(using: store.client, transcript: readsMessages)
                 }
                 defer { fallback.cancel() }
                 do {
-                    for try await frame in await store.client.conversationTail(id, lens: model.lens, transcript: isPage, ranges: model.retainedRanges, after: after) {
-                        guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else {
+                    for try await frame in await store.client.conversationTail(id, lens: model.lens, transcript: readsMessages, ranges: model.retainedRanges, after: after) {
+                        guard await model.applyTail(frame, transcript: readsMessages, generation: generation, using: store.client) else {
                             break
                         }
                         // The waiting messages, the read boundary and the running model change with
@@ -182,7 +190,7 @@ struct ConversationSurface: View {
                         // once per connection.
                         let api = store.client
                         model.followConfiguration(owner, using: api, firstFrame: !applied) { api.baseURL == store.baseURL }
-                        if !applied, isPage { Task { await model.readLostParts(using: store.client) } }
+                        if !applied, readsMessages { Task { await model.readLostParts(using: store.client) } }
                         applied = true
                     }
                 } catch {
@@ -216,7 +224,7 @@ struct ConversationSurface: View {
 
     private func conversation(in page: CGSize) -> some View {
         VStack(spacing: 0) {
-            if !isPage { PanelsTheme.border.frame(height: 1) }
+            if !isPage, !beside { PanelsTheme.border.frame(height: 1).ignoresSafeArea(.container, edges: barAtSide ? .trailing : []) }
             header
             if showsMachineLines {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
@@ -263,7 +271,8 @@ struct ConversationSurface: View {
         .padding(.bottom, keyboardUp ? ConversationLayout.dockAboveKeyboard : ConversationLayout.dockBottom - homeBarInset)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
-        .background((isPage ? PanelsTheme.surface : PanelsTheme.dock).ignoresSafeArea(edges: isPage ? .all : .bottom))
+        .besideWidth(beside)
+        .background((beside ? PanelsTheme.Web.surface : isPage ? PanelsTheme.surface : PanelsTheme.dock).ignoresSafeArea(edges: isPage ? .all : barAtSide ? [.bottom, .trailing] : .bottom))
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
     }
@@ -289,9 +298,14 @@ struct ConversationSurface: View {
                         }
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
                             if model.hasUnread { Text("New ").transition(.opacity) }
-                            Text(Image(systemName: "chevron.right")).fontWeight(.semibold)
+                            if beside {
+                                (Text(chatOpen ? "Close " : "Open ") + Text(Image(systemName: chatOpen ? "chevron.down" : "chevron.up")))
+                                    .panelsScaledFont(size: 13, weight: .medium)
+                            } else {
+                                Text(Image(systemName: "chevron.right")).fontWeight(.semibold)
+                            }
                         }
-                        .foregroundStyle(model.hasUnread ? PanelsTheme.accent : PanelsTheme.faint)
+                        .foregroundStyle(model.hasUnread ? PanelsTheme.accent : beside ? PanelsTheme.muted : PanelsTheme.faint)
                         .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: model.hasUnread)
                     }
                     .font(ConversationTypography.body)
@@ -334,7 +348,7 @@ struct ConversationSurface: View {
         case .known:
             if activity == .working || activity == .background {
                 guard let started = status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? status?.rest.latestTurn?.startedAtUnixMilliseconds else { return "Working…" }
-                return "Working for " + ConversationItemPresentation.duration(max(0, Int(now.timeIntervalSince1970 - Double(started) / 1000)))
+                return "Working for " + WorkedLine.duration(max(0, Int(now.timeIntervalSince1970 - Double(started) / 1000)))
             }
             if let status, activity == .waitingForYou { return status.waitingWords }
             if let activity, activity.holdsWork { return activity.busyWords }

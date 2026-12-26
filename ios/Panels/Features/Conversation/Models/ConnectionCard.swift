@@ -11,17 +11,27 @@ struct ConnectionCard: Equatable, Codable, Sendable {
     /// Nil is a request to the service outside its list of tools.
     var tool: String? = nil
     var input: String? = nil
+    /// Only a command has these: what Regular Staff runs, and its whole text.
+    var runs: String? = nil
+    var text: String? = nil
+
+    var isCommand: Bool { type == "command" }
 }
 
 extension ConnectionCard {
     /// The home can get a new type before this app does. Its card then shows only the words of the home.
-    var isKnown: Bool { ["action", "script", "sign_in", "permission_change"].contains(type) }
+    var isKnown: Bool { ["action", "script", "sign_in", "permission_change", "command"].contains(type) }
     static let elsewhere = "Do this on the web or in the Mac app."
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         self.init(type: try values.decode(String.self, forKey: .type), service: "", serviceName: "", accountId: nil, accountName: nil)
         guard isKnown else { return }
+        if isCommand {
+            runs = try values.decode(String.self, forKey: .runs)
+            text = try values.decode(String.self, forKey: .text)
+            return
+        }
         self.init(type: type, service: try values.decode(String.self, forKey: .service), serviceName: try values.decode(String.self, forKey: .serviceName),
                   accountId: try values.decodeIfPresent(String.self, forKey: .accountId), accountName: try values.decodeIfPresent(String.self, forKey: .accountName),
                   reason: try values.decodeIfPresent(String.self, forKey: .reason), tool: try values.decodeIfPresent(String.self, forKey: .tool),
@@ -30,7 +40,7 @@ extension ConnectionCard {
 }
 
 extension ConversationBody {
-    var isConnectionAsk: Bool { kind == "connection_card" && state == "pending" && ["action", "script"].contains(card?.type) }
+    var isConnectionAsk: Bool { kind == "connection_card" && state == "pending" && ["action", "script", "command"].contains(card?.type) }
 
     /// A connection ask takes the same way as every permission: the same card, the outbox and Review.
     var connectionPermission: ReviewAskState.Permission? {
@@ -45,6 +55,7 @@ extension ConversationBody {
                        option("everything", "Always allow everything in \(card.serviceName)", "allow_always"), option("decline", "No", "reject_once")]
         case "action": options = [option("once", "Allow once", "allow_once"), option("decline", "No", "reject_once")]
         case "script": options = [option("once", "Allow this script", "allow_once"), option("decline", "No", "reject_once")]
+        case "command": options = [option("allow_command", card.runs == "command" ? "Allow this command" : "Allow this script", "allow_once"), option("decline", "No", "reject_once")]
         default: return nil
         }
         return .init(askId: cardId, title: words?.title ?? card.serviceName, detail: words?.line, options: options, connection: self)
@@ -52,7 +63,7 @@ extension ConversationBody {
 
     /// The home answers a card that is not open with its present state.
     func took(_ answer: String) -> Bool {
-        ["once": "allowed_once", "always": "always_allowed", "everything": "everything_allowed", "decline": "declined"][answer] == state
+        ["once": "allowed_once", "allow_command": "allowed_once", "always": "always_allowed", "everything": "everything_allowed", "decline": "declined"][answer] == state
     }
 }
 

@@ -285,6 +285,7 @@ struct PicturedMessage<File: View>: View {
     var inChat = false
     var spacing: CGFloat = 8
     var bleed: CGFloat = 0
+    var livePages: LiveMessagePages? = nil
     @ViewBuilder let file: (Int) -> File
     @State private var set = PictureSet()
     @State private var memo = PictureMemo<MessagePictures.Source, MessagePictures>()
@@ -294,7 +295,7 @@ struct PicturedMessage<File: View>: View {
         VStack(alignment: .leading, spacing: spacing) {
             ForEach(Array(held.parts.enumerated()), id: \.offset) { _, part in
                 switch part {
-                case .words(let text): PanelsMarkdown(source: text, baseURL: source.baseURL, textSize: textSize, inChat: inChat)
+                case .words(let text): PanelsMarkdown(source: text, baseURL: source.baseURL, textSize: textSize, inChat: inChat, livePages: livePages)
                 case .file(let index): file(index)
                 }
             }

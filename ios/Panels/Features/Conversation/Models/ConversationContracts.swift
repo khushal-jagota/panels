@@ -129,7 +129,7 @@ struct ConversationBodyChunk: Decodable, Sendable {
 }
 private func otherSenderLabel(_ label: String?) -> String? {
     guard let label, !["You", "owner"].contains(label) else { return nil }
-    return label
+    return label == "User" ? "You" : label
 }
 
 struct ConversationBody: Equatable, Codable, Sendable {
@@ -299,11 +299,13 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     var liveToolProgress: ConversationBodyReference? = nil
     var activity: ConversationActivity? = nil
     var waitingMessagesRevision: Int? = nil
+    /// The live pages that have their answer, each as `AnsweredPage.key`.
+    var answeredPages: [String]? = nil
 
     enum CodingKeys: String, CodingKey {
         case authority, turnRunning, liveOutput, rest, stoppedWithoutEnding, runtimeEpoch, pendingPermission
         case pendingUserInput, backgroundTasks, diagnosticsExpired, liveToolKey, liveToolProgress, activity
-        case waitingMessagesRevision
+        case waitingMessagesRevision, answeredPages
     }
 
     var requests: [RequestIdentity] {
@@ -381,6 +383,7 @@ extension ConversationStatus {
         liveToolKey = try c.decodeIfPresent(String.self, forKey: .liveToolKey)
         liveToolProgress = try c.decodeIfPresent(ConversationBodyReference.self, forKey: .liveToolProgress)
         waitingMessagesRevision = try c.decodeIfPresent(Int.self, forKey: .waitingMessagesRevision)
+        answeredPages = try c.decodeIfPresent([String].self, forKey: .answeredPages)
         // An older server sends no activity, and this build may not name a newer one; the turn,
         // its asks and background tasks then decide.
         guard authority == "current" else { activity = nil; return }

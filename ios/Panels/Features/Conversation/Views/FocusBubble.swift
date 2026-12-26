@@ -3,6 +3,9 @@ import SwiftUI
 struct FocusWidth: Layout {
     var fraction = PanelsTheme.Focus.width
 
+    /// A live page is made for the width of a screen, so its bubble takes the whole row.
+    static func fraction(_ source: String) -> CGFloat { MessagePageLink.isIn(source) ? 1 : PanelsTheme.Focus.width }
+
     private func limited(_ proposal: ProposedViewSize) -> ProposedViewSize {
         ProposedViewSize(width: proposal.width.map { $0 * fraction }, height: nil)
     }
@@ -59,11 +62,12 @@ struct FocusBubble<Content: View>: View {
     var own = false
     var refused = false
     var clock = false
+    var fraction = PanelsTheme.Focus.width
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular)
-        FocusWidth {
+        FocusWidth(fraction: fraction) {
             content()
                 .opacity(progress)
                 .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 9)

@@ -12,10 +12,36 @@ final class SettingsPagesTests: XCTestCase {
           {"name":"New","kind":"ticket","timing":{"zone":"UTC","times":["07:00","19:00"],"repeat":{"daily":true}},"next_at":1783148400,"last_at":null,"result":null,"reason":null}]}]
         """#
         let rows = try XCTUnwrap(APIClient.decoder().decode([ScheduleGroup].self, from: Data(json.utf8)).first).schedules
-        XCTAssertEqual(rows.map(\.line), ["Manager wake, Mondays and Fridays at 08:30, New York", "Worker, Once, London", "Worker, Daily at 07:00 and 19:00, UTC"])
+        XCTAssertEqual(rows.map(\.line), ["Manager wake, Mondays and Fridays at 08:30, New York", "Task, Once, London", "Task, Daily at 07:00 and 19:00, UTC"])
         XCTAssertEqual(rows.map(\.next), ["Next on Mon, Jul 6 at 08:30", "No further runs", "Next on Sat, Jul 4 at 07:00"])
         XCTAssertEqual(rows.map(\.last), ["Jul 2 at 08:30. Note sent", "Jul 4 at 09:00. Failed. The Manager is archived.", nil])
         XCTAssertEqual(rows.map(\.failed), [false, true, false])
+    }
+
+    // Risk: the list reads another format than the server sends, or hides that a script is off or broken.
+    func testScriptsStandUnderTheirManagerWithTheirState() throws {
+        let json = #"""
+        {"groups":[
+          {"manager":"App Store","manager_id":"m1","scripts":[
+            {"id":"a","name":"Refused versions","owner":"manager","ticket":null,"every_seconds":300,"services":["App Store Connect"],"on":true,"off_by":null,"off_at":null,"last_at":1783152000,"last_good_at":1783152000,"news_at":1783065600,"news":"held","broken":null,"waits_until":null},
+            {"id":"b","name":"Low reviews","owner":"ticket","ticket":{"id":"t1","title":"Repair the sign-in"},"every_seconds":3600,"services":["App Store Connect"],"on":false,"off_by":"owner","off_at":1783152000,"last_at":null,"last_good_at":null,"news_at":null,"news":null,"broken":null,"waits_until":null}]},
+          {"manager":"The Boss","manager_id":"chief","scripts":[
+            {"id":"c","name":"New mails","owner":"chief","ticket":null,"every_seconds":172800,"services":["Gmail"],"on":true,"off_by":null,"off_at":null,"last_at":1783152000,"last_good_at":null,"news_at":null,"news":null,"broken":{"since":1783152000,"reason":"Gmail is signed out.","told_at":1783152060},"waits_until":null}]}],
+         "reads":[{"service":"gmail","name":"Gmail","scripts":1,"per_minute":2,"per_hour":66}]}
+        """#
+        let list = try APIClient.decoder().decode(WatchList.self, from: Data(json.utf8))
+        let schedules = [ScheduleGroup(manager: "App Store", managerId: "m1", schedules: [])]
+        let groups = AutomationGroup.all(schedules, list.groups)
+        XCTAssertEqual(groups.map(\.managerId), ["chief", "m1"])
+        let scripts = groups.flatMap(\.scripts)
+        let now = Date(timeIntervalSince1970: 1783152600), zone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        XCTAssertEqual(scripts.map { $0.line(now: now, zone: zone) }, [
+            "Gmail, every 2 days. No good look yet.",
+            "App Store Connect, every 5 minutes. Last look 08:00, nothing new. Told the Manager Jul 3 at 08:00, because the last task is still open.",
+            "Repair the sign-in. App Store Connect, every hour. Off since 08:00, by you.",
+        ])
+        XCTAssertEqual(scripts.map { $0.problem(now: now, zone: zone) }, ["Broken since 08:00. Gmail is signed out. The Boss was told at 08:01.", nil, nil])
+        XCTAssertEqual(list.reads.map(\.line), ["At most 2 a minute, 66 an hour"])
     }
 
     // Risk: the menu offers a move that the server refuses, or a second move of the home.
@@ -291,4 +317,23 @@ private final class SlowMachineStub: URLProtocol, @unchecked Sendable {
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
+
+    // Risk: the row names the wrong mode, or tells the person that a working agent has the new mode when it does not.
+    @MainActor func testAProgramShowsItsOwnModesAndWhatAChangeDoes() async throws {
+        func answer(_ mode: String, working: Int, waits: String = "{}") throws -> AgentPrograms {
+            let json = #"{"programs":[{"program":"claude","label":"Claude Code","modes":[{"id":"default","label":"Manual","detail":"Asks before edits.","acts":"asks","needs_sandbox":true},{"id":"bypass","label":"Bypass permissions","detail":"Never asks.","acts":"free"}],"mode":"\#(mode)","detail":"x","installed":true,"working":\#(working),"takes_change":"now","missing_sandbox":[{"computer":"Studio","tools":["bubblewrap","socat"],"install_command":"apt install socat"}]}],"waits_for_next_message":\#(waits)}"#
+            return try APIClient.decoder().decode(AgentPrograms.self, from: Data(json.utf8))
+        }
+        let program = try XCTUnwrap(answer("bypass", working: 3).programs.first)
+        XCTAssertEqual(program.chosen?.label, "Bypass permissions")
+        XCTAssertEqual(program.sandboxNotes, [])
+        XCTAssertEqual(program.with(mode: "default").detail, "Asks before edits.")
+        XCTAssertEqual(program.with(mode: "default").sandboxNotes.map { $0.words(for: program.label) },
+                       ["Claude Code's own sandbox is not set up on Studio, so it asks before almost everything there."])
+        XCTAssertEqual([0, 1, 3].map { program.afterTheChange(late: $0) },
+                       ["3 agents work now. The new mode counts now.", "3 agents work now. 1 takes the new mode at its next message.",
+                        "3 agents work now. They take the new mode at their next message."])
+        XCTAssertNil(try answer("default", working: 0).programs.first?.afterTheChange(late: 0))
+        XCTAssertNil(try answer("future", working: 0).programs.first?.chosen)
+    }
 }

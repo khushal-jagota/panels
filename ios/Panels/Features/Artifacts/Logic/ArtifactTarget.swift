@@ -124,6 +124,29 @@ enum ArtifactLink {
     }
 }
 
+/// The home sends each live page of a message as a link to its kept copy, alone in its paragraph
+/// (`server/ios_compatibility/message_pages.ts`).
+struct MessagePageLink: Hashable, Sendable {
+    let file: ConversationFileLink
+    let sequence: Int
+    let place: Int
+    var address: String { file.id }
+    var key: String { AnsweredPage.key(sequence: sequence, place: place) }
+    /// Empty for a page without a name.
+    var name: String {
+        let name = file.label.replacingOccurrences(of: #"\.html$"#, with: "", options: .regularExpression)
+        return name == "Page" ? "" : name
+    }
+
+    init?(_ file: ConversationFileLink) {
+        guard let match = file.file.wholeMatch(of: /page_(\d{1,15})_(\d{1,6})/), let sequence = Int(match.1), let place = Int(match.2) else { return nil }
+        self.file = file; self.sequence = sequence; self.place = place
+    }
+
+    /// A message with a page needs the whole width, also before its text is parsed.
+    static func isIn(_ source: String) -> Bool { source.contains("/files/page_") }
+}
+
 /// Only the server pathname identifies an attachment link, even when the author added a query or
 /// fragment, and it can name a different conversation.
 struct ConversationFileLink: Identifiable, Hashable, Sendable {

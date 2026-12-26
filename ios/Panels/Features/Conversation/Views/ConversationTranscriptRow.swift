@@ -575,7 +575,7 @@ struct ConversationTranscriptRow: View {
                 }
             }
             if words {
-                FocusBubble(own: row.own, refused: refused) {
+                FocusBubble(own: row.own, refused: refused, fraction: row.own ? PanelsTheme.Focus.width : FocusWidth.fraction(held.words)) {
                     if row.own && !deferred { markdown(held.words) }
                     else { pieces }
                 }
@@ -603,6 +603,9 @@ struct ConversationTranscriptRow: View {
                 if !files.isEmpty { ConversationAttachmentTray(pieces: files) }
                 parts(held.parts)
                 if !row.own { strip }
+                if row.isArriving, ArrivingReply.words(row.text).hasPage {
+                    LiveHTMLSkeleton().frame(height: ChatPage.firstHeight).accessibilityElement().accessibilityLabel("HTML arrives")
+                }
             }
             if !row.own, let note = answerNote ?? row.drawnNote {
                 PanelsSelectableText(note, font: ConversationTypography.metadataFont, color: UIColor(PanelsTheme.faint)).frame(minHeight: 28)
@@ -618,7 +621,11 @@ struct ConversationTranscriptRow: View {
     }
 
     private func markdown(_ source: String) -> some View {
-        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, inChat: true, linkedMedia: row.item?.linkedMedia)
+        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, inChat: true, linkedMedia: row.item?.linkedMedia, livePages: livePages)
+    }
+    private var livePages: LiveMessagePages? {
+        guard !row.own, row.body?.kind == "agent_message", let id = model.conversationID, let sequence = row.item?.sourceSequence else { return nil }
+        return LiveMessagePages(pages: model.pages, conversationID: id, sequence: sequence, owner: readOnly ? nil : model.composer.persistenceOwner)
     }
     @ViewBuilder private func file(_ index: Int) -> some View {
         if row.pieces.indices.contains(index) { ConversationFileTile(piece: row.pieces[index], conversationID: model.conversationID) }
@@ -698,7 +705,7 @@ struct ConversationElapsedLine: View {
     var body: some View {
         if let startedAt {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                ConversationStatusLineView(line: .init(mark: .ring, words: "Working for " + ConversationItemPresentation.duration(max(0, Int(context.date.timeIntervalSince1970 - Double(startedAt) / 1000)))))
+                ConversationStatusLineView(line: .init(mark: .ring, words: "Working for " + WorkedLine.duration(max(0, Int(context.date.timeIntervalSince1970 - Double(startedAt) / 1000)))))
             }
         } else {
             ConversationStatusLineView(line: .init(mark: .ring, words: "Working"))
@@ -751,7 +758,7 @@ struct ConversationElapsedLabel: View {
     var body: some View {
         if let startedAt {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text("\(prefix) \(ConversationItemPresentation.duration(max(0, Int(context.date.timeIntervalSince1970 - Double(startedAt) / 1000))))")
+                Text("\(prefix) \(WorkedLine.duration(max(0, Int(context.date.timeIntervalSince1970 - Double(startedAt) / 1000))))")
                     .monospacedDigit()
             }
         } else { Text("Working…") }

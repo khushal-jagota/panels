@@ -125,19 +125,20 @@ function owner_message(
     payload,
   ) as MessageToOwnerEventPayload;
   const pages = message_page_places(sql, conversation_id, sequence);
-  if (!pages.length) return { sequence, ...message_content_json_entries(content) };
+  const answered = pages.filter((place) =>
+    read_page_answers(sql, conversation_id, { sequence, place }),
+  );
   if (gets_page_links(sql, client))
     return {
       sequence,
+      ...(answered.length && { answered_pages: answered }),
       ...message_content_json_entries(
         pages_as_file_links({ conversation_id, sequence, pages }, content).map((piece) =>
           'text' in piece ? new MessageText(piece) : piece,
         ),
       ),
     };
-  const answered = pages.filter((place) =>
-    read_page_answers(sql, conversation_id, { sequence, place }),
-  );
+  if (!pages.length) return { sequence, ...message_content_json_entries(content) };
   return {
     sequence,
     pages,

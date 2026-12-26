@@ -60,20 +60,8 @@ struct LiveHTMLPart: View {
     @Environment(\.pageSizes) private var sizes
 
     var body: some View {
-        let canOpen = frame?.webView != nil && frame?.isShown == true
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                if let label { CardLabel(label: label, isSmall: isSmall) }
-                Spacer(minLength: 0)
-                // It keeps its space before the page shows, so nothing moves.
-                Button { isFull = true } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.footnote).foregroundStyle(PanelsTheme.Web.tertiary)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).padding(.vertical, -12).padding(.trailing, -14)
-                .accessibilityLabel("Show \(title) on the full screen")
-                .opacity(canOpen ? 1 : 0).disabled(!canOpen).accessibilityHidden(!canOpen)
-            }
+            LiveHTMLHead(label: label, title: title, isSmall: isSmall, frame: frame, isFull: $isFull)
             if let note { Text(note).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary) }
             if let frame {
                 SealedHTMLView(frame: frame, title: title, answersName: inText ? label ?? "" : title, holds: inText ? .page : .part, size: sizes[address] ?? 0, isFull: $isFull,
@@ -89,6 +77,30 @@ struct LiveHTMLPart: View {
     private static var windowHeight: Double {
         let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.coordinateSpace.bounds.height }.first
         return min(SealedFrame.partHeight, (screen ?? .infinity) * 0.7)
+    }
+}
+
+struct LiveHTMLHead: View {
+    let label: String?
+    let title: String
+    var isSmall = false
+    let frame: SealedFrame?
+    @Binding var isFull: Bool
+
+    var body: some View {
+        let canOpen = frame?.webView != nil && frame?.isShown == true
+        HStack(spacing: 8) {
+            if let label { CardLabel(label: label, isSmall: isSmall) }
+            Spacer(minLength: 0)
+            // It keeps its space before the page shows, so nothing moves.
+            Button { isFull = true } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.footnote).foregroundStyle(PanelsTheme.Web.tertiary)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).padding(.vertical, -12).padding(.trailing, -14)
+            .accessibilityLabel("Show \(title) on the full screen")
+            .opacity(canOpen ? 1 : 0).disabled(!canOpen).accessibilityHidden(!canOpen)
+        }
     }
 }
 

@@ -71,6 +71,8 @@ struct PanelsMarkdown: View {
     /// A proposal runs its pages in their places. Each text shows its pictures and films in their
     /// places. A message and a proposal give them to a strip before.
     var inPlace = false
+    /// Set for a message of an agent. Its pages run in their places.
+    var livePages: LiveMessagePages? = nil
     @Environment(\.openURL) private var openURL
     @Environment(AppStore.self) private var store
     @State private var selectedFile: ConversationFileLink?
@@ -93,7 +95,7 @@ struct PanelsMarkdown: View {
 
     var body: some View {
         let prepared = focus == .agent ? focusDocuments[source] : nil
-        let document = prepared ?? memo.document(source: source, baseURL: baseURL, codeSize: codeSize, focus: focus, inPlace: inPlace)
+        let document = prepared ?? memo.document(source: source, baseURL: baseURL, codeSize: codeSize, focus: focus, inPlace: inPlace, livePages: livePages != nil)
         Group {
             if lazy {
                 LazyVStack(alignment: .leading, spacing: PanelsTheme.Space.md) { content(document) }
@@ -104,7 +106,7 @@ struct PanelsMarkdown: View {
         .environment(\.openURL, OpenURLAction { url in
             if pictures?.open(url, baseURL: baseURL) == true { return .handled }
             if let link = ConversationFileLink(url, baseURL: baseURL, label: ""),
-               let file = document.files.first(where: { $0.id == link.id }) {
+               let file = document.files.first(where: { $0.id == link.id }) ?? document.pageFile(link.id) {
                 selectedFile = file
             } else { openURL(url) }
             return .handled
@@ -151,7 +153,7 @@ struct PanelsMarkdown: View {
                 default: FocusTextSlice(layout: layout)
                 }
             } else {
-                normalBlock(block, document)
+                normalBlock(block, document).holdsPagePlace()
             }
             if let under = document.under[block.id] { ForEach(Array(under.enumerated()), id: \.offset) { media($0.element) } }
         }
@@ -163,6 +165,12 @@ struct PanelsMarkdown: View {
             LiveHTMLPart(address: address, label: name.isEmpty ? nil : name, title: name.isEmpty ? "HTML" : name, inText: true,
                          home: baseURL, files: store.client.cardFiles).id(address)
         case .picture(let picture): PlacedPicture(picture: picture, set: ownPictures).id(picture.key)
+        case .messagePage(let link):
+            if let livePages, livePages.holds(link) {
+                ChatPageView(page: livePages.pages.page(link, home: baseURL, in: .bundled), owner: livePages.owner).id(link.address)
+            } else {
+                Text(TextLink.styled(InlineMarkdown.render("[\(link.file.label)](\(link.address))", baseURL: baseURL))).tint(TextLink.ink)
+            }
         }
     }
 
@@ -351,15 +359,18 @@ final class PanelsMarkdownMemo {
         var pictures: [StripPicture] {
             blocks.flatMap { [$0.shown].compactMap(\.self) + (under[$0.id] ?? []) }.compactMap { if case .picture(let picture) = $0 { picture } else { nil } }
         }
+        func pageFile(_ id: String) -> ConversationFileLink? {
+            blocks.lazy.compactMap { if case .messagePage(let page) = $0.shown, page.address == id { page.file } else { nil } }.first
+        }
     }
-    private struct Key: Equatable { let source: String; let baseURL: URL; let codeSize: CGFloat; let focus: FocusMarkdown?; let inPlace: Bool }
+    private struct Key: Equatable { let source: String; let baseURL: URL; let codeSize: CGFloat; let focus: FocusMarkdown?; let inPlace: Bool; let livePages: Bool }
     private var key: Key?
     private var styled: Styled?
 
-    func document(source: String, baseURL: URL, codeSize: CGFloat, focus: FocusMarkdown?, inPlace: Bool = false) -> Styled {
-        let next = Key(source: source, baseURL: baseURL, codeSize: codeSize, focus: focus, inPlace: inPlace)
+    func document(source: String, baseURL: URL, codeSize: CGFloat, focus: FocusMarkdown?, inPlace: Bool = false, livePages: Bool = false) -> Styled {
+        let next = Key(source: source, baseURL: baseURL, codeSize: codeSize, focus: focus, inPlace: inPlace, livePages: livePages)
         if next == key, let styled { return styled }
-        let document = ArtifactMarkdownDocument(source: source, baseURL: baseURL, inPlace: inPlace)
+        let document = ArtifactMarkdownDocument(source: source, baseURL: baseURL, inPlace: inPlace, livePages: livePages)
         func style(_ text: AttributedString) -> AttributedString {
             var value = text
             for run in value.runs {

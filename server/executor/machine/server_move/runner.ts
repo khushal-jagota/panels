@@ -91,6 +91,8 @@ export interface ServerMoveRunnerOptions {
     server_package: ServerMovePackage,
     signal: AbortSignal,
   ): Promise<void>;
+  /** The new server must run after a logout. This comes before the download and the pause. */
+  stay_on(signal: AbortSignal): Promise<void>;
   installer(
     payload: string,
     request: ServerMoveInstallRequest | ServerMoveRemoveRequest,
@@ -248,6 +250,7 @@ export class MachineServerMove {
       if (place === undefined) {
         place = await place_for_server(this.place_options(instruction.server_id));
         await require_free_port(instruction.port);
+        await this.options.stay_on(this.signal);
       }
       if (instruction.package !== null) return { instruction, place };
       await sleep(SERVER_MOVE_INSTRUCTION_POLL_SECONDS * 1000, undefined, { signal: this.signal });

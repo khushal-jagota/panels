@@ -145,8 +145,11 @@ struct MessagePictures: Equatable {
 }
 
 extension ConversationRow {
+    /// A reply that the agent still writes.
+    var isArriving: Bool { item == nil && id.hasPrefix("live:") }
+
     func pictures(_ conversationID: String?, baseURL: URL) -> MessagePictures {
-        MessagePictures(.init(pieces: pieces, text: text, attachments: attachments, linked: item?.linkedMedia, own: own,
+        MessagePictures(.init(pieces: pieces, text: isArriving ? ArrivingReply.words(text).words : text, attachments: attachments, linked: item?.linkedMedia, own: own,
                               conversationID: conversationID, baseURL: baseURL))
     }
 }
