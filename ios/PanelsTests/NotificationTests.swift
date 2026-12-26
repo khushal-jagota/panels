@@ -168,6 +168,101 @@ final class NotificationTests: XCTestCase {
         await refresh.value
     }
 
+    /// The iPhone's part of `ReviewLiveActivityController`: it keeps the highest generation that it saw.
+    @MainActor private final class CardScreen {
+        var highest = 0
+        var cards: [LiveActivityTokens.Activity] = []
+        var left = Set<String>()
+        var last = LiveActivityTokens()
+    }
+
+    /// The first home names `generation` in its answer to a card report, and can have a card with the
+    /// generation `card`. The next one starts a card now.
+    @MainActor private func selectedCard(afterAHomeWith generation: Int, card: Int? = nil) async throws -> String? {
+        HomesStub.reset()
+        let session = HomesStub.session()
+        let suite = "card-generations-\(UUID().uuidString)"
+        defer { HomesStub.reset(); UserDefaults().removePersistentDomain(forName: suite) }
+        HomesStub.answer { request in
+            let number = request.url?.host == "fern-cards.invalid" ? generation : 0
+            return .json(#"{"registered":true,"applied":true,"generation":\#(number),"registration_version":1}"#)
+        }
+        func reports(_ host: String) -> Int {
+            HomesStub.requests.count { $0.url?.host == host && $0.url?.path == "/api/notifications/apns/live-activity" }
+        }
+        let controller = NotificationController(registrationEnabled: true, defaults: UserDefaults(suiteName: suite)!,
+            notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+        let screen = CardScreen()
+        if let card { screen.cards = [.init(id: "old", generation: card, state: "active")] }
+        controller.refreshInventory = { [weak controller] minimum in
+            screen.highest = max(screen.highest, minimum)
+            screen.last = ReviewActivityInventory.snapshot(activities: screen.cards.filter { !screen.left.contains($0.id) }, tokens: [:],
+                                                           pushToStart: "start", minimumGeneration: screen.highest)
+            controller?.liveActivityTokensChanged(screen.last)
+        }
+        controller.leaveCards = { screen.highest = 0; screen.left.formUnion(screen.cards.map(\.id)) }
+        controller.receivedDeviceToken(Data([1]))
+        await controller.refresh(using: APIClient(baseURL: URL(string: "https://fern-cards.invalid")!, session: session))
+        try await waitFor { reports("fern-cards.invalid") > 0 }
+        try await Task.sleep(for: .milliseconds(30))
+        await controller.refresh(using: APIClient(baseURL: URL(string: "https://oak-cards.invalid")!, session: session))
+        try await waitFor { reports("oak-cards.invalid") > 0 }
+        screen.cards.append(.init(id: "card", generation: Self.now, state: "active"))
+        controller.refreshInventory?(0)
+        return screen.last.selectedActivityID
+    }
+    private static var now: Int { Int(Date.now.timeIntervalSince1970 * 1000) }
+
+    /// The cards of each home start with their own generations.
+    @MainActor func testTheNextHomeKeepsItsCardAfterALargeGeneration() async throws {
+        let selected = try await selectedCard(afterAHomeWith: 1 << 60)
+        XCTAssertEqual(selected, "card")
+    }
+
+    /// The clock of the first home is a little fast.
+    @MainActor func testAChangeOfHomeForgetsTheGenerations() async throws {
+        let selected = try await selectedCard(afterAHomeWith: Self.now + 1_800_000)
+        XCTAssertEqual(selected, "card")
+    }
+
+    /// ActivityKit can still list a card of the last home.
+    @MainActor func testACardOfTheLastHomeDoesNotEndTheCardOfTheNextHome() async throws {
+        let selected = try await selectedCard(afterAHomeWith: 0, card: Self.now + 1_800_000)
+        XCTAssertEqual(selected, "card")
+    }
+
+    /// A background reply can save the move before the open app has the new address.
+    @MainActor func testAnAnnouncedMoveKeepsTheCardsAlsoForARefreshWithTheOldAddress() async throws {
+        HomesStub.reset()
+        let session = HomesStub.session()
+        let suite = "moved-cards-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { HomesStub.reset(); UserDefaults().removePersistentDomain(forName: suite) }
+        let old = URL(string: "https://former-cards.invalid")!, new = URL(string: "https://current-cards.invalid")!
+        let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
+        try SettingsServerAddress.select(saved, in: defaults)
+        let controller = NotificationController(registrationEnabled: false, defaults: defaults, notificationAuthorization: { .authorized })
+        var left = 0
+        controller.leaveCards = { left += 1 }
+        await controller.refresh(using: APIClient(baseURL: old, session: session))
+        try SettingsServerAddress.confirm(HomeLocation(address: new, id: "fern", number: 1), replacing: saved, in: defaults)
+        for address in [old, new, old, new] {
+            await controller.refresh(using: APIClient(baseURL: address, session: session))
+        }
+        XCTAssertEqual(left, 0)
+        await controller.refresh(using: APIClient(baseURL: URL(string: "https://oak-cards.invalid")!, session: session))
+        XCTAssertEqual(left, 1)
+    }
+
+    func testACardWithALargeGenerationEndsAndTheOthersStay() {
+        let far = LiveActivityTokens.Activity(id: "far", generation: 1 << 60, state: "active")
+        let good = LiveActivityTokens.Activity(id: "good", generation: Self.now, state: "active")
+        let snapshot = ReviewActivityInventory.snapshot(activities: [far, good], tokens: [:], pushToStart: nil)
+        XCTAssertEqual(snapshot.selectedActivityID, "good")
+        XCTAssertEqual(snapshot.activities, [good])
+        XCTAssertEqual(snapshot.observedGeneration, good.generation)
+    }
+
     /// Risk: a home that the person left still sends its messages to this iPhone, also when that
     /// home was off during the change, or the stop reaches the home that the person uses now.
     @MainActor func testTheHomeThatThePhoneLeftStopsItsNotificationsAlsoWhenItWasOff() async throws {

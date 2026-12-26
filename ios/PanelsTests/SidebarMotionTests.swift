@@ -59,6 +59,37 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(SidebarMotion.position(width + 400, width: width), width)
     }
 
+    func testTheSidebarThatStaysSnapsToItsFacesAndBack() {
+        XCTAssertEqual(SidebarWidth.dragged(to: 157.9), SidebarWidth.faces)
+        XCTAssertEqual(SidebarWidth.dragged(to: 158), 232, "Back from the faces, it is never narrower than its least width")
+        XCTAssertEqual(SidebarWidth.dragged(to: 300.4), 300)
+        XCTAssertEqual(SidebarWidth.dragged(to: 900), 396)
+        XCTAssertEqual(SidebarWidth.next(after: 232, wider: false), SidebarWidth.faces)
+        XCTAssertEqual(SidebarWidth.next(after: 270, wider: true), 300)
+        XCTAssertEqual(SidebarWidth.next(after: 396, wider: true), 396)
+        XCTAssertEqual(SidebarWidth.next(after: SidebarWidth.faces, wider: false), SidebarWidth.faces)
+    }
+
+    /// The path is the only record of the open chat, so a page change must not lose or invent one.
+    func testAChatOnItsOwnersPageStaysInThePathAndOutOfTheStack() {
+        let review = ChatInPage(root: .review, current: { _ in .some("now") })
+        let chat = AppRoute.conversation(owner: .ticket("a"), id: "c", linked: false)
+        let file = AppRoute.artifact(owner: ArtifactOwner(kind: .ticket, id: "a"), path: "p", title: "t", dock: .conversation(.ticket("a")))
+        let boss = AppRoute.conversation(owner: .chief, id: "now")
+        XCTAssertEqual(review.pages([.ticket("a"), chat]), [.ticket("a")])
+        XCTAssertEqual(review.open([.ticket("a"), chat]), .ticket("a"))
+        XCTAssertNil(review.open([.ticket("a"), chat, file]), "The file covers the chat")
+        XCTAssertEqual(review.all([.ticket("a"), chat, file]), [1: .ticket("a")], "The chat stays under the file")
+        XCTAssertEqual(ChatInPage(root: .chief, current: { _ in .some("now") }).pages([boss]), [], "The chat of the destination itself")
+        XCTAssertEqual(ChatInPage(root: .chief, current: { _ in .some("new") }).pages([boss]), [boss], "An older conversation is a page")
+        XCTAssertEqual(review.pages([boss]), [boss], "A chat away from its page is a page")
+        XCTAssertEqual(review.path([.ticket("a"), chat], showing: [.ticket("a"), file]), [.ticket("a"), chat, file],
+                       "A file from the chat goes over the chat")
+        XCTAssertEqual(review.path([.ticket("a"), chat, file], showing: [.ticket("a")]), [.ticket("a"), chat],
+                       "Back from the file returns to the chat")
+        XCTAssertEqual(review.path([.ticket("a"), chat], showing: []), [], "Back from the page takes its chat with it")
+    }
+
     @MainActor func testButtonAndChoiceEndADragUnderWay() {
         let sidebar = SidebarPresentation()
         sidebar.beginDrag()

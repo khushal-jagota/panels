@@ -56,6 +56,8 @@ export interface HomeInstallHost {
   readonly uid: number;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly command: HomeCommand;
+  /** One plain line as each step starts. The Mac app shows the latest line as its progress. */
+  readonly report_step?: (text: string) => void;
   /** Take away the crontab line that the machine code of this unit file wrote. */
   readonly remove_comeback?: (unit: string) => void;
 }
@@ -95,8 +97,6 @@ export interface HomeInstallDependencies extends HomeInstallHost {
     request: HomeInstallRequest,
     host: HomeInstallHost,
   ) => Promise<HomeServicePlan>;
-  /** One plain line as each step starts. The Mac app shows the latest line as its progress. */
-  readonly report_step?: (text: string) => void;
 }
 /** Stop and remove the home services of `root`, refusing any service that names another root. */
 export type HomeServiceRemoval = (

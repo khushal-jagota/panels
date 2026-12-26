@@ -56,7 +56,8 @@ struct RouteStack<Root: View>: View {
         return NavigationStack(path: $path) {
             root()
                 .modifier(ServerConnectionBannerInset())
-                .navigationDestination(for: AppRoute.self) { RouteDestination(route: $0).modifier(ServerConnectionBannerInset()) }
+                .navigationDestination(for: AppRoute.self) { RouteDestination(route: $0).modifier(ServerConnectionBannerInset()).readsBarSide() }
+                .readsBarSide()
         }
         .environment(\.openRoute, actions.openRoute)
         .environment(\.closeArtifacts, actions.closeArtifacts)

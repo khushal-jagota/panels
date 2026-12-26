@@ -23,7 +23,7 @@ extension APIClient {
     func artifactURL(_ target: ArtifactTarget) throws -> URL {
         guard target.owner == .chief || (ArtifactTarget.isSafePath(target.owner.id) && !target.owner.id.contains("/")),
               ArtifactTarget.isSafePath(target.path) else {
-            throw APIError(status: 0, message: "This artifact has an invalid file path.")
+            throw APIError(status: 0, message: "This file has an invalid path.")
         }
         return try url(target.owner.fileRoot + target.path)
     }

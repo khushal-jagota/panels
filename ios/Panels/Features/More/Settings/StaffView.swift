@@ -29,11 +29,11 @@ struct StaffView: View {
                         member(.manager, title: RoleName.manager, configuration: managerResource.value) { SettingsRowIcon(symbol: "person") }
                     }
                     if has(StaffSkill.worker) {
-                        member(.workerSkill, title: "Worker skill", configuration: nil) { SettingsRowIcon(symbol: "square.3.layers.3d") }
+                        member(.workerSkill, title: "Staff skill", configuration: nil) { SettingsRowIcon(symbol: "square.3.layers.3d") }
                     }
                 }.listRowBackground(PanelsTheme.raised)
             } else {
-                ReadPlaceholder(label: "Reading Managers and Workers…", error: workersResource.error ?? skillsResource.error) { await load() }
+                ReadPlaceholder(label: "Reading Managers and staff…", error: workersResource.error ?? skillsResource.error) { await load() }
             }
             if let dangerousMode = dangerousModeResource.value {
                 Section {
@@ -47,7 +47,7 @@ struct StaffView: View {
             }
             AgentProgramsSection(editor: programsEditor)
         }
-        .panelsNavigationTitle("Managers and Workers").panelsScreen()
+        .panelsNavigationTitle("Managers and staff").panelsScreen()
         .resourceDemand(workersResource).resourceDemand(skillsResource).resourceDemand(managerResource)
         .resourceDemand(dangerousModeResource).resourceDemand(connectionsResource).resourceDemand(programsResource).resourceDemand(catalog)
         .panelsRefreshable { await load() }
@@ -73,7 +73,7 @@ struct StaffView: View {
         _ = await (workers, skills, manager, dangerousMode, connections, programs)
     }
 
-    private static let dangerousModeWarning = "The Boss, all Managers and all Workers get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message. Connected services have their own switch."
+    private static let dangerousModeWarning = "The Boss, all Managers and all staff get full access on every machine. Regular Staff grants every permission without asking you. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message. Connected services have their own switch."
 }
 
 struct StaffMemberView: View {
@@ -91,7 +91,7 @@ struct StaffMemberView: View {
         switch member {
         case .boss: InlineMarkdown.label(workersResource.value?.chiefOfStaff.label ?? RoleName.boss)
         case .manager: RoleName.manager
-        case .workerSkill: "Worker skill"
+        case .workerSkill: "Staff skill"
         }
     }
     private var configuration: EmployeeConfiguration? {
