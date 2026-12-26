@@ -53,15 +53,14 @@ export function refusals_in_step(text: string): Refusal[] {
 
 /** A step that filed a proposal. The text is null when the step does not show it. */
 export interface Filing {
+  /** Its place in the list of steps. One step can file more than one. */
+  readonly step: number;
   readonly at: number;
   readonly stage: string | null;
   readonly text: string | null;
   /** When the Worker was at work again. A later filing can be hidden in that work. */
   readonly at_work_again: number;
 }
-/** The file with the proposals of each Ticket, next to the database of the copy. */
-export const FILED_PROPOSALS = 'filed-proposals.json';
-export type FiledProposals = Record<string, { at: number; text: string | null }[]>;
 export interface Step {
   readonly at: number;
   readonly title: string;
@@ -167,6 +166,7 @@ export function filings_in(steps: readonly Step[]): Filing[] {
               : null;
       const stage = /--stage[ =]+["']?(\w+)/.exec(own)?.[1] ?? null;
       filings.push({
+        step: number,
         at: step.at,
         stage,
         text: text?.trim() || null,

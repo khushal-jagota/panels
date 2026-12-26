@@ -19,9 +19,7 @@ import { add_round, rounds_of } from '../../../tickets/logic/rules/rounds.ts';
 import { workflow_from_row } from '../../../worker_types/store.ts';
 import {
   decided_text,
-  FILED_PROPOSALS,
   filings_in,
-  type FiledProposals,
   is_only_a_command,
   old_sender,
   refusals_in_step,
@@ -216,8 +214,105 @@ function copy_files(ticket_id: string, text: string): void {
   }
 }
 
-/** The copy has no steps, so the lists for a reader find here what a Ticket filed. */
-const filed: FiledProposals = {};
+/** The home wrote the event at nearly the same time as the step. */
+const EVENT_SECONDS = 10;
+const PROPOSED = /proposed on \w+ at (\w+)/;
+const [first_filed] = all<{ at: number | null }>(
+  "SELECT min(created_at) AS at FROM conversation_events WHERE kind='proposal_filed'",
+);
+/**
+ * Writes an event for each filed proposal, with its text. The learning reads only this event, and
+ * null says that no step shows the exact text. Old work has no event of its own.
+ */
+function add_proposals(
+  tx: TransactionSql,
+  id: string,
+  conversations: readonly string[],
+  steps: readonly Step[],
+  filings: readonly Filing[],
+  decisions: readonly Decision[],
+): void {
+  const [row] = all('SELECT * FROM tickets WHERE id=?', id);
+  const workflow = workflow_from_row({ workflow_json: String(row!.workflow_json) });
+  const attempts = all<{ stage: string; opened_at: number }>(
+    'SELECT stage,opened_at FROM ticket_step_attempts WHERE ticket_id=? ORDER BY opened_at',
+    id,
+  );
+  const label_at = (at: number, stage_id: string | undefined) => {
+    const stage = stage_id ?? attempts.findLast(({ opened_at }) => opened_at <= at)?.stage;
+    const field =
+      workflow.stages.find((one) => one.id === stage)?.gating_field ??
+      decisions.toSorted((a, b) => a.at - b.at).find((one) => one.at >= at)?.field;
+    return workflow.fields.find((one) => one.id === field)?.label ?? 'Proposal';
+  };
+  const add = (
+    conversation_id: string,
+    at: { readonly sequence: number; readonly created_at: number },
+    payload: Row,
+  ) => {
+    // A long or a failed step keeps its number, and the next numbers belonged to its other events.
+    let { sequence } = at;
+    const kind_at = () =>
+      tx.get<{ kind: string }>(
+        'SELECT kind FROM conversation_events WHERE conversation_id=? AND sequence=?',
+        [conversation_id, sequence],
+      )?.kind;
+    for (let kind = kind_at(); kind; kind = kind_at()) {
+      if (kind === 'prompt') return count('proposals without a place');
+      sequence++;
+    }
+    tx.run('INSERT INTO conversation_events VALUES(?,?,?,?,?)', [
+      conversation_id,
+      sequence,
+      'proposal_filed',
+      JSON.stringify(payload),
+      at.created_at,
+    ]);
+    count(payload.text === null ? 'proposals without their text' : 'proposals with their text');
+  };
+  const near = (event: EventRow, conversation_id: string) =>
+    filings.filter(({ step }) => {
+      const { created_at, finish, conversation_id: own } = steps[step]!;
+      return (
+        own === conversation_id &&
+        event.created_at >= created_at - EVENT_SECONDS &&
+        event.created_at <= (finish?.created_at ?? created_at) + EVENT_SECONDS
+      );
+    });
+  const have_an_event = new Set<Filing>();
+  for (const conversation_id of conversations)
+    for (const event of events_of(conversation_id, ['proposal_filed'])) {
+      const found = near(event, conversation_id);
+      for (const one of found) have_an_event.add(one);
+      // Two filings at the same time: nobody knows which text is of this one.
+      const text = found.length === 1 ? found[0]!.text : null;
+      const payload = JSON.parse(clean_json(event.payload)) as Row;
+      add(conversation_id, event, { ...payload, text: text && clean(text) });
+    }
+  for (const filing of filings) {
+    const { step, stage, text } = filing;
+    if (have_an_event.has(filing)) continue;
+    const { conversation_id, sequence, created_at, finish, failed } = steps[step]!;
+    if (first_filed?.at && created_at >= first_filed.at - EVENT_SECONDS) continue;
+    const output = String((JSON.parse(finish?.payload ?? '{}') as Row).detail ?? '');
+    const proposed = PROPOSED.exec(output)?.[1];
+    if (failed && !proposed) {
+      count('proposals in a failed step, left out');
+      continue;
+    }
+    add(
+      conversation_id,
+      { sequence, created_at },
+      {
+        ticket_id: id,
+        ticket_title: clean(String(row!.title)),
+        field_label: label_at(created_at, proposed ?? stage ?? undefined),
+        text: text && clean(text),
+      },
+    );
+  }
+}
+
 /** One finished Ticket. Each refused proposal gets a round of its own, as new work has it. */
 function copy_ticket(tx: TransactionSql, id: string, columns: readonly string[]): void {
   const [row] = all('SELECT * FROM tickets WHERE id=?', id);
@@ -232,7 +327,6 @@ function copy_ticket(tx: TransactionSql, id: string, columns: readonly string[])
       .sort((a, b) => a.created_at - b.created_at)
       .map((step) => ({ ...step, at: step.created_at })),
   );
-  filed[id] = filings.map(({ at, text }) => ({ at, text: text && clean(text) }));
 
   const seen = new Set<string>();
   const decisions: Decision[] = refusals
@@ -376,6 +470,7 @@ function copy_ticket(tx: TransactionSql, id: string, columns: readonly string[])
         [conversation_id, at, name, JSON.stringify(value), time],
       );
   }
+  add_proposals(tx, id, conversations, steps, filings, decisions);
   for (const attempt of all(
     'SELECT ticket_id,stage,state,opened_at,updated_at FROM ticket_step_attempts WHERE ticket_id=?',
     id,
@@ -469,6 +564,5 @@ const database = createDatabaseFromSeed(join(folder, 'planner.db'), seed, (tx) =
 });
 database.close();
 old.close();
-writeFileSync(join(folder, FILED_PROPOSALS), JSON.stringify(filed));
 writeFileSync(join(folder, 'copy.json'), JSON.stringify({ backup, counts }, null, 1));
 console.log(counts, `${Math.round((Date.now() - began) / 1000)} s`);

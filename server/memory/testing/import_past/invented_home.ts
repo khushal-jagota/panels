@@ -26,14 +26,18 @@ const prompt = (sender_label: string, words: string): Event => [
 ];
 const answer = (words: string): Event => ['agent_message', text(words)];
 let steps = 0;
-const step = (command: string): Event[] => {
+const step = (
+  command: string,
+  detail: string | null = null,
+  tool_call_status = 'completed',
+): Event[] => {
   const tool_call_id = `step_${++steps}`;
   return [
     [
       'tool_call_started',
       { tool_call_id, title: command, tool_kind: 'execute', detail: JSON.stringify({ command }) },
     ],
-    ['tool_call_finished', { tool_call_id, tool_call_status: 'completed', detail: null }],
+    ['tool_call_finished', { tool_call_id, tool_call_status, detail }],
   ];
 };
 function add_events(
@@ -228,9 +232,31 @@ export function make_invented_home(folder: string): InventedHome {
   // The User reads the proposal and writes a message about it, but decides nothing.
   add('Frost help', 'The help says: Cover the plants at dusk.', NOVEMBER + 7 * 86_400, [
     to_owner('I begin with the help text for frost now.'),
-    ...step(`panels ticket propose <<'EOF'\n${LONG_PROPOSAL}\nEOF`),
+    ...step(`panels ticket propose <<'EOF'\nNot filed.\nEOF`, 'The server refused it.', 'failed'),
+    ...step(
+      `panels ticket propose <<'EOF'\n${LONG_PROPOSAL}\nEOF`,
+      'proposed on t_invented at needs_implementation',
+    ),
     answer('The proposal is filed.'),
     from_owner('Too long.'),
+  ]);
+  // From here on Panels writes the event itself, while the step runs.
+  const with_event = ([started, finished]: Event[]): Event[] => [
+    started!,
+    [
+      'proposal_filed',
+      { ticket_id: 't_invented', ticket_title: 'Invented', field_label: 'Implementation' },
+    ],
+    finished!,
+  ];
+  add('Sun page', 'The sun is yellow.', NOVEMBER + 8 * 86_400, [
+    ...with_event(step(`panels ticket propose <<'EOF'\nThe sun is yellow.\nEOF`)),
+    ...step(`panels ticket propose <<'EOF'\nNot filed.\nEOF`),
+    from_owner('Too bright. Every page must use soft colors.'),
+  ]);
+  add('Hail page', 'The hail is gray.', NOVEMBER + 9 * 86_400, [
+    ...with_event(step('panels ticket propose --body-file somewhere/hail.md')),
+    from_owner('Yes, that one.'),
   ]);
   database.write((tx) => {
     tx.run("UPDATE tickets SET field_values=replace(field_values,'/ID/',?) WHERE id=?", [

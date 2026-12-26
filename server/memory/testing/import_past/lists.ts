@@ -14,7 +14,6 @@ import { place_of, plain } from '../../learning/exact_words.ts';
 import { one_line } from '../../learning/page_parts.ts';
 import { above_timeline, IS_JOINED } from '../../learning/pages.ts';
 import type { CheckedWords } from './check_words.ts';
-import { FILED_PROPOSALS, type FiledProposals } from './old_records.ts';
 
 const SHORT_ANSWER_WORDS = 12;
 /** The learning can cut a long text, so only the start must be the same. */
@@ -76,39 +75,45 @@ const is_short_answer = ({ words, message, before }: LessonWords) =>
   word_count(words) <= SHORT_ANSWER_WORDS && (!!message?.answered || before.length > 0);
 
 /** Does not use what the learning found, so that a wrong message before an answer shows here. */
-function messages_before(sql: ReadSql, filed: FiledProposals, note: string, at: number): Before[] {
-  const said = sql.get<{ conversation_id: string; sequence: number; subject_id: string }>(
-    `SELECT e.conversation_id,e.sequence,
-       (SELECT subject_id FROM learning_work WHERE note=? LIMIT 1) AS subject_id FROM conversation_events e
+function messages_before(sql: ReadSql, note: string, at: number): Before[] {
+  const said = sql.get<{ conversation_id: string; sequence: number }>(
+    `SELECT e.conversation_id,e.sequence FROM conversation_events e
      WHERE e.created_at=? AND e.kind IN ('prompt','user_input_answered') AND e.conversation_id IN (
        SELECT t.conversation_id FROM ticket_conversations t
          JOIN learning_work w ON w.kind='ticket' AND w.subject_id=t.ticket_id WHERE w.note=?
        UNION SELECT c.conversation_id FROM conversation_history_catalog c
          JOIN learning_work w ON w.kind='day' AND w.subject_id=c.owner_id WHERE w.note=?)
      ORDER BY e.sequence DESC LIMIT 1`,
-    [note, at, note, note],
+    [at, note, note],
   );
   if (!said) return [];
   const rows = sql.all<{ kind: ConversationEventKind; payload: string; created_at: number }>(
     `SELECT kind,payload,created_at FROM conversation_events
      WHERE conversation_id=? AND sequence<? AND kind IN
-       ('prompt','user_input_answered','agent_message','message_to_owner','user_input_requested')
+       ('prompt','user_input_answered','agent_message','message_to_owner','user_input_requested',
+        'proposal_filed')
      ORDER BY sequence DESC`,
     [said.conversation_id, said.sequence],
   );
   const to_user: Before[] = [];
-  let last_answer = -Infinity;
   let chat: Before | null = null;
   for (const { kind, payload, created_at } of rows) {
+    if (kind === 'proposal_filed') {
+      const { text } = JSON.parse(payload) as { text?: string | null };
+      to_user.push({
+        text: text ?? 'No step shows the exact text of this proposal.',
+        seconds: at - created_at,
+        what: 'proposal',
+      });
+      continue;
+    }
     const event = conversation_event_payload_from_canonical_json(kind, payload);
     const one = (text: string, what: Before['what']) => ({ text, seconds: at - created_at, what });
     if (
       event.kind === 'user_input_answered' ||
       (event.kind === 'prompt' && !event.system_generated && event.sender?.kind === 'owner')
-    ) {
-      last_answer = created_at;
+    )
       break;
-    }
     if (event.kind === 'message_to_owner')
       to_user.push(one(message_content_text(event.content), 'message'));
     if (event.kind === 'user_input_requested')
@@ -116,14 +121,7 @@ function messages_before(sql: ReadSql, filed: FiledProposals, note: string, at: 
     if (event.kind === 'agent_message' && !chat)
       chat = one(message_content_text(event.content), 'chat');
   }
-  for (const filing of filed[said.subject_id] ?? [])
-    if (filing.at > last_answer && filing.at <= at)
-      to_user.push({
-        text: filing.text ?? 'The step does not show the text of this proposal.',
-        seconds: at - filing.at,
-        what: 'proposal',
-      });
-  if (to_user.length) return to_user.sort((a, b) => a.seconds - b.seconds);
+  if (to_user.length) return to_user;
   return chat ? [chat] : [];
 }
 
@@ -134,7 +132,7 @@ const own_words = (sql: ReadSql, note: string): OwnWords[] => {
   return row ? (JSON.parse(row.own_words) as OwnWords[]) : [];
 };
 
-function read_lessons(database: Database, filed: FiledProposals, folder: string): Lesson[] {
+function read_lessons(database: Database, folder: string): Lesson[] {
   const names = ['lessons', 'taste'].flatMap((kind) =>
     existsSync(join(folder, kind))
       ? readdirSync(join(folder, kind), { recursive: true, encoding: 'utf8' }).map((name) =>
@@ -154,7 +152,7 @@ function read_lessons(database: Database, filed: FiledProposals, folder: string)
           if (!note || !words) return [];
           const message =
             own_words(sql, note).findLast((one) => place_of(one.text, words) !== null) ?? null;
-          const before = message ? messages_before(sql, filed, note, message.at) : [];
+          const before = message ? messages_before(sql, note, message.at) : [];
           return [{ words, note, message, before }];
         });
         return { id: with_version(name.slice(0, -3), title, text), title, text, said };
@@ -169,7 +167,6 @@ const share_words = (one: string, other: string) => {
 /** Each sentence that is in no lesson, with the last step that it reached. */
 function not_used(
   sql: ReadSql,
-  filed: FiledProposals,
   checked: readonly CheckedWords[],
   lessons: readonly Lesson[],
 ): NotUsed[] {
@@ -186,7 +183,7 @@ function not_used(
       const at = messages[index]!.at;
       return {
         message: own.find((one) => one.at === at) ?? null,
-        before: note ? messages_before(sql, filed, note, at) : [],
+        before: note ? messages_before(sql, note, at) : [],
       };
     };
     if (!note || !found) {
@@ -257,9 +254,8 @@ export function three_lists(
   readonly to_mark: string;
   readonly counts: Readonly<Record<string, number>>;
 } {
-  const filed = JSON.parse(readFileSync(join(home, FILED_PROPOSALS), 'utf8')) as FiledProposals;
-  const lessons = read_lessons(database, filed, join(home, 'memory/pages'));
-  const words = database.read((sql) => not_used(sql, filed, checked, lessons));
+  const lessons = read_lessons(database, join(home, 'memory/pages'));
+  const words = database.read((sql) => not_used(sql, checked, lessons));
   const mark_of = new Map(marks.map((one) => [one.id, one]));
   const marked = (all: readonly { id: string }[], mark: Mark['mark']) =>
     all.filter(({ id }) => mark_of.get(id)?.mark === mark).length;

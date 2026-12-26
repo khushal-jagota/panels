@@ -16,7 +16,7 @@ import {
 } from './invented_home.ts';
 import { three_lists } from './lists.ts';
 import { who_wrote } from '../../learning/who_wrote.ts';
-import { decided_text, FILED_PROPOSALS, filings_in } from './old_records.ts';
+import { decided_text, filings_in } from './old_records.ts';
 import { past_work, type PastWork } from './past_work.ts';
 import { without_secrets } from './secrets.ts';
 
@@ -78,6 +78,8 @@ test('the list has the oldest words first, and nothing of a deleted Manager', ()
     ['ticket', 'Snow color', '2026-11-25', 1],
     ['ticket', 'Wind text', '2026-11-26', 1],
     ['ticket', 'Frost help', '2026-11-27', 1],
+    ['ticket', 'Sun page', '2026-11-28', 1],
+    ['ticket', 'Hail page', '2026-11-29', 1],
   ]);
 });
 
@@ -115,9 +117,31 @@ test('the check shows each word that did not count, also after a try that failed
   const cut_off = words_report([await check_words(copy, work, kept.slice(0, 2), 'UTC')]);
   expect(cut_off.counts.not_known).toBe(1);
 });
-test('the copy keeps each proposal for the reader, because it has no steps', () => {
-  const kept = JSON.parse(readFileSync(join(folder, 'copy', FILED_PROPOSALS), 'utf8')) as object;
-  expect(JSON.stringify(kept)).toContain(LONG_PROPOSAL);
+test('each filed proposal is one event at its place, with its text only if a step shows it', () => {
+  const filed = (title: string) =>
+    copy.read((sql) =>
+      sql
+        .all<{ kind: string; payload: string }>(
+          `SELECT e.kind,e.payload FROM conversation_events e JOIN ticket_conversations c USING(conversation_id)
+           JOIN tickets t ON t.id=c.ticket_id WHERE t.title=? ORDER BY e.sequence`,
+          [title],
+        )
+        .map(({ kind, payload }) => {
+          const { field_label, text } = JSON.parse(payload) as Record<string, unknown>;
+          return kind === 'proposal_filed' ? [field_label, text] : kind;
+        }),
+    );
+  expect(filed('Frost help')).toEqual([
+    'message_to_owner',
+    'tool_call_started',
+    'tool_call_finished',
+    ['Implementation', LONG_PROPOSAL],
+    'agent_message',
+    'prompt',
+  ]);
+  // Panels wrote the first event itself, so a later step without one filed nothing.
+  expect(filed('Sun page')).toEqual([['Implementation', 'The sun is yellow.'], 'prompt']);
+  expect(filed('Hail page')).toEqual([['Implementation', null], 'prompt']);
 });
 test('a list shows the real question before a short answer, and why words became no lesson', () => {
   const work = copy
