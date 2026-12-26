@@ -894,6 +894,8 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     expect(environment.has('PLAN_TICKET_ARTIFACTS_DIR')).toBe(false);
     expect(environment.get('PLAN_MANAGER_ID')).toBe('m_one');
     expect(worker_ticket_id(remote)).toBeNull();
+    // This start runs another agent, and its shell can start Cline too.
+    expect(environment.get('CLINE_SESSION_BACKEND_MODE')).toBe('local');
 
     writeFileSync(join(home, 'CLAUDE.md'), 'the existing provider workspace');
     writeFileSync(
