@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { is_record } from '../../core/records.ts';
 import type { Piece, Said, Writer } from './contracts.ts';
-import { ANSWERED_TEXT, cut, framed_question, json_answer } from './json_question.ts';
+import { framed_question, json_answer } from './json_question.ts';
 
 /** `code` is new for each question, so no text in a message can know it. */
 const question = (
@@ -202,9 +202,7 @@ async function read_pieces(messages: readonly Message[], ask: Ask): Promise<Writ
       return shown.has(at - 1) ? [`[${code}] Regular Staff left out a long part here.`] : [];
     });
     return [
-      ...(answers
-        ? [`### Message ${index + 1} answers these words of an agent\n${answers}\n`]
-        : []),
+      ...(answers ? [`### What message ${index + 1} answers\n${answers}\n`] : []),
       `### Message ${index + 1}`,
       ...lines,
     ].join('\n');
@@ -235,12 +233,11 @@ export async function who_wrote(
 ): Promise<readonly (readonly Piece[])[]> {
   const messages = said.map(({ text, answers }): Message => {
     const pieces = pieces_of(text);
-    const answered = answers?.text ?? '';
     return {
       text,
-      answers: cut(answered, ANSWERED_TEXT),
+      answers: answers?.text ?? '',
       pieces,
-      repeated: repeats(pieces, answered),
+      repeated: repeats(pieces, answers?.words ?? ''),
       shown: shown_pieces(pieces),
     };
   });
