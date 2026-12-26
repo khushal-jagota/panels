@@ -150,8 +150,9 @@ const work_stage = (stage: StageDefinition, has_type: boolean): WorkStage => ({
   questions: stage.review_questions ?? [],
 });
 /**
- * Each proposal that the Worker filed. The saved line has the text of old work. New work keeps only
- * the last text of a field, and an edit takes away its approval.
+ * Each proposal that the Worker filed, with the text that its event saved. For an older event, the
+ * Ticket keeps the last text of a field. An edit takes away the approval, and a very old result has
+ * none, so that text is not surely the filed one.
  */
 function filed_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
   const rows = sql.all<EventRow>(
@@ -168,14 +169,17 @@ function filed_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
     const field = ticket.workflow.fields.find((one) => one.label === label)?.id ?? '';
     const approval = ticket.field_approvals[field];
     const is_last = !filed.slice(index + 1).some((later) => later.event.field_label === label);
-    const kept = is_last && approval ? ticket.field_values[field] : null;
+    const now = is_last ? ticket.field_values[field] : undefined;
+    const is_unsure = !approval || approval.method === 'unknown';
+    const text = (event.text === undefined ? !is_unsure && now : event.text) || '';
     return {
       at,
       by: 'worker',
-      text: (event.text === undefined ? kept : event.text) ?? '',
+      text,
       about: `proposal for ${label}`,
       to_user: true,
       proposal_for: label,
+      ...(text && is_unsure && now !== undefined && now !== text ? { is_changed: true } : {}),
       ...(is_last && approval?.method === 'auto_accept' ? { settles: label } : {}),
     };
   });

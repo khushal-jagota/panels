@@ -25,7 +25,8 @@ export const NAMES: Readonly<Record<Speaker, string>> = {
 const SEVERAL =
   'The User mostly answers what was written to them. Their own words show which text they mean, and they can also begin something new.';
 
-function sentence({ by, about, to_user, proposal_for, text }: Line, limit: number): string {
+function sentence(line: Line, limit: number): string {
+  const { by, about, to_user, proposal_for, text } = line;
   if (proposal_for !== undefined && !text.trim())
     return `${NAMES[by]} filed a proposal for ${proposal_for}. The text of that proposal is not kept.`;
   const how =
@@ -38,7 +39,8 @@ function sentence({ by, about, to_user, proposal_for, text }: Line, limit: numbe
         : about
           ? `wrote this ${about}, not to the User`
           : 'wrote in this conversation';
-  return `${NAMES[by]} ${how}: "${cut(text, limit)}"`;
+  const changed = line.is_changed ? ' The Ticket has a changed text there now.' : '';
+  return `${NAMES[by]} ${how}: "${cut(text, limit)}"${changed}`;
 }
 function answered(lines: readonly Line[]): Answered | null {
   const main =

@@ -363,9 +363,8 @@ test('a note says what each remark is about, and who gave each answer', async ()
     apply(tx, 'opener_outcome', attempt_id, { kind: 'delivered' }, at);
   });
   decide('approve', 'Three lines.', 'Now I can read it.');
-  const [first_label, next_label] = read_ticket(database, id)
-    .workflow.fields.slice(1, 3)
-    .map(({ label }) => label) as [string, string];
+  const [first, next] = read_ticket(database, id).workflow.fields.slice(1);
+  const [first_label, next_label] = [first!.label, next!.label];
   add_invented_talk(
     database,
     id,
@@ -433,17 +432,19 @@ test('a note says what each remark is about, and who gave each answer', async ()
         { by: 'user', text: 'Not so fast.' },
         answer('Both.', OWNER),
         { by: 'user', text: 'Thanks.' },
-        { filed: 'What changes', text: 'Old: four pages.' },
-        { filed: 'What changes', text: null },
+        { filed: first_label, text: 'Old: four pages.' },
+        { filed: 'Sketch', text: null },
+        { filed: next_label },
         { by: 'user', text: 'Too long.' },
       ],
+      proposals: { what_changes: 'A list of texts.', [next!.id]: 'Edited, or very old.' },
       reviews: [{ field: 'what_changes', decision: 'approve', message: '' }],
     }),
   );
   await work_after();
   const [icon, same, chat, both, , long] = own_words();
   expect(long!.answers).toMatch(
-    /The Worker filed this proposal for What changes: "Old: four pages\."\nThe Worker filed a proposal for What changes\. [^\n]+$/,
+    /: "Old: four pages\." The Ticket has a changed text there now\.\nThe Worker filed a proposal for Sketch\. [^\n]+ not kept\.\n[^\n]+ not kept\.$/,
   );
   expect(long!.answered).toBeNull();
   expect(icon!.answers.split('\n').slice(1)).toEqual([
