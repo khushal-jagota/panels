@@ -192,6 +192,7 @@
 		7679A5698181C3F46C149829 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 737FC42E901264ADCDFF7A75 /* README.md */; };
 		76A29C80AF77C16C3833E24F /* ShareTargetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 619B0FDC597A6203D417B814 /* ShareTargetTests.swift */; };
 		7762C795100DE3C2C6CB00FD /* FirstConnectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B19AE72395A44E063FB09D /* FirstConnectionTests.swift */; };
+		781A0530D7A13BCCEF93069D /* locked-alerts.json in Resources */ = {isa = PBXBuildFile; fileRef = 4D3826EE5B6F547CBCE54CFE /* locked-alerts.json */; };
 		791734BDECD0F606891EA5A4 /* ReviewActivityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 655773BFA632589401D19419 /* ReviewActivityViews.swift */; };
 		792A6CD4EF920EE7127AEB62 /* VoiceRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35014D10267A71C022F146C /* VoiceRecorder.swift */; };
 		79AEC262F530BDC922A9A82E /* ManagerRetirement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B66F4E7B1B64E63429E2EA7 /* ManagerRetirement.swift */; };
@@ -572,6 +573,7 @@
 		4B66F4E7B1B64E63429E2EA7 /* ManagerRetirement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagerRetirement.swift; sourceTree = "<group>"; };
 		4BA1D090E38AC7958361DF0F /* ReviewMessagesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewMessagesTests.swift; sourceTree = "<group>"; };
 		4C8B9D9D1FE5DC39AC9839B9 /* ChiefModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChiefModels.swift; sourceTree = "<group>"; };
+		4D3826EE5B6F547CBCE54CFE /* locked-alerts.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "locked-alerts.json"; sourceTree = "<group>"; };
 		4D6C6E7A7EE07C36594DC600 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		4E14D772F937B8AB5E66452E /* ConversationCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationCamera.swift; sourceTree = "<group>"; };
 		4E9D2A8BE6803B0908BA33E6 /* UpdateAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateAPI.swift; sourceTree = "<group>"; };
@@ -908,6 +910,7 @@
 				08B13A66D381488CEFC63E89 /* artifacts.json */,
 				7648CBB4A9591A75B5D7799F /* conversation-wire.json */,
 				0C7F5B7E17ED770D524D42AD /* document-revision-requests.json */,
+				4D3826EE5B6F547CBCE54CFE /* locked-alerts.json */,
 				84958E18FFD4BF0F350CDDA3 /* manager.json */,
 				D00C1733528B6700CE613C4A /* managers.json */,
 				7C552FFF59CD0CFD894A8006 /* photo.heic */,
@@ -2006,6 +2009,7 @@
 				F5678A0C6C2DCF5758843DFC /* artifacts.json in Resources */,
 				CCA0C047CF30645A07864721 /* conversation-wire.json in Resources */,
 				ED01924C45968C0729CC527E /* document-revision-requests.json in Resources */,
+				781A0530D7A13BCCEF93069D /* locked-alerts.json in Resources */,
 				D8759A19CECC7DF6FE887A2F /* manager.json in Resources */,
 				3E90EAD8718A7CC68F1E9D6B /* managers.json in Resources */,
 				058FAE04A9A2234B36708D68 /* photo.heic in Resources */,
