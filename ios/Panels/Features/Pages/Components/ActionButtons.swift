@@ -101,7 +101,6 @@ private struct ActionBox: View {
     /// The words stay while the box closes.
     @State private var last: ActionPresses.Box?
     @State private var answer = ""
-    @State private var sendsHeight: CGFloat = 200
     @FocusState private var types: Bool
 
     var body: some View {
@@ -110,8 +109,10 @@ private struct ActionBox: View {
         }
         .panelsScaledFont(size: 14)
         .foregroundStyle(PanelsTheme.Web.text)
-        .padding(12)
-        .presentationCompactAdaptation(.popover)
+        .padding(isSheet ? 20 : 12)
+        .frame(maxWidth: isSheet ? .infinity : nil, maxHeight: isSheet ? .infinity : nil, alignment: .topLeading)
+        .presentationCompactAdaptation(isSheet ? .sheet : .popover)
+        .presentationDetents([.medium, .large])
         .presentationBackground(PanelsTheme.Web.raised)
         .interactiveDismissDisabled(presses.running != nil)
         .onChange(of: presses.box, initial: true) { _, box in if let box { last = box } }
@@ -141,17 +142,15 @@ private struct ActionBox: View {
                             Text(verbatim: $0).fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sendsHeight = $0 }
                     }
-                    // The keyboard makes the box smaller, and then the person must still see what the press sends.
-                    .frame(width: 290, height: min(sendsHeight, 200)).scrollBounceBehavior(.basedOnSize)
+                    .frame(width: isSheet ? nil : 290).frame(maxHeight: isSheet ? .infinity : 260).scrollBounceBehavior(.basedOnSize)
                     .accessibilityIdentifier("action-sends")
                 }
                 HStack(spacing: 12) {
                     if let ask = box.action.ask {
                         TextField(ask, text: $answer).focused($types).submitLabel(.send)
                             .panelsScaledFont(size: 16)
-                            .padding(.horizontal, 10).frame(width: 210).frame(minHeight: 40)
+                            .padding(.horizontal, 10).frame(minWidth: 210, maxWidth: isSheet ? .infinity : 210).frame(minHeight: 40)
                             .background(PanelsTheme.Web.recessed, in: RoundedRectangle(cornerRadius: 10))
                             .disabled(runs)
                             .onSubmit { go() }
@@ -171,6 +170,9 @@ private struct ActionBox: View {
             }
         }
     }
+
+    /// The keyboard leaves a popover no room for all that the press sends.
+    private var isSheet: Bool { (presses.box ?? last).map { $0.isClosed && $0.action.ask != nil } ?? false }
 
     private func go() {
         if presses.box?.action.ask != nil, answer.allSatisfy(\.isWhitespace) { types = true }
