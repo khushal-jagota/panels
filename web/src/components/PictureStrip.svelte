@@ -15,7 +15,7 @@
   import { observeVisibleContent, resetVisibleContentHeight } from "../lib/visibleContent";
   import PictureTile from "./PictureTile.svelte";
 
-  let { items, backdrops, caption, still = false, wraps = false }: {
+  let { items, backdrops, caption, still = false, wraps = false, onopen }: {
     items: readonly StripItem[];
     /** This browser's own copy of an attached picture, by its place in the message. */
     backdrops?: ReadonlyMap<number, string>;
@@ -25,6 +25,8 @@
     still?: boolean;
     /** Rows below each other, and nothing scrolls. */
     wraps?: boolean;
+    /** Opens a picture in place of the view of this strip alone. */
+    onopen?: (item: StripItem, from: HTMLElement | null) => void;
   } = $props();
 
   let track = $state<HTMLElement>();
@@ -95,7 +97,9 @@
 
   const viewable = $derived(items.filter(item => !item.sending));
   export function open(index: number, from: HTMLElement | null): void {
-    if (!still) openMediaViewer(viewable, viewable.indexOf(items[index]!), from);
+    if (still) return;
+    if (onopen) onopen(items[index]!, from);
+    else openMediaViewer(viewable, viewable.indexOf(items[index]!), from);
   }
 </script>
 

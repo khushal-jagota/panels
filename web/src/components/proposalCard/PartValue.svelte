@@ -2,8 +2,7 @@
   /** What a part holds, in the form of its kind. */
   import { byteSizeText } from "../../lib/byteSize";
   import { renderMarkdownToElement } from "../../lib/markdownPipeline";
-  import { openMediaViewer } from "../../lib/mediaViewer.svelte";
-  import { pictureBoxStyle } from "../../lib/pictureSize";
+  import { pictureLimitStyle } from "../../lib/pictureSize";
   import { FRAME_SEAL } from "../../lib/proposalCard/frame";
   import { itemRows, numberText, tableForm, type CardValue, type CardValues, type FileValue, type ImageValue, type ProposalPart } from "../../lib/proposalCard/layout";
   import PictureStrip from "../PictureStrip.svelte";
@@ -83,20 +82,20 @@
   </div>
 {:else if part.kind === "images" && !card.still && as !== "cover"}
   <div class="sp-strip">
-    <PictureStrip still={card.editing} wraps={as === "grid"} items={images.map((image) => ({ ...viewed(image), caption: image.caption }))}>
+    <PictureStrip still={card.editing} wraps={as === "grid"} onopen={card.openPicture && ((item, from) => card.openPicture!(item.href, from))} items={images.map((image) => ({ ...viewed(image), caption: image.caption }))}>
       {#snippet caption(words)}{@html inline(words)}{/snippet}
     </PictureStrip>
   </div>
 {:else if part.kind === "images"}
   <div class="sp-images" data-as={as}>
     <div class="sp-track">
-      {#each images as image, at}
+      {#each images as image}
         <figure>
           {#if card.still}
-            <img src={source(image.address)} alt={image.caption} style={as === "cover" ? undefined : pictureBoxStyle(card.still.size(image.address))} />
+            <img src={source(image.address)} alt={image.caption} style={as === "cover" ? undefined : pictureLimitStyle(card.still.size(image.address))} />
           {:else}
             <button type="button" class="sp-picture" tabindex={card.editing ? -1 : undefined} aria-label={`Open ${image.caption || part.label}`}
-              onclick={(event) => openMediaViewer(images.map(viewed), at, event.currentTarget)}>
+              onclick={(event) => card.openPicture?.(image.address, event.currentTarget)}>
               <img src={image.address} alt={image.caption} />
             </button>
           {/if}

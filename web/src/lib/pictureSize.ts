@@ -21,6 +21,13 @@ export function pictureBox(size: MediaSize | null, width = Infinity, scale = 1):
   return { width: Math.round(drawn), height: Math.round(drawn / shape), cut: own.width / own.height < TALLEST_SHAPE };
 }
 
+/** The limit alone, for a picture inside an author's design. It keeps its shape if the design sets a height. */
+export function pictureLimitStyle(size: MediaSize | null): string {
+  const { width, height, cut } = pictureBox(size);
+  if (cut) return `width: ${width}px; height: ${height}px; max-height: none`;
+  return `max-height: ${size && size.width < size.height ? UPRIGHT_PICTURE_HEIGHT : PICTURE_HEIGHT}px`;
+}
+
 /** The same box as a style, for a place that measures nothing. */
 export function pictureBoxStyle(size: MediaSize | null): string {
   const { width, height } = pictureBox(size);

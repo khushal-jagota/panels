@@ -4172,6 +4172,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
   .board-workspace-shell--rail-hidden .ticket-artifact-footer { display: none; }
 }
 
+/* Over the whole window, the open picture also covers the button that brings the sidebar back. */
+.board-workspace-shell--rail-hidden:has([data-media-viewer]) > .stage-top-card { visibility: hidden; }
 /* In the desktop app, a full-window layer's controls must stay out of the window's drag region. */
 :root[data-desktop-window] .media-viewer-bar { margin-top: var(--window-top-row); }
 :root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .stage-top-line-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }

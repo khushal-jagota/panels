@@ -9,6 +9,8 @@ export type CardContext = {
   /** On the page of a Worker type, a person changes the parts in place. Each part then says its
    *  path, and takes the focus. Pictures and files do not open. */
   editing?: boolean;
+  /** Opens a picture of the card in the full view, which moves through all of them. */
+  openPicture?: (address: string, from: HTMLElement | null) => void;
   /** Set for a part inside an author's design. It becomes HTML once, with these pictures and pages. */
   still?: { picture: (address: string) => string; page: (address: string) => string; size: (address: string) => MediaSize | null };
 };
