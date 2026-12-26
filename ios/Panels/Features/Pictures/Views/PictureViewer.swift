@@ -1,5 +1,6 @@
 import AVKit
 import SwiftUI
+import UIKit
 
 /// Gives the pictures of a text or card to the views in it, and opens the one that a person presses.
 struct OpensPictures: ViewModifier {
@@ -58,14 +59,11 @@ struct PictureViewer: View {
     var body: some View {
         let current = min(at, max(pictures.count - 1, 0))
         NavigationStack {
-            TabView(selection: $at) {
-                ForEach(pictures.indices, id: \.self) { index in
-                    PicturePage(picture: pictures[index], originals: originals, isOpen: index == current, loads: index == current || index == current + 1) { files[index] = $0 }
-                        .tag(index)
-                        .accessibilityHidden(index != current)
-                }
+            PicturePager(count: pictures.count, at: $at) { index in
+                PicturePage(picture: pictures[index], originals: originals, isOpen: index == current, loads: index == current || index == current + 1) { files[index] = $0 }
+                    .accessibilityHidden(index != current)
+                    .environment(store)
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
             .modifier(ServerConnectionBannerInset())
             .background(Color(white: 0.043))
             .navigationTitle(pictures.indices.contains(current) ? InlineMarkdown.label(pictures[current].name) : "").navigationBarTitleDisplayMode(.inline)
@@ -90,6 +88,56 @@ struct PictureViewer: View {
             if near.count == 2, case let next = near[1], !next.isFilm { _ = try? await originals.read(next, store.client) }
         }
         .onDisappear { originals.keep([]) }
+    }
+}
+
+/// The pages of SwiftUI open at the first picture, or stop between two when a picture arrives during a swipe.
+private struct PicturePager<Page: View>: UIViewControllerRepresentable {
+    let count: Int
+    @Binding var at: Int
+    @ViewBuilder let page: (Int) -> Page
+
+    func makeCoordinator() -> Pages { Pages(self) }
+
+    func makeUIViewController(context: Context) -> UIPageViewController {
+        let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
+        pager.delegate = context.coordinator
+        if count > 1 { pager.dataSource = context.coordinator }
+        if let first = context.coordinator.host(at) { pager.setViewControllers([first], direction: .forward, animated: false) }
+        return pager
+    }
+
+    func updateUIViewController(_ pager: UIPageViewController, context: Context) { context.coordinator.show(self) }
+
+    @MainActor final class Pages: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
+        private var pager: PicturePager
+        private var hosts: [Int: UIHostingController<Page>] = [:]
+        init(_ pager: PicturePager) { self.pager = pager }
+
+        func show(_ pager: PicturePager) {
+            self.pager = pager
+            for (index, host) in hosts where index < pager.count { host.rootView = pager.page(index) }
+        }
+
+        func host(_ index: Int) -> UIHostingController<Page>? {
+            guard (0..<pager.count).contains(index) else { return nil }
+            if let host = hosts[index] { return host }
+            let host = UIHostingController(rootView: pager.page(index))
+            host.view.backgroundColor = .clear
+            host.view.tag = index
+            hosts[index] = host
+            return host
+        }
+
+        func pageViewController(_ controller: UIPageViewController, viewControllerBefore page: UIViewController) -> UIViewController? { host(page.view.tag - 1) }
+        func pageViewController(_ controller: UIPageViewController, viewControllerAfter page: UIViewController) -> UIViewController? { host(page.view.tag + 1) }
+
+        func pageViewController(_ controller: UIPageViewController, didFinishAnimating finished: Bool,
+                                previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+            guard completed, let index = controller.viewControllers?.first?.view.tag else { return }
+            hosts = hosts.filter { abs($0.key - index) <= 1 }
+            pager.at = index
+        }
     }
 }
 
