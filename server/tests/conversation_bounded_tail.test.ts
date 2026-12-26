@@ -1,3 +1,4 @@
+import { KeptMessagePages } from '../conversation/message_pages/kept.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { readSync } from 'node:fs';
 import { DatabaseReaders } from '../database_readers/index.ts';
@@ -63,6 +64,7 @@ test('replay joins live publication without a hole and bounded views reset safel
     readers,
     database,
     message_files,
+    message_pages: new KeptMessagePages(database, fixture_path(database), message_files),
     store,
     live_tail: tail,
     sse_heartbeat_ms: 100,

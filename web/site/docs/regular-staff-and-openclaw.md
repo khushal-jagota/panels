@@ -1,15 +1,9 @@
 ---
-description: One assistant that you message about anything, or separate jobs where you approve the plan and the result.
+description: OpenClaw is one assistant that you message. Regular Staff is a staff of agents that check each other and learn how you like it.
 ---
-Choose OpenClaw if you want one assistant that you message about anything. Choose Regular Staff if you have separate pieces of work, and you want to approve the plan before the work and the result after it.
+OpenClaw is one assistant that you message about anything. Regular Staff is a staff: each piece of work gets its own agent, and a Manager checks the work and learns how you like it. You see as much as you choose.
 
 Both are free and run AI agents on your own computer, with your own AI account. You pay your AI company. So choose by the work that you want to hand over.
-
-## For one assistant, choose OpenClaw
-
-[OpenClaw](https://openclaw.ai/) is an assistant that you message from [your chat apps](https://docs.openclaw.ai/channels), such as WhatsApp or Telegram. It can work with your email, files and browser, and do tasks [on a schedule](https://docs.openclaw.ai/automation/cron-jobs).
-
-It does this better than Regular Staff. You cannot message Regular Staff from a chat app. OpenClaw also installs on [Windows](https://docs.openclaw.ai/platforms/windows), and it has an [Android app](https://docs.openclaw.ai/platforms/android).
 
 ## One job in both
 
@@ -35,9 +29,18 @@ OpenClaw can also run [several agents](https://docs.openclaw.ai/concepts/multi-a
 
 In Regular Staff, a Manager that reviews a step can send the work back, and the Worker does the step again.
 
-## Before you choose Regular Staff
+## Your mail works the same way
 
-- **Coding is the one ready-made [[Packages|package]].** You can give other work, but you start without one.
-- **It is not for every device.** You [[Install it|install it]] on a Mac with Apple silicon or on Linux. From Windows, you use it in a browser. There is no Android app, and the [[iPhone|iPhone app]] is a beta version without notifications.
+You can tell [[The Boss]]: "Look after the mail from my customers. Show me the answers before they go out." You get a Manager for it on the first day. When an answer is wrong, you say so one time. The Manager writes that down, and checks the next answers against it. Later, it can check them all itself. [[How Regular Staff becomes more autonomous without you losing control]] shows how.
+
+## What OpenClaw does better
+
+[OpenClaw](https://openclaw.ai/) is an assistant that you message from [your chat apps](https://docs.openclaw.ai/channels), such as WhatsApp or Telegram. It can work with your email, files and browser, and do tasks [on a schedule](https://docs.openclaw.ai/automation/cron-jobs).
+
+Choose it if you want one assistant inside your chat apps. You cannot message Regular Staff from there. OpenClaw also has more that is ready for daily tasks on the first day. It installs on [Windows](https://docs.openclaw.ai/platforms/windows), and it has an [Android app](https://docs.openclaw.ai/platforms/android).
+
+## What you need for Regular Staff
+
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 _Checked on 25 December 2026. What we say about OpenClaw comes from its [website](https://openclaw.ai/) and its [docs](https://docs.openclaw.ai/). It changes often, so check there for what is new._

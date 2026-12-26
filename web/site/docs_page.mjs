@@ -4,7 +4,7 @@
 /** Each group has one colour. */
 /** @type {Record<string, string>} */
 const COLOURS = {
-  "Start here": "colour-gold", "Who does what": "colour-6", "How work moves": "colour-3", "Guides": "colour-7", "How to get good work": "colour-1",
+  "Start here": "colour-gold", "Get started": "colour-2", "Who does what": "colour-6", "How work moves": "colour-3", "Guides": "colour-7", "How to get good work": "colour-1",
   "Using it": "colour-4", "Your setup": "colour-11", "Short answers": "colour-9", "Compare": "colour-12", "Help": "colour-8",
 };
 const is_overview = (/** @type {Page} */ page) => page.title === page.group;

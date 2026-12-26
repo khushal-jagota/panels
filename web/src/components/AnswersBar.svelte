@@ -8,9 +8,16 @@
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
 
-  let { scope, page, owner }: { scope: string; page: string; owner: SendOwner } = $props();
+  let { scope, page, owner, isSent = false, send: sendHere }: {
+    scope: string;
+    page: string;
+    owner: SendOwner;
+    /** The page has its one answer. */
+    isSent?: boolean;
+    send?: (text: string) => Promise<string | null>;
+  } = $props();
   const answers = $derived(answersIn(scope, page));
-  const sent = $derived(answers.count > 0 && answers.sent === answers.text);
+  const sent = $derived(isSent || answers.count > 0 && answers.sent === answers.text);
   let sending = $state(false);
   let error = $state<string | null>(null);
 
@@ -20,7 +27,7 @@
     const { text } = answers;
     if (seen.take(event) !== text) { error = READ_AGAIN.message; return; }
     sending = true;
-    error = await sendAnswers(owner, text);
+    error = sendHere ? await sendHere(text) : await sendAnswers(owner, text);
     if (!error) answersSent(scope, page, text);
     sending = false;
   }

@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { sendFile } from '../core/http/static.ts';
 import type { PageWriter, Writers } from '../agent_access/contracts.ts';
@@ -191,6 +191,16 @@ function text_part(text: string, start: string): FilePart {
     version: createHash('sha256').update(bytes).digest('hex'),
   };
 }
+/** An app without the frame for a closed page gets a text. */
+export const part_of_page = (
+  request: FastifyRequest,
+  reader: Principal,
+  part: FilePart,
+  closed: boolean,
+): FilePart =>
+  closed && !shows_closed_pages(request, reader)
+    ? text_part(`<p>${ABOUT_OLD_APP}</p>`, requested_part(request)!)
+    : { ...part, ...(closed && { closed }) };
 export const requested_part = (request: FastifyRequest) =>
   (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
@@ -207,11 +217,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     closed
       ? send_closed_page(request, reply, { html, misses: false })
       : send_sealed_page(reply, [html]);
-  /** An app without the frame for a closed page gets a text. */
-  const html_part = (request: FastifyRequest, part: FilePart, closed: boolean): FilePart =>
-    closed && !shows_closed_pages(request, services.identity(request).principal)
-      ? text_part(`<p>${ABOUT_OLD_APP}</p>`, requested_part(request)!)
-      : { ...part, ...(closed && { closed }) };
+  const html_part = (request: FastifyRequest, part: FilePart, closed: boolean) =>
+    part_of_page(request, services.identity(request).principal, part, closed);
   /** The copy of HTML that a page shows, or null for any other file. */
   const send_page_html = (
     request: FastifyRequest,

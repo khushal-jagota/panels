@@ -1,15 +1,7 @@
 ---
-description: Lindy takes office work off your plate. Regular Staff is for changes to your website or app, with your yes at the steps that you choose.
+description: Lindy is an AI employee for office work. Regular Staff is a staff of agents that check each other and learn how you like it, on your own AI plan.
 ---
-Choose Lindy to take office work off your plate. Choose Regular Staff when the job is a change to your own website or app, and you want to say yes to the plan and to the result.
-
-## Where Lindy is better
-
-[Lindy](https://www.lindy.ai/) is an "AI employee" for the work of a business. For email, meetings, sales and reports, it does more than Regular Staff does:
-
-- **It is ready in minutes.** It runs in the cloud, so your own computer can be off.
-- **It works where your business works.** It connects to more than 3,000 tools. You can text it, or ask it in Slack or Teams.
-- **It can talk.** It makes and answers phone calls, and it takes notes in your meetings.
+Lindy takes office work off your plate, in its cloud. Regular Staff is a staff on your own computer, for your website, your mail and your projects: agents do the work, and a Manager checks it and learns how you like it.
 
 ## Lindy can work on your website too
 
@@ -37,14 +29,26 @@ Ten jobs in chats are ten chats to read. In Regular Staff, you choose who says y
 
 That is what we mean by **More agents. Less to watch.**
 
+## Your office work too
+
+Your staff can also do your mail and your reports. [[Connections|Connect your mail]] and tell [[The Boss]]: "Look after the mail from my customers. Show me the answers before they go out." The Manager can read how you answered before, and it writes down what you tell it. Later, you can let it check the answers itself. [[How Regular Staff becomes more autonomous without you losing control]] shows each step.
+
+## Where Lindy is better
+
+[Lindy](https://www.lindy.ai/) is an "AI employee" for the work of a business, such as email, meetings, sales and reports. It is ahead in these:
+
+- **It is ready in minutes.** It runs in the cloud, so your own computer can be off.
+- **It works where your business works.** It connects to more than 3,000 tools. Regular Staff has [[What you can connect|more than 1,700 services]]. You can text it, or ask it in Slack or Teams.
+- **It can talk.** It makes and answers phone calls, and it takes notes in your meetings.
+
 ## What you pay and what you need
 
 **Lindy** costs [from $49.99 a month for each active user](https://www.lindy.ai/pricing), with a set number of credits that its work uses. You can try it free first.
 
-**Regular Staff** is free, but the AI is not. You pay your AI company, such as Anthropic for Claude or OpenAI for ChatGPT, and the work counts against [[Can I use my Claude or ChatGPT plan?|your plan there]].
+**Regular Staff** is free. You pay your AI company, such as Anthropic for Claude or OpenAI for ChatGPT, and the work counts against [[Can I use my Claude or ChatGPT plan?|your plan there]].
 
-For Regular Staff, you also need a Mac with Apple silicon or a Linux server, and it must stay on while the agents work. Windows works through a browser. Coding is the one package that you can add today. The [[iPhone|iPhone app]] is a beta that needs Tailscale, a private network for your own devices, and it sends no notifications. The browser version on your Home Screen [[Notifications|can notify you]].
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
-You can also keep both: Lindy for your inbox and your calendar, and Regular Staff for your website.
+You can also keep both: Lindy for your calls and your meetings, and Regular Staff for your website, your mail and your projects.
 
 _Checked on 25 December 2026. What we say about Lindy comes from its [website](https://www.lindy.ai/), its [pricing page](https://www.lindy.ai/pricing) and its [docs](https://docs.lindy.ai/). It changes often, so check there for what is new._

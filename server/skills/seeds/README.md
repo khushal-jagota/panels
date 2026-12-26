@@ -136,11 +136,11 @@ The Ticket artifact retains the captured source, timestamps and per-row hashes. 
 below records the packaged files after later approved changes.
 
 ```text
-44e4c5106e880fdf3b0781f2ab147a7903772e0bd6e864304e6c9edb015dc0a8  panels/SKILL.md
-e2202c039b3624e6fa6d55715e9e0cc5eb4c915d992dc115ea05482f6a6a478b  panels-chief-of-staff/SKILL.md
-7bbac796b48946f844d805c872d54fe3aa56bbaf093c87182eee310d7442c1be  panels-manager/SKILL.md
-eb977b782744e86c139c71d21eb3e9665c92275c7266a0d560087e7461cfabeb  panels-ticket-creation/SKILL.md
-55f6ffa0bfd4f883fa2cf8e52d5392751992feb90aaa73b06af22cd76e85727f  panels-worker/SKILL.md
+d1b5858ef290c26d7b38ca27c82d569377d284f6e7f99ecbcb42facc9a3dba64  panels/SKILL.md
+47381755f41dd0f2b90c9a1f5133f19b5e05cd717ea5f1781005b2698c580d5a  panels-chief-of-staff/SKILL.md
+f1642b4bdb3fe0322b7f2b5c471b871365d1a4d11d3002c58c1aeb672cf3f01a  panels-manager/SKILL.md
+9750511319fa7e1d5cd905667a9e3d2058c475de4f418e549cfbdad11f4b7014  panels-ticket-creation/SKILL.md
+cec93b93d83be52ed48cfc6085ff301219453f6b9337a0617246ffd86efa12d7  panels-worker/SKILL.md
 f255eeaca9a2c48a46a3149202334d5df36687d4d8e73f1f60c89daf1de94b44  panels-worker-coding/SKILL.md
 fc8cfc0ce4133e372a53bc720fc5dcddd324be00d9ee696ca3281120f42aaf5d  panels-worker-debugging/SKILL.md
 02bc013c3a2beca7d5410285a2256649d79b77de2f788cc2d7ac1f8d9c92bc4b  panels-worker-errand/SKILL.md

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { agent_home_text, prepare_agent_home } from './agent_home.ts';
+import { starter_rules } from './starter_files.ts';
 
 let home: string;
 beforeEach(() => {
@@ -17,8 +18,12 @@ test('a new home gets the initial files and folders for its role', async () => {
   await prepare_agent_home(home, 'manager');
   expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe(agent_home_text('manager'));
-  expect(readdirSync(join(home, 'rules'))).toEqual([]);
+  expect(readdirSync(join(home, 'rules'))).toEqual(['start-rules.md']);
   expect(readdirSync(join(home, 'logs'))).toEqual([]);
+  // Risk: a rule that the agent took out comes back at the next start.
+  rmSync(join(home, 'rules', 'start-rules.md'));
+  await prepare_agent_home(home, 'manager');
+  expect(readdirSync(join(home, 'rules'))).toEqual([]);
   const worker = mkdtempSync(join(tmpdir(), 'panels-agent-home-'));
   try {
     await prepare_agent_home(worker, 'worker');
@@ -61,6 +66,7 @@ test.each(['manager', 'worker'] as const)(
     expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe('my own router, for Codex');
     expect(readFileSync(join(home, 'notes.md'), 'utf8')).toBe('notes');
     expect(readFileSync(join(home, 'rules', 'distribution.md'), 'utf8')).toBe('a rule');
+    expect(readdirSync(join(home, 'rules'))).toEqual(['distribution.md']);
     expect(readFileSync(join(home, 'logs', 'tools.md'), 'utf8')).toBe('- a problem');
   },
 );
@@ -98,15 +104,18 @@ ${role === 'worker' ? '\nPanels keeps `logs/` when it cleans up the rest of this
   }
 });
 
-// A router copied from one install's home names that install's owner, machines or projects, and
-// every new install then starts with them.
+// A text copied from one install's home names that install's owner, machines or projects, and every
+// new install then starts with them.
 test.each(['manager', 'chief'] as const)(
-  'the %s file is a short router for any install that names its rules folder and holds no rules',
+  'the %s start files fit any install, and are short because each session reads them',
   (role) => {
-    const text = agent_home_text(role);
+    const files = starter_rules(role);
+    const text = [agent_home_text(role), ...Object.values(files)].join('\n');
+    // Each file about the User is named, so The Boss knows what goes in it.
+    for (const name of Object.keys(files).filter((one) => one !== 'start-rules.md'))
+      expect(agent_home_text(role)).toContain(`\`${name}\``);
     expect(text).toContain('`rules/`');
-    expect(text.includes('## Your page')).toBe(role === 'chief');
     expect(text).not.toMatch(/Khushal|Wren|VPS|Mac 1/);
-    expect(text.split('\n').length).toBeLessThan(40);
+    expect(text.split(/\s+/).length).toBeLessThan(1000);
   },
 );

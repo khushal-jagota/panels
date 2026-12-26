@@ -2,6 +2,7 @@
  *  view of Panels. All that it says is a message, which the page reads with care. */
 import baseCss from "./insideFrame.css?raw";
 import script from "./insideFrame.js?raw";
+import type { AnswerPress } from "../htmlAnswers";
 import { parseShellDestination } from "../shellDestination";
 import answersScript from "../../../../assets/htmlAnswers.js?raw";
 import staysStillScript from "../../../../assets/htmlStaysStill.js?raw";
@@ -69,6 +70,8 @@ export type FramePress = {
   href?: string;
   /** In a design: the press was in HTML of an agent, inside a part. */
   inPart?: boolean;
+  /** A pointer went down and up on this button of a question. */
+  answer?: AnswerPress;
 } & Partial<FrameAct>;
 
 /** A press on a button that names an action, `<button data-panels="name">`. The HTML wrote all but

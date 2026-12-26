@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type { Locator } from '@playwright/test';
-import { api, expect, openPage, test, withDatabase } from './support/fixtures.ts';
+import { openConversationLayer } from './support/conversation.ts';
+import { api, connectedMessage, expect, managerPrincipal, openPage, test, withDatabase } from './support/fixtures.ts';
 
 // Risk: a page can do more than the agent that wrote it, or it stops working for no reason. Gap: only
 // a real browser shows what a page can load and send.
@@ -71,6 +72,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     tx.run('INSERT INTO manager_page_html(manager_id,sha256,byte_count,html) VALUES(?,?,?,?)', [String(id), sha, Buffer.byteLength(card), card]);
     tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,identity_environment_variables,access,created_at) VALUES('ferns','claude','/ferns',?,'full',1)`,
       [JSON.stringify([['PLAN_ACTOR', 'manager'], ['PLAN_MANAGER_ID', String(id)]])]);
+    tx.run(`INSERT INTO agents(agent_key,conversation_id) VALUES(?,'ferns') ON CONFLICT(agent_key) DO UPDATE SET conversation_id='ferns'`, [`manager_${id}`]);
   }));
   const { page_revision } = await api.get(server, `/api/managers/${id}/page`);
   await api.patch(server, `/api/managers/${id}/page`, {
@@ -88,6 +90,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
 
   // Ask first: the page shows and works, and nothing of it reaches the home or another site.
   await choose('acceptEdits');
+  await connectedMessage(server, 'ferns', managerPrincipal(String(id)), `Which one?\n\n<div><h2>Pick</h2><p id="ran">Not run</p><form data-answers><button name="Fern" value="Large">Large</button></form>${asks.replace(/\n\s*/g, '')}<script>document.getElementById('ran').textContent = 'Run';</script></div>`);
   const before = await access();
   // Only a new Chromium runs the scripts of such a page. Another browser shows the page without them.
   for (const runs of [true, false]) {
@@ -182,6 +185,18 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     // The app asks one time for each opening.
     await page.waitForTimeout(1000);
     expect(questions).toEqual(['HEAD']);
+
+    // A page in a message is the same. Its answer shows before it goes to the agent.
+    await page.goto(`${server.base}/#/workspace/manager/${id}`);
+    await openConversationLayer(page);
+    const chat = page.locator('[data-chat-page]');
+    const question = chat.frameLocator('iframe').frameLocator('iframe');
+    await expect(question.locator('#ran')).toHaveText(runs ? 'Run' : 'Not run');
+    if (runs) {
+      await question.getByRole('button', { name: 'Large' }).click();
+      await expect(chat.locator('[data-answers-bar]')).toContainText('Fern: Large');
+      await expect(chat.getByRole('button', { name: 'Send answers' })).toBeEnabled();
+    }
 
     expect(answered).toEqual([]);
     expect(heard).toEqual([]);
