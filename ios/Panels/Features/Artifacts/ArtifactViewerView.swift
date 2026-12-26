@@ -324,7 +324,7 @@ private struct ArtifactBar: View, Equatable {
         Color.clear.toolbar {
             if isPage {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(action: back) { Label("Back", systemImage: "chevron.backward") }.accessibilityLabel("Back")
+                    Button(action: back) { BarIcon("Back", systemImage: "chevron.backward") }.accessibilityLabel("Back")
                 }
             }
             ToolbarItem(placement: .principal) {
@@ -337,7 +337,7 @@ private struct ArtifactBar: View, Equatable {
                     Button("Open in Safari", systemImage: "safari", action: openInSafari)
                     Button("Copy link", systemImage: "link", action: copyLink)
                     Button("Share", systemImage: "square.and.arrow.up", action: share).disabled(!canShare)
-                } label: { Label("File actions", systemImage: "ellipsis") }.accessibilityLabel("File actions")
+                } label: { BarIcon("File actions", systemImage: "ellipsis") }.accessibilityLabel("File actions")
             }
         }
     }

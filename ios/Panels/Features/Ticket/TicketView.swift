@@ -114,7 +114,7 @@ struct TicketView: View {
     }
 
     private var ticketMenu: some View {
-        Button { actionsOpen = true } label: { Label("Task actions", systemImage: "ellipsis") }
+        Button { actionsOpen = true } label: { BarIcon("Task actions", systemImage: "ellipsis") }.tint(PanelsTheme.Web.text)
             .accessibilityLabel("Task actions").accessibilityIdentifier("ticket-actions")
     }
 

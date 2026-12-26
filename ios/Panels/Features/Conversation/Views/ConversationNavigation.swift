@@ -184,7 +184,7 @@ private struct ConversationInPage: View {
                 .overlay(alignment: .top) { ConversationTopFade(underBar: false, scrolledFromTop: scrolledFromTop, ground: PanelsTheme.Web.surface) }
         }
         .background(PanelsTheme.Web.surface.ignoresSafeArea())
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { ConversationActions(owner: owner, model: model, archived: archived) } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { ConversationActions(owner: owner, model: model, archived: archived).tint(PanelsTheme.Web.text) } }
         .accessibilityElement(children: .contain).accessibilityIdentifier("conversation-in-page")
     }
 
@@ -252,7 +252,7 @@ private struct ConversationActions: View {
                 Button("New conversation") { resetID = id }.disabled(resetting)
             }
         } label: {
-            Label("Conversation actions", systemImage: "ellipsis")
+            BarIcon("Conversation actions", systemImage: "ellipsis")
         }
         .accessibilityLabel("Conversation actions")
         .accessibilityIdentifier("conversation-actions")

@@ -53,6 +53,18 @@ extension EnvironmentValues {
     @Entry var barAtSide = false
 }
 
+/// A bar button's icon. In the strip at the side iOS also needs a title.
+struct BarIcon: View {
+    let title: String
+    let systemImage: String
+    @Environment(\.barAtSide) private var barAtSide
+    init(_ title: String, systemImage: String) { self.title = title; self.systemImage = systemImage }
+
+    var body: some View {
+        if barAtSide { Label(title, systemImage: systemImage) } else { Image(systemName: systemImage) }
+    }
+}
+
 extension View {
     @ViewBuilder func readsBarSide() -> some View {
         #if canImport(SwiftUI, _version: 8.0.85)

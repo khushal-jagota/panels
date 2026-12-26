@@ -154,7 +154,7 @@ struct ReviewView: View {
                 if barAtSide { Label(title, systemImage: "ellipsis") }
                 else { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
             }
-            .foregroundStyle(PanelsTheme.Web.text)
+            .foregroundStyle(PanelsTheme.Web.text).tint(PanelsTheme.Web.text)
             .accessibilityLabel(title)
             .accessibilityIdentifier("review.actions")
         }

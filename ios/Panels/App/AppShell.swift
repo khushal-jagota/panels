@@ -371,7 +371,7 @@ struct AppShell: View {
     }
 
     private var sidebarButton: some View {
-        Button { openSidebar(width: sidebarWidth) } label: { Label("Open sidebar", systemImage: "sidebar.left") }
+        Button { openSidebar(width: sidebarWidth) } label: { BarIcon("Open sidebar", systemImage: "sidebar.left") }
             .accessibilityLabel("Open sidebar")
             .accessibilityIdentifier("sidebar-button")
     }
