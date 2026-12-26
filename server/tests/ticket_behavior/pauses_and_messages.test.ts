@@ -80,12 +80,18 @@ test('a block stops new steps, an unblock opens the next step, and only a confir
   expect(await world.ticket(blocker)).toMatchObject({ blocked: false });
 });
 
-test('backlog stops new steps, and resume opens the waiting step', async () => {
+test('backlog stops new steps and quiets a parked owner review, and resume brings both back', async () => {
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_implementation' });
+  const parked = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
   await world.settle();
+  await world.work(parked, 'What changes.');
+  await world.settle();
+  expect(world.attention(parked).on).toEqual(['awaiting_approval']);
   world.take();
   expect((await world.owner.backlog(ticket)).status).toBe(200);
+  expect((await world.owner.backlog(parked)).status).toBe(200);
+  expect(world.attention(parked).on).toEqual([]);
   await world.work(ticket, 'What changes.');
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
@@ -95,26 +101,15 @@ test('backlog stops new steps, and resume opens the waiting step', async () => {
   });
   expect(world.take()).toEqual([]);
   expect((await world.owner.resume(ticket)).status).toBe(200);
+  expect((await world.owner.resume(parked)).status).toBe(200);
+  expect(world.attention(parked)).toEqual({
+    on: ['awaiting_approval'],
+    raised: { awaiting_approval: 2 },
+  });
   await world.settle();
   expect(world.take()).toMatchObject([
     { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_implementation' },
   ]);
-});
-
-test('backlog quiets a parked owner review, and resume asks again', async () => {
-  const world = await open_world();
-  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
-  await world.settle();
-  await world.work(ticket, 'What changes.');
-  await world.settle();
-  expect(world.attention(ticket).on).toEqual(['awaiting_approval']);
-  expect((await world.owner.backlog(ticket)).status).toBe(200);
-  expect(world.attention(ticket).on).toEqual([]);
-  expect((await world.owner.resume(ticket)).status).toBe(200);
-  expect(world.attention(ticket)).toEqual({
-    on: ['awaiting_approval'],
-    raised: { awaiting_approval: 2 },
-  });
 });
 
 test('the final approval tells the Chief once and starts no further Worker turn (#23)', async () => {
