@@ -135,7 +135,8 @@ Restored responses remain stale. Cache errors do not clear durable user-work err
 Drafts and commands stay outside this replaceable queue.
 
 Navigation and conversation owners checkpoint admitted display at most once in 30
-seconds during updates, and when the person leaves the screen or the app. Checkpoint encoding runs off the
+seconds during updates, and when the person leaves the screen or the app. A larger
+conversation waits longer, up to two minutes, because each save writes the whole page. Checkpoint encoding runs off the
 main actor. Restored display stays stale and never supplies
 stream coverage or read credit. Conversation display retains at most 300 items
 and 512 KiB of inline and expanded bodies. Visible rows keep their neighborhood.

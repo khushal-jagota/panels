@@ -116,6 +116,7 @@ struct ConversationTailWaits {
     @ObservationIgnored private var displayEncodingTask: Task<Void, Never>?
     @ObservationIgnored private var pendingDisplayWrite: DisplayWrite?
     @ObservationIgnored private var laterDisplaySave: Task<Void, Never>?
+    @ObservationIgnored private var lastDisplayBytes = 0
     private var pageProjectionVersion: Int?
     private var currentRemoteKeys: Set<String> = []
     private var scopeKeys: [ConversationCursor.Scope: Set<String>] = [:]
@@ -340,7 +341,7 @@ struct ConversationTailWaits {
     func saveDisplay(force: Bool = false, withoutRows: Bool = false) {
         let loaded = loadedConversationID == conversationID && loadedLens == lens
         guard let api = composer.persistenceAPI, let id = conversationID, let status, loaded || withoutRows else { return }
-        let wait = DisplayCacheConfiguration.checkpointInterval - Date().timeIntervalSince(lastDisplaySave)
+        let wait = DisplayCacheConfiguration.checkpointInterval(savedBytes: lastDisplayBytes) - Date().timeIntervalSince(lastDisplaySave)
         guard force || wait <= 0 else { saveDisplayLater(wait); return }
         laterDisplaySave?.cancel(); laterDisplaySave = nil
         let stale = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: status.rest,
@@ -379,6 +380,7 @@ struct ConversationTailWaits {
                 return try? encoder.encode(write.snapshot)
             }.value
             if let data, write.generation == self.readerGeneration {
+                self.lastDisplayBytes = data.count
                 store.enqueueCacheResponse(server: write.server, id: write.id, data: data)
             }
             self.displayEncodingTask = nil
