@@ -12,7 +12,6 @@
   import { proposalContentIdentity } from "../../../lib/review/proposalState";
   import { ticketSection } from "../../../lib/ticketSection";
   import BriefConfiguration from "../../BriefConfiguration.svelte";
-  import DraftMessage from "../../drafts/DraftMessage.svelte";
   import ProposalCard from "../../proposalCard/ProposalCard.svelte";
   import WorkerProposalCard from "../../WorkerProposalCard.svelte";
 
@@ -32,14 +31,13 @@
   const withoutFolders = (body: string) => body.replace(/\/files\/tickets\/[^\s()<>"']+\//g, "");
   const settled = $derived(!waiting && result.data?.value !== undefined && withoutFolders(result.data.value) === withoutFolders(text) ? result.data : undefined);
   const card = $derived((waiting ?? settled)?.card ?? card_of_text(text));
-  const draft = $derived((waiting ?? settled)?.draft);
   const manager = $derived(detail?.manager_id ? { id: detail.manager_id, title: detail.manager_title || "Manager" } : null);
 </script>
 
 <div class="cv-item-words filed-proposal" data-artifact-origin={waiting ? "proposal" : undefined}
   data-answers-scope={waiting ? proposalAnswers(ticketId, waiting) : undefined} data-conversation-filed-proposal>
   {#key card.structure}
-    {#if draft}<DraftMessage {ticketId} draftId={draft} {card} settled={!waiting} />{:else}<ProposalCard {card} />{/if}
+    <ProposalCard {card} />
   {/key}
 </div>
 {#if waiting && detail && lifecycle && !detail.manager_archived_at}
