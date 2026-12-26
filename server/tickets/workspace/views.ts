@@ -140,7 +140,7 @@ export function workspace_ticket(
   } as unknown as WorkspaceTicket;
 }
 /** A Worker reads the parts of its card, and not how the card looks. */
-function read_card(sql: ReadSql, ticket: Ticket, field: string, reader: Principal) {
+export function read_card(sql: ReadSql, ticket: Ticket, field: string, reader: Principal) {
   const filed = filed_card(sql, ticket, field);
   return filed && reader.kind === 'ticket'
     ? { ...filed, card: { ...filed.card, design: null } }

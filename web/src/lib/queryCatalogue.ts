@@ -188,6 +188,10 @@ export const queries = {
   }),
   workspaceTicketField: (ticketId: string, field: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceFieldBody>(["ticket", ticketId, "workspace", "field", field], `/api/tickets/${encodeURIComponent(ticketId)}/workspace/fields/${encodeURIComponent(field)}`),
+  // The proposal that a line in a chat opens.
+  filedProposal: (ticketId: string, conversationId: string, sequence: number) =>
+    jsonQuery<import("../../../server/shared/ticketWorkspace").FiledProposalBody>(["ticket", ticketId, "filed-proposal", conversationId, sequence],
+      `/api/tickets/${encodeURIComponent(ticketId)}/workspace/filed-proposals/${encodeURIComponent(conversationId)}/${sequence}`),
   // What a conversation started right now would run on, for each owner that starts one.
   // It follows the change stream because the owner can change it: Config sets the
   // Chief's, and a Ticket's own last-chosen values move when its worker is talked to.

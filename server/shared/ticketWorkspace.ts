@@ -152,6 +152,15 @@ export interface WorkspaceFieldBody {
   pages?: { address: string; byte_count: number }[];
 }
 
+/** One filing, for its line in a chat. Every link in it opens the file of that filing. */
+export interface FiledProposalBody extends Pick<WorkspaceFieldBody, 'card' | 'pages'> {
+  value: string;
+  /** The waiting proposal, if it is this filing. */
+  proposal_id: number | null;
+  /** Files that can be different now. The text has no link to them. */
+  files_without_copy: string[];
+}
+
 export interface BrokenTicketProjection {
   machine_name?: string | null;
   recap: string;
