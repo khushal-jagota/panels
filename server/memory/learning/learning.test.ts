@@ -161,6 +161,7 @@ function learning_with(
       ),
   };
 }
+const NO_FACTS = /^---\n[^]*?\nfacts_backstop: "off"\n[^]*?---\n/;
 const ticket = (change: Partial<InventedTicket>): InventedTicket => ({
   title: 'Frost alerts',
   worker_type: 'coding',
@@ -674,6 +675,8 @@ test('words after the end of the work are read once, in the one note of the work
   const [first, day, ...others] = notes();
   expect(others).toEqual([]);
   expect(first![1]).toMatch(/> Say what to do\.[^]+> The words are too small\./);
+  // GBrain itself makes no facts from a page with this field.
+  for (const [, text] of [first!, day!]) expect(text).toMatch(NO_FACTS);
   expect(day![1]).toContain('> Plan the beds.');
   const small = () => asked.filter(({ size }) => size === 'small').length;
   const before = small();
@@ -791,6 +794,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await work_after(DAY);
   expect(edits()).toHaveLength(notes + 1);
   const note = pages.get(edits().at(-1)!)!.split('<!-- timeline -->')[0]!;
+  expect(note).toMatch(NO_FACTS);
   expect(note).toMatch(/wrote\n\n> Draw it by hand\.\n\n### The User removed\n\n> Show the flow\./);
 
   const edited = database.read((sql) =>

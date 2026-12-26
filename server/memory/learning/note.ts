@@ -23,6 +23,8 @@ const PART_CHARACTERS = 100_000;
 const AGENT_TEXT = 1500;
 const MAX_SLOWED = 5;
 const USERS_WORDS = heading(2, 'What the User said');
+/** GBrain makes no facts from a note, because nothing checks them against the words of the User. */
+const NOTE_FIELDS = { type: 'source', facts_backstop: 'off' } as const;
 const NAMES: Readonly<Record<Speaker, string>> = {
   user: 'The User',
   boss: 'The Boss',
@@ -212,7 +214,7 @@ export function note_page(
   });
   const page = render_page(
     {
-      type: 'source',
+      ...NOTE_FIELDS,
       title: `What the User said: ${work.title}`,
       date: work.date,
       [work.subject === 'ticket' ? 'ticket' : 'supervisor']: work.id,
@@ -280,7 +282,7 @@ export function edit_page(edit: {
   const block = (title: string, text: string) => (text ? [heading(3, title), quotation(text)] : []);
   const page = render_page(
     {
-      type: 'source',
+      ...NOTE_FIELDS,
       title: `The User changed the guidance of ${stage.label} for ${edit.type_label}`,
       date: edit.date,
       worker_type: edit.worker_type,

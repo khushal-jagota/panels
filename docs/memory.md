@@ -76,7 +76,7 @@ agent ── panels memory ──► server ──► GBrain server ──┐
 
 ## The night
 
-GBrain's own night, `gbrain dream`, tidies the notes and writes pages about themes that come back. It starts at a quiet moment between 01:00 and 05:00 in the time zone of the owner. A moment is quiet when no agent works. If no moment is quiet, the night starts at 05:00. If the home was off, it starts when the home is back. A night that a stop cut short runs again. Searches and saves work during the night.
+GBrain's own night, `gbrain dream`, tidies the pages. It starts at a quiet moment between 01:00 and 05:00 in the time zone of the owner. A moment is quiet when no agent works. If no moment is quiet, the night starts at 05:00. If the home was off, it starts when the home is back. A night that a stop cut short runs again. Searches and saves work during the night.
 
 GBrain counts the failures of a step and stops asking after three in a day. The page then shows "Try again", which clears that count.
 
@@ -111,7 +111,7 @@ An agent that is signed in on another machine only cannot answer. The questions 
 
 At a usage limit, the server gives GBrain the answer 429, and GBrain waits and tries again. For a login that ended, it gives 401, and GBrain stops at once.
 
-By day, GBrain asks the small model one question for each page that the learning or an account saved, to read its facts. For a page that an agent saved it does not ask, because its login is held to folders. For agents other than Claude it is the middle model. GBrain's limit in dollars for this work counts only for its built-in database, so with Postgres there is no limit for a day.
+By day, GBrain asks the small model one question for each page that the learning or an account saved, to read its facts. For a page that an agent saved, and [for our notes](#what-we-change-in-gbrains-settings), it does not ask, because its login is held to folders. For agents other than Claude it is the middle model. GBrain's limit in dollars for this work counts only for its built-in database, so with Postgres there is no limit for a day.
 
 The token count comes from GBrain's record and from our own count of the agents that learn. It is not in the normal usage. It leaves out failed questions and search.
 
@@ -185,7 +185,14 @@ Everything is in `data/memory`. The pages are in `pages`, the database is in `da
 
 ## What we change in GBrain's settings
 
-GBrain's list of claims in the night is off until the owner turns on "Suggest claims", and then reads only [some types of pages](#the-claims-of-the-night). Its reports about usage are off. It never updates itself. It keeps no archive of conversations. It reads the notes for themes from `sources/notes`. All other settings are GBrain's own. `server/memory/brain/brain.ts` holds the list.
+GBrain's list of claims in the night is off until the owner turns on "Suggest claims", and then reads only [some types of pages](#the-claims-of-the-night). Its reports about usage are off. It never updates itself. It keeps no archive of conversations. All other settings are GBrain's own. `server/memory/brain/brain.ts` holds the list.
+
+**GBrain says nothing by itself about what the User wants.** The second reader compares each lesson and taste page with the exact words of the User. It does not see what GBrain itself makes from a note, so GBrain makes neither of these two:
+
+- **Facts.** By day, the small model can take short facts from a page, and an agent gets the newest ones at its start. Each note has the field `facts_backstop: "off"`, which stops this. Facts from other pages, for example mail, stay.
+- **Theme pages.** At night, the middle model can join several notes into a page with rules, `wiki/personal/patterns`. `dream.patterns.enabled` is `false`. To turn it on later, first put a check in front of it that compares each theme page with the words that it names. Then set `dream.patterns.source_slug_prefix` to `sources/notes`.
+
+An agent still finds the notes and the lessons with a search, and gets the lessons at its start. `synthesize` and `think` write an answer from them at that moment, and nothing of it is saved as a rule.
 
 ## How a release gets the programs
 
