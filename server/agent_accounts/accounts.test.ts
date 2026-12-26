@@ -36,10 +36,15 @@ test('each program has one default account, and only a program that keeps logins
       expect(() => add(driver_kind, 'Work')).toThrow(/can have one account only\.$/);
   }
   expect(BUILT_IN_MANIFESTS.some(({ manifest }) => manifest.accounts === 'one')).toBe(true);
-  // Risk: "Add account" shows for an agent that nobody ran with two real logins.
+  // Risk: "Add account" shows for an agent whose accounts nobody proved to stay apart.
   const { drivers } = drivers_json(BUILT_IN_DRIVERS);
   const offered = drivers.filter((driver) => driver.offers_add_account);
-  expect(offered.map((driver) => driver.driver_kind).sort()).toEqual(['claude', 'codex']);
+  expect(offered.map((driver) => driver.driver_kind).sort()).toEqual([
+    'claude',
+    'codex',
+    'factory_droid',
+    'oh_my_pi',
+  ]);
   expect(offered.every((driver) => driver.several_accounts)).toBe(true);
   const shown = (on = ORIGINAL_MAC_MACHINE_ID) =>
     database.read((sql) => account_name_to_show(sql, 'claude', 'claude', on));

@@ -10,6 +10,7 @@ export const factory_droid_driver: AgentDriver<null> = {
     account_name: 'Factory',
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#ef732b',
+    offers_add_account: true,
   },
   manifest: {
     executable: { name: 'droid', override_environment_name: 'PLAN_DROID_EXECUTABLE' },
