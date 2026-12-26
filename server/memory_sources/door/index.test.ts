@@ -5,7 +5,7 @@ import type { Socket } from 'node:net';
 import { connect } from 'node:tls';
 import { expect, onTestFinished, test } from 'vitest';
 import { is_listed_read } from '../../connections/permissions/logic/built_in_scripts.ts';
-import { Door } from './index.ts';
+import { Door, type Login } from './index.ts';
 
 /** The next page that the last answer named. */
 let next: string | undefined;
@@ -36,12 +36,14 @@ async function ask(settings: Record<string, string>, address: string, pass?: str
   });
 }
 
+const login = (id: string) => ({ account_id: id, connector_id: id }) as Login;
+
 // Risk: with its pass, a process reads another account or service, or finds a way to the internet, or
 // a list of GitHub ends after its first page.
 test('a pass opens one service of one account', async () => {
   const asked: unknown[] = [];
-  const door = new Door(async ({ account_id, service }, { method, endpoint, query }) => {
-    asked.push([account_id, endpoint, query]);
+  const door = new Door(async ({ login, service }, { method, endpoint, query }) => {
+    asked.push([login.connector_id, endpoint, query]);
     if (!is_listed_read('memory', service, 'request', { method, endpoint }))
       return { status: 403, headers: {}, body: {} };
     const link = '<https://api.github.com/repositories/77/issues?page=2>; rel="next"';
@@ -50,12 +52,12 @@ test('a pass opens one service of one account', async () => {
   });
   onTestFinished(() => door.close());
   const mail = await door.settings({
-    account_id: 'a1',
+    login: login('a1'),
     service: 'gmail',
     person: 'mira@x.example',
   });
   const calendar = await door.settings({
-    ...{ account_id: 'a2', service: 'googlecalendar', person: 'mira@x.example' },
+    ...{ login: login('a2'), service: 'googlecalendar', person: 'mira@x.example' },
   });
   const messages = 'https://gmail.googleapis.com/gmail/v1/users/me/messages?q=in%3Ainbox';
   expect(await ask(mail, messages)).toBe(200);
@@ -67,9 +69,20 @@ test('a pass opens one service of one account', async () => {
   expect(asked).toHaveLength(1);
 
   // GitHub names the second page in its own way.
-  const github = await door.settings({ account_id: 'a3', service: 'github', person: 'mira' });
+  const github = await door.settings({ login: login('a3'), service: 'github', person: 'mira' });
   expect(await ask(github, 'https://api.github.com/repos/mira/site/issues')).toBe(200);
   expect(await ask(github, next!)).toBe(200);
   expect(asked.at(-1)).toEqual(['a3', '/repositories/77/issues', { page: '2' }]);
   expect(await ask(github, 'https://api.github.com/repositories/77/contents/x')).toBe(403);
+  // A reading keeps its own login when somebody else signs in to the account.
+  const other = { ...login('a3'), connector_id: 'a4' };
+  const next_person = await door.settings({ login: other, service: 'github', person: 'noor' });
+  const site = 'https://api.github.com/repos/mira/site/issues';
+  for (const [settings, used] of [
+    [github, 'a3'],
+    [next_person, 'a4'],
+  ] as const) {
+    await ask(settings, site);
+    expect(asked.at(-1)).toEqual([used, '/repos/mira/site/issues', {}]);
+  }
 });

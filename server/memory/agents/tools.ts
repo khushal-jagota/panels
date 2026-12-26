@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
+import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 
 /** All that an agent can do that works in the memory. It has no shell, no file and no network. */
@@ -18,18 +19,6 @@ export interface ToolRequest {
     readonly arguments?: Readonly<Record<string, unknown>>;
   };
 }
-/**
- * All commands of GBrain that an agent can use here: those that the skills of its work name. Read
- * the code of a command in GBrain before you add it.
- */
-export const AGENT_COMMANDS = [
-  ...['search', 'query', 'search_exact', 'find_pages', 'list_pages', 'resolve_slugs', 'whois'],
-  ...['get_page', 'get_raw_data', 'get_tags', 'get_timeline', 'get_versions'],
-  ...['get_links', 'get_backlinks', 'entity', 'entity_timeline', 'find_conflicts', 'recall'],
-  ...['put_page', 'edit_page', 'append_page', 'put_raw_data', 'get_write_request'],
-  ...['add_link', 'add_tag', 'add_timeline_entry', 'remember', 'takes_add', 'takes_update'],
-  ...['delete_page', 'restore_page', 'revert_version'],
-];
 const text = { type: 'string' } as const;
 const TOOLS = [
   {
@@ -67,7 +56,9 @@ async function use_tool(
       throw new Error('There is no such skill');
     return answer(await readFile(path, 'utf8'));
   }
-  const commands = (await tools.commands()).filter((one) => AGENT_COMMANDS.includes(one.name));
+  const commands = (await tools.commands()).filter((one) =>
+    MEMORY_AGENT_COMMANDS.includes(one.name),
+  );
   const wanted = given.name === undefined ? null : String(given.name);
   const found = commands.find((command) => command.name === wanted);
   if (wanted !== null && !found)
