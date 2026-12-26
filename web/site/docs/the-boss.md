@@ -22,9 +22,9 @@ The Boss is always first in the sidebar. Open it and say what you want, as it co
 
 It sees all your Managers and Workers, so you can also ask it how things stand. And it can [[Schedules|schedule]] work for later.
 
-## You stay in control
+## It keeps your words
 
-The Boss is told to ask you when a choice is yours, and to keep your words close to how you said them when it passes them on. You can read what it passed on: in the Brief of a Worker, or in the chat of a Manager.
+When a choice is yours, The Boss asks you. When it passes on what you want, it stays close to how you said it. You can read what it passed on: in the Brief of a Worker, or in the chat of a Manager.
 
 ## You are not always with The Boss
 

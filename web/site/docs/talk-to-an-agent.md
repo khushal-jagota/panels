@@ -13,7 +13,7 @@ While an agent works, you choose how your message reaches it:
 | --- | --- | --- |
 | **Steer** | You have a detail for the work: "The reset link must stop working after an hour." | The message joins the work that runs. This is the usual way. |
 | **Queue** | Your words are for later: "After this, write the help text for it." | The message waits until the agent is free. |
-| **Send now** | The work is going wrong: "Do not add a new email service. Use the one that we have." | The agent stops what it is doing and starts on your message. |
+| **Send now** | You want something else at once: "Do not add a new email service. Use the one that we have." | The agent stops what it is doing and starts on your message. |
 
 Some agents cannot take a message in the middle of their work. With them, you see only **Queue** and **Send now**.
 
@@ -22,6 +22,12 @@ A message that waits stands above the message box. There you can send it now, ch
 ## Show it what you see
 
 You can add files and pictures to a message. If the reset page looks wrong on your phone, send a screenshot and say what you expected.
+
+## Answer with a press
+
+An agent can put choices, pictures and fields right in the chat. It shows you three logos, you press the one you like, and it goes on with that one. See [[Answer with a press]].
+
+You can speak, too: the microphone in the message box turns your words into text. See [[Speak your messages]].
 
 ## Where the answer comes
 

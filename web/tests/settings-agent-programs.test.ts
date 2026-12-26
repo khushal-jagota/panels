@@ -36,7 +36,7 @@ it("shows the modes of each program, and names the computer that has no sandbox 
     program({ program: "fixed", label: "Fixed", modes: [], mode: null, detail: "It cannot ask." }),
     program({ program: "absent", label: "Absent", installed: false })
   ]);
-  expect(body).toContain("Build host has no bubblewrap and socat, so there it asks before almost everything. Install bubblewrap and socat for fewer questions.");
+  expect(body).toContain("Claude Code's own sandbox is not set up on Build host, so it asks before almost everything there.");
   expect(body.match(/Copy install command/g)).toHaveLength(1);
   expect(body).not.toContain("Quiet host");
   for (const label of ["Claude Code: Manual", "Codex: Bypass", "Checks: Auto", "Later: Another mode"]) expect(body).toContain(`aria-label="${label}"`);

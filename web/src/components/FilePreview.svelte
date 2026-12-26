@@ -12,7 +12,8 @@
   } from "../lib/filePreview";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { readManagedFile } from "../lib/managedFileRead";
-  import { mediaFrame, mediaSizeOf, type MediaSize } from "../lib/mediaFrame";
+  import { mediaSizeOf, type MediaSize } from "../lib/mediaFrame";
+  import { pictureBoxStyle } from "../lib/pictureSize";
 
   import { readLinkedMedia } from "../lib/chatMediaPreview";
   import ChatMediaImage from "./conversation/ChatMediaImage.svelte";
@@ -77,7 +78,9 @@
   let inline = $derived(!showsMedia && !showsDocument && !failedMedia);
 
   let embeddedMedia = $derived(mode === "embedded" && showsMedia && (resolved.kind === "image" || resolved.kind === "video"));
-  let frame = $derived(mediaFrame(mediaSize ?? (media?.href === original.href ? mediaSizeOf(media) : null)));
+  let loaded = $state.raw<{ href: string; size: MediaSize } | null>(null);
+  const boxStyle = $derived(pictureBoxStyle(mediaSize ?? (media?.href === original.href ? mediaSizeOf(media) : null)
+    ?? (loaded?.href === original.href ? loaded.size : null)));
   let measuredDuration = $state<{ href: string; seconds: number } | null>(null);
   let duration = $derived(measuredDuration?.href === resolved.href ? measuredDuration.seconds : 0);
   function clock(seconds: number) {
@@ -144,7 +147,7 @@
   {/if}{#if artifactLink}<a href={resolved.previewHref ?? resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
   {:else if failedMedia}
     <div class:file-preview-media={mode === "embedded"} class="failed-media"
-      data-media-frame={frame.kind} style={frame.style} data-file-media-failed>
+      style={boxStyle} data-file-media-failed>
       <FileWait name={resolved.label} load={resolved.href} waiting={false} failed cover={false} onAgain={again}
         reason="It was moved or deleted, this browser cannot open it, or the connection was lost.">
         {#if linked}<a href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>{/if}
@@ -152,20 +155,20 @@
     </div>
   {:else if embeddedMedia && resolved.kind === "image"}
     <button type="button" class="file-preview-media" data-media-open="image"
-      data-media-frame={frame.kind} style={frame.style}
+      style={boxStyle}
       aria-label={`Open ${resolved.label}`} onclick={event => openViewer(event, "image")}>
       {#if visible}
         <ChatMediaImage href={resolved.href} kind="image" alt={resolved.label}
-          preview={chatMedia} {inView} onerror={onMediaError} />
+          preview={chatMedia} {inView} onerror={onMediaError} onSize={size => { loaded = { href: resolved.href, size }; }} />
       {/if}
     </button>
   {:else if embeddedMedia && resolved.kind === "video"}
     <button type="button" class="file-preview-media file-preview-media--video" data-media-open="video"
-      data-media-frame={frame.kind} style={frame.style}
+      style={boxStyle}
       aria-label={`Play ${resolved.label}`} onclick={event => openViewer(event, "video")}>
       {#if visible}
         <ChatMediaImage href={resolved.href} kind="video" alt={resolved.label}
-          preview={chatMedia} {inView} onerror={onMediaError}
+          preview={chatMedia} {inView} onerror={onMediaError} onSize={size => { loaded = { href: resolved.href, size }; }}
           onDuration={seconds => { measuredDuration = { href: resolved.href, seconds }; }} />
       {/if}
       <span class="file-preview-media-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z" /></svg></span>

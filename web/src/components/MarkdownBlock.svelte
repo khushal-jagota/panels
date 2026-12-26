@@ -17,6 +17,7 @@
     visited = [],
     baseHref,
     message = false,
+    mediaLinksStay = false,
     registerPresentation
   }: {
     text?: unknown;
@@ -26,6 +27,8 @@
     baseHref?: string;
     /** The words of a message: a file or picture link in them stays a link. */
     message?: boolean;
+    /** A link to a picture or a film stays a link. */
+    mediaLinksStay?: boolean;
     registerPresentation?: RegisterMarkdownPresentation;
   } = $props();
   const linkedMedia = getContext<MessageMedia | undefined>(messageMedia);
@@ -92,7 +95,7 @@
       pendingPresentation = {};
       announce(target, 'before', pendingPresentation);
     }
-    surface ??= createManagedMarkdownSurface(target, { mode: "read-only", linkedMedia, linksStay: message, presentation: presentation ?? undefined, onRendered: () => {
+    surface ??= createManagedMarkdownSurface(target, { mode: "read-only", linkedMedia, linksStay: message, mediaLinksStay, presentation: presentation ?? undefined, onRendered: () => {
       target.removeAttribute("data-markdown-rendering");
       if (pendingPresentation) announce(target, 'after', pendingPresentation);
       pendingPresentation = null;

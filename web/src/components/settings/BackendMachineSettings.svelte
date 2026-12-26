@@ -20,7 +20,7 @@
   import { backendStatus } from "../../lib/settings/statusText";
   import { withinScreenWait } from "../../lib/mutate";
   import { loadBackendPageSnapshots } from "../../lib/conversation/backendRefresh";
-  import { backendCanBeInstalled, backendCanBeSignedIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
+  import { backendCanBeInstalled, backendCanBeSignedIn, loginSummary, rowSignInActions, usesMachineKey } from "../../lib/conversation/backendSignIn";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { backendLabel, driverFor } from "../../lib/drivers/presentation";
@@ -111,6 +111,7 @@
       const snapshot = cardOf(cards, row);
       if (snapshot === undefined) return [];
       if (!snapshot.installed && !(action === "sign_in" && backendCanBeInstalled(snapshot))) return [];
+      if (action === "sign_out" && usesMachineKey(snapshot)) return [];
       if (snapshot.installed && action !== "sign_out" && !backendCanBeSignedIn(snapshot)) return [];
       return [{ machineId: machine.machine_id, name: machine.name, available: machine.available, snapshot }];
     });

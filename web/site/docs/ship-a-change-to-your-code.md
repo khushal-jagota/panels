@@ -1,9 +1,7 @@
 ---
 description: Take one change from a sentence to merged code, with two decisions from you.
 ---
-When you give a change to an AI agent, you can watch it work. Or you can leave it, and find too late that it built something else.
-
-With Regular Staff you can hand over the change and look only twice: at the plan, before the code changes, and at the result, before it is merged. In this guide you take one real change from a sentence to merged code.
+Say what you want in a few sentences, and get back a finished change. It comes to you twice, when your word does the most: once as a plan, and once as the result. In this guide you take one real change from a sentence to merged code.
 
 Choose a change that you can describe in a few sentences and check yourself. As an example, we add a button that copies the link of a page.
 
@@ -23,15 +21,15 @@ Open the Manager and write what you want in your own words. Say what must be tru
 
 You did not say how to build it. The [[Workers|Worker]] reads the code and can find a better way than the one that you had in mind. If something is not clear, the Manager asks you.
 
-The last sentence matters. It tells the Manager which two results must come to you. It then starts a Coder, the type of Worker that builds one change.
+The last sentence says what you want to see, and the Manager brings you those two. It starts a Coder, the type of Worker that builds one change.
 
 ## 2. Read the plan
 
-The first card in [[Review]] is the plan. The stage is called What Changes. The Worker looked at your code and did not change anything yet. It waits for your yes.
+The first card in [[Review]] is the plan. The stage is called What Changes. The Worker looked at your code and says what it will build.
 
 Ask yourself two things. Is this what I meant? Is there something in it that I did not ask for?
 
-A wrong idea costs one sentence to correct here. After the build, it costs the whole build. If something is wrong, write it in the note and press **Send back**. If it is right, press **Approve**.
+If it is right, press **Approve**. If you want it another way, write one sentence in the note and press **Send back**.
 
 ## 3. Let it build
 

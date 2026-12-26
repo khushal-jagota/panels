@@ -51,6 +51,11 @@ export interface ExecutorDriver {
   readonly sign_in_environment?: (
     environment: ExecutorDriverHost['environment'],
   ) => readonly (readonly [string, string])[];
+  /**
+   * For a program whose sign-out ends the login at the provider, also for each copy of it. False
+   * only if no login in one folder can also be in the other.
+   */
+  readonly can_share_a_login?: (folder: string, other_folder: string) => boolean;
   child_factory(host: ExecutorDriverHost): BackendChildFactory;
   /** Answers with none of the agent's own tools. Absent: the memory asks in a conversation. */
   answer_question?(host: ExecutorDriverHost, question: AgentQuestion): Promise<AgentAnswer>;
