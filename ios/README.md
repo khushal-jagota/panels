@@ -799,6 +799,14 @@ Up to three pages of a chat load at once, because each one waits for its web pro
 Settings lists the agent programs with their own modes (`AgentProgramsSection`). The home gives the names, the lines and the
 sandbox facts, and the app adds no words of its own to a mode. A card that asks about a command shows its whole text, in chat,
 in Review and on the page of its Ticket.
+
+The page of an agent that asks first is [closed](../docs/conversations.md#the-modes-of-an-agent-program). The home says so with
+the HTML, and `SealedPage` builds the page with the scripts of the home in `server/files/closed_page/`. No script of its writer
+runs, nothing loads, and one line says that some parts are left out. Its answers go only with **Send answers** or a decision, and
+a link to another site shows its whole address first. A design with HTML parts gets the standard look. `PageAccess` holds what the
+home last said about the modes. The phone uses kept HTML only for the same modes, and reads it again after a change. Without a
+connection, kept HTML from before other modes is closed. A kept copy of a file is closed while a program asks first.
+
 Text previews stop at 256 KB. In chat this includes Markdown and CSV. Share gets the whole file.
 `FileWait` says what stands in the place of a file that is not there yet, in the words of the
 web: nothing for a second, then the ring, and a message with Try again if the read fails.

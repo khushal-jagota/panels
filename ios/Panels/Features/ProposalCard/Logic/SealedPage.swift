@@ -8,6 +8,10 @@ struct SealedPage: Sendable {
     /// HTML on a card loads only from https, and it sends no form.
     static let policy = "default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss: data: blob:; form-action 'none'"
     static let heightLimit = 20_000.0
+    /// The page of an agent that asks first. It loads nothing, and only the app's own scripts run in it.
+    static func closedPolicy(_ nonce: String) -> String {
+        "default-src data: blob:; style-src 'unsafe-inline' data: blob:; script-src 'nonce-\(nonce)'; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
+    }
 
     /// A whole page in a text keeps the look that its writer saw when it opened alone.
     enum Holds: Sendable { case part, design, page }
@@ -30,18 +34,35 @@ struct SealedPage: Sendable {
 
     let baseCSS: String
     let script: String
+    /// Go around `script` in a closed page: the first says what was left out, and the last builds the page without its scripts.
+    var saysLeftOut = ""
+    var withoutScripts = ""
 
-    func frame(_ html: String, theme: Theme, holds: Holds) -> String {
+    func frame(_ html: String, theme: Theme, holds: Holds, isClosed: Bool = false) -> String {
+        let nonce = UUID().uuidString
         let mark = switch holds { case .part: ""; case .design: " data-panels-design"; case .page: " data-panels-page" }
-        return "<!doctype html><html\(mark)><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(Self.policy)\"><meta name=\"viewport\" content=\"width=device-width\">"
-            + "<style id=\"panels-theme\">\(theme.css(wholePage: holds == .page))</style><style>@layer panels{\(holds == .page ? Self.wholePageCSS : baseCSS)}</style><script>\(script)</script>\(html)"
+        return "<!doctype html><html\(mark)><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(isClosed ? Self.closedPolicy(nonce) : Self.policy)\"><meta name=\"viewport\" content=\"width=device-width\">"
+            + "<style id=\"panels-theme\">\(theme.css(wholePage: holds == .page))</style><style>@layer panels{\(holds == .page ? Self.wholePageCSS : baseCSS)}</style>"
+            + (isClosed ? "<script nonce=\"\(nonce)\">\(saysLeftOut)\n\(script)</script><body data-page=\"\(escapedHTML(html))\"><script nonce=\"\(nonce)\">\(withoutScripts)</script>"
+                : "<script>\(script)</script>\(html)")
     }
 
     /// The pictures of a design are in its text, so this runs away from the main thread.
-    func document(_ html: String, title: String, theme: Theme, holds: Holds) async -> String {
+    func document(_ html: String, title: String, theme: Theme, holds: Holds, isClosed: Bool = false) async -> String {
         "<!doctype html><html style=\"color-scheme:\(theme.scheme)\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,user-scalable=no\">"
             + "<style>html,body{margin:0;height:100%;background:transparent}iframe{display:block;width:100%;height:100%;border:0;background:transparent}</style>"
-            + "<iframe title=\"\(escapedHTML(title))\" sandbox=\"\(Self.seal)\" srcdoc=\"\(escapedHTML(frame(html, theme: theme, holds: holds)))\"></iframe>"
+            + "<iframe title=\"\(escapedHTML(title))\" sandbox=\"\(Self.seal)\" srcdoc=\"\(escapedHTML(frame(html, theme: theme, holds: holds, isClosed: isClosed)))\"></iframe>"
+    }
+
+    /// Why a closed page does not show all of itself.
+    enum LeftOut: Sendable {
+        case scripts, other
+        var words: String {
+            switch self {
+            case .scripts: "Some parts are left out. The Mac app shows them."
+            case .other: "Some parts are left out, because the agent that wrote this page asks first."
+            }
+        }
     }
 
     // MARK: What the app hears
@@ -54,6 +75,7 @@ struct SealedPage: Sendable {
         case answers(PageAnswers.Message)
         /// The age is in milliseconds.
         case press(PageAnswers.Press, age: Double)
+        case leftOut(LeftOut)
 
         /// The writer of the HTML can send any height.
         init?(_ body: Any) {
@@ -61,6 +83,8 @@ struct SealedPage: Sendable {
             switch body["kind"] as? String {
             case "ready": self = .ready
             case "close": self = .close
+            case "has-scripts": self = .leftOut(.scripts)
+            case "left-out": self = .leftOut(.other)
             case "answers":
                 guard let answers = PageAnswers.Message(body) else { return nil }
                 self = .answers(answers)
@@ -105,21 +129,21 @@ struct SealedPage: Sendable {
     // MARK: What the web view may load
 
     /// The app opens every link itself.
-    static func mayLoad(_ url: URL?, inMainFrame: Bool, home: URL) -> Bool {
+    static func mayLoad(_ url: URL?, inMainFrame: Bool, home: URL, isClosed: Bool = false) -> Bool {
         guard let url else { return false }
         // HTML can use the part after # for its own tabs.
         if url.scheme == "about" { return ["about:blank", "about:srcdoc"].contains(url.absoluteString.prefix { $0 != "#" }) }
-        return !inMainFrame && url.scheme == "https" && host(url) != host(home)
+        return !isClosed && !inMainFrame && url.scheme == "https" && host(url) != host(home)
     }
 
     /// The home knows this iPhone by its network, so the web view may send it nothing, not even a read.
-    static func blockList(home: URL) -> String {
+    static func blockList(home: URL, isClosed: Bool = false) -> String {
         let name = host(home).map { $0.isLetter || $0.isNumber || $0 == "-" ? String($0) : "[\($0)]" }.joined()
-        let rule: [String: Any] = ["trigger": ["url-filter": "^[a-z]+://([^/@]*@)?\(name)[.]?[:/]"], "action": ["type": "block"]]
+        let rule: [String: Any] = ["trigger": ["url-filter": isClosed ? "^[a-z]+://" : "^[a-z]+://([^/@]*@)?\(name)[.]?[:/]"], "action": ["type": "block"]]
         return String(decoding: try! JSONSerialization.data(withJSONObject: [rule]), as: UTF8.self)
     }
 
-    private static func host(_ url: URL) -> String {
+    static func host(_ url: URL) -> String {
         let name = url.host(percentEncoded: false)?.lowercased() ?? ""
         return name.hasSuffix(".") ? String(name.dropLast()) : name
     }
@@ -147,6 +171,7 @@ struct SealedPage: Sendable {
               // A page that is not on the screen yet gets its timers late, so the first height needs none.
               if (left <= 0) sayHeight(); else wait ||= setTimeout(sayHeight, left);
             }
+            if (data.panels === "left-out" || data.panels === "has-scripts") say({ kind: data.panels });
             if (data.panels === "answers") {
               const { first, title, fields, initial, form, hidden, part } = data;
               try { say({ kind: "answers", first: first === true, title, fields, initial, form, hidden, part: part ?? null }); } catch {}
@@ -223,4 +248,12 @@ struct SealedPage: Sendable {
       });
     })();
     """
+}
+
+enum OutsideLink {
+    static let limit = 600
+    static func shown(_ url: URL) -> String {
+        let address = url.absoluteString
+        return address.count <= limit ? address : "\(address.prefix(limit))… and \(address.count - limit) more characters"
+    }
 }

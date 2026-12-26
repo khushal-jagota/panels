@@ -240,3 +240,19 @@ extension EnvironmentValues {
     @Entry var answersScope: AnswersScope? = nil
     @Entry var artifactDock: ArtifactDock? = nil
 }
+
+/// The home puts the closed page of a file in a frame that stays where it is. So the app opens a pressed link itself.
+enum ClosedFileLinks {
+    static let door = "panelsClosedLink"
+    /// It runs in the app's own script world, and before the scripts of the frame.
+    static let script = """
+    if (parent !== window && parent === top) addEventListener("click", (event) => {
+      if (!event.isTrusted || !document.documentElement.hasAttribute("data-panels-closed")) return;
+      const link = event.composedPath().find((one) => one instanceof Element && one.matches("a[href], area[href]"));
+      if (!link || link.getAttribute("href").startsWith("#") || !/^https?:$/.test(new URL(link.href, document.baseURI).protocol)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      webkit.messageHandlers.panelsClosedLink.postMessage(new URL(link.href, document.baseURI).href);
+    }, true);
+    """
+}

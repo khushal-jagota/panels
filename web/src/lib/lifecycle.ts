@@ -95,6 +95,12 @@ export function stageLabelFor(lc: Lifecycle | null, stage: string): string {
   return lc?.stageLabel[stage] || stageLabel(stage);
 }
 
+/** The name that a step has on the Ticket page. */
+export function stageNameFor(lc: Lifecycle | null, stage: string): string {
+  const field = gatingFieldFor(lc, stage);
+  return field ? fieldLabelFor(lc, field) : stageLabelFor(lc, stage);
+}
+
 export function ceilingOptionsFor(
   lc: Lifecycle | null,
   floorStage: string
