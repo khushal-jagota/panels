@@ -146,7 +146,8 @@ async function remove_retired_sections(path: string): Promise<void> {
 }
 
 /** Puts what a Manager is for directly after the title of its instruction files. A start can repeat
- * after it wrote them, so a file that has the section stays as it is. */
+ * after it wrote them, so a file that has the section stays as it is. It changes no file until it
+ * can write each of them: a second try doubles the text in a file that its Manager edited. */
 export async function write_manager_frame(folder: string, frame: string): Promise<void> {
   const section = `## What this Manager is for
 
@@ -154,17 +155,21 @@ This is yours to keep current. When the User changes what they want, rewrite it 
 
 ${frame.trim()}
 `;
-  for (const name of instruction_file_names()) {
-    // Both names can lead to one file.
-    const file = await realpath(join(folder, name));
-    const text = await readFile(file, 'utf8');
+  const paths = instruction_file_names().map((name) => realpath(join(folder, name)));
+  // Both names can lead to one file.
+  const files = [...new Set(await Promise.all(paths))];
+  const texts = await Promise.all(files.map((file) => readFile(file, 'utf8')));
+  const changed: string[] = [];
+  for (const [index, file] of files.entries()) {
+    const text = texts[index]!;
     if (text.includes(section)) continue;
     const [title = ''] = /^\s*# .*(\n|$)/.exec(text) ?? [];
     const rest = text.slice(title.length).replace(/^(\r?\n)+/, '');
     const parts = [title.trimEnd(), section.trimEnd(), rest].filter(Boolean);
     await writeFile(`${file}.new`, parts.join('\n\n') + (rest ? '' : '\n'));
-    await rename(`${file}.new`, file);
+    changed.push(file);
   }
+  for (const file of changed) await rename(`${file}.new`, file);
 }
 
 /** Says whether it wrote the file. A link counts as a file, also when its target is missing. */
@@ -206,6 +211,9 @@ export async function prepare_agent_home(
   for (const name of instruction_file_names()) {
     const file = join(folder, name);
     // This cannot be taken back, so a home keeps the section until the memory is there.
-    if (!(await write_when_missing(file, text)) && is_shown) await remove_retired_sections(file);
+    if (!(await write_when_missing(file, text)) && is_shown)
+      await remove_retired_sections(file).catch((error: unknown) =>
+        console.warn(`Cannot take the old section out of ${file}`, error),
+      );
   }
 }

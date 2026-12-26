@@ -104,6 +104,8 @@ test.each(['manager', 'worker'] as const)(
 // Risk: an old home goes on asking for lists of problems, or loses what the agent wrote around
 // that request. Or the request goes away while the memory is hidden, and nothing replaces it.
 test('an old home stops asking for lists of problems', async () => {
+  // A link without its target must not stop the start.
+  symlinkSync('missing.md', join(home, 'AGENTS.md'));
   const starts = {
     worker: 'Write down problems in `logs/`, so that they',
     manager: 'Write each problem in `logs/` the moment that it happens, so that it',

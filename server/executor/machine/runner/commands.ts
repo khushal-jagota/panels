@@ -246,7 +246,7 @@ export async function dispatch_command(
     result = identity ? { process_session_identity: identity } : {};
     if (child.native.default_model_ids?.length)
       result.default_model_ids = [...child.native.default_model_ids];
-    if (command.arguments.manager_frame !== undefined) result.manager_frame_written = true;
+    if (child.manager_frame_written) result.manager_frame_written = true;
   } else {
     const child = dependencies.native_children.get(command.child.child_id);
     if (child === null) {
