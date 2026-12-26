@@ -71,6 +71,20 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   expect(news({ version: 3, ask: "3" })!.flat(), "the queue still holds the decided part").toEqual(["ask 3", "v3"]);
   expect(news({ ask: "3" })).toEqual([["ask 3"]]);
 
+  // A proposal that ended before its text loaded has nothing to read and no button, so it goes by itself.
+  const loaded = new Set<string>();
+  const unread = (before: ReviewPage | null, next: Parameters<typeof card>[0] | null) =>
+    withNews(before, next && card(next), () => false, ({ proposal }) => !proposal || loaded.has(`v${proposal.proposal_id}`));
+  const names = (at: ReviewPage | null) => at?.groups.flat().map(name) ?? null;
+  const alone = unread(null, { version: 1 });
+  expect(names(alone), "it still waits, so it can still load").toEqual(["v1"]);
+  expect(unread(alone, null)).toBeNull();
+  expect(names(unread(alone, { version: 2 }))).toEqual(["v2"]);
+  // The message beside it can hold a reply, so it stays with its own button.
+  expect(names(unread(unread(null, { version: 1, messages: { a: 1 } }), null))).toEqual(["a>0 ended"]);
+  loaded.add("v1");
+  expect(names(unread(alone, null)), "what the owner can read stays").toEqual(["v1 ended"]);
+
   // The server keeps one read mark for each conversation. Mark read on the new message must not
   // clear the older question above it.
   page = null;
@@ -101,23 +115,6 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   seen(9, 12);
   expect(finish(9)).toBe(12);
   expect(latest(12, 9), "nothing waits after the owner's act").toBeUndefined();
-});
-
-// Risk: a proposal that ended before its text loaded has nothing to show and no button, so the card never goes.
-it("takes away a proposal that ended before its text loaded, and nothing else", () => {
-  const loaded = new Set<string>();
-  const news = (before: ReviewPage | null, next: Parameters<typeof card>[0] | null) =>
-    withNews(before, next && card(next), () => false, ({ proposal }) => !proposal || loaded.has(`v${proposal.proposal_id}`));
-  const names = (page: ReviewPage | null) => page?.groups.flat().map(name) ?? null;
-
-  const alone = news(null, { version: 1 });
-  expect(names(alone), "it still waits, so it can still load").toEqual(["v1"]);
-  expect(news(alone, null)).toBeNull();
-  expect(names(news(alone, { version: 2 }))).toEqual(["v2"]);
-  // The message beside it can hold a reply, so it stays with its own button.
-  expect(names(news(news(null, { version: 1, messages: { a: 1 } }), null))).toEqual(["a>0 ended"]);
-  loaded.add("v1");
-  expect(names(news(alone, null)), "what the owner can read stays").toEqual(["v1 ended"]);
 });
 
 it("never leaves the end screen for a queue change, and walks to a later window without it or the card just finished", () => {
