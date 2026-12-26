@@ -40,7 +40,7 @@
   });
   const open = ({ attributes = "", styles = "", inside = "", html }) => {
     last = { attributes, styles, inside, html };
-    const start = `<!doctype html><html${attributes}><meta charset="utf-8"><meta name="viewport" content="width=device-width">${styles}<script>${text("ours")}<\/script>${inside}`;
+    const start = `<!doctype html><html${attributes} data-panels-closed><meta charset="utf-8"><meta name="viewport" content="width=device-width">${styles}<script>${text("ours")}<\/script>${inside}`;
     frame.srcdoc = runs && !moved ? start + html
       : `${start}<body data-page="${attribute(html)}"><script>${text("without-scripts")}<\/script>`;
   };
@@ -69,6 +69,6 @@
   parent.postMessage({ panels: "closed" }, "*");
   if (root.hasAttribute("data-misses")) show("left-out");
   if (waits) return parent.postMessage({ panels: "waits" }, "*");
-  open({ attributes: ` data-panels-file="${attribute(root.dataset.home)}" data-panels-closed`, styles: text("look"), html: frame.dataset.html });
+  open({ attributes: ` data-panels-file="${attribute(root.dataset.home)}"`, styles: text("look"), html: frame.dataset.html });
   delete frame.dataset.html;
 })();

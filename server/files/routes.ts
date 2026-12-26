@@ -7,16 +7,17 @@ import { realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { declared_client } from '../client_versions/identity.ts';
+import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { sendFile } from '../core/http/static.ts';
-import { PageAccess, type PageWriter } from '../agent_access/pages.ts';
-import { ABOUT_OLD_APP } from './closed_page/configuration.ts';
-import { close_file } from './closed_page/file.ts';
+import type { PageWriter, Writers } from '../agent_access/contracts.ts';
+import { PageAccess } from '../agent_access/pages.ts';
+import { close_file, is_text } from './closed_page/file.ts';
+import { ABOUT_OLD_APP, shows_closed_pages } from './closed_page/old_app.ts';
 import { send_closed_page } from './closed_page/index.ts';
 import { packed_page } from './closed_page/packed.ts';
-import { copy_writers } from './page_writers.ts';
+import { agent_of, copy_writers, file_writers, keep_writers } from './page_writers.ts';
 import { send_sealed_page } from './sealed_page.ts';
 import { file_response_etag } from '../core/http/gzip.ts';
 import {
@@ -63,18 +64,21 @@ async function serve(
   if (closed && !close_file(request, reply, file))
     throw new PlannerError('not_found', 'this playlist opens as text only', {});
   const { precompressed, ...type } = file_type(file);
-  const mime = closed && is_playlist(file) ? 'text/plain' : type.mime;
+  // Code goes out as text.
+  const mime =
+    closed && (is_playlist(file) || is_text(request, type.mime)) ? 'text/plain' : type.mime;
   const filename = basename(file),
     encoded = encodeURIComponent(filename).replace(
       /[!'()*]/g,
       (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
     );
+  const place = closed && mime === 'application/pdf' ? 'attachment' : 'inline';
   reply
     .header(
       'content-disposition',
       encoded === filename
-        ? `inline; filename="${filename.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
-        : `inline; filename*=utf-8''${encoded}`,
+        ? `${place}; filename="${filename.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+        : `${place}; filename*=utf-8''${encoded}`,
     )
     .header('cache-control', closed ? 'no-store' : 'private, no-cache');
   const contentType = mime.startsWith('text/') ? mime + '; charset=utf-8' : mime;
@@ -191,8 +195,8 @@ export const requested_part = (request: FastifyRequest) =>
   (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const access = new PageAccess();
-  const is_closed = (...writers: (PageWriter | null)[]) =>
-    services.database.read((sql) => access.asks_first(sql, writers));
+  const is_closed = (writers: (sql: ReadSql) => Writers) =>
+    services.database.read((sql) => access.asks_first(sql, () => writers(sql)));
   /** HTML that the home keeps for a card or a page. The files that it names are in it. */
   const send_kept_html = (
     request: FastifyRequest,
@@ -203,9 +207,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     closed
       ? send_closed_page(request, reply, { html, misses: false })
       : send_sealed_page(reply, [html]);
-  /** An iPhone app from before this shows a card without the frame that closes it. */
+  /** An app without the frame for a closed page gets a text. */
   const html_part = (request: FastifyRequest, part: FilePart, closed: boolean): FilePart =>
-    closed && declared_client(request.headers['x-panels-client'])?.kind === 'ios'
+    closed && !shows_closed_pages(request, services.identity(request).principal)
       ? text_part(`<p>${ABOUT_OLD_APP}</p>`, requested_part(request)!)
       : { ...part, ...(closed && { closed }) };
   /** The copy of HTML that a page shows, or null for any other file. */
@@ -219,8 +223,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const sha256 = filed_reference(path);
     if (sha256 === null) return null;
     const part = requested_part(request);
-    const closed = () =>
-      services.database.read((sql) => access.asks_first(sql, copy_writers(sql, writer, sha256)));
+    const closed = () => is_closed((sql) => copy_writers(sql, writer, sha256));
     if (part === undefined) {
       const html = services.database.read((sql) => page_html(sql, manager_id, path));
       // A reply has a then, so a database read refuses it.
@@ -256,13 +259,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             if (answer) return answer;
           }
           const stored_id = kind === 'ticket' ? filed_reference(params['*']!) : null;
-          /** A proposal can show the file of another agent. */
+          /** Another agent can write this file, and a proposal can show the file of another. */
           const closed = () =>
-            services.database.read((sql) =>
-              access.asks_first(
-                sql,
-                stored_id === null ? [writer] : copy_writers(sql, writer, stored_id),
-              ),
+            is_closed((sql) =>
+              stored_id === null
+                ? file_writers(sql, services.config.db_path, { writer, path: params['*']! })
+                : copy_writers(sql, writer, stored_id),
             );
           if (stored_id !== null && part !== undefined && !preview) {
             const from = part_start(part);
@@ -339,8 +341,16 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           const content =
             method === 'PUT' ? body_str(request.body as Record<string, unknown>, 'content') : '';
           const root = ownerRoot(services.config.db_path, kind, owner, method === 'PUT');
-          if (method === 'PUT') writeText(root!, path, content, label);
-          else deleteFile(root, path, label);
+          if (method === 'PUT') {
+            const bytes = Buffer.from(content);
+            const sha256 = createHash('sha256').update(bytes).digest('hex');
+            const { principal } = services.identity(request);
+            services.database.write((tx) =>
+              keep_writers(tx, { kind, id: owner }, sha256, bytes.length, agent_of(principal)),
+            );
+            writeText(root!, path, content, label);
+          }
+          if (method === 'DELETE') deleteFile(root, path, label);
           if (method === 'DELETE') return { ok: true, [parameter]: owner, path };
           return { [parameter]: owner, path, url: `/files/managers/${owner}/${path}` };
         },
@@ -354,7 +364,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (html === null) throw new PlannerError('not_found', 'design not found', {});
       const part = requested_part(request);
       // The home does not keep who wrote a design.
-      const closed = is_closed(null);
+      const closed = is_closed(() => [null]);
       if (part === undefined) return send_kept_html(request, reply, html, closed);
       return html_part(request, text_part(html, part), closed);
     },
@@ -385,11 +395,15 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         if (!preview && part !== undefined) {
           const found = await file_part(file, part);
           return file_type(file).mime === 'text/html'
-            ? html_part(request, found, is_closed(writer))
+            ? html_part(
+                request,
+                found,
+                is_closed(() => [writer]),
+              )
             : found;
         }
         if (!preview)
-          return is_closed(writer)
+          return is_closed(() => [writer])
             ? send_closed_file(request, reply, file, (needed) =>
                 resolveChiefFile(services.config.db_path, needed),
               )

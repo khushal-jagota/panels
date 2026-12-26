@@ -46,3 +46,11 @@ export interface AgentAccessResponse {
    */
   readonly waits_for_next_message?: Readonly<Record<string, number>>;
 }
+
+/** The agent whose folder holds a page. */
+export interface PageWriter {
+  readonly kind: 'ticket' | 'manager' | 'chief';
+  readonly id: string;
+}
+/** Null is a writer that nobody knows. */
+export type Writers = readonly (PageWriter | null)[];

@@ -647,6 +647,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       stage: stage_of_field(workflow, 'brief')!,
       body: o.brief,
       files: null,
+      principal: o.principal,
       no_files: 'A new Ticket cannot take files. Leave its Brief empty, and its Worker writes it.',
     });
     if (plain !== o.brief)
@@ -798,6 +799,7 @@ export function file_current_proposal(
     stage: t.workflow.stages.find((stage) => stage.id === t.stage)!,
     body: o.body,
     files: o.files ?? null,
+    principal: o.principal,
     no_files: o.command_run
       ? 'A command cannot send files. It can print HTML in its output.'
       : 'Update this machine: its version cannot send files with a proposal.',
@@ -1205,7 +1207,7 @@ function edit_filed_text(
   t: Ticket,
   { field, body, parts }: { field: string; body: string; parts: boolean },
   e: TicketEdit,
-  now: number,
+  { principal, now }: { principal: Principal; now: number },
 ): string {
   const stage = stage_of_field(t.workflow, field);
   if (parts) {
@@ -1227,6 +1229,7 @@ function edit_filed_text(
     stage: stage!,
     body,
     files: null,
+    principal,
     no_files: 'An edit cannot bring a new file.',
     edited_at: now,
   }).plain;
@@ -1303,7 +1306,7 @@ export function edit_ticket(
       const { field, parts } = change;
       const decision = decisions.decide_edit_settled_field(d, {
         field,
-        new_body: edit_filed_text(tx, t, change, e, o.now),
+        new_body: edit_filed_text(tx, t, change, e, o),
         replaced_body: parts ? t.field_values[field] : e.replaced_field_values?.[field],
         worker_type_definition: t.workflow,
       });

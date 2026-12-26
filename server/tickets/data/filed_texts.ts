@@ -1,8 +1,9 @@
 /** The text that a Worker filed for a stage, and what Panels keeps beside it. */
 import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
-import { PlannerError } from '../../core/contracts.ts';
+import { PlannerError, type Principal } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { agent_of, keep_writers } from '../../files/page_writers.ts';
 import type { SentFiles, Ticket } from '../contracts.ts';
 import {
   design_address,
@@ -228,6 +229,8 @@ export function keep_filed_text(
     /** Null when no file can come with this text. `no_files` then says what to do. */
     files: SentFiles | null;
     no_files: string;
+    /** Who files this text. */
+    principal: Principal;
     /** When a person edits the settled result. */
     edited_at?: number;
     /** A command prints all parts each time, so an optional part that it leaves out is gone. */
@@ -344,7 +347,13 @@ export function keep_filed_text(
   for (const path of named) {
     const html = new_html.get(path);
     const sent = sent_file(path);
-    if (html !== undefined)
+    const keep = (content_id: string, byte_count: number) =>
+      keep_writers(tx, { kind: 'ticket', id: o.ticket_id }, content_id, byte_count, [
+        ...agent_of(o.principal),
+        ...(sent?.writers() ?? []),
+      ]);
+    if (html !== undefined) {
+      keep(sha256(html), Buffer.byteLength(html));
       tx.run('INSERT INTO ticket_filed_html VALUES(?,?,?,?,?,?)', [
         ...key,
         path,
@@ -352,8 +361,9 @@ export function keep_filed_text(
         Buffer.byteLength(html),
         html,
       ]);
-    else if (sent) {
+    } else if (sent) {
       const stored_file_id = 'f_' + randomUUID().replaceAll('-', '');
+      keep(stored_file_id, sent.byte_count);
       sent.keep(stored_file_id, basename(path));
       tx.run('INSERT INTO ticket_filed_files VALUES(?,?,?,?,?,?)', [
         ...key,

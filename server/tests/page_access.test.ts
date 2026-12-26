@@ -7,18 +7,31 @@ import { choose_program_access } from '../agent_access/index.ts';
 import { createApp } from '../app.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { loadConfig } from '../core/config.ts';
-import { CHIEF } from '../core/contracts.ts';
+import { CHIEF, OWNER } from '../core/contracts.ts';
 import { FILE_PART_QUERY, type FilePart } from '../files/contracts.ts';
 import { routes as file_routes } from '../files/routes.ts';
 import { create_manager } from '../managers/data.ts';
 import { routes as manager_routes } from '../managers/routes.ts';
+import { launch_headers } from '../testing/launch_identity.ts';
 import { create, fixture, fixture_path } from './ticket_fixture.ts';
 
 const CHROME = { 'user-agent': 'Mozilla/5.0 Chrome/159.0.0.0 Safari/537.36' };
 const SAFARI = { 'user-agent': 'Mozilla/5.0 Version/19.0 Safari/605.1.15' };
-const IPHONE = {
-  'x-panels-client': JSON.stringify({ kind: 'ios', device_id: 'fern', version: '1', build: 99 }),
-};
+const says = (client: object) => ({
+  'x-panels-client': JSON.stringify({ device_id: 'fern', version: '1', ...client }),
+});
+/** Each app that says that it can show a closed page. */
+const NEW = [
+  says({ kind: 'browser', closed_pages: 1 }),
+  says({ kind: 'ios', build: 99, closed_pages: 1 }),
+];
+/** Every other caller but the command line, which does not run the HTML. */
+const OLD = [
+  says({ kind: 'browser' }),
+  says({ kind: 'desktop' }),
+  says({ kind: 'ios', build: 99 }),
+  {},
+];
 
 // Risk: the home takes the wrong agent as the writer of a page, or one kind of file or one address
 // does not follow the choice. Gap: the browser test opens three files of one Manager.
@@ -32,12 +45,14 @@ test('each address of a page follows the access of the agents that wrote it', as
   } as never;
   const uploads = new AttachmentUploadService(database, db_path);
   const [ticket, other] = [create(database).id, create(database).id];
-  const manager = database.write((tx) => {
+  database.write((tx) =>
     tx.run(
       "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
-    );
-    return create_manager(tx, { title: 'Garden', project_id: 'project_other', clock }).id;
-  });
+    ),
+  );
+  const new_manager = (title: string) =>
+    database.write((tx) => create_manager(tx, { title, project_id: 'project_other', clock }));
+  const manager = new_manager('Garden').id;
   let made = 0;
   /** A conversation that ran with this program, with the identity that its start saved. */
   const worked = (program: string, identity: Record<string, string>) =>
@@ -69,7 +84,7 @@ test('each address of a page follows the access of the agents that wrote it', as
     app.inject({ url, headers });
   const is_closed = async (url: string) =>
     (await get(url)).headers['connection-allowlist'] === '()';
-  const part = async (url: string, headers?: Record<string, string>) =>
+  const part = async (url: string, headers: Record<string, string> = NEW[0]!) =>
     (await get(`${url}?${FILE_PART_QUERY}=0`, headers)).json() as FilePart;
   const text = ({ base64 }: FilePart) => Buffer.from(base64, 'base64').toString();
   try {
@@ -105,6 +120,9 @@ test('each address of a page follows the access of the agents that wrote it', as
     expect(await closed()).toEqual(['other', 'manager', 'chief']);
     choose({ codex: 'full', claude: 'ask_first' });
     expect(await closed()).toEqual(['ticket']);
+    // An ID that this home does not have, also in capital letters.
+    for (const id of ['t_gone', ticket.toUpperCase()])
+      expect(await is_closed(write(`tickets/${id}`, 'page.html', '<p>x</p>')), id).toBe(true);
     // Another program worked for the same agent later, for example as its reviewer.
     worked('claude', { PLAN_ACTOR: 'reviewer', PLAN_TICKET_ID: other });
     expect(await closed()).toEqual(['ticket', 'other']);
@@ -156,15 +174,43 @@ test('each address of a page follows the access of the agents that wrote it', as
     const png = await get(write(`tickets/${ticket}`, 'fern.png', 'x'));
     expect(png.headers['connection-allowlist']).toBeUndefined();
 
-    // The app reads HTML in parts, and an iPhone app without the frame gets one sentence.
-    expect(await part(pages.manager)).not.toHaveProperty('closed');
-    expect((await part(pages.ticket)).closed).toBe(true);
-    expect(text(await part(pages.ticket, IPHONE))).toBe('<p>Update the app to see this page.</p>');
+    // The app reads HTML in parts. An app without the frame gets one sentence.
+    const card = async (html: string) => {
+      const sha = createHash('sha256').update(html).digest('hex');
+      database.write((tx) => {
+        tx.run('INSERT INTO manager_page_html VALUES(?,?,?,?)', ['chief', sha, 1, html]);
+        tx.run("INSERT INTO file_writers VALUES('chief',?,1,?)", [
+          sha,
+          JSON.stringify({ kind: 'ticket', id: ticket }),
+        ]);
+        tx.run('INSERT INTO stage_designs VALUES(?,?)', [sha, html]);
+      });
+      return [`/files/chief/filed/${sha}/a.html`, `/files/stage-designs/${sha}/card.html`];
+    };
+    const old = '<p>Reload or update the app to see this page.</p>';
+    for (const url of [pages.ticket, ...(await card('<p>Card</p>'))]) {
+      for (const headers of [...NEW, says({ kind: 'cli' })]) {
+        const answer = await part(url, headers);
+        expect([answer.closed, text(answer)], url).toEqual([
+          true,
+          expect.not.stringContaining(old),
+        ]);
+      }
+      for (const headers of OLD) {
+        const answer = await part(url, headers);
+        expect([answer.closed, text(answer)], url).toEqual([undefined, old]);
+      }
+    }
+    for (const headers of [...NEW, ...OLD]) {
+      const answer = await part(pages.manager, headers);
+      expect(answer).not.toHaveProperty('closed');
+      expect(text(answer)).toBe('<p>Three</p>');
+    }
 
     // A page or a proposal shows the file of another agent: the stricter of the two counts.
-    const show = async (file: string, html: string) => {
+    const show = async (file: string, html: string, holder = 'chief', by = 'chief') => {
       const bytes = Buffer.from(html);
-      const { upload_id } = uploads.reserve(CHIEF, {
+      const { upload_id } = uploads.reserve(by === 'chief' ? CHIEF : { kind: 'manager', id: by }, {
         destination: { kind: 'chief', id: 'chief', expected_conversation_id: null },
         filename: 'page.html',
         byte_count: bytes.length,
@@ -173,7 +219,7 @@ test('each address of a page follows the access of the agents that wrote it', as
       const page = { kind: 'headroom.page', version: 1, title: 'Garden', summary: '' };
       const saved = await app.inject({
         method: 'PATCH',
-        url: '/api/managers/chief/page',
+        url: `/api/managers/${holder}/page`,
         payload: {
           page: { ...page, blocks: [{ type: 'html', id: 'a', file }] },
           files: { [file]: upload_id },
@@ -245,6 +291,60 @@ test('each address of a page follows the access of the agents that wrote it', as
     expect(await is_closed(await show(file_with('page.html'), `${same}2`))).toBe(false);
     choose({ claude: 'full' });
     expect(await is_closed(await show(pages.ticket, same))).toBe(false);
+
+    // An agent writes into the folder of another one: both count, for the content that it wrote.
+    const [{ id: garden }, planted] = [new_manager('Beds'), create(database)];
+    worked('claude', { PLAN_ACTOR: 'manager', PLAN_MANAGER_ID: garden });
+    worked('claude', { PLAN_ACTOR: 'ticket', PLAN_TICKET_ID: planted.id });
+    worked('codex', { PLAN_ACTOR: 'chief' });
+    database.write((tx) =>
+      tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief',?)", [
+        `made_${made}`,
+      ]),
+    );
+    const boss = launch_headers(database, `made_${made}`);
+    choose({ codex: 'ask_first' });
+    const put = async (name: string, content: string, headers: Record<string, string> = {}) => {
+      const url = `/files/managers/${garden}/artifacts/${name}`;
+      const answer = await app.inject({ method: 'PUT', url, headers, payload: { content } });
+      expect(answer.statusCode).toBe(200);
+      return url;
+    };
+    expect(await is_closed(await put('mine.html', '<p>Beds</p>'))).toBe(false);
+    const theirs = await put('page.html', '<p>Rows</p>', boss);
+    expect(await is_closed(theirs)).toBe(true);
+    expect((await part(theirs)).closed).toBe(true);
+    expect(await is_closed(file_with(theirs))).toBe(false);
+    // Code goes out as text.
+    const script = await get(await put('own.js', 'let one', boss));
+    expect(script.headers).toMatchObject({
+      'content-type': expect.stringContaining('text/plain'),
+      'x-content-type-options': 'nosniff',
+    });
+    // The Manager shows their file, and then changes it.
+    const shown = await show(theirs, '<p>Packed rows</p>', garden, garden);
+    expect(await is_closed(shown)).toBe(true);
+    expect(await is_closed(await put('page.html', '<p>Rows and beds</p>'))).toBe(false);
+    expect(await is_closed(shown)).toBe(true);
+    // They write the page itself, or a text of a Ticket.
+    expect(await is_closed(await show('artifacts/a.html', '<p>A</p>', garden, garden))).toBe(false);
+    expect(await is_closed(await show('artifacts/a.html', '<p>B</p>', garden))).toBe(true);
+    const html = '<!doctype html><html><body><p>Plan</p></body></html>';
+    const kept = (id: string) =>
+      database.read(
+        (sql) =>
+          sql.get<{ sha256: string }>('SELECT sha256 FROM ticket_filed_html WHERE ticket_id=?', [
+            id,
+          ])!.sha256,
+      );
+    for (const [principal, is] of [
+      [CHIEF, true],
+      [OWNER, false],
+    ] as const) {
+      const { id } = create(database, { brief: html, principal, settle_kickoff: false });
+      worked('claude', { PLAN_ACTOR: 'ticket', PLAN_TICKET_ID: id });
+      expect(await is_closed(`/files/tickets/${id}/filed/${kept(id)}/a.html`)).toBe(is);
+    }
   } finally {
     await app.close();
   }

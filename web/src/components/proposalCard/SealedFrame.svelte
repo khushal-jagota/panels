@@ -231,7 +231,7 @@
         if (navigator.userActivation?.isActive === false) return;
         if (data.act !== undefined) {
           // On the page of an agent that asks first, each press asks.
-          act({ ...data, direct: data.direct && !closedPage } as FrameAct);
+          act({ ...data, direct: data.direct && !closedPage, closed: !!closedPage } as FrameAct);
           // It can come from a focus that the HTML took, so it does not say that a person went there.
           if (!data.direct) return;
         }
