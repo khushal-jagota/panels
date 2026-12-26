@@ -111,34 +111,34 @@ it('keeps an unread draft file and a refused reply, and brings both back when th
   expect([again.textDraft(late).text, again.textDraft(live).text]).toEqual(['', '']);
   await (await import('../src/lib/outbox/drafts')).openDraft(live);
   expect(again.textDraft(live).text).toBe('still typing');
-});
 
-// Risk: the send of a late card left its words saved in that card's draft, so a reload before the
-// answer gave them back to send again.
-it('does not give back the words of a late reply after a reload before the answer', async () => {
-  tabStorage();
-  vi.resetModules();
-  const { ReviewReplyComposer } = await import('../src/lib/review/replyComposer.svelte');
-  const { postOwnerSend } = await import('../src/lib/conversation/ownerSend');
-  const { lateDraftKey, flushDrafts, draftPrefix } = await import('../src/lib/outbox/drafts');
-  const { list } = await import('../src/lib/outbox/storage');
-  const { sentMessageLedgerFor: ledgerFor } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
-  const owner = { kind: 'chief' as const, id: 'chief' }, main = messageDraftKey(owner), late = lateDraftKey(main, 7);
-  vi.mocked(postOwnerSend).mockReset().mockReturnValue(new Promise(() => undefined));
-  const composer = new ReviewReplyComposer({ draftKey: 'review-late-test', attachmentDraftId: 'review-late-test', owner,
-    destination: () => 'conversation-1', textKey: late });
-  composer.ready = true;
-  // The first takes the empty line. The second waits behind it, which is another way in.
-  for (const [index, words] of ['First reply.', 'Second reply.'].entries()) {
-    composer.text = words;
-    await flushDrafts();
-    expect(await list(draftPrefix(late))).toHaveLength(1);
-    void composer.send(3);
-    await vi.waitFor(() => expect(ledgerFor(owner).messages).toHaveLength(index + 1));
-    expect(await list(draftPrefix(late)), words).toEqual([]);
+  // Risk: the send of a late card left its words saved in that card's draft, so a reload before the
+  // answer gave them back to send again.
+  {
+    tabStorage();
+    vi.resetModules();
+    const { ReviewReplyComposer } = await import('../src/lib/review/replyComposer.svelte');
+    const { postOwnerSend } = await import('../src/lib/conversation/ownerSend');
+    const { lateDraftKey, flushDrafts, draftPrefix } = await import('../src/lib/outbox/drafts');
+    const { list } = await import('../src/lib/outbox/storage');
+    const { sentMessageLedgerFor: ledgerFor } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
+    const owner = { kind: 'chief' as const, id: 'chief' }, main = messageDraftKey(owner), late = lateDraftKey(main, 7);
+    vi.mocked(postOwnerSend).mockReset().mockReturnValue(new Promise(() => undefined));
+    const composer = new ReviewReplyComposer({ draftKey: 'review-late-test', attachmentDraftId: 'review-late-test', owner,
+      destination: () => 'conversation-1', textKey: late });
+    composer.ready = true;
+    // The first takes the empty line. The second waits behind it, which is another way in.
+    for (const [index, words] of ['First reply.', 'Second reply.'].entries()) {
+      composer.text = words;
+      await flushDrafts();
+      expect(await list(draftPrefix(late))).toHaveLength(1);
+      void composer.send(3);
+      await vi.waitFor(() => expect(ledgerFor(owner).messages).toHaveLength(index + 1));
+      expect(await list(draftPrefix(late)), words).toEqual([]);
+    }
+    window.dispatchEvent(new Event('pagehide'));
+    vi.resetModules();
+    await (await import('../src/lib/review/lateDrafts')).gatherLateDrafts(owner, []);
+    expect((await import('../src/lib/conversation/composerDraft')).textDraft(main).text).toBe('');
   }
-  window.dispatchEvent(new Event('pagehide'));
-  vi.resetModules();
-  await (await import('../src/lib/review/lateDrafts')).gatherLateDrafts(owner, []);
-  expect((await import('../src/lib/conversation/composerDraft')).textDraft(main).text).toBe('');
 });
