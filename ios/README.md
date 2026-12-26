@@ -791,6 +791,9 @@ artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
 PDF uses continuous PDFKit scrolling. AVKit plays supported media. Quick Look opens other supported documents, animated GIFs and multipage TIFFs. Other files offer Share.
 Ticket HTML and SVG open as pages. Chat shows their source and offers audio for download.
+Settings lists the agent programs with their own modes (`AgentProgramsSection`). The home gives the names, the lines and the
+sandbox facts, and the app adds no words of its own to a mode. A card that asks about a command shows its whole text, in chat,
+in Review and on the page of its Ticket.
 Text previews stop at 256 KB. In chat this includes Markdown and CSV. Share gets the whole file.
 `FileWait` says what stands in the place of a file that is not there yet, in the words of the
 web: nothing for a second, then the ring, and a message with Try again if the read fails.
