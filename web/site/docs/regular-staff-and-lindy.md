@@ -31,7 +31,7 @@ That is what we mean by **More agents. Less to watch.**
 
 ## Your office work too
 
-Your staff can also do your mail and your reports. [[Connections|Connect your mail]] and tell [[The Boss]]: "Look after the mail from my customers. Show me the answers before they go out." You say what is wrong with the first ones, and the Manager writes it down. Later, you can let it check the answers itself. [[How Regular Staff becomes more autonomous without you losing control]] shows each step.
+Your staff can also do your mail and your reports. [[Connections|Connect your mail]] and tell [[The Boss]]: "Look after the mail from my customers. Show me the answers before they go out." The Manager can read how you answered before, and it writes down what you tell it. Later, you can let it check the answers itself. [[How Regular Staff becomes more autonomous without you losing control]] shows each step.
 
 ## Where Lindy is better
 

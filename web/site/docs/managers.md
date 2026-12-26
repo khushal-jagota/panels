@@ -1,17 +1,21 @@
 ---
-description: An agent that looks after one line of work, and learns how you like it done.
+description: An agent that looks after one line of work, so that you can work at a higher level.
 ---
 You have given out three pieces of work on your app. Each time you explained the app again. You checked each result, and you made sure that it fitted the other two. The agents did the work, and you held it together.
 
-A Manager takes that job from you. It is an agent that looks after one line of work, such as your app, your mail or a product launch. It hands out the work, checks it, and learns how you like things.
+A Manager takes that job from you. It is an agent that looks after one line of work, such as your app, your mail or a product launch. It hands out the work, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
 
 ## It learns how you like things
 
-You talk to a Manager in its own chat. Tell it what the work is for and what matters. When something is not right, say so in your own words: "Too long. Say the price first."
+You talk to a Manager in its own chat. Tell it what the work is for and what matters. It can look at what you did before, and it asks you when it needs something that only you know: "Do we give a discount to schools?"
 
-The Manager writes that down, reads it again each time it starts, and checks the next work against it. So over time it works more and more the way you like, and you do not have to teach it first. [[How Regular Staff becomes more autonomous without you losing control]] says more.
+You say it one time. The Manager writes it down, reads it again each time it starts, and checks the next work against it. It uses your answer in cases that are close to it, and asks again when something is really new. You can also tell it more at any time, in your own words: "Say the price first." [[How Regular Staff becomes more autonomous without you losing control]] says more.
 
 A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a [[Connections|connected account]], and then it updates by itself once a day.
+
+## It also finds the work
+
+A Manager does not have to wait for your next idea. Ask the Manager of your app to read the mail from your users and the error reports, and it can find the bugs, put the worst first and start a [[Workers|Worker]] on each. [[What your staff can do]] shows how.
 
 ## From a wish to finished work
 

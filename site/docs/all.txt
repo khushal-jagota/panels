@@ -2,12 +2,12 @@
 
 This text holds every page of the docs of Regular Staff. First comes a list of the pages. If you cannot read this whole text, open the address of the page that you need. Each page starts with its name and its address. When you answer from a page, give its address.
 
-- Start here (https://regularstaff.com/docs/): More gets done, and you have to do less. AI agents that work for you like regular staff.
-- What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): More gets done, and you have to do less, because AI agents work for you like regular staff.
+- Start here (https://regularstaff.com/docs/): Work at a higher level, and go into the detail where you want to. AI agents that work for you like regular staff.
+- What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): You work at a higher level, because AI agents work for you like regular staff.
 - What your staff can do (https://regularstaff.com/docs/what-your-staff-can-do): Almost anything, almost anywhere. What you expect from a person who works for you.
 - Connections (https://regularstaff.com/docs/connections): Your staff can do what you do on your computer and in your accounts, or only the part that you allow.
 - What you can connect (https://regularstaff.com/docs/what-you-can-connect): More than 1,700 services that your staff can use, from Gmail and WhatsApp to Shopify, and what you need to connect each one.
-- You set it up by talking (https://regularstaff.com/docs/you-set-it-up-by-talking): As simple as talking to a person in your team. They work it out, or you tell them exactly how.
+- You set it up by talking (https://regularstaff.com/docs/you-set-it-up-by-talking): As simple as talking to a person in your team. They work it out and ask when only you know, or you tell them exactly how.
 - How Regular Staff reduces cognitive load (https://regularstaff.com/docs/how-regular-staff-reduces-cognitive-load): Your attention goes to the right place, at the right level, for the right problem.
 - How the work gets good (https://regularstaff.com/docs/how-the-work-gets-good): Its own steps for each kind of work, a check by somebody who did not do it, and back until it is right.
 - How Regular Staff becomes more autonomous without you losing control (https://regularstaff.com/docs/how-regular-staff-becomes-more-autonomous-without-you-losing-control): They need you less over time, and you choose what you see and what waits for you.
@@ -15,7 +15,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Your first piece of work (https://regularstaff.com/docs/your-first-piece-of-work): Give your agents one small real task, ask to see the plan, and answer what comes back.
 - Who does what (https://regularstaff.com/docs/who-does-what): You, The Boss, Managers and Workers, and who does which part.
 - The Boss (https://regularstaff.com/docs/the-boss): Your first Manager and your main one, the Manager of the Managers.
-- Managers (https://regularstaff.com/docs/managers): An agent that looks after one line of work, and learns how you like it done.
+- Managers (https://regularstaff.com/docs/managers): An agent that looks after one line of work, so that you can work at a higher level.
 - Workers (https://regularstaff.com/docs/workers): One agent with one job, which stops where someone must say yes.
 - How work moves (https://regularstaff.com/docs/how-work-moves): The path of one job, from your message to Done, and where it stops for you.
 - Tickets (https://regularstaff.com/docs/tickets): One job, written down, with what you asked and what was decided.
@@ -25,7 +25,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Talk to an agent (https://regularstaff.com/docs/talk-to-an-agent): Write to any agent at any time, also while it works.
 - Projects and code (https://regularstaff.com/docs/projects-and-code): Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made.
 - Ship a change to your code (https://regularstaff.com/docs/ship-a-change-to-your-code): Take one change from a sentence to merged code, with two decisions from you.
-- Find and fix a bug (https://regularstaff.com/docs/find-and-fix-a-bug): Get the cause of a bug first, and check it, before anyone changes your code.
+- Find and fix a bug (https://regularstaff.com/docs/find-and-fix-a-bug): Let your staff find the bugs, and check the cause before anyone changes your code.
 - Start a large piece of work (https://regularstaff.com/docs/start-a-large-piece-of-work): Turn one big idea into finished parts, without splitting it yourself.
 - Write a good Brief (https://regularstaff.com/docs/write-a-good-brief): Say what must be true and why, then check that the Brief says it.
 - Choose what to review (https://regularstaff.com/docs/choose-what-to-review): Look only where your answer can still change what happens, and hand over the rest.
@@ -79,18 +79,18 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 
 Address: https://regularstaff.com/docs/
 
-More gets done, and you have to do less. Regular Staff is an app in which AI agents work for you much like regular staff: you say what you want, and they do it, check it and bring you what needs you.
+More gets done, and you have to do less. Regular Staff is an app in which AI agents work for you much like regular staff, on code, mail, research or a trip.
 
-They can do almost anything that you expect from a person who works for you, from code and mail to research and a trip. We believe that you can run about five times as many agents this way, and read less.
+So you work at a higher level. You say what you want and why, and your staff finds the work, does it and checks it. When a design or a decision needs you, you are right there with it, and you can go deeper wherever you like. Then you let go again. We believe that you can run about five times as many agents this way, and read less.
 
 ## Why it works
 
-- **Your staff can do almost anything.** Finished work, ideas, and dashboards that update by themselves. What your staff can do
+- **Your staff can do almost anything.** They also find what there is to do, such as the bugs that your users write about. What your staff can do
 - **They can get to it.** Your accounts and your computers: all of them, or only what you allow. You can connect more than 1,700 services. Connections
-- **You set it up by talking.** Tell them exactly how, or let them work it out over time. You set it up by talking
-- **Your attention goes to the right place.** You solve the one problem that needs you, with the agent that works on it, and forget the rest. How Regular Staff reduces cognitive load
+- **You set it up by talking.** Tell them exactly how, or let them work it out. They ask when something is new, and remember the answer. You set it up by talking
+- **Your attention goes to the right place.** The whole app is designed so that you hold less in your head: one thing at a time, the point first, and quiet when nothing needs you. How Regular Staff reduces cognitive load
 - **The work gets good before you see it.** Somebody who did not do the work checks it, and it goes back until it is right. How the work gets good
-- **They need you less over time.** You choose what you see and what waits for you. How Regular Staff becomes more autonomous without you losing control
+- **They need you less over time.** First you approve each answer to a customer. Later they can answer at night without you, and you look at a few if you want to. How Regular Staff becomes more autonomous without you losing control
 
 What Regular Staff is has the whole idea on one page.
 
@@ -117,25 +117,40 @@ To see how the app is arranged, read Who does what and How work moves.
 
 Address: https://regularstaff.com/docs/what-regular-staff-is
 
-Regular Staff is an app in which AI agents work for you much like regular staff. More gets done, and you have to do less.
+Regular Staff is an app in which AI agents work for you much like regular staff. You work at a higher level, and go into the detail where you are needed or want to be. So more gets done, and you have to do less.
 
-An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day in ten chats, and each new agent can give you less than the one before. Good staff is different. They know what you want, check each other's work, and come to you with the few things that only you can decide.
+An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day in ten chats, and each new agent can give you less than the one before. Good staff is different. They know what you want, see what has to be done, check each other's work, and come to you with the few things that only you can decide.
+
+## You work at a higher level
+
+You decide what matters and what good looks like. Your staff takes care of the rest: which job comes first, how it is done, and if it is right.
+
+That does not put you far away from the work. If the look of a page matters to you, you are with the agent that designs it, and you change it until you like it. If you want to know why an answer says what it says, you open it and ask. You go as deep as you like, and come back up when you are done.
 
 ## Your staff can do almost anything, almost anywhere
 
-Expect what you expect from a person who works for you: a finished change in your code, an answered customer, a plan for a trip, an idea, a dashboard that updates by itself. They work with the AI agents that you already use, such as Claude Code or Codex, with your own account. They can start at a set time, or when something happens. See What your staff can do.
+Expect what you expect from a person who works for you: a finished change in your code, an answered customer, a plan for a trip, an idea, a dashboard that updates by itself. They work with the AI agents that you already use, such as Claude Code or Codex, with your own account. They can start at a set time, or when something happens.
+
+They also find the work. Your staff can read what your users write and what your error reports say, find the bugs behind it, put the worst first, and get them repaired. See What your staff can do.
 
 They reach your work through your computers and through the accounts that you connect, such as your mail and your calendar. You can connect more than 1,700 services. You allow all of it, or only a part. See Connections.
 
 ## You set it up by talking
 
-It is as simple as talking to a person in your team. Say what you want, and they work out the rest over time. Or tell them exactly how you want it done. You do not have to teach them first, and you do not need a package. See You set it up by talking.
+It is as simple as talking to a person in your team. Say what you want, and they work out the rest: from what is there already, such as your earlier mail, and from a question when only you know the answer. Or tell them exactly how you want it done. You do not need a package. See You set it up by talking.
 
 You begin with The Boss. It is your first Manager and your main one, the Manager of the Managers. Each Manager looks after one line of work, and a Worker does one piece of it.
 
 ## Your attention goes to the right place
 
-If a design needs you, you are with the designer, and the design is in front of you. You fix it, and then you do not think about it any more. The app holds the list of everything else. So one more agent does not have to mean one more thing to follow. See How Regular Staff reduces cognitive load.
+Twenty agents can be harder on you than one, if you must follow them all. So we designed the whole app around what you have to hold in your head:
+
+- **One thing at a time.** What needs you is in one place, one card after the other, with the work itself in front of you.
+- **The point first.** Agents write to you in short, plain words, and a proposal can show the choice, the reason and the cost in the same place each time.
+- **Quiet when nothing needs you.** Work in progress is gray. Color means that something is for you.
+- **You know who it is.** Each Manager has its own character and color, and a page that shows how its work goes.
+
+You answer, and then you do not think about it any more. So one more agent does not have to mean one more thing to follow. See How Regular Staff reduces cognitive load.
 
 ## The work gets good before you see it
 
@@ -143,7 +158,9 @@ Each kind of work has its own steps. A Manager, or another agent that did not do
 
 ## They need you less over time, and you keep control
 
-A Manager writes down what you tell it in its chat, and the next piece of work begins there. So you can leave more and more to it, until a whole line of work runs without you. You choose what you see and what waits for you, and you can change it any day. See How Regular Staff becomes more autonomous without you losing control.
+Tell a Manager one time how you want something, in its chat, and it writes that down. It uses it in the next job, also when that job is a little different, and asks you when something is really new.
+
+Say that guests write to you at all hours. At first, the answers wait for your yes. When you like what you see, you can let the Manager send them, also at 3 in the morning, and look at a few now and then if you want to. You choose what you see and what waits for you, and you can change it any day. See How Regular Staff becomes more autonomous without you losing control.
 
 ## What we believe
 
@@ -155,13 +172,13 @@ This is the best way that we know to work with many agents. We believe that you 
 
 **You want to build a factory.** Tune one kind of work: its steps, who checks them, when it starts and what it can use, until almost all of it runs by itself.
 
-The first person gets there too. It takes a little longer, because the Manager works it out for you.
+The first person gets there too. The Manager only needs a little longer, because it works out the steps for you.
 
 ## What you need
 
 Regular Staff is free. You pay only your AI company, on your own plan.
 
-- **A computer for the agents.** Your own Mac is enough to start, with Apple silicon and macOS 15 or newer. It must be on while the agents work. Read why. A Linux server works too.
+- **A computer for the agents.** A Mac with an Apple chip is enough, so nearly every model since the end of 2020, with macOS 15 or newer. Or rent a Linux server for work that goes on day and night: the app sets it up for you from your Mac. The computer must be on while the agents work. Read why.
 - **An account with an AI company.** Use the one that you have, for example with Claude or ChatGPT. AI accounts shows which ones work.
 
 You can give work and answer from a browser or your iPhone. Your work stays on your computer. An agent sends its AI company what it needs to answer, as it does when you use it without Regular Staff. Privacy and security says more, and Permissions says what an agent can reach.
@@ -178,16 +195,28 @@ Address: https://regularstaff.com/docs/what-your-staff-can-do
 
 Your staff can do almost anything, almost anywhere. Expect from them what you expect from a person who works for you.
 
-An AI that only writes text leaves the rest to you: you copy it, send it, and look up the next number yourself. Your staff does that part too.
+An AI that only writes text leaves the rest to you: you copy it, send it, and look up the next number yourself. Your staff does that part too, and it can also see what has to be done.
 
 ## What you can ask for
 
 - **Finished work.** A fix in your app, tested. The answers to your customers, sent. A table of ten suppliers, with prices.
 - **Ideas.** "What do people complain about most, and what can we do about it?" You get an answer with reasons, and one word from you starts the work.
 - **Dashboards and charts.** "Show the orders of each week on your page." The Manager builds the chart, and it updates by itself once a day, or when you ask.
-- **A whole line of work.** "Look after the mail from my customers." It goes on each day, and you do not have to start it.
+- **A whole line of work.** "Look after the mail from my guests." It goes on each day, and at night too if you like, and you do not have to start it.
 
 These can all come from one Manager, or from several that work at the same time.
+
+## They find the work, too
+
+You do not need a list of jobs before you begin. Say that you have an app with some users:
+
+> Find out what goes wrong for my users. Look in my mail and in the error reports, and show me the worst problems first.
+
+A Manager can read both, and see that three people who describe three different things have the same bug. It puts the problems in order, and says how many people each one hurts. A Worker then looks for the cause of the first one, and another can repair it.
+
+You choose your part. Look at each repair before it goes in, or only at those that people will see. The Manager can also tell the users who wrote to you that their problem is gone.
+
+It works the same way outside code: the question that your guests ask again and again, the bill that nobody paid, the page of your website that people leave.
 
 ## They notice when something happens
 
@@ -209,7 +238,7 @@ How far they can go is your choice. Connections opens the door to your accounts,
 
 ## They get better at it for you
 
-What one person calls a good answer, another calls too long. A Manager writes down what you tell it, and the next piece of work begins there. How Regular Staff becomes more autonomous without you losing control shows how.
+What one person calls a good answer, another calls too long. Tell a Manager one time, and it writes that down and works that way from then on. How Regular Staff becomes more autonomous without you losing control shows how.
 
 ---
 
@@ -418,19 +447,21 @@ The iCloud calendar is not in the list either. Your staff can use Google Calenda
 
 Address: https://regularstaff.com/docs/you-set-it-up-by-talking
 
-You set up your staff by talking to them, as you talk to a person in your team. They work out over time how you want things, or you tell them exactly how.
+You set up your staff by talking to them, as you talk to a person in your team. They work out how you want things and ask when only you know, or you tell them exactly how.
 
 There is no form to fill in and no plan to draw. Install the app, sign in to your AI account, and say what you want.
 
 ## Let them work it out
 
-> Look after the mail from my customers. Show me the answers before they go out.
+> Look after the mail from my customers. Read how I answered before, and write the new answers the same way. Show them to me before they go out.
 
-That is enough to begin. The Boss makes a Manager for this work, and the first answers come to you. If your mail is not connected yet, a card in the chat lets you sign in.
+That is enough to begin. The Boss makes a Manager for this work. If your mail is not connected yet, a card in the chat lets you sign in.
 
-You say what is wrong, in the chat of the Manager: "Offer a new cup first, and then the money." It writes that down and works that way the next time. It asks you when it needs something that only you know.
+The Manager reads your earlier answers, so it knows your tone and what you usually offer. The first answers can be ready for you the same evening.
 
-You never have to think about how the work is done. It takes a little longer, because the Manager works that out.
+Some things only you know. Then it asks: "A cup arrived broken. Do you send a new one, or the money back?" You say: "A new cup first, and the money if they prefer it." It writes that down. The next time that something arrives broken, a plate for example, it does not have to ask you again. It asks when something is really new, such as a shop that wants to order 200 cups.
+
+So you do not sit down to teach it. You answer a short question now and then, as you do with a person who is new in your team. You can stay out of how the work is done, or have a say in all of it.
 
 ## Or tell them exactly how
 
@@ -449,7 +480,7 @@ Both ways end at the same place, and you can change from one to the other on any
 
 How a Manager works is all that a package is. Your Manager works that out with you, so you have nothing to choose and nothing to add.
 
-For code, good work follows much the same steps for everybody: read the code, make a plan, build, check. So those steps are ready from the start, in the Coding package. How you answer a customer or plan a trip is your own way, and your Manager learns it from you.
+For code, good work follows much the same steps for everybody: read the code, make a plan, build, check. So those steps are ready from the start, in the Coding package. How you answer a customer or plan a trip is your own way, and your Manager learns it from what you did before and from what you tell it.
 
 A package is never fixed. A Manager that starts from one is yours, and it changes with what you tell it. Packages shows what Coding brings.
 
@@ -459,7 +490,7 @@ A package is never fixed. A Manager that starts from one is yours, and it change
 
 Address: https://regularstaff.com/docs/how-regular-staff-reduces-cognitive-load
 
-Cognitive load is what you have to hold in your head while you work. Regular Staff holds it for you, so your attention goes to the right place, at the right level, for the right problem.
+Cognitive load is what you have to hold in your head while you work. Regular Staff holds it for you, so your attention goes to the right place, at the right level, for the right problem. This is what we designed the whole app around.
 
 One agent is easy to follow. With twenty, you start to carry a list in your head: who does what, what waits for you, what you already read. Regular Staff carries that list.
 
@@ -467,7 +498,7 @@ One agent is easy to follow. With twenty, you start to carry a list in your head
 
 You do not have to find out who to talk to. If a design needs you, you are with the agent that made the design, and the design is in front of you. You say what is wrong, press a button, and do not think about anything else. The next card can be a question about a contract, with the agent that wrote the contract.
 
-So you are not at the top, waiting for reports from below. You are at the actual problem for as long as it needs you, and then you are out of it again.
+So you work at a higher level, but you are not at the top, waiting for reports from below. You are at the actual problem for as long as it needs you or as long as you like, and then you are out of it again.
 
 ## The tenth agent does not wait for you
 
@@ -563,7 +594,7 @@ You read one page, one time. The rest went between the agents.
 
 ## It starts better the next time
 
-A Manager writes down what you tell it, and gives it to the next Worker at the start. If the same mistake comes back, ask the Manager to add a check for it to the steps.
+Tell a Manager one time what matters to you. It writes that down, and gives it to the next Worker at the start. If a mistake comes back, ask the Manager to add a check for it to the steps.
 
 An agent that checks can be wrong too. So keep for yourself what is hard to undo. Choose what to review helps you to find it.
 
@@ -575,23 +606,25 @@ Address: https://regularstaff.com/docs/how-regular-staff-becomes-more-autonomous
 
 Your staff needs you less over time, and you keep control: you choose what you see and what waits for you. You can change that on any day.
 
-If you must read all that your agents make, you are the slowest part of the work. If you see nothing, you worry. The right place is between these two. It is not the same for a birthday card and for a contract, and it moves as your staff learns.
+If you must read all that your agents make, you are the slowest part of the work. If you see nothing, you worry. The right place is between these two. It is not the same for a birthday card and for a contract, and it moves as your staff gets to know you.
 
-## How they come to need you less
+## From your first yes to answers at 3 in the morning
 
-Say that you ask for a report for your team every Friday.
+Say that you rent out two holiday flats, and guests write at all hours. You ask for a Manager that looks after their mail.
 
-1. **You say what is wrong,** in the chat of your Manager: "Too long. Put what we need from them first."
-2. **The Manager writes that down** in its own files, and reads them again each time it starts.
-3. **The next report begins there.** The Manager tells the Worker that writes it, and checks the report against your words.
-4. **It asks when only you know.** "Two people are on holiday next week. Do they get the report too?" One line is enough, and it keeps the answer.
-5. **You let go when you want to.** Soon you change nothing any more. You write: "Check it yourself from now on, and send it."
+1. **It starts from what is there.** You say: "Read how I answered before." So the first answers sound like you, and they wait for your yes.
+2. **It asks what only you know.** "Can guests leave their bags after 11?" You say: "Yes, until 4, if nobody arrives that day."
+3. **It remembers.** The Manager writes your answer down in its own files, and reads them again each time it starts. The next guest who asks about bags gets the right answer. So does the one who asks about a bicycle, because the Manager uses what you said for a case that is close to it.
+4. **It asks again when something is new.** A guest wants to stay for three months. You never spoke about that, so it comes to you.
+5. **You let go when you want to.** After some answers that you did not have to change, you write: "Send the usual ones yourself from now on. Show me complaints, and all that is about money."
 
-From then on, the report starts each Friday, is checked and goes out. You hear about it when something needs you.
+From then on, a guest who writes at 3 in the morning can have an answer a few minutes later, while you sleep. If you like to keep an eye on it, say: "Show me three of your answers each Friday."
+
+For the last step, you also allow the mail account to send without a question, in Connections. And the computer with your agents must be awake at that hour. A Linux server is, day and night.
 
 ## You choose how much you see
 
-| You want to | What happens with the report |
+| You want to | What happens, for example with a report for your team |
 | --- | --- |
 | **See how it is done** | You read the plan before anyone writes. |
 | **See only the result** | You read the finished report, and say yes or no. |
@@ -605,7 +638,7 @@ If you say nothing, the results of the work that a Manager gives out go to the M
 
 ## You can always take it back
 
-To see more again, say so: "Show me each report before it goes out." You can also open any piece of work and look, whether it waits for you or not. The page of the Manager shows where all of it stands.
+To see more again, say so: "Show me each answer before it goes out." You can also open any piece of work and look, whether it waits for you or not. The page of the Manager shows where all of it stands.
 
 What an agent can do in your accounts is a separate choice, and it stays yours too. In Connections, you can say that nothing goes out before you press **Allow**.
 
@@ -614,7 +647,7 @@ Keep for yourself what is hard to undo, and what only you can judge. Choose what
 ## Go further
 
 - **Tell all of them at once.** What you tell one Manager stays with that Manager. If all of them must know it, tell The Boss to pass it on.
-- **Let the work go on at night.** The computer with your agents must be on when the work starts, and a Linux server is on day and night. Does my computer have to stay on? helps you to choose.
+- **Let the work go on at night.** Does my computer have to stay on? helps you to choose between your Mac and a server.
 
 ---
 
@@ -626,7 +659,7 @@ On a Mac, you install Regular Staff with one download. You need no terminal.
 
 [Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
 
-You need a Mac with Apple silicon and macOS 15 or newer, and an account with an AI company, such as Claude or ChatGPT. See AI accounts. Regular Staff is free. You pay your AI company.
+You need a Mac with an Apple chip, so nearly every model since the end of 2020. All of them can run macOS 15, the version from 2024, or a newer one. If yours is older than that, the update is free. You also need an account with an AI company, such as Claude or ChatGPT. See AI accounts. Regular Staff is free. You pay your AI company.
 
 Open the file and start Regular Staff. The file name still has the older name, Panels. Press **Set up**.
 
@@ -634,8 +667,8 @@ Open the file and start Regular Staff. The file name still has the older name, P
 
 The app asks where Regular Staff should live. The computer that you choose runs your agents, and they work only while it is awake. See Does my computer have to stay on?
 
-- **This Mac** is the simplest start. Agents work with the files and apps on your Mac.
-- **My server + this Mac** keeps work going day and night.
+- **This Mac.** Agents work with the files and apps on your Mac, while it is awake.
+- **My server + this Mac.** Agents work day and night on a Linux server that you rent. The app sets it up for you.
 
 ## This Mac
 
@@ -643,7 +676,7 @@ Choose **This Mac**. The app downloads about 90 MB more and installs everything 
 
 ## My server and this Mac
 
-If your work must go on at night, choose **My server + this Mac**. You rent a Linux server, and your agents work there.
+If your work must go on at night, choose **My server + this Mac**. You rent a Linux server from any company that offers one, and give the app its address and password. The app installs everything on it from your Mac, and you type no commands.
 
 The server needs:
 
@@ -815,15 +848,19 @@ Address: https://regularstaff.com/docs/managers
 
 You have given out three pieces of work on your app. Each time you explained the app again. You checked each result, and you made sure that it fitted the other two. The agents did the work, and you held it together.
 
-A Manager takes that job from you. It is an agent that looks after one line of work, such as your app, your mail or a product launch. It hands out the work, checks it, and learns how you like things.
+A Manager takes that job from you. It is an agent that looks after one line of work, such as your app, your mail or a product launch. It hands out the work, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
 
 ## It learns how you like things
 
-You talk to a Manager in its own chat. Tell it what the work is for and what matters. When something is not right, say so in your own words: "Too long. Say the price first."
+You talk to a Manager in its own chat. Tell it what the work is for and what matters. It can look at what you did before, and it asks you when it needs something that only you know: "Do we give a discount to schools?"
 
-The Manager writes that down, reads it again each time it starts, and checks the next work against it. So over time it works more and more the way you like, and you do not have to teach it first. How Regular Staff becomes more autonomous without you losing control says more.
+You say it one time. The Manager writes it down, reads it again each time it starts, and checks the next work against it. It uses your answer in cases that are close to it, and asks again when something is really new. You can also tell it more at any time, in your own words: "Say the price first." How Regular Staff becomes more autonomous without you losing control says more.
 
 A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a connected account, and then it updates by itself once a day.
+
+## It also finds the work
+
+A Manager does not have to wait for your next idea. Ask the Manager of your app to read the mail from your users and the error reports, and it can find the bugs, put the worst first and start a Worker on each. What your staff can do shows how.
 
 ## From a wish to finished work
 
@@ -1308,6 +1345,14 @@ So ask for the cause first. You can check a cause against what you saw, even if 
 
 Use this guide when something is broken and you do not know why. If you already know why, ask for the change, as in Ship a change to your code. That page also shows how to add the Coding package, which you need here.
 
+## Let your staff find the bugs
+
+You do not have to see a bug first. Your users write about them, and your error reports count them. Connect your mail and the service that collects your errors, such as Sentry, and tell your Manager:
+
+> Every morning, read the new mail from users and the new errors. Tell me which bugs are behind them, the worst first, and how many people each one hurts. Find the cause of the worst one and show it to me.
+
+The Manager puts reports together that have the same cause, so ten angry mails can be one bug. For each bug that you want repaired, the steps below are the same, and the Manager can begin at step 1 without you. Later you can say: "Repair the small ones yourself, and show me only what users will see."
+
 ## 1. Say what you saw
 
 Write to your Coding Manager. Say what you did, what you saw and what you expected. Add a screenshot if you have one. Then ask to see the cause and the fix before anything changes.
@@ -1315,8 +1360,6 @@ Write to your Coding Manager. Say what you did, what you saw and what you expect
 > When I save my profile on my phone, the app says "Saved", but my old name is still there after I open it again. It should keep the new name. On my laptop it works. Find out why. Show me the cause, then the fix, and change nothing before I approve the fix.
 
 Say when it happens and when it does not, if you know. "On my laptop it works" tells a lot.
-
-If fault reports come to your mail, connect it. The agent can then read the report itself.
 
 ## 2. Let it look
 
@@ -2291,6 +2334,8 @@ Address: https://regularstaff.com/docs/costs-and-limits
 
 Regular Staff is free. For the agents, you pay only your AI company, on the account that you already have. Regular Staff sends you no bill.
 
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. The Boss and your Managers use a part of it too, for the planning and the checks that you would otherwise do yourself.
+
 You can see how much your agents use and how much is left, and you can [get more out of your plan](#get-more-out-of-your-plan).
 
 One thing that you can choose to add costs money elsewhere: a server that you rent to run the agents.
@@ -2301,12 +2346,12 @@ It depends on how you pay your AI company.
 
 | How you pay | What more work does |
 | --- | --- |
-| A fixed plan | The price of the plan stays the same. You reach its limit sooner. If you turned on extra paid use at your AI company, that can add to the price. |
+| A fixed plan | The price of the plan stays the same. The plan has a limit, and **Settings, Usage** shows how much is left. If you turned on extra paid use at your AI company, that can add to the price. |
 | For each use, for example with an API key | The bill grows. **Cost**, below, shows an estimate of it. |
 
 ## What counts
 
-All your agents use your account, and they go on while you are away. The Boss, your Managers and your Workers each use some of it, also when a Manager only checks the work of a Worker. What you do with the same account outside Regular Staff counts too.
+All your agents use your account: The Boss, your Managers and your Workers. They go on while you are away. What you do with the same account outside Regular Staff counts too.
 
 ## When you reach a limit
 
@@ -2353,7 +2398,7 @@ Choose the computer by when you want work done. When you set up Regular Staff wi
 
 **This Mac:** "It works while this Mac is awake." Choose it if that is enough. Stay logged in. After a restart, log in again, and a Worker that was cut off goes on with its stage. A laptop normally sleeps when you close it. A Mac at a desk can go on working while you are away: in System Settings, search for "sleep" and stop it from sleeping by itself. The screen can be off.
 
-**My server + this Mac:** "It works day and night." Choose it if work must go on at night or while you travel. It uses a Linux server that stays on, and Install it says what the server needs. You can move from your Mac to a server later, but that takes some setup. If you have other machines, keep the old server on until none of them is away. If you already know that work must go on at night, start with the server.
+**My server + this Mac:** "It works day and night." Choose it if work must go on at night or while you travel. It uses a Linux server that you rent. You give the app its address and password, and the app sets it up from your Mac, with no commands to type. Install it says what the server needs. You can move from your Mac to a server later, but that takes some setup. If you have other machines, keep the old server on until none of them is away. If you already know that work must go on at night, start with the server.
 
 ---
 
@@ -2361,7 +2406,7 @@ Choose the computer by when you want work done. When you set up Regular Staff wi
 
 Address: https://regularstaff.com/docs/how-is-this-different-from-claude-code-or-codex-alone
 
-Claude Code and Codex are agents. Regular Staff is not one more agent. It runs them on your computer, with your sign-in, and makes them work for you like staff: other agents hand out the work, check it, and learn how you like it.
+Claude Code and Codex are agents. Regular Staff is not one more agent. It runs them on your computer, with your sign-in, and makes them work for you like staff: other agents find the work, hand it out, check it, and learn how you like it. So you work at a higher level, and go into the detail where you want to.
 
 ## Why
 
@@ -2372,6 +2417,7 @@ Regular Staff takes much of that off you:
 - Each Worker has one piece of work, written down: what you asked for, what the agent made and what you decided.
 - The work stops only at the stages where you want to look.
 - A Manager writes down how you like things, and checks the stages that you leave to it.
+- It can also find the work, such as the bugs in the mail from your users and in your error reports.
 - The work can start and go on without you, and it does not have to be code.
 - What needs you from Claude Code and from Codex is in one place, Review.
 
@@ -2405,6 +2451,8 @@ Yes, if your plan includes Claude Code, which is Anthropic's agent, or Codex, wh
 
 Regular Staff has no AI of its own. It runs Claude Code and Codex on your computer, signed in as you, and their work counts against your plan, as when you use them yourself.
 
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. Costs and limits says more.
+
 Your plan stays as it is. All your agents on one account share its limits with your own use of Claude Code or Codex.
 
 The terms of your plan still apply: [Anthropic's](https://www.anthropic.com/legal/consumer-terms) and [OpenAI's](https://openai.com/policies/terms-of-use/).
@@ -2417,7 +2465,7 @@ The terms of your plan still apply: [Anthropic's](https://www.anthropic.com/lega
 
 **If you reach a limit,** the agent stops and says so, often with the time when the limit resets. After that time, send it a message. On a Worker that shows **Errored**, press **Restart and retry**. You can also choose another model.
 
-For other agents and for API keys, see AI accounts. To make your plan last longer, see Costs and limits.
+For other agents and for API keys, see AI accounts.
 
 ---
 
@@ -2537,13 +2585,13 @@ The AI that does the work is not free. You pay your AI company for it, as you do
 
 Regular Staff sells no AI. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
 
-Every agent that works counts, also The Boss and your Managers. If you sign in with an API key, you pay for each use instead of a plan.
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. Costs and limits says more. If you sign in with an API key, you pay for each use instead of a plan.
 
 ## What to do
 
 Start with the plan that you have. Settings, Usage, Limits shows how much of it is left, so you can see when there is room for more.
 
-To learn what the numbers there mean and how to get more out of your plan, read Costs and limits. To sign in, read Can I use my Claude or ChatGPT plan?.
+To sign in, read Can I use my Claude or ChatGPT plan?.
 
 ---
 
@@ -2824,7 +2872,7 @@ With both, you can hand over work, leave, and come back when you are needed. The
 
 ## You choose where the work stops
 
-Regular Staff can look after your mail and your days too. You connect your accounts, ask The Boss for a Manager, and tell it what is wrong with the first answers. How Regular Staff becomes more autonomous without you losing control shows how it then goes on without you. The bigger the work, the more the steps help. In a project, you want to see the right things before the work goes further.
+Regular Staff can look after your mail and your days too. You connect your accounts, ask The Boss for a Manager, and tell it one time how you like things. How Regular Staff becomes more autonomous without you losing control shows how it then goes on without you. The bigger the work, the more the steps help. In a project, you want to see the right things before the work goes further.
 
 A dot brings you decisions that need you, and it asks before many actions that touch your accounts. You can ask it for a plan or a draft first. It can also check the results of the tasks that it starts, and send them new instructions.
 
@@ -2878,7 +2926,7 @@ Claude Duet, from Anthropic, and Regular Staff both work while you are away and 
 
 ## Your mail, looked after
 
-In Regular Staff, you connect your mail and ask The Boss for a Manager on the first day. The first answers come to you. You tell the Manager what is wrong with them, it keeps that, and soon it can check the answers for you. How Regular Staff becomes more autonomous without you losing control shows it step by step.
+In Regular Staff, you connect your mail and ask The Boss for a Manager on the first day. It reads how you answered before, and the first answers come to you. It asks when only you know something, and keeps what you say. When you like what you see, it can send the answers itself. How Regular Staff becomes more autonomous without you losing control shows it step by step.
 
 ## One change to your website, in both
 
@@ -3092,7 +3140,7 @@ That is what we mean by **More agents. Less to watch.**
 
 ## Your office work too
 
-Your staff can also do your mail and your reports. Connect your mail and tell The Boss: "Look after the mail from my customers. Show me the answers before they go out." You say what is wrong with the first ones, and the Manager writes it down. Later, you can let it check the answers itself. How Regular Staff becomes more autonomous without you losing control shows each step.
+Your staff can also do your mail and your reports. Connect your mail and tell The Boss: "Look after the mail from my customers. Show me the answers before they go out." The Manager can read how you answered before, and it writes down what you tell it. Later, you can let it check the answers itself. How Regular Staff becomes more autonomous without you losing control shows each step.
 
 ## Where Lindy is better
 
@@ -3263,7 +3311,7 @@ In Regular Staff, a job comes with its steps, and each has a Reviewer: you, a Ma
 
 ## A bit of everything
 
-You do not need to write code. On the first day, you can connect your mail and tell The Boss: "Make a Manager for my mail. Every morning, write the answers and show them to me." You tell the Manager what is wrong with the first ones, and it writes that down. Later you let it check them itself. How Regular Staff becomes more autonomous without you losing control shows each step.
+You do not need to write code. On the first day, you can connect your mail and tell The Boss: "Make a Manager for my mail. Every morning, write the answers and show them to me." The Manager can read how you answered before, asks when only you know something, and writes down what you say. Later you let it check them itself. How Regular Staff becomes more autonomous without you losing control shows each step.
 
 Claude desktop can work with your mail and files too: you ask in the chat. The difference is who looks after the work the next morning. In Regular Staff, the Manager does.
 

@@ -5,7 +5,7 @@ Claude Duet, from Anthropic, and Regular Staff both work while you are away and 
 
 ## Your mail, looked after
 
-In Regular Staff, you [[Connections|connect your mail]] and ask [[The Boss]] for a Manager on the first day. The first answers come to you. You tell the Manager what is wrong with them, it keeps that, and soon it can check the answers for you. [[How Regular Staff becomes more autonomous without you losing control]] shows it step by step.
+In Regular Staff, you [[Connections|connect your mail]] and ask [[The Boss]] for a Manager on the first day. It reads how you answered before, and the first answers come to you. It asks when only you know something, and keeps what you say. When you like what you see, it can send the answers itself. [[How Regular Staff becomes more autonomous without you losing control]] shows it step by step.
 
 ## One change to your website, in both
 

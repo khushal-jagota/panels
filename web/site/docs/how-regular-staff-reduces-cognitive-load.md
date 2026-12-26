@@ -1,7 +1,7 @@
 ---
 description: Your attention goes to the right place, at the right level, for the right problem.
 ---
-Cognitive load is what you have to hold in your head while you work. Regular Staff holds it for you, so your attention goes to the right place, at the right level, for the right problem.
+Cognitive load is what you have to hold in your head while you work. Regular Staff holds it for you, so your attention goes to the right place, at the right level, for the right problem. This is what we designed the whole app around.
 
 One agent is easy to follow. With twenty, you start to carry a list in your head: who does what, what waits for you, what you already read. Regular Staff carries that list.
 
@@ -9,7 +9,7 @@ One agent is easy to follow. With twenty, you start to carry a list in your head
 
 You do not have to find out who to talk to. If a design needs you, you are with the agent that made the design, and the design is in front of you. You say what is wrong, press a button, and do not think about anything else. The next card can be a question about a contract, with the agent that wrote the contract.
 
-So you are not at the top, waiting for reports from below. You are at the actual problem for as long as it needs you, and then you are out of it again.
+So you work at a higher level, but you are not at the top, waiting for reports from below. You are at the actual problem for as long as it needs you or as long as you like, and then you are out of it again.
 
 ## The tenth agent does not wait for you
 

@@ -3,23 +3,25 @@ description: They need you less over time, and you choose what you see and what 
 ---
 Your staff needs you less over time, and you keep control: you choose what you see and what waits for you. You can change that on any day.
 
-If you must read all that your agents make, you are the slowest part of the work. If you see nothing, you worry. The right place is between these two. It is not the same for a birthday card and for a contract, and it moves as your staff learns.
+If you must read all that your agents make, you are the slowest part of the work. If you see nothing, you worry. The right place is between these two. It is not the same for a birthday card and for a contract, and it moves as your staff gets to know you.
 
-## How they come to need you less
+## From your first yes to answers at 3 in the morning
 
-Say that you ask for a report for your team every Friday.
+Say that you rent out two holiday flats, and guests write at all hours. You ask for a [[Managers|Manager]] that looks after their mail.
 
-1. **You say what is wrong,** in the chat of your [[Managers|Manager]]: "Too long. Put what we need from them first."
-2. **The Manager writes that down** in its own files, and reads them again each time it starts.
-3. **The next report begins there.** The Manager tells the [[Workers|Worker]] that writes it, and checks the report against your words.
-4. **It asks when only you know.** "Two people are on holiday next week. Do they get the report too?" One line is enough, and it keeps the answer.
-5. **You let go when you want to.** Soon you change nothing any more. You write: "Check it yourself from now on, and send it."
+1. **It starts from what is there.** You say: "Read how I answered before." So the first answers sound like you, and they wait for your yes.
+2. **It asks what only you know.** "Can guests leave their bags after 11?" You say: "Yes, until 4, if nobody arrives that day."
+3. **It remembers.** The Manager writes your answer down in its own files, and reads them again each time it starts. The next guest who asks about bags gets the right answer. So does the one who asks about a bicycle, because the Manager uses what you said for a case that is close to it.
+4. **It asks again when something is new.** A guest wants to stay for three months. You never spoke about that, so it comes to you.
+5. **You let go when you want to.** After some answers that you did not have to change, you write: "Send the usual ones yourself from now on. Show me complaints, and all that is about money."
 
-From then on, the report starts each Friday, is checked and goes out. You hear about it when something needs you.
+From then on, a guest who writes at 3 in the morning can have an answer a few minutes later, while you sleep. If you like to keep an eye on it, say: "Show me three of your answers each Friday."
+
+For the last step, you also allow the mail account to send without a question, in [[Connections]]. And the computer with your agents must be awake at that hour. A Linux server is, day and night.
 
 ## You choose how much you see
 
-| You want to | What happens with the report |
+| You want to | What happens, for example with a report for your team |
 | --- | --- |
 | **See how it is done** | You read the plan before anyone writes. |
 | **See only the result** | You read the finished report, and say yes or no. |
@@ -33,7 +35,7 @@ If you say nothing, the results of the work that a Manager gives out go to the M
 
 ## You can always take it back
 
-To see more again, say so: "Show me each report before it goes out." You can also open any piece of work and look, whether it waits for you or not. The page of the Manager shows where all of it stands.
+To see more again, say so: "Show me each answer before it goes out." You can also open any piece of work and look, whether it waits for you or not. The page of the Manager shows where all of it stands.
 
 What an agent can do in your accounts is a separate choice, and it stays yours too. In [[Connections]], you can say that nothing goes out before you press **Allow**.
 
@@ -42,4 +44,4 @@ Keep for yourself what is hard to undo, and what only you can judge. [[Choose wh
 ## Go further
 
 - **Tell all of them at once.** What you tell one Manager stays with that Manager. If all of them must know it, tell [[The Boss]] to pass it on.
-- **Let the work go on at night.** The computer with your agents must be on when the work starts, and a Linux server is on day and night. [[Does my computer have to stay on?]] helps you to choose.
+- **Let the work go on at night.** [[Does my computer have to stay on?]] helps you to choose between your Mac and a server.

@@ -5,7 +5,7 @@ On a Mac, you install Regular Staff with one download. You need no terminal.
 
 [Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
 
-You need a Mac with Apple silicon and macOS 15 or newer, and an account with an AI company, such as Claude or ChatGPT. See [[AI accounts]]. Regular Staff is free. You pay your AI company.
+You need a Mac with an Apple chip, so nearly every model since the end of 2020. All of them can run macOS 15, the version from 2024, or a newer one. If yours is older than that, the update is free. You also need an account with an AI company, such as Claude or ChatGPT. See [[AI accounts]]. Regular Staff is free. You pay your AI company.
 
 Open the file and start Regular Staff. The file name still has the older name, Panels. Press **Set up**.
 
@@ -13,8 +13,8 @@ Open the file and start Regular Staff. The file name still has the older name, P
 
 The app asks where Regular Staff should live. The computer that you choose runs your agents, and they work only while it is awake. See [[Does my computer have to stay on?]]
 
-- **This Mac** is the simplest start. Agents work with the files and apps on your Mac.
-- **My server + this Mac** keeps work going day and night.
+- **This Mac.** Agents work with the files and apps on your Mac, while it is awake.
+- **My server + this Mac.** Agents work day and night on a Linux server that you rent. The app sets it up for you.
 
 ## This Mac
 
@@ -22,7 +22,7 @@ Choose **This Mac**. The app downloads about 90 MB more and installs everything 
 
 ## My server and this Mac
 
-If your work must go on at night, choose **My server + this Mac**. You rent a Linux server, and your agents work there.
+If your work must go on at night, choose **My server + this Mac**. You rent a Linux server from any company that offers one, and give the app its address and password. The app installs everything on it from your Mac, and you type no commands.
 
 The server needs:
 

@@ -32,6 +32,6 @@ You read one page, one time. The rest went between the agents.
 
 ## It starts better the next time
 
-A Manager writes down what you tell it, and gives it to the next Worker at the start. If the same mistake comes back, ask the Manager to add a check for it to the steps.
+Tell a Manager one time what matters to you. It writes that down, and gives it to the next Worker at the start. If a mistake comes back, ask the Manager to add a check for it to the steps.
 
 An agent that checks can be wrong too. So keep for yourself what is hard to undo. [[Choose what to review]] helps you to find it.

@@ -3,6 +3,8 @@ description: Regular Staff is free. You pay your AI company, and you can see and
 ---
 Regular Staff is free. For the agents, you pay only your AI company, on the account that you already have. Regular Staff sends you no bill.
 
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. The Boss and your Managers use a part of it too, for the planning and the checks that you would otherwise do yourself.
+
 You can see how much your agents use and how much is left, and you can [get more out of your plan](#get-more-out-of-your-plan).
 
 One thing that you can choose to add costs money elsewhere: a server that you rent to run the agents.
@@ -13,12 +15,12 @@ It depends on how you pay your AI company.
 
 | How you pay | What more work does |
 | --- | --- |
-| A fixed plan | The price of the plan stays the same. You reach its limit sooner. If you turned on extra paid use at your AI company, that can add to the price. |
+| A fixed plan | The price of the plan stays the same. The plan has a limit, and **Settings, Usage** shows how much is left. If you turned on extra paid use at your AI company, that can add to the price. |
 | For each use, for example with an API key | The bill grows. **Cost**, below, shows an estimate of it. |
 
 ## What counts
 
-All your agents use your account, and they go on while you are away. [[The Boss]], your [[Managers]] and your [[Workers]] each use some of it, also when a Manager only checks the work of a Worker. What you do with the same account outside Regular Staff counts too.
+All your agents use your account: [[The Boss]], your [[Managers]] and your [[Workers]]. They go on while you are away. What you do with the same account outside Regular Staff counts too.
 
 ## When you reach a limit
 

@@ -7,7 +7,7 @@ With both, you can hand over work, leave, and come back when you are needed. The
 
 ## You choose where the work stops
 
-Regular Staff can look after your mail and your days too. You [[Connections|connect your accounts]], ask [[The Boss]] for a Manager, and tell it what is wrong with the first answers. [[How Regular Staff becomes more autonomous without you losing control]] shows how it then goes on without you. The bigger the work, the more the steps help. In a project, you want to see the right things before the work goes further.
+Regular Staff can look after your mail and your days too. You [[Connections|connect your accounts]], ask [[The Boss]] for a Manager, and tell it one time how you like things. [[How Regular Staff becomes more autonomous without you losing control]] shows how it then goes on without you. The bigger the work, the more the steps help. In a project, you want to see the right things before the work goes further.
 
 A dot brings you decisions that need you, and it asks before many actions that touch your accounts. You can ask it for a plan or a draft first. It can also check the results of the tasks that it starts, and send them new instructions.
 
