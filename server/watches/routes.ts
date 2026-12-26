@@ -13,7 +13,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       throw new PlannerError('agent_forbidden', 'An agent that reviews has no scripts.');
     return who;
   }
-  /** The User sees each script and can turn it on or off. The rest belongs to its agent. */
+  /** The User sees each script and can turn it on or off or delete it. The rest belongs to its agent. */
   function agent(request: FastifyRequest) {
     const who = actor(request);
     if (who.kind === 'owner')
@@ -58,7 +58,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     );
   });
   app.delete<Item>(path, async (request) => {
-    const who = agent(request);
+    const who = actor(request);
     return database.write((tx) => remove(tx, who, request.params.script));
   });
 };

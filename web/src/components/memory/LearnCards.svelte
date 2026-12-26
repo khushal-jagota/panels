@@ -8,7 +8,7 @@
 <div class="cards" role="radiogroup" aria-label="What it learns">
   {#each [
     { taste: false, icons: [HEART, LIST], title: "Your taste and your work", line: "What you like, and how you want each job done." },
-    { taste: true, icons: [HEART], title: "Only your taste", line: "What you like, and nothing about jobs." },
+    { taste: true, icons: [HEART], title: "Only your taste", line: "What you like. It makes no lessons about jobs." },
   ] as const as card (card.taste)}
     <label>
       <input class="sr" type="radio" name="learns" checked={card.taste === onlyTaste} onchange={() => onchange(card.taste)} onkeydown={event => { if (event.key === "Enter") { event.preventDefault(); onenter(); } }} />

@@ -82,6 +82,8 @@ test('a staged copy shrinks to the stopped database, and logins and the memory c
   const root = dirname(database);
   for (const name of ['connections', 'connection-secrets']) mkdirSync(join(root, name));
   writeFileSync(join(root, 'connection-secrets/key'), 'invented key');
+  mkdirSync(join(root, 'agent-sign-ins/pi_coding_agent/agent'), { recursive: true });
+  writeFileSync(join(root, 'agent-sign-ins/pi_coding_agent/agent/auth.json'), 'invented sign-in');
   const logins = new BetterSqlite3(join(root, 'connections/connect.sqlite'));
   logins.pragma('journal_mode = WAL');
   logins.exec("CREATE TABLE logins (sealed TEXT); INSERT INTO logins VALUES ('at the backup')");

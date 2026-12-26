@@ -8,6 +8,8 @@ struct SidebarCard: Identifiable, Equatable {
     enum Action: Equatable {
         case install, retryServer, retryMachines
         case perform(StepAction)
+        /// Nil shows the page with every stopped connection.
+        case connections(ConnectionAccount?)
     }
 
     final class StepAction: Equatable {
@@ -26,9 +28,12 @@ struct SidebarCard: Identifiable, Equatable {
     var action: Action?
     var phase: Phase = .rest
     var expiresAt: Date?
+    /// The stopped sign-ins of this card. The × hides these and no later ones.
+    var stops: [String] = []
     static let confirmationSeconds: TimeInterval = 8
 
     var isStep: Bool { kind == .setup || kind == .otherDevice || kind == .cleanup }
+    var canClose: Bool { isStep || !stops.isEmpty }
     /// The web app names its pictures the same way.
     var pictureFile: String? {
         picture.flatMap { Bundle.main.path(forResource: $0, ofType: "webp", inDirectory: "sidebar-cards") }
@@ -54,9 +59,14 @@ struct SidebarCard: Identifiable, Equatable {
     private var finished = Set<String>()
     private var requests: [SidebarCard] = []
     private(set) var visible: SidebarCard?
+    private(set) var hiddenStops: [String]
+    private static let hiddenStopsKey = "sidebar.hidden-stops"
     var confirmation: String? { visible?.phase == .done ? visible?.id : nil }
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        hiddenStops = defaults.stringArray(forKey: Self.hiddenStopsKey) ?? []
+    }
 
     func show(_ cards: [SidebarCard]) {
         requests = cards
@@ -74,8 +84,14 @@ struct SidebarCard: Identifiable, Equatable {
     }
 
     func dismiss() {
-        guard let visible, visible.isStep else { return }
-        defaults.set(true, forKey: "sidebar.dismissed." + visible.id)
+        guard let visible, visible.canClose else { return }
+        if visible.isStep {
+            defaults.set(true, forKey: "sidebar.dismissed." + visible.id)
+        } else {
+            hiddenStops = (hiddenStops + visible.stops).suffix(100)
+            defaults.set(hiddenStops, forKey: Self.hiddenStopsKey)
+            requests.removeAll { $0.id == visible.id }
+        }
         show(requests)
     }
 
@@ -83,6 +99,24 @@ struct SidebarCard: Identifiable, Equatable {
         guard confirmation == id else { return }
         finished.insert(id)
         show(requests)
+    }
+}
+
+extension SidebarCard {
+    static func stopped(_ accounts: [ConnectionAccount], hidden: [String]) -> SidebarCard? {
+        func stop(_ account: ConnectionAccount) -> String { "\(account.accountId):\(Int(account.stoppedAt ?? 0))" }
+        let stopped = accounts.filter { $0.isStopped && !hidden.contains(stop($0)) }
+        guard let first = stopped.first else { return nil }
+        let names = ConnectedService.group(stopped).map(\.name)
+        var card = SidebarCard(id: "connections-stopped", kind: .problem, size: .large, picture: "connections-stopped",
+                               title: names.count == 1 ? "\(stopped.count) \(names[0]) accounts stopped" : "\(names.count) services stopped",
+                               line: names.count < 3 ? names.joined(separator: " and ") : names.prefix(2).joined(separator: ", ") + " and \(names.count - 2) more",
+                               pill: "See them", action: .connections(nil), stops: stopped.map(stop))
+        if stopped.count == 1 {
+            card.picture = "connection-stopped"; card.title = "\(names[0]) stopped"; card.line = "Your agents cannot use it"
+            card.pill = "Sign in again"; card.action = .connections(first)
+        }
+        return card
     }
 }
 

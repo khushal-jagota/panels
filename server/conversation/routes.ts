@@ -15,7 +15,11 @@ import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { sendFile } from '../core/http/static.ts';
 import { preview_missing } from '../files/chat_previews.ts';
+import { file_part, requested_part } from '../files/routes.ts';
 import { send_sealed_page } from '../files/sealed_page.ts';
+import { page_of_file_id } from '../shared/message_pages.ts';
+import { declared_client } from '../client_versions/identity.ts';
+import { read_page_answers } from './message_pages/data.ts';
 import { SEALED_PAGE_QUERY } from './logic/file_address.ts';
 import { body_fields, Fields, object } from './http/intake.ts';
 import {
@@ -284,10 +288,26 @@ export function createRecordedConversationRoutes(
       '/conversations/:conversation_id/unread-messages',
       (request) => {
         const { conversation_id } = request.params;
+        const client = declared_client(request.headers['x-panels-client']);
         return found(
           conversation_id,
-          runtime.record.database.read((sql) => read_unread_messages(sql, { conversation_id })),
+          runtime.record.database.read((sql) =>
+            read_unread_messages(sql, { conversation_id }, client),
+          ),
         );
+      },
+    );
+    // What the User sent from a live page, so that each device shows it. Null while nobody answered.
+    app.get<{ Params: { conversation_id: string; page_id: string } }>(
+      '/conversations/:conversation_id/page-answers/:page_id',
+      (request) => {
+        const page = page_of_file_id(request.params.page_id);
+        if (page === null) throw new HttpError(404, 'no such page');
+        return {
+          fields: services.database.read((sql) =>
+            read_page_answers(sql, request.params.conversation_id, page),
+          ),
+        };
       },
     );
     app.get<{ Params: { conversation_id: string; sequence: string } }>(
@@ -414,7 +434,11 @@ export function createConversationRoutes(
       if (machine_id !== null) runtime.record.database.read((sql) => read_machine(sql, machine_id));
       const program = requested.backend_key ?? DEFAULT_BACKEND_INSTANCE_ID;
       const account = runtime.record.database.read((sql) =>
-        account_for_start(sql, { program, account_id: requested.account_id }),
+        account_for_start(sql, {
+          program,
+          account_id: requested.account_id,
+          runs_on: machine_id ?? undefined,
+        }),
       );
       if ('refusal' in account) throw new HttpError(422, account.refusal);
       const start = new ConversationStartRequest({ ...requested, ...account });
@@ -453,6 +477,8 @@ export function createConversationRoutes(
           const files = runtime.core.options.message_files;
           const key = `conversation/${conversation_id}/${stored_file_id}`;
           let path;
+          const page = page_of_file_id(stored_file_id);
+          if (page) await runtime.record.message_pages.keep_if_missing(conversation_id, page);
           try {
             path = files.path_of(conversation_id, stored_file_id);
             await stat(path);
@@ -476,6 +502,8 @@ export function createConversationRoutes(
               reply.header('x-media-height', size.height);
             }
           }
+          const part = requested_part(request);
+          if (part !== undefined) return file_part(path, part);
           // A sent file has no media type of its own, so the address says that this is a page.
           if (SEALED_PAGE_QUERY in (request.query as object))
             return send_sealed_page(reply, createReadStream(path, { encoding: 'utf8' }));
@@ -487,7 +515,8 @@ export function createConversationRoutes(
           reply.header('x-content-type-options', 'nosniff');
           return sendFile(request, reply, path, {
             mime: media_type,
-            cache: 'private, max-age=31536000, immutable',
+            // The copy of a page can still get a picture that arrives later.
+            cache: page ? 'private, no-cache' : 'private, max-age=31536000, immutable',
           });
         },
       });

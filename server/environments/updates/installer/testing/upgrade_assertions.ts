@@ -1028,11 +1028,43 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270220_lessons_not_used(tx) {
+    // The words of each message stay, in their order. An older home has no notes before the update.
+    const has_notes = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_notes'");
+    const notes = has_notes
+      ? [
+          ['sources/notes/two', ['Say "why".', 'Zwei\nZeilen.']],
+          ['sources/notes/none', []],
+        ]
+      : [];
+    for (const [note, words] of notes)
+      tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
+        note as string,
+        JSON.stringify(words),
+      ]);
+    return {
+      read: (sql) => sql.all('SELECT * FROM learning_notes ORDER BY rowid'),
+      expected: notes.map(([note, words]) => ({
+        note,
+        own_words: JSON.stringify(
+          (words as string[]).map((text) => ({ text, answers: '', answered: null })),
+        ),
+        not_used: '[]',
+      })),
+    };
+  },
   ts_20270218_waiting_claims() {
     // The switch is off after the update, so no claim waits.
     return {
       read: (sql) => sql.get('SELECT count(*) AS cards FROM waiting_claims'),
       expected: { cards: 0 },
+    };
+  },
+  ts_20270220_message_pages() {
+    // No message from before the update gets a live page.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS pages FROM conversation_message_pages'),
+      expected: { pages: 0 },
     };
   },
   ts_20270213_project_repositories(tx) {
@@ -1906,6 +1938,43 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270215_cloud_computers(tx) {
+    // Older releases have this table under its earlier name, and their own checks cover the rename.
+    const has_presence = tx.get("SELECT 1 FROM sqlite_schema WHERE name='machine_presence'");
+    if (has_presence) {
+      tx.run(
+        "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('awake','Awake','laptop','jade',0)",
+      );
+      tx.run("INSERT INTO machine_presence(machine_id,last_lease_at_ms) VALUES('awake',5)");
+    }
+    return {
+      read: (sql) => ({
+        presence: sql.all(
+          "SELECT last_lease_at_ms,asleep_since_ms FROM machine_presence WHERE machine_id='awake'",
+        ),
+        boxes: sql.all('SELECT * FROM cloud_computers'),
+        on: sql.all('SELECT * FROM cloud_switch'),
+      }),
+      expected: {
+        presence: has_presence ? [{ last_lease_at_ms: 5, asleep_since_ms: null }] : [],
+        boxes: [],
+        on: [],
+      },
+    };
+  },
+  ts_20270215_private_texts() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS texts FROM connection_private_texts'),
+      expected: { texts: 0 },
+    };
+  },
+  ts_20270216_agent_sign_in_machines() {
+    // Each machine from before the update keeps its own sign-ins.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS machines FROM agent_sign_in_machines'),
+      expected: { machines: 0 },
+    };
+  },
   ts_20270216_check_waits(tx) {
     // A schedule wake that waits is still there, in its place, and nobody waits for checks yet.
     const has_shape = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='manager_schedules'");
@@ -1978,6 +2047,25 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: [],
     };
   },
+  ts_20270217_ticket_machine_index(tx) {
+    // The index is new and every Ticket survives. A search by machine does not read each Ticket.
+    const tickets = (sql: ReadSql) => sql.all('SELECT id,title,stage FROM tickets ORDER BY id');
+    const before = tickets(tx);
+    return {
+      read: (sql) => ({
+        tickets: tickets(sql),
+        plan: sql
+          .all<{ detail: string }>('EXPLAIN QUERY PLAN SELECT id FROM tickets WHERE machine_id=?', [
+            'awake',
+          ])
+          .map((row) => row.detail),
+      }),
+      expected: {
+        tickets: before,
+        plan: ['SEARCH tickets USING INDEX idx_tickets_machine_id (machine_id=?)'],
+      },
+    };
+  },
   // The new tables start empty. No older home could choose what the memory reads.
   ts_20270215_memory_sources() {
     const count = (sql: ReadSql, table: string) =>
@@ -1985,6 +2073,32 @@ const assertions: Record<string, UpgradeAssertion> = {
     return {
       read: (sql) => [count(sql, 'memory_source_accounts'), count(sql, 'memory_source_links')],
       expected: [0, 0],
+    };
+  },
+  ts_20270219_phone_message_keys(tx) {
+    // A registered phone keeps its token and its card, and stays on the direct way.
+    const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
+    if (!has('notification_live_activities')) return { read: () => null, expected: null };
+    tx.run(`INSERT INTO notification_apns_devices
+      (device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at)
+      VALUES('sorrel-phone','owner','50e1','app.example','production',2,10,20)`);
+    tx.run(`INSERT INTO notification_live_activities(device_id,push_to_start_token,update_token,updated_at)
+      VALUES('sorrel-phone','50e2','50e3',20)`);
+    return {
+      read: (sql) =>
+        sql.get(
+          `SELECT device_token,registration_version,message_key,push_to_start_token,update_token,next_attempt_at
+          FROM notification_apns_devices JOIN notification_live_activities USING(device_id)
+          WHERE device_id='sorrel-phone'`,
+        ),
+      expected: {
+        device_token: '50e1',
+        registration_version: 2,
+        message_key: null,
+        push_to_start_token: '50e2',
+        update_token: '50e3',
+        next_attempt_at: null,
+      },
     };
   },
 };
@@ -2003,9 +2117,11 @@ export function require_upgrade_assertions(main: string) {
 }
 
 export function prepare_assertions(tx: TransactionSql, revision: string) {
-  // The command run check takes a snapshot of all attempts after the other fixtures insert theirs.
+  // These checks take a snapshot of all attempts or Tickets after the other fixtures insert theirs.
   const snapshot = (step: { revision: string }) =>
-    Number(step.revision === 'ts_20270112_command_runs');
+    Number(
+      ['ts_20270112_command_runs', 'ts_20270217_ticket_machine_index'].includes(step.revision),
+    );
   const checks = pending(revision)
     .filter((step) => Object.hasOwn(assertions, step.revision))
     .sort((a, b) => snapshot(a) - snapshot(b))

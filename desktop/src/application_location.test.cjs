@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
-const { mkdirSync, mkdtempSync, rmSync } = require('node:fs');
-const { tmpdir } = require('node:os');
+const { lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, symlinkSync } = require('node:fs');
+const { hostname, tmpdir } = require('node:os');
 const Module = require('node:module');
 
 function loadInstallation(electron) {
@@ -135,11 +135,56 @@ test('a second launch brings back the original window without replacing its docu
     show: () => { visible = true; },
     focus: () => { windowFocused = visible && !minimized; },
   };
-  handleWindowActivation(app, () => window, () => reopens++);
+  handleWindowActivation(app, () => window, () => reopens++, 'darwin');
   app.emit('second-instance');
   assert.ok(focused && windowFocused);
   assert.equal(reopens, 0);
   window = null;
   app.emit('second-instance');
   assert.equal(reopens, 1);
+});
+
+test('a second Linux start opens a window again only when the system leaves it behind', t => {
+  const { EventEmitter } = require('node:events');
+  const { handleWindowActivation } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'window_activation.js'));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = Object.assign(new EventEmitter(), { focus: () => {} });
+  let focused = false, calls = [];
+  const window = Object.fromEntries(['hide', 'maximize', 'show', 'focus', 'restore'].map(name => [name, () => { calls.push(name); }]));
+  Object.assign(window, { isMinimized: () => false, isVisible: () => true, isDestroyed: () => false, isMaximized: () => true, isFocused: () => focused });
+  handleWindowActivation(app, () => window, () => {}, 'linux');
+  app.emit('second-instance');
+  t.mock.timers.runAll();
+  assert.deepEqual(calls, ['focus', 'hide', 'maximize', 'show', 'focus']);
+  calls = [];
+  focused = true;
+  app.emit('second-instance');
+  t.mock.timers.runAll();
+  assert.deepEqual(calls, ['focus']);
+});
+
+// The lock names the computer. Real Electron 45 takes the lock of a dead app under any name, and
+// refuses only when the app answers, so a start must never delete a lock.
+function claim(t, { link, answers }) {
+  const folder = mkdtempSync(join(tmpdir(), 'panels-lock-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const lock = join(folder, 'SingletonLock');
+  if (link) symlinkSync(link, lock);
+  const electron = { app: { getPath: () => folder, requestSingleInstanceLock: () => answers.shift() } };
+  const path = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'single_instance.js');
+  const originalLoad = Module._load;
+  Module._load = (request, ...rest) => request === 'electron' ? electron : originalLoad(request, ...rest);
+  try {
+    delete require.cache[path];
+    const claimed = require(path).claimLinuxDataFolder();
+    return { claimed, answers, link: lstatSync(lock, { throwIfNoEntry: false }) && readlinkSync(lock) };
+  } finally { Module._load = originalLoad; }
+}
+
+test('a Linux data folder has one app, and only a real one stops the next start', t => {
+  assert.equal(claim(t, { answers: [true] }).claimed, true);
+  assert.equal(claim(t, { link: `${hostname()}-4242`, answers: [false] }).claimed, false);
+  // The app runs, and the computer has a new name since.
+  assert.deepEqual(claim(t, { link: 'old-name-4242', answers: [false, false] }), { claimed: false, answers: [false], link: 'old-name-4242' });
+  assert.throws(() => claim(t, { answers: [false] }), /cannot use its data folder/);
 });

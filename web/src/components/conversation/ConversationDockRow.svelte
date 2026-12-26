@@ -17,7 +17,7 @@
   } = $props();
 
   const LABELS = { "first-copy": FIRST_COPY, "setting-up": "Setting up", "running-command": "Running command", working: "Working", idle: IDLE, offline: "Machine offline" } as const;
-  let live = $derived(status.kind === "setting-up" || status.kind === "first-copy" || status.kind === "running-command" || status.kind === "working");
+  let live = $derived(status.kind === "setting-up" || status.kind === "first-copy" || status.kind === "running-command" || status.kind === "working" || (status.kind === "cloud" && status.line.since_ms !== null));
   /**
    * A press on the closed dock also reaches the dock, which opens first, so this row must ignore
    * that click.
@@ -30,7 +30,7 @@
   }
   // Focus draws its own working clock in the open conversation. Team and Full do not.
   let saidAbove = $derived(opened && lens === "focus" && status.kind === "working");
-  let words = $derived(status.kind === "waiting" ? waitingWords(status.waitingFor) : LABELS[status.kind]);
+  let words = $derived(status.kind === "waiting" ? waitingWords(status.waitingFor) : status.kind === "cloud" ? status.line.words : LABELS[status.kind]);
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->

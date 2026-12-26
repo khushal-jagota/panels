@@ -9,7 +9,7 @@ import type {
 import type { ConversationBackendKey } from "./wire";
 import type { ProviderOptionDescriptor, SelectProviderOptionDescriptor } from "../usage/contracts/model";
 import type { TranscriptRow } from "./transcript";
-import { messageNotDelivered, refusalSentence } from "./transcript";
+import { messageNotDelivered, refusalSentence, startRefusal } from "./transcript";
 import { latestMessageOutcomes } from "./messageOutcome";
 
 /** Reserve key 1 for one-time approval. A broader grant never inherits that shortcut. */
@@ -175,8 +175,11 @@ export function fateSentence(fate: PromptDeliveryFate): string | null {
       return null;
     case "injected":
       return null;
-    case "refused":
+    case "refused": {
+      const known = startRefusal(fate.reason);
+      if (known !== null) return messageNotDelivered(known.line);
       return messageNotDelivered(refusalSentence(fate.refusal_reason, fate.reason));
+    }
     case "uncertain":
       return "delivery uncertain, do not resend";
     case "suppressed":

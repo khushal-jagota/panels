@@ -66,6 +66,7 @@ export type PromptDeliveryRefusalReason =
   | "recipient_unavailable"
   | "machine_unavailable"
   | "conversation_save_failed"
+  | "page_answered"
   | "home_restarted_before_acceptance"
   | "recipient_conversation_replaced";
 
@@ -506,10 +507,13 @@ export type BackendSnapshot = {
   reports_allowance_usage?: boolean;
 };
 
+export type InstallProgress = { installed_bytes: number; total_bytes: number };
 export type BackendUpdateResult = {
   outcome: "succeeded" | "unchanged" | "failed" | "queued" | "cancelled";
   update_id?: string;
   workers?: number;
+  /** Bytes on the disk. Absent: this install, or an older machine, cannot tell. */
+  progress?: InstallProgress;
   detail: string;
   output_tail: string;
 };
@@ -583,6 +587,8 @@ export type OwnerSendBody = {
   reconciles_sequence?: number;
   /** The stage whose proposal the person was editing. */
   proposal_stage?: import("../../../../server/proposal_editor/contracts").ProposalStage;
+  /** The live page that this message answers. The home takes one answer for each page. */
+  answers_page?: { sequence: number; place: number; fields: import("../htmlAnswers").AnswerFields };
 } & SenderMintedPromptFields;
 
 /** What a conversation started for an owner right now would run on.
@@ -608,6 +614,8 @@ export type ConversationStartValues = {
   reasoning_effort: string | null;
   /** Null: nobody chose an account, so the default runs. */
   account_id?: string | null;
+  /** On a cloud computer. Its cards show no account, and only the first one can run. */
+  runs_on_first_account?: boolean;
 };
 
 /** What happened to a message, and which conversation it happened in.
@@ -764,7 +772,12 @@ export async function advanceOwnerRead(
   return answer.owner_read_through_sequence;
 }
 
-export type OwnerMessage = StoredMessageContent & { sequence: number };
+export type OwnerMessage = StoredMessageContent & {
+  sequence: number;
+  /** The places of its live pages, and of those that have their answer. */
+  pages?: number[];
+  answered_pages?: number[];
+};
 
 export function readUnreadMessages(conversationId: string) {
   return request<{ owner_read_through_sequence: number; messages: OwnerMessage[] }>(

@@ -1522,6 +1522,15 @@ export function tracked_waits(
         detail: `The machine has not fetched a ${row.operation} command`,
         started_at_ms: row.tried_at_ms ?? row.created_at_ms,
       });
+    if (row.operation === 'start' && row.state === 'delivered')
+      waits.push({
+        kind: 'machine_start_unanswered',
+        wait_key: row.command_id,
+        conversation_id: row.conversation_id,
+        machine_id: null,
+        detail: 'The machine took the start of the agent and did not answer',
+        started_at_ms: row.tried_at_ms ?? row.created_at_ms,
+      });
     if (row.operation === 'stop')
       waits.push({
         kind: 'machine_stop_unproven',

@@ -3,9 +3,13 @@ description: Regular Staff is free. You pay your AI company, and you can see and
 ---
 Regular Staff is free. For the agents, you pay only your AI company, on the account that you already have. Regular Staff sends you no bill.
 
-Many agents can use that account much faster than one. You can see how much they use, and you decide how much work they get.
+You can see how much your agents use and how much is left, and you can [get more out of your plan](#get-more-out-of-your-plan).
 
 One thing that you can choose to add costs money elsewhere: a server that you rent to run the agents.
+
+## The same work uses about as much as in any other app
+
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. The Boss and your Managers use a part of it too, for the planning and the checks that you would otherwise do yourself.
 
 ## What you pay, and what runs out
 
@@ -13,12 +17,12 @@ It depends on how you pay your AI company.
 
 | How you pay | What more work does |
 | --- | --- |
-| A fixed plan | The price of the plan stays the same. You reach its limit sooner. If you turned on extra paid use at your AI company, that can add to the price. |
+| A fixed plan | The price of the plan stays the same. The plan has a limit, and **Settings, Usage** shows how much is left. If you turned on extra paid use at your AI company, that can add to the price. |
 | For each use, for example with an API key | The bill grows. **Cost**, below, shows an estimate of it. |
 
-## Why many agents use more
+## What counts
 
-All your agents use your account. [[The Boss]], your [[Managers]] and your [[Workers]] each use some of it, also when a Manager only checks the work of a Worker. They go on while you are away. What you do with the same account outside Regular Staff counts too.
+All your agents use your account: [[The Boss]], your [[Managers]] and your [[Workers]]. They go on while you are away. What you do with the same account outside Regular Staff counts too.
 
 ## When you reach a limit
 
@@ -32,7 +36,7 @@ If you cannot wait, choose another model that still has room in the chat with Th
 
 Open **Settings, Usage, Limits**. It shows how much of each limit is left and when it resets, for Claude, Codex and Antigravity. Press the refresh button to get new figures. The Usage card in the sidebar shows the same.
 
-Look there before you give out a lot of work. For another agent, look at the website of its AI company.
+It tells you how much more work you can give out. For another agent, look at the website of its AI company.
 
 ## See what you used
 
@@ -40,8 +44,9 @@ Look there before you give out a lot of work. For another agent, look at the web
 
 **Cost** is what that use costs at the public price for each use. On a fixed plan, it is not your bill. A model without a known price is left out of the sum.
 
-## Use less
+## Get more out of your plan
 
+- **Use a second AI company.** Claude and Codex each have their own limits, so your staff can use both. [[AI accounts]] shows how.
 - **Give simple work a smaller model.** In Settings, you choose the model for The Boss, for Managers and for each type of Worker. A lower reasoning effort, how long the model thinks, uses less too. For Managers and Workers, the choice applies to new ones.
-- **Give out less work at once.** It does not always lower the total, but it keeps you under a limit that resets after some hours. For work that can wait, open its Ticket and choose **Move to backlog**.
+- **Put the important work first.** If a limit is near, open a Worker that can wait and choose **Move to backlog**. Bring it back after the reset.
 - **Stop a wrong idea early.** Read the plan before the Worker builds it. A wrong plan costs little to correct, and a wrong build uses the work twice. [[Choose what to review]] and [[Write a good Brief]] help.

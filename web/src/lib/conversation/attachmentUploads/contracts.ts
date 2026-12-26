@@ -14,6 +14,8 @@ export type AttachmentUploadStatus = {
   media_type: string | null;
   expires_at: number;
   error: string | null;
+  /** Why a ready video is only a plain file. A server from before this field leaves it out. */
+  notice?: string | null;
 };
 export type AttachmentUploadAdapter = {
   reserve(destination: UploadDestination, file: File, signal: AbortSignal): Promise<AttachmentUploadStatus>;
@@ -36,6 +38,8 @@ export type PendingAttachment = {
   phase: "uploading" | "validating" | "ready" | "failed" | "interrupted";
   receivedBytes: number;
   error?: string;
+  /** Why a ready video is only a plain file, and what the person can do. */
+  notice?: string;
   /** Memory only: never included by the persistence serializer. */
   file?: File;
   /** Browser-local raster preview; never persisted. */
@@ -57,4 +61,6 @@ export type ComposerSendContext = {
   uploads?: PendingAttachment[];
   /** The composer state the send came from, so Edit can put it back. */
   attempt?: import("../../../components/conversation/composer/draftTransaction").ComposerSendAttempt;
+  /** The page that the message answers. Home takes one answer for each page. */
+  answersPage?: import("../wire").OwnerSendBody["answers_page"];
 };

@@ -33,6 +33,8 @@ import UserNotifications
         XCTAssertEqual(reopened.draft(server: "a", id: "text"), "Keep my words")
         XCTAssertNil(reopened.draft(server: "b", id: "text"))
         XCTAssertEqual(try reopened.records(server: "a", kind: "cache").count, LocalStore.cacheLimit)
+        try await reopened.cacheResponse(server: "a", id: "after launch", data: Data([1]))
+        XCTAssertEqual(try reopened.records(server: "a", kind: "cache").count, LocalStore.cacheLimit, "Pages from before the launch count too")
         XCTAssertEqual(try reopened.outgoing.work(server: "a", id: "send")?.message?.senderMessageId, "send")
         XCTAssertNil(try reopened.outgoing.work(server: "b", id: "send"))
     }
@@ -96,8 +98,11 @@ import UserNotifications
         store.saveError = "Couldn’t save on this phone: temporary failure"
         try await store.cacheResponse(server: "a", id: "same", data: Data([1]), updated: Date(timeIntervalSince1970: 3))
         XCTAssertEqual(store.saveError, "Couldn’t save on this phone: temporary failure")
-        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: 3))
-        try await store.cacheResponse(server: "a", id: "same", data: Data([2]), updated: Date(timeIntervalSince1970: 4))
+        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: 1), "The same page is not written again only for its date")
+        let later = 1 + ResponseCacheWriter.unchangedPageDateInterval
+        try await store.cacheResponse(server: "a", id: "same", data: Data([1]), updated: Date(timeIntervalSince1970: later))
+        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: later))
+        try await store.cacheResponse(server: "a", id: "same", data: Data([2]), updated: Date(timeIntervalSince1970: later + 1))
         XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.payload, Data([2]))
         XCTAssertNil(try store.record(server: "b", kind: "cache", id: "same"))
         XCTAssertEqual(store.workRevision, revision)
@@ -3204,6 +3209,34 @@ import UserNotifications
         XCTAssertEqual(outbox.entries(server).count, 2, "A point already sent is not saved again")
     }
 
+    func testAnOpenChatSendsItsNewestReadPointOnceInEachIntervalAndSavesTheRestWhenThePersonLeaves() async throws {
+        let open = Outbox(store: store, openReadInterval: 60)
+        var outbox = open
+        func read(_ through: Int) { open.readOpenChat(owner: .chief, conversationID: "conversation", through: through, api: api) }
+        for through in 1...3 { read(through) }
+        for _ in 0..<200 where OfflineProtocol.state.reads.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3])
+        XCTAssertTrue(outbox.entries(server).isEmpty, "An open chat writes no read points")
+        await outbox.saveOpenReads()
+        XCTAssertEqual(outbox.entries(server).map(\.state), [.sent])
+        XCTAssertEqual(OfflineProtocol.state.reads.count, 1, "A sent point is only saved")
+        read(4)
+        for _ in 0..<200 where OfflineProtocol.state.reads.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        for through in 5...9 { read(through) }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3, 4], "New rows wait for the interval")
+        OfflineProtocol.state.offline = true
+        await outbox.saveOpenReads()
+        await outbox.drain(api: api)
+        outbox = relaunch()
+        XCTAssertEqual(outbox.entries(server).compactMap(\.readThroughSequence).max(), 9, "Review knows it after a relaunch, also with no connection")
+        OfflineProtocol.state.offline = false
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.entries(server).map(\.readThroughSequence), [9], "One sent read point stays for each chat")
+    }
+
     // MARK: Ask answers
 
     private let question = AskAnswer(conversationID: "conversation", request: .userInput(requestID: "request-1"),
@@ -3403,6 +3436,29 @@ import UserNotifications
         XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent. The conversation is not the Ticket's active conversation")
         XCTAssertEqual(OfflineProtocol.state.answers, [operation])
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+    }
+    // The home keeps the first answer to a card. A second one of the same kind is the first that got lost.
+    func testAConnectionAnswerSurvivesALostReplyAndSaysWhenItCameTooLate() async throws {
+        let answer = AskAnswer(conversationID: "conversation", request: .connection(cardID: "cc1", answer: "once"),
+                               questions: [.init(id: "cc1", prompt: "Send email", answers: ["once"], labels: ["Allow once"])])
+        for (fate, state) in [("applied", PendingWork.State.sent), ("refused", .failed)] {
+            OfflineProtocol.state.answerFate = fate
+            var outbox = Outbox(store: store)
+            OfflineProtocol.state.loseResponse = true
+            let operation = try outbox.enqueueAskAnswer(answer, owner: .ticket("ticket"), api: api)
+            await outbox.drain(api: api)
+            outbox = relaunch()
+            await outbox.drain(api: api)
+            XCTAssertEqual(outbox.work(server, id: operation)?.state, state)
+            if state == .failed {
+                XCTAssertEqual(outbox.closedCards["cc1"]?.state, "declined")
+                XCTAssertEqual(outbox.work(server, id: operation)?.note,
+                               "Your answer came too late, so it did not count. This request is closed: You said no. Nothing was sent.")
+            }
+            await outbox.drain(api: api)
+        }
+        XCTAssertEqual(OfflineProtocol.state.answerBodies.map { $0["answer"] as? String }, Array(repeating: "once", count: 4))
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty, "A late answer never becomes a message")
     }
     func testRefusedAskAnswerWithAReceiptSendsNothingMore() async throws {
         let outbox = Outbox(store: store)
@@ -4093,6 +4149,11 @@ private final class OfflineState: @unchecked Sendable {
                 let through = body["through_sequence"] as! Int
                 values.reads.append((String(path.split(separator: "/")[3]), through))
                 return try respond(JSONSerialization.data(withJSONObject: ["owner_read_through_sequence": through]))
+            }
+            if path.hasPrefix("/api/connections/cards/") {
+                values.answerBodies.append(body)
+                let state = values.answerFate == "refused" ? "declined" : "allowed_once"
+                return try respond(Data(#"{"kind":"connection_card","card_id":"cc1","state":"\#(state)","delivery":null,"words":{"title":"Send email in Gmail","line":null,"detail":null,"settled":"\#(state == "declined" ? "You said no. Nothing was sent." : "Allowed once. Sent.")"},"card":{"type":"action","service":"gmail","service_name":"Gmail","account_id":"ca1","account_name":null,"tool":"send_email","input":"{}","outcome":null}}"#.utf8))
             }
             if Self.isAskAnswer(path) {
                 let operationID = body["operation_id"] as! String

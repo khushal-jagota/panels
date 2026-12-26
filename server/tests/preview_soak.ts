@@ -46,7 +46,8 @@ import {
   type ConversationCompositionContext,
   type StartedServer,
 } from '../core/start.ts';
-import { open_executor_link, type ExecutorLinkListener } from '../core/http/executor_link.ts';
+import { open_executor_link } from '../core/http/executor_link.ts';
+import type { PrivateSocket } from '../core/http/private_socket.ts';
 import { OWNER } from '../core/contracts.ts';
 import { bootstrap_application } from '../environments/bootstrap.ts';
 import { seed_shipped_worker_types } from '../worker_types/shipped.ts';
@@ -264,7 +265,7 @@ let registry!: HomeExecutorRegistry;
 let core!: SqliteProcessConversationSystem;
 let bound!: ReturnType<typeof compose_production_backends>;
 let home: StartedServer | undefined;
-let localLink: ExecutorLinkListener | null = null;
+let localLink: PrivateSocket | null = null;
 let cliEnvironment: NodeJS.ProcessEnv;
 async function startHome() {
   let http!: HttpServer;
@@ -834,19 +835,14 @@ try {
           const tunnel = relaySockets.get(preview.generation);
           assert.ok(tunnel);
           tunnel.destroy();
-          const ended = await waitFor(
+          await waitFor(() => relaySockets.get(preview.generation), Boolean);
+          const back = await waitFor(
             () => sample(preview),
-            (value) => value.status === 410,
+            (value) => value.status === 200,
           );
-          const machinePresent = registry.get(peer.machine.id)?.presence.is_present();
-          trace('relay-only-result', {
-            machine: label,
-            reason: ended.state.ended_reason,
-            machinePresent,
-          });
-          assert.ok(ended.state.ended_reason);
-          if (machinePresent)
-            assert.notEqual(ended.state.ended_reason, 'The preview machine disconnected.');
+          assert.equal(back.state.generation, preview.generation);
+          trace('relay-only-result', { machine: label, generation: preview.generation });
+          await stopPreview(preview);
         });
       await scenario('executor restart ' + label, async () => {
         const preview = await freshForScenario(peer, 'executor-restart');

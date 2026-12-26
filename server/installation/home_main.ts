@@ -5,13 +5,8 @@ import { home_install_request } from './logic/home.ts';
 import { install_home } from './home.ts';
 import { production_home_dependencies } from './production.ts';
 import { HOME_COMMAND } from './configuration.ts';
+import { refusal_words } from './refusal_words.ts';
 
-/** A combined failure names its causes, so the refusal says what went wrong. */
-function refusal(error: unknown): string {
-  if (error instanceof AggregateError)
-    return `${error.message} (${error.errors.map(refusal).join('; ')})`;
-  return error instanceof Error ? error.message : String(error);
-}
 export async function home_main(): Promise<number> {
   const child_processes = new ChildProcesses(),
     controller = new AbortController();
@@ -70,7 +65,7 @@ export async function home_main(): Promise<number> {
     console.log('Next steps: see ops/mac-home/installation.md, After the install.');
     return 0;
   } catch (error) {
-    console.error(`Home setup refused: ${refusal(error)}`);
+    console.error(`Home setup refused: ${refusal_words(error)}`);
     return interrupted ? 130 : 1;
   } finally {
     child_processes.seal();

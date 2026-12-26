@@ -38,11 +38,13 @@
     type OwnerSendBody
   } from "../lib/conversation/wire";
   import BriefConfiguration from "../components/BriefConfiguration.svelte";
+  import CloudSetupStep from "../components/cloud/CloudSetupStep.svelte";
   import StageReviewer from "../components/StageReviewer.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
   import InlineEdit from "../components/InlineEdit.svelte";
   import ResourceState from "../components/ResourceState.svelte";
   import TicketLifecycleControls from "../components/TicketLifecycleControls.svelte";
+  import CloudProblemLine from "../components/cloud/CloudProblemLine.svelte";
   import WorkerErrorLine from "../components/WorkerErrorLine.svelte";
   import { WorkerRestart, provideWorkerRestart } from "../lib/workerRestart.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
@@ -399,7 +401,7 @@
             </div>
             {/if}
           </div>
-          {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus savedName={ticket.data?.machine_name} machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
+          {#if masthead.locale === EXTERNAL_LOCALE && !healthyTicket?.cloud}<MachineStatus savedName={ticket.data?.machine_name} machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
           {#if whole && healthyTicket}
           {@const detail = healthyTicket}
           <div class:page-arrives={bodyComesLate}>
@@ -420,6 +422,7 @@
               {/each}
             </div>
           {/if}
+          <CloudProblemLine cloud={detail.cloud} owner={{kind:"ticket",id:detail.id}} machineId={detail.machine_id ?? ""} conversationId={detail.conversation_id} agent={detail.employee_backend} isDone={section?.record.value.terminal} />
           <WorkerErrorLine ticket={detail} restart={workerRestartAction} />
           {#if detail.github_wait}<p class="github-wait" role="status" data-github-wait>{detail.github_wait}. {#if detail.github_wait.includes("sign-in to GitHub")}<ConnectGitHubLink />{:else}It starts by itself after that.{/if}</p>{/if}
           {#if headerError}<ErrorLine error={headerError} />{/if}
@@ -443,6 +446,7 @@
               {#snippet work()}
                 {#if sectionFacts?.agent_state === "running_command"}<p class="command-running" role="status" data-command-running>Running command</p>{/if}
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
+                <CloudSetupStep ticket={detail} />
               {/snippet}
               <TicketStageSection {name} afterFail={afterFailWords(detail, lc.gatedStage[name])} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
                 approval={detail.field_approvals?.[name]} note={detail.sent_back_notes?.[name]} stageState={ticketSectionFieldState(section,sectionFacts ?? {group:"empty"},name)}
@@ -515,6 +519,7 @@
             {historyOwner}
             bind:selectedPastConversationId
             workerSetup={selectedPastConversationId === null ? masthead.worker_setup : null}
+            cloud={selectedPastConversationId === null ? healthyTicket?.cloud : null}
             runningCommand={selectedPastConversationId === null && sectionFacts?.agent_state === "running_command"}
             readOnly={selectedPastConversationId !== null}
             readOnlyNotice={openReview ? reviewNotice : undefined}

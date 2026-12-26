@@ -23,13 +23,15 @@ import type {
   SearchAccess,
   Talk,
 } from '../contracts.ts';
+import { AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
 import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
 import { GBrainClient } from './client.ts';
 import {
   DATABASE_FILES_STOP_SECONDS,
-  NOTES_FOLDER,
+  FIRST_START_BYTES,
+  LATER_START_BYTES,
   PROGRAMS_STOP_SECONDS,
   RESTART_WAITS_SECONDS,
   START_LIMIT_SECONDS,
@@ -45,9 +47,20 @@ import { write_page_types_and_file_store } from './page_types.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { free_port } from '../command.ts';
 import { RecordedProcesses } from './processes.ts';
-import type { MemoryPrograms } from './programs.ts';
+import type { ShippedPrograms } from './programs.ts';
+import { TooLittleRam } from './ram.ts';
 
+/** GBrain got no answer from this model. */
+export class SilentModel extends Error {
+  readonly size: 'small' | 'middle';
+  constructor(size: SilentModel['size']) {
+    super(`The ${size} model did not answer GBrain`);
+    this.size = size;
+  }
+}
 export interface BrainSettings {
+  /** For the setup: both models must answer GBrain before the memory is on. */
+  readonly asks_models?: boolean;
   readonly time_zone: string;
   /** Null keeps the last ones. Searches and saves need no model. */
   readonly models: ChosenModels | null;
@@ -60,9 +73,10 @@ export interface BrainOptions {
   readonly folder: MemoryFolder;
   readonly gbrain_version: string;
   /** Null when the package has none. */
-  readonly programs: MemoryPrograms | null;
+  readonly programs: ShippedPrograms | null;
   readonly children: OwnedChildProcesses;
   readonly home_environment: Readonly<Record<string, string | undefined>>;
+  free_ram(needed_bytes: number, signal: AbortSignal): Promise<number>;
   activity_changed(): void;
 }
 type ProgramName = 'postgres' | 'server' | 'job_worker';
@@ -117,6 +131,17 @@ export class Brain {
     return this.#activity;
   }
 
+  /** Does nothing while GBrain runs. A start without enough RAM stops the whole home from answering. */
+  async check_ram(): Promise<void> {
+    if (this.#running !== null) return;
+    const { folder, gbrain_version, free_ram } = this.#options;
+    const state = this.#state;
+    const is_ready =
+      state?.gbrain_version === gbrain_version && !state.database_is_changing && !folder.loads_copy;
+    const needed = is_ready ? LATER_START_BYTES : FIRST_START_BYTES;
+    const free = await free_ram(needed, this.#closing.signal);
+    if (free < needed) throw new TooLittleRam(free, needed);
+  }
   /** Starts GBrain, or changes only what differs. After a failure, nothing runs. */
   async run(settings: BrainSettings): Promise<void> {
     try {
@@ -124,6 +149,7 @@ export class Brain {
       if (this.#running === null) await this.#start(settings);
       this.#closing.signal.throwIfAborted();
       await this.#configure(this.#running!, settings);
+      if (settings.asks_models) await this.#ask_models(this.#running!);
       if (this.#activity !== 'on') this.#set_activity('on');
     } catch (error) {
       if (!this.#closing.signal.aborted) {
@@ -157,14 +183,17 @@ export class Brain {
     await this.#stop_programs(PROGRAMS_STOP_SECONDS);
     this.#set_activity('off');
   }
-  /** The commands for all who are not the memory itself. */
+  /** The commands for all who are not the memory itself, of those that somebody looked at. */
   async commands(): Promise<readonly MemoryCommandDescription[]> {
     const { agents_client, stopping } = this.#ready();
-    return agents_client.commands(stopping.signal);
+    const commands = await agents_client.commands(stopping.signal);
+    return commands.filter((command) => AGENT_COMMANDS.includes(command.name));
   }
   /** GBrain itself refuses a save outside of `AGENT_FOLDERS`, also when the page has another name. */
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { agents_client, stopping } = this.#ready();
+    if (!AGENT_COMMANDS.includes(name))
+      throw new PlannerError('not_found', 'There is no such command');
     return agents_client.use(name, input, stopping.signal);
   }
   /** On every page. */
@@ -292,7 +321,10 @@ export class Brain {
     if (programs === null) throw new Error('This package has no programs for the memory');
     this.#set_activity('starting');
     folder.make();
+    // Programs of a home that ended suddenly still hold RAM.
     await this.#recorded.end_leftovers();
+    await this.check_ram();
+    await programs.unpack(this.#closing.signal);
     const postgres = new MemoryPostgres(
       folder,
       programs,
@@ -319,6 +351,14 @@ export class Brain {
     // A stop during the start must find the programs.
     this.#running = running;
     await this.#open_database(running, settings);
+  }
+  async #ask_models({ gbrain, models }: RunningBrain): Promise<void> {
+    const sizes = ['small', 'middle'] as const;
+    const answers = await Promise.all(
+      sizes.map((size) => models === null || gbrain.gets_answer(models[size])),
+    );
+    const silent = sizes.find((_, index) => !answers[index]);
+    if (silent) throw new SilentModel(silent);
   }
   #gbrain(
     postgres: MemoryPostgres,
@@ -450,7 +490,8 @@ export class Brain {
       [CLAIMS_SWITCH]: String(settings.suggests_claims),
       'cycle.propose_takes.types': JSON.stringify(CLAIM_PAGE_TYPES),
       'agent.use_gateway_loop': 'true',
-      'dream.patterns.source_slug_prefix': NOTES_FOLDER,
+      // Nothing checks a theme page against the words of the User.
+      'dream.patterns.enabled': 'false',
       'cycle.timezone': settings.time_zone,
       'search.reranker.enabled': String(settings.search?.service === 'voyage'),
       ...(settings.search?.service === 'voyage' && {

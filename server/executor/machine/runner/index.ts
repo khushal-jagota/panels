@@ -130,13 +130,14 @@ export class MachineRunner implements MachineRunnerContract {
       state,
       sources,
       publication,
-      machine_credential: options.machine_credential,
+      secrets: options.secrets,
       supports_agent_turns: options.supports_agent_turns,
       supports_native_timers: options.supports_native_timers,
       confirm_agent_turn: options.confirm_agent_turn,
     });
     const retirement = new MachineRetirement({ native_children: native, state, sources });
     const commands = new MachineCommandService({
+      secrets: options.secrets,
       report_failure: options.native.report_failure,
       incarnation: options.incarnation,
       native_children: native,
@@ -553,6 +554,9 @@ export class MachineRunner implements MachineRunnerContract {
   }
   working_turns() {
     return this.maintenance.working_turns();
+  }
+  works(): boolean {
+    return this.maintenance.works();
   }
   quiesce(signal: AbortSignal) {
     return this.maintenance.quiesce(signal);

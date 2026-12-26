@@ -1,5 +1,4 @@
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -7,9 +6,10 @@ import {
   readdirSync,
   renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import files from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -20,24 +20,28 @@ import { MemoryFolder } from '../folder.ts';
 import { Brain } from './brain.ts';
 import { renew_copy } from './copy.ts';
 import { MemoryPostgres } from './postgres.ts';
+import { FIRST_START_BYTES, LATER_START_BYTES } from './configuration.ts';
+import { DiskIsFull, PACKED_PROGRAMS, shipped_programs } from './programs.ts';
+import { POSTGRES_PROGRAMS, pack_programs } from '../release_programs.ts';
 
 /** Stands in for GBrain and for each program of Postgres. It writes down each call. */
 const PROGRAM = `#!/bin/sh
 name=$(basename "$0")
-echo "$name $*" >> "$(dirname "$0")/calls"
+echo "$name $*" >> "$MARKS/calls"
 case "$name $1" in
   "initdb "*) mkdir -p "$2" ;;
   "postgres "*) exec sleep 600 ;;
-  "pg_isready "*) while [ -e "$(dirname "$0")/starts-slowly" ]; do sleep 0.1; done ;;
+  "pg_isready "*) while [ -e "$MARKS/starts-slowly" ]; do sleep 0.1; done ;;
   "pg_dump "*) while [ "$1" != --file ]; do shift; done; echo dump > "$2"; echo "pg_dump: reading user-defined tables" >&2 ;;
   "pg_restore --data-only") printf 'COPY t (intent, state, recovery) FROM stdin;\na\\342\\200\\250page\tcommitted\t\\\\N\n\\\\.\n' ;;
-  "gbrain apply-migrations") [ ! -e "$(dirname "$0")/cut-off" ] || exit 1 ;;
+  "gbrain apply-migrations") [ ! -e "$MARKS/cut-off" ] || exit 1 ;;
   "gbrain init") mkdir -p "$GBRAIN_HOME/.gbrain"; echo "{}" > "$GBRAIN_HOME/.gbrain/config.json" ;;
   "gbrain auth") echo gbrain_token; echo "Client ID: gbrain_agents"; echo "Client Secret: gbrain_secret" ;;
-  "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$(dirname "$0")/calls" && exit 1; exit 0 ;;
+  "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null}]}' ;;
-  "gbrain sync") if [ -e "$(dirname "$0")/reads-for-hours" ]; then exec sleep 600; fi ;;
+  "gbrain sync") if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
+  "gbrain providers") [ "$6" != litellm:silent ] ;;
   "gbrain call") echo '[{"slug":"a","title":"Shop floor"}]' ;;
   "gbrain takes") case "$GBRAIN_SOURCE $3 $4" in
     "slack-1 --json --limit") echo '[{"id":7,"source_id":"slack-1","page_slug":"a","claim_text":"Rye sells","holder":"brain","weight":0.8,"proposed_at":"2026-12-25T00:00:10Z"}]' ;;
@@ -48,13 +52,15 @@ case "$name $1" in
     *) echo "The page is still being written" >&2; exit 1 ;;
   esac ;;
   "gbrain migrate")
-    [ -e "$(dirname "$0")/service-is-away" ] && exit 1
+    [ -e "$MARKS/service-is-away" ] && exit 1
     echo '{"db_plane":{"model":null},"column_dims":1024,"plan":{"worst_case_authorization":{"usd":1,"prior_debited_usd":0}}}' ;;
   "gbrain serve") exec node -e '
     require("http").createServer(async (request, response) => {
       let body = "";
       for await (const part of request) body += part;
       if (request.url === "/token") return response.end(JSON.stringify({ access_token: body, expires_in: 60 }));
+      const tools = ["search", "search_by_image", "new_in_gbrain"].map((name) => ({ name }));
+      if (body && JSON.parse(body).method === "tools/list") return response.end(JSON.stringify({ result: { tools } }));
       const text = body && JSON.parse(body).params.name + " " + request.headers.authorization;
       response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
     }).listen(Number(process.argv[1]), "127.0.0.1");
@@ -78,32 +84,47 @@ afterEach(async () => {
 });
 function home() {
   const root = mkdtempSync(join(tmpdir(), 'memory-brain-'));
-  const programs = join(root, 'programs');
+  const programs = join(root, 'marks');
   mkdirSync(programs);
-  writeFileSync(join(programs, 'program'), PROGRAM);
-  chmodSync(join(programs, 'program'), 0o700);
-  const program = (name: string) => {
-    if (!existsSync(join(programs, name))) symlinkSync('program', join(programs, name));
-    return join(programs, name);
+  /** The release of this version, with its programs packed as in a real one. */
+  const app = async (version: string) => {
+    const app = join(root, 'apps', version);
+    if (existsSync(app)) return app;
+    const unpacked = join(root, 'unpacked', version);
+    for (const name of [
+      'gbrain/gbrain',
+      ...POSTGRES_PROGRAMS.map((name) => `postgres/bin/${name}`),
+    ]) {
+      mkdirSync(dirname(join(unpacked, name)), { recursive: true });
+      const text = PROGRAM.replace('\n', `\nMARKS=${programs}\n# ${version}\n`);
+      writeFileSync(join(unpacked, name), text, { mode: 0o700 });
+    }
+    mkdirSync(app, { recursive: true });
+    await pack_programs(unpacked, app);
+    return app;
   };
   const folder = new MemoryFolder(join(root, 'planner.db'));
   folder.make();
   writeFileSync(folder.choices_file, '{}');
+  const free_ram = vi.fn(async (_needed_bytes: number, _signal: AbortSignal) => Infinity);
   stops.push(async () => rmSync(root, { recursive: true, force: true }));
   return {
     folder,
+    free_ram,
     cut_off_mark: join(programs, 'cut-off'),
     service_is_away: join(programs, 'service-is-away'),
     starts_slowly: join(programs, 'starts-slowly'),
     reads_for_hours: join(programs, 'reads-for-hours'),
     calls: () => readFileSync(join(programs, 'calls'), 'utf8').split('\n'),
-    brain(gbrain_version: string) {
+    app,
+    async brain(gbrain_version: string) {
       const brain = new Brain({
         folder,
         gbrain_version,
-        programs: { gbrain: program('gbrain'), skills: '', postgres: program },
+        programs: shipped_programs(folder, { PLAN_APP_ROOT: await app(gbrain_version) }),
         children: new ChildProcesses(),
         home_environment: { PATH: process.env.PATH },
+        free_ram,
         activity_changed: () => {},
       });
       stops.unshift(() => brain.stop({ deadline: monotonic_seconds() + 20 }));
@@ -117,14 +138,24 @@ function home() {
 // Risk: a Postgres that starts again during a stop runs on, and holds the database.
 test('a program that ends starts again, and the memory works without a model', async () => {
   const { brain: make, folder, starts_slowly } = home();
-  const brain = make('1');
-  await brain.run(SETTINGS);
+  const brain = await make('1');
+  const silent = { ...SETTINGS.models, middle: { name: 'silent', program: null } };
+  const logged = vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+  await expect(brain.run({ ...SETTINGS, models: silent, asks_models: true })).rejects.toMatchObject(
+    { size: 'middle' },
+  );
+  logged.mockRestore();
+  expect(brain.activity).toBe('off');
+  await brain.run({ ...SETTINGS, asks_models: true });
   const answers = async () => {
     expect((await brain.use('search', {})).text).toMatch(/^search .*client_id=gbrain_agents/);
     const { text } = await brain.use_for_learning('search', {});
     expect(text).toBe('search Bearer gbrain_token');
   };
   await answers();
+  expect((await brain.commands()).map(({ name }) => name)).toEqual(['search']);
+  for (const name of ['search_by_image', 'new_in_gbrain'])
+    await expect(brain.use(name, {})).rejects.toThrow('no such command');
   const recorded = () =>
     JSON.parse(readFileSync(join(folder.root, 'processes.json'), 'utf8')) as {
       processes: [number, string][];
@@ -187,7 +218,7 @@ test('a restored copy loads once, with its notes and a new token', async () => {
     ports.push(await MemoryPostgres.running_port(folder));
   }
   expect(ports).toEqual([5555, null]);
-  await make('1').run(SETTINGS);
+  await (await make('1')).run(SETTINGS);
   expect(calls().join()).not.toContain('pg_ctl');
   expect(existsSync(record)).toBe(false);
   expect(readFileSync(join(folder.pages, 'note.md'), 'utf8')).toBe('restored');
@@ -213,7 +244,7 @@ test('a restored copy loads once, with its notes and a new token', async () => {
 // Risk: claims use tokens while they are off, never come from outside, or a lost answer looks saved.
 test('a reading adds its source once, and a stop ends it', async () => {
   const { brain: make, folder, calls, reads_for_hours } = home();
-  const brain = make('1');
+  const brain = await make('1');
   await brain.run(SETTINGS);
   const nights = () => calls().filter((call) => call.startsWith('gbrain dream'));
   await brain.night();
@@ -264,28 +295,61 @@ test('a reading adds its source once, and a stop ends it', async () => {
 // Risk: a new GBrain changes the only database, so the older Panels cannot open it any more.
 // Risk: the notes from after the update are gone on the way back.
 test('a new version copies the database first, and the older version gets that copy back', async () => {
-  const { brain: make, folder, calls, cut_off_mark } = home();
+  const { app, brain: make, folder, calls, cut_off_mark, free_ram } = home();
   const note = join(folder.pages, 'note.md');
   const mark_of_owner = join(folder.pages, '.gbrain-owner.json');
   const run = async (version: string) => {
-    const brain = make(version);
+    const brain = await make(version);
     await brain.run(SETTINGS);
     await brain.stop();
   };
+  // A start without room freezes a small home, so then nothing starts, first and later.
+  const refused = async (version: string, needed_bytes: number) => {
+    free_ram.mockResolvedValueOnce(needed_bytes - 1);
+    await expect(run(version)).rejects.toMatchObject({
+      free_bytes: needed_bytes - 1,
+      needed_bytes,
+    });
+  };
+  await refused('1', FIRST_START_BYTES);
+  expect(existsSync(folder.programs)).toBe(false);
+  expect(existsSync(folder.database)).toBe(false);
   await run('1');
+  await refused('1', LATER_START_BYTES);
+  const unpacked = () => readdirSync(folder.programs);
+  const [first] = unpacked();
   writeFileSync(note, 'old');
   const mail = join(folder.clones, 'gmail-1/mail.md');
   mkdirSync(dirname(mail), { recursive: true });
   writeFileSync(mail, 'old');
+  await refused('2', FIRST_START_BYTES);
+  expect(unpacked()).toEqual([first]);
+  // A broken file or a full disk leaves only the old programs, and nothing of a sudden stop stays.
+  const packed = join(await app('2'), PACKED_PROGRAMS);
+  const whole = readFileSync(packed);
+  mkdirSync(join(folder.programs, '.unfinished/gbrain'), { recursive: true });
+  for (const broken of [whole.subarray(0, -9), Buffer.concat([whole, whole])]) {
+    writeFileSync(packed, broken);
+    await expect(run('2')).rejects.toThrow();
+    expect(unpacked()).toEqual([first]);
+  }
+  writeFileSync(packed, whole);
+  const disk = vi.spyOn(files, 'statfs').mockResolvedValue({ bavail: 1, bsize: 1 } as never);
+  syncBuiltinESMExports();
+  await expect(run('2')).rejects.toThrow(DiskIsFull);
+  expect(unpacked()).toEqual([first]);
+  disk.mockRestore();
+  syncBuiltinESMExports();
   // A full disk, for example: without a whole copy nothing changes, and no half copy stays.
   renameSync(folder.choices_file, `${folder.choices_file}.away`);
-  await expect(make('2').run(SETTINGS)).rejects.toThrow('ENOENT');
+  await expect((await make('2')).run(SETTINGS)).rejects.toThrow('ENOENT');
   expect(existsSync(`${folder.copy_before_update}.new`)).toBe(false);
   expect(folder.read_state()).toMatchObject({ gbrain_version: '1', database_is_changing: false });
   expect(calls().join()).not.toContain('apply-migrations');
   renameSync(`${folder.choices_file}.away`, folder.choices_file);
   const updated_at = Math.floor(Date.now() / 1000);
   await run('2');
+  expect(unpacked()).toEqual([expect.not.stringContaining(first!)]);
   const steps = calls().filter((call) => /copy-before-update|apply-migrations/.test(call));
   expect(steps).toEqual([
     expect.stringMatching(/^pg_dump/),
@@ -296,6 +360,7 @@ test('a new version copies the database first, and the older version gets that c
   writeFileSync(mail, 'read by the new version');
   expect(folder.read_state()?.went_back_to).toBeUndefined();
   await run('1');
+  expect(unpacked()).toEqual([first]);
   expect(folder.read_state()?.went_back_to).toBeGreaterThanOrEqual(updated_at);
   expect(readFileSync(note, 'utf8')).toBe('old');
   expect(readFileSync(mail, 'utf8')).toBe('old');
@@ -313,7 +378,7 @@ test('a new version copies the database first, and the older version gets that c
   writeFileSync(note, 'saved just before the update');
   writeFileSync(mark_of_owner, 'this home');
   writeFileSync(cut_off_mark, '');
-  await expect(make('2').run(SETTINGS)).rejects.toThrow('apply-migrations');
+  await expect((await make('2')).run(SETTINGS)).rejects.toThrow('apply-migrations');
   rmSync(cut_off_mark);
   writeFileSync(note, 'half changed');
   await run('1');
@@ -378,7 +443,7 @@ test('a copy waits for unfinished work and for another copy, and a failed one le
 // Risk: GBrain opens the database while it still holds the search data of another service.
 test('another search service gets all pages once, and one that is away stops nothing', async () => {
   const { brain: make, folder, calls, service_is_away } = home();
-  const brain = make('1');
+  const brain = await make('1');
   const moves = () => calls().filter((call) => /migrate.*--yes|^gbrain serve/.test(call));
   const search = (service: 'voyage' | 'openai', key: string) =>
     brain.run({ ...SETTINGS, search: { service, key, address: 'http://127.0.0.1:1/v1' } });

@@ -1,57 +1,88 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import type { ActionAnswer, ActionRequest, BuiltInScript } from '../connections/contracts.ts';
-import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import { create_connections } from '../connections/compose.ts';
+import type { Connector } from '../connections/connector/process.ts';
+import type { ConnectionAccount } from '../shared/connections.ts';
+import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
+import { loadConfig } from '../core/config.ts';
+import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import type { OutsidePage, OutsideSource } from '../memory/contracts.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
-import type { MemorySourcesRuntime } from './index.ts';
 import { MemorySources } from './index.ts';
 import { failed_items, read_service, ServiceRefused } from './readers/index.ts';
 import type { AskService } from './readers/index.ts';
 
 afterEach(() => void vi.useRealTimers());
-// The accounts and the services here are invented. Connections has its own tests for the approval.
+// The services here are invented. The accounts and their approvals are the ones of Connections.
 const START = Date.parse('2026-12-24T12:00:00Z') / 1000;
 type Answers = (tool: string | null, input: Record<string, unknown>) => unknown;
-function home(answers: Answers) {
-  const { database } = setup();
-  const accounts = new Map<string, Record<string, unknown>>();
-  const approved = new Set<string>();
-  const connect = (account_id: string, service: string, name: string, auth_type = 'oauth2') => {
-    accounts.set(account_id, {
-      ...{ account_id, service, service_name: service, name, auth_type, state: 'active' },
-    });
-    database.write((tx) =>
-      tx.run(
-        `INSERT OR IGNORE INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at)
-        VALUES(?,?,?,?,?,'changes','active',1,1)`,
-        [account_id, service, service, service, auth_type],
-      ),
-    );
+const TOOLS = [
+  ...['list_calls', 'list_contacts', 'list_conversations', 'list_messages'],
+  ...['list_phone_numbers', 'user_lookup_me'],
+].map((name) => ({ name, description: name, operationType: 'read', inputSchema: {} }));
+/** Answers as the connector does. */
+function invented_connector(answers: Answers) {
+  const logins: Array<Record<string, unknown>> = [];
+  const said = (status: number, body: object, refusal: object | null = null) =>
+    ({ status, body: JSON.stringify(body), refusal, unanswered: false }) as Awaited<
+      ReturnType<Connector['call']>
+    >;
+  const call: Connector['call'] = async (_, { method, path, body }) => {
+    const sent = body === null ? {} : JSON.parse(body);
+    const service = path.split('/')[3]!;
+    const data = (value: unknown) => said(200, { success: true, data: value });
+    if (path.startsWith('/api/providers/')) return said(200, { actions: TOOLS });
+    if (path.endsWith('/connect/api-key')) {
+      const { person, authType } = sent.extra;
+      const id = `login-${logins.length}`;
+      const login = { id, service, authType, alias: id, status: 'active' };
+      logins.push({ ...login, displayName: person, providerAccountId: person ?? 'unknown' });
+      return data(logins.at(-1));
+    }
+    if (path === '/v1/connections') return data(logins);
+    if (path.startsWith('/v1/connections/by-id/'))
+      return data(logins.find(({ id }) => path.endsWith(`/${String(id)}`)));
+    if (method === 'DELETE') return said(200, {});
+    if (method !== 'POST') throw new Error(`unexpected ${method} ${path}`);
+    // X says how long it wants to rest, and Quo does not.
+    const is_direct = path.startsWith('/v1/proxy/');
+    const tool = is_direct ? null : path.split('.').at(-1)!;
+    const answer = await answers(tool, is_direct ? sent : sent.input);
+    return answer instanceof ServiceRefused
+      ? said(
+          429,
+          { success: false, errorCode: 'rate_limited', message: answer.message },
+          { status: 429, retry_after: is_direct ? '7200' : null },
+        )
+      : data(answer);
   };
-  const connections = {
-    accounts: {
-      list: () => [...accounts.values()],
-      show: (id: string) => accounts.get(id)!,
-      person: (id: string) => String(accounts.get(id)!.name),
-    },
-    permissions: {
-      built_in_is_approved: (_: ReadSql, id: string) => approved.has(id),
-      approve_built_in: (_: TransactionSql, id: string, __: BuiltInScript, covers: string) => {
-        expect(covers).toBe('reading');
-        approved.add(id);
-      },
-      take_back_built_in: (_: TransactionSql, id: string) => approved.delete(id),
-    },
-    run: async (_: BuiltInScript, { account, tool, input }: ActionRequest) => {
-      if (!approved.has(account)) throw new PlannerError('agent_forbidden', 'not approved');
-      const result = answers(tool, input);
-      if (result instanceof ServiceRefused)
-        return { state: 'failed', message: 'slow', status: 429, headers: {} } as never;
-      return (tool ? { state: 'done', result } : result) as ActionAnswer;
-    },
-  } as unknown as MemorySourcesRuntime['connections'];
+  return { call, rest: async () => {}, stop: async () => {} };
+}
+function home(answers: Answers) {
+  const { core, database, database_path } = setup();
+  const db_path = `${database_path}.home/db.sqlite`;
   let now = START;
+  const connections = create_connections(
+    {
+      ...{ database, core, now: () => now },
+      config: Object.assign(loadConfig(undefined, { PLAN_TEST_MODE: '1' }), { db_path }),
+      writes: new ConversationHttpWriteScope(),
+      child_processes: new ChildProcesses(),
+      saved_keys: saved_keys_at(database, db_path),
+    },
+    {},
+    () => invented_connector(answers),
+  );
+  /** Without a person, the service does not say whose account it is. */
+  const connect = async (
+    service: string,
+    person: string | null,
+    { authType = 'oauth2', again }: { authType?: string; again?: ConnectionAccount } = {},
+  ) =>
+    await connections.accounts.connect_with_fields({
+      ...{ service, account_id: again?.account_id ?? null, mcp_address: null },
+      ...{ auth_type: 'api_key', fields: { apiKey: 'invented', person, authType } as never },
+    });
   const sources = new MemorySources({ database, connections, now: () => now });
   /** The timer of the reading fires once after this time. */
   const wait = async (minutes: number) => {
@@ -59,7 +90,7 @@ function home(answers: Answers) {
     vi.advanceTimersByTime(60_000);
     await sources.settled();
   };
-  return { sources, connect, approved, wait };
+  return { sources, connect, wait };
 }
 
 // Risk: the memory reads a channel that the person did not choose, or the channels of the person
@@ -68,37 +99,58 @@ test('a person chooses accounts, channels and links, and a new person starts aga
   const channel = (channelId: string, isMember = true) => ({
     ...{ channelId, isMember, name: channelId.toLowerCase(), isPrivate: channelId === 'C2' },
   });
-  const { sources, connect, approved } = home((_, { cursor }) =>
-    cursor
+  let signs_in = async () => {};
+  const { sources, connect, wait } = home(async (tool, { cursor }) => {
+    if (tool === 'list_phone_numbers') return { data: [{ id: 'P1', name: 'Office' }] };
+    if (tool === 'list_messages') {
+      await signs_in();
+      return { data: [{ createdAt: '2026-12-24T10:00:00Z', direction: 'outgoing', text: 'Hi' }] };
+    }
+    await signs_in();
+    return cursor
       ? { conversations: [channel('C2')] }
-      : { conversations: [channel('C1'), channel('C3', false)], nextCursor: 'more' },
-  );
-  connect('person', 'slack', 'Northwind');
-  connect('bot', 'slackbot', 'Northwind');
-  connect('key', 'slack', 'Northwind', 'api_key');
-  connect('notes', 'notion', 'Northwind');
-  const row = (id: string) => sources.view().accounts.find(({ account_id }) => account_id === id);
-  expect(row('notes')).toBeUndefined();
-  expect(row('key')).toMatchObject({ learns: false, needs_sign_in: true });
-  for (const account_id of ['notes', 'key'])
+      : {
+          conversations: [channel('C1'), channel('C3', false)],
+          nextCursor: 'more',
+          data: [{ id: 'T1', phoneNumberId: 'P1', participants: ['+15550100'] }],
+        };
+  });
+  const person = await connect('slack', 'Northwind');
+  const bot = await connect('slackbot', 'Northwind');
+  const key = await connect('slack', 'Contoso', { authType: 'api_key' });
+  const notes = await connect('notion', 'Northwind');
+  const row = (of: ConnectionAccount) =>
+    sources.view().accounts.find(({ account_id }) => account_id === of.account_id);
+  expect(row(notes)).toBeUndefined();
+  expect(row(key)).toMatchObject({ learns: false, needs_sign_in: true });
+  for (const { account_id } of [notes, key])
     await expect(sources.change({ account_id, learns: true })).rejects.toThrow('cannot');
 
-  for (const account_id of ['person', 'bot']) await sources.change({ account_id, learns: true });
-  expect(row('person')).toMatchObject({ learns: true, needs_sign_in: false, channels: 0 });
-  expect(row('bot')).toMatchObject({ learns: true, channels: 2 });
-  await sources.change({ account_id: 'person', channels: ['C2'] });
-  expect(await sources.channels('person')).toEqual([
+  for (const { account_id } of [person, bot]) await sources.change({ account_id, learns: true });
+  expect(row(person)).toMatchObject({ learns: true, needs_sign_in: false, channels: 0 });
+  expect(row(bot)).toMatchObject({ learns: true, channels: 2 });
+  await sources.change({ account_id: person.account_id, channels: ['C2'] });
+  expect(await sources.channels(person.account_id)).toEqual([
     { channel_id: 'C1', name: 'c1', private: false, chosen: false },
     { channel_id: 'C2', name: 'c2', private: true, chosen: true },
   ]);
-  await sources.change({ account_id: 'person', learns: false });
-  await sources.change({ account_id: 'person', learns: true });
-  expect(row('person')).toMatchObject({ channels: 1 });
+  await sources.change({ account_id: person.account_id, learns: false });
+  await sources.change({ account_id: person.account_id, learns: true });
+  expect(row(person)).toMatchObject({ channels: 1 });
   // Connections forgets the approval when another person signs in.
-  approved.delete('person');
-  connect('person', 'slack', 'Another company');
-  await sources.change({ account_id: 'person', learns: true });
-  expect(row('person')).toMatchObject({ learns: true, channels: 0 });
+  const other = await connect('slack', null, { again: person });
+  expect(other.account_id).toBe(person.account_id);
+  expect(row(person)).toMatchObject({ learns: false });
+  await sources.change({ account_id: person.account_id, learns: true });
+  expect(row(person)).toMatchObject({ learns: true, channels: 0 });
+  // Another person signs in to the bot while its channels come.
+  signs_in = async () => {
+    signs_in = async () => {};
+    await connect('slackbot', null, { again: bot });
+  };
+  await connect('slackbot', null, { again: bot });
+  await sources.change({ account_id: bot.account_id, learns: true });
+  expect(row(bot)).toMatchObject({ learns: false, channels: 0 });
 
   for (const add_link of ['northwind.example/blog', 'https://www.youtube.com/@northwind'])
     await sources.change({ add_link });
@@ -110,8 +162,38 @@ test('a person chooses accounts, channels and links, and a new person starts aga
   ]);
   for (const add_link of ['file:///etc/passwd', 'words', 'https://youtube.com/watch?v=1'])
     await expect(sources.change({ add_link })).rejects.toThrow('Enter');
-  await sources.change({ remove_link: links[0]!.link_id });
-  expect(sources.view().links).toHaveLength(1);
+  for (const { link_id } of links) await sources.change({ remove_link: link_id });
+  expect(sources.view().links).toEqual([]);
+
+  // Quo does not say who this is. Another person signs in while a reading waits for an answer.
+  for (const { account_id } of [person, bot]) await sources.change({ account_id, learns: false });
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const first = await connect('quo', null, { authType: 'api_key' });
+  const { account_id } = first;
+  const saved: string[] = [];
+  const read = async ({ id, from }: OutsideSource) => {
+    if ('pages' in from) saved.push(...from.pages.map(() => id));
+  };
+  sources.start(() => ({ time_zone: 'UTC', read }));
+  await sources.change({ account_id, learns: true });
+  await wait(1);
+  expect(saved).toHaveLength(1);
+  // The switch alone changes no person.
+  for (const learns of [false, true]) await sources.change({ account_id, learns });
+  signs_in = async () => {
+    signs_in = async () => {};
+    await connect('quo', null, { authType: 'api_key', again: first });
+    await sources.change({ account_id, learns: true });
+  };
+  await wait(300);
+  expect(new Set(saved).size).toBe(1);
+  const before = saved.length;
+  await wait(300);
+  expect(saved.length).toBeGreaterThan(before);
+  expect(new Set(saved.slice(before)).size).toBe(1);
+  expect(saved.at(-1)).not.toBe(saved[0]);
+  await sources.close();
 });
 
 // Risk: a post or a message is lost when a page was not saved, or comes again and again, or the
@@ -124,15 +206,11 @@ test('X and Quo are read on their times, and again when a page was not saved', a
   let messages_left = Infinity;
   const x = (endpoint: unknown, query: Record<string, string>) => {
     asked.push(query);
-    if (refused)
-      return { state: 'failed', message: 'slow', status: 429, headers: { 'retry-after': '7200' } };
+    if (refused) return new ServiceRefused('slow down', 429);
     const post = { id: '7', author_id: '1', created_at: '2026-12-24T09:00:00Z', text: 'We open.' };
     const own = endpoint === '/users/1/tweets' && !query.since_id;
     const data = own ? { data: [post] } : {};
-    return {
-      state: 'done',
-      result: { status: 200, data: { ...data, meta: own ? { newest_id: '7' } : {} } },
-    };
+    return { status: 200, data: { ...data, meta: own ? { newest_id: '7' } : {} } };
   };
   const quo: Record<string, unknown> = {
     list_phone_numbers: { data: [{ id: 'P1', name: 'Office' }] },
@@ -164,8 +242,8 @@ test('X and Quo are read on their times, and again when a page was not saved', a
       return new ServiceRefused('slow down', 429);
     return quo[tool];
   });
-  connect('x', 'twitter', 'Mira');
-  connect('quo', 'quo', 'Northwind', 'api_key');
+  const { account_id: x_id } = await connect('twitter', 'Mira');
+  const { account_id: quo_id } = await connect('quo', 'Northwind', { authType: 'api_key' });
   const pages: OutsidePage[] = [];
   let memory: 'off' | 'full' | 'on' = 'off';
   const read = async ({ from }: OutsideSource) => {
@@ -173,7 +251,7 @@ test('X and Quo are read on their times, and again when a page was not saved', a
     if ('pages' in from) pages.push(...from.pages);
   };
   sources.start(() => (memory === 'off' ? null : { time_zone: 'UTC', read }));
-  await sources.change({ account_id: 'x', learns: true });
+  await sources.change({ account_id: x_id, learns: true });
   await wait(1);
   expect(asked).toEqual([]);
   memory = 'full';
@@ -209,8 +287,8 @@ test('X and Quo are read on their times, and again when a page was not saved', a
   // X charges for this answer.
   expect(asked_who).toBe(1);
 
-  await sources.change({ account_id: 'x', learns: false });
-  await sources.change({ account_id: 'quo', learns: true });
+  await sources.change({ account_id: x_id, learns: false });
+  await sources.change({ account_id: quo_id, learns: true });
   await wait(1);
   expect(pages).toEqual([
     {

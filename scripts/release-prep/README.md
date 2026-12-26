@@ -38,7 +38,7 @@ If that job fails, the release is public and stands. First installs can still ge
 
 ## Rehearsal scripts
 
-These scripts rehearse a release on a private copy of live. The release prep Worker type (`panels-worker-release-prep`) uses them. Several hold paths and names from the VPS or from one rehearsal, so read a script before you run it.
+These scripts rehearse a release on a private copy of live. The Ticket that prepares a release uses them. Several hold paths and names from the VPS or from one rehearsal, so read a script before you run it.
 
 The method: copy live read-only (`copy_and_sanitize.py`), admit the hosted build (`unpack_and_admit.ts`), launch the copy on a private port (`launch_copy.sh`), time the schema steps and snapshot flow, check readiness and owner sends, load the largest conversations in a browser (`browser_check.mjs`), compare live before and after (`live_snapshot.py`, `compare_live.py`), stop by exact PID (`stop_copy.py`), and write the report. `make_report.py` is specific to one old rehearsal.
 

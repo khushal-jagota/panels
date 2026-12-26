@@ -16,7 +16,7 @@ The two numbers come from different places and do not mix. Recorded usage comes 
  transcripts of each machine ─► machine summary ─► server merge ─► totals and charts
 ```
 
-The Tokens tab also shows what [Self-improving staff](memory.md) used, on a line of its own. It is not in the totals. The number comes from GBrain's own record.
+The Tokens tab also shows what [Self-improving staff](memory.md) used, on a line of its own. It is not in the totals. The number comes from GBrain's own record and from our own count of the agents that learn.
 
 ## Allowance and spend
 

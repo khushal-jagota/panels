@@ -60,10 +60,15 @@ export function setupState({ choices, activity, problem }: MemoryView): SetupSta
   if (choices.enabled || activity === "starting") return "starting";
   return problem ? "failed" : "unfinished";
 }
+/** Rounded so that the two never look the same. */
+export const freeRam = ({ free_bytes, needed_bytes }: Extract<MemoryProblem, { kind: "too_little_ram" }>): string =>
+  `It has ${(Math.floor(free_bytes / 1e8) / 10).toFixed(1)} GB of free memory (RAM), and this needs ${(Math.ceil(needed_bytes / 1e8) / 10).toFixed(1)} GB.`;
 export function setupFailure(problem: MemoryProblem | null): string {
   if (problem?.kind === "did_not_answer") return `${problem.agent_label} did not answer on the home machine. Nothing was read.`;
   if (problem?.kind === "signed_out") return `${problem.agent_label} is not signed in on the home machine. Nothing was read.`;
   if (problem?.kind === "no_model") return "An agent does not have the chosen model now. Nothing was read.";
+  if (problem?.kind === "disk_is_full") return "The home machine does not have enough free disk space. The memory needs 1 GB. Nothing was read.";
+  if (problem?.kind === "too_little_ram") return `The home machine is too full now. ${freeRam(problem)} Nothing was started.`;
   return "The memory could not start. Nothing was read.";
 }
 

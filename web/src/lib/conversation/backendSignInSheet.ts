@@ -21,6 +21,7 @@ import {
   submitBackendSignInReturnUrl,
   ConversationWireError,
   type BackendSignIn,
+  type InstallProgress,
   type ConversationBackendKey
 } from "./wire";
 
@@ -29,7 +30,7 @@ export type SheetAction = "sign_in" | "sign_out" | "switch";
 export type SheetMachine = { machineId: string; name: string; install?: boolean };
 export type StepStatus = "queued" | "installing" | "signing_out" | "signing_in" | "done" | "failed";
 /** `installFailed`: the machine still has no such agent, so the person can try it again. */
-export type SheetStep = SheetMachine & { status: StepStatus; detail: string | null; installFailed?: boolean };
+export type SheetStep = SheetMachine & { status: StepStatus; detail: string | null; progress?: InstallProgress; installFailed?: boolean };
 export type SheetState = {
   steps: SheetStep[];
   current: number | null;
@@ -43,7 +44,8 @@ export type SheetPorts = {
   machine(machineId: string): Pick<SignInPorts, "start" | "read" | "cancel" | "submitReturnUrl">;
   signOut(backendKey: ConversationBackendKey, machineId: string): Promise<unknown>;
   /** Installs the agent. Rejects with what to do next. Stops waiting once `left` is true. */
-  install(backendKey: ConversationBackendKey, machineId: string, left: () => boolean): Promise<void>;
+  install(backendKey: ConversationBackendKey, machineId: string, left: () => boolean,
+    tell: (progress: InstallProgress | undefined) => void): Promise<void>;
   reloadCards(machineId: string): Promise<void>;
   setTimer(run: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
@@ -59,9 +61,13 @@ export function createSheetPorts(reloadCards: (machineId: string) => Promise<voi
       submitReturnUrl: (key, sessionId, text) => submitBackendSignInReturnUrl(key, sessionId, text, id, accountId)
     }),
     signOut: (key, id) => signOutBackend(key, id, accountId),
-    install: (key, id, left) => {
+    install: (key, id, left, tell) => {
       const installId = crypto.randomUUID();
-      return installAgent(() => installBackend(key, id, installId), left);
+      return installAgent(async () => {
+        const answer = await installBackend(key, id, installId);
+        tell(answer.progress);
+        return answer;
+      }, left);
     },
     reloadCards,
     setTimer: (run, ms) => setTimeout(run, ms),
@@ -306,7 +312,7 @@ export class BackendSignInSheet {
     if (this.action === "sign_in" && step.install) {
       this.putStep(index, { status: "installing", detail: null });
       try {
-        await this.ports.install(this.backendKey, step.machineId, () => this.left);
+        await this.ports.install(this.backendKey, step.machineId, () => this.left, progress => this.putStep(index, { progress }));
       } catch (problem) {
         this.putStep(index, { status: "failed", installFailed: true, detail: `Not installed. ${sentenceFor(problem)}` });
         await this.reload(step.machineId);

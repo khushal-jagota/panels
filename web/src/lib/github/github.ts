@@ -7,6 +7,7 @@ export type GitHubPrograms = {
   gh_installed: boolean;
   /** A Mac without Git, which Apple's tools can install. */
   apple_tools?: true;
+  git_command?: string;
 };
 export type GitHubRepository = {
   /** `owner/name` */

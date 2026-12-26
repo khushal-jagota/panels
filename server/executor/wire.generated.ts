@@ -407,6 +407,7 @@ export type LeaseReply = {
   agent_started_turns?: boolean;
   away_after_seconds: number;
   connections_copy?: string;
+  home_sign_ins?: boolean;
   mailbox_high_sequence: number;
   native_timers?: boolean;
   server_move?: ServerMoveNotice | null;
@@ -419,6 +420,7 @@ export type LeaseRequest = {
   backend_installs?: boolean;
   brings_homes?: boolean;
   brings_ticket_files?: boolean;
+  can_sleep?: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
@@ -696,6 +698,7 @@ export type TurnEnded = {
   ending: ConversationTurnEnding;
   error_summary?: string | null;
   model_not_found?: boolean;
+  sign_in_needed?: boolean;
   standard_error_tail?: string | null;
 };
 export type TurnToken = { conversation_id: string; turn_number: number };

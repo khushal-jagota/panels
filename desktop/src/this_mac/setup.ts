@@ -7,12 +7,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { access, constants, lstat, mkdtemp, realpath, rm, stat } from 'node:fs/promises';
+import { access, constants, lstat, mkdtemp, open, realpath, rm, stat, statfs } from 'node:fs/promises';
 import { homedir, release as kernelRelease, tmpdir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { Readable, Transform } from 'node:stream';
-import type { ReadableStream } from 'node:stream/web';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as wait } from 'node:timers/promises';
 import { createGunzip } from 'node:zlib';
 import type { ThisMacSetupView } from '../bridge';
 import { findMacRelease, installationFile, macReleaseAtFixedAddress, PACKAGE_LIMITS, REPOSITORY_API, type MacPackage, type MacRelease } from './release';
@@ -37,6 +37,17 @@ const OFFLINE_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'ENETDOW
 /** The first line of an installer after its last step. The lines from there on are for a terminal. */
 const INSTALLED_LINE = /^(Installed Regular Staff at |Machine joined\.)/;
 const LOGIN_SHELL_SECONDS = 10;
+/** After this long without data, the page says that there is no connection. */
+const SAY_NO_CONNECTION_MS = 8_000;
+/** After this long without data, a new request replaces the one that waits. */
+const ASK_AGAIN_MS = 15_000;
+const BETWEEN_REQUESTS_MS = 3_000;
+const GIVE_UP_MS = 5 * 60_000;
+const SILENCE_STEP_MS = 500;
+/** What the release's installer keeps free: ARCHIVE_SPACE_RESERVE_BYTES in server/environments/release/configuration.ts. */
+const KEPT_FREE_BYTES = 1024 ** 3;
+/** An install holds the archive and three unpacked copies at its highest point, each about 3.3 times the download. */
+const INSTALL_SPACE_PER_DOWNLOADED_BYTE = 11;
 /** How long a quit waits for the installer to stop. */
 export const SETUP_STOP_LIMIT_MS = 15_000;
 /** macOS holds a Unix socket path in 104 bytes, its end byte included. */
@@ -55,6 +66,10 @@ export function installFolderPathTooLong(root: string): string | null {
 
 /** GitHub gave no answer or refused. It did not give wrong content. */
 class NotGiven extends Error {}
+/** GitHub refused, but the same request can work a moment later. */
+class RefusedForNow extends NotGiven {}
+/** The line went away in the middle of the download. The cause is for the person. */
+class LineLost extends Error {}
 
 async function orNull<T>(answer: Promise<T>): Promise<T | null> {
   try { return await answer; } catch (error) {
@@ -83,14 +98,17 @@ export interface HomeToJoin {
   grant(): Promise<{ home_url: string; machine_id: string; credential: string }>;
 }
 
+const macIsTooOld = () =>
+  process.platform === 'darwin' && Number(kernelRelease().split('.')[0]) < MINIMUM_DARWIN_MAJOR;
+
 function refuseOldMac(): void {
-  if (Number(kernelRelease().split('.')[0]) < MINIMUM_DARWIN_MAJOR)
+  if (macIsTooOld())
     throw new Error('Regular Staff needs macOS 15 or newer on this Mac.');
 }
 
-/** Whether this macOS account can work for a home elsewhere: it has no home and no machine code. */
+/** Whether this Mac can work for a home elsewhere: its macOS is new enough, and the account has no home and no machine code. */
 export function canJoinHome(): boolean {
-  return process.platform === 'darwin' && process.arch === 'arm64'
+  return process.platform === 'darwin' && process.arch === 'arm64' && !macIsTooOld()
     && ![...JOIN_PATHS, DEFAULT_ROOT].some(present) && serverNumbers(DEFAULT_ROOT).length === 0;
 }
 
@@ -128,7 +146,7 @@ export class ThisMacSetup {
   constructor(private readonly host: ThisMacSetupHost) {}
 
   view(): ThisMacSetupView {
-    return { ...this.state };
+    return { ...this.state, ...(macIsTooOld() && { mac_too_old: true as const }) };
   }
 
   get busy(): boolean {
@@ -156,6 +174,13 @@ export class ThisMacSetup {
     this.abort.abort(new Error('Setup stopped.'));
     this.installer?.kill('SIGTERM');
     await this.running;
+  }
+
+  private setNoConnection(none: boolean): void {
+    if (none === (this.state.no_connection ?? false)) return;
+    const { no_connection: _, ...rest } = this.state;
+    this.state = rest;
+    this.set(none ? { no_connection: true } : {});
   }
 
   private set(change: Partial<ThisMacSetupView>): void {
@@ -239,8 +264,8 @@ export class ThisMacSetup {
 
   /** What scripts/panels_install.py does for `join` on a Mac. The release's own code does the join. */
   private async joinHome(home: HomeToJoin): Promise<Partial<ThisMacSetupView>> {
-    if (!canJoinHome()) throw new Error('This Mac already has Regular Staff. One macOS account can serve one home.');
     refuseOldMac();
+    if (!canJoinHome()) throw new Error('This Mac already has Regular Staff. One macOS account can serve one home.');
     this.set({ step: 'download' });
     return this.withRelease('mac', await home.revision(), async (unpacked) => {
       const { archive, release } = unpacked;
@@ -283,7 +308,7 @@ export class ThisMacSetup {
       await run('/bin/mkdir', [payload], signal);
       await unpackPayload(archive, payload, limits.unpacked, signal);
       const node = join(payload, 'node/bin/node');
-      if (!(await lstat(node)).isFile()) throw new Error('The release has no Node of its own.');
+      if (!(await lstat(node)).isFile()) throw new Error('The download is damaged. Try again.');
       await access(node, constants.X_OK);
       const environment = await installerEnvironment(signal);
       signal.throwIfAborted();
@@ -293,11 +318,11 @@ export class ThisMacSetup {
     }
   }
 
-  /** One public GitHub address, with every redirect kept on HTTPS. */
-  private async get(url: string, accept: string, signal: AbortSignal): Promise<Response> {
+  /** One public GitHub address, with every redirect kept on HTTPS. `from` asks only for the bytes from there on. */
+  private async get(url: string, accept: string, signal: AbortSignal, from = 0): Promise<Response> {
     for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
       const response = await this.host.fetch(url, {
-        headers: { Accept: accept, 'User-Agent': 'panels-install' },
+        headers: { Accept: accept, 'User-Agent': 'panels-install', ...(from > 0 && { Range: `bytes=${from}-` }) },
         redirect: 'manual',
         signal,
       }).catch((error: unknown) => {
@@ -308,14 +333,17 @@ export class ThisMacSetup {
       if (response.status < 300 || response.status >= 400 || !location) {
         // GitHub answers 403 or 429 when one internet address asks too often in an hour.
         if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0'))
-          throw new NotGiven('GitHub stopped the download, because this network asked too often. Try again in an hour.');
-        if (!response.ok) throw new NotGiven(`GitHub refused the public release request (${response.status}).`);
+          throw new RefusedForNow('GitHub stopped the download, because this network asked too often. Try again in an hour.');
+        if (!response.ok) {
+          const Refusal = response.status >= 500 ? RefusedForNow : NotGiven;
+          throw new Refusal(`GitHub refused the download (${response.status}). Try again later.`);
+        }
         return response;
       }
       url = new URL(location, url).href;
-      if (!url.startsWith('https://')) throw new Error('The release download redirect must use HTTPS.');
+      if (!url.startsWith('https://')) throw new Error('GitHub sent the download to an address that is not safe, so it stopped.');
     }
-    throw new Error('GitHub redirected the release request too many times.');
+    throw new Error('GitHub gave no working address for the download. Try again later.');
   }
 
   private async readJson(path: string, signal: AbortSignal, accept = 'application/vnd.github+json'): Promise<unknown> {
@@ -330,33 +358,94 @@ export class ThisMacSetup {
     });
   }
 
-  private async download(release: MacRelease, response: Response, destination: string, limit: number, signal: AbortSignal): Promise<void> {
-    if (!response.body) throw new Error('GitHub sent no release download.');
-    const length = Number(response.headers.get('content-length'));
-    this.set({ size: release.size ?? (length > 0 ? length : null), downloaded: 0 });
+  /**
+   * Write the package to the file. When the line goes away, a new request to the release's own
+   * address continues from the last byte. The address that GitHub forwards to can expire.
+   */
+  private async download(release: MacRelease, first: Response, destination: string, limit: number, signal: AbortSignal): Promise<void> {
+    const length = Number(first.headers.get('content-length'));
+    const size = release.size ?? (length > 0 ? length : null);
+    if (size !== null) {
+      const problem = await tooLittleSpace(dirname(destination), size);
+      if (problem) {
+        await first.body?.cancel().catch(() => undefined);
+        throw new Error(problem);
+      }
+    }
+    this.set({ size, downloaded: 0 });
     let downloaded = 0;
     let shown = 0;
-    const body = Readable.fromWeb(response.body as ReadableStream);
-    body.on('data', (chunk: Buffer) => {
-      downloaded += chunk.length;
-      // About a hundred updates for the whole download, and the last one.
-      if (downloaded - shown >= (this.state.size ?? 8_000_000) / 100) {
-        shown = downloaded;
-        this.set({ downloaded });
+    // Timers stand still while the Mac sleeps, and a clock does not. So this counts the time awake.
+    let silence = 0;
+    const quiet = setInterval(() => {
+      silence += SILENCE_STEP_MS;
+      this.setNoConnection(silence >= SAY_NO_CONNECTION_MS);
+    }, SILENCE_STEP_MS);
+    const file = await open(destination, 'wx');
+    try {
+      for (let response: Response | null = first; ; response = null) {
+        try {
+          response ??= await this.continueAt(release.address, downloaded, signal);
+          if (!response.body) throw new Error('GitHub sent no download. Try again.');
+          // A server that does not continue sends the whole file again.
+          if (downloaded > 0 && response.status !== 206) {
+            await file.truncate(0);
+            downloaded = shown = 0;
+            this.set({ downloaded });
+          }
+          for await (const chunk of chunks(response.body, signal)) {
+            silence = 0;
+            if (downloaded + chunk.length > limit) throw new Error('The download is larger than Regular Staff can be, so it stopped.');
+            await file.write(chunk, 0, chunk.length, downloaded);
+            downloaded += chunk.length;
+            // About a hundred updates for the whole download, and the last one.
+            if (downloaded - shown >= (size ?? 8_000_000) / 100) {
+              shown = downloaded;
+              this.set({ downloaded });
+            }
+          }
+          break;
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof LineLost)) throw error;
+          if (downloaded === size) break;
+          if (silence >= GIVE_UP_MS) throw error.cause;
+          await wait(BETWEEN_REQUESTS_MS, undefined, { signal });
+        }
       }
-    });
-    await pipeline(body, atMost(limit), createWriteStream(destination, { flags: 'wx' }), { signal });
+    } finally {
+      clearInterval(quiet);
+      await file.close();
+    }
+    this.setNoConnection(false);
     this.set({ downloaded });
+  }
+
+  private async continueAt(address: string, from: number, signal: AbortSignal): Promise<Response> {
+    const request = new AbortController();
+    const timer = setTimeout(() => request.abort(new LineLost('no answer', { cause: new TypeError('terminated') })), ASK_AGAIN_MS);
+    try {
+      const response = await this.get(address, 'application/octet-stream', AbortSignal.any([signal, request.signal]), from);
+      if (response.status !== 206 || response.headers.get('content-range')?.startsWith(`bytes ${from}-`)) return response;
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error('GitHub sent another part of the download. Try again.');
+    } catch (error) {
+      if (error instanceof RefusedForNow) throw new LineLost('refused for now', { cause: error });
+      if (error instanceof NotGiven && error.cause !== undefined) throw new LineLost('no answer', { cause: error.cause });
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** The release ZIP holds exactly one sealed archive. Only that member is written, to a fixed name. */
   private async unpackArchive(zip: string, destination: string, limit: number, signal: AbortSignal): Promise<string> {
     const members = (await output('/usr/bin/unzip', ['-Z1', zip], signal)).split('\n').filter((name) => name.endsWith('.tar.gz'));
-    if (members.length !== 1) throw new Error('The release must contain exactly one sealed archive.');
+    if (members.length !== 1) throw new Error('The download is damaged. Try again.');
     const child = spawn('/usr/bin/unzip', ['-p', zip, members[0]!], { stdio: ['ignore', 'pipe', 'ignore'], signal });
     const exited = new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
     await pipeline(child.stdout, atMost(limit), createWriteStream(destination, { flags: 'wx' }), { signal });
-    if (await exited !== 0) throw new Error('The release archive could not be read from its ZIP.');
+    if (await exited !== 0) throw new Error('The download is damaged. Try again.');
     await rm(zip);
     return destination;
   }
@@ -490,13 +579,49 @@ async function installerEnvironment(signal: AbortSignal): Promise<NodeJS.Process
     && name !== 'NODE_OPTIONS' && name !== 'NODE_PATH'));
 }
 
+/** The bytes of an answer. Ends with LineLost when they stop before the end. */
+async function* chunks(body: ReadableStream<Uint8Array>, signal: AbortSignal): AsyncGenerator<Uint8Array> {
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      let timer: NodeJS.Timeout | undefined;
+      const silence = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new TypeError('terminated')), ASK_AGAIN_MS);
+      });
+      let part;
+      try {
+        part = await Promise.race([reader.read(), silence]);
+      } catch (error) {
+        signal.throwIfAborted();
+        throw new LineLost('the download stopped', { cause: error });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (part.done) return;
+      yield part.value;
+    }
+  } finally {
+    // A dead line can hold this answer back.
+    void reader.cancel().catch(() => undefined);
+  }
+}
+
+async function tooLittleSpace(folder: string, download: number): Promise<string | null> {
+  const needed = KEPT_FREE_BYTES + download * INSTALL_SPACE_PER_DOWNLOADED_BYTE;
+  const disk = await statfs(folder);
+  const free = disk.bavail * disk.bsize;
+  if (free >= needed) return null;
+  // Needed rounds up and free rounds down, so the two never look the same.
+  return `Regular Staff needs ${(Math.ceil(needed / 1e8) / 10).toFixed(1)} GB of free disk space. This Mac has ${(Math.floor(free / 1e8) / 10).toFixed(1)} GB.`;
+}
+
 /** Pass bytes on until the limit of the server's own release checks. */
 function atMost(limit: number): Transform {
   let passed = 0;
   return new Transform({
     transform(chunk: Buffer, _encoding, done) {
       passed += chunk.length;
-      if (passed > limit) done(new Error('The release is larger than a Regular Staff release can be.'));
+      if (passed > limit) done(new Error('The download is larger than Regular Staff can be, so it stopped.'));
       else done(null, chunk);
     },
   });
@@ -524,7 +649,7 @@ async function checkDigest(path: string, expected: string, signal: AbortSignal):
   const hash = createHash('sha256');
   await pipeline(createReadStream(path), hash, { signal });
   if (hash.digest('hex') !== expected)
-    throw new Error('The release checksum differs from its publication. Try again to download it again.');
+    throw new Error('The download is damaged. Try again.');
 }
 
 function output(command: string, args: string[], signal: AbortSignal): Promise<string> {

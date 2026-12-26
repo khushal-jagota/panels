@@ -8,7 +8,7 @@ import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query"
 import type { ConversationStartValues, OwnerMessage } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
 import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
-import type { ConnectionAccount, ConnectionTool } from "../../../server/shared/connections";
+import type { CloudAccount, ConnectionAccount, ConnectionTool } from "../../../server/shared/connections";
 import { readSavedKeys } from "./connections/savedKeys";
 import { readServiceCatalog } from "./connections/catalog";
 import { readDrivers } from "./drivers/read";
@@ -119,6 +119,7 @@ export const queries = {
   }),
   memory: () => ({...jsonQuery<import("./memory/memory").MemoryView>(["memory"], "/api/memory"), retry: false}),
   claims: () => ({...jsonQuery<import("./memory/memory").ClaimsView>(["claims"], "/api/memory/claims"), retry: false}),
+  lessonsNotUsed: () => jsonQuery<{ lessons: readonly import("../../../server/memory/contracts").LessonNotUsed[] }>(["memory", "not-used"], "/api/memory/learning/not-used"),
   memorySources: () => jsonQuery<import("../../../server/memory_sources/contracts").MemorySourcesView>(["memory-sources"], "/api/memory/sources"),
   memoryTokens: () => ({...jsonQuery<import("./memory/memory").MemoryTokensView>(["memory-tokens"], "/api/memory/tokens"), retry: false}),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
@@ -265,7 +266,12 @@ export const queries = {
     refetchInterval: query => query.state.data?.first_task ? FIRST_TASK_POLL_MS : false,
     retry: false, meta: { followsChangeStream: false }
   }),
-  connections: () => jsonQuery<{ accounts: ConnectionAccount[] }>(["connections"], "/api/connections"),
+  connections: () => jsonQuery<{ accounts: ConnectionAccount[]; cloud_accounts: CloudAccount[] }>(["connections"], "/api/connections"),
+  /** `on` is the switch of the whole home. A computer that exists stays in the list while it is off. */
+  cloudComputers: () => jsonQuery<{ on: boolean; computers: import("../../../server/shared/cloud").CloudComputerRow[] }>(["cloud-computers"], "/api/cloud-computers"),
+  agentSignIns: () => jsonQuery<{ sign_ins: import("./cloud/setupSteps").AgentSignIn[] }>(["agent-sign-ins"], "/api/agent-sign-ins"),
+  /** The setup card of the chat that waits for this task. Null when no agent asked for it. */
+  cloudSetupCard: (ticketId: string) => jsonQuery<{ card: import("../../../server/shared/conversationView").ConnectionCardRowBody | null }>(["cloud-setup-card", ticketId], `/api/cloud-setup/tickets/${encodeURIComponent(ticketId)}`),
   savedKeys: () => queryOptions({ queryKey: ["saved-keys"], queryFn: readSavedKeys, retry: false }),
   connectionCatalog: () => queryOptions({
     queryKey: ["connection-catalog"], queryFn: readServiceCatalog, staleTime: Infinity, retry: false, meta: { followsChangeStream: false }

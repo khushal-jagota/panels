@@ -39,6 +39,15 @@ export const readSetup = (service: string): Promise<ServiceSetup> =>
 export const startSignIn = (body: ConnectTarget & { account_id?: string; client?: Record<string, string>; setup_of?: string }): Promise<ConnectStarted> =>
   fetchJson(`${ROOT}/sign-ins`, { method: "POST", body, limitMs: CONNECT_LIMIT_MS });
 export const readAttempt = (attemptId: string): Promise<ConnectAttempt> => fetchJson(`${ROOT}/sign-ins/${attemptId}`);
+/** Null while it waits, and after it worked. */
+export function attemptProblem({ state, message }: Pick<ConnectAttempt, "state" | "message">): string | null {
+  switch (state) {
+    case "not_approved": return "You did not approve. Nothing changed.";
+    case "timed_out": return "The sign-in ran out of time.";
+    case "failed": return message ?? "The service did not finish the sign-in.";
+    default: return null;
+  }
+}
 export const connectWithKey = (body: ConnectTarget & { account_id?: string; auth_type: string; fields: Record<string, string> }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/keys`, { method: "POST", body, limitMs: CONNECT_LIMIT_MS });
 /** `ended` is false when the service did not confirm that the login ended there too. */

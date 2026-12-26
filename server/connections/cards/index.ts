@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
-import type { TransactionSql } from '../../core/database/contracts.ts';
+import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { RequestCardOperations } from '../../request_cards/service.ts';
 import type { RequestCardRuntime } from '../../request_cards/service.ts';
 import type { ConnectionCard, ConnectionCardRowBody } from '../../shared/conversationView.ts';
@@ -18,6 +18,10 @@ import { card_words } from './logic/card_words.ts';
 
 /** The value is the prompt to send, or null if the agent hears nothing. */
 export type CardMutation = EventMutation<string | null>;
+export interface WaitingCard<Type extends ConnectionCard['type']> {
+  readonly conversation_id: string;
+  readonly body: ConnectionCardRowBody & { card: Extract<ConnectionCard, { type: Type }> };
+}
 interface NewCard {
   ctx: RequestContext;
   conversation: string;
@@ -86,6 +90,27 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
       return await this.dispatch(card_id, attempt);
     });
   }
+  /** Every card of this kind that waits for a person. */
+  waiting<Type extends ConnectionCard['type']>(sql: ReadSql, type: Type): WaitingCard<Type>[] {
+    return pending_cards(sql)
+      .map(({ conversation_id, body }) => ({
+        conversation_id,
+        body: connection_cards.tables.decode(JSON.parse(body)),
+      }))
+      .filter((waiting): waiting is WaitingCard<Type> => waiting.body.card.type === type);
+  }
+  /** Changes or ends a card that no person answered. The agent hears nothing. */
+  async correct(
+    card_id: string,
+    correction: (sql: ReadSql) => Partial<Pick<ConnectionCardRowBody, 'card' | 'state'>> | null,
+  ): Promise<void> {
+    await this.change(card_id, (tx, body) => {
+      const corrected = body.state === 'pending' ? correction(tx) : null;
+      if (corrected === null) return { value: null, payloads: [] };
+      Object.assign(body, corrected);
+      return { value: null, payloads: [connection_cards.update(tx, body, this.runtime.now())] };
+    });
+  }
   tell_agent(tx: TransactionSql, body: ConnectionCardRowBody, message: string): CardMutation {
     return this.send(tx, body, `${card_title(body.card)} (card ${body.card_id}). ${message}`);
   }
@@ -147,7 +172,7 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
   }
   async close_for_account(account_id: string, message: string): Promise<void> {
     await this.close(
-      (card) => card.type !== 'sign_in' && card.account_id === account_id,
+      (card) => 'account_id' in card && card.type !== 'sign_in' && card.account_id === account_id,
       message,
       (body) => (body.state = 'canceled'),
     );
@@ -155,7 +180,8 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
   /** The person can have answered after the backup, so an answer now can do the same thing twice. */
   async close_after_restore(restored_at: number): Promise<void> {
     await this.close(
-      (card, created_at) => card.type !== 'sign_in' && created_at <= restored_at,
+      (card, created_at) =>
+        card.type !== 'sign_in' && card.type !== 'cloud_setup' && created_at <= restored_at,
       'Regular Staff went back to a backup, so this request ended. It can have happened after the backup. Look at the service before you ask again.',
       (body) => (body.state = 'canceled'),
     );
@@ -179,5 +205,7 @@ function card_title(card: ConnectionCard): string {
       return `${card.service_name}: script ${card.script_name}`;
     case 'permission_change':
       return `Permissions of ${card.service_name}`;
+    case 'cloud_setup':
+      return `Cloud computers for “${card.ticket_title}”`;
   }
 }

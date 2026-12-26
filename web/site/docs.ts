@@ -13,6 +13,32 @@ if (navigator.platform.startsWith("Mac") && !navigator.maxTouchPoints) {
   get.textContent = "Download for macOS";
 }
 
+/** The reader chooses light or dark. A script in the head of the page sets a saved choice before the first paint. */
+const APPEARANCE_KEY = "docs.appearance", looks = find(".looks")!;
+function show_look(): void {
+  let look: string | null = null;
+  try { look = localStorage.getItem(APPEARANCE_KEY); } catch { look = document.documentElement.dataset.appearance ?? null; }
+  if (look !== "light" && look !== "dark") look = null;
+  set_look(look);
+}
+function set_look(look: string | null): void {
+  if (look) document.documentElement.dataset.appearance = look;
+  else delete document.documentElement.dataset.appearance;
+  for (const button of looks.querySelectorAll<HTMLElement>("button")) button.setAttribute("aria-pressed", String(button.dataset.look === (look ?? "system")));
+}
+looks.addEventListener("click", (event) => {
+  const chosen = (event.target as Element).closest<HTMLElement>("[data-look]")?.dataset.look;
+  if (!chosen) return;
+  const look = chosen === "system" ? null : chosen;
+  set_look(look);
+  try { if (look) localStorage.setItem(APPEARANCE_KEY, look); else localStorage.removeItem(APPEARANCE_KEY); } catch {}
+  looks.hidePopover();
+});
+show_look();
+/** The Back button can bring a page back as it was, and a choice in another tab counts here too. */
+addEventListener("pageshow", show_look);
+addEventListener("storage", show_look);
+
 /** The menu shows the page that is open. On a phone it has no size until it opens. */
 const list = find(".list")!, group = find(".list [aria-current]")!.closest("section")!;
 function show_open_page(): void {

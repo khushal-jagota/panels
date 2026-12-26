@@ -1,5 +1,6 @@
 import {
   chmod,
+  cp,
   lstat,
   mkdir,
   mkdtemp,
@@ -37,12 +38,17 @@ import {
 import { complete_node_runtime } from './native_inventory.ts';
 import { complete_mac_home_runtime } from './mac_home_native.ts';
 import { validate_public_cli_entrypoint, write_app_entrypoints } from './entrypoints.ts';
-import { assert_release_execution, run_release_command } from './process.ts';
+import {
+  assert_release_execution,
+  ReleaseCommandTimedOut,
+  run_release_command,
+} from './process.ts';
 import { PROBE_HOME_DIRECTORIES, probe_environment } from './admission_process.ts';
 import { extract_git_export, remove_owned_tree } from './archive.ts';
 import { require_generated_schema_frontier } from './migrations.ts';
 import { resolved_path, expand_path } from '../paths.ts';
 import { exists, is_symlink } from '../backup/evidence.ts';
+import { PACKED_PROGRAMS } from '../../memory/brain/programs.ts';
 import { add_memory_programs } from '../../memory/release_programs.ts';
 import { timed_step } from './step_times.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
@@ -79,6 +85,27 @@ async function git_output(
     if (error instanceof AppValidationError || (error instanceof Error && 'code' in error))
       throw new AppValidationError('source checkout is not a usable Git checkout');
     throw error;
+  }
+}
+const PRUNED_PATHS = BUILT_IN_MANIFESTS.flatMap(
+  ({ manifest }) => manifest.install?.pruned_paths ?? [],
+);
+/** npm skips an optional package that is for another system. */
+async function without_pruned_packages<T>(root: string, install: () => Promise<T>): Promise<T> {
+  const path = join(root, 'server/package-lock.json'),
+    committed = await readFile(path),
+    lock = JSON.parse(committed.toString('utf8')) as {
+      packages: Record<string, { os?: string[] }>;
+    };
+  for (const pruned of PRUNED_PATHS) {
+    const locked = lock.packages[relative('server', pruned)];
+    if (locked) locked.os = ['none'];
+  }
+  await writeFile(path, JSON.stringify(lock));
+  try {
+    return await install();
+  } finally {
+    await writeFile(path, committed);
   }
 }
 async function install_app_dependencies(
@@ -128,17 +155,32 @@ async function install_app_dependencies(
         },
         execution,
       );
+    } catch (error) {
+      if (error instanceof AppValidationError && !(error instanceof ReleaseCommandTimedOut))
+        throw new AppValidationError(`${package_name}: ${error.message}`, { cause: error });
+      throw error;
     } finally {
       if (owned) await unlink(globalconfig);
       if (created !== undefined) await rmdir(directory);
     }
   };
-  await timed_step('server packages', () =>
-    run('server', ['npm', 'ci', '--omit=dev', '--prefix', join(root, 'server')]),
-  );
+  // Both end before an error goes on, because the cleanup must not delete a folder that npm still fills.
+  const failures: unknown[] = [];
+  const keep_failure = (error: unknown) => void failures.push(error);
+  await Promise.all([
+    timed_step('server packages', () =>
+      without_pruned_packages(root, () =>
+        run('server', ['npm', 'ci', '--omit=dev', '--prefix', join(root, 'server')]),
+      ),
+    ).catch(keep_failure),
+    timed_step('web packages', async () => {
+      if (await exists(join(root, 'web/package-lock.json')))
+        await run('web', ['npm', 'ci', '--prefix', join(root, 'web')]);
+    }).catch(keep_failure),
+  ]);
+  if (failures.length) throw failures[0];
+  // The web app uses code of the server, so its build waits for the server packages.
   await timed_step('web app', async () => {
-    if (await exists(join(root, 'web/package-lock.json')))
-      await run('web', ['npm', 'ci', '--prefix', join(root, 'web')]);
     if (await exists(join(root, 'web/package.json')))
       await run('web', ['npm', 'run', 'build', '--prefix', join(root, 'web')]);
   });
@@ -149,10 +191,7 @@ async function install_app_dependencies(
   await timed_step('remove unused files', () =>
     remove_never_loaded_files(join(root, 'server/node_modules'), execution),
   );
-  for (const name of [
-    'web/node_modules',
-    ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.pruned_paths ?? []),
-  ]) {
+  for (const name of ['web/node_modules', ...PRUNED_PATHS]) {
     const unused_dependency = join(root, name);
     if (await exists(unused_dependency)) {
       let removed_bytes = 0;
@@ -313,7 +352,11 @@ export async function build_exported_app(
     if (options.install_dependencies) {
       if (options.target.role === 'home')
         await timed_step('memory programs', () =>
-          add_memory_programs(payload, options.target, execution),
+          dependencies.packed_programs === undefined
+            ? add_memory_programs(payload, options.target, execution)
+            : cp(dependencies.packed_programs, join(payload, dirname(PACKED_PROGRAMS)), {
+                recursive: true,
+              }),
         );
       runtime_contract = await timed_step('native files', () =>
         options.target.system === 'darwin'

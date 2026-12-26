@@ -1,5 +1,6 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import { with_saved_account } from '../agent_accounts/choice.ts';
+import { runs_on_first_account } from '../agent_accounts/index.ts';
 import { CHIEF_ID } from './supervisors.ts';
 import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
@@ -115,7 +116,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!dictionaryBody(request.body, reply)) return;
     const { edited_from, ...raw } = request.body;
     const parse = (sql: ReadSql) =>
-      parse_launch_configuration(sql, raw, data.read_launch_defaults(sql));
+      parse_launch_configuration(sql, raw, data.read_launch_defaults(sql), home_machine_id(sql));
     const read = database.read(parse);
     await discover_model(
       database,
@@ -148,19 +149,20 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     async (request, reply) => {
       if (!dictionaryBody(request.body, reply)) return;
       const raw = request.body;
+      const machine_of = (sql: ReadSql) =>
+        agent_machine_id(sql, {
+          kind: 'manager',
+          id: data.read_manager(sql, request.params.item_id).item.id,
+        });
       const parse = (sql: ReadSql) =>
         parse_launch_configuration(
           sql,
           raw,
           data.read_manager(sql, request.params.item_id).item.manager_launch_configuration,
+          machine_of(sql),
         );
       const read = database.read(parse);
-      const machine = database.read((sql) =>
-        agent_machine_id(sql, {
-          kind: 'manager',
-          id: data.read_manager(sql, request.params.item_id).item.id,
-        }),
-      );
+      const machine = database.read(machine_of);
       await discover_model(
         database,
         machine,
@@ -231,6 +233,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
                 employee_account_id: account_id,
               },
               null,
+              home_machine_id(sql),
             ),
           );
     if (configuration)
@@ -412,6 +415,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         model: values.model,
         reasoning_effort: values.reasoning_effort,
         account_id: values.account_id,
+        runs_on_first_account: database.read((sql) =>
+          runs_on_first_account(sql, values.machine_id),
+        ),
       };
     },
   );
