@@ -81,9 +81,12 @@ export class Accounts {
         ),
     );
   }
-  /** The ID that the service gives this person, for Google the address. It outlives the account. */
-  person(sql: ReadSql, account_id: string): string | null {
-    return data.read_account(sql, account_id).provider_account_id;
+  /**
+   * The ID that the service gives this person, for Google the address. It outlives the account. If
+   * the service gives none, each sign-in is somebody new. A renewal of the login is no sign-in.
+   */
+  person(row: AccountRow): string {
+    return row.provider_account_id ?? row.connector_id ?? row.account_id;
   }
   /** The accounts that only the home uses. No agent sees them. */
   cloud(): CloudAccount[] {
