@@ -3,7 +3,7 @@
  * when it reads them. The switch of an account is its approval in Connections, so nothing here
  * keeps a second copy of it.
  */
-import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { ActionAnswer, BuiltInScript } from '../connections/contracts.ts';
@@ -20,7 +20,7 @@ import type {
 } from './contracts.ts';
 import * as data from './data.ts';
 import { Door } from './door/index.ts';
-import type { DoorAccount, DoorAnswer, DoorRequest } from './door/index.ts';
+import type { DoorAccount, DoorAnswer, DoorRequest, Login } from './door/index.ts';
 import {
   account_options,
   channel_options,
@@ -100,12 +100,14 @@ export class MemorySources {
 
   view(): MemorySourcesView {
     const { database, connections } = this.runtime;
-    const accounts = connections.accounts.list();
+    const accounts = connections.accounts
+      .list()
+      .map((account) => ({ account, person: this.person(account.account_id) }));
     return database.read((sql) => ({
       accounts: MEMORY_SERVICES.flatMap((service) =>
         accounts
-          .filter((account) => account.service === service)
-          .map((account) => this.shown(sql, account, service)),
+          .filter(({ account }) => account.service === service)
+          .map(({ account, person }) => this.shown(sql, account, service, person)),
       ),
       links: data.list_links(sql).map((link) => ({
         ...{ ...link, kind: kind_of(link.url) },
@@ -114,7 +116,10 @@ export class MemorySources {
     }));
   }
   /** The channels of a Slack account that it can read, with the ones that the person chose. */
-  async channels(account_id: string): Promise<readonly MemoryChannel[]> {
+  channels(account_id: string): Promise<readonly MemoryChannel[]> {
+    return this.channels_of(account_id);
+  }
+  private async channels_of(account_id: string, login?: Login): Promise<readonly MemoryChannel[]> {
     const { database } = this.runtime;
     const account = this.account(account_id);
     if (!has_channels(account.service))
@@ -123,7 +128,7 @@ export class MemorySources {
     const found: MemoryChannel[] = [];
     let cursor = '';
     do {
-      const answer = await this.ask(account_id).tool('list_conversations', {
+      const answer = await this.ask(account_id, login).tool('list_conversations', {
         types: ['public_channel', 'private_channel'],
         excludeArchived: true,
         limit: 200,
@@ -157,7 +162,7 @@ export class MemorySources {
     if ('learns' in change) return await this.learn(account, change.learns);
     if (!has_channels(account.service))
       throw new PlannerError('validation', `${account.service_name} has no channels.`);
-    database.write((tx) => this.choose(tx, account.account_id, change.channels));
+    this.choose(account.account_id, change.channels);
   }
   private read_what_is_due(reading: MemoryReading, stopped: () => boolean): void {
     const { now } = this.runtime;
@@ -206,16 +211,18 @@ export class MemorySources {
       }),
     ];
   }
+  /** A reading goes on only for the person who was signed in when it began. */
   private places_of({ account_id, service }: MemoryAccount, time_zone: string): Place[] {
-    const { database } = this.runtime;
-    const person = database.read((sql) => this.person(sql, account_id));
+    const { connections, database } = this.runtime;
+    const login = connections.accounts.read(account_id);
+    const person = connections.accounts.person(login);
     const place = (id: string, read: Place['read']): Place => ({
       ...{ id, kind: service, account_id },
       read,
     });
     const by_gbrain = (id: string, options: readonly string[]): Place =>
       place(id, async (reading) => {
-        const environment = await this.door.settings({ account_id, service, person });
+        const environment = await this.door.settings({ login, service, person });
         await reading.read({ id, from: { options, environment } });
       });
     if (has_channels(service))
@@ -229,16 +236,12 @@ export class MemorySources {
     return [
       options
         ? by_gbrain(id, options)
-        : place(id, (reading) => this.read_ourselves(account_id, id, reading)),
+        : place(id, (reading) => this.read_ourselves(login, id, reading)),
     ];
   }
-  private async read_ourselves(
-    account_id: string,
-    id: string,
-    reading: MemoryReading,
-  ): Promise<void> {
+  private async read_ourselves(login: Login, id: string, reading: MemoryReading): Promise<void> {
     const { database, now } = this.runtime;
-    const { service } = this.account(account_id);
+    const { account_id, service } = login;
     const { person } = database.read((sql) => data.read_source(sql, account_id));
     /** False when the person turned it off, or another person signed in, during a long read. */
     const save = async (part: ReadPart): Promise<boolean> => {
@@ -260,19 +263,25 @@ export class MemorySources {
     const unsaved = this.unsaved.get(id);
     if (unsaved && !(await save(unsaved))) return;
     const { last_read } = database.read((sql) => data.read_source(sql, account_id));
-    const parts = read_service(service, this.ask(account_id), last_read, now(), reading.time_zone);
+    const parts = read_service(
+      service,
+      this.ask(account_id, login),
+      last_read,
+      now(),
+      reading.time_zone,
+    );
     for await (const part of parts) if (!(await save(part))) return;
   }
   /** A request of GBrain. Connections decides, and this only gives the answer back. */
   private async pass_on(
-    { account_id }: DoorAccount,
+    { login }: DoorAccount,
     { method, endpoint, query, body }: DoorRequest,
   ): Promise<DoorAnswer> {
     const headers = { 'content-type': 'application/json' };
     const input = { method, endpoint, query, ...(body === undefined ? {} : { body, headers }) };
     let answer: ActionAnswer;
     try {
-      answer = await this.run(account_id, null, input);
+      answer = await this.run(login.account_id, null, input, login);
     } catch (error) {
       if (!(error instanceof PlannerError)) throw error;
       return google_words(403, 'forbidden', error.message);
@@ -298,9 +307,10 @@ export class MemorySources {
     account: string,
     tool: string | null,
     input: Record<string, unknown>,
+    login?: Login,
   ): Promise<ActionAnswer> {
     const { connections, now } = this.runtime;
-    const answer = await connections.run(MEMORY, { account, tool, input });
+    const answer = await connections.run(MEMORY, { account, tool, input }, login);
     if (answer.state === 'failed' && answer.status === 429) {
       const seconds = Number(answer.headers['retry-after']);
       if (seconds > 0) this.quiet_until.set(account, now() + seconds);
@@ -313,17 +323,22 @@ export class MemorySources {
       throw new PlannerError('validation', `The memory cannot read ${account.service_name}.`);
     return account;
   }
-  private person(sql: ReadSql, account_id: string): string {
-    return this.runtime.connections.accounts.person(sql, account_id) ?? account_id;
+  private person(account_id: string): string {
+    const { accounts } = this.runtime.connections;
+    return accounts.person(accounts.read(account_id));
   }
   private learns(sql: ReadSql, account_id: string): boolean {
     return this.runtime.connections.permissions.built_in_is_approved(sql, account_id, MEMORY);
   }
-  private shown(sql: ReadSql, account: ConnectionAccount, service: MemoryService): MemoryAccount {
+  private shown(
+    sql: ReadSql,
+    account: ConnectionAccount,
+    service: MemoryService,
+    person: string,
+  ): MemoryAccount {
     const { account_id, service_name, name, state } = account;
     const learns = this.learns(sql, account_id);
     const { channels, last_read } = data.read_source(sql, account_id);
-    const person = this.person(sql, account_id);
     const places = has_channels(service)
       ? channels.map((channel) => source_id(service, person, channel))
       : [source_id(service, person)];
@@ -343,15 +358,15 @@ export class MemorySources {
         'validation',
         `Sign in to ${account.service_name}. The memory cannot read with a key.`,
       );
+    const login = connections.accounts.read(account_id);
+    const person = connections.accounts.person(login);
     const fresh = database.write((tx) => {
       if (!learns) {
         connections.permissions.take_back_built_in(tx, account_id, MEMORY);
         return false;
       }
       if (this.learns(tx, account_id)) return false;
-      const person = connections.accounts.person(tx, account_id);
-      const saved = data.read_source(tx, account_id);
-      const same_person = person !== null && saved.person === person;
+      const same_person = data.read_source(tx, account_id).person === person;
       if (!same_person) data.save_source(tx, account_id, { person, channels: [], last_read: null });
       connections.permissions.approve_built_in(tx, account_id, MEMORY, 'reading');
       return !same_person;
@@ -359,22 +374,24 @@ export class MemorySources {
     // Somebody invited the bot to each of its channels. A person is in many that they did not choose.
     if (!fresh || account.service !== 'slackbot') return;
     try {
-      const found = await this.channels(account_id);
+      const found = await this.channels_of(account_id, login);
       const all = found.map(({ channel_id }) => channel_id);
-      database.write((tx) => this.choose(tx, account.account_id, all));
+      if (this.person(account_id) === person) this.choose(account_id, all);
     } catch (error) {
       // The switch is on, and its row asks for the channels.
       console.warn('the channels of the Slack bot could not be read', String(error));
     }
   }
-  private choose(tx: TransactionSql, account_id: string, chosen: readonly string[]): void {
-    const person = this.runtime.connections.accounts.person(tx, account_id);
+  private choose(account_id: string, chosen: readonly string[]): void {
+    const person = this.person(account_id);
     const channels = [...new Set(chosen)];
-    data.save_source(tx, account_id, { ...data.read_source(tx, account_id), person, channels });
+    this.runtime.database.write((tx) =>
+      data.save_source(tx, account_id, { ...data.read_source(tx, account_id), person, channels }),
+    );
   }
-  private ask(account_id: string): AskService {
+  private ask(account_id: string, login?: Login): AskService {
     const run = async (tool: string | null, input: Record<string, unknown>): Promise<unknown> =>
-      result_of(await this.run(account_id, tool, input));
+      result_of(await this.run(account_id, tool, input, login));
     return {
       tool: run,
       direct: async (endpoint, query) => {

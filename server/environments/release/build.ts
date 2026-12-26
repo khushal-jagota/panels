@@ -1,5 +1,6 @@
 import {
   chmod,
+  cp,
   lstat,
   mkdir,
   mkdtemp,
@@ -47,6 +48,7 @@ import { extract_git_export, remove_owned_tree } from './archive.ts';
 import { require_generated_schema_frontier } from './migrations.ts';
 import { resolved_path, expand_path } from '../paths.ts';
 import { exists, is_symlink } from '../backup/evidence.ts';
+import { PACKED_PROGRAMS } from '../../memory/brain/programs.ts';
 import { add_memory_programs } from '../../memory/release_programs.ts';
 import { timed_step } from './step_times.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
@@ -350,7 +352,11 @@ export async function build_exported_app(
     if (options.install_dependencies) {
       if (options.target.role === 'home')
         await timed_step('memory programs', () =>
-          add_memory_programs(payload, options.target, execution),
+          dependencies.packed_programs === undefined
+            ? add_memory_programs(payload, options.target, execution)
+            : cp(dependencies.packed_programs, join(payload, dirname(PACKED_PROGRAMS)), {
+                recursive: true,
+              }),
         );
       runtime_contract = await timed_step('native files', () =>
         options.target.system === 'darwin'

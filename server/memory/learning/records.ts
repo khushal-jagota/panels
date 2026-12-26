@@ -186,12 +186,6 @@ function troubles(sql: ReadSql, conversation_id: string): string[] {
   });
 }
 
-const ANSWERED_TEXT = 700;
-function shortened(text: string): string {
-  if (text.length <= ANSWERED_TEXT) return text;
-  const half = ANSWERED_TEXT / 2;
-  return `${text.slice(0, half)} […] ${text.slice(-half)}`;
-}
 function said_in(
   lines: readonly (Line & Partial<Decision>)[],
   first_model: string | null,
@@ -208,9 +202,9 @@ function said_in(
     if (!line.text.trim()) return [];
     const answers =
       line.proposal !== undefined
-        ? { by: 'worker' as const, text: line.proposal && shortened(line.proposal) }
+        ? { by: 'worker' as const, text: line.proposal }
         : before && !line.about
-          ? { by: before.by, text: shortened(before.text) }
+          ? { by: before.by, text: before.text }
           : null;
     return [
       {

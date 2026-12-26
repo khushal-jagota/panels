@@ -377,6 +377,7 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
         item.recap = ask.recap
         item.pendingAsk = ask.pendingAsk?.state
         item.keyRequest = ask.pendingAsk?.keyRequest
+        item.unknownCard = ask.pendingAsk?.unknownCard
         item.serverSkipped = ask.skipped
         item.skipMark = ask.skipMark
         return item
@@ -422,6 +423,8 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     /// The pending key request outlives its turn, so the ask card draws it from here, not from
     /// the conversation read.
     var keyRequest: ConversationBody? = nil
+    /// A connection card of a type that this app does not know.
+    var unknownCard: ConversationBody? = nil
     var serverSkipped = false
     var skipMark: ReviewSkipWireMarks? = nil
     /// Must match the server's canonical identity: JSON.stringify of ticket ID, field, proposal
@@ -431,20 +434,23 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     var isProposal: Bool { reviewItemType == "proposal" }
     var isMessage: Bool { reviewItemType == "message" }
     static let returnedType = "returned"
-    var isReturned: Bool { reviewItemType == Self.returnedType }
+    /// The answer to a connection request that closed before. `field` is the ID of the saved answer.
+    static let lateAnswerType = "late_answer"
+    var isReturned: Bool { [Self.returnedType, Self.lateAnswerType].contains(reviewItemType) }
     func unreadRunIsCovered(through: Int) -> Bool {
         guard let latestOwnerMessageSequence else { return false }
         return through > ownerReadThroughSequence && through >= latestOwnerMessageSequence
     }
     var isAsk: Bool { reviewItemType == "ask" }
-    /// An ask with no recorded time sorts last under this time, and all such asks in a
-    /// conversation share one identity.
+    /// An ask with no recorded time sorts last under this time.
     static let unknownAskTime: Double = 9_007_199_254_740_991
     var id: String {
         switch reviewItemType {
         // The time is the first unread message's, so it changes when that message is read elsewhere.
         case "message": "message:\(conversationId ?? "")"
-        case "ask": "ask:\(conversationId ?? ""):\(waitingSince)"
+        // Two asks of one conversation can share their second. The skip mark names the request, as on the web.
+        case "ask": "ask:\(conversationId ?? ""):\(waitingSince):\(skipMark?.asks.keys.first ?? "")"
+        case Self.lateAnswerType: "late_answer:\(field)"
         case Self.returnedType: "returned:\(ticketId):\(field):\(waitingSince):\(proposalID ?? 0)"
         default: "\(ticketId):\(field):\(waitingSince)" + (proposalID.map { ":proposal:\($0)" } ?? "")
         }
@@ -462,7 +468,7 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         }
     }
     var owningTicketID: String? {
-        if isProposal || isReturned { return ticketId }
+        if isProposal || reviewItemType == Self.returnedType { return ticketId }
         return ownerKind == "ticket" ? ownerId : nil
     }
     var recapTarget: Principal? {
@@ -495,6 +501,8 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let title: String
         let detail: String?
         let options: [PermissionOption]
+        /// The card of a connection. Its answer has its own address.
+        var connection: ConversationBody? = nil
         var orderedOptions: [PermissionOption] {
             let once = options.filter { $0.optionKind == "allow_once" }
             let other = options.filter { $0.optionKind != "allow_once" && !$0.optionKind.hasPrefix("reject") }

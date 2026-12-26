@@ -291,6 +291,24 @@ test('an action reaches the service only as the permissions of its account say',
   );
   expect(connector.logins.size).toBe(0);
   connector.accepts = true;
+  // A service that nobody tried yet is not there, until the home has an account of it.
+  const untried = { mcp_address: null, service: 'Google Contacts' };
+  const offered = async () =>
+    (await call('GET', '/catalog'))
+      .json()
+      .services.some(({ service }: { service: string }) => service === 'googlecontacts');
+  expect((await connect(untried)).statusCode).toBe(404);
+  expect(
+    (await agent('/sign-in-requests', { service: 'googlecontacts', reason: 'x' })).statusCode,
+  ).toBe(404);
+  expect(await offered()).toBe(false);
+  vi.stubEnv('PLAN_SHOW_UNTRIED_SERVICES', '1');
+  const older = await connect(untried);
+  vi.unstubAllEnvs();
+  expect(older.statusCode, older.body).toBe(200);
+  expect(await offered()).toBe(true);
+  expect((await call('DELETE', `/accounts/${older.json().account_id}`)).statusCode).toBe(200);
+  expect(await offered()).toBe(false);
   const connected = await connect();
   expect(connected.statusCode, connected.body).toBe(200);
   const { account_id: account, permission } = connected.json();
@@ -397,6 +415,9 @@ test('an action reaches the service only as the permissions of its account say',
   // One approval holds for one script, until the script changes.
   const script = { script_id: '/invented/check.py', name: 'check.py', sha256: 'a'.repeat(64) };
   const asked = await run(null, { script });
+  // The card of a script shows its name like the other names.
+  const odd = await run(null, { script: { ...script, script_id: '/x', name: 'yp.\u202Exe' } });
+  expect((await card(odd.card_id)).words.title).toBe('Let the script yp. xe use invented.example');
   expect((await answer(asked.card_id, 'always')).statusCode).toBe(400);
   await answer(asked.card_id, 'once');
   expect((await run(null, { script })).state).toBe('done');

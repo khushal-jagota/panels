@@ -23,6 +23,7 @@ import type {
   SearchAccess,
   Talk,
 } from '../contracts.ts';
+import { AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
 import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
@@ -45,9 +46,19 @@ import { write_page_types_and_file_store } from './page_types.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { free_port } from '../command.ts';
 import { RecordedProcesses } from './processes.ts';
-import type { MemoryPrograms } from './programs.ts';
+import type { ShippedPrograms } from './programs.ts';
 
+/** GBrain got no answer from this model. */
+export class SilentModel extends Error {
+  readonly size: 'small' | 'middle';
+  constructor(size: SilentModel['size']) {
+    super(`The ${size} model did not answer GBrain`);
+    this.size = size;
+  }
+}
 export interface BrainSettings {
+  /** For the setup: both models must answer GBrain before the memory is on. */
+  readonly asks_models?: boolean;
   readonly time_zone: string;
   /** Null keeps the last ones. Searches and saves need no model. */
   readonly models: ChosenModels | null;
@@ -60,7 +71,7 @@ export interface BrainOptions {
   readonly folder: MemoryFolder;
   readonly gbrain_version: string;
   /** Null when the package has none. */
-  readonly programs: MemoryPrograms | null;
+  readonly programs: ShippedPrograms | null;
   readonly children: OwnedChildProcesses;
   readonly home_environment: Readonly<Record<string, string | undefined>>;
   activity_changed(): void;
@@ -124,6 +135,7 @@ export class Brain {
       if (this.#running === null) await this.#start(settings);
       this.#closing.signal.throwIfAborted();
       await this.#configure(this.#running!, settings);
+      if (settings.asks_models) await this.#ask_models(this.#running!);
       if (this.#activity !== 'on') this.#set_activity('on');
     } catch (error) {
       if (!this.#closing.signal.aborted) {
@@ -157,14 +169,17 @@ export class Brain {
     await this.#stop_programs(PROGRAMS_STOP_SECONDS);
     this.#set_activity('off');
   }
-  /** The commands for all who are not the memory itself. */
+  /** The commands for all who are not the memory itself, of those that somebody looked at. */
   async commands(): Promise<readonly MemoryCommandDescription[]> {
     const { agents_client, stopping } = this.#ready();
-    return agents_client.commands(stopping.signal);
+    const commands = await agents_client.commands(stopping.signal);
+    return commands.filter((command) => AGENT_COMMANDS.includes(command.name));
   }
   /** GBrain itself refuses a save outside of `AGENT_FOLDERS`, also when the page has another name. */
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { agents_client, stopping } = this.#ready();
+    if (!AGENT_COMMANDS.includes(name))
+      throw new PlannerError('not_found', 'There is no such command');
     return agents_client.use(name, input, stopping.signal);
   }
   /** On every page. */
@@ -293,6 +308,7 @@ export class Brain {
     this.#set_activity('starting');
     folder.make();
     await this.#recorded.end_leftovers();
+    await programs.unpack(this.#closing.signal);
     const postgres = new MemoryPostgres(
       folder,
       programs,
@@ -319,6 +335,14 @@ export class Brain {
     // A stop during the start must find the programs.
     this.#running = running;
     await this.#open_database(running, settings);
+  }
+  async #ask_models({ gbrain, models }: RunningBrain): Promise<void> {
+    const sizes = ['small', 'middle'] as const;
+    const answers = await Promise.all(
+      sizes.map((size) => models === null || gbrain.gets_answer(models[size])),
+    );
+    const silent = sizes.find((_, index) => !answers[index]);
+    if (silent) throw new SilentModel(silent);
   }
   #gbrain(
     postgres: MemoryPostgres,

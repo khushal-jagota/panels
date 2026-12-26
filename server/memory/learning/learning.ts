@@ -32,8 +32,6 @@ import {
   edit_page,
   note_page,
   original_parts,
-  pasted_question,
-  read_pasted,
   reading_questions,
   read_reading,
   text_parts,
@@ -47,6 +45,7 @@ import {
   supervisors_of_day,
   tickets_with_later_words,
 } from './records.ts';
+import { who_wrote } from './who_wrote.ts';
 
 const CHECK_SECONDS = 60;
 /** The agent has no use left, or somebody must sign in. The work itself did not fail. */
@@ -272,24 +271,24 @@ export class Learning {
         : read_day_work(sql, subject_id, moment, time_zone);
     });
     if (found === null) return this.#queue.done(work, this.#now);
-    const ask = async (size: 'small' | 'middle', text: string) =>
-      (await memory.run_agent({ size, text, uses_memory: false })).text;
-    const answers: string[] = [];
-    for (const text of reading_questions(found)) answers.push(await ask('small', text));
-    const reading = read_reading(answers);
-    if (kind === 'ticket')
-      this.#options.database.write((tx) =>
-        apply(tx, 'slowed_down_read', subject_id, { now: this.#now, list: reading.slowed }),
-      );
     // A Ticket that opened again has one note. New words of the User change it.
     const { read_until, note } =
       kind === 'ticket' ? this.#queue.ticket_before(work) : { read_until: null, note: null };
     const is_new = found.said.some(({ at }) => read_until === null || at > read_until);
+    const ask = async (size: 'small' | 'middle', text: string) =>
+      (await memory.run_agent({ size, text, uses_memory: false })).text;
+    const answers: string[] = [];
+    const pieces = is_new ? await who_wrote(found.said, (text) => ask('middle', text)) : [];
+    for (const text of reading_questions(found, pieces)) answers.push(await ask('small', text));
+    const reading = read_reading(answers, pieces);
+    if (kind === 'ticket')
+      this.#options.database.write((tx) =>
+        apply(tx, 'slowed_down_read', subject_id, { now: this.#now, list: reading.slowed }),
+      );
     if (!is_new) return this.#queue.done(work, this.#now, note ?? undefined);
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    const pasted = read_pasted(await ask('middle', pasted_question(found)));
-    const { page, own_words } = note_page(found, reading, pasted, time_zone);
+    const { page, own_words } = note_page(found, reading, pieces, time_zone);
     await this.#pages.write(slug, page);
     await this.#keep_original(slug, found);
     this.#queue.file(work, this.#now, slug, own_words);

@@ -63,9 +63,10 @@ export interface Reading {
   readonly note: Readonly<Record<(typeof REMARK_KINDS)[number], readonly Remark[]>>;
   readonly slowed: readonly string[];
 }
-/** Where text that the User pasted from somebody else begins and ends, in a message of the User. */
-export interface PastedPart {
-  readonly message: number;
-  readonly starts: string;
-  readonly ends: string;
+/** `person` is the User. `unsure` never counts as their words. */
+export type Writer = 'person' | 'other' | 'unsure';
+/** Exact words of one message, with who wrote them. */
+export interface Piece {
+  readonly text: string;
+  readonly by: Writer;
 }
