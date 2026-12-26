@@ -1987,6 +1987,18 @@ struct StubUploads {
         XCTAssertEqual(reads, 8, "It stops at the first page with something to read")
         XCTAssertEqual(model.threadLayout.shown.map(\.id), ["said", "turn:2100"])
         XCTAssertEqual(line(), "Worked 800 times for 13h 20m")
+
+        // Risk: pages load after the reader left the chat.
+        await service.holdPage()
+        let left = Task { await model.loadOlder(using: service) }
+        while await !service.pageHeld { await Task.yield() }
+        left.cancel()
+        await service.releasePage()
+        await left.value
+        reads = await service.pageReads
+        XCTAssertEqual(reads, 9, "The page on its way is the last one")
+        XCTAssertEqual(line(), "Worked 800 times for 13h 20m")
+        XCTAssertNil(model.error)
     }
 
     func testHistoryBoundsKeepVisibleAnchorAndExposeOlderAndLatestRecovery() async throws {
