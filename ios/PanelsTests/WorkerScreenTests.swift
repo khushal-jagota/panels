@@ -147,8 +147,11 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(one.lines.first, "Research, 3 tasks and 1 reviewing agent use this account and cannot start until you choose another.")
         XCTAssertEqual(one.lines.last, "Its login and settings are deleted.")
         XCTAssertFalse(one.needsChoice, "The only account left becomes the default")
-        let notices = try APIClient.decoder().decode(AgentAccounts.self, from: Data(#"{"accounts":[],"removal_notices":[{"notice_id":"n1","program":"claude","account_name":"Work","machine_name":"Mac 1","text":"The sign-out failed."}]}"#.utf8)).removalNotices
-        XCTAssertEqual(notices?.map { [$0.noticeId, $0.machineName, $0.text] }, [["n1", "Mac 1", "The sign-out failed."]])
+        let notices = try APIClient.decoder().decode(AgentAccounts.self, from: Data(#"{"accounts":[],"removal_notices":[{"notice_id":"n1","program":"claude","account_name":"Work","machine_name":"Mac 1","text":"The sign-out failed."},{"notice_id":"n2","program":"claude","account_name":"Work","machine_name":"Gone Mac","text":"The sign-out failed."}]}"#.utf8))
+        XCTAssertEqual(notices.removalNotices?.first.map { [$0.noticeId, $0.machineName, $0.text] }, ["n1", "Mac 1", "The sign-out failed."])
+        // A removed machine has no page, so its notice shows on the page of each other machine.
+        XCTAssertEqual(notices.notices(on: "Mac 1", machines: ["Mac 1", "VPS 1"]).map(\.noticeId), ["n1", "n2"])
+        XCTAssertEqual(notices.notices(on: "VPS 1", machines: ["Mac 1", "VPS 1"]).map(\.noticeId), ["n2"])
         let busy = try use(#"{"running_agents":[{"title":"Fix login"},{"title":"Write docs"}],"managers":[{"title":"Website"}],"open_ticket_count":3,"reviewing_agent_count":1,"new_default_choices":[{"account_id":"claude","name":"Personal"},{"account_id":"acc_s","name":"Studio"}],"can_sign_out":false,"schedule_count":1}"#)
         XCTAssertEqual(busy.stops?.bold, "Its 2 running agents stop at once:")
         XCTAssertEqual(busy.stops?.names, "Fix login and Write docs.")

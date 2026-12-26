@@ -1,7 +1,7 @@
 import Foundation
 
-/// "Add account" stays hidden until the last proof with real accounts. Delete this enum then.
-/// Tests and pictures open it with the launch argument.
+/// The home names the agents that offer "Add account". This launch argument shows it for each other
+/// agent that can keep several logins apart. Tests and pictures use it.
 enum AddAccountSwitch {
     static let argument = "--show-add-account"
     static let isOn = ProcessInfo.processInfo.arguments.contains(argument)
@@ -33,6 +33,10 @@ struct AgentAccounts: Decodable, Sendable {
     var removedAccounts: [Removed]? = nil
     var removalNotices: [RemovalNotice]? = nil
 
+    /// A removed machine has no page of its own, so its notices show on the page of each machine.
+    func notices(on machine: String, machines: [String]) -> [RemovalNotice] {
+        (removalNotices ?? []).filter { $0.machineName == machine || !machines.contains($0.machineName) }
+    }
     func of(_ program: String) -> [Account] { accounts.filter { $0.program == program } }
     func several(_ program: String) -> Bool { of(program).count > 1 }
 

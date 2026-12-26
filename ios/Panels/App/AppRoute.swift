@@ -8,7 +8,9 @@ enum ArtifactDock: Hashable {
 }
 
 enum SettingsPage: Hashable {
-    case appearance, notifications, staff, workerTypes, archived, schedules, machines, backends, connections
+    case appearance, notifications, staff, workerTypes, archived, schedules, machines, backends, connections, memory
+    /// The channels of one Slack account that self-improving staff learns from.
+    case memoryChannels(account: String)
     /// A connected service, and one account of it when there are two or more.
     case connection(service: String), connectionAccount(service: String, account: String)
     case staffMember(StaffMember)

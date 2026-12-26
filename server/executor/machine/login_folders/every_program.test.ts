@@ -50,6 +50,12 @@ const LOGIN_NAMES = [
   'XAI_API_KEY',
 ];
 
+/** What keeps an added account apart from the first one, beside its folder. */
+const ONLY_ADDED: Record<string, RegExp[]> = {
+  factory_droid: [/^FACTORY_DISABLE_KEYRING=1$/m],
+  oh_my_pi: [/^OMP_AUTH_ENCRYPT=0$/m, /^HOME=.+agent-accounts\/oh_my_pi\/acc_\w+\/home$/m],
+};
+
 async function check(driver: LoadedExecutorDriver) {
   const root = mkdtempSync(join(tmpdir(), 'accounts-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -192,8 +198,17 @@ process.exit(1);`,
       expect(settings, label).toMatch(/^HOME=.+/m);
       if (instance_id === 'claude')
         expect(settings, label).toMatch(/^CLAUDE_CONFIG_DIR=.+agent-accounts/m);
+      for (const setting of /^argv --version$/m.test(settings)
+        ? []
+        : (ONLY_ADDED[instance_id] ?? []))
+        expect(settings, label).toMatch(setting);
     }
   };
+  // The files of the person that an added Oh My Pi account must not find in its home.
+  const person = join(root, '.omp');
+  mkdirSync(join(person, 'agent'), { recursive: true });
+  for (const file of ['.env', 'agent/agent.db', 'settings'])
+    writeFileSync(join(person, file), 'of the person');
   try {
     for (const account_id of ACCOUNTS) {
       const folder = join(executor_root, 'agent-accounts', instance_id, account_id);
@@ -222,6 +237,20 @@ process.exit(1);`,
       expect(host.native_skill_home(instance_id, account_id).path).toBe(
         join(executor_root, 'agent-accounts', instance_id, account_id),
       );
+    }
+    if (ONLY_ADDED[instance_id]) {
+      await start(instance_id).catch(() => {});
+      await list(instance_id);
+      for (const name of readdirSync(calls))
+        for (const setting of ONLY_ADDED[instance_id])
+          expect(readFileSync(join(calls, name), 'utf8'), driver.label).not.toMatch(setting);
+      expect(readdirSync(calls).length).toBeGreaterThan(1);
+    }
+    if (instance_id === 'oh_my_pi') {
+      const shared = join(executor_root, 'agent-accounts/oh_my_pi/acc_one/home/.omp');
+      expect(readFileSync(join(shared, 'settings'), 'utf8')).toBe('of the person');
+      expect(readdirSync(shared)).toEqual(expect.arrayContaining(['plugins', 'run']));
+      for (const file of ['.env', 'agent']) expect(readdirSync(shared)).not.toContain(file);
     }
     expect(host.added_accounts()).toEqual(
       ACCOUNTS.map((account_id) => ({ program: instance_id, account_id })),

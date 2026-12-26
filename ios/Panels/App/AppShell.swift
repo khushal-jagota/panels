@@ -45,7 +45,12 @@ struct AppShell: View {
         }
         if let accounts = connections.value?.accounts,
            let stopped = SidebarCard.stopped(accounts, hidden: store.sidebarCards.hiddenStops) { cards.append(stopped) }
+        if offersMemory, let card = SidebarCard.memory(store.memory.view) { cards.append(card) }
         return cards
+    }
+    /// After the setup, only the pages of the memory read it.
+    private var offersMemory: Bool {
+        store.memory.isShown && store.memory.view.map { SidebarCard.memory($0) != nil } != false
     }
     private var connections: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
 
@@ -165,6 +170,7 @@ struct AppShell: View {
         .environment(frame)
         .resourceDemand(store.healthResources)
         .resourceDemand(connections)
+        .modifier(OffersMemory(memory: store.memory, reads: offersMemory) { select(.review) })
         .modifier(FollowsPageAccess(store: store))
         .sheet(item: $connecting) { ConnectSheet($0, store: store) }
         .onChange(of: notifications.verifiedMove, initial: true) { _, _ in store.adoptSavedMove() }
@@ -607,6 +613,22 @@ private struct FollowsPageAccess: ViewModifier {
             .resourceDemand(access)
             .onChange(of: access.isStale ? nil : access.value, initial: true) { _, now in
                 if let now { PageAccess.shared.hear(now, server: LocalStore.server(store.baseURL)) }
+            }
+    }
+}
+
+/// The card for the first setup, and the setup over the whole screen.
+private struct OffersMemory: ViewModifier {
+    @Bindable var memory: StaffMemory
+    let reads: Bool
+    let toReview: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .resourceDemand(memory.meta)
+            .resourceDemand(memory.page, active: reads)
+            .fullScreenCover(isPresented: $memory.setupIsOpen) {
+                MemorySetup { memory.setupIsOpen = false; toReview() }
             }
     }
 }

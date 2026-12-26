@@ -8,6 +8,8 @@ struct ConnectRequest: Identifiable, Sendable, Equatable {
     /// The account that signs in again.
     var account: ConnectionAccount?
     var ways: [String] = []
+    /// The page that asks cannot use an account with a pasted key.
+    var withoutKey = false
     var id: String { (service ?? "mcp") + "|" + (account?.accountId ?? "") }
     var title: String { service == nil ? "Something else" : name }
 
@@ -76,6 +78,7 @@ struct GoogleSetupDraft: Codable, Equatable {
     private(set) var phase = Phase.form
     /// The person signed in with a different account, so the account that stopped still needs its sign-in.
     private(set) var otherAccount: String?
+    private(set) var connectedAccount: String?
     private(set) var problem: String?
     private(set) var setup: ConnectionSetup?
     private(set) var setupFailure: String?
@@ -118,9 +121,9 @@ struct GoogleSetupDraft: Codable, Equatable {
             case "github": .github
             default: nil
             }
-        }
+        }.filter { !request.withoutKey || $0 != .key }
         guard let account = request.account else { return listed }
-        let own: Way = ["oauth2", "short_code"].contains(account.authType) ? listed.first { $0 != .key } ?? .signIn : .key
+        let own: Way = request.withoutKey || ["oauth2", "short_code"].contains(account.authType) ? listed.first { $0 != .key } ?? .signIn : .key
         return [own] + listed.filter { $0 != own }
     }
 
@@ -274,6 +277,7 @@ struct GoogleSetupDraft: Codable, Equatable {
 
     private func done(_ account: String?) {
         if let stopped = request.account?.accountId, let account, account != stopped { otherAccount = account }
+        connectedAccount = account ?? request.account?.accountId
         phase = .done; problem = nil
         key = [:]; client = [:]
         defaults.removeObject(forKey: draftKey)

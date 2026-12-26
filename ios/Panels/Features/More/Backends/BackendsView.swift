@@ -63,7 +63,9 @@ private struct BackendMachineList: View {
                 }
             }
     }
-    private var notices: [AgentAccounts.RemovalNotice] { store.agentAccounts?.removalNotices?.filter { $0.machineName == machine.name } ?? [] }
+    private var notices: [AgentAccounts.RemovalNotice] {
+        store.agentAccounts?.notices(on: machine.name, machines: store.machines.map(\.name)) ?? []
+    }
 
     var body: some View {
         List {
@@ -241,7 +243,7 @@ private struct BackendMachineList: View {
     }
 
     private func offersAddAccount(_ row: BackendRow) -> Bool {
-        AddAccountSwitch.isOn && row.isFirst && row.account != nil && store.drivers?.driver(row.backend)?.severalAccounts == true
+        row.isFirst && row.account != nil && store.drivers?.driver(row.backend)?.showsAddAccount() == true
     }
     private func hasAccountItems(_ row: BackendRow) -> Bool { row.several || offersAddAccount(row) }
 
@@ -283,7 +285,7 @@ private struct BackendMachineList: View {
 
     private func open(_ backend: BackendRow, _ action: BackendSignInAction, ticked: Set<String>? = nil) {
         model.dropFailure(backend.backend)
-        let addAccount = AddAccountSwitch.isOn && store.drivers?.driver(backend.backend)?.severalAccounts == true
+        let addAccount = store.drivers?.driver(backend.backend)?.showsAddAccount() == true
         sheet = .signIn(.init(row: backend, action: action, machines: machines(backend, action), ticked: ticked, offersAddAccount: addAccount))
     }
 }

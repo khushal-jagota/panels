@@ -69,8 +69,7 @@
   }));
   const cardOf = (cards: readonly BackendSnapshot[], row: Row): AccountCard | undefined =>
     accountCards(cards).find(card => card.backend_key === row.key && card.account_id === row.id);
-  const offersAdd = (row: Row) => row.first && addAccountIsShown()
-    && drivers.data?.drivers.find(driver => driver.driver_kind === row.key)?.several_accounts === true;
+  const offersAdd = (row: Row) => row.first && addAccountIsShown(driverFor(row.key, drivers.data?.drivers));
   const hasBackends = $derived(drivers.data !== undefined || backends.length > 0);
   const driversFailed = $derived(shownReadError(drivers.error, hasBackends) !== null);
   let refreshing = $state(false);
@@ -148,7 +147,9 @@
     if (backend) openSheet({ ...backend, id: account.account_id, account, first: false }, "sign_in");
   }
   let noticeError = $state<string | null>(null);
-  const notices = $derived(accounts.data?.removal_notices?.filter(notice => notice.machine_name === machine?.name) ?? []);
+  // A removed machine has no page of its own, so its notices show on each page.
+  const notices = $derived(!machines.data ? [] : accounts.data?.removal_notices?.filter(notice => notice.machine_name === machine?.name
+    || !machines.data.machines.some(listed => listed.name === notice.machine_name)) ?? []);
   async function closeNotice(noticeId: string): Promise<void> {
     noticeError = null;
     try { await closeRemovalNotice(noticeId); } catch (error) { noticeError = errorMessage(error); }

@@ -44,7 +44,7 @@ const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const folder = __dirname + '/';
 const plan = () => JSON.parse(readFileSync(folder + 'plan.json', 'utf8'));
 const log = (line) => appendFileSync(folder + 'log', line + '\\n');
-if(process.argv.includes('logout')) process.exit(0);
+if(process.argv.includes('logout') || process.argv.includes('list')) process.exit(0);
 if(process.argv.includes('--version')) { console.log('1.10.0'); process.exit(0); }
 if (process.argv.includes('add') && process.argv[1].endsWith('/hermes')) {
   console.log('https://portal.nousresearch.com/device?user_code=TEST-0000 enter code: TEST-0000');
@@ -698,7 +698,9 @@ async function provider_switch(
   } else {
     mkdirSync(home.provider_home, { recursive: true });
     writeFileSync(store, logins);
-    expect(await home.control('sign_out')).toMatchObject({ error: { status: 503 } });
+    expect(await home.control('sign_out')).toMatchObject(
+      kind === 'grok_build' ? { sign_in: null } : { error: { status: 503 } },
+    );
     expect(readFileSync(store, 'utf8')).toBe(logins);
   }
   const outcomes =
