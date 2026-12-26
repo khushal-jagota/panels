@@ -3,7 +3,8 @@
 // Use: node run.ts list <home>                        one line of JSON for each piece
 //      node run.ts learn <home> <list> <pieces>       reads and files the first pieces of the list,
 //                                                     and goes on where it stopped
-//      node run.ts check <home> <list> <pieces>       which words of the User did not count
+//      node run.ts check <home> <list> <pieces>       which words of the User did not count, and three
+//                                                     lists of the lessons with the marks of a reader
 //      node run.ts pages <home> <folder>              writes each page to a file, to check it
 //      node run.ts guidance <home> [type/stage…]
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -25,6 +26,7 @@ import { load_worker_runtime_definitions } from '../../../worker_types/configura
 import { create_memory } from '../../composition.ts';
 import type { QueuedWork } from '../../learning/queue.ts';
 import { check_words, words_report, type KeptAnswer } from './check_words.ts';
+import { three_lists, type Mark } from './lists.ts';
 import { past_work, type PastWork } from './past_work.ts';
 
 const TIME_ZONE = 'Europe/London';
@@ -77,13 +79,16 @@ function first_pieces(): PastWork[] {
 }
 if (command === 'check') {
   const kept = Map.groupBy(lines_of<KeptAnswer>(answers), ({ piece }) => piece);
-  const done = first_pieces().filter((one) => row(one)?.state === 'done');
   const checked = [];
-  for (const one of done)
+  for (const one of first_pieces())
     checked.push(await check_words(database, one, kept.get(id_of(one)) ?? [], TIME_ZONE));
   const { text, counts } = words_report(checked);
   writeFileSync(join(home, 'check.md'), text, { mode: 0o600 });
-  console.log(counts);
+  const marks = lines_of<Mark>(join(home, 'marks.jsonl'));
+  const lists = three_lists(database, join(home, 'memory/pages'), checked, marks);
+  writeFileSync(join(home, 'lists.html'), lists.html, { mode: 0o600 });
+  writeFileSync(join(home, 'to-mark.txt'), lists.to_mark, { mode: 0o600 });
+  console.log(counts, lists.counts);
   database.close();
   process.exit(0);
 }

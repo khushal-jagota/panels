@@ -1,0 +1,288 @@
+/**
+ * Three lists for a person who checks the lessons: those from a short answer, the words that became
+ * no lesson, and all lessons with their words. The marks right, wrong and missed come from a file.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Database, ReadSql } from '../../../core/database/contracts.ts';
+import { conversation_event_payload_from_canonical_json } from '../../../conversation/record/codec.ts';
+import { message_content_text } from '../../../conversation/message_content.ts';
+import type { ConversationEventKind } from '../../../conversation/events.ts';
+import type { OwnWords } from '../../learning/contracts.ts';
+import { place_of, plain } from '../../learning/exact_words.ts';
+import { one_line } from '../../learning/page_parts.ts';
+import { above_timeline, IS_JOINED } from '../../learning/pages.ts';
+import type { CheckedWords } from './check_words.ts';
+
+const SHORT_ANSWER_WORDS = 12;
+/** The User perhaps did not see a message that came so soon before the answer. */
+const PERHAPS_NOT_SEEN_SECONDS = 60;
+
+export interface Mark {
+  readonly id: string;
+  /** `nothing` is for words that I read and that are no clear remark. */
+  readonly mark: 'right' | 'wrong' | 'missed' | 'nothing';
+  readonly why?: string;
+}
+interface Before {
+  readonly text: string;
+  readonly seconds: number;
+}
+interface LessonWords {
+  readonly words: string;
+  readonly note: string;
+  /** What the learning took as the text that the words answer. */
+  readonly message: OwnWords | null;
+  /** From the conversation itself, the newest first. */
+  readonly before: readonly Before[];
+}
+interface Lesson {
+  readonly id: string;
+  readonly title: string;
+  readonly text: string;
+  readonly said: readonly LessonWords[];
+}
+interface NotUsed {
+  readonly id: string;
+  readonly work: string;
+  readonly words: string;
+  readonly why: string;
+}
+
+const REMARK = /^- \*\*[^*]+\*\* \| \[\[([^\]]+)\]\].*?["“](.+)["”] \[Source: User\b[^\]]*\]\.?$/i;
+const title_of = (page: string) =>
+  one_line(/^title:(.*(?:\n[ \t]+.*)*)/m.exec(page)?.[1] ?? '')
+    .replace(/^[>|][-+]? /, '')
+    .replace(/^(['"])(.*)\1$/, '$2');
+/** What changed is new to read, so its old mark does not count. */
+const with_version = (id: string, ...parts: readonly string[]) =>
+  `${id}#${createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 6)}`;
+const word_count = (text: string) => text.match(/[\p{L}\p{N}'’]+/gu)?.length ?? 0;
+const is_short_answer = ({ words, message, before }: LessonWords) =>
+  word_count(words) <= SHORT_ANSWER_WORDS && (!!message?.answered || before.length > 0);
+
+/** Does not use what the learning found, so that a wrong message before an answer shows here. */
+function messages_before(sql: ReadSql, note: string, at: number): Before[] {
+  const said = sql.get<{ conversation_id: string; sequence: number }>(
+    `SELECT e.conversation_id,e.sequence FROM conversation_events e
+     WHERE e.created_at=? AND e.kind IN ('prompt','user_input_answered') AND e.conversation_id IN (
+       SELECT t.conversation_id FROM ticket_conversations t
+         JOIN learning_work w ON w.kind='ticket' AND w.subject_id=t.ticket_id WHERE w.note=?
+       UNION SELECT c.conversation_id FROM conversation_history_catalog c
+         JOIN learning_work w ON w.kind='day' AND w.subject_id=c.owner_id WHERE w.note=?)
+     ORDER BY e.sequence DESC LIMIT 1`,
+    [at, note, note],
+  );
+  if (!said) return [];
+  const rows = sql.all<{ kind: ConversationEventKind; payload: string; created_at: number }>(
+    `SELECT kind,payload,created_at FROM conversation_events
+     WHERE conversation_id=? AND sequence<?
+       AND kind IN ('agent_message','message_to_owner','user_input_requested')
+     ORDER BY sequence DESC LIMIT 20`,
+    [said.conversation_id, said.sequence],
+  );
+  const all = rows.flatMap(({ kind, payload, created_at }) => {
+    const event = conversation_event_payload_from_canonical_json(kind, payload);
+    const text =
+      event.kind === 'user_input_requested'
+        ? event.questions.map(({ question }) => question).join('\n')
+        : event.kind === 'agent_message' || event.kind === 'message_to_owner'
+          ? message_content_text(event.content)
+          : '';
+    return text.trim() ? [{ text, seconds: at - created_at }] : [];
+  });
+  const seen = all.findIndex(({ seconds }) => seconds > PERHAPS_NOT_SEEN_SECONDS);
+  return all.slice(0, seen < 0 ? all.length : seen + 1);
+}
+
+function read_lessons(database: Database, folder: string): Lesson[] {
+  const names = ['lessons', 'taste'].flatMap((kind) =>
+    existsSync(join(folder, kind))
+      ? readdirSync(join(folder, kind), { recursive: true, encoding: 'utf8' }).map((name) =>
+          join(kind, name),
+        )
+      : [],
+  );
+  return database.read((sql) =>
+    names
+      .filter((name) => name.endsWith('.md') && !name.includes(IS_JOINED))
+      .sort()
+      .map((name) => {
+        const page = readFileSync(join(folder, name), 'utf8');
+        const [title, text] = [title_of(page), one_line(above_timeline(page))];
+        const said = page.split('\n').flatMap((line): LessonWords[] => {
+          const [, note, words] = REMARK.exec(line) ?? [];
+          if (!note || !words) return [];
+          const row = sql.get<{ own_words: string }>(
+            'SELECT own_words FROM learning_notes WHERE note=?',
+            [note],
+          );
+          const own = row ? (JSON.parse(row.own_words) as OwnWords[]) : [];
+          const message = own.findLast((one) => place_of(one.text, words) !== null) ?? null;
+          const before = message ? messages_before(sql, note, message.at) : [];
+          return [{ words, note, message, before }];
+        });
+        return { id: with_version(name.slice(0, -3), title, text), title, text, said };
+      }),
+  );
+}
+
+const share_words = (one: string, other: string) => {
+  const [a, b] = [plain(one), plain(other)];
+  return place_of(a, b) !== null || place_of(b, a) !== null;
+};
+/** Each sentence that is in no lesson, with the last step that it reached. */
+function not_used(checked: readonly CheckedWords[], lessons: readonly Lesson[]): NotUsed[] {
+  const in_lessons = Map.groupBy(
+    lessons.flatMap(({ said }) => said),
+    ({ note }) => note,
+  );
+  return checked.flatMap(({ work, note, messages, found, stopped }) => {
+    const name = `${work.date} ${work.title}`;
+    const id = (message: number, piece: number, why: string) =>
+      with_version(`${work.subject_id}/${work.moment}/${message + 1}.${piece + 1}`, why);
+    if (!note || !found) {
+      const why = note
+        ? 'not known, because the kept answers do not give the result again'
+        : 'no note';
+      return messages.map((words, at) => ({ id: id(at, 0, why), work: name, words, why }));
+    }
+    const used = in_lessons.get(note) ?? [];
+    const why = (words: string, by: string): string | null => {
+      if (by === 'other') return 'not in the note, because it counts as a text of somebody else';
+      if (by === 'unsure') return 'not in the note, because it is unsure who wrote it';
+      if (used.some((one) => share_words(words, one.words))) return null;
+      if (stopped.some(({ said }) => said.some((one) => share_words(words, one.words))))
+        return 'stopped by the second reader';
+      return found.views.some((view) => share_words(words, view))
+        ? 'no lesson written, although the note has it as a view'
+        : 'no lesson written, and the small model saw no view in it';
+    };
+    return found.said.flatMap((pieces, message) =>
+      pieces.flatMap(({ text, by }, piece) => {
+        const words = text.trim();
+        const reason = /[\p{L}\p{N}]/u.test(words) ? why(words, by) : null;
+        return reason ? [{ id: id(message, piece, reason), work: name, words, why: reason }] : [];
+      }),
+    );
+  });
+}
+
+const escaped = (text: string) =>
+  text.replace(/[&<>"]/g, (one) => `&#${one.charCodeAt(0)};`).replace(/\n/g, '<br>');
+const table = (heads: readonly string[], rows: readonly (readonly string[])[]) =>
+  rows.length
+    ? `<table><tr>${heads.map((head) => `<th>${head}</th>`).join('')}</tr>${rows
+        .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)
+        .join('\n')}</table>`
+    : '<p>None.</p>';
+const STYLE = `body{font:16px/1.5 system-ui;margin:2rem auto;max-width:76rem;padding:0 1rem;color:#1d1d1f;background:#fff}
+table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:1px solid #ccc;padding:.6rem;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{background:#f3f3f5}small{color:#666}q{font-weight:600}.wrong,.missed{color:#b00020}`;
+
+export function three_lists(
+  database: Database,
+  pages: string,
+  checked: readonly CheckedWords[],
+  marks: readonly Mark[],
+): {
+  /** For the person who checks. */
+  readonly html: string;
+  /** What has no mark yet, for the one who reads first. */
+  readonly to_mark: string;
+  readonly counts: Readonly<Record<string, number>>;
+} {
+  const lessons = read_lessons(database, pages);
+  const words = not_used(checked, lessons);
+  const mark_of = new Map(marks.map((one) => [one.id, one]));
+  const marked = (all: readonly { id: string }[], mark: Mark['mark']) =>
+    all.filter(({ id }) => mark_of.get(id)?.mark === mark).length;
+  const missed = words.filter(({ id }) => mark_of.get(id)?.mark === 'missed');
+  const short = lessons.filter(({ said }) => said.some(is_short_answer));
+  const counts = {
+    lessons: lessons.length,
+    lessons_from_a_short_answer: short.length,
+    words_in_no_lesson: words.length,
+    right: marked(lessons, 'right'),
+    wrong: marked(lessons, 'wrong'),
+    missed: missed.length,
+    not_read_yet: [...lessons, ...words].filter(({ id }) => !mark_of.has(id)).length,
+  };
+  const mark = ({ id }: { id: string }) => {
+    const one = mark_of.get(id);
+    return `<b class="${one?.mark ?? ''}">${one?.mark ?? 'not read yet'}</b><br>${escaped(one?.why ?? '')}`;
+  };
+  const lesson = ({ id, title, text }: Lesson) =>
+    `<b>${escaped(title)}</b><br>${escaped(text)}<br><small>${escaped(id)}</small>`;
+  const before = ({ message, before }: LessonWords) =>
+    [
+      ...before.map(
+        ({ text, seconds }) => `<small>${seconds} s before:</small><br>${escaped(text)}`,
+      ),
+      // An answer in a review has the proposal before it, and that is no message.
+      ...(message?.answered && !before.some(({ text }) => text.trim() === message.answered!.trim())
+        ? [`<small>The learning took this text:</small><br>${escaped(message.answered)}`]
+        : []),
+    ].join('<hr>');
+  const quoted = ({ words, note, message }: LessonWords) =>
+    `<q>${escaped(words)}</q>${message ? '' : '<br><b class="wrong">not found in the note</b>'}<br><small>${escaped(note)}</small>`;
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Check of the lessons</title><style>${STYLE}</style>
+<h1>Check of the lessons</h1>
+<p>${checked.length} pieces of work, ${lessons.length} lessons and taste pages. My reading: <b>${counts.right} right, ${counts.wrong} wrong, ${counts.missed} missed</b>${counts.not_read_yet ? `, ${counts.not_read_yet} not read yet` : ''}.</p>
+<h2>1. Lessons from a short answer (${short.length})</h2>
+${table(
+  ['The message before it', 'The exact answer', 'The lesson', 'My mark'],
+  short.flatMap((one) =>
+    one.said
+      .filter(is_short_answer)
+      .map((said) => [
+        before(said),
+        `<q>${escaped(said.words)}</q><br><small>The whole message:</small><br>${escaped(said.message?.text ?? '')}`,
+        lesson(one),
+        mark(one),
+      ]),
+  ),
+)}
+<h2>2. Clear remarks that became no lesson (${missed.length})</h2>
+${table(
+  ['The exact words', 'Why there is no lesson', 'The work', 'My mark'],
+  missed.map((one) => [
+    `<q>${escaped(one.words)}</q>`,
+    escaped(one.why),
+    escaped(one.work),
+    mark(one),
+  ]),
+)}
+<h2>3. All lessons (${lessons.length})</h2>
+${table(
+  ['The lesson', 'The exact words', 'My mark'],
+  lessons.map((one) => [
+    lesson(one),
+    one.said.map(quoted).join('<br><br>') || '<b class="wrong">no words of the User</b>',
+    mark(one),
+  ]),
+)}
+</html>
+`;
+  const open = ({ id }: { id: string }) => !mark_of.has(id);
+  const to_mark = [
+    ...lessons
+      .filter(open)
+      .map(({ id, title, text, said }) =>
+        [
+          `LESSON ${id}`,
+          title,
+          text,
+          ...said.map(
+            (one) =>
+              `  "${one.words}"\n    before it: ${one.before.map(({ text }) => one_line(text)).join(' || ') || '-'}\n    taken: ${one_line(one.message?.answered ?? '-')}`,
+          ),
+        ].join('\n'),
+      ),
+    ...words
+      .filter(open)
+      .map(({ id, words, why, work }) => `WORDS ${id} (${work})\n${why}\n  ${one_line(words)}`),
+  ];
+  return { html, to_mark: `${to_mark.join('\n\n')}\n`, counts };
+}

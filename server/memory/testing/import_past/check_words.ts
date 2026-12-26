@@ -18,6 +18,10 @@ export interface KeptAnswer {
 }
 export interface CheckedWords {
   readonly work: PastWork;
+  /** Null when the work has no note yet. */
+  readonly note: string | null;
+  /** What the User wrote, before a model looked at it. */
+  readonly messages: readonly string[];
   /** Null when the kept answers do not give the result of the learning again. */
   readonly found: {
     readonly said: readonly (readonly Piece[])[];
@@ -47,14 +51,14 @@ export async function check_words(
   time_zone: string,
 ): Promise<CheckedWords> {
   const { subject_id, moment } = work;
-  const { record, stopped } = database.read((sql) => ({
+  const { record, row } = database.read((sql) => ({
     record:
       work.kind === 'ticket'
         ? read_ticket_work(sql, subject_id, time_zone)
         : read_day_work(sql, subject_id, moment, time_zone),
-    stopped: sql.get<{ not_used: string }>(
-      `SELECT n.not_used FROM learning_notes n JOIN learning_work w ON w.note=n.note
-       WHERE w.kind=? AND w.subject_id=? AND w.moment=?`,
+    row: sql.get<{ note: string; not_used: string }>(
+      `SELECT n.note,n.not_used FROM learning_notes n JOIN learning_work w ON w.note=n.note
+       WHERE w.state='done' AND w.kind=? AND w.subject_id=? AND w.moment=?`,
       [work.kind, subject_id, moment],
     ),
   }));
@@ -84,8 +88,10 @@ export async function check_words(
     found = await play(kept.slice(from)).catch(() => null);
   return {
     work,
+    note: row?.note ?? null,
+    messages: record.said.map(({ text }) => text),
     found,
-    stopped: stopped ? (JSON.parse(stopped.not_used) as LessonNotUsed[]) : [],
+    stopped: row ? (JSON.parse(row.not_used) as LessonNotUsed[]) : [],
   };
 }
 

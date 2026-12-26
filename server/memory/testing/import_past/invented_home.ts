@@ -174,6 +174,18 @@ export function make_invented_home(folder: string): InventedHome {
     answer('Shall I start with the sensor for the door?'),
     from_owner('Yes, start.'),
   ]);
+  add('Bed names', 'Each list has the name of the plant.', NOVEMBER + 3 * 86_400, [
+    answer(
+      'How must every list in the app name a bed? 1. By its number. 2. By the plant that grows in it.',
+    ),
+    from_owner('The second one.'),
+  ]);
+  // The answer is for the question, and not for the last message.
+  add('Rain icon', 'The icon is a blue drop.', NOVEMBER + 4 * 86_400, [
+    answer('Which icon must rain have on every page? 1. A gray cloud. 2. A blue drop.'),
+    answer('While I wait, I write the tests.'),
+    from_owner('The blue one, always.'),
+  ]);
   database.write((tx) => {
     tx.run("UPDATE tickets SET field_values=replace(field_values,'/ID/',?) WHERE id=?", [
       `/${new_ticket}/`,

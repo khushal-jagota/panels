@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createDatabase, type Database } from '../../../core/database/index.ts';
 import { INVENTED_MANAGER } from '../../learning/testing/invented_work.ts';
@@ -13,6 +13,7 @@ import {
   PASTED_MAIL,
   type InventedHome,
 } from './invented_home.ts';
+import { three_lists } from './lists.ts';
 import { who_wrote } from '../../learning/who_wrote.ts';
 import { decided_text, filings_in } from './old_records.ts';
 import { past_work, type PastWork } from './past_work.ts';
@@ -71,6 +72,8 @@ test('the list has the oldest words first, and nothing of a deleted Manager', ()
     ['ticket', 'Watering list', '2026-11-20', 2],
     ['ticket', 'Seed order', '2026-11-21', 1],
     ['ticket', 'Shed door', '2026-11-22', 1],
+    ['ticket', 'Bed names', '2026-11-23', 1],
+    ['ticket', 'Rain icon', '2026-11-24', 1],
   ]);
 });
 
@@ -107,6 +110,64 @@ test('the check shows each word that did not count, also after a try that failed
   expect(text).toContain('No view:\n> Show the price of each bag.');
   const cut_off = words_report([await check_words(copy, work, kept.slice(0, 2), 'UTC')]);
   expect(cut_off.counts.not_known).toBe(1);
+});
+test('a list shows the real question before a short answer, and why words became no lesson', () => {
+  const work = copy
+    .read((sql) => past_work(sql, 'UTC'))
+    .find(({ title }) => title === 'Rain icon')!;
+  const note = 'sources/notes/2026-11-24-rain';
+  const words = 'The blue one, always.';
+  copy.write((tx) => {
+    tx.run(
+      `INSERT INTO learning_work(kind,subject_id,moment,state,note,next_try_at,created_at,updated_at)
+       VALUES(?,?,?,'done',?,0,0,0)`,
+      [work.kind, work.subject_id, work.moment, note],
+    );
+    const { said } = read_ticket_work(tx, work.subject_id, 'UTC');
+    tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
+      note,
+      JSON.stringify(
+        said.map(({ text, at, answers }) => ({ text, at, answers: '', answered: answers!.text })),
+      ),
+    ]);
+  });
+  const pages = join(folder, 'pages');
+  const lesson = join(pages, 'taste/rain.md');
+  mkdirSync(dirname(lesson), { recursive: true });
+  writeFileSync(
+    lesson,
+    `---\ntype: taste\ntitle: Rain is a blue drop\n---\n\nUse a blue drop.\n\n<!-- timeline -->\n\n- **2026-11-24** | [[${note}]] (model x) — "${words}" [Source: User, message, 2026-11-24]\n`,
+  );
+  const checked = {
+    work,
+    note,
+    messages: [],
+    found: {
+      said: [
+        [
+          { text: words, by: 'person' as const },
+          { text: 'I hate gray.', by: 'person' as const },
+          { text: 'Make it big.', by: 'person' as const },
+          { text: 'Perhaps mine.', by: 'unsure' as const },
+        ],
+      ],
+      views: [words, 'Make it big.'],
+      not_exact: [],
+    },
+    stopped: [
+      { title: '', text: '', said: [{ words: 'I hate gray.', answered: null }], stopped_at: 0 },
+    ],
+  };
+  const first = three_lists(copy, pages, [checked], []);
+  expect(first.html).toContain('1. A gray cloud. 2. A blue drop.');
+  expect(first.html).toContain('While I wait, I write the tests.');
+  expect(first.counts).toMatchObject({ lessons_from_a_short_answer: 1, not_read_yet: 4 });
+  const ids = [...first.to_mark.matchAll(/^(?:LESSON|WORDS) (\S+)/gm)].map((one) => one[1]!);
+  const marks = ids.map((id, index) => ({ id, mark: index ? 'missed' : 'right' }) as const);
+  const { html, counts } = three_lists(copy, pages, [checked], marks);
+  expect(counts).toMatchObject({ right: 1, wrong: 0, missed: 3, not_read_yet: 0 });
+  for (const why of ['stopped by the second reader', 'no lesson written', 'unsure who wrote it'])
+    expect(html).toContain(why);
 });
 /** The number of pieces, from the question for the model. */
 async function pieces_in(work: PastWork): Promise<number> {
