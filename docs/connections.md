@@ -59,7 +59,7 @@ The User and The Boss can change permissions. Only the User can answer a card. T
 
 A chart script calls `service(account, tool, input)` ([Project measures](measures.md)). It gets the same rule as an agent, so a reading tool runs with no ask. If the script needs something that asks, its run fails with the reason, and one card appears in the chat of the agent that asked for the run. After the answer, the agent runs it again. A daily run has no chat, so it fails and says that an agent must run the script first.
 
-**Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. The access of an agent program does not cover connections.
+**Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. Dangerous mode for the agents and the modes of the agent programs do not cover connections.
 
 ## Ready-made checks
 
@@ -135,7 +135,7 @@ Both sides ask the same rule (`permissions/logic/decide.ts`) and act through the
 
 **How it stays fresh.** Each accepted lease brings the hash of the copy that the machine must have. If it differs, the machine gets the new copy at once. The copy is encrypted, with its key beside it, as at the home. It lives for 7 days after the last contact. The machine looks at its age at each start and one time each hour. A removed machine deletes it as soon as the home says that it is removed, also if the machine keeps work that is not pushed. The home remembers which accounts each machine has (`connection_copies`), also after the machine is lost, so Settings → Machines can name them. The home renews those logins early, so they work for long after it goes away.
 
-**What waits for the home.** Each request of an agent that [asks first](conversations.md#the-access-of-an-agent-program), an action that asks the User, a file for a tool, a login that ended, a service that signs each call with the secret of its setup, and a machine whose connector or list of services is another one than at the home. Nothing is done, and the agent hears why. When the home is back, it tells each waiting conversation one time for each account, and the agent then does it again. The home does no late action itself. The command of a stage has no chat, so it only fails and says why.
+**What waits for the home.** Each request of an agent that [asks first](conversations.md#the-modes-of-an-agent-program), an action that asks the User, a file for a tool, a login that ended, a service that signs each call with the secret of its setup, and a machine whose connector or list of services is another one than at the home. Nothing is done, and the agent hears why. When the home is back, it tells each waiting conversation one time for each account, and the agent then does it again. The home does no late action itself. The command of a stage has no chat, so it only fails and says why.
 
 **When no answer came back.** A request that only reads goes out again with the copy. A change does not, because it can have happened. If a home goes silent in the middle of a request and no bytes move, the machine notices it after 10 to 30 seconds. If the home stops, it notices at once.
 
