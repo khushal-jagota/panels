@@ -10,6 +10,26 @@ evidence="$FIRST_INSTALL_ROOT/evidence"
 mkdir -p "$work" "$evidence"
 cd "$work"
 
+if [ "$system" = ubuntu-22.04 ]; then
+  # Too old. Its own Python stops the install, and with a newer Python the C library does.
+  refused() {
+    local words=$1; shift
+    if "$@" >refusal.log 2>&1; then cat refusal.log; exit 1; fi
+    cat refusal.log
+    grep -q "$words" refusal.log
+  }
+  refused 'too old for Regular Staff. Its Python is 3.10' /usr/bin/python3 "$source/scripts/panels_install.py" home
+  refused 'too old: glibc 2.35. Regular Staff needs glibc 2.39' env PYTHONPATH="$source/scripts" python3 -c '
+import json, os, pathlib, panels_install
+build = json.loads(pathlib.Path(os.environ["FIRST_INSTALL_ROOT"], "build/server/linux-publication-build.json").read_text())
+panels_install._get = lambda *_, **__: os._exit(0)  # A download is a failed proof.
+panels_install.download_release({"manifest": build["manifest"], "artifact_id": 1}, "home", pathlib.Path("."))'
+  refused 'C library of this server is too old: glibc 2.35' sudo sh "$source/scripts/panels_server_setup.sh"
+  if id panels; then exit 1; fi
+  echo 'Everything passed on ubuntu-22.04.'
+  exit
+fi
+
 fedora=https://dl.fedoraproject.org/pub/fedora/linux/releases
 note=tested
 phases='install restart update'

@@ -196,6 +196,9 @@ esac
 def selinux():
     if run("getenforce").stdout.strip() != "Enforcing":
         sys.exit("SELinux is not on")
+    # An empty answer counts only from a log that works.
+    if "SERVICE_START" not in run("sudo", "sh", "-c", "ausearch --message SERVICE_START | tail -n 3").stdout:
+        sys.exit("The audit log is empty")
     found = run("sudo", "ausearch", "--message", "AVC,USER_AVC,SELINUX_ERR", "--interpret", check=False).stdout
     if "<no matches>" not in found:
         ours = [line for line in found.splitlines() if "avc:" in line

@@ -130,7 +130,7 @@ jobs:
   linux-systems:
     if: github.event_name == 'workflow_dispatch' && inputs.prove_linux_systems != ''
     name: Install, restart and update (${{ matrix.system }})
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.system == 'ubuntu-22.04' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -143,6 +143,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
       - name: Fetch the two packages
         env:
           GH_TOKEN: ${{ github.token }}
