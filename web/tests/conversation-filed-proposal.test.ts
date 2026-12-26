@@ -36,15 +36,13 @@ function opened(waiting: string | null, archived: number | null = null): string 
 }
 
 describe("a filed proposal in the chat", () => {
-  it("is a closed line that opens, or a link when its text was not saved", () => {
+  it("opens under its line with the decisions only while it waits, or links the Ticket without a saved text", () => {
     const saved = line("One search box.");
     expect(saved).toContain("Proposed Plan");
     expect(saved).toContain('aria-expanded="false"');
     expect(saved).not.toContain("href=");
     expect(line()).toContain('href="#/workspace/t_synthetic"');
-  });
 
-  it("has the decisions only while that text waits", () => {
     const waiting = opened("One search box.");
     expect(waiting).toContain("data-send-back");
     expect(waiting).toContain("data-accept");
