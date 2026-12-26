@@ -363,6 +363,7 @@ struct ConversationTranscriptRow: View {
                 ConversationItemRow(line: ConversationItemPresentation.proposal(body), open: $open) {
                     if let filed = row.filedProposal { ConversationFiledProposal(filed: filed) }
                 }
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("conversation-proposal")
             case "proposal_filed", "proposal_decided":
                 ConversationItemRow(line: ConversationItemPresentation.proposal(body), link: body.ticketId.map { AppRoute.ticket($0) })

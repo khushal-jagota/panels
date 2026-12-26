@@ -49,14 +49,11 @@ final class TicketTests: XCTestCase {
     func testFiledProposalHasDecisionsOnlyWhileThatTextWaits() throws {
         let ticket = try ticket()
         let proposal = try XCTUnwrap(ticket.pendingProposal)
-        func line(_ text: String, at time: Double) -> FiledProposal { .init(ticketID: ticket.id, fieldLabel: "Drawing", text: text, filedAt: time) }
+        func line(_ text: String, at time: Double) -> FiledProposal { .init(ticketID: ticket.id, text: text, filedAt: time) }
         XCTAssertEqual(line(proposal.body, at: proposal.createdAt).waiting(in: ticket), proposal)
         XCTAssertNil(line(proposal.body, at: proposal.createdAt - 1).waiting(in: ticket), "The same text was filed before")
         XCTAssertNil(line("Replaced", at: proposal.createdAt).waiting(in: ticket))
         XCTAssertNil(line(proposal.body, at: proposal.createdAt).waiting(in: nil))
-        let linked = line("[Plan](/files/tickets/t_a/artifacts/plan.html)", at: 1)
-        XCTAssertTrue(linked.became("[Plan](/files/tickets/t_a/kept/2/plan.html)"))
-        XCTAssertFalse(linked.became("[Plan](/files/tickets/t_a/artifacts/other.html)"))
     }
 
     func testWritesUseExistingEndpointsAndKeepReviewerOnlyChangeNarrow() async throws {

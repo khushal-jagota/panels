@@ -70,27 +70,10 @@ struct ConversationFiledProposal: View {
                     TicketDecisionDock(presentation: TicketPresentation(ticket: ticket, manifest: workflow), proposal: waiting, decision: decision)
                 }
             } else {
-                SettledProposal(filed: filed, field: ticket?.workflow?.fields.first { $0.label == filed.fieldLabel }?.id)
+                ProposalContent(card: nil, text: filed.text, pages: nil, bleed: 0)
                     .modifier(ProseLinkNavigation(dock: .conversation(.ticket(filed.ticketID))))
             }
         }
         .padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 12)
-    }
-}
-
-/// The Ticket keeps the card of a proposal that ended its stage. A replaced one shows as plain text.
-private struct SettledProposal: View {
-    let filed: FiledProposal
-    let field: String?
-    @Environment(AppStore.self) private var store
-
-    var body: some View {
-        if let field {
-            let resource = store.resources.handle(TicketResources.field(filed.ticketID, field))
-            let result = resource.value.flatMap { filed.became($0.value) ? $0 : nil }
-            ProposalContent(card: result?.card, text: filed.text, pages: result?.pages, bleed: 0).resourceDemand(resource)
-        } else {
-            ProposalContent(card: nil, text: filed.text, pages: nil, bleed: 0)
-        }
     }
 }
