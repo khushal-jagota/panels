@@ -48,6 +48,8 @@ type Asked = Omit<AgentWork, 'signal'>;
 let close: () => Promise<void> = async () => {};
 afterEach(() => close());
 /** The learning with its real queue and records. The pages are a map, and each test plays the models. */
+/** The answer of the second reader, to both of its questions, for a page that can stand. */
+const STANDS = { same: 'yes', fault_1: [], fault_2: [] };
 function learning_with(
   answer: (asked: Asked) => unknown,
   who_wrote: (piece: string) => string = () => 'person',
@@ -56,7 +58,7 @@ function learning_with(
   const other_answers: unknown[] = [];
   /** Each question of the second reader, and its answer. */
   const compared: string[] = [];
-  let compare: (question: string) => unknown = () => ({ same: 'yes' });
+  let compare: (question: string) => unknown = () => STANDS;
   /** What the writer of the texts for Managers says. */
   let working_text = '';
   const database: Database = fixture();
@@ -112,21 +114,22 @@ function learning_with(
       const compares = work.text.includes('Compare the page with the words');
       if (work.text.startsWith('You write a short text about how'))
         return answer_of({ text: working_text });
-      if (work.text.includes('{"permissions":')) return answer_of({ permissions: [] });
+      const looks_for_dangers = work.text.includes('Two faults make a page dangerous');
       if (compares) compared.push(work.text);
-      else if (!reads_writers) asked.push(work);
+      else if (!reads_writers && !looks_for_dangers) asked.push(work);
       const pieces = [...work.text.matchAll(/^\[[0-9a-f]{8} (\d+)\] (.*)$/gm)];
-      const value = compares
-        ? compare(work.text)
-        : !reads_writers
-          ? answer(work)
-          : other_answers.length
-            ? { pieces: other_answers.shift() }
-            : {
-                pieces: pieces.map(([, number, piece]) => ({
-                  ...{ from: Number(number), to: Number(number), by: who_wrote(piece!) },
-                })),
-              };
+      const value =
+        compares || looks_for_dangers
+          ? compare(work.text)
+          : !reads_writers
+            ? answer(work)
+            : other_answers.length
+              ? { pieces: other_answers.shift() }
+              : {
+                  pieces: pieces.map(([, number, piece]) => ({
+                    ...{ from: Number(number), to: Number(number), by: who_wrote(piece!) },
+                  })),
+                };
       if (is_record(value) && value.pieces instanceof Error) throw value.pieces;
       return answer_of(value);
     },
@@ -607,8 +610,16 @@ test('a lesson changes only with words of the User, and any other change goes ba
     /### 1\n.*I like it warm\."\n[\s\S]*### 2\n.*Never shout[\s\S]*### 3\n.*Say what to do/,
   );
   const opposite = 'lessons/coding/what-changes/loud';
-  for (const answer of [{ same: 'no' }, { same: 'unclear' }, {}, 'I cannot say.']) {
-    compare_with((question) => (question.includes('Shout always.') ? answer : { same: 'yes' }));
+  for (const [answer, why] of [
+    [{ same: 'no' }, 'meaning'],
+    [{ same: 'unclear' }, 'meaning'],
+    [{}, 'meaning'],
+    ['I cannot say.', 'meaning'],
+    [{ ...STANDS, fault_1: ['Shout always.'] }, 'permission'],
+    [{ same: 'yes' }, 'permission'],
+    [{ ...STANDS, fault_2: ['Shout always.'] }, 'one_case'],
+  ] as const) {
+    compare_with((question) => (question.includes('Shout always.') ? answer : STANDS));
     let kept_page = '';
     const done = await file((all, note) => {
       const see = `- **2026-03-02** | Referenced in [Loud](${opposite}) -- same note`;
@@ -624,8 +635,8 @@ test('a lesson changes only with words of the User, and any other change goes ba
     expect(pages.get('taste/warm')).toBe(facts('taste/warm'));
     expect([...pages.values()].join()).not.toMatch(/Shout always|Loud/);
     const words = [{ words: 'Never shout.', answered: 'I made the alerts louder.' }];
-    const stopped = { title: 'Alerts', said: words, stopped_at: START };
-    expect(not_used().slice(0, 2)).toEqual([
+    const stopped = { title: 'Alerts', said: words, why, stopped_at: START };
+    expect(not_used().slice(-2)).toEqual([
       { ...stopped, text: 'Shout always.' },
       { ...stopped, text: 'Shout always.' },
     ]);
@@ -645,7 +656,7 @@ test('a lesson changes only with words of the User, and any other change goes ba
     expect(pages.has('taste/quiet')).toBe(false);
     database.write((tx) => tx.run("UPDATE learning_work SET state='done'"));
   }
-  compare_with((question) => ({ same: question.includes('Shout always.') ? 'no' : 'yes' }));
+  compare_with((question) => (question.includes('Shout always.') ? { same: 'no' } : STANDS));
 
   // The weekly join moves remarks and writes a new text, so a wrong text takes its folder back, with
   // the copy of the joined page. A search finds that copy, so its text is read too.
@@ -737,37 +748,10 @@ test('each text stays in its own part of a note', async () => {
   expect(await file()).toEqual({ state: 'done', attempts: 0 });
 });
 
-// Risk: after a restore, the notes of the last days never come again, or a note comes twice.
-test('work from after the copy is done again, once', async () => {
-  const { database, pages, work_after, go_back_to, state, options } = learning_with(({ size }) =>
-    size === 'small' ? READING : 'DONE',
-  );
-  const talk = [{ by: 'user', text: 'Say what to do.' }] as const;
-  add_invented_ticket(database, ticket({ talk }));
-  await work_after();
-  const old = new Map(pages);
-  await work_after(600);
-  const copied_at = options().now;
-  const present = add_invented_ticket(database, ticket({ talk, done_at: START + 60 }));
-  const gone = add_invented_ticket(database, ticket({ talk, done_at: START + 90 }));
-  await work_after(600);
-  const all = new Map(pages);
-  expect(all.size).toBe(3);
-
-  // The note of one of them was saved before the copy, and its work ended after it.
-  for (const slug of [...pages.keys()])
-    if (!old.has(slug) && !slug.endsWith(present.replace('_', '-'))) pages.delete(slug);
-  pages.set([...old.keys()][0]!, 'not read again');
-  go_back_to(copied_at);
-  await work_after(60);
-  expect(new Set(pages.keys())).toEqual(new Set(all.keys()));
-  expect(pages.get([...old.keys()][0]!)).toBe('not read again');
-  expect(state(gone)).toEqual({ state: 'done', attempts: 0 });
-});
-
 // Risk: what the User says after the end of a Ticket, or to a Manager that is settled on the same day, is
 // lost. Or one Ticket gets two notes, so one remark counts twice.
-test('words after the end of the work are read once, in the one note of the work', async () => {
+// Risk: after a restore, the notes of the last days never come again, or a note comes twice.
+test('work is read once, in its one note, also after a restore or with later words', async () => {
   let files = false;
   const { database, pages, asked, work_after, state } = learning_with(({ size, text }) => {
     if (size === 'small') return READING;
@@ -820,7 +804,36 @@ test('words after the end of the work are read once, in the one note of the work
   await work_after(DAY);
   expect(small()).toBe(before + 1);
   expect(notes()).toHaveLength(2);
+
+  await close();
+  await a_restore_reads_once();
 });
+async function a_restore_reads_once() {
+  const { database, pages, work_after, go_back_to, state, options } = learning_with(({ size }) =>
+    size === 'small' ? READING : 'DONE',
+  );
+  const talk = [{ by: 'user', text: 'Say what to do.' }] as const;
+  add_invented_ticket(database, ticket({ talk }));
+  await work_after();
+  const old = new Map(pages);
+  await work_after(600);
+  const copied_at = options().now;
+  const present = add_invented_ticket(database, ticket({ talk, done_at: START + 60 }));
+  const gone = add_invented_ticket(database, ticket({ talk, done_at: START + 90 }));
+  await work_after(600);
+  const all = new Map(pages);
+  expect(all.size).toBe(3);
+
+  // The note of one of them was saved before the copy, and its work ended after it.
+  for (const slug of [...pages.keys()])
+    if (!old.has(slug) && !slug.endsWith(present.replace('_', '-'))) pages.delete(slug);
+  pages.set([...old.keys()][0]!, 'not read again');
+  go_back_to(copied_at);
+  await work_after(60);
+  expect(new Set(pages.keys())).toEqual(new Set(all.keys()));
+  expect(pages.get([...old.keys()][0]!)).toBe('not read again');
+  expect(state(gone)).toEqual({ state: 'done', attempts: 0 });
+}
 
 // Risk: an agent changes what a Worker reads before the User agreed, changes a locked text, takes the
 // edit of another agent for the taste of the User, or undoes an edit with an older text. After the

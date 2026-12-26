@@ -129,7 +129,7 @@ A person can use several of their own accounts of one agent. `server/agent_accou
 - **A cloud computer** has no accounts. It uses only the [sign-in of the home](agent-sign-ins.md#the-accounts-of-a-person).
 - **Older machine code** ignores the name of an account and uses the machine's own login. So the home refuses each request that names an added account there, in `server/executor/backend_control_relay.ts`.
 - **On the web**, `web/src/lib/conversation/accountCards.ts` makes one row for each account, and the model menu, the agent that reviews and the stuck task use it. An account that is not signed in on the machine is dim and says why. Another account of the same agent keeps the model and the reasoning. A Manager and The Boss save it for the next conversation, and a line above the message box says so.
-- **In Settings → Backends**, each account has its own row and menu: Rename, Make default, and Remove account for an added one. "Add account" is hidden for now. `web/src/lib/settings/addAccountIsShown.ts` is the one switch.
+- **In Settings → Backends**, each account has its own row and menu: Rename, Make default, and Remove account for an added one. "Add account" shows for each agent whose client definition in `server/drivers/` says `offers_add_account`: Claude and Codex now. `GET /api/drivers` sends it, and the web and the iPhone read it. The other agents with `accounts: 'several'` have no test with a real login yet, so they show it only with a test switch: `localStorage["show-add-account"] = "yes"` on the web, and `--show-add-account` on the iPhone.
 
 #### Removal of an account
 

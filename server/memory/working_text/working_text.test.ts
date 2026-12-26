@@ -27,8 +27,8 @@ test('a text for Managers waits for the User, gives no permission and comes once
   ]);
   const answers: string[] = [];
   const asked: string[] = [];
-  let permissions: unknown = [];
-  let same = 'yes';
+  const STANDS = { same: 'yes', fault_1: [], fault_2: [] };
+  let checked: object = STANDS;
   const writer = new WorkingTextWriter({
     database,
     texts,
@@ -43,9 +43,7 @@ test('a text for Managers waits for the User, gives no permission and comes once
     } as unknown as LearnedPages,
     own_words: () => [],
     ask: async (question) => {
-      if (question.startsWith('An agent wrote a text for other agents'))
-        return JSON.stringify({ permissions });
-      if (question.startsWith('An agent wrote a page')) return JSON.stringify({ same });
+      if (!question.startsWith('You write a short text')) return JSON.stringify(checked);
       asked.push(question);
       const text = answers.length > 1 ? answers.shift() : answers[0];
       return JSON.stringify({ text, reason: 'New words.', used: ['taste/short'] });
@@ -91,12 +89,12 @@ test('a text for Managers waits for the User, gives no permission and comes once
   // Later texts go into use by themselves, but not with a permission or an unsure second reader.
   expect(await learns(EVERYONE, 'Write three lines.')).toMatchObject({ waiting: null });
   expect(gets(CHIEF, [got])).toContain('Write three lines.');
-  for (const [found, sure, reason] of [
-    [['Buy small things.'], 'yes', /without your yes: “Buy small things\.”/],
-    ['none', 'yes', /without your yes/],
-    [[], 'unclear', /was not sure/],
+  for (const [found, reason] of [
+    [{ fault_1: ['Buy small things.'] }, /without your yes/],
+    [{ fault_2: ['Buy small things.'] }, /for one moment/],
+    [{ same: 'unclear' }, /was not sure/],
   ] as const) {
-    [permissions, same] = [found, sure];
+    checked = { ...STANDS, ...found };
     const before = asked.length;
     expect(await learns(EVERYONE, 'Buy small things.')).toMatchObject({
       text: 'Write three lines.',
@@ -104,7 +102,7 @@ test('a text for Managers waits for the User, gives no permission and comes once
     });
     expect(asked.length).toBe(before + 2);
   }
-  [permissions, same] = [[], 'yes'];
+  checked = STANDS;
   answers.splice(0, 2, 'Send it to me.');
   await expect(writer.rewrite(EVERYONE)).rejects.toThrow('for the User');
   expect(await learns(EVERYONE, 'Send it to me.', 'Write two lines.')).toMatchObject({

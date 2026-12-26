@@ -197,12 +197,19 @@ export interface LearningView {
   /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
   readonly first_removal: string | null;
 }
-/** A lesson that did not go into the memory, because a second reader gave no clear yes. */
+/**
+ * Why a second reader stopped a lesson: it does not clearly say what the User means, it lets an agent
+ * do more by itself, or it makes a rule from an answer for one moment.
+ */
+export type WhyNotUsed = 'meaning' | 'permission' | 'one_case';
+/** A lesson that did not go into the memory, because a second reader stopped it. */
 export interface LessonNotUsed {
   readonly title: string;
   readonly text: string;
   /** Exact words of the User, and the text that they answered. */
   readonly said: readonly { readonly words: string; readonly answered: string | null }[];
+  /** Without it, the reason is `meaning`. */
+  readonly why?: WhyNotUsed;
   /** Unix seconds. */
   readonly stopped_at: number;
 }

@@ -1,7 +1,7 @@
 import Foundation
 
-/// "Add account" stays hidden until the last proof with real accounts. Delete this enum then.
-/// Tests and pictures open it with the launch argument.
+/// The home names the agents that offer "Add account". This launch argument shows it for each other
+/// agent that can keep several logins apart. Tests and pictures use it.
 enum AddAccountSwitch {
     static let argument = "--show-add-account"
     static let isOn = ProcessInfo.processInfo.arguments.contains(argument)

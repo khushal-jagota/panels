@@ -69,8 +69,7 @@
   }));
   const cardOf = (cards: readonly BackendSnapshot[], row: Row): AccountCard | undefined =>
     accountCards(cards).find(card => card.backend_key === row.key && card.account_id === row.id);
-  const offersAdd = (row: Row) => row.first && addAccountIsShown()
-    && drivers.data?.drivers.find(driver => driver.driver_kind === row.key)?.several_accounts === true;
+  const offersAdd = (row: Row) => row.first && addAccountIsShown(driverFor(row.key, drivers.data?.drivers));
   const hasBackends = $derived(drivers.data !== undefined || backends.length > 0);
   const driversFailed = $derived(shownReadError(drivers.error, hasBackends) !== null);
   let refreshing = $state(false);

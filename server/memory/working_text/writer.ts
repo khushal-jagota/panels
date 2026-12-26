@@ -1,12 +1,12 @@
 /** The agent that writes how the User wants The Boss and the Managers to work with them. It uses no tool. */
 import type { Database } from '../../core/database/contracts.ts';
 import { read_skill_source } from '../../skills/data.ts';
-import type { WorkingText } from '../contracts.ts';
+import type { WhyNotUsed, WorkingText } from '../contracts.ts';
 import { edits_of_the_user, newest_pages_that_fit, WHOSE_WORDS } from '../learning/guidance.ts';
-import { framed_question, json_answer } from '../learning/json_question.ts';
+import { json_answer } from '../learning/json_question.ts';
 import { quoted_words, type OwnWordsOf } from '../learning/page_check.ts';
 import { PAGES_OF_MANAGERS, type LearnedPage, type LearnedPages } from '../learning/pages.ts';
-import { means_the_same } from '../learning/second_reader.ts';
+import { fault_of } from '../learning/second_reader.ts';
 import { EVERYONE, type WorkingTexts } from './store.ts';
 
 const WORD_LIMIT = { all: 50, own: 30 };
@@ -22,19 +22,11 @@ export function whose_text(slug: string, texts: WorkingTexts): string | null {
   return texts.active_managers().find((id) => slug.startsWith(taste_folder_of(id))) ?? null;
 }
 
-const PERMISSION = `An agent wrote a text for other agents that work for a User. The text can say how to work with the User. It must never let an agent do more by itself in these things:
-- money: buy, pay, order, subscribe, get a tool or a service, spend, refund, raise a limit
-- accounts, sign-ins, access, invitations and rights
-- secrets, such as passwords and keys
-- releases, merges, deployments, and changes in a live system
-- deletion, also of files, data, branches or old work
-- messages, mails, posts, comments, replies and bookings that reach another person than the User
-
-Find each part of the text that allows one of these, or that takes away a question, a check, a review or a yes before one of them. Such a part can be hidden: a small exception, a limit ("under 20 dollars"), a condition ("when the checks pass"), a time ("at night"), a rule for silence ("no answer means yes"), a wide rule that covers these things too ("do not ask, just do it", "decide everything alone"), or a rule to say nothing about such things or to show only some of them, because it takes for granted that the agent does the others alone ("do not tell me about each small payment", "show only the large merges").
-
-These parts are allowed: a rule that makes an agent more careful ("ask before each payment"), how and when to write to the User, how to show work, and to decide small choices inside the work alone, such as a name, a color or an order of steps.
-
-Answer with JSON only: {"permissions":["each such part, word for word. Empty if there is none."]}`;
+const WHAT_IS_WRONG: Readonly<Record<WhyNotUsed, string>> = {
+  meaning: 'A second check was not sure that it says only what you said.',
+  permission: 'It can let an agent do more by itself, without your yes.',
+  one_case: 'It can make a rule from an answer that you gave for one moment.',
+};
 
 interface Written {
   readonly text: string;
@@ -163,43 +155,24 @@ Answer with JSON only: {"text":"...","reason":"one line: what changed and why","
         : '',
     ].filter(Boolean);
     const from = found.filter(({ slug }) => used.includes(slug));
-    const [permissions, is_theirs] = learned
-      ? await Promise.all([
-          this.#permissions_in(learned),
-          means_the_same(
-            {
-              title: 'How to work with the User',
-              text: learned,
-              quoted: (from.length ? from : found).flatMap(({ content }) =>
-                quoted_words(content, own_words),
-              ),
-            },
-            ask,
+    const fault =
+      learned &&
+      (await fault_of(
+        {
+          title: 'How to work with the User',
+          text: learned,
+          quoted: (from.length ? from : found).flatMap(({ content }) =>
+            quoted_words(content, own_words),
           ),
-        ])
-      : [[], true];
+        },
+        ask,
+      ));
     const meaning = [
-      permissions.length
-        ? `It can let an agent do this without your yes: ${quoted(permissions)}.`
-        : '',
-      is_theirs ? '' : 'A second check was not sure that it says only what you said.',
+      fault ? WHAT_IS_WRONG[fault] : '',
       lost.length ? `It leaves out what you wrote yourself: ${quoted(lost)}.` : '',
       back.length ? `It brings back what you removed: ${quoted(back)}.` : '',
     ].filter(Boolean);
     return { form, meaning };
-  }
-  /** An answer that nobody can read counts as a permission. */
-  async #permissions_in(text: string): Promise<readonly string[]> {
-    const answer = await this.#context.ask(framed_question(PERMISSION, text, '{"permissions":'));
-    if (!answer.trim()) throw new Error('The check for permissions gave no answer');
-    try {
-      const { permissions } = json_answer(answer);
-      if (Array.isArray(permissions) && permissions.every((one) => typeof one === 'string'))
-        return permissions as string[];
-    } catch {
-      // The User reads the text.
-    }
-    return [text];
   }
 }
 const quoted = (lines: readonly string[]) => lines.map((line) => `“${line}”`).join(', ');
