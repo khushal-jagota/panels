@@ -376,7 +376,7 @@ const remark = (note: string, words: string) =>
 // middle leaves a half-made change in place.
 test('a lesson changes only with words of the User, and any other change goes back', async () => {
   const OLD = 'lessons/coding/what-changes/alerts';
-  const old_remark = remark('sources/notes/2026-01-01-t-old', 'Say what to do.');
+  const old_remark = remark('sources/notes/2026-03-02-t-zzzzzzzz', 'Say what to do.');
   const kept = lesson('Say what to do.', old_remark);
   const said = 'Talk like a next-door neighbor: "Frost tonight." I like it warm. Never shout.';
   const words = 'Talk like a next-door neighbor: “Frost tonight.” Never shout.';
@@ -478,6 +478,8 @@ test('a lesson changes only with words of the User, and any other change goes ba
     'Talk like a next-door neighbor: \\"Frost tonight.\\" I like it warm.',
   );
   expect(compared[0]).not.toMatch(/aunt|liked, disliked/);
+  // Both remarks are from the same day, and the new one counts.
+  expect(compared[0]).toMatch(/### 1\n.*Never shout[\s\S]*### 2\n.*Say what to do/);
   const opposite = 'lessons/coding/what-changes/loud';
   for (const answer of [{ same: 'no' }, { same: 'unclear' }, {}, 'I cannot say.']) {
     compare_with((question) => (question.includes('Shout always.') ? answer : { same: 'yes' }));

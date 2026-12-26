@@ -247,17 +247,23 @@ export class PageCheck {
       const page = without_blocks(after.get(slug)!);
       const title = title_of(page);
       const text = above_timeline(page).replace(CITATION, '');
-      const remarks = remarks_of(page).sort().reverse();
+      const old = remarks_of(before.get(slug));
+      // A remark has only its day. On the same day, the one that came with this work is the newer one.
+      const is_new = (one: string) => !old.includes(one);
+      const day_of = (one: string) => /\d{4}-\d\d-\d\d/.exec(one)?.[0] ?? '';
+      const remarks = remarks_of(page).sort(
+        (a, b) =>
+          day_of(b).localeCompare(day_of(a)) ||
+          Number(is_new(b)) - Number(is_new(a)) ||
+          b.localeCompare(a),
+      );
       const read = remarks.flatMap((one) => read_remark(one) ?? []);
       const quoted = read.map(({ note, words }) => ({
         words,
         message: own_words(note).find((said) => are_words_of([said.text], words)) ?? null,
       }));
       if (await means_the_same({ title, text, quoted }, ask)) continue;
-      const old = remarks_of(before.get(slug));
-      const new_words = remarks
-        .filter((one) => !old.includes(one))
-        .flatMap((one) => read_remark(one)?.words ?? []);
+      const new_words = remarks.filter(is_new).flatMap((one) => read_remark(one)?.words ?? []);
       const said = quoted
         .filter(({ words }) => new_words.includes(words))
         .map(({ words, message }) => ({ words, answered: message?.answered ?? null }));
