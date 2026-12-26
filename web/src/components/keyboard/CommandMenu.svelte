@@ -11,6 +11,7 @@
   import { workspaceAddress } from "../../lib/workspaceAddress";
   import { stageSidebar } from "../../lib/stage/frame.svelte";
   import { RAIL_FOCUS_CHOICES, railFocus } from "../../lib/railFocus.svelte";
+  import { claimsCards } from "../../lib/review/claimsCards";
   import { closeDialog, dropDialog, openDialog } from "../../lib/motion/presence";
 
   let { place }: { place: "review" | "settings" | "other" } = $props();
@@ -62,7 +63,7 @@
   const groups = $derived.by((): [string, Row[]][] => {
     if (!open && !closing) return [];
     const presentation = navigation?.selectors.effective ? navigation.presentationFor(navigation.selectors.effective) : null;
-    const waiting = presentation?.globalCounts?.review ?? 0;
+    const waiting = (presentation?.globalCounts?.review ?? 0) + $claimsCards;
     const here = PAGE_ACTIONS.flatMap(({ id, name }) => pageAction(id, name));
     const places: Row[] = [
       ...(place === "review" ? [] : [{ label: "Review", detail: waiting ? `${waiting} waiting` : "Nothing waiting", key: "review" as const, run: () => runShortcut("review") }]),

@@ -4,6 +4,8 @@ import type { ConversationSystem } from '../conversation/contracts.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
+import { cloud_kept_work, delete_cloud_computer } from '../cloud/bound.ts';
+import type { KeptCloudWork } from '../shared/cloud.ts';
 import { require_sources_handed_off } from '../measure_sources/responsibility.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { with_agents_stopped } from '../runtime/forced_stop.ts';
@@ -19,6 +21,7 @@ function inspect(
   id: string,
   principal: Principal,
   expected: string | null,
+  cloud: KeptCloudWork | null,
   /** Set when a different Worker since the question must not hold the delete back. */
   asked_about?: { conversation_id: string | null },
 ) {
@@ -37,11 +40,15 @@ function inspect(
         ticket.machine_id,
         (asked_about ?? ticket).conversation_id,
         blocks,
+        ...(cloud === null ? [] : [cloud]),
       ]),
     )
     .digest('hex');
   if (expected !== null && confirmation !== expected)
-    throw new PlannerError('revision_conflict', 'The Worker changed. Check the deletion again.');
+    throw new PlannerError(
+      'revision_conflict',
+      'The Worker or its work changed. Check the deletion again.',
+    );
   return { ticket, blocks, confirmation };
 }
 
@@ -52,6 +59,11 @@ type Target = {
   id: string;
 };
 
+/** It can wake the computer, so a caller who may not delete the Ticket must stop before it. */
+async function cloud_work({ database, principal, id }: Target): Promise<KeptCloudWork | null> {
+  const { machine_id } = database.read((sql) => inspect(sql, id, principal, null, null).ticket);
+  return cloud_kept_work(database, machine_id);
+}
 async function turn_running(target: Target, conversation_id: string | null): Promise<boolean> {
   if (conversation_id !== null) {
     if (!target.conversations)
@@ -74,10 +86,12 @@ export function preview_deletion(target: Target): Promise<TicketDeletionPreview>
   const { database, principal, id } = target;
   // A status read after a lost response must wait for an admitted delete to finish.
   return run_deletion(id, async () => {
+    const cloud = await cloud_work(target);
     const { ticket, blocks, confirmation } = database.read((sql) =>
-      inspect(sql, id, principal, null),
+      inspect(sql, id, principal, null, cloud),
     );
     return {
+      cloud,
       title: ticket.title,
       manager_id: ticket_manager_fields(ticket.manager_id).manager_id,
       blocks,
@@ -97,10 +111,14 @@ export function delete_ticket(
 ): Promise<TicketDeletion> {
   const { database, principal, id, conversations } = target;
   return run_deletion(id, async () => {
-    const { ticket, confirmation } = database.read((sql) => inspect(sql, id, principal, expected));
-    const { conversation_id } = ticket;
+    // Without the answer of a person, the computer stays while only it has some work.
+    const cloud = expected === null ? null : await cloud_work(target);
+    const { ticket, confirmation } = database.read((sql) =>
+      inspect(sql, id, principal, expected, cloud),
+    );
+    const { conversation_id, machine_id } = ticket;
     if (!conversations) throw new PlannerError('retry_later', 'Worker status is unavailable.');
-    return with_agents_stopped(
+    const deleted = await with_agents_stopped(
       conversations,
       {
         agents: [
@@ -113,7 +131,9 @@ export function delete_ticket(
       () =>
         database.write((tx) => {
           // A restart that ends during the stop changes the conversation. The delete goes on.
-          const current = inspect(tx, id, principal, confirmation, { conversation_id }).ticket;
+          const current = inspect(tx, id, principal, confirmation, cloud, {
+            conversation_id,
+          }).ticket;
           const conversation_ids = [
             current.conversation_id,
             ...review_agents(tx, id).map((agent) => agent.conversation_id),
@@ -121,5 +141,8 @@ export function delete_ticket(
           return { value: apply(tx, 'delete', id, { principal, now: now() }), conversation_ids };
         }),
     );
+    if (cloud !== null && principal.kind === 'owner')
+      await delete_cloud_computer(database, machine_id);
+    return deleted;
   });
 }

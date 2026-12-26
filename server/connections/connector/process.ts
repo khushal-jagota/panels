@@ -35,6 +35,7 @@ export interface ConnectorAnswer {
   body: string;
   refusal: ServiceRefusal | null;
   unanswered: boolean;
+  address_refused?: { after_change: boolean };
 }
 export type ConnectorRequest = Omit<ConnectorCall, 'kind' | 'id'>;
 interface Waiting {
@@ -51,7 +52,14 @@ interface Running {
   calls: number;
   idle: (() => void) | null;
 }
-export type ConnectorSettings = Omit<ConnectorSetup, 'kind' | 'public_origin'>;
+export interface ConnectorSettings extends Omit<
+  ConnectorSetup,
+  'kind' | 'public_origin' | 'renews_only'
+> {
+  renews_only?: readonly string[];
+  /** Runs when the connector made its store, and before the first call. */
+  fill?: () => void;
+}
 export interface Connector {
   call(public_origin: string | null, call: ConnectorRequest): Promise<ConnectorAnswer>;
   /** Ends after every running call. The next call starts it again. */
@@ -110,7 +118,7 @@ export class ConnectorProcess implements Connector {
 
   private start(public_origin: string): Running {
     if (this.closed) throw new ConnectorUnavailable('Regular Staff is stopping.');
-    const setup = this.setup();
+    const { fill, renews_only = null, ...setup } = this.setup();
     const child = this.children.spawn(
       process.execPath,
       ['--no-warnings', fileURLToPath(new URL('./child.ts', import.meta.url))],
@@ -131,7 +139,13 @@ export class ConnectorProcess implements Connector {
     child.on('message', (message: ConnectorReply) => {
       if (message.kind === 'ready') {
         clearTimeout(start_timer);
-        return ready.resolve();
+        try {
+          fill?.();
+          return ready.resolve();
+        } catch (error) {
+          signal_child(child, 'SIGKILL');
+          return ready.reject(error);
+        }
       }
       if (message.kind === 'refused') {
         console.error('the connector did not start', message.message);
@@ -164,7 +178,7 @@ export class ConnectorProcess implements Connector {
       }
       waiting.clear();
     });
-    send(child, { kind: 'setup', public_origin, ...setup });
+    send(child, { kind: 'setup', public_origin, renews_only, ...setup });
     this.running = running;
     return running;
   }

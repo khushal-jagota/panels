@@ -51,7 +51,7 @@ struct ConversationTailWaits {
         outgoing = []; pendingMessages = []; seenInQueue = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil
         credentialDrafts.removeAll()
         restoreLens()
-        items = []; expandedBodies = [:]; status = nil; older = nil
+        items = []; expandedBodies = [:]; status = nil; older = nil; earlierRows = []
         loadedConversationID = nil; loadedLens = nil; pageProjectionVersion = nil
         visibleRows = []; liveRow = nil; liveReference = nil; liveTurnKey = nil; transcriptReadFailed = false
         displayByteSizes = [:]; lastDisplaySave = .distantPast; hasNewerHistory = false
@@ -87,7 +87,7 @@ struct ConversationTailWaits {
         saveDisplay(force: true)
         conversationID = id
         conversationMachineId = nil
-        items = []; expandedBodies = [:]; status = nil; older = nil
+        items = []; expandedBodies = [:]; status = nil; older = nil; earlierRows = []
         loadedConversationID = nil; loadedLens = nil; pageProjectionVersion = nil
         visibleRows = []; liveRow = nil; liveReference = nil; liveTurnKey = nil; transcriptReadFailed = false
         liveConversationID = nil; displayByteSizes = [:]; lastDisplaySave = .distantPast
@@ -233,7 +233,7 @@ struct ConversationTailWaits {
         currentRemoteKeys = []; tailCoverage = nil; tailFirstOrder = nil; queueAhead = nil
         if let current = status { status = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: current.rest) }
     }
-    private func displayID(_ id: String) -> String { "conversation-display:v1:" + id + ":" + lens.rawValue }
+    private func displayID(_ id: String) -> String { "conversation-display:v2:" + id + ":" + lens.rawValue }
     private func releaseOversizedBody() {
         guard let key = oversizedBodyKey else { return }
         expandedBodies[key] = nil
@@ -462,6 +462,7 @@ struct ConversationTailWaits {
         if !open.isEmpty { try? store.outgoing.confirmDelivered(server: server, ids: open) }
     }
     func syncOutbox() {
+        closeAnsweredCards()
         guard let api = composer.persistenceAPI, let owner = composer.persistenceOwner else { return }
         let previous = Dictionary(outgoing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let received = Set(items.compactMap(\.senderMessageId))
@@ -566,8 +567,8 @@ struct ConversationTailWaits {
         }
     }
 
-    var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
-    var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
+    var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items); readConnectionAsk() } } }
+    var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1; readConnectionAsk() } } }
     /// A part of the chat that did not load. A `lost` read never got its answer over the
     /// connection, so it runs again by itself when the live stream returns.
     struct PartFailure: Equatable { var text: String; var lost = false }
@@ -576,6 +577,65 @@ struct ConversationTailWaits {
     private(set) var pendingRequests: [ConversationStatus.RequestIdentity] = []
     private(set) var askDecision: ReviewAskDecision?
     private(set) var askReadRevision = 0
+
+    /// The oldest open ask of a connection in the loaded thread. It can outlive its turn, so the
+    /// status does not name it.
+    private(set) var connectionAsk: ConversationBody?
+    private(set) var connectionDecision: ReviewAskDecision?
+    /// Rows above the newest page, from an earlier read. A request in one can be closed, so it shows
+    /// only after the home gave its row again.
+    @ObservationIgnored private var earlierRows: Set<String> = [] { didSet { if oldValue != earlierRows { readConnectionAsk() } } }
+    @ObservationIgnored private var earlierAskRead: Task<Void, Never>?
+    /// Where a read that failed goes on when the live stream is back.
+    @ObservationIgnored private var earlierAsksFrom: ConversationCursor?
+    private func isOpenAsk(_ item: ConversationItem) -> Bool { (expandedBodies[item.key] ?? item.body?.value)?.isConnectionAsk == true }
+    private func readConnectionAsk() {
+        let open = items.first { !earlierRows.contains($0.key) && isOpenAsk($0) }.flatMap { expandedBodies[$0.key] ?? $0.body?.value }
+        guard open != connectionAsk else { return }
+        if open?.cardId != connectionAsk?.cardId { connectionDecision = open == nil ? nil : ReviewAskDecision() }
+        connectionAsk = open
+    }
+    /// Reads the pages above the newest one until each row with an open request is here again.
+    private func readEarlierAsks(from start: ConversationCursor?, id: String, using service: any ConversationServing) {
+        earlierAskRead?.cancel()
+        earlierAsksFrom = nil
+        let generation = readerGeneration, history = historyGeneration
+        earlierAskRead = Task { [weak self] in
+            var cursor = start
+            while let from = cursor, let self, self.items.contains(where: { self.earlierRows.contains($0.key) && self.isOpenAsk($0) }) {
+                let page: ConversationPage?, noAnswer: Bool
+                do { page = try await service.conversationPage(id, cursor: from); noAnswer = false }
+                catch { let failure = ServerReadFailure(error); page = nil; noAnswer = failure.cannotReach || failure.noAnswer }
+                guard !Task.isCancelled, generation == self.readerGeneration, history == self.historyGeneration, id == self.conversationID else { return }
+                guard let page else {
+                    // A home that refuses the page would refuse it again at each change.
+                    if noAnswer { self.earlierAsksFrom = from }
+                    return
+                }
+                let read = Dictionary(page.items.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
+                let next = self.items.map { self.earlierRows.contains($0.key) ? read[$0.key] ?? $0 : $0 }
+                for (old, new) in zip(self.items, next) where old.body != new.body { self.expandedBodies[old.key] = nil }
+                if self.items != next { self.items = next }
+                self.earlierRows.subtract(read.keys)
+                cursor = page.older
+            }
+        }
+    }
+    #if DEBUG
+    func settleEarlierAsks() async { await earlierAskRead?.value }
+    #endif
+    /// An answer that came too late brings what the home did with the card.
+    private func closeAnsweredCards() {
+        let closed = outbox.closedCards
+        guard !closed.isEmpty else { return }
+        var next = items
+        for (index, item) in next.enumerated() where isOpenAsk(item) {
+            guard let card = (expandedBodies[item.key] ?? item.body?.value)?.cardId, let now = closed[card] else { continue }
+            next[index].body = .init(kind: "inline", value: now, reference: nil)
+            expandedBodies[item.key] = nil
+        }
+        if items != next { items = next }
+    }
 
     private func retainRequests(_ requests: [ConversationStatus.RequestIdentity]) {
         guard pendingRequests != requests else { return }
@@ -915,7 +975,7 @@ struct ConversationTailWaits {
         return projectedTurnDurations[turnKey]
     }
     var latestMessage: ConversationRow? {
-        rows.last(where: { $0.own || $0.senderLabel != nil || ["agent_message", "user_input", "permission_ask"].contains($0.body?.kind ?? $0.item?.body?.value?.kind ?? "") || $0.id == liveRow?.id })
+        rows.last(where: { $0.own || $0.senderLabel != nil || ["agent_message", "user_input", "permission_ask", "connection_card"].contains($0.body?.kind ?? $0.item?.body?.value?.kind ?? "") || $0.id == liveRow?.id })
     }
     /// The queue as the tray shows it: the messages that the lens shows, as on the web. A held
     /// prompt whose row has arrived is in the thread.
@@ -1353,6 +1413,7 @@ struct ConversationTailWaits {
                 if items != next { items = next }
                 currentRemoteKeys.subtract(removed)
                 currentRemoteKeys.formUnion(changes.upserts.map(\.key))
+                earlierRows.subtract(changes.upserts.map(\.key))
                 retainDisplay()
                 refusalsFolded(folded)
                 reconcileItems()
@@ -1360,6 +1421,7 @@ struct ConversationTailWaits {
                 tailTranscript = true
                 transcriptReadFailed = false
                 saveDisplay()
+                if let from = earlierAsksFrom { readEarlierAsks(from: from, id: id, using: service) }
                 followSideReads(id: id, transcript: true, using: service)
                 let invalidated = changes.invalidatedScopes.filter { $0.kind != "timeline" && scopeKeys[$0] != nil }
                 for scope in invalidated {
@@ -1439,12 +1501,14 @@ struct ConversationTailWaits {
                     expandedBodies[incoming.key] = nil
                 }
             }
+            earlierRows = Set(scopedItems.map(\.key)).subtracting(keys)
             if items != scopedItems { items = scopedItems }
             newestPageStart = snapshot.page.items.first.flatMap { $0.order?.sequence ?? $0.sourceSequence }
             currentRemoteKeys.formUnion(snapshot.page.items.map(\.key))
             admitHistoryScope(snapshot.page.scope ?? .init(kind: "timeline", key: nil), keys: Set(snapshot.page.items.map(\.key)))
             retainDisplay(openingAtLatest: !sameWindow || previous.isEmpty)
             reconcileItems()
+            readEarlierAsks(from: snapshot.page.older, id: id, using: service)
             scopedTranscriptGeneration = generation
             transcriptReadFailed = false
             saveDisplay()
@@ -1658,6 +1722,7 @@ struct ConversationTailWaits {
             displayByteSizes.merge(sizes) { _, new in new }
             for key in removed { expandedBodies[key] = nil }
             items = next
+            earlierRows.subtract(page.items.map(\.key))
             if cursor == nil { scopeKeys[scope] = [] }
             scopeKeys[scope, default: []].formUnion(page.items.map(\.key))
             scopeOlder[scope] = page.older

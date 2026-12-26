@@ -12,6 +12,7 @@ struct SidebarView: View {
     let select: (AppDestination) -> Void
     /// Opens the Settings page itself.
     let openSettings: () -> Void
+    let openConnections: (ConnectionAccount?) -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -81,7 +82,7 @@ struct SidebarView: View {
                 .clipped()
                 .allowsHitTesting(drawer != nil)
                 .accessibilityHidden(drawer == nil)
-                SidebarCardSlot()
+                SidebarCardSlot(openConnections: openConnections)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { slotHeight = $0 }
                 bottomRow
             }

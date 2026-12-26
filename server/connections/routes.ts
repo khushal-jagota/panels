@@ -14,17 +14,18 @@ import type {
   ToolChoice,
 } from '../shared/connections.ts';
 import { with_words } from './cards/data.ts';
-import { find_service, service_catalog, service_of_address } from './catalog/index.ts';
+import { find_service, service_of_address, shown_catalog } from './catalog/index.ts';
 import {
+  CONNECTION_WAITS_PATH,
   CONNECTOR_MOUNT_PATH,
   IPHONE_RETURN_ADDRESS,
   SIGN_IN_RETURN_PATH,
 } from './configuration.ts';
 import type { ConnectorField } from './connector/client.ts';
-import type { CardAnswer, ConnectionScript } from './contracts.ts';
+import type { CardAnswer } from './contracts.ts';
+import { action_request, invalid, optional_text, text } from './request.ts';
 import type { ConnectionOperations } from './service.ts';
 
-const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 const PERMISSIONS: readonly ConnectionPermission[] = ['none', 'changes', 'custom'];
 const CHOICES: readonly ToolChoice[] = ['allow', 'ask', 'off'];
 const ANSWERS: readonly CardAnswer[] = ['once', 'always', 'everything', 'decline'];
@@ -32,14 +33,6 @@ const ANSWERS: readonly CardAnswer[] = ['once', 'always', 'everything', 'decline
 function body_of(request: FastifyRequest): Record<string, unknown> {
   if (!is_record(request.body)) throw invalid('Send a JSON object.');
   return request.body;
-}
-function text(body: Record<string, unknown>, key: string): string {
-  const value = body[key];
-  if (typeof value !== 'string' || !value.trim()) throw invalid(`${key} is required.`);
-  return value.trim();
-}
-function optional_text(body: Record<string, unknown>, key: string): string | null {
-  return body[key] == null ? null : text(body, key);
 }
 function one_of<T extends string>(allowed: readonly T[], value: unknown, key: string): T {
   if (!allowed.includes(value as T)) throw invalid(`${key} is ${allowed.join(', ')}.`);
@@ -54,13 +47,6 @@ function fields(value: unknown): Record<string, string> {
       return [key, entered.trim()];
     }),
   );
-}
-function script(value: unknown): ConnectionScript | null {
-  if (value == null) return null;
-  if (!is_record(value)) throw invalid('script must be an object.');
-  const sha256 = text(value, 'sha256');
-  if (!/^[0-9a-f]{64}$/.test(sha256)) throw invalid('script.sha256 is not a SHA-256.');
-  return { script_id: text(value, 'script_id'), name: text(value, 'name'), sha256 };
 }
 const setup_field = (field: ConnectorField): SetupField => ({
   key: field.key,
@@ -80,6 +66,8 @@ export function createConnectionRoutes(
       if (operations === null) throw new HttpError(503, 'the conversation system is unavailable');
       return operations;
     };
+    const connected = (): ReadonlySet<string> =>
+      new Set(operations?.accounts.list().map(({ service }) => service));
     const home_origin = (request: FastifyRequest): string =>
       services.config.trusted_ingress_canonical_origin ?? requestOrigin(request);
     const public_origin = (request: FastifyRequest): string =>
@@ -94,13 +82,17 @@ export function createConnectionRoutes(
       return {
         service: mcp_address
           ? service_of_address(mcp_address)
-          : find_service(text(body, 'service')),
+          : find_service(text(body, 'service'), connected()),
         mcp_address,
         account_id: optional_text(body, 'account_id'),
       };
     };
 
-    app.get('/connections', async () => ({ accounts: active().accounts.list() }));
+    app.get('/connections', async (request) => ({
+      accounts: active().accounts.list(),
+      cloud_accounts:
+        services.identity(request).principal.kind === 'owner' ? active().accounts.cloud() : [],
+    }));
     app.get('/connections/dangerous-mode', () => active().permissions.dangerous_mode());
     app.put('/connections/dangerous-mode', async (request) => {
       require_owner(request, 'Only the User can change Dangerous mode for connections.');
@@ -110,12 +102,12 @@ export function createConnectionRoutes(
     });
     app.get('/connections/catalog', async (_request, reply) => {
       reply.header('cache-control', 'private, max-age=3600');
-      return service_catalog();
+      return shown_catalog(connected());
     });
     app.get<{ Params: { service: string } }>(
       '/connections/services/:service/setup',
       async (request): Promise<ServiceSetup> => {
-        const service = find_service(request.params.service);
+        const service = find_service(request.params.service, connected());
         const ways = await active().accounts.ways(service);
         const client_fields = (ways.find((way) => way.type === 'oauth2')?.clientFields ?? []).map(
           setup_field,
@@ -144,14 +136,16 @@ export function createConnectionRoutes(
       async (request) => await active().tools(request.params.account, request.query.tool),
     );
     app.post('/connections/run', async (request) => {
+      return await active().run(services.identity(request), action_request(body_of(request)));
+    });
+    app.post(CONNECTION_WAITS_PATH, async (request) => {
       const body = body_of(request);
-      if (!is_record(body.input)) throw invalid('input must be a JSON object.');
-      return await active().run(services.identity(request), {
-        account: text(body, 'account'),
-        tool: optional_text(body, 'tool'),
-        input: body.input,
-        script: script(body.script),
-      });
+      await active().copies.tell_home_is_back(
+        services.identity(request),
+        text(body, 'wait_id'),
+        optional_text(body, 'account'),
+      );
+      return { told: true };
     });
     app.post('/connections/files', async (request) => {
       const body = body_of(request);
@@ -167,15 +161,19 @@ export function createConnectionRoutes(
       const body = body_of(request);
       return await active().accounts.request_sign_in(
         services.identity(request),
-        find_service(text(body, 'service')),
+        find_service(text(body, 'service'), connected()),
         text(body, 'reason'),
       );
     });
     app.post('/connections/sign-ins', async (request) => {
       const body = body_of(request);
+      const own = active().only_for_the_home(optional_text(body, 'service'));
+      if (own) require_owner(request, 'Only the User can connect this service.');
       return await active().accounts.start_sign_in(
         {
-          ...wanted(body),
+          ...(own
+            ? { service: own, mcp_address: null, account_id: optional_text(body, 'account_id') }
+            : wanted(body)),
           client: body.client == null ? null : fields(body.client),
           setup_of: optional_text(body, 'setup_of'),
           from_iphone: body.return_to === 'iphone_app',
@@ -198,7 +196,11 @@ export function createConnectionRoutes(
     app.delete<{ Params: { account_id: string } }>(
       '/connections/accounts/:account_id',
       async (request) => {
-        const { ended } = await active().accounts.disconnect(request.params.account_id);
+        const { account_id } = request.params;
+        const { accounts } = active();
+        if (active().only_for_the_home(accounts.read(account_id).service))
+          require_owner(request, 'Only the User can disconnect this account.');
+        const { ended } = await accounts.disconnect(account_id);
         return { disconnected: true, ended };
       },
     );

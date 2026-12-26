@@ -68,13 +68,18 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
         ...{ login_id: login.id, auth_type: null, own_login: null },
       };
     },
-    async works({ account_id, connector_service, mcp_address }: AccountRow) {
+    async works(row: AccountRow) {
+      const { account_id, connector_service, mcp_address } = row;
       const tool = check_tool(await client.tools(connector_service, mcp_address !== null));
       if (tool === null) return null;
       const { connector_id } = logins.open(
-        await permissions.for_regular_staff(account_id, [tool], {}),
+        await permissions.for_regular_staff(account_id, [tool], {}, row),
       );
-      return login_state(await client.run(connector_service, tool, connector_id!, {})) === 'works';
+      return (
+        login_state(
+          await client.run(connector_service, tool, connector_id!, {}, mcp_address !== null),
+        ) === 'works'
+      );
     },
     end: async () => null,
   };

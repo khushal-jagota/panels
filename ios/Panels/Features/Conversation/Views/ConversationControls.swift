@@ -23,6 +23,9 @@ struct ConversationControls: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var decision: ReviewAskDecision? { model.askDecision }
+    /// An ask of the running turn comes first.
+    private var connectionAsk: ConversationBody? { request == nil ? model.connectionAsk : nil }
+    private var shownDecision: ReviewAskDecision? { connectionAsk == nil ? decision : model.connectionDecision }
     private var request: ConversationStatus.RequestIdentity? { model.pendingRequests.first }
     /// While the request loads, or its answer is on its way, the box says nothing new.
     private var requestLoads: Bool { isPage && decision?.loaded != true && decision?.error == nil }
@@ -58,6 +61,16 @@ struct ConversationControls: View {
                 Button(request.kind == "permission" ? "Review permission" : "Answer question", action: open)
                     .buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
             }
+        } else if let ask = connectionAsk, let permission = ask.connectionPermission, let decision = model.connectionDecision, let id = model.conversationID {
+            if isPage {
+                AgentAskForm(decision: decision, textLimit: questionHeight, current: { model.conversationID == id && model.connectionDecision === decision },
+                             reload: {}, resolved: { Haptics.play(.success) }, optionsMeasured: { permissionButtonsHeight = $0 })
+                    .onChange(of: ask.cardId, initial: true) { _, _ in
+                        decision.loadConnection(.init(isRunning: true, pendingPermissionAsk: permission, pendingUserInput: nil), id: id, owner: owner, api: store.client)
+                    }
+            } else {
+                Button("Review permission", action: open).buttonStyle(ReviewButtonStyle()).padding(.horizontal, AgentPageLayout.gutter)
+            }
         }
     }
 
@@ -65,7 +78,7 @@ struct ConversationControls: View {
     // tray and editor, the card insets and either the picker or the measured permission buttons.
     // At accessibility sizes the whole request scrolls, so its tall buttons leave the text its room.
     private var questionHeight: CGFloat {
-        let actions: CGFloat = decision?.permission == nil ? 0 : typeSize.isAccessibilitySize ? 50 : max(46, permissionButtonsHeight) + 4
+        let actions: CGFloat = shownDecision?.permission == nil ? 0 : typeSize.isAccessibilitySize ? 50 : max(46, permissionButtonsHeight) + 4
         let picker: CGFloat = (decision?.userInput?.questions.count ?? 0) > 1 ? 36 : 0
         let buttons: CGFloat = question?.takesWords == false || declines ? 50 : 0
         let filesNote: CGFloat = question.map { decision?.filesRefused(for: $0) == true } == true ? 40 : 0
@@ -77,11 +90,11 @@ struct ConversationControls: View {
     private var declines: Bool { question != nil && decision?.canDecline == true }
     private var card: Bool {
         let showsWaitSubtitle = speech.phase == .saved && store.serverConnection.banner?.voiceWaitSubtitle != nil
-        return request != nil || ConversationLayout.usesCard(answer ?? model.composer, speech, showsWaitSubtitle: showsWaitSubtitle)
+        return request != nil || connectionAsk != nil || ConversationLayout.usesCard(answer ?? model.composer, speech, showsWaitSubtitle: showsWaitSubtitle)
     }
 
     private var editorLines: CGFloat {
-        guard isPage, keyboardUp, request != nil else { return 5 }
+        guard isPage, keyboardUp, request != nil || connectionAsk != nil else { return 5 }
         let rows = CGFloat(min(2, model.waitingPrompts.count))
         let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 28) - (declines ? 50 : 0)
         return max(1, min(5, 1 + floor((space - 230) / 38)))
@@ -96,7 +109,7 @@ struct ConversationControls: View {
         }
         let back = editor == nil ? nil : question.flatMap { decision?.boxSign($0) }
         return ConversationComposer(model: editor ?? model.composer, owner: owner, reviewReply: editor != nil,
-            placeholder: request == nil || requestLoads ? nil : "Or write a reply",
+            placeholder: connectionAsk == nil && (request == nil || requestLoads) ? nil : "Or write a reply",
             sendReply: send,
             replySendDisabled: editor != nil && (decision?.complete != true || decision?.available != true),
             statusNote: editor == nil ? messageLabel : "Send this answer",
@@ -115,7 +128,7 @@ struct ConversationControls: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.never)
-            .scrollClipDisabled(request == nil)
+            .scrollClipDisabled(request == nil && connectionAsk == nil)
             .frame(height: min(controlsHeight > 0 ? controlsHeight : viewportHeight, max(1, viewportHeight - 20)))
             .coordinateSpace(.named("conversation-controls"))
             // Outside the scroll view, so nothing clips it: just above the box, over the request.
@@ -154,7 +167,7 @@ struct ConversationControls: View {
     }
 
     /// At accessibility sizes the request scrolls with the box, and the scroll view clips both.
-    private var requestScrolls: Bool { isPage && typeSize.isAccessibilitySize && request != nil }
+    private var requestScrolls: Bool { isPage && typeSize.isAccessibilitySize && (request != nil || connectionAsk != nil) }
 
     @ViewBuilder private var commands: some View {
         if answer == nil, let query = model.composer.commandQuery, let id = model.conversationID {

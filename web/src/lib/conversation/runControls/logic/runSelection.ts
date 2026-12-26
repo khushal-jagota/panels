@@ -158,6 +158,12 @@ export function resolveComposerRunControls(
   };
 }
 
+/** The saved account cannot run on a cloud computer, and its menu does not show it. A choice there
+ *  names the first account, or it would look like no change. */
+function namesFirstAccount(input: ComposerRunControlsInput): boolean {
+  return input.runsOnFirstAccount === true && input.accountId != null;
+}
+
 export function applyComposerRunSelectionIntent(
   input: ComposerRunControlsInput,
   intent: ComposerRunSelectionIntent
@@ -168,7 +174,7 @@ export function applyComposerRunSelectionIntent(
       const card = accountCards(input.backends).find(candidate => candidate.account_id === intent.row);
       if (card === undefined) return input.selection;
       const backendKey = card.backend_key;
-      const accountId = card.account_name === null ? undefined : card.account_id;
+      const accountId = card.account_name === null && !namesFirstAccount(input) ? undefined : card.account_id;
       if (backendKey !== shownBackend(input)) return { backendKey, accountId, model: null, reasoningEffort: null };
       // Another account of the same program keeps the model and the reasoning.
       const { picker } = resolveComposerRunControls(input);
@@ -177,7 +183,7 @@ export function applyComposerRunSelectionIntent(
     case "choose_model": {
       const backendKey = shownBackend(input);
       if (backendKey === null) return input.selection;
-      return { backendKey, accountId: input.selection?.accountId, model: intent.model, reasoningEffort: intent.reasoningEffort };
+      return { backendKey, accountId: input.selection?.accountId ?? (namesFirstAccount(input) ? backendKey : undefined), model: intent.model, reasoningEffort: intent.reasoningEffort };
     }
   }
 }

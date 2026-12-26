@@ -81,7 +81,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     throw new Error('Outside this fixture');
   };
   const runner = new MachineRunner({
-    machine_credential: () => null,
+    secrets: () => [],
     ...unexpected_workspaces,
     incarnation: 'inc',
     journal: stores.journal,
