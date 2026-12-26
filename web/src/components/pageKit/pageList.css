@@ -37,8 +37,6 @@
 .page-list .list-card.open { background:var(--cv-list-card); box-shadow:var(--page-card-lift); }
 .page-list .page-line.page-heading { min-height:0; padding-block:var(--section-pad); }
 .page-list .page-fold { overflow:hidden; }
-/* A hidden overflow would hold a sticky bar inside the fold. */
-.page-list .page-fold:has(.send-bar) { overflow:clip; }
 .page-list .page-fold > div { min-width:0; }
 .page-list .page-fold .skeleton-region[data-active] { min-height:0; }
 @supports (text-box:trim-both cap alphabetic) {

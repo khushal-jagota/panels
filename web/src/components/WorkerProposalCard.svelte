@@ -150,7 +150,6 @@
   /** Send and its result, for a message that the User sends from here. */
   const sending = $derived(proposal.draft ? draftSending(ticketId, proposal, proposal.draft) : null);
   const goesOut = $derived(sending?.goesOut ?? false);
-  const docked = $derived(!!sending && !composerOnly);
   const locked = $derived(disabled || busy || resolved || !!waitingDecision || goesOut);
   let visibleError = $derived(error ?? decisionFailures.get(decisionKey));
   async function decide(decision: ReviewDecision, submitted: string, moveOn: (waits: boolean) => Promise<unknown>): Promise<void> {
@@ -341,12 +340,12 @@
   </div>
   {/if}
   {#if step}
-    <div class="step-content" class:send-bar={docked}>{@render textPart()}{@render decisionPart()}{@render notices()}</div>
+    <div class="step-content">{@render textPart()}{@render decisionPart()}{@render notices()}</div>
   {:else}
     {@render textPart()}
-    {#if docked}<div class="send-bar">{@render decisionPart()}{@render notices()}</div>{:else}{@render decisionPart()}{/if}
+    {@render decisionPart()}
     {@render picker()}
-    {#if !docked}{@render notices()}{/if}
+    {@render notices()}
   {/if}
 </section>
 <style>
@@ -401,25 +400,20 @@
   /* On both proposal screens the card ends in one
      row: the note, then Send back and Approve; Skip and Open ticket stand in the page's top
      band, as staging (owner's choice). On a phone the decisions go under the note. */
-  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--space-2); align-items:end; }
-  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > * { grid-column:1 / -1; }
-  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > .revision { grid-column:1; }
-  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > .actions { grid-column:2; margin-top:0; }
-  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > .actions[data-made] { grid-column:1 / -1; margin-top:var(--space-3); }
+  :is(.worker-proposal, .step-content):has(> .revision) { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--space-2); align-items:end; }
+  :is(.worker-proposal, .step-content):has(> .revision) > * { grid-column:1 / -1; }
+  :is(.worker-proposal, .step-content):has(> .revision) > .revision { grid-column:1; }
+  :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:2; margin-top:0; }
+  :is(.worker-proposal, .step-content):has(> .revision) > .actions[data-made] { grid-column:1 / -1; margin-top:var(--space-3); }
   .step-content:has(> .revision) > .actions[data-made] { padding-left:calc(var(--list-inset) - var(--page-card-pad) - var(--border-hairline)); }
   .revision[hidden], .actions[hidden] { display:none; }
-  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
+  :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
   @media (max-width:720px) {
     .decision { flex-wrap:wrap; justify-content:flex-end; }
-    :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
+    :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
   }
   /* The picker's own trigger is hidden here, so its empty line must not add height. */
   .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }
   .worker-proposal.in-step { background:none; box-shadow:none; padding:0; border:0; }
-  /* Send stays on screen below a long message, and above the message box of the Ticket page. */
-  .worker-proposal:not(.in-step) > .send-bar, .in-step:has(> .send-bar) { position:sticky; z-index:1; bottom:0; }
-  .in-step:has(> .send-bar) { bottom:var(--conversation-layer-height, var(--composer-clear)); }
-  .send-bar { background:linear-gradient(var(--page-card-wash) 0 0), var(--surface-1); border-radius:0 0 var(--page-card-radius) var(--page-card-radius); }
-  .worker-proposal:not(.in-step) > .send-bar { margin:var(--space-3) calc(-1 * var(--page-card-pad)) calc(-1 * var(--page-card-pad)); padding:0 var(--page-card-pad) var(--page-card-pad); }
   .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:0 var(--control-pad) var(--cv-s4); }
 </style>
