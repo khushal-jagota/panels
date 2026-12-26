@@ -65,7 +65,7 @@ function state(path: string) {
   }
 }
 
-it('a failing step rolls back only itself; a drifted baseline runs no step', () => {
+it('a failing step rolls back only itself and a second try completes; a drifted baseline runs no step', () => {
   // Partial DDL must never commit.
   for (const broken of [failing_step, dangling_fk_step]) {
     const path = baseline_database();
@@ -108,9 +108,69 @@ it('a failing step rolls back only itself; a drifted baseline runs no step', () 
     /schema text differs from the baseline, so no step ran/,
   );
   assert.deepEqual(state(drifted), before);
+
+  // A second try after a failure in the middle runs only the steps that are left.
+  {
+    const path = join(mkdtempSync(join(tmpdir(), 'panels-schema-steps-')), 'planner.db');
+    roots.push(resolve(path, '..'));
+    const setup = new BetterSqlite3(path);
+    setup.exec(`
+    CREATE TABLE alembic_version (version_num TEXT NOT NULL PRIMARY KEY);
+    INSERT INTO alembic_version VALUES ('start');
+    CREATE TABLE parent (parent_id TEXT PRIMARY KEY);
+    CREATE TABLE child (parent_id TEXT REFERENCES parent(parent_id));
+    INSERT INTO parent VALUES ('p'),('q'); INSERT INTO child VALUES ('p');`);
+    setup.close();
+    const apply = (deleted: string) =>
+      applySchemaSteps(
+        path,
+        [
+          {
+            revision: 'column',
+            previous_revision: 'start',
+            apply: (tx) => tx.run('ALTER TABLE parent ADD COLUMN note TEXT'),
+          },
+          {
+            revision: 'delete',
+            previous_revision: 'column',
+            apply(tx) {
+              tx.run("UPDATE parent SET note='seen'");
+              tx.run(`DELETE FROM parent WHERE parent_id='${deleted}'`);
+            },
+          },
+        ],
+        {
+          head_revision: 'delete',
+          expected_statements: null,
+          refuse_pending: false,
+          baseline: null,
+        },
+      );
+    const rows = () => {
+      const reader = new BetterSqlite3(path, { readonly: true });
+      try {
+        return [
+          reader.prepare('SELECT version_num FROM alembic_version').pluck().get(),
+          reader.prepare('SELECT * FROM parent ORDER BY parent_id').raw().all(),
+        ];
+      } finally {
+        reader.close();
+      }
+    };
+    assert.throws(() => apply('p'), /delete left 1 foreign key violation/);
+    assert.deepEqual(rows(), [
+      'column',
+      [
+        ['p', null],
+        ['q', null],
+      ],
+    ]);
+    assert.deepEqual(apply('q').applied, ['delete']);
+    assert.deepEqual(rows(), ['delete', [['p', 'seen']]]);
+  }
 });
 
-it('the step checks cover the tables a step touched and nothing else', () => {
+it('the step checks cover the tables a step touched, and the tables that point to them only when a parent key can change', () => {
   const steps = {
     trigger_write: "INSERT INTO trigger_source VALUES ('a')",
     new_index: 'CREATE INDEX damaged_y ON damaged(y)',
@@ -167,18 +227,18 @@ it('the step checks cover the tables a step touched and nothing else', () => {
         name,
       );
   }
-});
 
-it('a step checks the tables that point to a changed one only when a parent key can change', () => {
-  const root = mkdtempSync(join(tmpdir(), 'panels-schema-steps-'));
-  roots.push(root);
-  const run = (name: string, statements: string[]) => {
-    const path = join(root, `${name}.db`);
-    const setup = new BetterSqlite3(path);
-    setup.pragma('auto_vacuum = INCREMENTAL');
-    setup.pragma('foreign_keys = OFF');
-    // The orphan of `witness` was there before the step, so an error proves that the step read it.
-    setup.exec(`
+  // The tables that point to a changed one are read only when a parent key can change.
+  {
+    const root = mkdtempSync(join(tmpdir(), 'panels-schema-steps-'));
+    roots.push(root);
+    const run = (name: string, statements: string[]) => {
+      const path = join(root, `${name}.db`);
+      const setup = new BetterSqlite3(path);
+      setup.pragma('auto_vacuum = INCREMENTAL');
+      setup.pragma('foreign_keys = OFF');
+      // The orphan of `witness` was there before the step, so an error proves that the step read it.
+      setup.exec(`
       CREATE TABLE alembic_version (version_num TEXT NOT NULL PRIMARY KEY);
       INSERT INTO alembic_version VALUES ('start');
       CREATE TABLE parent (parent_id TEXT PRIMARY KEY, label TEXT, code TEXT UNIQUE);
@@ -191,101 +251,48 @@ it('a step checks the tables that point to a changed one only when a parent key 
       INSERT INTO witness VALUES ('p'),('orphan');
       INSERT INTO numbered VALUES (1,'a');
       INSERT INTO numbered_witness VALUES (1),(9);`);
-    setup.close();
-    applySchemaSteps(
-      path,
-      [
-        {
-          revision: 'end',
-          previous_revision: 'start',
-          apply(tx) {
-            for (const statement of statements) tx.run(statement);
+      setup.close();
+      applySchemaSteps(
+        path,
+        [
+          {
+            revision: 'end',
+            previous_revision: 'start',
+            apply(tx) {
+              for (const statement of statements) tx.run(statement);
+            },
           },
-        },
-      ],
-      { head_revision: 'end', expected_statements: null, refuse_pending: false, baseline: null },
-    );
-  };
-  const skipped = {
-    add_column: ['ALTER TABLE parent ADD COLUMN note TEXT', 'UPDATE parent SET note=label'],
-    add_index: ['CREATE INDEX parent_label ON parent(label)'],
-  };
-  for (const [name, statements] of Object.entries(skipped)) run(name, statements);
-  const checked = {
-    delete_parent: ["DELETE FROM parent WHERE parent_id='q'"],
-    delete_by_trigger: [
-      `CREATE TRIGGER source_delete AFTER INSERT ON source
+        ],
+        { head_revision: 'end', expected_statements: null, refuse_pending: false, baseline: null },
+      );
+    };
+    const skipped = {
+      add_column: ['ALTER TABLE parent ADD COLUMN note TEXT', 'UPDATE parent SET note=label'],
+      add_index: ['CREATE INDEX parent_label ON parent(label)'],
+    };
+    for (const [name, statements] of Object.entries(skipped)) run(name, statements);
+    const checked = {
+      delete_parent: ["DELETE FROM parent WHERE parent_id='q'"],
+      delete_by_trigger: [
+        `CREATE TRIGGER source_delete AFTER INSERT ON source
         BEGIN DELETE FROM parent WHERE parent_id = NEW.parent_id; END`,
-      "INSERT INTO source VALUES ('q')",
-    ],
-    change_key: ["UPDATE parent SET parent_id='r' WHERE parent_id='q'"],
-    replace_row: ["UPDATE OR REPLACE parent SET code='1' WHERE parent_id='q'"],
-    row_number_key: ["UPDATE numbered SET label='c'"],
-    rebuild: [
-      'CREATE TABLE parent_new (parent_id TEXT PRIMARY KEY, label TEXT, code TEXT UNIQUE)',
-      'INSERT INTO parent_new SELECT * FROM parent',
-      'DROP TABLE parent',
-      'ALTER TABLE parent_new RENAME TO parent',
-    ],
-    // A drop can move other tables to new pages, so a page no longer names one table.
-    drop_elsewhere: ['DROP TABLE spare', 'ALTER TABLE parent ADD COLUMN note TEXT'],
-  };
-  for (const [name, statements] of Object.entries(checked))
-    assert.throws(() => run(name, statements), /foreign key violation/, name);
-});
-
-it('a failure in the middle keeps the finished steps, and a second try completes', () => {
-  const path = join(mkdtempSync(join(tmpdir(), 'panels-schema-steps-')), 'planner.db');
-  roots.push(resolve(path, '..'));
-  const setup = new BetterSqlite3(path);
-  setup.exec(`
-    CREATE TABLE alembic_version (version_num TEXT NOT NULL PRIMARY KEY);
-    INSERT INTO alembic_version VALUES ('start');
-    CREATE TABLE parent (parent_id TEXT PRIMARY KEY);
-    CREATE TABLE child (parent_id TEXT REFERENCES parent(parent_id));
-    INSERT INTO parent VALUES ('p'),('q'); INSERT INTO child VALUES ('p');`);
-  setup.close();
-  const apply = (deleted: string) =>
-    applySchemaSteps(
-      path,
-      [
-        {
-          revision: 'column',
-          previous_revision: 'start',
-          apply: (tx) => tx.run('ALTER TABLE parent ADD COLUMN note TEXT'),
-        },
-        {
-          revision: 'delete',
-          previous_revision: 'column',
-          apply(tx) {
-            tx.run("UPDATE parent SET note='seen'");
-            tx.run(`DELETE FROM parent WHERE parent_id='${deleted}'`);
-          },
-        },
+        "INSERT INTO source VALUES ('q')",
       ],
-      { head_revision: 'delete', expected_statements: null, refuse_pending: false, baseline: null },
-    );
-  const rows = () => {
-    const reader = new BetterSqlite3(path, { readonly: true });
-    try {
-      return [
-        reader.prepare('SELECT version_num FROM alembic_version').pluck().get(),
-        reader.prepare('SELECT * FROM parent ORDER BY parent_id').raw().all(),
-      ];
-    } finally {
-      reader.close();
-    }
-  };
-  assert.throws(() => apply('p'), /delete left 1 foreign key violation/);
-  assert.deepEqual(rows(), [
-    'column',
-    [
-      ['p', null],
-      ['q', null],
-    ],
-  ]);
-  assert.deepEqual(apply('q').applied, ['delete']);
-  assert.deepEqual(rows(), ['delete', [['p', 'seen']]]);
+      change_key: ["UPDATE parent SET parent_id='r' WHERE parent_id='q'"],
+      replace_row: ["UPDATE OR REPLACE parent SET code='1' WHERE parent_id='q'"],
+      row_number_key: ["UPDATE numbered SET label='c'"],
+      rebuild: [
+        'CREATE TABLE parent_new (parent_id TEXT PRIMARY KEY, label TEXT, code TEXT UNIQUE)',
+        'INSERT INTO parent_new SELECT * FROM parent',
+        'DROP TABLE parent',
+        'ALTER TABLE parent_new RENAME TO parent',
+      ],
+      // A drop can move other tables to new pages, so a page no longer names one table.
+      drop_elsewhere: ['DROP TABLE spare', 'ALTER TABLE parent ADD COLUMN note TEXT'],
+    };
+    for (const [name, statements] of Object.entries(checked))
+      assert.throws(() => run(name, statements), /foreign key violation/, name);
+  }
 });
 
 it('migrated database equals the generated seed; a one-character difference refuses and rolls back the last step', async () => {
