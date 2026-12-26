@@ -8,7 +8,7 @@
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -270,6 +270,23 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     expect(told()[0]).toMatchObject({ payload: { child: no_start.child } });
     await vi.waitFor(() => expect(runner.native_children.retained_children()).toEqual([]), 10_000);
     start_fails = false;
+
+    // The home deletes its copy of the frame only when this result names it.
+    const manager = start('manager', '');
+    if (manager.arguments.kind !== 'start') throw new Error('Expected a start');
+    manager.arguments.manager_frame = 'Grow ferns.';
+    manager.arguments.resolved_start.role_materials!.identity_environment_variables = [
+      ['PLAN_ACTOR', 'manager'],
+      ['PLAN_MANAGER_ID', 'm_one'],
+    ];
+    expect(await run(manager)).toMatchObject({
+      disposition: 'succeeded',
+      result: { manager_frame_written: true },
+    });
+    expect(await readFile(join(paths.manager_home('m_one'), 'CLAUDE.md'), 'utf8')).toContain(
+      'Grow ferns.',
+    );
+    await run(stop('stop-manager', manager));
 
     expect((await snapshot_cleanup(paths, cleanup, { ticket_id: 't_one' })).sources).toEqual([]);
     expect(await run(recheck('before-stop'))).toMatchObject({
