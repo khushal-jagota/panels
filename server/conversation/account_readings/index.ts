@@ -1,6 +1,7 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { read_presence } from '../../executor/home_presence_store.ts';
+import { account_is_removed } from '../../agent_accounts/index.ts';
 import {
   snapshot_for_wire,
   decode_machine_snapshot,
@@ -109,6 +110,8 @@ export function keep_card(
   key: AccountKey,
   answer: { snapshot: BackendSnapshot; read_at?: Date } | { reason: string; failed_at: Date },
 ) {
+  // A read that started before the removal can end after it.
+  if (account_is_removed(tx, key.account_id)) return;
   const ids = parameters(key);
   if ('snapshot' in answer) {
     const { snapshot, read_at = new Date() } = answer;
@@ -134,6 +137,7 @@ type Allowance = Omit<BackendUsageResult, 'backend_key'> & {
   failed_at?: Date;
 };
 export function keep_allowance(tx: TransactionSql, key: AccountKey, result: Allowance) {
+  if (account_is_removed(tx, key.account_id)) return;
   const ids = parameters(key);
   let next;
   if (result.outcome === 'succeeded') {
@@ -179,7 +183,7 @@ export function keep_abilities(
   source: string,
 ) {
   const current = read_account(tx, key);
-  if (current.source !== source) return false;
+  if (current.source !== source || account_is_removed(tx, key.account_id)) return false;
   tx.run(
     `INSERT INTO machine_backend_state(machine_id,backend_key,account_id,capabilities_json) VALUES (?,?,?,?)
  ON CONFLICT(machine_id,backend_key,account_id) DO UPDATE SET capabilities_json=excluded.capabilities_json WHERE capabilities_json IS NOT excluded.capabilities_json`,

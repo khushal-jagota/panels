@@ -1,52 +1,33 @@
 ---
-description: A dot is one assistant in the cloud. Regular Staff is a staff of agents that check each other and learn how you like it.
+description: Get a staff for the work that is bigger than an errand, on the ChatGPT plan that you have.
 ---
-A dot is one assistant that is always on. In Regular Staff, many agents work for you like staff, on mail, projects and code: a [[Managers|Manager]] checks the work and learns how you like it, and you say where it stops for your yes. And the app is [[How Regular Staff reduces cognitive load|designed for a clear head]]: one thing comes to you at a time, with the work itself in front of you, and the rest stays quiet.
+Regular Staff is for the work that is bigger than an errand. A whole staff of agents takes it on: a Manager hands out the jobs, checks them and learns how you like things. If you have a ChatGPT plan with Codex, your staff can run on it.
 
-With both, you can hand over work, leave, and come back when you are needed. The difference is who looks after the work, and how much of it you want to see.
+A quick task comes back in one piece. A project does not: it has a hundred small decisions, and most of them are made while you do not look. So you want a say at the right moments, and no work in between.
 
-## You choose where the work stops
+## You decide at the right moments
 
-Regular Staff can look after your mail and your days too. You [[Connections|connect your accounts]], ask [[The Boss]] for a Manager, and tell it one time how you like things. [[How Regular Staff becomes more autonomous without you losing control]] shows how it then goes on without you. The bigger the work, the more the steps help. In a project, you want to see the right things before the work goes further.
+Say you have a recipe site, and people want to cook a recipe for more or fewer guests. With the [[Packages|Coding package]], you keep two [[Stages|steps]] of the job for yourself.
 
-A dot brings you decisions that need you, and it asks before many actions that touch your accounts. You can ask it for a plan or a draft first. It can also check the results of the tasks that it starts, and send them new instructions.
+1. **The plan.** The [[Workers|Worker]] wants to replace the amounts on the page with new ones. You send it back: "Keep the original amounts visible." Nothing is built yet.
+2. **The result.** The Worker builds it, and the [[Managers|Manager]] checks it first. For one person, a recipe says "half an egg", so the Manager sends it back. What you see says "1 small egg".
 
-In Regular Staff, each job has set steps. At the end of each [[Stages|step]], you choose who says yes: you, a Manager that can send the work back, another agent, or no review.
+You approve, and the change goes into your code. All that happened between those two moments went on without you.
 
-## One change, step by step
+## One staff for the whole site
 
-Say you have a recipe site. You want people to change a recipe for more or fewer people. You give the job to a [[Workers|Worker]], and you keep two steps for yourself: the plan and the finished change.
+Give one Manager the site and another the mail from your readers. The second one sees that people keep asking for shopping lists, and brings you the idea. You say yes, and the first one starts. What needs you from both is in [[Review]], one card at a time, in an app that is [[How Regular Staff reduces cognitive load|designed for a clear head]].
 
-1. **The plan comes to you.** The Worker wants to replace the amounts on the page with new ones. You send it back: "Keep the original amounts visible." Nothing is built yet.
-2. **You approve the new plan.** The Worker builds the change and checks it.
-3. **The result comes to you.** For one person, a recipe says "half an egg". You send it back with that one note.
-4. **You approve the repaired result.** Then the change goes into your code.
+You connect an account one time in [[Connections]], and choose what must ask you first. Your staff works on your Mac, on a server in the cloud, or [[Cloud computers|on a cloud computer for a single task]].
 
-[[Ship a change to your code]] shows how to set up such a job.
+## Keep your dot for the quick things
 
-## More agents, less to watch
+A [dot](https://learn.chatgpt.com/docs/dots) is an agent in ChatGPT that stays on. It works on its own computer in OpenAI's cloud with the apps that you connect, and brings you the decisions that need you. You can call it, or write to it in Slack.
 
-Now say you have ten such jobs. A Manager answers the steps that you gave to it. You see the ones that you kept, in one list, [[Review]].
+**Choose a dot** if you want quick help in your day from the ChatGPT app.
 
-## When a dot is the better choice
+**Choose Regular Staff** for the projects, the mail and the code that you want off your hands. It is free, and it runs Codex, Claude Code and [[AI accounts|other agents]] on your own accounts.
 
-Your dot is an agent in ChatGPT that stays on. For quick help in your day, it is the better choice:
-
-- You install nothing. It has its own computer in OpenAI's cloud, so it works while your computer is off.
-- It can use the apps that you connect to it.
-- You can call it, or write to it in Slack.
-- It is in the ChatGPT app on your phone. Our [[iPhone|iPhone app]] is a beta.
-
-It can build software too, also on your own computer if you connect it. It comes with [ChatGPT Plus, Pro and business plans](https://learn.chatgpt.com/docs/dots#access).
-
-## What you need for Regular Staff
-
-Your agents work on your own computer, with your own sign-in. Use Codex, Claude Code or another of [[AI accounts|twenty agents]]. Regular Staff is free, and you pay your AI company.
-
-With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night.
-
-## Keep your dot
-
-You do not have to choose against ChatGPT. Keep the dot for quick help on your phone, and let Regular Staff run Codex on the work that you want to hand over, with [[Can I use my Claude or ChatGPT plan?|the same ChatGPT plan]]. That work counts against the limits of your plan.
+You can use both on [[Can I use my Claude or ChatGPT plan?|the same ChatGPT plan]]. [[Install it]], and give your staff the project that has waited the longest.
 
 _Checked on 25 December 2026. What we say about dots comes from OpenAI's pages about [dots](https://learn.chatgpt.com/docs/dots), [how to control a dot](https://learn.chatgpt.com/docs/dots/controls) and [its tasks](https://learn.chatgpt.com/docs/dots/tasks-and-memory). It changes often, so check there for what is new._

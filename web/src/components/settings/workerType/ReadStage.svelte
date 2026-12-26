@@ -16,6 +16,8 @@
   const says = $derived(stage?.is_terminal && guidance.trim() !== LAST_WORDS && guidance.trim() !== "");
   const id = $props.id();
   let open = $state(false);
+  /** A package holds the HTML of a card itself, and a card reads its HTML from an address. */
+  const design = $derived(stage?.design && "html" in stage.design ? { html: `data:text/html,${encodeURIComponent(stage.design.html)}` } : stage?.design ?? null);
   const asked = $derived(stage?.review_questions ?? []);
 </script>
 
@@ -31,7 +33,7 @@
         {#key stage}
           <svelte:boundary>
             <div class="paper">
-              <ProposalCard card={{ structure, values: sampleValues(structure, 2), design: stage.design ?? null, edited_at: null }} />
+              <ProposalCard card={{ structure, values: sampleValues(structure, 2), design, edited_at: null }} />
             </div>
             {#snippet failed()}<p class="paper">The sample card is unavailable.</p>{/snippet}
           </svelte:boundary>

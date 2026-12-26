@@ -1,3 +1,7 @@
+import type {
+  ProposalStructure,
+  StageDesign,
+} from '../../tickets/logic/proposal_parts/contracts.ts';
 import type { PackageTicketType } from '../contracts.ts';
 
 interface Stage {
@@ -5,6 +9,8 @@ interface Stage {
   label: string;
   owner: 'worker' | 'user';
   instructions: string;
+  structure?: ProposalStructure;
+  design?: StageDesign;
 }
 
 /** The list service bundles these files too, so they import no server code. */
@@ -31,6 +37,8 @@ export function ticket_type(source: {
           is_terminal: false,
           ownership_mode: stage.owner,
           instructions: stage.instructions,
+          ...(stage.structure && { structure: stage.structure }),
+          ...(stage.design && { design: stage.design }),
         })),
         {
           id: 'done',
