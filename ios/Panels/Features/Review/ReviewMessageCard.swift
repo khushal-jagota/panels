@@ -15,6 +15,7 @@ struct ReviewMessageCard: View {
     @Environment(AppStore.self) private var store
     @Environment(\.reviewEnded) private var ended
     @State private var actions = ReviewMessageActions()
+    @State private var pages = ChatPages()
     private var live: ReviewItem { store.reviewMessageFacts(item) }
 
     var body: some View {
@@ -30,7 +31,7 @@ struct ReviewMessageCard: View {
                             Text(index == 0 ? "Message" : "New message").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
                             ForEach(runs[index]) { message in
                                 if message.id != runs[index].first?.id { Rectangle().fill(PanelsTheme.lift.opacity(0.14)).frame(width: 32, height: 1) }
-                                ReviewMessageContent(pieces: message.pieces, conversationID: item.conversationId ?? "")
+                                ReviewMessageContent(message: message, conversationID: item.conversationId ?? "", owner: live.addressCurrent ? item.owner : nil, pages: pages)
                                     .accessibilityIdentifier("review.message.\(message.sequence)")
                                     .modifier(ReviewSeenToItsEnd(watched: isActive && index > 0) { decision.present(through: message.sequence) })
                             }
@@ -56,6 +57,12 @@ struct ReviewMessageCard: View {
         .modifier(ProseLinkNavigation(dock: .reviewMessage(itemID: item.id)))
         .onChange(of: isActive && decision.loaded ? decision.runs[0].last?.sequence : nil, initial: true) { _, through in
             if let through, through > 0 { decision.present(through: through) }
+        }
+        .onChange(of: decision.messages.flatMap { message in (message.answeredPages ?? []).map { AnsweredPage.key(sequence: message.sequence, place: $0) } }, initial: true) { _, keys in
+            pages.add(answered: keys)
+        }
+        .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL)), initial: true) { _, _ in
+            pages.readSent(server: LocalStore.server(store.baseURL), conversationID: item.conversationId, store: .shared)
         }
         // Read again as the card is shown and as a message comes in. A reply can only cover the run that was
         // on screen when the owner tapped Send.
@@ -195,14 +202,17 @@ struct ReviewMessageDock: View {
 }
 
 private struct ReviewMessageContent: View {
-    let pieces: [ReviewUnreadMessage.Piece]
+    let message: ReviewUnreadMessage
     let conversationID: String
+    let owner: ConversationOwner?
+    let pages: ChatPages
     @Environment(AppStore.self) private var store
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
+            ForEach(Array(message.pieces.enumerated()), id: \.offset) { _, piece in
                 if let text = piece.text {
-                    PanelsMarkdown(source: text, baseURL: store.baseURL, textSize: .conversation)
+                    PanelsMarkdown(source: text, baseURL: store.baseURL, textSize: .conversation,
+                                   livePages: .init(pages: pages, conversationID: conversationID, sequence: message.sequence, owner: owner))
                 } else if let id = piece.storedFileId {
                     ReviewAttachment(conversationID: conversationID, id: id, piece: piece).id(id)
                 }

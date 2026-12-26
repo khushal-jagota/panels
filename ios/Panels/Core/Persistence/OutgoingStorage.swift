@@ -46,6 +46,8 @@ import SwiftData
     var deliveryUncertain: Bool = false
     /// The refusal put the words back in the box that they came from.
     var wordsInBox: Bool = false
+    /// The live page that the message answers, as `AnsweredPage.key`.
+    var answersPage: String? = nil
 
     init(key: String, server: String, work: PendingWork, sequence: Int64) {
         let owner = work.owner.map(Self.ownerKey)
@@ -62,6 +64,7 @@ import SwiftData
         ownerKey = owner
         conversationID = destination
         askID = work.askAnswer?.request.id
+        answersPage = work.message?.answersPage?.key
         ownerReadThroughSequence = through
         kind = work.kind.rawValue
         state = work.state.rawValue
@@ -137,6 +140,7 @@ final class OutgoingStore {
         let wordsInBox: Bool
         let notificationReply: Bool
         let resultKnown: Bool
+        let answersPage: String?
         init(_ value: OutgoingMetadata) {
             id = value.identity; ownerKey = value.ownerKey; conversationID = value.conversationID; ownerReadThroughSequence = value.ownerReadThroughSequence
             askID = value.askID
@@ -150,6 +154,7 @@ final class OutgoingStore {
             refusalHasPush = value.refusalHasPush
             deliveryUncertain = value.deliveryUncertain; wordsInBox = value.wordsInBox
             notificationReply = value.notificationReply; resultKnown = value.replyOutcomeKnown
+            answersPage = value.answersPage
         }
         var refused: Bool { state == PendingWork.State.failed.rawValue }
         var gaveUp: Bool { refused && unsettledAttempts > 0 }
@@ -445,7 +450,8 @@ final class OutgoingStore {
                 reasoningEffort: metadata.omitEffort ? nil : message.reasoningEffort,
                 reasoningEffortIsSet: !metadata.omitEffort && message.reasoningEffortIsSet,
                 senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
-                ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence)
+                ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence,
+                answersPage: message.answersPage)
         }
         if let refused = metadata.refusedSequence { work.message?.reconcilesSequence = refused }
         return work

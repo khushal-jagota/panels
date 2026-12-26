@@ -14,7 +14,7 @@ The home sends the iPhone app an ordinary link in place of the image line of eac
 
 The app shows nothing for a page block that it does not know. So the home sends it a text block with a link in place of each `html` block, with the same mark at the end of the address (`server/ios_compatibility/page_html_blocks.ts`). The app sends the whole page back for one tick in a checklist, and the home then turns each link back into its block by the block ID. A newer build shows the page live when such a link stands alone in its text block.
 
-The app shows the code of live HTML in a chat message. So the home sends it a link to the kept copy of each page, in the place of the page (`server/ios_compatibility/message_pages.ts`), and the app opens the link as a page. A reply that still arrives shows its text as written until it ends.
+The app shows the code of live HTML in a chat message. So the home sends it a link to the kept copy of each page, alone in its paragraph, in the place of the page (`server/ios_compatibility/message_pages.ts`). A newer build runs the page in that place, and an older build opens the link as a page. HTML in the text of a message from before kept copies gets a link too. An HTML file in such a message stays as written. A reply that still arrives comes as written, and a newer build shows a placeholder from its first HTML until it ends.
 
 The app cannot read the receipt of a decision that names an agent as the next Reviewer. The home names the User there instead (`server/ios_compatibility/agent_reviewers.ts`). The app does not use that name.
 

@@ -5,6 +5,8 @@ struct AnswersBar: View {
     let scope: AnswersScope
     let page: String
     let owner: ConversationOwner
+    /// A live page in a chat, which takes one answer and sends it with its own message.
+    var chatPage: ChatPage? = nil
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var sending = false
@@ -13,7 +15,7 @@ struct AnswersBar: View {
 
     var body: some View {
         let answers = KeptAnswers.shared.summary(scope, page: page)
-        let sent = answers.count > 0 && answers.sent == answers.text
+        let sent = chatPage.map { $0.answered != nil } ?? (answers.count > 0 && answers.sent == answers.text)
         VStack(alignment: .leading, spacing: 4) {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.md))
             layout {
@@ -27,16 +29,20 @@ struct AnswersBar: View {
                     .disabled(sending || sent || answers.count == 0)
                     .accessibilityIdentifier("artifact-send-answers")
             }
-            if let error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.Web.error) }
+            if let error = chatPage?.error ?? error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.Web.error) }
         }
         .panelsScaledFont(size: 13)
-        .padding(.horizontal, 18).padding(.vertical, 8)
-        .background(PanelsTheme.Web.surface)
+        .padding(.horizontal, chatPage == nil ? 18 : 0).padding(.vertical, 8)
+        .background(chatPage == nil ? PanelsTheme.Web.surface : .clear)
     }
 
     private func send(_ text: String) async {
         sending = true
         defer { sending = false }
+        if let chatPage {
+            Haptics.play(await chatPage.send(text) ? .success : .error)
+            return
+        }
         do {
             let conversation = try await store.conversationID(of: owner)
             let id = UUID().uuidString

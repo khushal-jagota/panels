@@ -10,9 +10,10 @@ export const gets_page_links = (sql: ReadSql, client: ClientIdentity | null | un
   (!!client && client.kind !== 'cli' && !client.closed_pages && a_program_asks_first(sql));
 
 /**
- * The iPhone app shows the code of HTML in a message, and an image line of an HTML file as a name
- * that does nothing. It gets a link to the kept copy of each page, which it opens as a page.
- * Remove this file when MINIMUM_SUPPORTED_BUILD reaches a build that shows the pages.
+ * The iPhone app finds no HTML in a message itself. It gets a link to the kept copy of each page.
+ * It draws a link that stands alone as the page, and an older app opens the link.
+ * A file in a message without saved pages can differ from the file that the agent sent, so it
+ * stays as written.
  */
 export function pages_as_file_links<P extends object>(
   message: { conversation_id: string; sequence: number; pages: readonly number[] },
@@ -25,7 +26,7 @@ export function pages_as_file_links<P extends object>(
       piece.text,
       (page, place, written) => {
         first = place + 1;
-        if (!message.pages.includes(place)) return written;
+        if (!('html' in page) && !message.pages.includes(place)) return written;
         const href = conversationFileHref(
           message.conversation_id,
           page_file_id({ sequence: message.sequence, place }),
@@ -34,6 +35,6 @@ export function pages_as_file_links<P extends object>(
       },
       first,
     );
-    return { ...piece, text };
+    return text === piece.text ? piece : { ...piece, text };
   });
 }
