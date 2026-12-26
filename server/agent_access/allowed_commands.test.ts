@@ -28,6 +28,7 @@ const READ_OPTIONS = [
   '--before <INTEGER>',
   '--body-file <FILE>',
   '--by <TICKET_ID>',
+  '--card <FILE>',
   '--ceiling <STAGE>',
   '--chief',
   '--clear',
