@@ -49,6 +49,8 @@ struct PictureStrip: View {
         let shown = set.shown(pictures)
         let boxes = place.wraps ? shown.map { PictureBox($0.size, column: column) }
             : PictureBox.strip(shown.map(\.size), column: column, clip: column + place.bleed)
+        let height = boxes.map(\.height).max() ?? 0
+        let _ = row?.picturesTake(height)
         Group {
             if place.wraps {
                 PictureRows { ForEach(shown.indices, id: \.self) { figure(shown[$0], boxes[$0], loads: isNear) } }
@@ -63,8 +65,9 @@ struct PictureStrip: View {
         }
         // A quarter of a screen before the strip shows, so that a slow scroll finds it ready.
         .background { FocusSlice(margin: 0.25) { Color.clear.onAppear { isNear = true }.onDisappear { isNear = false } } }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(ConversationRowViewport.space)).minY } action: { row?.picturesTop = $0 }
         // The chat keeps the place of its reader itself.
-        .background { if row == nil { PictureReadingPlace(height: boxes.map(\.height).max() ?? 0) } }
+        .background { if row == nil { PictureReadingPlace(height: height) } }
     }
 
     private func scrolling(_ shown: [StripPicture], _ boxes: [PictureBox]) -> some View {

@@ -30,6 +30,20 @@ import UIKit
 @MainActor @Observable final class ConversationRowViewport {
     static let space = "conversation-row"
     var visible: CGRect?
+    /// Where the pictures of the row start.
+    @ObservationIgnored var picturesTop: CGFloat = 0
+    @ObservationIgnored private var picturesHeight: (placed: CGFloat, next: CGFloat)?
+
+    /// A picture that gets its size changes the height of its strip. The strip says so before the
+    /// list measures the row.
+    func picturesTake(_ height: CGFloat) { picturesHeight = (picturesHeight?.placed ?? height, height) }
+
+    /// How much the pictures grew since the list last measured the row.
+    func takePictureGrowth() -> CGFloat {
+        guard let height = picturesHeight else { return 0 }
+        picturesHeight = (height.next, height.next)
+        return height.next - height.placed
+    }
 }
 
 extension EnvironmentValues {
@@ -148,6 +162,10 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             // A layout pass that waits runs before the data source takes the new rows, and must
             // not place rows that the list does not have yet.
             layout.ids = { [weak self] in self?.dataSource.snapshot().itemIdentifiers ?? [] }
+            layout.pictureGrowth = { [weak self] id in
+                guard let viewport = self?.viewports[id] else { return (0, 0) }
+                return (viewport.picturesTop, viewport.takePictureGrowth())
+            }
             layout.followsBottom = { [weak self] in
                 guard let self, placeBeforeField == nil else { return false }
                 return scroll?.policy.shouldFollowContent ?? true
@@ -653,6 +671,8 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     var appearsAtOnce: (String) -> Bool = { _ in false }
     var holdsPlace: (String) -> Bool = { _ in true }
     var gap: (String) -> CGFloat = { _ in 0 }
+    /// Where the pictures of a row start, and how much they grew since the last measure.
+    var pictureGrowth: (String) -> (top: CGFloat, height: CGFloat) = { _ in (0, 0) }
     var held: (() -> Bool)?
     private var isHeld: Bool { held?() ?? collectionView?.isTracking ?? false }
     private(set) var heights: [String: CGFloat] = [:]
@@ -741,8 +761,11 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
         let context = super.invalidationContext(forPreferredLayoutAttributes: preferred, withOriginalAttributes: original)
         guard order.indices.contains(preferred.indexPath.item), let view = collectionView else { return context }
         let id = order[preferred.indexPath.item]
-        let anchor = pending ?? currentAnchor(resizing: [id])
+        var anchor = pending ?? currentAnchor(resizing: [id])
         let before = view.contentOffset.y
+        // Pictures that start above the visible top grow upward, so the words under them stay.
+        let pictures = pictureGrowth(id)
+        if pending == nil, case .row(id, let top) = anchor, top + pictures.top < 0 { anchor = .row(id, top - pictures.height) }
         heights[id] = preferred.frame.height
         build()
         context.contentOffsetAdjustment = CGPoint(x: 0, y: offset(for: anchor) - before)
@@ -752,7 +775,7 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     // MARK: The anchor
 
     /// A row that the reader scrolls into view from above grows upward, off screen. A row already
-    /// on screen that grows across the visible top keeps its own top.
+    /// on screen that grows across the visible top keeps its own top, unless its pictures grow.
     func currentAnchor(keeping: Set<String>? = nil, resizing: Set<String> = []) -> Anchor {
         if followsBottom() { return .bottom }
         let top = visibleTop
