@@ -57,6 +57,7 @@ struct ConversationComposer: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.barAtSide) private var barAtSide
     @State var speech = VoiceRecorder()
     var refreshError: String?
     var retry: (() async -> Void)?
@@ -207,7 +208,7 @@ struct ConversationComposer: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-input-box")
-        .padding(.horizontal, reviewReply && chatTurn == nil ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset)
+        .padding(.horizontal, reviewReply && chatTurn == nil ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset(barAtSide: barAtSide))
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
         .foregroundStyle(PanelsTheme.text)
     }

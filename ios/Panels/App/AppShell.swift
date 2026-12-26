@@ -282,8 +282,9 @@ struct AppShell: View {
         switch destination {
         case .review:
             ReviewView(savedWork: savedReviewWork, session: reviewSession, isActive: currentPath.isEmpty && scenePhase == .active)
-            .toolbar(.hidden, for: .navigationBar)
-            .overlay(alignment: .topLeading) { if !beside { reviewSidebarButton.padding(.leading, 16).padding(.top, 4) } }
+            .modifier(ReviewSidebarButton(beside: beside) { sidebarButton } overPage: {
+                reviewSidebarButton.padding(.leading, 16).padding(.top, 4)
+            })
         case .chief: RouteDestination(route: .chief).toolbar { sidebarToolbarItem }
         case .manager(let id): RouteDestination(route: .orchestrator(id)).toolbar { sidebarToolbarItem }
         case .settings: RouteDestination(route: .settings).toolbar { sidebarToolbarItem }

@@ -19,6 +19,7 @@ struct ReviewView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openRoute) private var openRoute
     @Environment(PageFrame.self) private var frame: PageFrame?
+    @Environment(\.barAtSide) private var barAtSide
     @State private var cardHeight: CGFloat = 180
     @State private var cardErrors: [String] = []
     private var server: String { LocalStore.server(store.baseURL) }
@@ -38,6 +39,7 @@ struct ReviewView: View {
                 content(textEntry)
             }
             .onPreferenceChange(CardErrors.self) { cardErrors = $0 }
+            .toolbar { if barAtSide { ToolbarItem(placement: .topBarTrailing) { actionsButton(textEntry) } } }
         }
         .sheet(item: $actionItem) { item in
             switch item.owningTicketID.map(ConversationOwner.ticket) ?? item.owner {
@@ -80,6 +82,7 @@ struct ReviewView: View {
                 session.startPass(pass)
                 showsSummary = false
             }
+            .besideWidth(frame?.beside == true)
         } else {
             ScrollView { Color.clear.frame(height: 1) }.panelsRefreshable { await store.pull() }
         }
@@ -114,9 +117,9 @@ struct ReviewView: View {
                 compactBar(textEntry, skip: skip, locked: locked, foldOpen: true)
             }
         }
-        // Room for the Sidebar button, which goes away while the Sidebar stays.
-        .padding(.leading, frame?.beside == true ? ReviewStyle.gutter : 72).padding(.trailing, 14)
-        .frame(minHeight: 52)
+        // Room for the Sidebar button, which an iPhone Duo does not show here.
+        .padding(.leading, frame?.beside == true || barAtSide ? ReviewStyle.gutter : 72).padding(.trailing, 14)
+        .frame(minHeight: 52).besideWidth(frame?.beside == true)
         SaveErrorLine(shownOnCards: cardErrors)
     }
     @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool, skip: (() -> Void)?, locked: Bool) -> some View {
@@ -138,17 +141,19 @@ struct ReviewView: View {
                 .accessibilityIdentifier(route.identifier)
             }
             if let skip { skipButton(textEntry, skip: skip, locked: locked) }
-            if savedWork.key?.server == server, let item = shown {
-                Button {
-                    textEntry.endEditing()
-                    actionItem = item
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
-                }
-                .foregroundStyle(PanelsTheme.Web.text)
-                .accessibilityLabel(item.owningTicketID == nil ? "Page actions" : "Task actions")
-                .accessibilityIdentifier("review.actions")
-            }
+            if !barAtSide { actionsButton(textEntry).labelStyle(.iconOnly).frame(width: 44, height: 44) }
+        }
+    }
+    @ViewBuilder private func actionsButton(_ textEntry: ScreenTextEntryContext) -> some View {
+        if savedWork.key?.server == server, let item = shown {
+            let title = item.owningTicketID == nil ? "Page actions" : "Task actions"
+            Button {
+                textEntry.endEditing()
+                actionItem = item
+            } label: { Label(title, systemImage: "ellipsis") }
+            .foregroundStyle(PanelsTheme.Web.text)
+            .accessibilityLabel(title)
+            .accessibilityIdentifier("review.actions")
         }
     }
     private func skipButton(_ entry: ScreenTextEntryContext, skip: @escaping () -> Void, locked: Bool) -> some View {

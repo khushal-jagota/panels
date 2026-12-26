@@ -1,7 +1,8 @@
 import SwiftUI
 
 enum ConversationLayout {
-    static let restingInset: CGFloat = 34
+    /// With the bar at the side, the message box is as wide as the page text.
+    static func restingInset(barAtSide: Bool) -> CGFloat { barAtSide ? AgentPageLayout.gutter : 34 }
     static let cardInset: CGFloat = 12
     static let restingHeight: CGFloat = 48
     static let cardHeight: CGFloat = 95

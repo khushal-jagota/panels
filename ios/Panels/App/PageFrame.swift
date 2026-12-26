@@ -42,6 +42,43 @@ extension GeometryProxy {
     }
 }
 
+extension EnvironmentValues {
+    /// iOS shows the page's bar buttons in a strip at the side, as on an iPhone Duo.
+    @Entry var barAtSide = false
+}
+
+extension View {
+    @ViewBuilder func readsBarSide() -> some View {
+        #if canImport(SwiftUI, _version: 8.0.85)
+        if #available(iOS 27.1, *) { modifier(ReadsBarSide()) } else { self }
+        #else
+        self
+        #endif
+    }
+}
+
+#if canImport(SwiftUI, _version: 8.0.85)
+@available(iOS 27.1, *) private struct ReadsBarSide: ViewModifier {
+    @Environment(\.toolbarVerticalEdge) private var edge
+    func body(content: Content) -> some View { content.environment(\.barAtSide, edge != nil) }
+}
+#endif
+
+/// Review draws its own bar. On an iPhone Duo the Sidebar button goes to the strip instead.
+struct ReviewSidebarButton<InBar: View, OverPage: View>: ViewModifier {
+    let beside: Bool
+    @ViewBuilder let inBar: () -> InBar
+    @ViewBuilder let overPage: () -> OverPage
+    @Environment(\.barAtSide) private var atSide
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar(atSide ? .automatic : .hidden, for: .navigationBar)
+            .toolbar { if atSide, !beside { ToolbarItem(placement: .topBarLeading) { inBar() } } }
+            .overlay(alignment: .topLeading) { if !atSide, !beside { overPage() } }
+    }
+}
+
 extension PanelsTheme.Web {
     /// The ground around an open page takes the color of its Manager, as `StageSeams` does on the
     /// web: the deep step over the stage, at `--frame-strength`.
