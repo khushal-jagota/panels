@@ -81,7 +81,6 @@ class VoiceNote {
   }
 
   #land(words: string): void {
-    if (words === "") return;
     const draft = [...this.#boxes].findLast(box => box.draft)?.draft ?? textDraft(this.#key);
     draft.text = joinSpokenWords(draft.text, words);
   }
