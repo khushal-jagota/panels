@@ -11,7 +11,7 @@ It is on the computer that you chose as the home of Regular Staff: your Mac, or 
 
 To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. A [[Schedules|script]] that asks a small agent a question sends that text to Anthropic in the same way. So choose a company and a plan whose terms suit you.
 
-An agent can also use the internet. Claude Code and Codex start with full access, so they rarely ask first. To keep some data on your computer only, keep it, and the keys to it, where your agents cannot reach it. [[Permissions]] shows how.
+An agent can also use the internet for its work. You choose what it can reach and what it asks you first, and [[Permissions]] shows how. What must never leave your computer, keep where your agents cannot reach it, together with its keys.
 
 ## What else leaves
 
@@ -37,7 +37,7 @@ Our [privacy page](/privacy) covers the iPhone app, the packages and the website
 
 ## Who can open your home
 
-Regular Staff does not open your home to the internet. To reach it from your phone or another computer, you use Tailscale, a private network for your own devices. Other devices in your Tailscale network can open your home, so protect your Tailscale sign-in. [[Your other devices]] says more.
+Your home is not on the public internet. You reach it from your phone or another computer through Tailscale, a private network for your own devices. The devices in that network can open your home, so you choose who can by choosing which devices are in it. If you already share a Tailscale network with other people, make a free account of your own for Regular Staff. [[Your other devices]] says more.
 
 On the home computer itself, whatever runs under your user account can read your work. That includes your agents, and anyone who uses the computer as you. If you share the computer, run Regular Staff under a user account of your own.
 

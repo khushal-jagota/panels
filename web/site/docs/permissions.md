@@ -1,7 +1,18 @@
 ---
 description: Choose what your agents ask you, and what they can reach.
 ---
-Regular Staff runs the agents that you already use, such as Claude Code and Codex, on your own computer. You choose what they ask you and what they can reach.
+You decide how much your staff does without you, and you can change it on any day.
+
+At the start, Claude Code and Codex have full access to the computer that they work on. Both programs offer this mode themselves, and it lets an agent finish a job while you do something else. So you are asked about a plan, a design or a result, and not about each command.
+
+If you want to be asked more, or want an agent to reach less, choose it here:
+
+| You want to | What to do |
+| --- | --- |
+| **Say yes to each change in an account,** such as your mail | It starts that way. See the next part. |
+| **Say yes to commands and file changes** | Make Claude Code ask |
+| **Keep one command for yourself** | Set a rule for it |
+| **Keep some files or accounts to yourself** | Choose what an agent can reach |
 
 ## Choose what your accounts ask
 
@@ -70,8 +81,8 @@ An agent works with the files, sign-ins and tools of the computer that it is on.
 - **Use a second GitHub account.** Invite it only to the code that the agents work on, and connect that one.
 - **Give the agents a computer of their own,** such as a spare Mac or a Linux server. [[Install it]] there, and [[Your other devices|use it from your own computer and phone]].
 
-## Full access
+## How this fits with your reviews
 
-Claude Code and Codex start with full access here, so they work without stopping to ask. Some other agents ask first, and **Dangerous mode**, in Settings, says yes to them for you. A [[Stages|stage]] decides when work goes on, and not what an agent can open.
+The [[Stages]] of a piece of work decide when it comes to you. The choices on this page decide what an agent can open and what it asks. Some other agents ask first, as they come. If you want them to go ahead too, turn on **Dangerous mode** in Settings.
 
 For where your work goes and who can see it, read [[Privacy and security]].

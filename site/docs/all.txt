@@ -2119,7 +2119,18 @@ All agents on one account share its limits. Costs and limits shows how to see wh
 
 Address: https://regularstaff.com/docs/permissions
 
-Regular Staff runs the agents that you already use, such as Claude Code and Codex, on your own computer. You choose what they ask you and what they can reach.
+You decide how much your staff does without you, and you can change it on any day.
+
+At the start, Claude Code and Codex have full access to the computer that they work on. Both programs offer this mode themselves, and it lets an agent finish a job while you do something else. So you are asked about a plan, a design or a result, and not about each command.
+
+If you want to be asked more, or want an agent to reach less, choose it here:
+
+| You want to | What to do |
+| --- | --- |
+| **Say yes to each change in an account,** such as your mail | It starts that way. See the next part. |
+| **Say yes to commands and file changes** | Make Claude Code ask |
+| **Keep one command for yourself** | Set a rule for it |
+| **Keep some files or accounts to yourself** | Choose what an agent can reach |
 
 ## Choose what your accounts ask
 
@@ -2188,9 +2199,9 @@ An agent works with the files, sign-ins and tools of the computer that it is on.
 - **Use a second GitHub account.** Invite it only to the code that the agents work on, and connect that one.
 - **Give the agents a computer of their own,** such as a spare Mac or a Linux server. Install it there, and use it from your own computer and phone.
 
-## Full access
+## How this fits with your reviews
 
-Claude Code and Codex start with full access here, so they work without stopping to ask. Some other agents ask first, and **Dangerous mode**, in Settings, says yes to them for you. A stage decides when work goes on, and not what an agent can open.
+The Stages of a piece of work decide when it comes to you. The choices on this page decide what an agent can open and what it asks. Some other agents ask first, as they come. If you want them to go ahead too, turn on **Dangerous mode** in Settings.
 
 For where your work goes and who can see it, read Privacy and security.
 
@@ -2210,7 +2221,7 @@ It is on the computer that you chose as the home of Regular Staff: your Mac, or 
 
 To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. A script that asks a small agent a question sends that text to Anthropic in the same way. So choose a company and a plan whose terms suit you.
 
-An agent can also use the internet. Claude Code and Codex start with full access, so they rarely ask first. To keep some data on your computer only, keep it, and the keys to it, where your agents cannot reach it. Permissions shows how.
+An agent can also use the internet for its work. You choose what it can reach and what it asks you first, and Permissions shows how. What must never leave your computer, keep where your agents cannot reach it, together with its keys.
 
 ## What else leaves
 
@@ -2236,7 +2247,7 @@ Our [privacy page](https://regularstaff.com/privacy) covers the iPhone app, the 
 
 ## Who can open your home
 
-Regular Staff does not open your home to the internet. To reach it from your phone or another computer, you use Tailscale, a private network for your own devices. Other devices in your Tailscale network can open your home, so protect your Tailscale sign-in. Your other devices says more.
+Your home is not on the public internet. You reach it from your phone or another computer through Tailscale, a private network for your own devices. The devices in that network can open your home, so you choose who can by choosing which devices are in it. If you already share a Tailscale network with other people, make a free account of your own for Regular Staff. Your other devices says more.
 
 On the home computer itself, whatever runs under your user account can read your work. That includes your agents, and anyone who uses the computer as you. If you share the computer, run Regular Staff under a user account of your own.
 
