@@ -6,6 +6,7 @@ import Foundation
 struct PictureText {
     struct Written: Equatable { let start: Int, end: Int, alt: String, address: String, isLinked: Bool }
     typealias Span = Range<Int>
+    private struct Lifted { let at: Written, name: String, label: String }
 
     static func hasPicture(_ source: String) -> Bool { source.contains("![") }
 
@@ -17,7 +18,6 @@ struct PictureText {
         var scan = Scan(text)
         scan.run()
 
-        struct Lifted { let at: Written, name: String, label: String }
         var items: [Item] = [], lifted: [Lifted] = []
         for each in scan.written {
             guard let found = picture(each.address, each.alt) else { continue }
