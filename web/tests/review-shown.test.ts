@@ -43,14 +43,14 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   const acted = new Set<string>();
   let page: ReviewPage | null = null;
   const news = (next: Parameters<typeof card>[0] | null | undefined) => {
-    page = withNews(page, next ? card(next) : next, (part) => acted.has(name({ ...part, ended: false })));
+    page = withNews(page, next ? card(next) : next, (part) => acted.has(name({ ...part, ended: false })), () => true);
     return page?.groups.map((group) => group.map(name)) ?? null;
   };
   // The queue names a question first, then the proposal, then the messages.
   expect(news({ version: 1, messages: { b: 1 } })).toEqual([["v1", "b>0"]]);
   expect(news({ ask: "1", version: 1, messages: { c: 1, b: 1 } })).toEqual([["v1", "b>0"], ["ask 1", "c>0"]]);
   const reread: ReviewPage = page!;
-  expect(withNews(reread, reread.card, () => false), "the same news changes nothing").toBe(reread);
+  expect(withNews(reread, reread.card, () => false, () => true), "the same news changes nothing").toBe(reread);
   // Filed again, read elsewhere, and answered elsewhere.
   expect(news({ ask: "2", version: 2, messages: { c: 1 } })).toEqual([["v1 ended", "b>0 ended"], ["ask 1 ended", "c>0"], ["ask 2", "v2"]]);
   // A queue that cannot say changes nothing, and a card that left the queue keeps all that it showed.
@@ -74,7 +74,7 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   // The server keeps one read mark for each conversation. Mark read on the new message must not
   // clear the older question above it.
   page = null;
-  const latest = (sequence: number, read = 0) => (page = withNews(page, card({ messages: { a: sequence }, read }), () => false))?.groups.flat().map(name);
+  const latest = (sequence: number, read = 0) => (page = withNews(page, card({ messages: { a: sequence }, read }), () => false, () => true))?.groups.flat().map(name);
   const seen = (after: number, through: number) => { page = runShown(page!, "a", after, through, through); };
   const finish = (after: number) => {
     const done = finishRun(page!, "a", after);
@@ -101,6 +101,23 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   seen(9, 12);
   expect(finish(9)).toBe(12);
   expect(latest(12, 9), "nothing waits after the owner's act").toBeUndefined();
+});
+
+// Risk: a proposal that ended before its text loaded has nothing to show and no button, so the card never goes.
+it("takes away a proposal that ended before its text loaded, and nothing else", () => {
+  const loaded = new Set<string>();
+  const news = (before: ReviewPage | null, next: Parameters<typeof card>[0] | null) =>
+    withNews(before, next && card(next), () => false, ({ proposal }) => !proposal || loaded.has(`v${proposal.proposal_id}`));
+  const names = (page: ReviewPage | null) => page?.groups.flat().map(name) ?? null;
+
+  const alone = news(null, { version: 1 });
+  expect(names(alone), "it still waits, so it can still load").toEqual(["v1"]);
+  expect(news(alone, null)).toBeNull();
+  expect(names(news(alone, { version: 2 }))).toEqual(["v2"]);
+  // The message beside it can hold a reply, so it stays with its own button.
+  expect(names(news(news(null, { version: 1, messages: { a: 1 } }), null))).toEqual(["a>0 ended"]);
+  loaded.add("v1");
+  expect(names(news(alone, null)), "what the owner can read stays").toEqual(["v1 ended"]);
 });
 
 it("never leaves the end screen for a queue change, and walks to a later window without it or the card just finished", () => {
