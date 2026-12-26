@@ -1,7 +1,7 @@
 ---
-description: Muse is a personal agent for your life and goals. Regular Staff is for work where you want to judge the plan and the result.
+description: Muse is a personal agent for your life and goals. Regular Staff is a staff of agents for your work, which learns how you like it.
 ---
-Give Muse your personal tasks and goals. Give Regular Staff the work where you want to judge the plan and the result, such as a change to your own website or app.
+Give Muse your personal tasks and goals. Give Regular Staff your work: your shop, your mail, your projects. Agents do it, a Manager checks it and learns how you like it, and you judge the plans and results that you choose to see.
 
 You can use both. They are good at different things.
 
@@ -11,20 +11,9 @@ You can use both. They are good at different things.
 
 You can send it several tasks at once. It goes on when you close the app, and it tells you when it needs you.
 
-## Where Muse is better
-
-Choose Muse for errands and personal goals. It does these things better than we do:
-
-- **Nothing to set up.** It has its own computer, so you have none to leave on.
-- **No AI plan to bring.** It is [free for most of what people need](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/), with paid plans for more.
-- **Where you already are.** It has apps for iPhone and Android, it works on the web, and you can write to it in WhatsApp.
-- **It buys and sends.** It can shop or send an email for you, and a separate agent, Sentinel, makes it ask you first.
-
-Meta opens Muse country by country, so check that you can get it where you live.
-
 ## Your website needs another kind of yes
 
-A yes before something is sent or bought is useful for an errand. For your own website, you also want a say on what gets built, and on how it turned out.
+Muse asks you before it buys or sends something, and that is useful for an errand. For your own website, you also want a say on what gets built, and on how it turned out.
 
 In Regular Staff, a job has steps, and they are there from the first job. You choose which steps need your yes.
 
@@ -46,18 +35,33 @@ The shop has more to do than one gift note. You give out the next job, and the n
 
 That does not mean more for you to watch. The Manager can check the steps that you did not keep for yourself, and send work back. What needs your yes, from all your jobs, is in one list, [[Review]].
 
-## What Regular Staff asks of you
+## The rest of the shop too
 
-Regular Staff is free, but it takes more to start. You bring [[Can I use my Claude or ChatGPT plan?|your own AI account]], and a Mac with Apple silicon or a Linux server that [[Does my computer have to stay on?|stays on]]. Our [[iPhone|iPhone app]] is a beta that sends no notifications, though the browser version [[Notifications|can notify you]].
+A shop is more than its website. [[Connections|Connect your mail]], and your staff can answer the buyers too. You see the first answers and say what is wrong. The Manager writes that down, and the next answers start from there. It can also show the orders of each week on its page. [[How Regular Staff becomes more autonomous without you losing control]] says how you leave more and more to it.
+
+## Where Muse is better
+
+Choose Muse for errands and personal goals. It does these things better than we do:
+
+- **Nothing to set up.** It has its own computer, so you have none to leave on.
+- **No AI plan to bring.** It is [free for most of what people need](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/), with paid plans for more.
+- **Where you already are.** It has apps for iPhone and Android, it works on the web, and you can write to it in WhatsApp.
+- **It shops.** It can buy things for you. A separate agent, Sentinel, makes it ask you before it buys or sends something.
+
+Meta opens Muse country by country, so check that you can get it where you live.
+
+## What you need for Regular Staff
+
+Regular Staff is free, and you use [[Can I use my Claude or ChatGPT plan?|your own AI account]]. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 ## Which one to choose
 
 | | Muse | Regular Staff |
 | --- | --- | --- |
-| **Give it** | Errands, plans and personal goals | Work that you want to judge, such as changes to your website |
+| **Give it** | Errands, plans and personal goals | Your work, such as a shop, its mail and its website |
 | **You say yes** | Before actions such as sending and buying | At the steps that you choose, such as the plan and the result |
 | **The work runs on** | Its own computer in the cloud | Your Mac or a Linux server |
-| **You pay** | Nothing for most needs, or a Muse plan | Your AI company |
+| **You pay** | Nothing for most needs, or a Muse plan | Nothing for the app. You pay your AI company |
 
 Keep Muse for your errands, and give your shop to Regular Staff.
 

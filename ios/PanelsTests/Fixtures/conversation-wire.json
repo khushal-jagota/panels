@@ -894,9 +894,154 @@
       }
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e48",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 48,
+     "slot": 0
+    },
+    "source_sequence": 48,
+    "sender_message_id": null,
+    "changed_through_sequence": 48,
+    "created_at": 147,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc1",
+      "card": {
+       "type": "action",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "tool": "send_email",
+       "description": "Sends one email.",
+       "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
+       "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
+       "outcome": null,
+       "failure": null
+      },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
+      },
+      "state": "pending",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e49",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 49,
+     "slot": 0
+    },
+    "source_sequence": 49,
+    "sender_message_id": null,
+    "changed_through_sequence": 49,
+    "created_at": 148,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc2",
+      "card": {
+       "type": "sign_in",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": null,
+       "account_name": null,
+       "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
+      },
+      "state": "connected",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e50",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 50,
+     "slot": 0
+    },
+    "source_sequence": 50,
+    "sender_message_id": null,
+    "changed_through_sequence": 50,
+    "created_at": 149,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc3",
+      "card": {
+       "type": "permission_change",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "change_id": "cg1",
+       "before": "custom",
+       "after": "custom",
+       "tools": [
+        {
+         "tool": "delete_email",
+         "before": null,
+         "after": "off"
+        }
+       ]
+      },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null,
+       "about": null,
+       "recipients": null
+      },
+      "state": "changed",
+      "delivery": null
+     }
+    }
    }
   ],
-  "body_bytes": 5321,
+  "body_bytes": 6772,
   "older": null,
   "newer": null
  },
@@ -1795,9 +1940,154 @@
       }
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e48",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 48,
+     "slot": 0
+    },
+    "source_sequence": 48,
+    "sender_message_id": null,
+    "changed_through_sequence": 48,
+    "created_at": 147,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc1",
+      "card": {
+       "type": "action",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "tool": "send_email",
+       "description": "Sends one email.",
+       "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
+       "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
+       "outcome": null,
+       "failure": null
+      },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
+      },
+      "state": "pending",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e49",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 49,
+     "slot": 0
+    },
+    "source_sequence": 49,
+    "sender_message_id": null,
+    "changed_through_sequence": 49,
+    "created_at": 148,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc2",
+      "card": {
+       "type": "sign_in",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": null,
+       "account_name": null,
+       "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
+      },
+      "state": "connected",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e50",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 50,
+     "slot": 0
+    },
+    "source_sequence": 50,
+    "sender_message_id": null,
+    "changed_through_sequence": 50,
+    "created_at": 149,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc3",
+      "card": {
+       "type": "permission_change",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "change_id": "cg1",
+       "before": "custom",
+       "after": "custom",
+       "tools": [
+        {
+         "tool": "delete_email",
+         "before": null,
+         "after": "off"
+        }
+       ]
+      },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null,
+       "about": null,
+       "recipients": null
+      },
+      "state": "changed",
+      "delivery": null
+     }
+    }
    }
   ],
-  "body_bytes": 5321,
+  "body_bytes": 6772,
   "older": null,
   "newer": null
  },
@@ -3203,9 +3493,154 @@
       }
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e48",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 48,
+     "slot": 0
+    },
+    "source_sequence": 48,
+    "sender_message_id": null,
+    "changed_through_sequence": 48,
+    "created_at": 147,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc1",
+      "card": {
+       "type": "action",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "tool": "send_email",
+       "description": "Sends one email.",
+       "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
+       "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
+       "outcome": null,
+       "failure": null
+      },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
+      },
+      "state": "pending",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e49",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 49,
+     "slot": 0
+    },
+    "source_sequence": 49,
+    "sender_message_id": null,
+    "changed_through_sequence": 49,
+    "created_at": 148,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc2",
+      "card": {
+       "type": "sign_in",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": null,
+       "account_name": null,
+       "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
+      },
+      "state": "connected",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e50",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 50,
+     "slot": 0
+    },
+    "source_sequence": 50,
+    "sender_message_id": null,
+    "changed_through_sequence": 50,
+    "created_at": 149,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc3",
+      "card": {
+       "type": "permission_change",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "change_id": "cg1",
+       "before": "custom",
+       "after": "custom",
+       "tools": [
+        {
+         "tool": "delete_email",
+         "before": null,
+         "after": "off"
+        }
+       ]
+      },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null,
+       "about": null,
+       "recipients": null
+      },
+      "state": "changed",
+      "delivery": null
+     }
+    }
    }
   ],
-  "body_bytes": 5865,
+  "body_bytes": 7316,
   "older": null,
   "newer": null
  },
@@ -4223,9 +4658,154 @@
       }
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e48",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 48,
+     "slot": 0
+    },
+    "source_sequence": 48,
+    "sender_message_id": null,
+    "changed_through_sequence": 48,
+    "created_at": 147,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc1",
+      "card": {
+       "type": "action",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "tool": "send_email",
+       "description": "Sends one email.",
+       "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
+       "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
+       "outcome": null,
+       "failure": null
+      },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
+      },
+      "state": "pending",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e49",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 49,
+     "slot": 0
+    },
+    "source_sequence": 49,
+    "sender_message_id": null,
+    "changed_through_sequence": 49,
+    "created_at": 148,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc2",
+      "card": {
+       "type": "sign_in",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": null,
+       "account_name": null,
+       "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
+      },
+      "state": "connected",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e50",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 50,
+     "slot": 0
+    },
+    "source_sequence": 50,
+    "sender_message_id": null,
+    "changed_through_sequence": 50,
+    "created_at": 149,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc3",
+      "card": {
+       "type": "permission_change",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "change_id": "cg1",
+       "before": "custom",
+       "after": "custom",
+       "tools": [
+        {
+         "tool": "delete_email",
+         "before": null,
+         "after": "off"
+        }
+       ]
+      },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null,
+       "about": null,
+       "recipients": null
+      },
+      "state": "changed",
+      "delivery": null
+     }
+    }
    }
   ],
-  "body_bytes": 5865,
+  "body_bytes": 7316,
   "older": null,
   "newer": null
  },
@@ -5913,9 +6493,154 @@
       }
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e48",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 48,
+     "slot": 0
+    },
+    "source_sequence": 48,
+    "sender_message_id": null,
+    "changed_through_sequence": 48,
+    "created_at": 147,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc1",
+      "card": {
+       "type": "action",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "tool": "send_email",
+       "description": "Sends one email.",
+       "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
+       "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
+       "outcome": null,
+       "failure": null
+      },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
+      },
+      "state": "pending",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e49",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 49,
+     "slot": 0
+    },
+    "source_sequence": 49,
+    "sender_message_id": null,
+    "changed_through_sequence": 49,
+    "created_at": 148,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc2",
+      "card": {
+       "type": "sign_in",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": null,
+       "account_name": null,
+       "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
+      },
+      "state": "connected",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e50",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 50,
+     "slot": 0
+    },
+    "source_sequence": 50,
+    "sender_message_id": null,
+    "changed_through_sequence": 50,
+    "created_at": 149,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc3",
+      "card": {
+       "type": "permission_change",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "change_id": "cg1",
+       "before": "custom",
+       "after": "custom",
+       "tools": [
+        {
+         "tool": "delete_email",
+         "before": null,
+         "after": "off"
+        }
+       ]
+      },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null,
+       "about": null,
+       "recipients": null
+      },
+      "state": "changed",
+      "delivery": null
+     }
+    }
    }
   ],
-  "body_bytes": 6736,
+  "body_bytes": 8187,
   "older": null,
   "newer": null
  },
@@ -7215,9 +7940,154 @@
       }
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e48",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 48,
+     "slot": 0
+    },
+    "source_sequence": 48,
+    "sender_message_id": null,
+    "changed_through_sequence": 48,
+    "created_at": 147,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc1",
+      "card": {
+       "type": "action",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "tool": "send_email",
+       "description": "Sends one email.",
+       "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
+       "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
+       "outcome": null,
+       "failure": null
+      },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
+      },
+      "state": "pending",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e49",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 49,
+     "slot": 0
+    },
+    "source_sequence": 49,
+    "sender_message_id": null,
+    "changed_through_sequence": 49,
+    "created_at": 148,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc2",
+      "card": {
+       "type": "sign_in",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": null,
+       "account_name": null,
+       "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
+      },
+      "state": "connected",
+      "delivery": null
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e50",
+    "row_kind": "connection_card",
+    "order": {
+     "sequence": 50,
+     "slot": 0
+    },
+    "source_sequence": 50,
+    "sender_message_id": null,
+    "changed_through_sequence": 50,
+    "created_at": 149,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "connection_card",
+      "card_id": "cc3",
+      "card": {
+       "type": "permission_change",
+       "service": "gmail",
+       "service_name": "Gmail",
+       "account_id": "ca1",
+       "account_name": "sam@example.com",
+       "change_id": "cg1",
+       "before": "custom",
+       "after": "custom",
+       "tools": [
+        {
+         "tool": "delete_email",
+         "before": null,
+         "after": "off"
+        }
+       ]
+      },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null,
+       "about": null,
+       "recipients": null
+      },
+      "state": "changed",
+      "delivery": null
+     }
+    }
    }
   ],
-  "body_bytes": 6736,
+  "body_bytes": 8187,
   "older": null,
   "newer": null
  },

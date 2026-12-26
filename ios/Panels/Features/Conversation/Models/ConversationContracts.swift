@@ -51,7 +51,7 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     let senderMessageId: String?
     let turnKey: String?
     let sourceSequence: Int?
-    let body: ConversationDeliveredBody?
+    var body: ConversationDeliveredBody?
     var linkedMedia: [String: LinkedMedia?]? = nil
     struct LinkedMedia: Codable, Equatable, Sendable {
         let kind: String
@@ -191,6 +191,9 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var fields: [RequestField]? = nil
     var replacement: RequestReplacement? = nil
     var credential: RequestCredential? = nil
+    var cardId: String? = nil
+    var card: ConnectionCard? = nil
+    var words: ConnectionCardWords? = nil
     struct Answer: Equatable, Codable, Sendable { let questionId: String; let answers: [String] }
     struct WorkerStep: Equatable, Codable, Sendable {
         let decisions: [StepDecision]
@@ -268,6 +271,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
             if ending == "failed" { return errorSummary ?? "The turn failed." }
             if ending == "interrupted" { return "Stopped" }
             return automaticCompactionResult == "not_compacted" ? "Automatic compaction did not complete." : ""
+        case "connection_card": return [words?.settled, words?.title, words?.line, card?.serviceName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
         case "credential_request": return [name, provider, use, help].compactMap { $0 }.joined(separator: "\n")
         default: break
         }
@@ -400,7 +404,8 @@ struct ConversationReadBoundary: Equatable, Sendable {
 protocol ConversationServing: Sendable {
     func markConversationRead(_ id: String, through: Int) async throws -> Int
     func conversationSnapshot(_ id: String, lens: ConversationLens, transcript: Bool) async throws -> ConversationSnapshot
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String
+    /// The whole text. `start` is the part that the phone has already.
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String) async throws -> String
     func conversationReceipts(_ id: String, messageIDs: [String]) async throws -> [ConversationReceipt]
     func conversationPage(_ id: String, cursor: ConversationCursor) async throws -> ConversationPage
     func conversationScope(_ id: String, lens: ConversationLens, scope: ConversationCursor.Scope) async throws -> ConversationPage
@@ -581,7 +586,7 @@ struct ConversationLiveOutput: Equatable, Codable, Sendable {
     let reference: ConversationBodyReference
 }
 extension ConversationServing {
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String { "" }
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String) async throws -> String { "" }
 }
 
 struct OwnerSendOutcome: Decodable, Sendable {

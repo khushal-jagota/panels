@@ -134,8 +134,9 @@ writer coalesces bounded replacement work. Live publication does not wait for di
 Restored responses remain stale. Cache errors do not clear durable user-work errors.
 Drafts and commands stay outside this replaceable queue.
 
-Navigation and conversation owners checkpoint admitted display at five-second
-intervals during updates and on background entry. Checkpoint encoding runs off the
+Navigation and conversation owners checkpoint admitted display at most once in 30
+seconds during updates, and when the person leaves the screen or the app. A larger
+conversation waits longer, up to two minutes, because each save writes the whole page. Checkpoint encoding runs off the
 main actor. Restored display stays stale and never supplies
 stream coverage or read credit. Conversation display retains at most 300 items
 and 512 KiB of inline and expanded bodies. Visible rows keep their neighborhood.
@@ -161,12 +162,15 @@ Opening the full conversation marks it read, as on the desktop: while it is in
 front, it reads through its newest row from a current server copy, and rows that
 arrive while it stays open are read too. Saved display, the dock, hidden screens
 and inactive scenes earn no read credit. The read point for that conversation and
-sequence moves on screen at once, and the outbox carries it to the server. Read positions never
+sequence moves on screen at once. The newest point goes to the server at most once in
+ten seconds and when the person leaves the chat or the app. Read positions never
 move backwards when an older configuration arrives.
 Overlapping refresh requests share a following read instead of being dropped.
 The transcript projection is retained until its message, expanded body, outgoing
 receipt, live text or ordering changes. An unchanged live-output reference reuses
-its text; a changed byte count, version or body identity reads it again. Image
+its text. When only the byte count grew, the phone reads the new part. A changed
+version reads the text from its start. The thread compares rows only when the layout
+changed, and a paragraph that did not change is not measured again. Image
 artifacts load their image once per successful document load, outside the view
 body. A failed reload retains the previous document and image.
 
@@ -464,7 +468,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
 | `Panels/Features/Chief` | Chief of Staff worker |
 | `Panels/Features/Artifacts` | Artifact list and viewer worker |
-| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Archived, Schedules, Usage, Devices, Machines, Backends, Diagnostics and Updates |
+| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Archived, Schedules, Connections, Usage, Devices, Machines, Backends, Diagnostics and Updates |
 | `PanelsTests` | Focused contract verification; coordinate shared fixture changes |
 | `project.yml`, `Panels.xcodeproj` | Integration owner; regenerate once after combining added files |
 
@@ -558,7 +562,7 @@ Settings is one list. The Regular Staff server row at its top shows what the hom
 its address. A tap opens the address form, and a long press copies the address. The Updates
 row opens the software update page. It says "Up to date", or names an offer or a failure.
 Below are three groups: Appearance and Notifications, then Staff, Worker types,
-Archived and Schedules, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
+Archived, Schedules and Connections, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
 `AppRoute.settingsPage`, or through the route that the page already had.
 
 An update starts after the native confirmation alert.
@@ -584,6 +588,20 @@ Where a machine has no such agent, it installs the agent first. The machine owns
 so it goes on when the sheet closes, and the phone only asks again with the same number.
 When its sheet closes, it cancels the sign-in in progress, also one whose start answers late.
 A code and a return address stay in the sheet and go into no log and no error.
+
+Connections shows the accounts, the keys and the list of services of the home. [Connections](../docs/connections.md)
+has the rules. The list comes once from `/api/connections/catalog`, and `ConnectionIcons` cuts each icon
+out of one picture for each theme. `ConnectSheet` is the one sheet that connects a service or signs an
+account in again, from any screen, and `ConnectRun` holds its steps. The sign-in opens in the window of
+iOS (`ASWebAuthenticationSession`) and comes back on `panels://`. That address says only that the window is
+done, so the app always asks the home for the result, also after a window that the person closed. Pages
+where a person makes a key or a Google setup open in Safari, because the person can be signed in there.
+The app keeps the step and the ID of a Google setup on the phone, and never the secret or a key. If iOS
+closes the app, the person pastes the secret again.
+GitHub shows a short code in place of a return. The page of GitHub opens in the same window, and the person
+closes it. The app asks the home every two seconds while the sheet is open, and the home ends the sign-in
+itself when it is not. A Ticket that waits for GitHub says so under its title.
+The page of an account also lists its approved scripts, and each one can be taken back.
 
 Diagnostics, the VPS page, shows six readings of the home machine with their trends, then the
 services and the processes. One control sets the period of every trend: 5 minutes, 24 hours
@@ -990,6 +1008,15 @@ a visit to another app, so a key can be copied from Safari. `--review` with
 `PANELS_CONVERSATION_TEST=ConversationOperationTests/testCredentialRequestCardsSaveAndDecline`
 saves a pasted key, saves named fields with a key file, and declines a third request
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
+
+A connection card (`connection_card`) asks for a sign-in or for an action, or tells of a permission change.
+The home chooses its words, and the app shows them as they are. An action or a script has its answers above the
+message box, with the whole request in a row that opens. "Always allow" answers show only for a listed
+tool, because the home refuses them for others. These answers take the way of every permission: the outbox
+keeps them without a connection. "Decline" of a sign-in in the thread, "Undo" and "Retry delivery" go
+straight to the home. A card over 128 KB loads its request by itself.
+A card of a type that the app does not know shows the title and the line of the home, and
+"Do this on the web or in the Mac app.", in the thread and in Review. It takes no answer.
 
 Opening shows the latest line. The thread is a UIKit collection view with its own
 layout; each row is still SwiftUI. The layout measures each row and keeps the

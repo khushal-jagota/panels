@@ -415,6 +415,9 @@ test('an action reaches the service only as the permissions of its account say',
   // One approval holds for one script, until the script changes.
   const script = { script_id: '/invented/check.py', name: 'check.py', sha256: 'a'.repeat(64) };
   const asked = await run(null, { script });
+  // The card of a script shows its name like the other names.
+  const odd = await run(null, { script: { ...script, script_id: '/x', name: 'yp.\u202Exe' } });
+  expect((await card(odd.card_id)).words.title).toBe('Let the script yp. xe use invented.example');
   expect((await answer(asked.card_id, 'always')).statusCode).toBe(400);
   await answer(asked.card_id, 'once');
   expect((await run(null, { script })).state).toBe('done');

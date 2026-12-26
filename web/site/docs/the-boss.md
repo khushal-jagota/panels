@@ -1,7 +1,7 @@
 ---
-description: The agent at the top. You do not have to know where work belongs.
+description: Your first Manager and your main one, the Manager of the Managers.
 ---
-The Boss is the agent at the top. You do not have to know where a piece of work belongs: tell The Boss. It answers, or it finds the right place for the work.
+The Boss is your first Manager and your main one, the Manager of the Managers. It is your default: say what you want, and it answers, or it finds the right place for the work.
 
 ## Why it exists
 
@@ -26,8 +26,12 @@ It sees all your Managers and Workers, so you can also ask it how things stand. 
 
 The Boss is told to ask you when a choice is yours, and to keep your words close to how you said them when it passes them on. You can read what it passed on: in the Brief of a Worker, or in the chat of a Manager.
 
-## When to go around it
+## You are not always with The Boss
 
-You do not have to go through The Boss. If you know that something is for your app, write to the Manager of your app. If you have a note on one piece of work, write to its Worker. Going straight there is often faster.
+The Boss is where you begin, and not a gate that everything passes. Your attention goes to where the important work is. If a design needs you, [[Review]] opens the design, and your answer goes to the agent that made it. If you are on the page of the [[Managers|Manager]] of your app, you talk to that Manager.
+
+The Boss can also put a card first in Review, if it matters more than the others.
+
+## Details
 
 You can choose the model and the look of The Boss. You cannot delete it or archive it.

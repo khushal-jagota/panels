@@ -71,10 +71,20 @@
     before = track.scrollLeft > 2;
     const edge = track.scrollLeft + track.clientWidth;
     after = edge < track.scrollWidth - 2;
-    if (wraps) reached = items.length;
-    else if (track.clientWidth) reached = Math.max(untrack(() => reached), starts.findLastIndex(start => start < edge));
   }
-  $effect(() => { boxes; follow(); });
+  function reach(): void {
+    if (!track?.clientWidth) return;
+    if (wraps) { reached = items.length; return; }
+    const edge = track.scrollLeft + track.clientWidth;
+    reached = Math.max(reached, starts.findLastIndex(start => start < edge));
+  }
+  // A phone opens a chat from a few pixels wide, where every picture is in view for a moment.
+  $effect(() => {
+    boxes;
+    follow();
+    const settled = setTimeout(reach, 200);
+    return () => clearTimeout(settled);
+  });
   $effect(() => { boxes; resetVisibleContentHeight(host); });
   function visibility(element: HTMLElement) {
     return { destroy: observeVisibleContent(element, next => { visible = next; }) };
@@ -105,7 +115,7 @@
 
 <div class="picture-strip" class:wraps bind:this={host} use:visibility data-picture-strip={items.length}>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-  <div class="picture-track" bind:this={track} onscroll={follow} onkeydown={key} style:gap={`${STRIP_GAP}px`}
+  <div class="picture-track" bind:this={track} onscroll={() => { follow(); reach(); }} onkeydown={key} style:gap={`${STRIP_GAP}px`}
     role="group" aria-label={items.length > 1 ? `${items.length} pictures` : undefined} tabindex={scrolls && !still ? 0 : undefined}>
     {#each items as item, index (index)}
       <figure style:width={`${boxes[index]!.width}px`}>
