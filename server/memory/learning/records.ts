@@ -340,7 +340,7 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     lines: lines.filter(({ text, about }) => text || about).map(plain_line),
     facts: [
       `Workflow: ${workflow.label}${worker_type === null ? ', made for this Ticket only' : ''}.`,
-      `Model: ${models.join(', ') || 'the default of the agent'} (${ticket.employee_backend}).${effort ? ` Effort: ${effort}.` : ''}`,
+      `Model: ${models.join(', ') || 'the default of the agent'}. Agent: ${ticket.employee_backend}.${effort ? ` Effort: ${effort}.` : ''}`,
       ...(row.machine ? [`Machine: ${row.machine}.`] : []),
       `Supervisor: ${actor_name(sql, supervisor(ticket.manager_id))}.`,
       ...(blockers.length
@@ -464,7 +464,7 @@ export function read_day_work(
     facts: [
       `The User talked with ${name}. No stage and no guidance of a Worker is part of this.`,
       ...(launch
-        ? [`Model: ${launch.model || 'the default of the agent'} (${launch.backend}).`]
+        ? [`Model: ${launch.model || 'the default of the agent'}. Agent: ${launch.backend}.`]
         : []),
     ],
     troubles: [],

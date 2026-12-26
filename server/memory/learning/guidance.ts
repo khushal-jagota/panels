@@ -14,7 +14,7 @@ import { json_answer } from './json_question.ts';
 import { list, markdown, paragraph, render_page } from './page_parts.ts';
 import { remarks_and_summary, type OwnWordsOf } from './page_check.ts';
 import {
-  EXAMPLES_FOLDER,
+  LINKS_FOLDER,
   MODEL_FOLDER,
   guided_stages,
   stage_folder,
@@ -138,7 +138,7 @@ export class GuidanceWriter {
     );
     if (!lessons.length) return true;
     const taste_pages = (await pages.list('taste', 'taste/')).filter(
-      (slug) => !slug.startsWith(EXAMPLES_FOLDER),
+      (slug) => !slug.startsWith(LINKS_FOLDER),
     );
     const taste = await pages.read(taste_pages.slice(0, MAX_TASTE_PAGES));
     const edits = edits_of_the_user(versions);

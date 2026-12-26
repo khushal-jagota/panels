@@ -851,7 +851,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     '---\ntype: lesson\nlast_said:\n  date: 2026-03-01\n  version: 1\n---\n\nShow the flow.\n',
   );
   pages.set('taste/_merged/old', '---\ntype: taste\n---\n\nA copy from a join.\n');
-  pages.set('taste/examples/posters', '---\ntype: taste\n---\n\nAn example of a poster.\n');
+  pages.set('taste/links/posters', '---\ntype: taste\n---\n\nA link to a poster.\n');
   const quiet = remark('sources/notes/2026-01-01-t-old', 'Quiet colors, please.');
   const link = '- **2026-01-02** | Referenced in [Colors](notes/colors) -- two screens';
   // On one day, the later message counts.
@@ -873,7 +873,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await work_after(DAY);
   expect(stage()).toEqual(before);
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
-  expect(last_question()).not.toMatch(/A copy from a join|An example of a poster/);
+  expect(last_question()).not.toMatch(/A copy from a join|A link to a poster/);
   expect(last_question()).toContain(
     `## taste/colors\n### Remarks\n${quiet}\n${shiny}\n\n### Summary\n---\ntype: lesson\ntitle: "Alerts"\n---\n\nBright colors.\n${link}`,
   );
