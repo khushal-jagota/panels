@@ -1053,17 +1053,6 @@ struct StubUploads {
         XCTAssertEqual(prepared.first?.height, 40)
     }
 
-    func testMediaBoxHasItsFinalHeightBeforeThePictureLoads() {
-        let sized = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 1200, height: 800)
-        XCTAssertEqual(sized.mediaBoxHeight(width: 300), 200)
-        let tall = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 800, height: 1600)
-        XCTAssertEqual(tall.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMaximumHeight)
-        let unsized = ConversationBody.Piece(piece: "image", text: nil, fileName: nil)
-        XCTAssertEqual(unsized.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMaximumHeight)
-        let strip = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 100_000, height: 1)
-        XCTAssertEqual(strip.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMinimumHeight)
-    }
-
     func testHEICPhotoBecomesReadableJPEGBeforeItJoinsTheMessage() async throws {
         let source = try Self.heicPhoto()
         let model = ConversationModel()
@@ -2770,7 +2759,7 @@ import os
         var layouts = FocusReplyLayouts()
         var heights: [CGFloat] = []
         for (width, scale) in [(430.0, 1.0), (340.0, 1.5)] {
-            let request = FocusReplyLayouts.Request(sources: thread.replySources, baseURL: home,
+            let request = FocusReplyLayouts.Request(sources: thread.replySources("harbor", baseURL: home), baseURL: home,
                                                     conversationID: "harbor", width: width, scale: scale)
             let result = await layouts.prepare(request, layout: thread)
             layouts = try XCTUnwrap(result)

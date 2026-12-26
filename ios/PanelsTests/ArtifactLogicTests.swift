@@ -127,11 +127,12 @@ final class ArtifactLogicTests: XCTestCase {
         {"kind":"row","key":"message","linked_media":{"\(root)f_photo":{"kind":"image","width":720,"height":480},"\(root)f_movie":{"kind":"video"},"\(root)f_doc":null}}
         """
         let row = try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))
-        let pieces = files.map { $0.piece(row.linkedMedia?[$0.id] ?? nil) }
-        XCTAssertEqual(pieces[0]?.mediaBoxHeight(width: 300), 200)
-        XCTAssertEqual(pieces[1]?.isVideo, true)
+        let pictures = files.map { StripPicture(address: $0.id, alt: "", baseURL: base, linked: row.linkedMedia) }
+        XCTAssertEqual(pictures[0]?.size, CGSize(width: 720, height: 480))
+        XCTAssertEqual(pictures.map { $0?.isFilm }, [false, true, false])
+        // The strip asks the home what a file without facts is.
+        XCTAssertEqual(pictures.map { $0?.isUnread }, [false, false, true])
         XCTAssertTrue(row.linkedMedia?.keys.contains(files[2].id) == true)
-        XCTAssertNil(pieces[2])
     }
 
     func testArtifactLinksStayOnlyOnTheServerAndNameAppScreens() {
@@ -245,8 +246,9 @@ final class ArtifactLogicTests: XCTestCase {
         func name(_ shown: ShownMedia) -> String {
             switch shown {
             case .page(let address, let name): XCTAssertEqual(address, copy + "page.html"); return "page:\(name)"
-            case .media(let target): return "\(target.path):\(target.title)"
-            case .file(let file): return file.id
+            case .picture(let picture):
+                guard case .folder(let target) = picture.source else { return picture.key }
+                return "\(target.path):\(target.title)"
             case .messagePage(let page): return page.key
             }
         }
@@ -256,10 +258,9 @@ final class ArtifactLogicTests: XCTestCase {
         }
         XCTAssertEqual(order, ["paragraph", "filed/s1/a.png:A [1]", "paragraph", "under page:Page (2)", "page:Two", "page:", "page:",
                                "list", "under filed/s1/b.mp4:B", "paragraph", "code"])
-        // Other text keeps its form.
-        let message = ArtifactMarkdownDocument(source: source, baseURL: base)
-        XCTAssertTrue(message.blocks.allSatisfy { $0.shown == nil } && message.under.isEmpty)
-        XCTAssertEqual(message.media.map(\.path), ["filed/s1/a.png", "filed/s1/b.mp4"])
+        // A document shows its pictures in the same places and runs no page.
+        let other = ArtifactMarkdownDocument(source: source, baseURL: base)
+        XCTAssertEqual(other.blocks.compactMap(\.shown).map(name) + other.under.values.joined().map(name), ["filed/s1/a.png:A [1]", "filed/s1/b.mp4:B"])
         // The home sends each live page of a message as a link in a paragraph of its own.
         let kept = "/api/conversation/conversations/c_1/files/"
         let answer = "Two:\n\n[Pick \\[1\\].html](\(kept)page_12_0)\n\nSee [Page.html](\(kept)page_12_1).\n\n[Page.html](\(kept)page_12_1)\n\n[a.pdf](\(kept)f_1)"
@@ -371,39 +372,73 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(percent.tick(50), "50%")
     }
 
-    func testProseLoadsOnlyLinkedPhotosAndVideos() throws {
-        let fileExtensions = ["txt", "md", "json", "html", "log", "csv", "pdf", "svg", "mp3", "m4a", "zip", "unknown"]
-        let files = fileExtensions.map { "[Read \($0)](/files/tickets/t_other/artifacts/file.\($0))" }.joined(separator: " ")
-        let extraPhotoExtensions = ["GIF", "tif", "tiff"]
-        let extraPhotos = extraPhotoExtensions.map { "[Photo \($0)](/files/tickets/t_other/artifacts/photo.\($0))" }.joined(separator: " ")
-        let source = "Read [Migration verification](/files/tickets/t_8rmd1ebk/artifacts/migration-verification.txt) before approval. " + files + " [Review **photo**](/files/tickets/t_other/artifacts/photo.PNG) " + extraPhotos + " [Video](/files/managers/si_other/artifacts/clip.mp4)"
-        let targets = ArtifactInlineMedia.targets(in: source, baseURL: base)
-        XCTAssertEqual(targets.map(\.path), ["artifacts/photo.PNG", "artifacts/photo.GIF", "artifacts/photo.tif", "artifacts/photo.tiff", "artifacts/clip.mp4"])
-        XCTAssertEqual(targets.map(\.title), ["Review photo", "Photo GIF", "Photo tif", "Photo tiff", "Video"])
-        XCTAssertEqual(targets.map(\.owner), Array(repeating: ArtifactOwner(kind: .ticket, id: "t_other"), count: 4) + [.init(kind: .manager, id: "si_other")])
-        let rich = try AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace), baseURL: base)
-        XCTAssertTrue(String(rich.characters).contains("Read Migration verification before approval."))
+    /// Risk: a link to a picture loads it, a file becomes a picture, or code does.
+    func testOnlyAnImageShows() {
+        func shown(_ source: String) -> [String] {
+            let document = ArtifactMarkdownDocument(source: source, baseURL: base)
+            return (document.blocks.compactMap(\.shown) + document.under.values.joined()).map { if case .picture(let picture) = $0 { picture.name } else { "page" } }
+        }
+        let root = "/files/tickets/t_a/artifacts/"
+        for file in ["photo.PNG", "photo.tiff", "clip.MOV", "clip.m4v"] { XCTAssertEqual(shown("See ![**It**](\(root)\(file)) here"), ["It"], file) }
+        for file in ["a.txt", "a.html", "a.pdf", "a.svg", "a.mp3", "a.zip", "a"] { XCTAssertEqual(shown("![It](\(root)\(file))"), [], file) }
+        for source in ["[It](\(root)a.png)", "`![It](\(root)a.png)`", "```\n![It](\(root)a.png)\n```", "![It](https://elsewhere.example\(root)a.png)"] {
+            XCTAssertEqual(shown(source), [], source)
+        }
+        XCTAssertEqual(shown("One ![It](\(root)a.png) and ![It](\(root)a.png)"), ["It"])
     }
 
-    func testInlineMediaIgnoresCodeExternalLinksAndDuplicateTargets() {
-        let source = """
-        `[Literal](/files/tickets/t_a/literal.png)`
+    /// Risk: a picture that leaves the words takes a word with it, or leaves the reader without its place.
+    /// `web/tests/message-pieces.test.ts` has the same cases.
+    func testAMessageGivesItsPicturesToTheStrip() {
+        let root = "/files/tickets/t_a/artifacts/"
+        func read(_ source: MessagePictures.Source) -> [String] {
+            let held = MessagePictures(source)
+            return held.parts.map { switch $0 { case .words(let text): text; case .file(let at): "file \(at)" } } + [held.pictures.map(\.name).joined(separator: ",")]
+        }
+        func lifted(_ text: String) -> [String] { read(.init(text: text, conversationID: "c", baseURL: base)) }
+        func picture(_ name: String) -> String { "![\(name)](\(root)\(name.lowercased()).png)" }
+        func link(_ words: String, _ name: String? = nil) -> String { "[\(words)](<\(root)\((name ?? words).lowercased()).png>)" }
+        for (text, words) in [
+            ("**1. Radio**\n\n\(picture("Radio"))\n\nFrom 1958.\n\n**2. a harp**\n\n\(picture("Harp"))", "**1. \(link("Radio"))**\n\nFrom 1958.\n\n**2. a \(link("harp"))**"),
+            ("Radios and `Radio`:\n\(picture("Radio"))\nDone.", "Radios and `Radio`:\n\n\(link("Radio"))\n\nDone."),
+            ("\(picture("Radio"))\nThe radio.", "The radio."),
+            ("See \(picture("Radio")) here.", "See \(link("Radio")) here."),
+            ("- One\n- \(picture("Radio"))", "- One\n- \(link("Radio"))"),
+            ("| a |\n| - |\n| \(picture("Radio")) |", "| a |\n| - |\n| \(link("Radio")) |"),
+            ("[![Badge](\(root)radio.png)](https://example.com)", "[Badge](https://example.com)"),
+        ] { XCTAssertEqual(lifted(text).first, words, text) }
+        XCTAssertEqual(lifted(picture("Radio")), ["Radio"])
+        for text in ["[A picture](\(root)a.png)", "```\n\(picture("Radio"))\n```"] { XCTAssertEqual(lifted(text), [text, ""]) }
 
-        ```markdown
-        [Fenced](/files/tickets/t_a/fenced.mov)
-        ```
-
-        [External](https://elsewhere.example/files/tickets/t_a/external.jpg)
-        ![Photo](/files/tickets/t_a/photo.jpg)
-        [Again](/files/tickets/t_a/photo.jpg)
-        [Video](/files/tickets/t_a/clip.MOV)
-        [Other video](/files/tickets/t_a/other.m4v)
-        """
-        let targets = ArtifactInlineMedia.targets(in: source, baseURL: base)
-        XCTAssertEqual(targets.map(\.path), ["photo.jpg", "clip.MOV", "other.m4v"])
-        XCTAssertEqual(targets.first?.title, "Photo")
+        let photo = ConversationBody.Piece(piece: "image", text: nil, fileName: "photo.png", storedFileId: "i1", mediaType: "image/png")
+        let csv = ConversationBody.Piece(piece: "file", text: nil, fileName: "export.csv", storedFileId: "f1", mediaType: "text/csv")
+        func words(_ text: String) -> ConversationBody.Piece { .init(piece: "text", text: text, fileName: nil) }
+        let place = "[Picture 1](</api/conversation/conversations/c/files/i1>)"
+        XCTAssertEqual(read(.init(pieces: [words("Before."), photo, words("After.")], conversationID: "c", baseURL: base)), ["Before.\n\n\(place)", "After.", "photo.png"])
+        let content = [words("Use these."), photo, csv]
+        XCTAssertEqual(read(.init(pieces: content, conversationID: "c", baseURL: base)), ["Use these.\n\n\(place)", "file 2", "photo.png"])
+        XCTAssertEqual(read(.init(pieces: content, own: true, conversationID: "c", baseURL: base)), ["file 2", "Use these.", "photo.png"])
     }
 
+    /// Risk: pictures that end exactly at the edge look like the whole row, or all of them load.
+    func testTheEdgeCutsAPictureAndOnlyTheNextOneLoads() {
+        let shapes = [(1600, 1000), (1170, 2532), (1200, 800), (1000, 1000), (2400, 600)].map { CGSize(width: $0.0, height: $0.1) }
+        for from in shapes.indices { for clip in stride(from: CGFloat(240), through: 1000, by: 1) {
+            let sizes = Array(shapes[from...] + shapes[..<from]), boxes = PictureBox.strip(sizes, column: clip, clip: clip)
+            var start: CGFloat = 0, isCut = false, inView = 0
+            for box in boxes {
+                if start < clip { inView += 1 }
+                isCut = isCut || (clip - start >= 20 && box.width - (clip - start) >= 20)
+                start += box.width + PictureBox.gap
+            }
+            XCTAssertTrue(isCut || start - PictureBox.gap <= clip, "\(from) at \(clip)")
+            XCTAssertEqual(PictureBox.loads(boxes, from: 0, clip: clip), 0..<min(inView + 1, boxes.count), "\(from) at \(clip)")
+        } }
+        let long = PictureBox(CGSize(width: 1000, height: 5000), column: 700)
+        XCTAssertEqual([long.width, long.height], [101, 240]); XCTAssertTrue(long.cut)
+        XCTAssertEqual(PictureBox(CGSize(width: 64, height: 64), column: 700).size, CGSize(width: 64, height: 64))
+        XCTAssertEqual(PictureBox(CGSize(width: 1200, height: 800), column: 700).size, CGSize(width: 240, height: 160))
+    }
 
     @MainActor func testReaderKeepsCopiesPerServerAndDrawsOnlyChangedFiles() async throws {
         let configuration = URLSessionConfiguration.ephemeral

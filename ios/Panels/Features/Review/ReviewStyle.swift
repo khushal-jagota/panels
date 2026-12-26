@@ -293,7 +293,7 @@ struct ProposalContent: View {
     var body: some View {
         Group {
             if let card { ProposalCardView(card: card, home: store.baseURL, files: store.client.cardFiles, bleed: bleed) }
-            else { PanelsMarkdown(source: text, baseURL: store.baseURL, emphasizesFirstParagraph: lead, inPlace: true) }
+            else { TextWithPictures(text: text, baseURL: store.baseURL, emphasizesFirstParagraph: lead, bleed: bleed) }
         }.environment(\.pageSizes, pages.sizes)
     }
 }

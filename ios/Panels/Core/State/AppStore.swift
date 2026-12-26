@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor @Observable final class AppStore {
     var baseURL: URL
 #if canImport(UIKit)
-    let chatPreviews = ChatPreviews()
+    let smallPictures = SmallPictures()
     let connectionCatalog = ConnectionCatalog()
 #endif
     private let session: URLSession
@@ -351,7 +351,7 @@ import SwiftUI
         viewState = .opening
         guard !sameHome else { return }
 #if canImport(UIKit)
-        chatPreviews.reset()
+        smallPictures.reset()
         connectionCatalog.reset()
 #endif
         sidebarCards = SidebarCards()

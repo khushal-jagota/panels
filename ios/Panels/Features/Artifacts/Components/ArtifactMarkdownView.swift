@@ -1,4 +1,3 @@
-import AVFoundation
 import Charts
 import SwiftUI
 import UIKit
@@ -64,13 +63,13 @@ struct PanelsMarkdown: View {
     var focus: FocusMarkdown? = nil
     /// A proposal leads with its first paragraph.
     var emphasizesFirstParagraph = false
-    var chatMedia = false
+    var inChat = false
     /// Only the artifact page uses a lazy stack. Focus reserves measured space
     /// for each slice so the reply height stays stable for Latest and the read point.
     var lazy = false
     var linkedMedia: [String: ConversationItem.LinkedMedia?]? = nil
-    /// A proposal shows its pictures, films and pages in their places. Other text shows its pictures
-    /// and films at its end, and no pages.
+    /// A proposal runs its pages in their places. Each text shows its pictures and films in their
+    /// places. A message and a proposal give them to a strip before.
     var inPlace = false
     /// Set for a message of an agent. Its pages run in their places.
     var livePages: LiveMessagePages? = nil
@@ -86,6 +85,8 @@ struct PanelsMarkdown: View {
     }
     @Environment(\.focusDocuments) private var focusDocuments
     @State private var memo = PanelsMarkdownMemo()
+    @State private var ownPictures = PictureSet()
+    @Environment(\.pictureSet) private var pictures
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     private var size: CGFloat { textSize.paragraph }
     private var codeSize: CGFloat { textSize.code * scale }
@@ -103,6 +104,7 @@ struct PanelsMarkdown: View {
             }
         }
         .environment(\.openURL, OpenURLAction { url in
+            if pictures?.open(url, baseURL: baseURL) == true { return .handled }
             if let link = ConversationFileLink(url, baseURL: baseURL, label: ""),
                let file = document.files.first(where: { $0.id == link.id }) ?? document.pageFile(link.id) {
                 selectedFile = file
@@ -119,6 +121,7 @@ struct PanelsMarkdown: View {
                 }
             }
         }
+        .background { if !document.pictures.isEmpty { Color.clear.modifier(OpensPictures(set: ownPictures, pictures: document.pictures)) } }
         .fullScreenCover(item: $selectedFile) { file in
             let kind = media(for: file)?.kind
             ConversationMediaViewer(name: file.label, opening: .chat(file.label, image: kind == "image", video: kind == "video"),
@@ -154,10 +157,6 @@ struct PanelsMarkdown: View {
             }
             if let under = document.under[block.id] { ForEach(Array(under.enumerated()), id: \.offset) { media($0.element) } }
         }
-        if !inPlace {
-            ForEach(document.files) { media(.file($0)) }
-            ForEach(document.media) { media(.media($0)) }
-        }
     }
 
     @ViewBuilder private func media(_ shown: ShownMedia) -> some View {
@@ -165,23 +164,12 @@ struct PanelsMarkdown: View {
         case .page(let address, let name):
             LiveHTMLPart(address: address, label: name.isEmpty ? nil : name, title: name.isEmpty ? "HTML" : name, inText: true,
                          home: baseURL, files: store.client.cardFiles).id(address)
+        case .picture(let picture): PlacedPicture(picture: picture, set: ownPictures).id(picture.key)
         case .messagePage(let link):
             if let livePages, livePages.holds(link) {
                 ChatPageView(page: livePages.pages.page(link, home: baseURL, in: .bundled), owner: livePages.owner).id(link.address)
             } else {
                 Text(TextLink.styled(InlineMarkdown.render("[\(link.file.label)](\(link.address))", baseURL: baseURL))).tint(TextLink.ink)
-            }
-        case .file(let file):
-            let media = media(for: file)
-            let pending = linkedMedia?[file.id] == nil && detected[file.id] == nil
-            if pending || file.piece(media) != nil {
-                ConversationMediaTile(.link(file, media), nearbyOnly: focus == .agent).id(baseURL)
-            }
-        case .media(let target):
-            if chatMedia {
-                ConversationMediaTile(.folder(target), nearbyOnly: focus == .agent).id(baseURL)
-            } else {
-                ArtifactInlineMediaPreview(target: target, takesShape: inPlace).id(baseURL)
             }
         }
     }
@@ -199,7 +187,7 @@ struct PanelsMarkdown: View {
                 }
                 .background(focus.well, in: RoundedRectangle(cornerRadius: 10))
                 .overlay(alignment: .topTrailing) { ConversationCopyButton(text: block.text).padding(4) }
-            } else if textSize == .conversation && chatMedia {
+            } else if textSize == .conversation && inChat {
                 // A code block in the conversation: the well, radius 12, mono,
                 // and an icon-only copy button at its top right.
                 ScrollView(.horizontal) {
@@ -366,9 +354,11 @@ final class PanelsMarkdownMemo {
         var measuredTables: [Int: [[PreparedSelectableText]]] = [:]
         let inline: [Int: AttributedString]
         let tables: [Int: [[AttributedString]]]
-        let media: [ArtifactTarget]
         let files: [ConversationFileLink]
         var under: [Int: [ShownMedia]] = [:]
+        var pictures: [StripPicture] {
+            blocks.flatMap { [$0.shown].compactMap(\.self) + (under[$0.id] ?? []) }.compactMap { if case .picture(let picture) = $0 { picture } else { nil } }
+        }
         func pageFile(_ id: String) -> ConversationFileLink? {
             blocks.lazy.compactMap { if case .messagePage(let page) = $0.shown, page.address == id { page.file } else { nil } }.first
         }
@@ -392,7 +382,7 @@ final class PanelsMarkdownMemo {
             return value
         }
         let result = Styled(blocks: document.blocks, inline: document.inline.mapValues(style),
-                            tables: document.tables.mapValues { $0.map { $0.map(style) } }, media: document.media, files: document.files, under: document.under)
+                            tables: document.tables.mapValues { $0.map { $0.map(style) } }, files: document.files, under: document.under)
         key = next; styled = result
         return result
     }
@@ -561,120 +551,5 @@ private struct ArtifactChartView: View {
         ForEach(Array(chart.series.enumerated()), id: \.element.key) { index, series in
             Text(InlineMarkdown.label(series.name)).textSelection(.enabled).foregroundStyle(color(index))
         }
-    }
-}
-
-/// This view never receives a non-media file, so prose cannot open one in full.
-private struct ArtifactInlineMediaPreview: View {
-    let target: ArtifactTarget
-    /// In a proposal, a picture or film has the height of its own shape at the width of the card.
-    let takesShape: Bool
-    @Environment(AppStore.self) private var store
-    @Environment(\.openURL) private var openURL
-    @State private var document: ArtifactDocument?
-    @State private var image: UIImage?
-    @State private var shape: CGSize?
-    @State private var wait = FileWait()
-    /// Set once this preview read the server's file. Until then a failed read runs again after the next connection.
-    @State private var isFresh = false
-    @State private var playing = false
-    private var video: Bool { ArtifactInlineMedia.isVideo(target) }
-
-    private var limit: CGFloat { shape == nil ? PanelsTheme.inlineArtifactMediaHeight : SealedFrame.partHeight }
-    private var hasPicture: Bool { image != nil || (video && document != nil) }
-
-    var body: some View {
-        let box = ConversationMediaBox(limit: limit, shape: shape)
-        box {
-            if let image {
-                Button {
-                    if video { playing = true } else { follow() }
-                } label: {
-                    Image(uiImage: image).resizable().scaledToFit()
-                        .frame(maxHeight: limit)
-                        .overlay {
-                            if video {
-                                Image(systemName: "play.fill").foregroundStyle(.white)
-                                    .padding(14).background(.black.opacity(0.65), in: Circle())
-                            }
-                        }
-                }.buttonStyle(.plain)
-                    .accessibilityLabel(video ? "Play \(target.title)" : target.title)
-                    .accessibilityIdentifier(video ? "inline-artifact-video" : "inline-artifact-image")
-            } else if let document, video {
-                ArtifactMediaView(url: document.localURL)
-                    .frame(height: shape == nil ? limit : nil)
-                    .modifier(ReviewStrip(always: true))
-                    .accessibilityLabel(target.title)
-                    .accessibilityIdentifier("inline-artifact-video")
-            } else { Color.clear }
-        }
-        .fileWait($wait, place: hasPicture ? nil : wait.place, name: target.title, quietInLoss: true) { wait.readAgain() }
-        .clipped()
-        .background { if takesShape { ReadingPlace(shape: shape, box: box) } }
-        .task(id: "\(store.baseURL)|\(target.id)|\(isFresh ? 0 : wait.read)") { await load() }
-        .fullScreenCover(isPresented: $playing) {
-            ConversationMediaViewer(name: target.title, opening: .video) { arriving in
-                let client = store.client
-                return try await client.downloadChatOriginal(client.artifactURL(target), fileName: target.path, arriving: arriving)
-            }
-        }
-    }
-
-    private func follow() {
-        if let url = try? store.client.artifactURL(target) { openURL(url) }
-    }
-    /// Keep the saved copy visible while the server checks its version.
-    private func load() async {
-        wait.start()
-        do {
-            try await loadArtifact(target, client: store.client, shown: document, arriving: { [number = wait.load] in wait.answer(load: number) }) { result in
-                try Task.checkCancellation()
-                let photo = ArtifactInlineMedia.isPhoto(target)
-                let loaded = photo ? UIImage(contentsOfFile: result.localURL.path) : nil
-                if photo, loaded == nil {
-                    throw APIError(status: 0, message: "This image could not be opened.")
-                }
-                let size = !takesShape ? nil : photo ? loaded?.size : await ArtifactInlineMedia.filmSize(result.localURL)
-                try Task.checkCancellation()
-                shape = size.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
-                image = loaded; document = result
-            }
-            isFresh = true
-        } catch {
-            // The server no longer has this file: its answer replaces the copy.
-            if (error as? APIError)?.status == 404 { image = nil; document = nil; isFresh = false }
-            if !Task.isCancelled { wait.fail(error) }
-        }
-    }
-}
-
-private struct ReadingPlace: UIViewRepresentable {
-    let shape: CGSize?
-    let box: ConversationMediaBox
-
-    func makeCoordinator() -> Shown { Shown() }
-    func makeUIView(context: Context) -> ReadingPlaceView {
-        let view = ReadingPlaceView()
-        view.isUserInteractionEnabled = false
-        context.coordinator.shape = shape
-        return view
-    }
-    func updateUIView(_ view: ReadingPlaceView, context: Context) {
-        guard context.coordinator.shape != shape else { return }
-        context.coordinator.shape = shape
-        view.noteReadingPlace(next: box.height(width: view.bounds.width))
-    }
-
-    final class Shown { var shape: CGSize? }
-}
-
-private extension ArtifactInlineMedia {
-    /// The size at which a film plays, with its rotation.
-    static func filmSize(_ file: URL) async -> CGSize? {
-        guard let track = try? await AVURLAsset(url: file).loadTracks(withMediaType: .video).first,
-              let (size, turn) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
-        let shown = CGRect(origin: .zero, size: size).applying(turn)
-        return shown.size
     }
 }

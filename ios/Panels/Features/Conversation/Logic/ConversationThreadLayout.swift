@@ -1,11 +1,13 @@
 import CoreGraphics
+import Foundation
 
 final class ConversationThreadLayout: RandomAccessCollection {
     var startIndex: Int { shown.startIndex }
     var endIndex: Int { shown.endIndex }
     subscript(index: Int) -> ConversationRow { shown[index] }
 
-    private(set) var replySources: Set<String> = []
+    private var replies: [ConversationRow] = []
+    private var sources: (conversationID: String?, baseURL: URL, words: Set<String>)?
     private(set) var shown: [ConversationRow] = []
     private(set) var steps: [String: [ConversationRow]] = [:]
     private(set) var gapAbove: [String: CGFloat] = [:]
@@ -31,10 +33,7 @@ final class ConversationThreadLayout: RandomAccessCollection {
             shareLines(backgroundWork: backgroundWork, backgroundKey: backgroundKey, foldedTurns: foldedTurns)
             focusGaps()
             for row in shown where !row.own && (row.presentation == .message || row.presentation == .narration) {
-                let sources = row.pieces.isEmpty ? [row.text] : row.pieces.compactMap(\.text)
-                for text in sources where !text.isEmpty {
-                    replySources.insert(text)
-                }
+                replies.append(row)
             }
             return
         }
@@ -69,6 +68,17 @@ final class ConversationThreadLayout: RandomAccessCollection {
             previous = beat
             previousTurn = turn
         }
+    }
+
+    /// The words of the replies, without their pictures, as each row draws them.
+    func replySources(_ conversationID: String?, baseURL: URL) -> Set<String> {
+        if let sources, sources.conversationID == conversationID, sources.baseURL == baseURL { return sources.words }
+        var words = Set<String>()
+        for row in replies {
+            for case .words(let text) in row.pictures(conversationID, baseURL: baseURL).parts { words.insert(text) }
+        }
+        sources = (conversationID, baseURL, words)
+        return words
     }
 
     private func focus(_ rows: [ConversationRow], backgroundKey: String?) {

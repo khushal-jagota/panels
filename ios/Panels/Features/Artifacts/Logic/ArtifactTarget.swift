@@ -169,12 +169,6 @@ struct ConversationFileLink: Identifiable, Hashable, Sendable {
         self.label = label.isEmpty ? file : label
     }
 
-    func piece(_ media: ConversationItem.LinkedMedia?) -> ConversationBody.Piece? {
-        guard let media, media.kind == "image" || media.kind == "video" else { return nil }
-        return .init(piece: media.kind, text: nil, fileName: label, storedFileId: file,
-                     mediaType: media.kind + "/*", width: media.width, height: media.height)
-    }
-
     func metadata(_ client: APIClient) async throws -> ConversationItem.LinkedMedia? {
         var request = try client.request(client.conversationFileURL(conversation, storedFileID: file))
         request.httpMethod = "HEAD"

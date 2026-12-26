@@ -1,7 +1,7 @@
 import type { MediaSize } from "./mediaFrame";
 
 /** The one size of a picture or film among text: large enough to recognize. A press opens it large.
- *  `card.css` holds the first number again, for the iPhone app. */
+ *  `PictureSize.swift` holds the same rule for the iPhone app. */
 export const PICTURE_HEIGHT = 160;
 /** A phone screen is too narrow to recognize at the height of a computer screen. */
 export const UPRIGHT_PICTURE_HEIGHT = 240;

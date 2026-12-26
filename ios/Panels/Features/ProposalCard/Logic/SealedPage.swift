@@ -73,6 +73,8 @@ struct SealedPage: Sendable {
         case link(Pressed)
         case act(Act)
         case close
+        /// Its place in the pictures of the card.
+        case picture(Int)
         case answers(PageAnswers.Message)
         /// The age is in milliseconds.
         case press(PageAnswers.Press, age: Double)
@@ -84,6 +86,9 @@ struct SealedPage: Sendable {
             switch body["kind"] as? String {
             case "ready": self = .ready
             case "close": self = .close
+            case "picture":
+                guard let at = body["at"] as? Int else { return nil }
+                self = .picture(at)
             case "has-scripts": self = .leftOut(.scripts)
             case "left-out": self = .leftOut(.other)
             case "answers":
@@ -240,6 +245,7 @@ struct SealedPage: Sendable {
             presses.onmessage = ({ data: press }) => {
               if (press.close) return say({ kind: "close" });
               if (navigator.userActivation?.isActive === false) return;
+              if (Number.isInteger(press.picture)) return say({ kind: "picture", at: press.picture });
               if (typeof press.act === "string") {
                 const { act, words, direct, at: { left, top, width, height } } = press;
                 return say({ kind: "act", act, words, direct, left, top, width, height });

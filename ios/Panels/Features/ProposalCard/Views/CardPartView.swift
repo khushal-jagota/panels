@@ -114,7 +114,7 @@ private struct CardValue: View {
         let part = drawn.part, value = drawn.value
         switch part.kind {
         case .text, .anything:
-            if let place { PanelsMarkdown(source: value.text, baseURL: place.home, emphasizesFirstParagraph: drawn.lead, inPlace: true) }
+            if let place { TextWithPictures(text: value.text, baseURL: place.home, emphasizesFirstParagraph: drawn.lead, bleed: inItem ? 0 : place.bleed) }
         case .number, .choice:
             let number = CardNumber(part, value.text)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -122,7 +122,7 @@ private struct CardValue: View {
                 if !number.unit.isEmpty { Text(number.unit).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary) }
             }.textSelection(.enabled)
         case .table: CardTable(columns: part.columns ?? [], rows: value.cardRows)
-        case .images: CardImages(images: value.cardImages, form: drawn.form, label: part.label)
+        case .images: CardImages(images: value.cardImages, form: drawn.form, label: part.label, inItem: inItem)
         case .file:
             Button { if let url = place?.url(value["address"].text) { openURL(url) } } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -147,12 +147,14 @@ private struct CardLine: View {
     }
 }
 
-// MARK: Rows that scroll sideways
+// MARK: Items that scroll sideways
 
 private struct CardStrip<Content: View>: View {
     let count: Int
     let spacing: CGFloat
-    @ViewBuilder let content: Content
+    /// The items in view and the next one load their pictures.
+    @ViewBuilder let content: (ClosedRange<Int>) -> Content
+    @State private var loads = 0...1
     @State private var at: Int?
     @State private var atEnd = false
     @Environment(\.cardPlace) private var place
@@ -161,13 +163,18 @@ private struct CardStrip<Content: View>: View {
         let bleed = place?.bleed ?? 0
         VStack(spacing: 12) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: spacing) { content }.scrollTargetLayout()
+                HStack(alignment: .top, spacing: spacing) { content(loads) }.scrollTargetLayout()
             }
             .contentMargins(.horizontal, bleed, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $at)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxX >= $0.contentSize.width - 2 && $0.contentOffset.x > 2 } action: { _, end in atEnd = end }
+            .onScrollGeometryChange(for: ClosedRange<Int>.self) { geometry in
+                let step = max((geometry.contentSize.width + spacing) / CGFloat(max(count, 1)), 1)
+                let first = max(0, Int(geometry.visibleRect.minX / step))
+                return first...max(first, Int((geometry.visibleRect.maxX / step).rounded(.up)))
+            } action: { _, range in loads = range }
             .modifier(ReviewStrip())
             .padding(.horizontal, -bleed)
             .environment(\.cardStrip, true)
@@ -186,87 +193,22 @@ private struct CardImages: View {
     let images: [CardImage]
     let form: DrawnPart.Form
     let label: String
-
-    var body: some View {
-        switch form {
-        case .strip:
-            CardStrip(count: images.count, spacing: 10) {
-                ForEach(images.indices, id: \.self) { figure(images[$0], .strip).frame(width: 228) }
-            }
-        case .grid:
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
-                ForEach(images.indices, id: \.self) { figure(images[$0], .grid) }
-            }
-        case .cover:
-            if let first = images.first { CardPicture(image: first, form: .cover, label: label) }
-        case .plain, .single, .stack:
-            VStack(alignment: .leading, spacing: 16) { ForEach(images.indices, id: \.self) { figure(images[$0], .single) } }
-        }
-    }
-
-    private func figure(_ image: CardImage, _ form: DrawnPart.Form) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            CardPicture(image: image, form: form, label: label)
-            if !image.caption.isEmpty { CardLine(image.caption).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary) }
-        }
-    }
-}
-
-private struct CardPicture: View {
-    let image: CardImage
-    let form: DrawnPart.Form
-    let label: String
-    @State private var picture: UIImage?
-    @State private var wait = FileWait()
+    let inItem: Bool
+    @Environment(\.pictureSet) private var set
     @Environment(\.cardPlace) private var place
-    @Environment(\.openURL) private var openURL
+    @Environment(\.picturesWait) private var waits
+    @State private var isNear = false
 
     var body: some View {
-        Button { if let url = place?.url(image.address) { openURL(url) } } label: {
-            shown.clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(PanelsTheme.Web.border).opacity(picture == nil ? 0 : 1) }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).accessibilityLabel("Open \(image.caption.isEmpty ? label : InlineMarkdown.label(image.caption))")
-        .fileWait($wait, place: picture == nil ? wait.place : nil, name: image.caption.isEmpty ? label : InlineMarkdown.label(image.caption), quietInLoss: true) { wait.readAgain() }
-        .task(id: wait.read) {
-            guard picture == nil, let place else { return }
-            wait.start()
-            do {
-                let data = try await place.files.picture(image.address)
-                let read = await Task.detached(priority: .userInitiated) { Self.decode(data) }.value
-                try Task.checkCancellation()
-                guard let read else { throw APIError(status: 0, message: "This image could not be opened.") }
-                picture = read
-            } catch { if !Task.isCancelled { wait.fail(error) } }
-        }
-    }
-
-    @ViewBuilder private var shown: some View {
-        if form == .cover {
-            Color.clear.aspectRatio(4 / 3, contentMode: .fit).overlay { if let picture { Image(uiImage: picture).resizable().scaledToFill() } }.clipped()
-        } else if let picture {
-            let size = picture.size
-            switch form {
-            case .strip:
-                let height = 228 * size.height / max(size.width, 1)
-                Image(uiImage: picture).resizable().frame(width: 228, height: height).frame(height: min(444, height), alignment: .top).clipped()
-            case .grid: Image(uiImage: picture).resizable().scaledToFit()
-            default: Image(uiImage: picture).resizable().scaledToFit().frame(maxWidth: min(1, 420 / max(size.height, 1)) * size.width)
+        let pictures = images.map { StripPicture($0, label: label) }
+        if let set {
+            if form != .cover {
+                PictureStrip(pictures, in: set, place: .init(bleed: inItem ? 0 : place?.bleed ?? 0, wraps: form == .grid, label: label))
+            } else if let first = pictures.first {
+                PictureTile(picture: first, box: .cover, loads: isNear && !waits, set: set, isCover: true)
+                    .background { FocusSlice(margin: 0.25) { Color.clear.onAppear { isNear = true }.onDisappear { isNear = false } } }
             }
-        } else { PanelsTheme.Web.border.frame(height: 180) }
-    }
-
-    /// The size in points is the size in pixels, as on the web.
-    nonisolated private static func decode(_ data: Data) -> UIImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = facts[kCGImagePropertyPixelWidth] as? Double, let height = facts[kCGImagePropertyPixelHeight] as? Double,
-              width > 0, height > 0 else { return UIImage(data: data) }
-        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                                        kCGImageSourceShouldCacheImmediately: true,
-                                        kCGImageSourceThumbnailMaxPixelSize: min(max(width, height) * min(1, 1200 / min(width, height)), 6000)]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+        }
     }
 }
 
@@ -278,8 +220,11 @@ private struct CardItems: View {
 
     var body: some View {
         if form == .strip {
-            CardStrip(count: items.count, spacing: 14) {
-                ForEach(items.indices, id: \.self) { CardItem(item: items[$0]).containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in min(290, width * 0.88) } }
+            CardStrip(count: items.count, spacing: 14) { loads in
+                ForEach(items.indices, id: \.self) { index in
+                    CardItem(item: items[index]).environment(\.picturesWait, !loads.contains(index))
+                        .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in min(290, width * 0.88) }
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 22) {
@@ -296,7 +241,7 @@ private struct CardItem: View {
     let item: DrawnItem
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let images = item.images { CardImages(images: images.value.cardImages, form: images.form, label: images.part.label) }
+            if let images = item.images { CardImages(images: images.value.cardImages, form: images.form, label: images.part.label, inItem: true) }
             if let title = item.title { CardLine(title.value.text).panelsScaledFont(size: 15, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong) }
             ForEach(Array(item.rows.enumerated()), id: \.offset) { _, row in
                 switch row {

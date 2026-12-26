@@ -68,8 +68,8 @@
 .sp-track { min-width: 0; }
 .sp-images figure { min-width: 0; margin: 0; }
 .sp-picture { display: block; width: 100%; height: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; cursor: zoom-in; }
-/* The web app gives each picture its limit in its style (lib/pictureSize.ts). Without one, as on the
- * iPhone, this height holds for each shape. A limit in % would make a picture in a design with
+/* The app gives each picture its limit in its style (lib/pictureSize.ts, and PictureSize.swift on the
+ * iPhone). This height holds until then. A limit in % would make a picture in a design with
  * `width: min-content` around it 0 wide. */
 .sp-images img { display: block; width: auto; max-width: 100cqw; height: auto; max-height: 160px; object-fit: cover; object-position: top; border-radius: 8px; box-shadow: 0 0 0 1px rgb(var(--lift-rgb, 128 128 128) / 10%); }
 /* A caption breaks at the width of its picture. */

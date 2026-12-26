@@ -240,13 +240,6 @@ struct ConversationBody: Equatable, Codable, Sendable {
         var height: Int? = nil
         var isImage: Bool { piece == "image" || mediaType?.hasPrefix("image/") == true }
         var isVideo: Bool { mediaType?.hasPrefix("video/") == true }
-        static let mediaBoxMaximumHeight = 240.0
-        static let mediaBoxMinimumHeight = 48.0
-        func mediaBoxHeight(width boxWidth: Double) -> Double {
-            guard let width, let height, width > 0, height > 0 else { return Self.mediaBoxMaximumHeight }
-            let shaped = boxWidth * Double(height) / Double(width)
-            return min(Self.mediaBoxMaximumHeight, max(Self.mediaBoxMinimumHeight, shaped))
-        }
     }
     struct Question: Equatable, Codable, Sendable { let question: String }
     var text: String {

@@ -9,6 +9,7 @@ struct ProposalCardView: View {
     @State private var width: CGFloat = 0
     /// HTML that runs keeps its values, so a changed card is a new card.
     @State private var version = 0
+    @State private var pictures = PictureSet()
 
     var body: some View {
         Group {
@@ -16,6 +17,7 @@ struct ProposalCardView: View {
             else { StandardCard(card: card) }
         }
         .id(version)
+        .modifier(OpensPictures(set: pictures, pictures: card.pictures))
         .onChange(of: card) { version += 1 }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -71,6 +73,7 @@ private struct CardDesignView<Standard: View>: View {
     let design: String
     @ViewBuilder let standard: Standard
     @Environment(\.cardPlace) private var place
+    @Environment(\.pictureSet) private var pictures
     @State private var frame: SealedFrame?
 
     var body: some View {
@@ -81,7 +84,7 @@ private struct CardDesignView<Standard: View>: View {
                                read: { try await source.read(design, theme: $0, files: place.files) }) { standard }
             } else { Color.clear.frame(height: 120) }
         }
-        .onAppear { if frame == nil, let place { frame = SealedFrame(page: .bundled, home: place.home) } }
+        .onAppear { if frame == nil, let place { frame = SealedFrame(page: .bundled, home: place.home, pictures: pictures) } }
     }
 }
 

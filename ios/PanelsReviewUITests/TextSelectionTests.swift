@@ -130,7 +130,7 @@ final class TextSelectionTests: XCTestCase {
         clear(reply, expected: "First unread message", in: app)
         dismissKeyboard(in: app)
 
-        XCTAssertTrue(app.buttons["Image unavailable"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(readable("This file is not available", in: app).waitForExistence(timeout: 8))
         func closeAttachment(_ name: String) {
             let close = app.buttons["conversation-media-close"].firstMatch
             XCTAssertTrue(close.waitForExistence(timeout: 8))
@@ -144,10 +144,7 @@ final class TextSelectionTests: XCTestCase {
         notes.tap()
         closeAttachment("notes.json")
 
-        // The square photo follows the file link. Tap its visible part above the reply box.
-        let photoY = notes.frame.maxY + card.frame.width / 4 - card.frame.minY
-        card.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: card.frame.width / 2, dy: photoY)).tap()
+        app.descendants(matching: .any).matching(identifier: "picture").matching(NSPredicate(format: "label == %@", "Open photo.png")).firstMatch.tap()
         closeAttachment("photo.png")
 
         // Open this same Ticket from the message card before the conversation visit.

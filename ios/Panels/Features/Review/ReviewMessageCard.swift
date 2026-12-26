@@ -208,15 +208,12 @@ private struct ReviewMessageContent: View {
     let pages: ChatPages
     @Environment(AppStore.self) private var store
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            ForEach(Array(message.pieces.enumerated()), id: \.offset) { _, piece in
-                if let text = piece.text {
-                    PanelsMarkdown(source: text, baseURL: store.baseURL, textSize: .conversation,
-                                   livePages: .init(pages: pages, conversationID: conversationID, sequence: message.sequence, owner: owner))
-                } else if let id = piece.storedFileId {
-                    ReviewAttachment(conversationID: conversationID, id: id, piece: piece).id(id)
-                }
-            }
+        let pieces = message.pieces
+        PicturedMessage(source: .init(pieces: pieces.map { .init(piece: $0.piece, text: $0.text, fileName: $0.fileName, storedFileId: $0.storedFileId, mediaType: $0.mediaType) },
+                                      conversationID: conversationID, baseURL: store.baseURL),
+                        textSize: .conversation, spacing: PanelsTheme.Space.md, bleed: 16,
+                        livePages: .init(pages: pages, conversationID: conversationID, sequence: message.sequence, owner: owner)) { index in
+            if let id = pieces[index].storedFileId { ReviewAttachment(conversationID: conversationID, id: id, piece: pieces[index]).id(id) }
         }
     }
 }
@@ -227,41 +224,16 @@ private struct ReviewAttachment: View {
     let piece: ReviewUnreadMessage.Piece
     @Environment(AppStore.self) private var store
     @State private var showing = false
-    @State private var retry = 0
-    private var isImage: Bool { piece.piece == "image" || piece.mediaType?.hasPrefix("image/") == true }
-    private var name: String { piece.fileName ?? (isImage ? "Message image" : "File") }
+    private var name: String { piece.fileName ?? "File" }
 
     var body: some View {
-        Group {
-            if isImage {
-                AsyncImage(url: try? store.client.conversationFileURL(conversationID, storedFileID: id)) { phase in
-                    switch phase {
-                    case .empty: RingSpinner()
-                    case .success(let image):
-                        image.resizable().scaledToFit()
-                            .accessibilityLabel("Open \(name) full screen")
-                    case .failure:
-                        Label("Image unavailable", systemImage: "photo")
-                            .onChange(of: store.connectionSession) { _, session in retry = session }
-                    @unknown default: EmptyView()
-                    }
-                }
-                .id(retry)
-                // A button can still fire when the finger ends inside a wide picture.
-                // A tap gesture fails as soon as the finger drags the card.
-                .onTapGesture { showing = true }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { showing = true }
-            } else {
-                Button { showing = true } label: {
-                    Text(name).accessibilityLabel("Open \(name)").systemCopyText(piece.fileName ?? id)
-                }
-            }
+        Button { showing = true } label: {
+            Text(name).accessibilityLabel("Open \(name)").systemCopyText(piece.fileName ?? id)
         }
         .fullScreenCover(isPresented: $showing) {
-            ConversationMediaViewer(name: name, opening: .chat(name, image: isImage, video: piece.mediaType?.hasPrefix("video/") == true),
+            ConversationMediaViewer(name: name, opening: .chat(name, image: false, video: false),
                                     page: FileOpening.sealedPage(try? store.client.conversationFileURL(conversationID, storedFileID: id), name: name)) { arriving in
-                try await store.client.downloadConversationFile(conversationID, storedFileID: id, fileName: name, media: isImage || piece.mediaType?.hasPrefix("video/") == true, arriving: arriving)
+                try await store.client.downloadConversationFile(conversationID, storedFileID: id, fileName: name, media: false, arriving: arriving)
             }
         }
     }
