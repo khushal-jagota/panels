@@ -101,6 +101,7 @@ private struct ActionBox: View {
     /// The words stay while the box closes.
     @State private var last: ActionPresses.Box?
     @State private var answer = ""
+    @State private var sendsHeight: CGFloat = 200
     @FocusState private var types: Bool
 
     var body: some View {
@@ -140,8 +141,10 @@ private struct ActionBox: View {
                             Text(verbatim: $0).fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sendsHeight = $0 }
                     }
-                    .frame(width: 290).frame(maxHeight: 260).scrollBounceBehavior(.basedOnSize)
+                    // The keyboard makes the box smaller, and then the person must still see what the press sends.
+                    .frame(width: 290, height: min(sendsHeight, 200)).scrollBounceBehavior(.basedOnSize)
                     .accessibilityIdentifier("action-sends")
                 }
                 HStack(spacing: 12) {
