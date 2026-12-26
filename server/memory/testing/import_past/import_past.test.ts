@@ -47,7 +47,10 @@ test('only words with a known writer count, each refusal has its own text, and n
       'Too vague. Say what I must do, in five words.',
       'The alert says: A potential frost event may occur.',
     ],
-    ['Good. The key for the weather service is [a key was here]', null],
+    [
+      'Good. The key for the weather service is [a key was here]',
+      'The alert says: Frost tonight. Cover the beans.',
+    ],
   ]);
   expect(work.proposals.map(({ text }) => text)).toContain(
     'The alert says: Frost tonight. Cover the beans.',
