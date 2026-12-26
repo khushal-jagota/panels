@@ -288,6 +288,7 @@ struct ConversationThread: View {
                 model.setVisibleRows([])
                 model.setThreadMoving(false)
                 model.credentialDrafts.clearSecrets()
+                Task { await model.leaveOpenChat() }
             }
             .onChange(of: model.showDeferredLatest) { _, delayed in
                 if delayed && appeared && !scroll.moving && scroll.policy.shouldFollowContent {
@@ -298,8 +299,10 @@ struct ConversationThread: View {
                 model.setThreadMoving(false)
                 openedRows.clear()
                 scroll.reset()
+                Task { await model.leaveOpenChat() }
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
+            .onChange(of: reading) { _, reading in if !reading { Task { await model.leaveOpenChat() } } }
             // The User's own send brings them to the end, wherever they were reading (F8).
             .onChange(of: model.ownSends) { _, _ in
                 ConversationLatestButton.returnToLatest(scroll: scroll, model: model, client: store.client, animated: !reduceMotion)
