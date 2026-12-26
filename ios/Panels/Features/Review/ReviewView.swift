@@ -18,6 +18,7 @@ struct ReviewView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openRoute) private var openRoute
+    @Environment(PageFrame.self) private var frame: PageFrame?
     @State private var cardHeight: CGFloat = 180
     @State private var cardErrors: [String] = []
     private var server: String { LocalStore.server(store.baseURL) }
@@ -113,7 +114,8 @@ struct ReviewView: View {
                 compactBar(textEntry, skip: skip, locked: locked, foldOpen: true)
             }
         }
-        .padding(.leading, 72).padding(.trailing, 14)
+        // Room for the Sidebar button, which goes away while the Sidebar stays.
+        .padding(.leading, frame?.beside == true ? ReviewStyle.gutter : 72).padding(.trailing, 14)
         .frame(minHeight: 52)
         SaveErrorLine(shownOnCards: cardErrors)
     }

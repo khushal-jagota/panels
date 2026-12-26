@@ -152,7 +152,12 @@ private struct ConversationInPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ConversationPlaceLine(owner: owner).padding(.horizontal, AgentPageLayout.gutter).besideWidth(true)
+            HStack(spacing: 0) {
+                ConversationPlaceLine(owner: owner)
+                ConversationActions(owner: owner, model: model, archived: archived)
+                    .labelStyle(.iconOnly).foregroundStyle(PanelsTheme.Web.text).frame(width: 44, height: 44)
+            }
+            .padding(.leading, AgentPageLayout.gutter).padding(.trailing, 8).besideWidth(true)
             if TicketMachine.isExternal(model.machineLocale) {
                 TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
                     .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
@@ -205,6 +210,76 @@ private struct ConversationPlaceLine: View {
     }
 }
 
+/// The ⋯ of a conversation, on its own page and inside its owner's page.
+private struct ConversationActions: View {
+    let owner: ConversationOwner
+    let model: ConversationModel
+    var linked = false
+    let archived: Bool
+    var startedNew: () -> Void = {}
+    @State private var resetID: String?
+    @State private var resetting = false
+    @State private var resetNote: String?
+    @State private var resetAction = ConfirmedAction()
+    @Environment(AppStore.self) private var store
+    @Environment(\.conversationModels) private var conversationModels
+
+    var body: some View {
+        Menu {
+            Picker("Conversation lens", selection: Binding(get: { model.lens }, set: { model.selectLens($0) })) {
+                ForEach(model.lenses, id: \.self) { lens in
+                    Text(lens.rawValue.capitalized).tag(lens)
+                }
+            }
+            .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
+            if let id = model.conversationID, !archived, !linked || store.currentConversationID(owner) == .some(id) {
+                Button("New conversation") { resetID = id }.disabled(resetting)
+            }
+        } label: {
+            Label("Conversation actions", systemImage: "ellipsis")
+        }
+        .accessibilityLabel("Conversation actions")
+        .accessibilityIdentifier("conversation-actions")
+        .accessibilityValue(model.lens.rawValue.capitalized)
+        .confirmationDialog("New conversation?", isPresented: Binding(
+            get: { resetID != nil }, set: { if !$0 { resetID = nil; model.newConversationFor = nil } }
+        ), titleVisibility: .visible, presenting: resetID) { [message = model.newConversationFor] id in
+            Button("New conversation", role: .destructive) { reset(id, taking: message) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text(model.resetWarning(takesMessage: model.newConversationFor != nil)) }
+        .onChange(of: model.newConversationFor) { _, message in
+            guard message != nil else { return }
+            if resetting || model.conversationID == nil { model.newConversationFor = nil } else { resetID = model.conversationID }
+        }
+        .alert("New conversation", isPresented: Binding(get: { resetNote != nil }, set: { if !$0 { resetNote = nil } })) {
+            Button("OK") {}
+        } message: { Text(resetNote ?? "") }
+    }
+
+    /// `message` cannot go in the present conversation, so its words go to the box of the new one.
+    private func reset(_ id: String, taking message: String? = nil) {
+        guard !resetting, model.conversationID == id else { return }
+        resetting = true
+        Task {
+            defer { resetting = false }
+            do {
+                // A repeat ends whichever conversation is current, also the new one.
+                let retained = try await resetAction.run(
+                    recorded: { try await store.client.currentConversation(owner) != id },
+                    send: { try await store.client.resetConversation(owner) })
+                if case .some(.some) = retained {
+                    resetNote = "The Manager recovered its existing conversation. Its history remains available."
+                } else {
+                    startedNew()
+                    if let message { model.editFailed(message) }
+                    model.didResetConversation(id)
+                    if linked { conversationModels?.model(for: owner)?.didResetConversation(id) }
+                }
+            } catch { resetNote = ServerActionFailure.message(error) }
+        }
+    }
+}
+
 /// The full conversation, a page of its own on the destination's path.
 struct ConversationScreen: View {
     let owner: ConversationOwner
@@ -212,11 +287,7 @@ struct ConversationScreen: View {
     /// A link to one exact conversation reads as history once another is current.
     let linked: Bool
     /// A linked conversation reads on its own; otherwise the page shares its owner's docked model.
-    @State private var resetID: String?
-    @State private var resetting = false
     @State private var startedNew = false
-    @State private var resetNote: String?
-    @State private var resetAction = ConfirmedAction()
     @State private var ownModel = ConversationModel()
     /// The docked model this page first shared, kept for the page's life. An artifact opened
     /// from the page docks its own composer, which registers a second model for the owner and
@@ -242,38 +313,10 @@ struct ConversationScreen: View {
                 .toolbar {
                     // Focus, Team and Full are in ⋯. Team shows only when this home serves it.
                     ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Picker("Conversation lens", selection: Binding(get: { model.lens }, set: { model.selectLens($0) })) {
-                                ForEach(model.lenses, id: \.self) { lens in
-                                    Text(lens.rawValue.capitalized).tag(lens)
-                                }
-                            }
-                            .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
-                            if let id = model.conversationID, !archived, !linked || store.currentConversationID(owner) == .some(id) {
-                                Button("New conversation") { resetID = id }.disabled(resetting)
-                            }
-                        } label: {
-                            Label("Conversation actions", systemImage: "ellipsis")
-                        }
-                        .accessibilityLabel("Conversation actions")
-                        .accessibilityIdentifier("conversation-actions")
-                        .accessibilityValue(model.lens.rawValue.capitalized)
-                        .confirmationDialog("New conversation?", isPresented: Binding(
-                            get: { resetID != nil }, set: { if !$0 { resetID = nil; model.newConversationFor = nil } }
-                        ), titleVisibility: .visible, presenting: resetID) { [message = model.newConversationFor] id in
-                            Button("New conversation", role: .destructive) { reset(id, taking: message) }
-                            Button("Cancel", role: .cancel) {}
-                        } message: { _ in Text(model.resetWarning(takesMessage: model.newConversationFor != nil)) }
-                        .onChange(of: model.newConversationFor) { _, message in
-                            guard message != nil else { return }
-                            if resetting || model.conversationID == nil { model.newConversationFor = nil } else { resetID = model.conversationID }
-                        }
+                        ConversationActions(owner: owner, model: model, linked: linked, archived: archived) { startedNew = true }
                     }
                 }
         }
-        .alert("New conversation", isPresented: Binding(get: { resetNote != nil }, set: { if !$0 { resetNote = nil } })) {
-            Button("OK") {}
-        } message: { Text(resetNote ?? "") }
         .onAppear {
             guard !linked else { return }
             conversationModels?.setPageOpen(true, for: owner)
@@ -282,29 +325,6 @@ struct ConversationScreen: View {
         }
         .onDisappear { if !linked { conversationModels?.setPageOpen(false, for: owner) } }
         .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.preserve(); ownModel = ConversationModel(); ownSpeech = VoiceRecorder(); sharedModel = nil; sharedSpeech = nil }
-    }
-
-    /// `message` cannot go in the present conversation, so its words go to the box of the new one.
-    private func reset(_ id: String, taking message: String? = nil) {
-        guard !resetting, model.conversationID == id else { return }
-        resetting = true
-        Task {
-            defer { resetting = false }
-            do {
-                // A repeat ends whichever conversation is current, also the new one.
-                let retained = try await resetAction.run(
-                    recorded: { try await store.client.currentConversation(owner) != id },
-                    send: { try await store.client.resetConversation(owner) })
-                if case .some(.some) = retained {
-                    resetNote = "The Manager recovered its existing conversation. Its history remains available."
-                } else {
-                    startedNew = true
-                    if let message { model.editFailed(message) }
-                    model.didResetConversation(id)
-                    if linked { conversationModels?.model(for: owner)?.didResetConversation(id) }
-                }
-            } catch { resetNote = ServerActionFailure.message(error) }
-        }
     }
 }
 

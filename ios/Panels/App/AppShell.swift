@@ -299,7 +299,8 @@ struct AppShell: View {
             }
         }
         if destination == .review, let item = reviewSession.shown {
-            return item.managerId.map { .manager($0) } ?? .chief
+            if case .manager(let id) = item.owner { return .manager(id) }
+            return item.owningTicketID.flatMap { store.presentation?.ticketsById[$0]?.managerId }.map { .manager($0) } ?? .chief
         }
         return destination == .review || destination == .settings ? nil : destination
     }
@@ -378,6 +379,9 @@ struct AppShell: View {
         if next == .review {
             reviewSession.showSummary()
             paths[.review] = []
+        } else if beside {
+            // A Worker has no Back beside the Sidebar, so its Manager's card opens the Manager's page.
+            paths[next] = []
         }
         cardClose?.dropSwitch()
         let server = store.baseURL

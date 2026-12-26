@@ -151,7 +151,7 @@ struct SidebarView: View {
         let crewTickets = WorkingCrewsResolver.crew(for: target.id, in: workingCrews)
         let isVisible = visibleCards.contains(target.id)
         return Button { select(destination) } label: { Text(title) }
-            .buttonStyle(SidebarManagerStyle(over: SidebarPortraitStyle(width: width, cardId: target.id, title: title, look: look,
+            .modifier(SidebarManagerStyle(over: SidebarPortraitStyle(width: width, cardId: target.id, title: title, look: look,
                                                                         signal: signal, crewTickets: crewTickets, crewClock: crewClock,
                                                                         crewVisible: isVisible, suppressCrewMotion: scrolling || opening),
                                              beside: beside ? SidebarBesideStyle(width: width - PanelsTheme.Web.Rail.inset, cardId: target.id, title: title,
@@ -615,11 +615,11 @@ struct SidebarTitleSize: PreferenceKey {
 }
 
 /// The card of the Sidebar that slides over, or of the one that stays.
-private struct SidebarManagerStyle: ButtonStyle {
+private struct SidebarManagerStyle: ViewModifier {
     let over: SidebarPortraitStyle
     let beside: SidebarBesideStyle?
-    func makeBody(configuration: Configuration) -> some View {
-        if let beside { beside.makeBody(configuration: configuration) } else { over.makeBody(configuration: configuration) }
+    @ViewBuilder func body(content: Content) -> some View {
+        if let beside { content.buttonStyle(beside) } else { content.buttonStyle(over) }
     }
 }
 
