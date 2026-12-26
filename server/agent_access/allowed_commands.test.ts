@@ -43,6 +43,7 @@ const READ_OPTIONS = [
   '--file <FILE>',
   '--file <PATH>',
   '--file-field <NAME>',
+  '--for <WHAT>',
   '--from <ROLE>',
   '--header-name <TEXT>',
   '--help-text <TEXT>',
