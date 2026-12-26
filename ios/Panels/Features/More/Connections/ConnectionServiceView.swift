@@ -50,6 +50,8 @@ struct ConnectionServiceView: View {
             }
         }
         .resourceDemand(resource)
+        .resourceDemand(store.memory.page, active: store.memory.isShown)
+        .resourceDemand(store.memory.list, active: store.memory.isShown)
         .task(id: store.baseURL) { await store.connectionCatalog.load(using: store.client) }
         .sheet(item: $connecting) { ConnectSheet($0, store: store) }
     }
@@ -127,6 +129,7 @@ private struct ConnectionAccountSections: View {
                 ForEach(scripts) { ApprovedScriptRow(script: $0, account: account.accountId) }
             } header: { SettingsHeading("Scripts") }.listRowBackground(PanelsTheme.raised)
         }
+        LearnFromAccountSection(account: account)
         Section {
             if isOnlyAccount, store.connectionCatalog.index?.byID[account.service] != nil {
                 Button("Add account", action: addAccount).frame(maxWidth: .infinity).foregroundStyle(PanelsTheme.text)
