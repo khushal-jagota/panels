@@ -316,11 +316,14 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
     let scope: String?
     let counts: ReviewQueueCounts?
     let entries: [ReviewQueueEntry]
+    /// Claims of self-improving staff. Only the web can answer them.
+    struct Claims: Decodable, Equatable, Sendable { let claims: Int }
+    var claims: Claims? = nil
 
     private enum CodingKeys: String, CodingKey {
         case available
         case installationId = "installation_id"
-        case scope, counts, entries
+        case scope, counts, entries, claims
     }
 
     /// Use plain JSONDecoder so conversation ID dictionary keys inside skip_mark stay intact.
@@ -355,7 +358,8 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
         return ReviewResponse(items: items,
                               ticketsWithMessagesOrAsk: ticketsWithOtherParts,
                               installationId: installationId, scope: scope, current: current,
-                              entryTotal: (counts?.newEntries ?? 0) + (counts?.skippedEntries ?? 0))
+                              entryTotal: (counts?.newEntries ?? 0) + (counts?.skippedEntries ?? 0),
+                              claims: claims?.claims ?? 0)
     }
 
     private static func messageItem(_ message: ReviewQueueMessage) -> ReviewItem {
@@ -398,6 +402,7 @@ struct ReviewResponse: Equatable, Sendable {
     var scope: String? = nil
     var current = false
     var entryTotal = 0
+    var claims = 0
 
     func reviewBadge(count: Int, pendingDecisionTickets: Set<String>) -> Int {
         max(0, count - pendingDecisionTickets.subtracting(ticketsWithMessagesOrAsk).count)

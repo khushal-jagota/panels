@@ -7,6 +7,8 @@ struct ConnectSheet: View {
     let request: ConnectRequest
     let store: AppStore
     let onConnected: () -> Void
+    /// What the page that asked does with the new account, above "Done".
+    let ending: ((String) -> AnyView)?
     @State private var run: ConnectRun
     @State private var height: CGFloat = 320
     @Environment(\.dismiss) private var dismiss
@@ -15,8 +17,8 @@ struct ConnectSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(_ request: ConnectRequest, store: AppStore, onConnected: @escaping () -> Void = {}) {
-        self.request = request; self.store = store; self.onConnected = onConnected
+    init(_ request: ConnectRequest, store: AppStore, onConnected: @escaping () -> Void = {}, ending: ((String) -> AnyView)? = nil) {
+        self.request = request; self.store = store; self.onConnected = onConnected; self.ending = ending
         _run = State(initialValue: ConnectRun(request, server: LocalStore.server(store.baseURL), home: .init(store.client) { [catalog = store.connectionCatalog, client = store.client] in try await catalog.ways($0, using: client) }))
     }
 
@@ -41,11 +43,7 @@ struct ConnectSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(PanelsTheme.muted)
-                    .frame(width: 30, height: 30).background(PanelsTheme.Item.control, in: Circle())
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(busy).padding(PanelsTheme.Space.sm).accessibilityLabel("Close")
+            SheetCloseButton { dismiss() }.disabled(busy).padding(PanelsTheme.Space.sm)
         }
         .modifier(PaperSheet())
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height + PanelsTheme.Space.lg)])
@@ -89,6 +87,7 @@ struct ConnectSheet: View {
 
     @ViewBuilder private var content: some View {
         if run.phase == .done {
+            if let ending, let account = run.connectedAccount { ending(account) }
             Button("Done") { dismiss() }.buttonStyle(ConnectionButtonStyle()).accessibilityIdentifier("connect.done")
         } else if run.phase == .loading {
             ReadPlaceholder(label: "Loading", error: run.setupFailure) { await run.load() }.frame(minHeight: 46)
@@ -240,7 +239,7 @@ struct ConnectSheet: View {
 }
 
 /// The words of a button that leaves the app.
-private struct OutsideLabel: View {
+struct OutsideLabel: View {
     let title: String
     init(_ title: String) { self.title = title }
     var body: some View {

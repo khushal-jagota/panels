@@ -592,8 +592,9 @@ A code and a return address stay in the sheet and go into no log and no error.
 A program with several accounts has one row for each account, and only its first row has the
 version and the update. A model picker then lists the accounts in place of the programs, and
 `PickerRow` gives the ID of a row. A program with one account, and a home without
-`/api/agent-accounts`, name no account. `AddAccountSwitch` hides "Add account" at one place.
-The launch argument `--show-add-account` opens it.
+`/api/agent-accounts`, name no account. "Add account" shows for the programs that the home names
+in `/api/drivers`. The launch argument `--show-add-account` shows it for each other program that can
+keep several logins apart.
 
 Connections shows the accounts, the keys and the list of services of the home. [Connections](../docs/connections.md)
 has the rules. The list comes once from `/api/connections/catalog`, and `ConnectionIcons` cuts each icon

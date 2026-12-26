@@ -25,6 +25,10 @@ targets:
         type: folder
         buildPhase: resources
         group: Artwork
+      - path: ../assets/memory-setup
+        type: folder
+        buildPhase: resources
+        group: Artwork
       - path: ../web/src/lib/avatars/felt
         type: folder
         buildPhase: resources
