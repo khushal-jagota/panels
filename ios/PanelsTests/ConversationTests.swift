@@ -538,6 +538,8 @@ struct StubUploads {
         await model.refresh(using: service, transcript: true)
         let grownReads = await service.liveReads
         XCTAssertEqual(grownReads, 2)
+        let starts = await service.liveStarts
+        XCTAssertEqual(starts, ["", "Live words"], "Text that grows is read from its end")
         let beforeOverlap = await service.requestedLenses.count
         await service.holdNextSnapshot()
         let first = Task { await model.refresh(using: service, transcript: true) }
@@ -549,6 +551,23 @@ struct StubUploads {
         let lenses = await service.requestedLenses
         XCTAssertEqual(lenses.suffix(2), [.full, .focus])
         XCTAssertEqual(lenses.count, beforeOverlap + 2)
+    }
+    /// The thread compares the full text of every row when the layout is another one.
+    func testNewsThatChangesNoShownRowKeepsTheThreadLayout() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub()
+        let reply = Self.item("reply", kind: "agent_message", text: "Shown")
+        await service.setSnapshot(Self.snapshot([reply]))
+        await model.refresh(using: service, transcript: true)
+        let layout = model.threadLayout, builds = model.projectionBuildCount
+        var step = Self.item("step", kind: "tool_call", text: "Hidden in Focus"); step["work_group_key"] = "group"
+        await service.setSnapshot(Self.snapshot([reply, step]))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertTrue(model.threadLayout === layout)
+        XCTAssertGreaterThan(model.projectionBuildCount, builds)
+        await service.setSnapshot(Self.snapshot([Self.item("reply", kind: "agent_message", text: "Changed")]))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertEqual(model.threadLayout.shown.map(\.text), ["Changed"])
     }
     func testTailFramesUpdateWindowWithoutReadingTranscript() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
@@ -1004,6 +1023,18 @@ struct StubUploads {
         let sent = try XCTUnwrap(json["content"] as? [[String: Any]])
         XCTAssertEqual(sent.first as? [String: String], ["piece": "text", "text": "Hello"])
         XCTAssertEqual(sent.last as NSDictionary?, ["piece": "attachment_upload", "upload_id": "upload-1", "width": 40, "height": 20])
+    }
+
+    /// The server counts bytes and refuses an offset inside a character.
+    func testLiveTextContinuesFromTheByteWhereThePhoneStopped() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
+        let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
+        let reference = ConversationBodyReference(bodyId: "live", version: "v1", byteCount: 14, mediaType: "text/markdown")
+        let text = try await api.conversationLiveText("conv_1", reference: reference, after: "é—😀")
+        XCTAssertEqual(text, "é—😀 more")
+        let url = try XCTUnwrap(ConversationRequestStub.request?.url)
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "offset" }?.value, "9")
     }
 
     // A phone photo is often stored sideways with an orientation mark, so its sent size must be
@@ -2329,8 +2360,10 @@ private actor ConversationStub: ConversationServing {
     func releaseSnapshot() { held?.resume(); held = nil }
     var sideReadsFail = false
     func failSideReads() { sideReadsFail = true }
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String {
+    var liveStarts: [String] = []
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String) async throws -> String {
         liveReads += 1
+        liveStarts.append(start)
         if sideReadsFail { throw APIError(status: 409, message: "The live output changed.") }
         return "Live words"
     }
@@ -2362,7 +2395,8 @@ private final class ConversationRequestStub: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         Self.request = request
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        let body = request.url?.path.hasSuffix("/owner-read") == true ? #"{"owner_read_through_sequence":8}"# : #"{"conversation_id":"conv_1","fate":"queued","queue_position":1}"#
+        let body = request.url?.path.hasSuffix("/view/body") == true ? #"{"text":" more","next_offset":null}"#
+            : request.url?.path.hasSuffix("/owner-read") == true ? #"{"owner_read_through_sequence":8}"# : #"{"conversation_id":"conv_1","fate":"queued","queue_position":1}"#
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }

@@ -603,10 +603,12 @@ struct ResourceDeadlineClock: Sendable {
                     let decoders = entry.decoders.filter { changed || entry.decoded[$0.key] == nil }
                     let envelope = ResourceCacheEnvelope(schemaIdentity: ResourceCacheEnvelope.schema, server: entry.server,
                                                          key: ResourceCacheEnvelope.savedKey(entry.key), data: data, epoch: epoch, revision: revision)
+                    // Without an order of the keys, the same page has other bytes each time and is saved again.
+                    let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
                     let processed = try await Task.detached { () throws -> ([String: ResourceDecoded], Data?) in
                         var values: [String: ResourceDecoded] = [:]
                         for (type, decoder) in decoders { values[type] = try decoder.decode(data) }
-                        return (values, try? JSONEncoder().encode(envelope))
+                        return (values, try? encoder.encode(envelope))
                     }.value
                     guard expected == generation, readGeneration == entry.generation, entry.server == server, !Task.isCancelled else { return }
                     if try await obsolete(result, for: entry, since: probeGeneration, api: api,
