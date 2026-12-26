@@ -147,6 +147,11 @@ def programs():
 
 def server_setup():
     """scripts/panels_server_setup.sh up to the download of Tailscale, with the package of this proof."""
+    # The setup refuses a server that already has a home.
+    units = [path.name for path in Path.home().glob(f".config/systemd/user/{SERVICE}*") if path.is_file()]
+    run("systemctl", "--user", "disable", "--now", *units)
+    for name in units:
+        (Path.home() / ".config/systemd/user" / name).unlink()
     run("sudo", "dnf", "remove", "-y", "git", "git-core", "cronie", check=False)
     run("sudo", "mkdir", "-p", "/srv/proof")
     arguments = package()
