@@ -377,6 +377,7 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
         item.recap = ask.recap
         item.pendingAsk = ask.pendingAsk?.state
         item.keyRequest = ask.pendingAsk?.keyRequest
+        item.unknownCard = ask.pendingAsk?.unknownCard
         item.serverSkipped = ask.skipped
         item.skipMark = ask.skipMark
         return item
@@ -422,6 +423,8 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     /// The pending key request outlives its turn, so the ask card draws it from here, not from
     /// the conversation read.
     var keyRequest: ConversationBody? = nil
+    /// A connection card of a type that this app does not know.
+    var unknownCard: ConversationBody? = nil
     var serverSkipped = false
     var skipMark: ReviewSkipWireMarks? = nil
     /// Must match the server's canonical identity: JSON.stringify of ticket ID, field, proposal

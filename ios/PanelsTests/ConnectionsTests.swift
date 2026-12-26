@@ -143,6 +143,17 @@ final class ConnectionsTests: XCTestCase {
         XCTAssertEqual(shown(#"{"\u00e9":"1","e\u0301":"2"}"#).count, 2)
     }
 
+    func testACardOfAnUnknownTypeShowsTheWordsOfTheHomeAndTakesNoAnswer() throws {
+        let card = #"{"kind":"connection_card","card_id":"cc1","state":"pending","words":{"title":"Needs a new thing","line":"Later","detail":null,"settled":null},"delivery":null,"card":{"type":"not_yet_made","reason":{"deep":1}}}"#
+        let ask = try APIClient.decoder().decode(ViewPendingAsk.self, from: Data(#"{"kind":"connection_card","card":\#(card)}"#.utf8))
+        XCTAssertEqual(ask.unknownCard?.words?.title, "Needs a new thing")
+        XCTAssertEqual(ask.unknownCard?.text, "Needs a new thing\nLater")
+        XCTAssertNil(ask.state)
+        XCTAssertEqual(ask.unknownCard?.isConnectionAsk, false)
+        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
+        XCTAssertEqual(try APIClient.decoder().decode(ViewPendingAsk.self, from: encoder.encode(ask)), ask)
+    }
+
     @MainActor func testTheStoppedCardHidesOnlyTheStopsThatItShowed() throws {
         func account(_ id: String, _ service: String, stopped: Double?) -> ConnectionAccount {
             .init(accountId: id, service: service.lowercased(), serviceName: service, name: nil, authType: "oauth2", permission: "none",

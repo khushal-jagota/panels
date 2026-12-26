@@ -20,7 +20,14 @@ struct ReviewAskCard: View {
                 ConversationCredentialCard(request: request, drafts: decision.credentialDrafts, readOnly: false,
                                            requester: "From \(InlineMarkdown.label(item.title))")
                     .disabled(ended != nil)
-            } else if decision.foundNoAsk {
+            } else if item.unknownCard != nil || decision.foundNoAsk {
+                if let words = item.unknownCard?.words {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(words.title).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+                        if let line = words.line { Text(line).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.secondary) }
+                        Text(ConnectionCard.elsewhere).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                    }.fixedSize(horizontal: false, vertical: true)
+                }
                 // Large credential requests can exceed the Review queue's inline body limit.
                 if let owner = item.owner, let id = item.conversationId {
                     Button("Open conversation") { openRoute(.conversation(owner: owner, id: id)) }

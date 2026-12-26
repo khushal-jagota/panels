@@ -13,6 +13,22 @@ struct ConnectionCard: Equatable, Codable, Sendable {
     var input: String? = nil
 }
 
+extension ConnectionCard {
+    /// The home can get a new type before this app does. Its card then shows only the words of the home.
+    var isKnown: Bool { ["action", "script", "sign_in", "permission_change"].contains(type) }
+    static let elsewhere = "Do this on the web or in the Mac app."
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(type: try values.decode(String.self, forKey: .type), service: "", serviceName: "", accountId: nil, accountName: nil)
+        guard isKnown else { return }
+        self.init(type: type, service: try values.decode(String.self, forKey: .service), serviceName: try values.decode(String.self, forKey: .serviceName),
+                  accountId: try values.decodeIfPresent(String.self, forKey: .accountId), accountName: try values.decodeIfPresent(String.self, forKey: .accountName),
+                  reason: try values.decodeIfPresent(String.self, forKey: .reason), tool: try values.decodeIfPresent(String.self, forKey: .tool),
+                  input: try values.decodeIfPresent(String.self, forKey: .input))
+    }
+}
+
 extension ConversationBody {
     var isConnectionAsk: Bool { kind == "connection_card" && state == "pending" && ["action", "script"].contains(card?.type) }
 

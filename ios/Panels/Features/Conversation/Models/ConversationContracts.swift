@@ -271,7 +271,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
             if ending == "failed" { return errorSummary ?? "The turn failed." }
             if ending == "interrupted" { return "Stopped" }
             return automaticCompactionResult == "not_compacted" ? "Automatic compaction did not complete." : ""
-        case "connection_card": return [words?.settled, words?.title, words?.line, card?.serviceName].compactMap { $0 }.joined(separator: "\n")
+        case "connection_card": return [words?.settled, words?.title, words?.line, card?.serviceName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
         case "credential_request": return [name, provider, use, help].compactMap { $0 }.joined(separator: "\n")
         default: break
         }

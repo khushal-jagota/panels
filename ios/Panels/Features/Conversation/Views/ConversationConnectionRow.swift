@@ -20,10 +20,13 @@ struct ConversationConnectionRow: View {
     var body: some View {
         if let card = body_.card, let words = body_.words {
             let waits = body_.state == "pending"
-            let line = ConversationItemLine(mark: body_.state == "allowed_by_dangerous_mode" ? .icon(.shield) : .service(card.service, card.serviceName), status: waits ? .waiting : .done,
+            let line = ConversationItemLine(mark: body_.state == "allowed_by_dangerous_mode" ? .icon(.shield) : card.isKnown ? .service(card.service, card.serviceName) : .icon(.panels), status: waits ? .waiting : .done,
                                             label: label(card, words), preview: preview(card, words), wraps: true)
             VStack(alignment: .leading, spacing: 4) {
-                if card.type == "sign_in", waits, !readOnly {
+                if !card.isKnown {
+                    ConversationItemRow(line: line)
+                    if waits { note(ConnectionCard.elsewhere, color: PanelsTheme.Item.system) }
+                } else if card.type == "sign_in", waits, !readOnly {
                     ConversationItemRow(line: line, open: .constant(true), note: card.reason) {
                         buttons {
                             Button("Decline") { press { try await store.client.answerConnectionCard(row.cardId ?? "", answer: "decline") } }
@@ -59,7 +62,7 @@ struct ConversationConnectionRow: View {
                         }
                     }
                 }
-                if body_.delivery?.status == "refused", !readOnly {
+                if card.isKnown, body_.delivery?.status == "refused", !readOnly {
                     note("The result did not reach the agent.", color: PanelsTheme.PageKit.attention)
                     Button("Retry delivery") { press { try await store.client.retryConnectionDelivery(row.cardId ?? "") } }
                         .buttonStyle(ThreadKeyButtonStyle()).padding(.leading, 24)
@@ -78,15 +81,15 @@ struct ConversationConnectionRow: View {
     private func label(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String {
         switch card.type {
         case "permission_change": words.title
-        case "sign_in": words.settled ?? words.title
-        default: words.settled ?? UserAttentionLabel.permission
+        case "action", "script": words.settled ?? UserAttentionLabel.permission
+        default: words.settled ?? words.title
         }
     }
     private func preview(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String? {
         switch card.type {
         case "permission_change": words.settled ?? words.line
-        case "sign_in": words.settled == nil ? words.line : nil
-        default: words.title
+        case "action", "script": words.title
+        default: words.settled == nil ? words.line : nil
         }
     }
     private func note(_ text: String, color: Color) -> some View {
