@@ -34,7 +34,7 @@
     <SettingsSection first>
       {#each archived.data?.managers ?? [] as item (item.id)}
         <SettingsRow label={item.title} rowId={`archived:${item.id}`} openHref={workspaceAddress({ kind: "manager", id: item.id })} leadSize="avatar"
-          description={archivedText(item.archived_at ?? 0, item.ticket_needs?.done ?? 0)} error={failure?.id === item.id ? failure.message : null}>
+          description={archivedText(item.archived_at ?? 0, Object.values(item.ticket_needs ?? {}).reduce((sum, count) => sum + count, 0))} error={failure?.id === item.id ? failure.message : null}>
           {#snippet lead()}<FeltAvatar owner={{ kind: "manager", id: item.id }} size={32} role="settled" />{/snippet}
           {#snippet actions()}
             <Button variant="ghost" disabled={restoring === item.id} aria-label={`Delete ${linkLabels(item.title)}`} onclick={() => deleteManager(item.id)}>Delete…</Button>

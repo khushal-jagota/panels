@@ -74,11 +74,8 @@ struct ConversationSurface: View {
         guard let current = currentReference else { return "unknown" }
         return current.map { "conversation:" + $0 } ?? "none"
     }
-    /// When this Manager was archived. It takes no message until a restore.
-    private var archivedAt: Double? {
-        guard case .manager(let id) = owner else { return nil }
-        return store.archivedAt(id)
-    }
+    /// The archived Manager that this owner is, or works for. It takes no message until a restore.
+    private var archived: (managerID: String, at: Double)? { store.archivedManager(of: owner) }
     private var readOnly: Bool {
         guard checksCurrentConversation else { return false }
         if let current = store.currentConversationID(owner) { return current != conversationID }
@@ -234,7 +231,7 @@ struct ConversationSurface: View {
             if isPage {
                 // Messages fade into the page at the thread's top: under the bar, or under the
                 // machine label when a Ticket runs on another machine.
-                ConversationThread(model: model, owner: owner, readOnly: readOnly || archivedAt != nil, active: active && scenePhase == .active && !store.contentCovered,
+                ConversationThread(model: model, owner: owner, readOnly: readOnly || archived != nil, active: active && scenePhase == .active && !store.contentCovered,
                                    pageWidth: page.width, scrolledFromTop: $threadScrolledFromTop)
                     .overlay(alignment: .top) {
                         ConversationTopFade(underBar: !TicketMachine.isExternal(model.machineLocale), scrolledFromTop: threadScrolledFromTop)
@@ -243,8 +240,8 @@ struct ConversationSurface: View {
             if readOnly {
                 Text("Historical conversation, read only").textSelection(.enabled).font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.faint).padding()
-            } else if case .manager(let id) = owner, let archivedAt {
-                ArchivedManagerLine(managerID: id, archivedAt: archivedAt).transition(.opacity)
+            } else if let archived {
+                ArchivedManagerLine(managerID: archived.managerID, archivedAt: archived.at, withManager: owner != .manager(archived.managerID)).transition(.opacity)
             } else {
                 ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
                                      speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard,
@@ -253,9 +250,9 @@ struct ConversationSurface: View {
                     .transition(.opacity)
             }
         }
-        .animation((reduceMotion ? PanelsTiming.state : .move).animation, value: archivedAt != nil)
-        .onChange(of: archivedAt != nil) { _, archived in
-            guard archived else { return }
+        .animation((reduceMotion ? PanelsTiming.state : .move).animation, value: archived != nil)
+        .onChange(of: archived != nil) { _, isArchived in
+            guard isArchived else { return }
             // The words so far go into the draft, which comes back after Restore.
             speech.preserve()
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)

@@ -30,7 +30,7 @@ import { same_principal, type ReviewHandoff } from '../tickets/logic/review_tran
 import { apply } from '../tickets/core/apply.ts';
 import { read_safe_backend_failure } from '../conversation/backends/safe_failures.ts';
 import { opener_outcome_from_ledger } from '../tickets/data/step_attempts.ts';
-import { supervisor_with_id } from '../managers/supervisors.ts';
+import { supervisor_with_id, ticket_is_archived } from '../managers/supervisors.ts';
 import { MEMORY_NOTICE_MESSAGE_PREFIX } from '../runtime/worker_memory.ts';
 
 /** What did not arrive waits this long first, then twice as long each time, up to the limit. */
@@ -313,7 +313,7 @@ export function open_step_tickets(sql: ReadSql, now: number): string[] {
   return sql
     .all<{ id: string }>(
       "SELECT t.id FROM needs n JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='open' " +
-        'AND (n.not_before IS NULL OR n.not_before<=?) AND t.integrity_error_reason IS NULL AND t.is_backlogged=0 ORDER BY t.updated_at,t.id',
+        `AND (n.not_before IS NULL OR n.not_before<=?) AND t.integrity_error_reason IS NULL AND t.is_backlogged=0 AND NOT ${ticket_is_archived('t')} ORDER BY t.updated_at,t.id`,
       [now],
     )
     .map((row) => row.id);
@@ -688,10 +688,12 @@ export function write_completion_notice(
   );
 }
 
-const TICKET_PAUSED =
-  "EXISTS (SELECT 1 FROM tickets r WHERE r.id=n.recipient_id AND (r.is_backlogged=1 OR EXISTS (SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=r.id AND blocker.stage!='done')))";
+const TICKET_PAUSED = `EXISTS (SELECT 1 FROM tickets r WHERE r.id=n.recipient_id AND (r.is_backlogged=1 OR ${ticket_is_archived('r')} OR EXISTS (SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=r.id AND blocker.stage!='done')))`;
 
-/** Open notices the mover may offer now. Backlog pauses reviews, but not former-holder notices. */
+/**
+ * Open notices the mover may offer now. Backlog pauses reviews, but not former-holder notices.
+ * What waits for an archived Manager, or for a review of its Tickets, waits for a restore.
+ */
 const OFFERABLE =
   // One notice that waits holds every notice of its recipient. They go together after the wait.
   "n.state='open' AND NOT EXISTS (SELECT 1 FROM needs w WHERE w.state='open' AND w.recipient_kind=n.recipient_kind AND w.recipient_id=n.recipient_id AND w.not_before>?) " +
@@ -700,10 +702,11 @@ const OFFERABLE =
   `AND (n.recipient_kind IN ('chief','manager') OR (n.recipient_kind='reviewer' AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.integrity_error_reason IS NULL)) OR (n.recipient_kind='ticket' AND n.kind IN ('delivery_failure_notice','error_alert','check_result','watch_notice') AND NOT ` +
   TICKET_PAUSED +
   ')) ' +
-  `AND NOT (${CURRENT_REVIEW} AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND t.is_backlogged=1))`;
+  `AND NOT (${CURRENT_REVIEW} AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=n.ticket_id AND (t.is_backlogged=1 OR ${ticket_is_archived('t')}))) ` +
+  "AND NOT (n.recipient_kind='manager' AND EXISTS (SELECT 1 FROM managers m WHERE m.id=n.recipient_id AND m.archived_at IS NOT NULL))";
 
 /**
- * A Manager that is archived or deleted no longer hears of waiting events. A note on finished work
+ * A Manager that is deleted no longer hears of waiting events. A note on finished work
  * reached nobody yet, so The Boss gets it.
  */
 export function drop_notices_to_manager(tx: TransactionSql, manager_id: string): void {
@@ -1005,21 +1008,32 @@ export function admit_notice_submission(
     } else if (
       row.kind === 'review_notice' &&
       !row.need_key.startsWith(FORMER_REVIEW_PREFIX) &&
-      tx.get('SELECT 1 FROM tickets WHERE id=? AND is_backlogged=1', [row.ticket_id])
+      ticket_is_put_away(tx, row.ticket_id)
     )
-      reasons.add('ticket_backlogged');
+      reasons.add('ticket_put_away');
   }
   if (reasons.size === 0) return null;
   return_submission(tx, sender_message_id, now);
   return [...reasons].sort().join(',');
 }
 
-/** Backlogged, or behind an unfinished blocker: the Ticket takes no new step. */
-function ticket_is_paused(sql: ReadSql, ticket_id: string): boolean {
+/** Backlogged, or archived with its Manager: nobody reviews it now. */
+function ticket_is_put_away(sql: ReadSql, ticket_id: string | null): boolean {
   return (
     sql.get(
-      'SELECT 1 FROM tickets t WHERE t.id=? AND (t.is_backlogged=1 OR EXISTS (SELECT 1 FROM ticket_blocks b ' +
-        "JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=t.id AND blocker.stage != 'done'))",
+      `SELECT 1 FROM tickets t WHERE t.id=? AND (t.is_backlogged=1 OR ${ticket_is_archived('t')})`,
+      [ticket_id],
+    ) !== undefined
+  );
+}
+
+/** Put away, or behind an unfinished blocker: the Ticket takes no new step. */
+function ticket_is_paused(sql: ReadSql, ticket_id: string): boolean {
+  return (
+    ticket_is_put_away(sql, ticket_id) ||
+    sql.get(
+      'SELECT 1 FROM ticket_blocks b ' +
+        "JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE b.blocked_ticket_id=? AND blocker.stage != 'done'",
       [ticket_id],
     ) !== undefined
   );
@@ -1071,7 +1085,7 @@ export function open_memory_notice_tickets(sql: ReadSql): string[] {
   return sql
     .all<{ ticket_id: string }>(
       "SELECT n.ticket_id FROM needs n JOIN tickets t ON t.id=n.ticket_id JOIN ticket_step_attempts a ON a.ticket_id=n.ticket_id AND a.state='active' " +
-        "WHERE n.kind='memory_notice' AND n.state='open' AND t.is_backlogged=0 ORDER BY n.created_at,n.ticket_id",
+        `WHERE n.kind='memory_notice' AND n.state='open' AND t.is_backlogged=0 AND NOT ${ticket_is_archived('t')} ORDER BY n.created_at,n.ticket_id`,
     )
     .map((row) => row.ticket_id);
 }
