@@ -55,7 +55,7 @@ struct MachinesView: View {
                     if machine.isHome == true { Text("Home").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint) }
                 }
                 (Text(machine.isAway ? "Away" : "Available").foregroundStyle(machine.isAway ? PanelsTheme.PageKit.attention : PanelsTheme.muted)
-                    + Text(" " + machine.workLine).foregroundStyle(PanelsTheme.muted))
+                    + Text(", " + machine.workLine).foregroundStyle(PanelsTheme.muted))
                     .font(PanelsTheme.TypeScale.small)
                 if let line = machine.worksAloneLine {
                     Text(line).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
