@@ -48,6 +48,7 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   const for_the_person = { body: { error: { code: 'agent_forbidden' } } };
   expect(await world.chief().add_account('codex', 'Mine')).toMatchObject(for_the_person);
   expect(await world.chief().make_default_account(work)).toMatchObject(for_the_person);
+  expect(await world.chief().remove_account(work)).toMatchObject(for_the_person);
 
   // Restart and retry takes another account, and the Ticket keeps it.
   expect((await owner.restart_worker(ticket, run_on(team))).status).toBe(200);
@@ -114,8 +115,12 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   expect(world.started_on(plain)).toEqual([null, null]);
   world.take();
 
+  // A removal stops the agent that runs. The Ticket does not wait in silence.
   expect((await owner.make_default_account('codex')).status).toBe(200);
-  world.remove_account(team);
+  expect(await world.ticket(ticket)).toMatchObject({ agent_state: 'working' });
+  expect(await world.remove_running_account(team)).toMatchObject({ status: 200, body: {} });
+  await refused('could not start (account_removed): The account "Team 2" was removed.');
+  expect((await world.ticket(ticket)).agent_state).not.toBe('working');
   expect((await owner.restart_worker(ticket)).status).toBe(200);
   await refused('could not start (account_removed): The account "Team 2" was removed.');
 }, 20_000);

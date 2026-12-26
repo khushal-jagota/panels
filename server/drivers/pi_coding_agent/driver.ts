@@ -53,6 +53,11 @@ export const pi_driver: AgentDriver<null> = {
       code: /enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
     sign_out: { kind: 'command', arguments: ['auth', 'logout', 'openai-codex'] },
+    removal_sign_out: {
+      ends: 'some_logins',
+      // earendil-works/pi: `packages/coding-agent/src/config.ts`, `getAuthPath`.
+      login_files: ['auth.json'],
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

@@ -54,6 +54,8 @@ export interface KeptWorkOptions {
   readonly departures: Pick<HomeDepartures, 'has_departed'>;
   readonly git: WorkspaceOptions['git_execution'];
   readonly server: () => MachineServerRecord;
+  /** Unsaved work that the removal of the added accounts found. */
+  readonly in_login_folders?: readonly KeptWorkItem[];
 }
 /** Some agents leave a hidden folder with only their own lock. */
 async function holds_only_locks(folder: string): Promise<boolean> {
@@ -65,6 +67,7 @@ export class KeptWorkSearch {
   private readonly items: KeptWorkItem[] = [];
   constructor(options: KeptWorkOptions) {
     this.options = options;
+    this.items.push(...(options.in_login_folders ?? []));
   }
   private keep(owner_id: string, path: string, reason: string): void {
     this.items.push({ owner_id, path, reason });

@@ -21,6 +21,7 @@ import type {
 import {
   INSPECTION_SECONDS,
   NATIVE_STOP_SECONDS,
+  ADDED_ACCOUNT_ENV,
   RECORD_ROOT_ENV,
   SCRATCH_ROOT_NAME,
   START_SECONDS,
@@ -191,6 +192,9 @@ export class WorkerSupervisor {
         conversation_id,
         source_child_id: environment.PLAN_EXECUTOR_CHILD_ID ?? null,
         source_incarnation: environment.PLAN_EXECUTOR_SOURCE_INCARNATION ?? null,
+        ...(environment[ADDED_ACCOUNT_ENV]
+          ? { added_account: environment[ADDED_ACCOUNT_ENV] }
+          : {}),
         reason: PENDING_REASON,
         worker_priority: worker_ticket_id !== null,
         ...(runtime.jobs ? { launchd: runtime.jobs.identity(root, path.slice(-37, -5)) } : {}),

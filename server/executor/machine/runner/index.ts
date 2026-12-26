@@ -1,6 +1,6 @@
 import type { GitHubCaller } from '../../../github/relay/machine.ts';
 import { MachinePermissionDenied } from './contracts.ts';
-import { repeat_open_cleanups } from '../../../worker_supervision/index.ts';
+import { agent_can_still_run, repeat_open_cleanups } from '../../../worker_supervision/index.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import { SHOWN_NAMES } from '../../../files/logic/name_list.ts';
 import { inspect_work_move } from '../../../ticket_workspaces/filesystem/work_move.ts';
@@ -368,6 +368,17 @@ export class MachineRunner implements MachineRunnerContract {
     ];
     const known = new Set(unkilled.map((item) => item.conversation_id));
     return [...unkilled, ...this.uncertainties.filter((item) => !known.has(item.conversation_id))];
+  }
+  /** Also counts an agent of an earlier machine process, which only a process record names. */
+  async can_still_use_account(program: string, account_id: string): Promise<boolean> {
+    return (
+      this.native_children.uses_account(program, account_id) ||
+      (await agent_can_still_run(
+        join(this.options.native.paths.run, 'worker-processes'),
+        `${program}/${account_id}`,
+        this.options.cleanup.runtime,
+      ))
+    );
   }
   /** Repeats each open cleanup that is due, also of an earlier machine process. */
   async repeat_open_cleanups(): Promise<void> {
