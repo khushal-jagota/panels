@@ -701,7 +701,7 @@ struct ConversationElapsedLine: View {
     var body: some View {
         if let startedAt {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                ConversationStatusLineView(line: .init(mark: .ring, words: "Working for " + ConversationItemPresentation.duration(max(0, Int(context.date.timeIntervalSince1970 - Double(startedAt) / 1000)))))
+                ConversationStatusLineView(line: .init(mark: .ring, words: "Working for " + WorkedLine.duration(max(0, Int(context.date.timeIntervalSince1970 - Double(startedAt) / 1000)))))
             }
         } else {
             ConversationStatusLineView(line: .init(mark: .ring, words: "Working"))
@@ -754,7 +754,7 @@ struct ConversationElapsedLabel: View {
     var body: some View {
         if let startedAt {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text("\(prefix) \(ConversationItemPresentation.duration(max(0, Int(context.date.timeIntervalSince1970 - Double(startedAt) / 1000))))")
+                Text("\(prefix) \(WorkedLine.duration(max(0, Int(context.date.timeIntervalSince1970 - Double(startedAt) / 1000))))")
                     .monospacedDigit()
             }
         } else { Text("Working…") }

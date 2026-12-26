@@ -7,7 +7,13 @@ struct WorkedLine: Equatable, Sendable {
 
     static func sentence(seconds: Int, turns: Int = 1) -> String {
         let worked = turns == 1 ? "Worked" : "Worked \(turns) times"
-        return seconds > 0 ? worked + " for " + ConversationItemPresentation.duration(seconds) : worked
+        return seconds > 0 ? worked + " for " + duration(seconds) : worked
+    }
+
+    static func duration(_ seconds: Int) -> String {
+        if seconds >= 3600 { return "\(seconds / 3600)h \((seconds % 3600) / 60)m" }
+        if seconds >= 60 { return seconds % 60 == 0 ? "\(seconds / 60)m" : "\(seconds / 60)m \(seconds % 60)s" }
+        return "\(seconds)s"
     }
 
     struct FinishedTurn { let key: String; let line: WorkedLine }
