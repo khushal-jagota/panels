@@ -1,3 +1,5 @@
+import { read_start_failure } from "../../../../server/ticket_workspaces/start_failures.ts";
+import { formatDuration } from "../../../../server/shared/workedLine";
 import type {
   AutomaticCompactionResult,
   ConversationTurnEnding,
@@ -50,6 +52,7 @@ export type TranscriptRow =
        */
       sentAtUnixMilliseconds: number;
       workerStep?: ViewWorkerStepOpener | null;
+      memoryPages?: number;
     }
   | {
       key: string;
@@ -236,6 +239,7 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   recipient_unavailable: "the recipient no longer exists",
   machine_unavailable: "its machine can no longer join",
   conversation_save_failed: "the conversation could not save",
+  page_answered: "this page has its answer already",
   home_restarted_before_acceptance: "Regular Staff restarted before it accepted this message",
   recipient_conversation_replaced: "the recipient's conversation was replaced"
 };
@@ -254,7 +258,20 @@ export function refusalSentence(reason: PromptDeliveryRefusalReason, detail?: st
   return detail?.trim() || REFUSAL_SENTENCES[reason] || "the backend could not receive the message";
 }
 
-export function workerStepRefusal(reason: PromptDeliveryRefusalReason): string {
+const NEW_CONVERSATION_ON_FIRST_ACCOUNT = "In a new conversation, choose the agent in the model menu.";
+
+/** Why an agent did not start, when the home knows it and a person can cure it. */
+export function startRefusal(detail: string | null | undefined): { why: string; line: string; needsNewConversation: boolean } | null {
+  const known = detail ? read_start_failure(detail, "this machine") : null;
+  if (known === null) return null;
+  if (known.cause !== "account_not_in_cloud") return { why: known.sentence, line: known.sentence, needsNewConversation: false };
+  const why = known.sentence.replace(/ Choose the account ".*$/, "");
+  return { why, line: `${why} ${NEW_CONVERSATION_ON_FIRST_ACCOUNT}`, needsNewConversation: true };
+}
+
+export function workerStepRefusal(reason: PromptDeliveryRefusalReason, detail?: string | null): string {
+  const known = startRefusal(detail);
+  if (known !== null) return known.why.replace(/\.$/, "");
   if (reason === "backend_did_not_start") return "the task did not start";
   if (reason === "model_resolution_failed") return "the task’s model is unavailable";
   return REFUSAL_SENTENCES[reason] ?? "the task couldn’t receive it";
@@ -303,9 +320,13 @@ const TURN_FAILURE_UNNAMED = "The turn stopped because of an error.";
 /** The server's own sentence for a used-up allowance (`account_limit_message`). It names the tool,
  *  the account when the tool has several, and the reset time, so it is shown as it is. */
 const USAGE_LIMIT = /^(?:the turn failed: )?(([\w .-]+?)( account "[^"\n]+")? is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)$/;
+/** The server's sentence for the limit of a ChatGPT plan (`name_chatgpt_limit`). */
+const CHATGPT_LIMIT = /^(?:the turn failed: )?(ChatGPT's usage limit is reached\. See Settings > Usage in ChatGPT for the reset time and the app limit\.)$/;
 /** The sentence names the account only while the tool has several. */
 export type UsageLimit = { sentence: string; tool: string; severalAccounts: boolean; thisModelOnly: boolean };
 export function usageLimit(said: string | null): UsageLimit | null {
+  const chatgpt = CHATGPT_LIMIT.exec(said?.trim() ?? "");
+  if (chatgpt) return { sentence: chatgpt[1]!, tool: "ChatGPT", severalAccounts: false, thisModelOnly: false };
   const match = USAGE_LIMIT.exec(said?.trim() ?? "");
   return match ? { sentence: match[1]!, tool: match[2]!, severalAccounts: match[3] !== undefined, thisModelOnly: match[4] !== undefined } : null;
 }
@@ -355,7 +376,7 @@ export function turnEndingStatus(
       next: limit.thisModelOnly
         ? limit.severalAccounts ? "Choose another model, use another account in a new conversation, or send a message after the limit resets."
           : "Choose another model, or send a message after the limit resets."
-        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but another ${limit.severalAccounts ? "account or another " : ""}backend can, in a new conversation.`,
+        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but ${limit.severalAccounts ? "another account, or " : ""}a backend that does not use this account${limit.severalAccounts ? "," : ""} can, in a new conversation.`,
       action: limit.thisModelOnly ? "choose-model" : "wait"
     };
     const cause = TURN_FAILURE_CAUSES.find(([pattern]) => pattern.test(said ?? ""));
@@ -454,6 +475,10 @@ export function promptOutcomeStatus(
     return { tone: "error", title: messageNotDelivered(SAVED_SESSION_MISSING), detail: row.sentence.trim() || null,
       next: SAVED_SESSION_MISSING_NEXT, action: "new-conversation" };
   }
+  const known = startRefusal(row.sentence);
+  if (known !== null)
+    return { tone: "error", title: messageNotDelivered(known.line), detail: null,
+      action: known.needsNewConversation ? "new-conversation" : "choose-model" };
   const plain = REFUSAL_SENTENCES[row.reason] ?? "the backend could not receive the message";
   return {
     tone: "error",
@@ -485,26 +510,6 @@ export function askDeadSentence(reason: PermissionAskDeadReason | null): string 
 export const TURN_STOPPED_SENTENCE = "turn stopped without an ending";
 
 export type ToolCallRow = Extract<TranscriptRow, { kind: "tool_call" }>;
-
-/** A length of time, in the one format this pane says them in.
- *
- * Whole seconds throughout: the record keeps integer unix seconds, so a tenth of a second
- * is not a thing anybody here can know. Under a minute is just seconds; under an hour it is
- * minutes and seconds, with the seconds left off when there are none; from an hour it is
- * hours and minutes.
- */
-export function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return remainder === 0 ? `${minutes}m` : `${minutes}m ${remainder}s`;
-}
-
-export function workedSentence(durationSeconds: number | null): string {
-  if (durationSeconds === null || durationSeconds <= 0) return "Worked";
-  return `Worked for ${formatDuration(durationSeconds)}`;
-}
 
 /**
  * A timer aimed exactly at a second can fire early and repeat a number, so the tick is aimed 20

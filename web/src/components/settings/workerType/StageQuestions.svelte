@@ -6,13 +6,17 @@
   import { undoWindow } from "../../../lib/settings/undoWindow";
   import { same } from "../../../lib/settings/workflowEdits";
   import Button from "../../Button.svelte";
+  import LockButton from "./LockButton.svelte";
 
   /* The review questions of a stage: one row each, and one open row that always waits at the end.
      A row saves when the person leaves it. */
-  let { questions, onSave }: {
+  let { questions, onSave, locked, onLock }: {
     questions: readonly string[];
     /** Absent when nobody can edit them. */
     onSave?: (next: string[], from: readonly string[]) => void;
+    /** The questions that the memory must not change. Absent when there is no memory. */
+    locked?: readonly string[];
+    onLock?: (question: string, locked: boolean) => void;
   } = $props();
 
   type Row = { key: number; text: string; open: boolean; gone: boolean };
@@ -143,6 +147,7 @@
           <div class="question-in" in:arrive={{ from: { opacity: 0 }, timing: "state" }} onclick={(event) => event.currentTarget.querySelector("textarea")?.focus()}>
             <span class="question-number">{number}</span>
             <textarea rows="1" aria-label={`Review question ${number}`} bind:value={item.text} oninput={() => splitLines(item)} onblur={() => leave(item)} onkeydown={(event) => key(event, item)} {@attach tall}></textarea>
+            {#if locked && questions.includes(item.text.trim())}<LockButton locked={locked.includes(item.text.trim())} what={`question ${number}`} onchange={(next) => onLock?.(item.text.trim(), next)} />{/if}
             <button type="button" class="question-remove" aria-label={`Remove question ${number}`} onclick={(event) => { event.stopPropagation(); remove(item); }}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg>
             </button>

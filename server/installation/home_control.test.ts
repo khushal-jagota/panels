@@ -421,6 +421,32 @@ test('turn off refuses a live update or move without any change, and goes on aft
   await goes_on();
 });
 
+// Risk: a line that stays starts the service manager of a home that a person turned off.
+test('turn off takes away the crontab line of each machine code that it stopped, and of no other', async () => {
+  const f = fixture('linux');
+  const lines = new Set<string>();
+  const remove_comeback = (unit: string) => {
+    assert(!f.running.has(basename(unit)), 'the machine code can still write its line');
+    lines.delete(unit);
+  };
+  const host = { ...f.deps.host, remove_comeback };
+  Object.assign(f.deps, { host, services: linux_home_control(host, f.deps.execution) });
+  const line_of = (name: string) => join(f.login, name);
+  await f.home(join(f.account, 'mine'), 'com.example.mine', 45001, true);
+  await f.home(f.usual, 'com.panels.home', 45000, true);
+  const joined = f.joined(executor_link_socket_path(join(f.usual, 'data/planner.db')));
+  const own = line_of('com.panels.home.machine.service');
+  const other = line_of('com.example.mine.machine.service');
+  for (const line of [own, line_of(joined), other]) lines.add(line);
+
+  f.stuck.add(basename(own));
+  assert.equal((await f.ask('turn_off')).answer, 'not_finished');
+  assert.deepEqual([...lines], [own, other]);
+  f.stuck.clear();
+  assert.equal((await f.ask('turn_off')).answer, 'off');
+  assert.deepEqual([...lines], [other]);
+});
+
 test.each(['linux', 'darwin'] as const)(
   '%s: a part or an agent that still runs is named, and the home stays out of the login',
   async (system) => {

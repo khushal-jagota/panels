@@ -308,6 +308,7 @@ import SwiftData
             try context.delete(model: OutgoingMetadata.self)
             try context.save()
         }
+        if let cacheWriter { Task { await cacheWriter.forgetSavedPages() } }
         // A file that stays fails the erase, so the app never says it erased what it still holds.
         let manager = FileManager.default
         for file in try manager.contentsOfDirectory(at: location.deletingLastPathComponent(), includingPropertiesForKeys: nil)

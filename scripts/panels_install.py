@@ -13,7 +13,11 @@ import tarfile
 # The release names the systems that it accepts, but an old Python cannot come that far.
 # A test holds these names equal to SUPPORTED_PLATFORMS in
 # server/environments/updates/logic/runtime_contract.ts.
-LINUX_SYSTEMS = ("Debian 13", "Ubuntu 24.04")
+LINUX_SYSTEMS = ("Debian 13", "Ubuntu 24.04", "Ubuntu 26.04")
+LINUX_SYSTEMS_IN_WORDS = ", ".join(LINUX_SYSTEMS[:-1]) + " and " + LINUX_SYSTEMS[-1]
+PROTECTION_SCRIPT = (
+    "https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh"
+)
 
 # The Python that comes with macOS is 3.9. Refuse before an import that needs 3.11.
 if sys.version_info < (3, 11) or not hasattr(tarfile, "data_filter"):
@@ -26,7 +30,7 @@ if sys.version_info < (3, 11) or not hasattr(tarfile, "data_filter"):
             else "This Linux system is too old for Regular Staff. Its Python is "
             + platform.python_version()
             + ", and Regular Staff needs 3.11.8 or newer. It runs on "
-            + " and ".join(LINUX_SYSTEMS)
+            + LINUX_SYSTEMS_IN_WORDS
             + "."
         )
     )
@@ -46,6 +50,7 @@ import signal
 import socket
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -77,7 +82,7 @@ def host_target() -> str:
         return "linux"
     raise ValueError(
         "Regular Staff does not run on this computer. It runs on a Mac with Apple Silicon, and on "
-        + " and ".join(LINUX_SYSTEMS)
+        + LINUX_SYSTEMS_IN_WORDS
         + " with an Intel or AMD processor."
     )
 
@@ -93,6 +98,7 @@ INSTALLED_NAMES: dict[str, dict[str, Any]] = {
     "mac_joined_machine_job": {"newest": "com.panels.executor.typescript", "earlier": []},
     "linux_joined_machine_folder": {"newest": "panels/executor-typescript", "earlier": []},
     "linux_joined_machine_service": {"newest": "panels-executor-typescript.service", "earlier": []},
+    "linux_protection_file": {"newest": "regular-staff.conf", "earlier": []},
     "command_temporary_folder_prefix": {"newest": "panels-install-", "earlier": []}
 }
 # This check runs before the download, so it cannot read server/installation/service_definition.ts.
@@ -110,28 +116,50 @@ HOME_UNITS = (
 )
 
 
-# The release's installer keeps 1 GiB free next to what it unpacks: ARCHIVE_SPACE_RESERVE_BYTES in
+# The most that an install holds in each folder, for each byte of the download. The temporary folder
+# has the download, the archive from it and one unpacked copy. The install folder has two copies.
+TEMPORARY_SPACE_PER_DOWNLOADED_BYTE = 5
+INSTALLED_SPACE_PER_DOWNLOADED_BYTE = 6
+# The release's installer keeps this free next to what it unpacks: ARCHIVE_SPACE_RESERVE_BYTES in
 # server/environments/release/configuration.ts.
-INSTALLED_BYTES = 1_800_000_000
-TEMPORARY_BYTES = 700_000_000
+KEPT_FREE_BYTES = 1024**3
 FULL_DISK = "The disk is full. Make space, then run the command again."
 
 
-def check_free_space(root: Path) -> None:
-    folder = next(parent for parent in root.parents if parent.is_dir())
+def temporary_folder(target: str) -> Path:
+    """Where the command downloads and unpacks. Many Linux systems keep /tmp in memory.
+
+    After a sudo command, the cache folder can belong to root. Then the normal folder must do.
+    """
+    if target == "linux" and not os.environ.get("TMPDIR"):
+        cache = Path(os.environ.get("XDG_CACHE_HOME", ""))
+        folder = cache if cache.is_absolute() else Path.home() / ".cache"
+        try:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if os.access(folder, os.W_OK | os.X_OK):
+                return folder
+        except OSError:
+            pass
     try:
-        temporary = Path(tempfile.gettempdir())
+        return Path(tempfile.gettempdir())
     except FileNotFoundError:
         raise ValueError(FULL_DISK) from None
-    needs = {folder: INSTALLED_BYTES, temporary: TEMPORARY_BYTES}
+
+
+def check_free_space(root: Path, temporary: Path, download: int) -> None:
+    folder = next(parent for parent in root.parents if parent.is_dir())
+    installed = download * INSTALLED_SPACE_PER_DOWNLOADED_BYTE + KEPT_FREE_BYTES
+    unpacked = download * TEMPORARY_SPACE_PER_DOWNLOADED_BYTE
+    needs = {folder: installed, temporary: unpacked}
     if folder.stat().st_dev == temporary.stat().st_dev:
-        needs = {folder: INSTALLED_BYTES + TEMPORARY_BYTES}
+        needs = {folder: installed + unpacked}
     for place, needed in needs.items():
         free = shutil.disk_usage(place).free
         if free < needed:
+            # Needed rounds up and free rounds down, so the two never look the same.
             raise ValueError(
-                f"The disk that holds {place} has {free / 1e9:.1f} GB free, and the install needs "
-                f"{needed / 1e9:.1f} GB. Make space, then run the command again."
+                f"The disk that holds {place} has {free // 10**8 / 10:.1f} GB free, and the install "
+                f"needs {-(-needed // 10**8) / 10:.1f} GB. Make space, then run the command again."
             )
 
 
@@ -194,8 +222,70 @@ def turn_on_if_off(root: Path) -> None:
     raise SystemExit(0)
 
 
-def refuse_existing(root: Path, service: str, port: int, target: str) -> NoReturn:
-    """Say what is in the folder: an install that runs, one that is off, or one that broke off."""
+def refuse_unfinished(
+    root: Path, mark: Any, written: float, target: str, remove_unfinished: bool
+) -> None:
+    """Print a delete command only when the mark proves which install broke off.
+
+    With --remove-unfinished, return if the release's installer can remove the folder itself.
+    """
+    if not (
+        isinstance(mark, dict)
+        and mark.get("root") == str(root.resolve())
+        and isinstance(service := mark.get("service"), str)
+        and isinstance(installer := mark.get("installer_pid"), int)
+        and installer > 0
+    ):
+        raise ValueError(
+            f"The last install did not finish, and its record in {root} is not readable. If no "
+            "other install is running, move this folder away, then install again."
+        )
+    # The same rule as installer_runs in server/installation/unfinished.ts: a mark from before this
+    # start of the computer has no installer. On macOS, CLOCK_MONOTONIC counts from that start.
+    clock = time.CLOCK_BOOTTIME if sys.platform == "linux" else time.CLOCK_MONOTONIC
+    if written >= time.time() - time.clock_gettime(clock):
+        try:
+            os.kill(installer, 0)
+            runs = True
+        except PermissionError:
+            runs = True
+        except (ProcessLookupError, OverflowError):
+            runs = False
+        if runs:
+            raise ValueError(
+                "The last install is still running. Wait for it to finish, then run the command again."
+            )
+    files: list[Path] = []
+    remove = f"rm -rf {shlex.quote(str(root))}"
+    if target == "linux":
+        units = Path.home() / ".config/systemd/user"
+        files = [
+            path for suffix in HOME_UNITS if os.path.lexists(path := units / (service + suffix))
+        ]
+        # An install that broke off early wrote no start files. Another home can have the name now.
+        definition = units / f"{service}.service"
+        folder = "WorkingDirectory=" + str(root.resolve()).replace("%", "%%")
+        if definition in files and folder not in definition.read_text(errors="replace").split("\n"):
+            files = []
+        if files:
+            remove += (
+                f" && rm -f {shlex.join(map(str, files))} && systemctl --user daemon-reload"
+            )
+    if remove_unfinished and not files:
+        return
+    raise ValueError(
+        "The last install did not finish. Remove what it left with this command, then install "
+        f"again: {remove}"
+    )
+
+
+def refuse_existing(
+    root: Path, service: str, port: int, target: str, remove_unfinished: bool = False
+) -> None:
+    """Say what is in the folder: an install that runs, one that is off, or one that broke off.
+
+    Return only for a folder that the release's installer can remove with --remove-unfinished.
+    """
     units = Path.home() / ".config/systemd/user"
     definition = (
         Path.home() / f"Library/LaunchAgents/{service}.plist"
@@ -203,17 +293,23 @@ def refuse_existing(root: Path, service: str, port: int, target: str) -> NoRetur
         else units / f"{service}.service"
     )
     # server/installation/unfinished.ts keeps this file until the first start.
-    if (root / "installation-unfinished.json").exists():
-        remove = f"rm -rf {shlex.quote(str(root))}"
-        if target == "linux":
-            remove += (
-                f" && rm -f {shlex.quote(str(units / service))}.*"
-                " && systemctl --user daemon-reload"
-            )
-        raise ValueError(
-            "The last install did not finish. If no other install is running, remove what it left "
-            f"with this command, then install again: {remove}"
-        )
+    try:
+        with (root / "installation-unfinished.json").open(encoding="utf-8") as file:
+            written = os.fstat(file.fileno()).st_mtime
+            try:
+                mark = json.load(file)
+            except ValueError:
+                mark = None
+    except (FileNotFoundError, NotADirectoryError):
+        # A power loss can come before the mark is complete.
+        if (
+            remove_unfinished
+            and root.is_dir()
+            and all(entry.name == "installation-unfinished.json.new" for entry in root.iterdir())
+        ):
+            return
+    else:
+        return refuse_unfinished(root, mark, written, target, remove_unfinished)
     if (root / "data/planner.db").is_file():
         try:
             turn_on_if_off(root)
@@ -235,11 +331,17 @@ def refuse_existing(root: Path, service: str, port: int, target: str) -> NoRetur
     except urllib.error.HTTPError:
         pass
     except (OSError, HTTPException):
+        # A power loss in the first start can leave them off, and one missing name fails the command.
+        started = [
+            service + suffix
+            for suffix in HOME_UNITS
+            if (suffix in (".service", ".machine.service") or suffix.endswith(".timer"))
+            and (units / (service + suffix)).is_file()
+        ]
         start = (
             "Log out of this Mac and log in again to start it."
             if target == "darwin"
-            else f"Start it with this command: systemctl --user start {service}.service "
-            f"{service}.machine.service"
+            else f"Start it with this command: systemctl --user enable --now {shlex.join(started)}"
         )
         raise ValueError(
             f"Regular Staff is already on this computer, but it does not run. {start}"
@@ -271,6 +373,20 @@ def turn_on_lingering() -> None:
     )
 
 
+def offer_protection() -> None:
+    """One administrator command stops a plain kill from ending all services of this person."""
+    folder = Path(f"/etc/systemd/system/user@{os.getuid()}.service.d")
+    names = INSTALLED_NAMES["linux_protection_file"]
+    if any((folder / name).exists() for name in (names["newest"], *names["earlier"])):
+        return
+    name = pwd.getpwuid(os.getuid()).pw_name
+    say(
+        "\nAn agent can end Regular Staff on this computer by accident. To prevent that, run this "
+        "command once. It asks for your administrator password, and nothing restarts.\n"
+        f"curl --proto '=https' -fsSL {PROTECTION_SCRIPT} | sudo sh -s -- {shlex.quote(name)}"
+    )
+
+
 def preflight(args: argparse.Namespace, target: str) -> None:
     """Refuse host and namespace conflicts before downloads or installation writes."""
     root = args.root
@@ -291,8 +407,9 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         if args.command == "join" and target == "darwin":
             raise ValueError(f"This Mac already does work for a Regular Staff server: {root}")
         if args.command == "home":
-            refuse_existing(root, args.service, args.port, target)
-        raise ValueError(f"This folder already exists: {root}. Choose another one with --root.")
+            refuse_existing(root, args.service, args.port, target, args.remove_unfinished)
+        else:
+            raise ValueError(f"This folder already exists: {root}. Choose another one with --root.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.service):
         raise ValueError("Use a service name with letters, numbers, dots, and hyphens.")
     if not 1 <= args.port <= 65535:
@@ -318,7 +435,6 @@ def preflight(args: argparse.Namespace, target: str) -> None:
                 f"Another program uses port {args.port}. Close that program, or add "
                 f"--port {other} after the word home in the command."
             )
-        check_free_space(root)
     if args.command == "join" and target == "linux":
         node = shutil.which("node")
         if node is None:
@@ -353,7 +469,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         if shutil.which("systemctl") is None:
             raise ValueError(
                 "Regular Staff needs systemd, and this Linux system does not have it. It runs on "
-                + " and ".join(LINUX_SYSTEMS)
+                + LINUX_SYSTEMS_IN_WORDS
                 + "."
             )
         if _run("systemctl", "--user", "show-environment", check=False).returncode:
@@ -677,12 +793,17 @@ def find_release(target: str, command: str, revision: str | None) -> dict[str, A
     raise ValueError("No release with a package for this machine exists yet.")
 
 
-def download_release(receipt: dict[str, Any], command: str, work: Path) -> Path:
+def download_release(
+    receipt: dict[str, Any], command: str, work: Path, root: Path | None = None
+) -> Path:
     """Fetch the sealed archive that a receipt from one of the two ways names."""
     # A join package names no contract here. Its check follows the download.
     contract = (receipt.get("manifest") or {}).get("runtime_contract") or {}
     if contract.get("system") == "linux":
         check_linux_contract(contract)
+    # A release from before artifact_size has no size here.
+    if root is not None and type(receipt.get("artifact_size")) is int:
+        check_free_space(root, work.parent, receipt["artifact_size"])
     artifact_zip = work / "artifact.zip"
     _get(
         receipt.get("address") or f"{REPOSITORY_API}/releases/assets/{receipt['artifact_id']}",
@@ -700,17 +821,17 @@ def download_release(receipt: dict[str, Any], command: str, work: Path) -> Path:
 
 
 def fetch_newest_release(
-    target: str, command: str, revision: str | None, work: Path
+    target: str, command: str, revision: str | None, work: Path, root: Path | None = None
 ) -> tuple[Path, dict[str, Any]]:
     """The fixed address first. GitHub's list, with all its checks, when GitHub gives nothing there."""
     receipt = find_fixed_release(target, command, revision)
     if receipt is not None:
         try:
-            return download_release(receipt, command, work), receipt
+            return download_release(receipt, command, work, root), receipt
         except NotGiven:
             pass
     receipt = find_release(target, command, revision)
-    return download_release(receipt, command, work), receipt
+    return download_release(receipt, command, work, root), receipt
 
 
 # --- End of release source ---------------------------------------------------------------
@@ -722,14 +843,18 @@ def select_publication(
     work: Path,
 ) -> tuple[Path, dict[str, Any]]:
     """A supplied archive and receipt, or the newest release from the release source."""
+    # Only a home install checks the space.
+    root = args.root if args.command == "home" else None
     if args.archive is not None:
         if args.receipt is None:
             raise ValueError("Supply --receipt with --archive.")
+        if root is not None:
+            check_free_space(root, work.parent, args.archive.stat().st_size)
         receipt = json.loads(args.receipt.read_text())
         return args.archive, select_receipt(receipt, target, args.command)
     if args.receipt is not None:
         raise ValueError("Supply --archive with --receipt.")
-    return fetch_newest_release(target, args.command, args.revision, work)
+    return fetch_newest_release(target, args.command, args.revision, work, root)
 
 
 def select_receipt(receipt: dict[str, Any], target: str, command: str) -> dict[str, Any]:
@@ -948,6 +1073,10 @@ def parser() -> argparse.ArgumentParser:
         "--skip-command-link", action="store_true",
         help="Home only: leave ~/.local/bin/panels untouched and use ROOT/app/bin/panels.",
     )
+    result.add_argument(
+        "--remove-unfinished", action="store_true",
+        help="Home only: remove what an install that broke off left, then install.",
+    )
     result.add_argument("--home")
     result.add_argument("--machine-id")
     return result
@@ -965,6 +1094,7 @@ INSTALLER_REFUSAL = "Home setup refused: "
 # A last line for a person who has the source code, and a repeat of what this script says.
 UNUSED_LINES = ("Next steps: see ops/", "Use this home's command: ")
 STOPPED = "Stopped. Nothing was installed. Run the command again when you are ready."
+STOPPED_TOO_LATE = "The stop came too late: Regular Staff is installed."
 
 
 class HomeInstallerOutput:
@@ -1073,6 +1203,7 @@ def run_installer(
 
 def main() -> None:
     args = parser().parse_args()
+    stopped = STOPPED
     try:
         target = host_target()
         if args.command == "join" and args.skip_command_link:
@@ -1117,7 +1248,7 @@ def main() -> None:
             # desktop/scripts/prove_server_setup.mjs waits for this line.
             say("Looking for the newest version.")
         prefix = INSTALLED_NAMES["command_temporary_folder_prefix"]["newest"]
-        with tempfile.TemporaryDirectory(prefix=prefix) as temporary:
+        with tempfile.TemporaryDirectory(prefix=prefix, dir=temporary_folder(target)) as temporary:
             # Node resolves the entry module. Keep argv on that same path even
             # when macOS supplies a /var alias for its /private/var temp folder.
             work = Path(temporary).resolve()
@@ -1150,6 +1281,7 @@ def main() -> None:
                     **({"owner_time_zone": args.time_zone} if args.time_zone is not None else {}),
                     "isolated_providers": args.isolated_providers,
                     "skip_command_link": args.skip_command_link,
+                    **({"remove_unfinished": True} if args.remove_unfinished and os.path.lexists(args.root) else {}),
                     "archive": str(archive),
                     "archive_sha256": receipt["archive_sha256"],
                     "revision": receipt["revision"],
@@ -1191,6 +1323,9 @@ def main() -> None:
             if args.command == "join":
                 say("Installing. This takes about a minute.")
                 run_installer(command, json.dumps(value), environment)
+                stopped = STOPPED_TOO_LATE
+                if target == "linux":
+                    offer_protection()
                 return
             if target == "linux":
                 turn_on_lingering()
@@ -1198,6 +1333,7 @@ def main() -> None:
             output = HomeInstallerOutput()
             try:
                 run_installer(command, json.dumps(value), environment, read_line=output.line)
+                stopped = STOPPED_TOO_LATE
             except subprocess.CalledProcessError:
                 raise ValueError(output.reason()) from None
             except SystemExit:
@@ -1205,7 +1341,7 @@ def main() -> None:
                 if not os.path.lexists(args.root):
                     end = STOPPED
                 elif output.refusal is None:
-                    end = "The stop came too late: Regular Staff is installed."
+                    end = STOPPED_TOO_LATE
                 else:
                     end = f"Regular Staff setup refused: {output.refusal}"
                 print(f"\n{end}", file=sys.stderr)
@@ -1216,8 +1352,10 @@ def main() -> None:
             say(f"It opens in your browser. The address is {address}")
         else:
             say(f"Open {address} in a browser on this computer.")
+        if target == "linux":
+            offer_protection()
     except KeyboardInterrupt:
-        print(f"\n{STOPPED}", file=sys.stderr)
+        print(f"\n{stopped}", file=sys.stderr)
         raise SystemExit(128 + signal.SIGINT) from None
     except DownloadLimit as error:
         print(f"Regular Staff setup refused: {error}", file=sys.stderr)

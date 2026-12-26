@@ -1,13 +1,15 @@
 <script lang="ts">
   import type { ConnectionAccount, ConnectionPermission } from "../../../../server/shared/connections";
   import { changePermissions, disconnect, PERMISSION_LABEL } from "../../lib/connections/connect";
-  import { loginNotEnded } from "../../lib/connections/loginNotEnded";
+  import { sayLoginNotEnded } from "../../lib/connections/loginNotEnded";
   import { nextChoice } from "../../lib/connections/nextChoice";
   import { connectionProblem } from "../../lib/connections/problem";
   import type { Snippet } from "svelte";
   import ApprovedScripts from "./ApprovedScripts.svelte";
   import DangerButton from "./DangerButton.svelte";
   import Fold from "./Fold.svelte";
+  import { selfImprovingStaffIsShown } from "../../lib/memory/shown";
+  import LearnFromAccount from "./LearnFromAccount.svelte";
   import ToolChoices from "./ToolChoices.svelte";
 
   let { account, start }: { account: ConnectionAccount; /** Stands across from Disconnect. */ start?: Snippet } = $props();
@@ -42,7 +44,7 @@
   async function leave(): Promise<void> {
     leaving = true;
     error = null;
-    try { if ((await disconnect(account.account_id)).ended === false) loginNotEnded.set(true); }
+    try { if ((await disconnect(account.account_id)).ended === false) sayLoginNotEnded(account.service); }
     catch (problem) { error = connectionProblem(problem); leaving = false; }
   }
 </script>
@@ -57,6 +59,7 @@
 </div>
 <Fold open={shown === "custom"}><ToolChoices {account} /></Fold>
 <Fold open={account.scripts.length > 0}><ApprovedScripts {account} /></Fold>
+{#if $selfImprovingStaffIsShown}<LearnFromAccount {account} />{/if}
 {#if error}<p class="permission-error" role="alert">{error}</p>{/if}
 <div class="permission-foot">
   <span>{@render start?.()}</span>

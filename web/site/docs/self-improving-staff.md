@@ -28,7 +28,7 @@ You can also turn on some of your accounts, so that your staff learns your peopl
 - **What goes to a search service:** nothing, unless you add a search key. With a key, the text of the memory also goes to the service that you chose.
 - **Turning it off deletes nothing.** The learning and the lookups stop, and what it has stays. If you turn off one account, what it learned from it stays too.
 
-So choose with care before you turn it on. It is off at the start, and nothing is read or learned before you press **Turn on**.
+It is off at the start, and nothing is read or learned before you press **Turn on**.
 
 ## Where you see it
 

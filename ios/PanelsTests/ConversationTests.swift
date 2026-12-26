@@ -538,6 +538,8 @@ struct StubUploads {
         await model.refresh(using: service, transcript: true)
         let grownReads = await service.liveReads
         XCTAssertEqual(grownReads, 2)
+        let starts = await service.liveStarts
+        XCTAssertEqual(starts, ["", "Live words"], "Text that grows is read from its end")
         let beforeOverlap = await service.requestedLenses.count
         await service.holdNextSnapshot()
         let first = Task { await model.refresh(using: service, transcript: true) }
@@ -549,6 +551,23 @@ struct StubUploads {
         let lenses = await service.requestedLenses
         XCTAssertEqual(lenses.suffix(2), [.full, .focus])
         XCTAssertEqual(lenses.count, beforeOverlap + 2)
+    }
+    /// The thread compares the full text of every row when the layout is another one.
+    func testNewsThatChangesNoShownRowKeepsTheThreadLayout() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub()
+        let reply = Self.item("reply", kind: "agent_message", text: "Shown")
+        await service.setSnapshot(Self.snapshot([reply]))
+        await model.refresh(using: service, transcript: true)
+        let layout = model.threadLayout, builds = model.projectionBuildCount
+        var step = Self.item("step", kind: "tool_call", text: "Hidden in Focus"); step["work_group_key"] = "group"
+        await service.setSnapshot(Self.snapshot([reply, step]))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertTrue(model.threadLayout === layout)
+        XCTAssertGreaterThan(model.projectionBuildCount, builds)
+        await service.setSnapshot(Self.snapshot([Self.item("reply", kind: "agent_message", text: "Changed")]))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertEqual(model.threadLayout.shown.map(\.text), ["Changed"])
     }
     func testTailFramesUpdateWindowWithoutReadingTranscript() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
@@ -670,7 +689,7 @@ struct StubUploads {
             let data = try JSONSerialization.data(withJSONObject: [
                 "page": try XCTUnwrap(corpus["page:\(lens.rawValue):timeline:stopped=false"]),
                 "status": try XCTUnwrap(corpus["status:\(lens.rawValue):running=true"]),
-                "coverage": ["through_sequence": 44],
+                "coverage": ["through_sequence": 47],
                 "supported_lenses": ["focus", "team", "full"]
             ])
             let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: data)
@@ -698,8 +717,8 @@ struct StubUploads {
         XCTAssertTrue(model.rows.contains { $0.body?.kind == "prompt" && !$0.own && $0.body?.workerStep != nil })
         XCTAssertFalse(model.rows.contains { $0.body?.kind == "message_to_agent" }, "Messages between agents stay in Full")
 
-        for (sequence, state) in [(45, "running"), (46, "completed")] {
-            let json = #"{"kind":"row","key":"e45","row_kind":"tool_call","order":{"sequence":45,"slot":1},"body":{"kind":"inline","value":{"kind":"tool_call","title":"Agent","launches_subagent":true,"status":"\#(state)"}}}"#
+        for (sequence, state) in [(48, "running"), (49, "completed")] {
+            let json = #"{"kind":"row","key":"e48","row_kind":"tool_call","order":{"sequence":48,"slot":1},"body":{"kind":"inline","value":{"kind":"tool_call","title":"Agent","launches_subagent":true,"status":"\#(state)"}}}"#
             let agent = try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))
             let delta = ConversationTailChanges(lens: "focus", fromSequence: sequence - 1, coverage: .init(throughSequence: sequence),
                 upserts: [agent], scopeChanges: [.init(scope: .init(kind: "timeline", key: nil), itemKeys: [agent.key], removedKeys: [])],
@@ -1004,6 +1023,18 @@ struct StubUploads {
         let sent = try XCTUnwrap(json["content"] as? [[String: Any]])
         XCTAssertEqual(sent.first as? [String: String], ["piece": "text", "text": "Hello"])
         XCTAssertEqual(sent.last as NSDictionary?, ["piece": "attachment_upload", "upload_id": "upload-1", "width": 40, "height": 20])
+    }
+
+    /// The server counts bytes and refuses an offset inside a character.
+    func testLiveTextContinuesFromTheByteWhereThePhoneStopped() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
+        let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
+        let reference = ConversationBodyReference(bodyId: "live", version: "v1", byteCount: 14, mediaType: "text/markdown")
+        let text = try await api.conversationLiveText("conv_1", reference: reference, after: "é—😀")
+        XCTAssertEqual(text, "é—😀 more")
+        let url = try XCTUnwrap(ConversationRequestStub.request?.url)
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "offset" }?.value, "9")
     }
 
     // A phone photo is often stored sideways with an orientation mark, so its sent size must be
@@ -1515,7 +1546,7 @@ struct StubUploads {
         let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([row], ownerSequence: 8).utf8))
         let stale = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: snapshot.status.rest)
         let saved = ConversationDisplaySnapshot(schema: 1, conversationID: id, lens: "focus", page: snapshot.page, status: stale)
-        try await LocalStore.shared.cacheResponse(server: LocalStore.server(api.baseURL), id: "conversation-display:v1:" + id + ":focus", data: JSONEncoder().encode(saved))
+        try await LocalStore.shared.cacheResponse(server: LocalStore.server(api.baseURL), id: "conversation-display:v2:" + id + ":focus", data: JSONEncoder().encode(saved))
         let model = ConversationModel(); model.conversationID = id
         model.restore(owner: .chief, api: api)
         XCTAssertEqual(model.rows.first?.text, "Saved words")
@@ -1803,6 +1834,63 @@ struct StubUploads {
         await latest.value
         XCTAssertEqual(model.items.first?.id, "row-1", "A drag into history before Latest's read landed keeps the reader's history")
         XCTAssertTrue(model.hasNewerHistory)
+    }
+
+    /// Risk: the phone keeps a request that somebody answered elsewhere, and it hides the one that is open.
+    func testARequestAboveTheNewestPageShowsOnlyAfterItsRowIsReadAgain() async throws {
+        func row(_ sequence: Int, state: String? = nil) -> [String: Any] {
+            var row = Self.item("e\(sequence)", kind: "agent_message", text: "Words")
+            if let state {
+                let card: [String: Any] = ["type": "script", "service": "gmail", "service_name": "Gmail"]
+                row["body"] = ["kind": "inline", "value": ["kind": "connection_card", "card_id": "card-\(sequence)", "state": state, "card": card,
+                                                           "words": ["title": "Let the script run"]]]
+            }
+            row["order"] = ["sequence": sequence, "slot": 0]
+            return row
+        }
+        for (now, shown) in [("declined", "card-4"), ("pending", "card-1")] {
+            let service = ConversationStub()
+            let model = ConversationModel(); model.conversationID = "conv_1"
+            await service.setSnapshot(Self.snapshot([row(1, state: "pending"), row(2), row(3)]))
+            await model.refresh(using: service, transcript: true)
+            XCTAssertEqual(model.connectionAsk?.cardId, "card-1")
+            // The newest page overlaps the rows of the phone, and it starts below the old request.
+            let older: [String: Any] = ["projection_version": 4, "lens": "focus", "scope": ["kind": "timeline", "key": NSNull()], "order": ["sequence": 2, "slot": 0]]
+            var page = try JSONSerialization.jsonObject(with: Data(Self.snapshot([row(2), row(3), row(4, state: "pending")]).utf8)) as! [String: Any]
+            page["page"] = (page["page"] as! [String: Any]).merging(["older": older]) { _, new in new }
+            await service.setSnapshot(String(decoding: try JSONSerialization.data(withJSONObject: page), as: UTF8.self))
+            await service.setPage(try APIClient.decoder().decode(ConversationPage.self, from: JSONSerialization.data(withJSONObject: ["items": [row(1, state: now)], "older": NSNull()])))
+            await service.holdPage()
+            await model.refresh(using: service, transcript: true)
+            XCTAssertEqual(model.connectionAsk?.cardId, "card-4")
+            while await !service.pageHeld { await Task.yield() }
+            await service.releasePage()
+            await model.settleEarlierAsks()
+            XCTAssertEqual(model.connectionAsk?.cardId, shown)
+            XCTAssertEqual(model.items.map(\.key), ["e1", "e2", "e3", "e4"])
+        }
+        // The old row cannot be read, and the live stream goes on with changes only. The app asks again only when the home gave no answer.
+        let ends: [(any Error, String?)] = [(URLError(.notConnectedToInternet), "card-1"), (APIError(status: 403, message: "Refused"), nil)]
+        for (failure, shown) in ends {
+            let service = ConversationStub()
+            await service.failPage(failure)
+            let model = ConversationModel(); model.conversationID = "conv_1"
+            await service.setSnapshot(Self.snapshot([row(1, state: "pending"), row(2)]))
+            await model.refresh(using: service, transcript: true)
+            var newest = try JSONSerialization.jsonObject(with: Data(Self.snapshot([row(2)]).utf8)) as! [String: Any]
+            newest["page"] = (newest["page"] as! [String: Any]).merging(["older": ["projection_version": 4, "lens": "focus", "scope": ["kind": "timeline", "key": NSNull()], "order": ["sequence": 2, "slot": 0]]]) { _, new in new }
+            newest["coverage"] = ["through_sequence": 2]
+            let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: JSONSerialization.data(withJSONObject: newest))
+            _ = await model.applyTail(.snapshot(snapshot), generation: model.beginTail(), using: service)
+            await model.settleEarlierAsks()
+            XCTAssertNil(model.connectionAsk)
+            await service.setPage(try APIClient.decoder().decode(ConversationPage.self, from: JSONSerialization.data(withJSONObject: ["items": [row(1, state: "pending")], "older": NSNull()])))
+            let resumed = ConversationTailChanges(lens: "focus", fromSequence: 2, coverage: .init(throughSequence: 2), upserts: [], scopeChanges: [], removedKeys: [], invalidatedScopes: [], status: snapshot.status)
+            let admitted = await model.applyTail(.changes(resumed), generation: model.beginTail(resuming: true), using: service)
+            XCTAssertTrue(admitted)
+            await model.settleEarlierAsks()
+            XCTAssertEqual(model.connectionAsk?.cardId, shown)
+        }
     }
 
     func testHistoryBoundsKeepVisibleAnchorAndExposeOlderAndLatestRecovery() async throws {
@@ -2253,6 +2341,8 @@ private actor ConversationStub: ConversationServing {
     func releaseBody() { bodyContinuation?.resume(); bodyContinuation = nil }
     func setBody(_ value: ConversationBody) { body = value }
     func setPage(_ value: ConversationPage) { page = value }
+    var pageFailure: any Error = URLError(.unsupportedURL)
+    func failPage(_ error: any Error) { pageFailure = error }
     var scopes: [ConversationCursor.Scope: ConversationPage] = [:]
     func setScope(_ scope: ConversationCursor.Scope, data: Data) throws {
         scopes[scope] = try APIClient.decoder().decode(ConversationPage.self, from: data)
@@ -2270,8 +2360,10 @@ private actor ConversationStub: ConversationServing {
     func releaseSnapshot() { held?.resume(); held = nil }
     var sideReadsFail = false
     func failSideReads() { sideReadsFail = true }
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String {
+    var liveStarts: [String] = []
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String) async throws -> String {
         liveReads += 1
+        liveStarts.append(start)
         if sideReadsFail { throw APIError(status: 409, message: "The live output changed.") }
         return "Live words"
     }
@@ -2289,7 +2381,7 @@ private actor ConversationStub: ConversationServing {
     }
     func conversationPage(_ id: String, cursor: ConversationCursor) async throws -> ConversationPage {
         if pausePage { pausePage = false; await withCheckedContinuation { pageContinuation = $0 } }
-        if let page { return page }; throw URLError(.unsupportedURL)
+        if let page { return page }; throw pageFailure
     }
     func conversationBody(_ id: String, reference: ConversationBodyReference) async throws -> ConversationBody {
         if pauseBody { pauseBody = false; await withCheckedContinuation { bodyContinuation = $0 } }
@@ -2303,7 +2395,8 @@ private final class ConversationRequestStub: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         Self.request = request
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        let body = request.url?.path.hasSuffix("/owner-read") == true ? #"{"owner_read_through_sequence":8}"# : #"{"conversation_id":"conv_1","fate":"queued","queue_position":1}"#
+        let body = request.url?.path.hasSuffix("/view/body") == true ? #"{"text":" more","next_offset":null}"#
+            : request.url?.path.hasSuffix("/owner-read") == true ? #"{"owner_read_through_sequence":8}"# : #"{"conversation_id":"conv_1","fate":"queued","queue_position":1}"#
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }

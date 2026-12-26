@@ -49,13 +49,16 @@ export class ConversationMessageFiles implements MessageFilesContract {
       media_type: string;
       sender_message_id?: string | null;
       piece_index?: number;
+      /** The name of a file that a newer copy can replace. */
+      stored_file_id?: string;
     },
   ): Promise<KeptMessageFile> {
     const { media_type, sender_message_id = null, piece_index = 0 } = options;
     const folder = join(this.#root, conversation_id);
     await mkdir(folder, { recursive: true });
     const stored_file_id =
-      sender_message_id === null
+      options.stored_file_id ??
+      (sender_message_id === null
         ? new_stored_file_id()
         : STORED_FILE_ID_PREFIX +
           sha256(
@@ -66,7 +69,7 @@ export class ConversationMessageFiles implements MessageFilesContract {
               media_type,
               sha256(contents),
             ]),
-          );
+          ));
     const target = join(folder, stored_file_id);
     const temporary = join(folder, '.' + randomUUID().replaceAll('-', ''));
     try {

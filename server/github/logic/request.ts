@@ -1,5 +1,6 @@
-import { Kind, parse, valueFromASTUntyped, visit as visit_graphql } from 'graphql';
-import type { ArgumentNode, DocumentNode } from 'graphql';
+import { valueFromASTUntyped, visit as visit_graphql } from 'graphql';
+import type { ArgumentNode } from 'graphql';
+import { graphql_document, mutations } from '../../core/graphql.ts';
 
 /** GitHub hosts that take the login. A request to another host goes out without one. */
 export const LOGIN_HOSTS: ReadonlySet<string> = new Set([
@@ -18,7 +19,7 @@ export interface RefUpdate {
 export interface GitHubRequest {
   readonly host: string;
   readonly method: string;
-  /** Path and query. */
+  /** Path and query, as `plain_path` gives them. */
   readonly path: string;
 }
 /** Which part of a body the check needs before the request can go on. */
@@ -32,6 +33,8 @@ export interface JudgedRequest {
   /** What GitHub calls the actions: `createIssue`, or `POST /repos/{owner}/{repo}/issues`. */
   readonly actions: readonly string[];
   readonly updates: readonly RefUpdate[];
+  /** Nobody can say what this does, so no choice for a line of the list fits it. */
+  readonly unclear: boolean;
 }
 
 export function needed_body({ host, method, path }: GitHubRequest): NeededBody {
@@ -45,8 +48,7 @@ export function needed_body({ host, method, path }: GitHubRequest): NeededBody {
 }
 
 export function repository_of({ host, path }: GitHubRequest): string | null {
-  // GitHub also takes the two names with encoded letters.
-  const name = decoded(path.split('?')[0]!);
+  const name = path.split('?')[0]!;
   const match =
     host === 'github.com'
       ? /^\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/|$)/.exec(name)
@@ -79,6 +81,7 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
     repository_id,
     actions: [],
     updates: [],
+    unclear: false,
   });
   if (method === 'GET' || method === 'HEAD') return read();
   if (GIT_HOSTS.has(host)) {
@@ -94,13 +97,15 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
         repository_id,
         actions: [],
         updates: updates ?? [],
+        unclear: updates === null,
       };
     }
     // Files of Git LFS go up before the push, and nothing uses them until the push that asks.
     if (/\/info\/lfs\/(?:objects\/batch|locks\/verify)$/.test(name)) return read();
   }
-  if (host === 'api.github.com' && name === '/graphql') {
-    const actions = path === name ? mutations(json(body)?.query) : null;
+  // GitHub also takes this name with capitals.
+  if (host === 'api.github.com' && /^\/graphql/i.test(name)) {
+    const actions = path === '/graphql' ? mutations(json(body)?.query) : null;
     if (actions?.length === 0) return read(null);
     return {
       kind: 'api',
@@ -108,6 +113,7 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
       repository_id,
       actions: actions ?? [],
       updates: [],
+      unclear: actions === null,
     };
   }
   if (host === 'api.github.com' && /^\/markdown(?:\/raw)?$/.test(name)) return read();
@@ -117,7 +123,31 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
     repository_id,
     actions: [`${method} ${name}`],
     updates: [],
+    // The pages of GitHub have addresses that nobody described, and a text that is not JSON can hold
+    // fields that this cannot see.
+    unclear:
+      (GIT_HOSTS.has(host) && !name.includes('/info/lfs/')) ||
+      (body !== null && body.length > 0 && json(body) === null),
   };
+}
+
+/**
+ * The text that goes to GitHub in place of `body`, or null when the text goes as it came. A field
+ * that is there two times has one value after this, and GitHub gets the one that was judged.
+ */
+export function judged_text(
+  request: GitHubRequest,
+  judged: JudgedRequest,
+  body: Buffer,
+): Buffer | null {
+  if (needed_body(request) !== 'json' || judged.unclear || body.length === 0) return null;
+  const value = json(body);
+  // `/markdown/raw` takes plain text.
+  if (value === null) return null;
+  const { query, variables, operationName } = value;
+  return Buffer.from(
+    JSON.stringify(request.path === '/graphql' ? { query, variables, operationName } : value),
+  );
 }
 
 /** GitHub's IDs in GraphQL: a short type, a line and a code. */
@@ -155,7 +185,9 @@ export function graphql_facts(body: Buffer | null): {
 function literal({ name, value }: ArgumentNode): [string, unknown] {
   return [name.value, valueFromASTUntyped(value)];
 }
-function json(body: Buffer | null): { query?: unknown } | null {
+function json(
+  body: Buffer | null,
+): { query?: unknown; variables?: unknown; operationName?: unknown } | null {
   try {
     const value: unknown = body && JSON.parse(body.toString('utf8'));
     return typeof value === 'object' ? value : null;
@@ -164,38 +196,16 @@ function json(body: Buffer | null): { query?: unknown } | null {
   }
 }
 
-function graphql_document(query: unknown): DocumentNode | null {
-  if (typeof query !== 'string') return null;
-  try {
-    return parse(query, { noLocation: true });
-  } catch {
-    return null;
-  }
+function line_size(bytes: Buffer, at: number): number | null {
+  const digits = bytes.toString('latin1', at, at + 4);
+  return /^[0-9a-f]{4}$/i.test(digits) ? Number.parseInt(digits, 16) : null;
 }
-/** The changes that a GraphQL text asks for. Null means that the text is not clear. */
-export function mutations(query: unknown): string[] | null {
-  const document = graphql_document(query);
-  if (document === null) return null;
-  const found: string[] = [];
-  for (const definition of document.definitions) {
-    if (definition.kind === Kind.FRAGMENT_DEFINITION) continue;
-    if (definition.kind !== Kind.OPERATION_DEFINITION) return null;
-    if (definition.operation === 'query') continue;
-    for (const selection of definition.selectionSet.selections) {
-      // A fragment can hold changes that this does not follow.
-      if (selection.kind !== Kind.FIELD) return null;
-      found.push(selection.name.value);
-    }
-  }
-  return found;
-}
-
 /** Where the list of branches in a push ends, or null when more bytes must come first. */
 export function push_header_length(bytes: Buffer): number | null {
   let at = 0;
   while (at + 4 <= bytes.length) {
-    const size = Number.parseInt(bytes.toString('latin1', at, at + 4), 16);
-    if (!Number.isInteger(size)) return bytes.length;
+    const size = line_size(bytes, at);
+    if (size === null) return bytes.length;
     if (size === 0) return at + 4;
     at += Math.max(size, 4);
   }
@@ -206,9 +216,9 @@ export function ref_updates(bytes: Buffer): RefUpdate[] | null {
   const updates: RefUpdate[] = [];
   let at = 0;
   while (at + 4 <= bytes.length) {
-    const size = Number.parseInt(bytes.toString('latin1', at, at + 4), 16);
+    const size = line_size(bytes, at);
     if (size === 0) return updates;
-    if (!Number.isInteger(size) || size < 4 || at + size > bytes.length) return null;
+    if (size === null || size < 4 || at + size > bytes.length) return null;
     const line = bytes.toString('utf8', at + 4, at + size).split('\0')[0]!;
     at += size;
     if (line.startsWith('shallow ')) continue;

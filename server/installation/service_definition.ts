@@ -152,7 +152,9 @@ function home_unit(root: string, environment: readonly string[], private_tmp: bo
     working_directory_line(root),
     ...environment,
     'ExecStart=' + unit_command([join(root, 'app/bin/panels-launcher'), 'serve']),
-    'KillMode=control-group',
+    // The home ends its own processes in order. A signal from systemd to each of them would end a
+    // sign-in renewal before the program of an agent saves it.
+    'KillMode=mixed',
     ...restart_lines(RESTART.home),
     'NoNewPrivileges=yes',
     ...(private_tmp ? [PRIVATE_TMP] : []),

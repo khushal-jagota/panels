@@ -8,6 +8,7 @@ import { NotTaken } from '../../core/http/not_taken.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import { origin_conversation } from '../../request_cards/origin.ts';
 import type {
+  CloudAccount,
   ConnectAttempt,
   ConnectionAccount,
   ConnectStarted,
@@ -16,13 +17,14 @@ import type { ConnectionCard } from '../../shared/conversationView.ts';
 import type { ConnectionCards } from '../cards/index.ts';
 import { CHECK_INTERVAL_SECONDS, CONNECT_ATTEMPT_SECONDS } from '../configuration.ts';
 import type { ConnectorAuth, ConnectorClient, ConnectorLogin } from '../connector/client.ts';
-import type { SignInAsked } from '../contracts.ts';
+import type { ForTheHomeOnly, SignInAsked } from '../contracts.ts';
 import type { Permissions } from '../permissions/index.ts';
 import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
 import type { Logins } from './logins.ts';
 import { own_account_id } from './logic/account_identity.ts';
-import type { NewLogin, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
+import { is_same_login, signed_in_again } from './logic/made_for.ts';
+import type { NewLogin, SignInState, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
 
 interface Attempt {
   readonly sign_in: StartedSignIn;
@@ -46,6 +48,7 @@ export interface AccountsRuntime {
   now(): number;
   /** What a service is called, and its MCP address when it signs in through one. */
   service(service: string): { name: string; mcp_address: string | null; google: boolean };
+  home_only(service: string): ForTheHomeOnly | undefined;
   /** By its ID in the connector. */
   renewable_logins(): ReadonlyMap<string, { ends_at: number; lifetime: number }>;
   seal(text: string): string;
@@ -67,6 +70,7 @@ export class Accounts {
     return database.read((sql) =>
       data
         .list_accounts(sql)
+        .filter((row) => !this.runtime.home_only(row.service))
         .map((row) =>
           data.public_account(
             row,
@@ -74,6 +78,28 @@ export class Accounts {
             permissions.scripts(sql, row.account_id),
           ),
         ),
+    );
+  }
+  /**
+   * The ID that the service gives this person, for Google the address. It outlives the account. If
+   * the service gives none, each sign-in is somebody new. A renewal of the login is no sign-in.
+   */
+  person(row: AccountRow): string {
+    return row.provider_account_id ?? row.connector_id ?? row.account_id;
+  }
+  /** The accounts that only the home uses. No agent sees them. */
+  cloud(): CloudAccount[] {
+    return this.runtime.database.read((sql) =>
+      data.list_accounts(sql).flatMap((row) => {
+        const own = this.runtime.home_only(row.service);
+        if (!own) return [];
+        const { account_id, service, service_name, name, state } = row;
+        return {
+          ...{ account_id, service, service_name, name, state },
+          task_count: own.task_count(sql, account_id),
+          billing_address: own.billing_address,
+        };
+      }),
     );
   }
   show(account_id: string): ConnectionAccount {
@@ -88,25 +114,38 @@ export class Accounts {
   }
   /** An agent names an account by its ID, its address or its service. */
   find(named: string): AccountRow {
-    return this.runtime.database.read((sql) => data.resolve_account(sql, named));
+    const rows = this.runtime.database.read(data.list_accounts);
+    return data.named_account(
+      rows.filter((row) => !this.runtime.home_only(row.service)),
+      named,
+    );
+  }
+  /** For the home itself, which already has the ID. */
+  read(account_id: string): AccountRow {
+    return this.runtime.database.read((sql) => data.read_account(sql, account_id));
   }
   /**
    * Renews each of these accounts when less than half of its time is left, so that a copy of its
    * login on another machine works for long after the home goes away.
    */
   async renew_early(account_ids: ReadonlySet<string>): Promise<void> {
-    const { database, client } = this.runtime;
+    const { database, client, cards } = this.runtime;
     const logins = this.runtime.renewable_logins();
     for (const row of database.read(data.list_accounts)) {
       const login = row.state === 'active' && logins.get(row.connector_id!);
       if (!login || !account_ids.has(row.account_id)) continue;
       if (login.ends_at - this.runtime.now() * 1000 >= login.lifetime / 2) continue;
       try {
-        await this.runtime.logins.heard(
-          row,
-          await client.renew(row.connector_service, row.connector_id!, login.ends_at),
+        // Each on its own, so that a pause of the home waits for one login and not for all.
+        await cards.shield_operation(async () =>
+          this.runtime.logins.heard(
+            row,
+            await client.renew(row.connector_service, row.connector_id!, login.ends_at),
+          ),
         );
       } catch (error) {
+        // The copy of a move already has this login, and a renewal here can end it there.
+        if (error instanceof NotTaken) return;
         console.warn('one login was not renewed early', row.service, String(error));
       }
     }
@@ -205,13 +244,18 @@ export class Accounts {
   }
   /** The person can close the app before they type the code, and the sign-in must still count. */
   private async follow(attempt_id: string): Promise<void> {
+    const { expires_at } = this.attempts.get(attempt_id)!.sign_in.started;
+    let last_fault = '';
     for (;;) {
       await delay(FOLLOW_MILLISECONDS, undefined, { ref: false });
       try {
         if ((await this.attempt(attempt_id)).state !== 'waiting') return;
       } catch (error) {
-        console.warn('a sign-in did not finish', error instanceof Error ? error.name : '');
-        return;
+        if (expires_at <= this.runtime.now()) return;
+        // The next look can work. The same fault is told once.
+        const fault = error instanceof Error ? error.name : '';
+        if (fault !== last_fault) console.warn('a look at a sign-in failed', fault);
+        last_fault = fault;
       }
     }
   }
@@ -285,12 +329,23 @@ export class Accounts {
   private async finish_attempt(attempt: Attempt): Promise<void> {
     const { sign_in, service, target } = attempt;
     const { attempt_id } = sign_in.started;
-    const answer = await sign_in.poll();
+    const answer = await sign_in.poll().catch((error: unknown): SignInState => {
+      if (sign_in.started.expires_at > this.runtime.now()) throw error;
+      return { state: 'timed_out' };
+    });
     if (answer.state === 'waiting') return;
-    if (answer.state === 'approved') {
+    if (answer.state !== 'approved') {
+      attempt.result = { attempt_id, account_id: null, ...answer };
+      return;
+    }
+    try {
       const { account_id } = await this.adopt(service, target, answer.login);
       attempt.result = { attempt_id, state: 'connected', account_id };
-    } else attempt.result = { attempt_id, account_id: null, ...answer };
+    } catch (error) {
+      // The service gives its approval only one time, so another look brings nothing.
+      console.warn('an approved sign-in was not saved', error instanceof Error ? error.name : '');
+      attempt.result = { attempt_id, state: 'failed', account_id: null };
+    }
   }
   /** The browser comes back from the service. */
   async finish_sign_in(
@@ -320,21 +375,23 @@ export class Accounts {
   private async adopt(
     service: string,
     target: string | null,
-    { connector_service, mcp_address, setup, login_id, auth_type, own_login }: NewLogin,
+    { connector_service, mcp_address, setup, login_id, person, auth_type, own_login }: NewLogin,
   ): Promise<ConnectionAccount> {
     const { client, database, cards, permissions, now } = this.runtime;
     const known = this.runtime.service(service);
-    const login = await client.login(login_id);
-    if (mcp_address) await client.read_mcp_tools(connector_service, login.id);
-    const provider_account_id = own_account_id(login);
+    const login = login_id === null ? null : await client.login(login_id);
+    if (login && mcp_address) await client.read_mcp_tools(connector_service, login.id);
+    const provider_account_id = login ? own_account_id(login) : (person ?? null);
     const next = {
       connector_service,
       mcp_address,
-      connector_id: login.id,
+      connector_id: login_id,
       provider_account_id,
       // People and agents choose between accounts of a program by the name that the service knows.
-      name: provider_account_id && (own_login === null ? login.displayName : provider_account_id),
-      auth_type: auth_type ?? login.authType,
+      name:
+        provider_account_id &&
+        (login && own_login === null ? login.displayName : provider_account_id),
+      auth_type: auth_type ?? login!.authType,
       sealed_setup: setup && this.runtime.seal(JSON.stringify(setup)),
       sealed_login: own_login && this.runtime.seal(own_login),
     };
@@ -362,23 +419,20 @@ export class Accounts {
     const stopped = database.write((tx) => {
       const { current, is_same } = account_of(of_service(tx));
       if (!current || is_same) return null;
-      permissions.end_trust(tx, current.account_id);
       data.stop_account(tx, current.account_id, now());
       return current.account_id;
     });
-    if (stopped)
-      await cards.close_for_account(
-        stopped,
-        `The User signed in to ${known.name} again, and it can be another account. So this did not happen. Look at the account before you ask again.`,
-      );
+    if (stopped) await cards.close_for_account(stopped, signed_in_again(known.name));
+    const script = this.runtime.home_only(service)?.script;
     const { row, replaced } = database.write((tx) => {
-      const { current } = account_of(of_service(tx));
+      const { current, is_same } = account_of(of_service(tx));
       if (current) {
+        // Here, because the User can still answer a card until the last one is closed.
+        if (!is_same) permissions.end_trust(tx, current.account_id);
         data.use_login(tx, current.account_id, next, now());
-        return {
-          row: data.read_account(tx, current.account_id),
-          replaced: current.connector_id === login.id ? null : current,
-        };
+        if (script) permissions.approve_built_in(tx, current.account_id, script, 'everything');
+        const row = data.read_account(tx, current.account_id);
+        return { row, replaced: is_same_login(current, row) ? null : current };
       }
       const created = {
         account_id: randomUUID(),
@@ -393,6 +447,7 @@ export class Accounts {
         updated_at: now(),
       };
       data.insert_account(tx, created);
+      if (script) permissions.approve_built_in(tx, created.account_id, script, 'everything');
       return { row: created, replaced: null };
     });
     if (replaced) {
@@ -427,7 +482,17 @@ export class Accounts {
     return await this.runtime.cards.shield_operation(async () => {
       const row = this.runtime.database.read((sql) => data.read_account(sql, account_id));
       // Nothing can use it from now on, also if the connector does not answer.
-      this.runtime.database.write((tx) => data.stop_account(tx, account_id, this.runtime.now()));
+      this.runtime.database.write((tx) => {
+        const task_count = this.runtime.home_only(row.service)?.task_count(tx, account_id) ?? 0;
+        // A person who can never sign in again must still get rid of the account.
+        if (task_count > 0 && data.read_account(tx, account_id).state === 'active')
+          throw new PlannerError(
+            'validation',
+            `${task_count} ${task_count === 1 ? 'Ticket still uses' : 'Tickets still use'} this account. You can disconnect it after their cloud computers are deleted.`,
+            { task_count },
+          );
+        data.stop_account(tx, account_id, this.runtime.now());
+      });
       if (row.connector_id) {
         const logins = await this.runtime.client.logins();
         const login = logins.find(({ id }) => id === row.connector_id);
@@ -455,23 +520,45 @@ export class Accounts {
   /** A home without accounts does not start the connector, except after a restore. */
   async check(restored = false): Promise<void> {
     const { database, client, now } = this.runtime;
-    if (!restored && database.read((sql) => data.list_accounts(sql)).length === 0) return;
+    const [own, others] = [[] as AccountRow[], [] as AccountRow[]];
+    for (const row of database.read(data.list_accounts))
+      (this.runtime.home_only(row.service) ? own : others).push(row);
+    await Promise.all(own.map((row) => this.check_own(row)));
+    if (!restored && others.length === 0) return;
+    const named = new Set(database.read(data.list_accounts).map((row) => row.connector_id));
     const saved = await client.logins();
     await this.settle_unnamed_logins(saved);
     const logins = new Map(saved.map((login) => [login.id, login]));
     const rows = database.read((sql) =>
-      data.list_accounts(sql).filter((row) => row.state === 'active'),
+      data
+        .list_accounts(sql)
+        .filter((row) => row.state === 'active' && !this.runtime.home_only(row.service)),
     );
     for (const row of rows) {
       const login = row.connector_id ? logins.get(row.connector_id) : undefined;
+      // The User signed in after the list was made, so the list says nothing about this login.
+      if (!login && !named.has(row.connector_id)) continue;
       if (!login || login.status !== 'active') {
-        this.runtime.database.write((tx) => data.stop_account(tx, row.account_id, now()));
+        await this.runtime.logins.stop(row);
         continue;
       }
       if (row.checked_at !== null && row.checked_at > now() - CHECK_INTERVAL_SECONDS) continue;
       await this.check_account(row, login).catch((error: unknown) =>
         console.warn('one connection check did not finish', row.service, String(error)),
       );
+    }
+  }
+  /** The connector does not renew this login. Without an answer, the next hour tries again. */
+  private async check_own(row: AccountRow): Promise<void> {
+    const { renew_after_seconds } = this.runtime.home_only(row.service)!;
+    const { logins, now } = this.runtime;
+    if (row.state !== 'active') return;
+    if (row.checked_at !== null && row.checked_at > now() - renew_after_seconds) return;
+    try {
+      const next = await logins.next(row);
+      if (next) await logins.check(next.row);
+    } catch (error) {
+      console.warn('one connection check did not finish', row.service, String(error));
     }
   }
   /**

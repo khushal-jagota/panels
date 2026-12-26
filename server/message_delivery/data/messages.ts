@@ -27,6 +27,7 @@ import {
 } from '../../conversation/contracts.ts';
 import type { ConversationEventPayload } from '../../conversation/events.ts';
 import { delivery_fate_json } from '../../conversation/http.ts';
+import { drop_page_answers } from '../../conversation/message_pages/data.ts';
 import { is_task_notice } from '../../conversation/logic/held_line.ts';
 import {
   message_content_from_stored,
@@ -155,6 +156,14 @@ export function conversations_with_queues(sql: ReadSql): string[] {
   return sql
     .all<{ conversation_id: string }>(
       "SELECT DISTINCT conversation_id FROM messages WHERE state='waiting' AND queue_order IS NOT NULL",
+    )
+    .map((row) => row.conversation_id);
+}
+/** Without the messages that wait for a person, because a Stop before them has no proof. */
+export function conversations_with_messages_to_deliver(sql: ReadSql): string[] {
+  return sql
+    .all<{ conversation_id: string }>(
+      "SELECT DISTINCT conversation_id FROM messages WHERE conversation_id IS NOT NULL AND state='waiting' AND queue_order IS NOT NULL AND json_extract(payload,'$.stop_unconfirmed') IS NULL",
     )
     .map((row) => row.conversation_id);
 }
@@ -754,6 +763,7 @@ function tell_of_outcome(
     (state === 'refused' || state === 'discarded')
   ) {
     tell_the_sender_it_failed(tx, before, state, reason, now);
+    if (before.sender_kind === 'owner') drop_page_answers(tx, message_id);
     // A message that the User withdrew has no reason.
     if (state === 'refused' || reason !== null) push_refused_reply(tx, before.message_order);
   }

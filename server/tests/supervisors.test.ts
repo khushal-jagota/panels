@@ -110,6 +110,13 @@ test('The Boss and a Manager are found from their own chats, and each sender has
       expect(() => ask(caller, 'GET', '/managers/chief/page')).not.toThrow();
       // The one refresh of figures that an agent can start.
       expect(() => ask(caller, 'POST', '/agent-accounts/refresh')).not.toThrow();
+      // An agent sets a wait for its own checks. The rest of GitHub stays closed to it.
+      expect(() => ask(caller, 'POST', '/github/check-waits')).not.toThrow();
+      for (const [method, route] of [
+        ['GET', '/github/repositories'],
+        ['POST', '/github/projects'],
+      ] as const)
+        expect(() => ask(caller, method, route), route).toThrow('does not stand above');
       expect(() => ask(caller, 'POST', '/conversation/usage/refresh')).toThrow(
         'does not stand above',
       );

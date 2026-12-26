@@ -10,6 +10,7 @@ import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import { healthy } from '../environments/updates/installer/health.ts';
 import { installer_test_mode } from '../environments/updates/installer/configuration.ts';
 import { HOME_HEALTH_TIMEOUT_SECONDS, MOVED_HOME_HEALTH_TIMEOUT_SECONDS } from './configuration.ts';
+import { remove_service_manager_comeback } from '../executor/machine/runtime/service_manager_comeback.ts';
 import {
   create_linux_home_service,
   linux_home_control,
@@ -70,6 +71,8 @@ export async function production_home_dependencies(
     node_executable,
     uid,
     command,
+    ...(system === 'linux' &&
+      !installer_test_mode(environment) && { remove_comeback: remove_service_manager_comeback }),
     extract: (archive, destination, digest, revision, scope) =>
       extract_app_archive(
         archive,

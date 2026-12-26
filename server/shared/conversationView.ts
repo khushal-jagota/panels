@@ -98,6 +98,8 @@ export interface PromptRowBody {
   mode: PromptDeliveryMode;
   sent_at_unix_milliseconds: number;
   worker_step?: ViewWorkerStepOpener;
+  /** Panels added this text from the memory, with so many pages. */
+  memory_pages?: number;
 }
 
 export interface ViewWorkerStepOpener {
@@ -419,7 +421,15 @@ export type ConnectionCard =
       before: ConnectionPermission;
       after: ConnectionPermission;
       tools: Array<{ tool: string; before: ToolChoice | null; after: ToolChoice }>;
-    });
+    })
+  | {
+      /** A Ticket in the cloud waits for the one setup of cloud computers. */
+      type: 'cloud_setup';
+      ticket_id: string;
+      ticket_title: string;
+      /** The agent of the Ticket. Its sign-in is the last step. */
+      backend_key: string;
+    };
 
 /** The home chooses the words of a card, so that each app says the same. */
 export interface ConnectionCardWords {
@@ -515,6 +525,8 @@ export type LinkedMedia = Record<
 
 export interface ConversationViewRow {
   linked_media?: LinkedMedia;
+  /** The places of the live pages in this message. The home keeps a copy of each one. */
+  pages?: number[];
   kind: 'row';
   key: string;
   row_kind: ViewRowKind;
@@ -684,6 +696,8 @@ export interface ConversationViewStatus {
   live_output: ViewLiveOutput | null;
   live_tool_key: string | null;
   live_tool_progress: ViewBodyReference | null;
+  /** "sequence:place" of each live page that has the User's answer. */
+  answered_pages: string[];
 }
 
 export interface ConversationViewSnapshot {

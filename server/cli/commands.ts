@@ -1,3 +1,4 @@
+import { self_improving_staff_is_shown } from '../memory/shown.ts';
 import { NO_FURTHER_REVIEW } from '../shared/identity.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 /** Runtime handlers load only after selection. */
@@ -56,10 +57,15 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   const by_path = new Map<string, CliCommand>([['', root]]);
   const group_audiences = new Map<string, Audience>();
-  const group = (path: string, description: string, audience: Audience | null = null) => {
+  const group = (
+    path: string,
+    description: string,
+    audience: Audience | null = null,
+    settings: { hidden?: boolean } = {},
+  ) => {
     const words = path.split(' ');
     const current = new CliCommand(words, description);
-    by_path.get(words.slice(0, -1).join(' '))!.addCommand(current);
+    by_path.get(words.slice(0, -1).join(' '))!.addCommand(current, settings);
     by_path.set(path, current);
     if (audience) group_audiences.set(path, audience);
     return current;
@@ -259,6 +265,44 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       json_output(),
     ],
   );
+
+  group(
+    'agent-sign-in',
+    'Sign in one time at the home for the agents of machines without their own sign-in.',
+    'data',
+  );
+  const SIGN_IN_AGENT = () => argument('backend', '<AGENT>', text, {});
+  command('agent-sign-in list', 'Show the agents that the home can keep a sign-in for.', [
+    json_output(),
+  ]);
+  command('agent-sign-in start', 'Print the link that the User opens to sign in.', [
+    SIGN_IN_AGENT(),
+    option('another_account', '--another-account', boolean, {
+      default: false,
+      description: 'Use another account than the last one.',
+    }),
+    json_output(),
+  ]);
+  command(
+    'agent-sign-in finish',
+    'Finish the sign-in with the address where the browser ended. Give it on stdin.',
+    [SIGN_IN_AGENT(), ...text_input('value'), json_output()],
+  );
+  command(
+    'agent-sign-in key',
+    'Test and save the key that the User made for one agent. Give it on stdin.',
+    [
+      SIGN_IN_AGENT(),
+      option('body_file', '--body-file <FILE>', readable_file, {
+        description: 'Read the key from this file, or - for stdin. Default: stdin.',
+      }),
+      json_output(),
+    ],
+  );
+  command('agent-sign-in sign-out', 'End the sign-in of the home for one agent.', [
+    SIGN_IN_AGENT(),
+    json_output(),
+  ]);
 
   group('service', 'Use the services that the User connected, such as mail or a calendar.', 'data');
   const SERVICE_ACCOUNT = () =>
@@ -514,6 +558,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('executor server-address', 'Check and save the HTTPS address of this machine’s server.', [
     option('url', '--url <URL>', text, { required: true }),
   ]);
+  command(
+    'executor link',
+    'Carry the requests of this machine over the link that its home opens.',
+    [
+      option('listen', '--listen <ADDRESS:PORT>', text, { required: true }),
+      option('socket', '--socket <PATH>', text, { required: true }),
+    ],
+  );
   command('executor run', 'Run the executor service for one registered machine.', [
     option('executor_id', '--executor-id <TEXT>', text, { required: true }),
     option('application_revision', '--application-revision <TEXT>', text, { required: true }),
@@ -832,6 +884,39 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       ],
     );
   }
+  group('watch', 'Look at connected services on a timer with a small script.', 'everyone');
+  const watchName = () => argument('name', '<NAME>', text);
+  command('watch guide', 'Read how to write a script, with an example.', [json_output()]);
+  command('watch list', 'List your scripts, and the reads of all scripts by service.', [
+    json_output(),
+  ]);
+  command('watch show', 'Read one script with its memory and its last test.', [
+    watchName(),
+    json_output(),
+  ]);
+  command('watch save', 'Save a new script, or change its text or its timer.', [
+    watchName(),
+    option('file', '--file <FILE>', readable_file, {
+      description: 'Read the script from this file, or - for stdin.',
+    }),
+    option('every', '--every <MINUTES>', integer(1), {
+      description: 'Minutes between two looks. The shortest timer is 1.',
+    }),
+    json_output(),
+  ]);
+  command('watch test', 'Run a script one time. It wakes nobody and saves nothing.', [
+    watchName(),
+    option('memory', '--memory <JSON>', text, {
+      description: 'Use this memory for the test. Default: the saved memory.',
+    }),
+    json_output(),
+  ]);
+  command('watch on', 'Put a script with a good test on its timer.', [watchName(), json_output()]);
+  command('watch off', 'Take a script off its timer. It keeps its memory.', [
+    watchName(),
+    json_output(),
+  ]);
+  command('watch delete', 'Delete a script and its memory.', [watchName(), json_output()]);
   group('measure-source', 'Configure measure sources and their runs.', 'data');
   command('measure-source create', 'Create a measure source from a JSON definition.', [
     json_input(),
@@ -931,6 +1016,19 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       default: false,
       description: 'Read the page for The Boss.',
     }),
+    json_output(),
+  ]);
+
+  group('memory', 'Use the memory of this Regular Staff (GBrain), when it is on.', 'everyone', {
+    hidden: !self_improving_staff_is_shown(),
+  });
+  command('memory commands', 'List the commands of GBrain, or show one with its fields.', [
+    argument('name', '[NAME]', text, {}),
+    json_output(),
+  ]);
+  command('memory use', 'Run one command of GBrain with its fields as a JSON object.', [
+    argument('name', '<NAME>', text, { required: true }),
+    json_input(),
     json_output(),
   ]);
 
@@ -1154,7 +1252,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'send-message',
-    'Send one message to the User, The Boss, a Ticket, or a Manager.',
+    'Send one message to the User, The Boss, a Ticket, or a Manager. HTML in a message to the User runs in the chat, as in a proposal: a complete `<div>...</div>` that starts on its own line, or `![Name](/files/.../page.html)` alone on its line. The home keeps a copy with the local pictures. A form with `data-answers` sends what the User chose back as one message, once for each page. HTML in a code block stays code.',
     [
       option('owner', '--owner', boolean, { default: false, description: 'Send to the User.' }),
       option('chief', '--chief', boolean, {
@@ -1195,7 +1293,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   });
 
   const skill_change_help =
-    "The User can edit skills directly. The Boss must first get the User's explicit approval in chat for the exact change. If the proposal changes, The Boss must ask again. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
+    "The User can edit skills directly. The Boss must first get the User's explicit approval in chat for the exact change. If the proposal changes, The Boss must ask again. The User can give The Boss a lasting permission to change skills without this approval. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
   const worker_type_save_help =
     "A save also writes the skill of the Worker type. The Boss and Managers must first get the User's explicit approval in chat for the exact change. If the change is different after that, ask again. The one exception is a message from the Proposal part of a Worker type page: The Boss answers it with structure answer. The server does not check consent. Only the User and The Boss can delete a Worker type.";
   const skill_change_command = (
@@ -1437,7 +1535,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('account', '--account <NAME>', text, {
         description:
-          'Account of the backend, by name (panels account list). Default: the saved one.',
+          'Account of the backend, by name (panels account list). Default: the saved one, or the first one on a cloud computer.',
       }),
       json_output(),
     ],

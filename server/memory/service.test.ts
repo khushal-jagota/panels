@@ -1,0 +1,468 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test, vi } from 'vitest';
+import { CHIEF } from '../core/contracts.ts';
+import type {
+  MacSourceState,
+  MemoryActivity,
+  MemoryChoices,
+  MemoryProblem,
+  Talk,
+} from './contracts.ts';
+import { SilentModel, type BrainSettings } from './brain/brain.ts';
+import { DiskIsFull } from './brain/programs.ts';
+import { TooLittleRam } from './brain/ram.ts';
+import { MemoryFolder } from './folder.ts';
+import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
+
+const CHOICES: WantedChoices = {
+  enabled: true,
+  only_my_taste: false,
+  notes_model: { backend_key: 'first', model_id: null },
+  memory_model: { backend_key: 'first', model_id: null },
+  days_between_nights: 2,
+  time_zone: 'UTC',
+  setup_step: null,
+  brings_at_start: true,
+  brings_with_messages: true,
+  suggests_claims: false,
+};
+// Risk: the night starts while agents work, never starts, or starts without a model.
+// Risk: claims stay in Review after the switch is off, or a failed answer loses its claim.
+// Risk: a change waits until many claims are read, or that read brings judged claims back.
+test('the night waits for a quiet moment until five, and for the models', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
+  vi.useFakeTimers();
+  let now = '2026-03-01T12:00:00Z';
+  let agents_work = true;
+  let has_models = true;
+  let activity: MemoryActivity = 'off';
+  const night = vi.fn(async () => ({ completed: true, healthy: true }));
+  const save_waiting_claims = vi.fn();
+  const found = [7, 8].map((id) => ({ id, text: `Claim ${id}` }));
+  let claims_read = Promise.resolve(found);
+  const run = vi.fn(async () => void (activity = 'on'));
+  const folder = new MemoryFolder(join(root, 'planner.db'));
+  const memory = new MemoryService({
+    folder,
+    brain: {
+      available: true,
+      get activity() {
+        return activity;
+      },
+      check_ram: async () => {},
+      run,
+      stop: async () => void (activity = 'off'),
+      night,
+      claims: () => claims_read,
+      judge: async ({ id }: { id: number }) => {
+        if (id === 8) throw new Error('no answer');
+        return true;
+      },
+    },
+    agents: {
+      options: async () => [{ backend_key: 'first' }],
+      models: async () => ({ models: has_models ? {} : null, problem: null }),
+      start: async () => ({ address: '', key: '' }),
+      stop: async () => {},
+    },
+    search: { refused: false, stop: async () => {} },
+    mac: { settle: async () => {}, macs: () => [], close: () => {} },
+    agents_work: () => agents_work,
+    works_without: () => false,
+    now: () => new Date(now),
+    announce: () => {},
+    save_waiting_claims,
+  } as unknown as MemoryServiceOptions);
+  const nights_at = async (time: string) => {
+    now = time;
+    await vi.advanceTimersByTimeAsync(60_000);
+    await memory.settled();
+    return night.mock.calls.length;
+  };
+  try {
+    memory.start();
+    await memory.change(CHOICES);
+    expect(await nights_at('2026-03-01T23:00:00Z')).toBe(0);
+    expect(await nights_at('2026-03-02T04:59:00Z')).toBe(0);
+    expect(await nights_at('2026-03-02T05:00:00Z')).toBe(1);
+    agents_work = false;
+    expect(folder.read_state()?.next_night).toBe('2026-03-04');
+    expect(await nights_at('2026-03-04T00:59:00Z')).toBe(1);
+    has_models = false;
+    expect(await nights_at('2026-03-04T01:00:00Z')).toBe(1);
+    has_models = true;
+    // The first check finds the models, and the next one starts the night.
+    await nights_at('2026-03-04T01:01:00Z');
+    expect(await nights_at('2026-03-04T01:02:00Z')).toBe(2);
+    expect(save_waiting_claims).not.toHaveBeenCalled();
+    await memory.change({ suggests_claims: true });
+    await memory.settled();
+    expect(save_waiting_claims).toHaveBeenLastCalledWith(
+      found.map((claim) => ({ ...claim, problem: null })),
+    );
+    let end_read = () => {};
+    claims_read = new Promise((resolve) => (end_read = () => resolve(found)));
+    run.mockClear();
+    await memory.change({ time_zone: 'Europe/Paris' });
+    await memory.change({ time_zone: 'UTC' });
+    memory.judge([7, 8, 9], true);
+    expect(memory.claims()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run).toHaveBeenCalledTimes(2);
+    end_read();
+    await memory.settled();
+    expect(memory.claims()).toEqual([{ ...found[1], problem: 'This did not work. Try again.' }]);
+    await memory.change({ suggests_claims: false });
+    expect(save_waiting_claims).toHaveBeenLastCalledWith([]);
+    await memory.settled();
+    expect(() => memory.claims()).toThrow();
+  } finally {
+    vi.useRealTimers();
+    await memory.close({ deadline: 0 });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Risk: the memory reads before the person turns it on, or a failed setup hides its cause or stays on.
+// Risk: an unknown time zone is saved, and then each check of the night throws.
+// Risk: an old page changes one thing, and its old choices come back with it.
+// Risk: a key that the service refuses is saved, so the person sees the fault much later or never.
+test('the setup starts nothing before the last step, and a failed one names the agent', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
+  let activity: MemoryActivity = 'off';
+  let problem: MemoryProblem | null = { kind: 'did_not_answer', agent_label: 'First' };
+  let refusal: Error | null = null;
+  let ram_refusal: Error | null = null;
+  const run = vi.fn(async ({ asks_models }: BrainSettings) => {
+    if (asks_models && refusal) throw refusal;
+    activity = 'on';
+  });
+  const agents_start = vi.fn(async () => ({ address: '', key: '' }));
+  const folder = new MemoryFolder(join(root, 'planner.db'));
+  const memory = new MemoryService({
+    folder,
+    brain: {
+      available: true,
+      get activity() {
+        return activity;
+      },
+      check_ram: async () => {
+        if (ram_refusal) throw ram_refusal;
+      },
+      run,
+      stop: async () => void (activity = 'off'),
+    },
+    agents: {
+      options: async () => [{ backend_key: 'first', label: 'First' }],
+      did_not_answer: () => ({ kind: 'did_not_answer', agent_label: 'First' }),
+      models: async () => ({ models: {}, problem: null }),
+      check: async () => problem,
+      start: agents_start,
+      stop: async () => {},
+    },
+    search: {
+      refused: false,
+      check: async ({ key }: { key: string }) => {
+        if (key === 'wrong') throw new Error('refused');
+      },
+      start: async () => ({ service: 'voyage', key: 'pass', address: '' }),
+      stop: async () => {},
+    },
+    mac: { settle: async () => {}, macs: () => [], close: () => {} },
+    has_mac_helper: false,
+    agents_work: () => true,
+    now: () => new Date(),
+    announce: () => {},
+  } as unknown as MemoryServiceOptions);
+  const change = async (...change: Parameters<MemoryService['change']>) => {
+    await memory.change(...change);
+    await memory.settled();
+    return memory.view();
+  };
+  try {
+    const half = { ...CHOICES, enabled: false, memory_model: null, setup_step: 'search' } as const;
+    memory.start();
+    await change(half);
+    await expect(
+      change({ ...half, setup_step: 'on' }, { service: 'openai', key: 'wrong' }),
+    ).rejects.toThrow();
+    await expect(change({ time_zone: 'Mars/Base' })).rejects.toThrow('Mars/Base');
+    expect(folder.read_choices()).toEqual(half);
+    await change({ only_my_taste: true });
+    expect(folder.read_choices()).toEqual({ ...half, only_my_taste: true });
+    expect(await change(half, { service: 'openai', key: 'good' })).toMatchObject({
+      search_service: 'openai',
+      problem: null,
+      mac_sources: null,
+    });
+    const on = { ...CHOICES, setup_step: 'on' } as const;
+    expect(await change(on)).toMatchObject({
+      choices: { enabled: false, setup_step: 'on' },
+      problem,
+    });
+    expect((await change(half)).problem).toBe(null);
+    expect(run).not.toHaveBeenCalled();
+    expect(agents_start).not.toHaveBeenCalled();
+    // The room is looked at before an agent is asked.
+    ram_refusal = new TooLittleRam(1, 2);
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    expect(await change(on)).toMatchObject({
+      activity: 'off',
+      choices: { enabled: false, setup_step: 'on' },
+      problem: { kind: 'too_little_ram', free_bytes: 1, needed_bytes: 2 },
+    });
+    expect(run).not.toHaveBeenCalled();
+    ram_refusal = null;
+    // The agent answers us, and does not answer GBrain. Each new try names its own problem.
+    problem = null;
+    for (const [error, named] of [
+      [new DiskIsFull(), { kind: 'disk_is_full' }],
+      [new SilentModel('small'), { kind: 'did_not_answer', agent_label: 'First' }],
+      [new Error('no port'), { kind: 'did_not_start' }],
+    ] as const) {
+      refusal = error;
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+      expect(await change(on)).toMatchObject({
+        activity: 'off',
+        choices: { enabled: false, setup_step: 'on' },
+        problem: named,
+      });
+    }
+    refusal = null;
+    expect(await change(on)).toMatchObject({
+      activity: 'on',
+      choices: { enabled: true, setup_step: null },
+      problem: null,
+    });
+  } finally {
+    await memory.close({ deadline: 0 });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Risk: a switch does not hold, a memory that is off reads the conversation for each message, or a memory that hangs holds the message of the User.
+test('the two switches hold, and a memory that hangs holds no message', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
+  let activity: MemoryActivity = 'on';
+  let hangs = false;
+  let ticket_works_without = false;
+  const folder = new MemoryFolder(join(root, 'planner.db'));
+  const memory = new MemoryService({
+    folder,
+    brain: {
+      available: true,
+      get activity() {
+        return activity;
+      },
+      bring: (_talk: Talk, with_cards: boolean, limit: AbortSignal) =>
+        hangs
+          ? new Promise((_, reject) => limit.addEventListener('abort', () => reject(limit.reason)))
+          : Promise.resolve({ pages: 1, text: with_cards ? 'cards' : 'pages' }),
+    },
+    works_without: () => ticket_works_without,
+  } as unknown as MemoryServiceOptions);
+  let reads = 0;
+  const brings = (moment: Talk['moment']) =>
+    memory
+      .bring(() => {
+        reads++;
+        return { caller: CHIEF, talk: { conversation_id: 'c', moment, turns: [], brought: [] } };
+      })
+      .then((brought) => brought?.text ?? null);
+  const all = () => Promise.all([brings('start'), brings('after_compaction'), brings('message')]);
+  const { brings_at_start: _start, brings_with_messages: _messages, ...saved } = CHOICES;
+  const choose = (change: Partial<MemoryChoices>) =>
+    folder.write_choices({ ...saved, ...change } as MemoryChoices);
+  try {
+    // Saved before the switches were there.
+    choose({});
+    expect(await all()).toEqual(['cards', 'cards', 'pages']);
+    ticket_works_without = true;
+    expect(await all()).toEqual([null, null, null]);
+    ticket_works_without = false;
+    choose({ brings_at_start: false });
+    expect(await all()).toEqual(['pages', 'pages', 'pages']);
+    choose({ brings_with_messages: false });
+    expect(await all()).toEqual(['cards', 'cards', null]);
+    reads = 0;
+    choose({ enabled: false });
+    expect(await all()).toEqual([null, null, null]);
+    choose({ brings_at_start: false, brings_with_messages: false });
+    expect(await all()).toEqual([null, null, null]);
+    expect(reads).toBe(0);
+    choose({});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    hangs = true;
+    const began = performance.now();
+    expect(await brings('message')).toBeNull();
+    expect(performance.now() - began).toBeLessThan(1400);
+    reads = 0;
+    activity = 'off';
+    expect(await all()).toEqual([null, null, null]);
+    expect(reads).toBe(0);
+  } finally {
+    vi.restoreAllMocks();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Risk: the backup keeps an old copy, or a restored copy does not load, and nobody is told.
+test('the page names the day of a copy that is old or does not load, also when the memory is off', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
+  const folder = new MemoryFolder(join(root, 'planner.db'));
+  const copied_at = '2026-03-01T12:00:00.000Z';
+  let refusal = new Error('GBrain refuses the copy');
+  let model_problem: { readonly kind: 'no_model' } | null = null;
+  const memory = new MemoryService({
+    folder,
+    brain: {
+      available: true,
+      activity: 'off',
+      run: () => Promise.reject(refusal),
+      stop: async () => {},
+    },
+    agents: {
+      options: async () => [{ backend_key: 'first' }],
+      models: async () => ({ models: {}, problem: model_problem }),
+      start: async () => ({ address: '', key: '' }),
+      stop: async () => {},
+    },
+    search: { refused: false, stop: async () => {} },
+    mac: { settle: async () => {}, macs: () => [], close: () => {} },
+    agents_work: () => false,
+    now: () => new Date(),
+    announce: () => {},
+  } as unknown as MemoryServiceOptions);
+  const choices = { ...CHOICES, enabled: false };
+  const problem = async () => (await memory.view()).problem;
+  try {
+    await memory.change(choices);
+    expect(await problem()).toBeNull();
+    writeFileSync(folder.copy_failed_mark, '');
+    expect(await problem()).toEqual({ kind: 'old_copy', copied_at: null });
+    mkdirSync(folder.copy);
+    writeFileSync(
+      join(folder.copy, 'version.json'),
+      JSON.stringify({ gbrain_version: '1', copied_at }),
+    );
+    expect(await problem()).toEqual({ kind: 'old_copy', copied_at });
+    writeFileSync(folder.load_copy_mark, '');
+    await memory.change({ ...choices, enabled: true });
+    await memory.settled();
+    expect(await problem()).toEqual({ kind: 'did_not_start', copied_at });
+    refusal = new DiskIsFull();
+    model_problem = { kind: 'no_model' };
+    await memory.change({ ...choices, enabled: true });
+    await memory.settled();
+    expect(await problem()).toEqual({ kind: 'disk_is_full' });
+    refusal = new TooLittleRam(1, 2);
+    await memory.change({ ...choices, enabled: true });
+    await memory.settled();
+    expect(await problem()).toEqual({ kind: 'too_little_ram', free_bytes: 1, needed_bytes: 2 });
+    expect(folder.read_choices()).toMatchObject({ enabled: true });
+  } finally {
+    await memory.close({ deadline: 0 });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** A front with one Mac, which counts what it is asked. */
+async function with_mac(
+  use: (given: {
+    readonly memory: MemoryService;
+    readonly state: ReturnType<typeof vi.fn>;
+    readonly read: ReturnType<typeof vi.fn>;
+    minutes(count: number): Promise<void>;
+  }) => Promise<void>,
+) {
+  const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
+  vi.useFakeTimers();
+  let activity: MemoryActivity = 'off';
+  const state = vi.fn(async (): Promise<MacSourceState> => ({ kind: 'ready' }));
+  const read = vi.fn(async () => {});
+  const memory = new MemoryService({
+    folder: new MemoryFolder(join(root, 'planner.db')),
+    brain: {
+      available: true,
+      get activity() {
+        return activity;
+      },
+      check_ram: async () => {},
+      run: async () => void (activity = 'on'),
+      stop: async () => void (activity = 'off'),
+      read_mac: read,
+    },
+    agents: {
+      options: async () => [{ backend_key: 'first' }],
+      models: async () => ({ models: {}, problem: null }),
+      check: async () => null,
+      start: async () => ({ address: '', key: '' }),
+      stop: async () => {},
+    },
+    search: { refused: false, stop: async () => {} },
+    mac: {
+      macs: () => [{ machine_id: 'mac', name: 'Mac', is_away: false }],
+      settle: async () => {},
+      state,
+      show: async () => {},
+      address: async () => ({ port: 1, key: '' }),
+      close: () => {},
+    },
+    has_mac_helper: true,
+    agents_work: () => true,
+    now: () => new Date(),
+    announce: () => {},
+  } as unknown as MemoryServiceOptions);
+  try {
+    memory.start();
+    await use({
+      memory,
+      state,
+      read,
+      minutes: async (count) => {
+        await vi.advanceTimersByTimeAsync(count * 60_000);
+        await memory.settled();
+      },
+    });
+  } finally {
+    vi.useRealTimers();
+    await memory.close({ deadline: 0 });
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// Risk: the setup reads the messages of a person who did not turn the memory on.
+// Risk: the Mac still gives its messages after the person turned the source off.
+// Risk: a Mac that sleeps during a read looks broken, and its messages wait although it is back.
+test('a Mac is read only while the memory and its source are on, and one that sleeps is only away', () =>
+  with_mac(async ({ memory, state, read, minutes }) => {
+    await memory.change({ ...CHOICES, enabled: false, setup_step: 'search' });
+    memory.connect('imessage', 'mac');
+    await minutes(40);
+    expect(state).toHaveBeenCalled();
+    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'ready' });
+    expect(read).not.toHaveBeenCalled();
+    await memory.change({ ...CHOICES, setup_step: 'on' });
+    await minutes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+    await minutes(30);
+    expect(read.mock.calls.length).toBeGreaterThan(1);
+    // The Mac sleeps in the middle of a read, and comes back.
+    read.mockImplementationOnce(async () => {
+      state.mockResolvedValueOnce({ kind: 'away' });
+      throw new Error('The Mac went away');
+    });
+    await minutes(15);
+    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'away' });
+    await minutes(1);
+    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'ready' });
+    memory.connect('imessage', null);
+    state.mockClear();
+    read.mockClear();
+    await minutes(60);
+    expect(state).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect((await memory.view()).activity).toBe('on');
+  }));

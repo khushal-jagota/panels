@@ -71,6 +71,19 @@ describe("one row for each account", () => {
     const body = sendBodyFor({ message: { content: [], senderLabel: "owner", mode: "steer", messageId: "m", sentAtUnixMilliseconds: 1 },
       runsNow: { backendKey: "claude", accountId: null, model: "small", reasoningEffort: "high" }, selection: carriedRunSelection, conversationId: null });
     expect(body).toMatchObject({ backend_key: "claude", account_id: "claude", model: "small", reasoning_effort: "high" });
+
+    // On another machine the chosen agent, clicked again, is no choice, and a changed model names no account.
+    const own = input({ accountId: "acc_work" });
+    expect(applyComposerRunSelectionIntent(own, { intent: "choose_backend", row: "acc_work" })).toBeNull();
+    const changed = applyComposerRunSelectionIntent(own, { intent: "choose_model", model: "large", reasoningEffort: "high" });
+    expect(resolveComposerRunControls({ ...own, selection: changed }).carriedRunSelection).toEqual({ backendKey: "claude", model: "large", reasoningEffort: "high" });
+
+    // A cloud computer runs only the first account, and its menu names none. Without the account the same model looks unchanged.
+    const cloud = input({ backends: [card], accountId: "acc_work", runsOnFirstAccount: true });
+    for (const intent of [{ intent: "choose_backend", row: "claude" }, { intent: "choose_model", model: "small", reasoningEffort: "high" }] as const) {
+      const picked = resolveComposerRunControls({ ...cloud, selection: applyComposerRunSelectionIntent(cloud, intent) }).carriedRunSelection;
+      expect(picked).toEqual({ backendKey: "claude", accountId: "claude", model: "small", reasoningEffort: "high" });
+    }
   });
 
   it("keeps the name of a removed account, also when one account is left", () => {

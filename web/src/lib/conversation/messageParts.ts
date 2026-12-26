@@ -1,6 +1,9 @@
 import { line_reference, split_message_lines } from "../../../../server/shared/message_lines";
+import { is_page, message_pages, split_message_pages } from "../../../../server/shared/message_pages";
+import { open_html_start } from "../../../../server/tickets/logic/proposal_parts/content";
 import { appPageHash, appPreview, panelsOrigin } from "../appPreview";
 import { base64DecodedByteCount } from "../encoding";
+import type { ChatPage } from "../chatPages/chatPage";
 import { byteSizeText } from "../byteSize";
 import { conversationFileTarget, isManagedFile, previewHashHref, resolvePreview, targetFromHref } from "../filePreview";
 import { friendlyFileType } from "../../../../server/shared/fileTypes.ts";
@@ -38,6 +41,9 @@ export type MessagePart =
   | WordsPart
   | { part: "media"; items: MediaItem[] }
   | { part: "card"; card: CardItem }
+  | { part: "page"; page: ChatPage }
+  /** HTML that the agent still writes. */
+  | { part: "coming" }
   | { part: "upload" }
   | { part: "unfinished" };
 
@@ -101,6 +107,9 @@ function linkedPart(address: string, written: string, image: boolean, links: Lin
 function linePart(line: string, links: Links): MessagePart | null {
   if (!CARD_START.test(line)) return null;
   if (line.startsWith("![")) {
+    const only = line_reference(line);
+    const file = only?.image ? linkedPart(only.address, only.label, true, links) : null;
+    if (file?.part === "card" && file.card.icon === "page") return file;
     const items: MediaItem[] = [];
     // One line can hold several pictures, and they make one grid.
     for (const written of line.split(/(?<=\))\s*(?=!\[)/)) {
@@ -118,9 +127,21 @@ function linePart(line: string, links: Links): MessagePart | null {
   return /^[^\s<>[\]]+$/.test(bare) ? linkedPart(bare, "", false, links) : null;
 }
 
-function textParts(text: string, at: number, links: Links, growing: boolean): MessagePart[] {
-  const split = split_message_lines<MessagePart>(text, (line, last) =>
-    growing && last && UNFINISHED.test(line) ? { part: "unfinished" } : linePart(line, links));
+type TextOptions = { links: Links; growing: boolean; pages?: PageOptions; firstPlace: number };
+function textParts(source: string, at: number, { links, growing, pages, firstPlace }: TextOptions): MessagePart[] {
+  const text = growing && pages ? source.slice(0, open_html_start(source)) : source;
+  const coming = text.length < source.length;
+  const claim = (line: string, last: boolean): MessagePart | null =>
+    growing && !coming && last && UNFINISHED.test(line) ? { part: "unfinished" } : linePart(line, links);
+  const split = pages ? split_message_pages(text, claim, firstPlace).map((each) => {
+    if (typeof each === "string" || !is_page(each)) return each;
+    const { page, place } = each;
+    const name = plainLabel(page.label);
+    if ("html" in page) return { part: "page" as const, page: { name, place, html: page.html } };
+    if (growing || pages.kept.includes(place)) return { part: "page" as const, page: { name, place } };
+    return linkedPart(page.address, page.label, true, links) ?? `![${page.label}](${page.address})`;
+  }) : split_message_lines<MessagePart>(text, claim);
+  if (coming) split.push({ part: "coming" });
   if (split.length === 0) return [];
   // The words of a message that does not split keep their exact text, so a saved reading place stays valid.
   if (split.length === 1 && typeof split[0] === "string") return [{ part: "words", texts: [{ at, text }] }];
@@ -169,8 +190,14 @@ function piecePart(piece: Exclude<DrawnPiece, { piece: "text" }>, at: number, co
   return { part: "upload" };
 }
 
+export type PageOptions = {
+  /** The places of the pages that have a kept copy. Another link to an HTML file stays a link. */
+  kept: readonly number[];
+};
 export type PartsOptions = {
   conversationId: string;
+  /** The live pages of a message of an agent. In any other message, HTML stays text. */
+  pages?: PageOptions;
   links: Links;
   /** The User's own message: its attachments stand above its words. */
   attachmentsFirst?: boolean;
@@ -178,12 +205,15 @@ export type PartsOptions = {
   growing?: boolean;
 };
 
-export function messageParts(content: readonly DrawnPiece[], { conversationId, links, attachmentsFirst = false, growing = false }: PartsOptions): MessagePart[] {
+export function messageParts(content: readonly DrawnPiece[], { conversationId, links, pages, attachmentsFirst = false, growing = false }: PartsOptions): MessagePart[] {
   const attached: MessagePart[] = [];
   const written: MessagePart[] = [];
+  let firstPlace = 0;
   content.forEach((piece, at) => {
-    if (piece.piece === "text") written.push(...textParts(piece.text, at, links, growing && at === content.length - 1));
-    else (attachmentsFirst ? attached : written).push(piecePart(piece, at, conversationId));
+    if (piece.piece === "text") {
+      written.push(...textParts(piece.text, at, { links, pages, growing: growing && at === content.length - 1, firstPlace }));
+      if (pages && content.length > 1) firstPlace += message_pages([piece.text]).length;
+    } else (attachmentsFirst ? attached : written).push(piecePart(piece, at, conversationId));
   });
   const joined: MessagePart[] = [];
   for (const part of [...attached, ...written]) {

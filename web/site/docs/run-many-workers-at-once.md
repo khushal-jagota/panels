@@ -1,58 +1,36 @@
 ---
-description: Your limit is how many decisions you can make well, so make each Worker need you less.
+description: Give out ten jobs as easily as one. A Manager runs them, and only what needs you comes to you.
 ---
-Your limit is not how many [[Workers]] you can start. It is how many decisions you can make well. To run more Workers, make each one need you less, and only where it matters.
+Give out as many jobs as you have. Regular Staff sets no limit on how many [[Workers]] run at once, and you do not have to follow each one: a Manager runs them, and only what needs you comes to you.
 
-Say you work on an app. You have three Workers: one adds a button that copies a link, one repairs the signup button on phones, and one builds a password reset. You read everything that they hand in, and you keep up. Now you want ten.
+With ten chats, you are the one who keeps ten jobs moving. Here that is the job of a [[Managers|Manager]].
 
-## A Worker that waits for you does nothing
+## Give them all to a Manager
 
-A Worker stops when it needs your answer, and stays stopped until you give it.
+Say you work on an app, and you have ten things for it. Write them down as they come to mind, in one message:
 
-If you ask to see every [[Stages|stage]], the number grows fast. A code change in the Coding package has four stages. With three Workers, that is twelve yeses. With ten, it is forty, and each one needs your attention. Starting seven more Workers is the easy part.
+> Here are ten things for the app. Start all that can run now. Show me each change that people will see, and check the rest yourself.
 
-## Let a Manager check the small steps
+The Manager starts a Worker for each job, tells it what you want, and checks what comes back. If something is not right, it sends it back, and you never see the first try. You see the changes that you asked to see.
 
-Give the ten jobs to the [[Managers|Manager]] of your app, not to ten Workers one by one. The Manager starts the Workers and checks their stages, unless you ask to see them. What it checks does not come to your [[Review]].
+## They do not get in each other's way
 
-Tell it what you want to see:
+Each Worker has its own copy of your code, so ten can work on the same app at the same time.
 
-> Show me the plan when people will see the change. Show me each finished change before you merge it. Check the rest yourself, and ask me when something is mine to decide.
+Sometimes one job builds on another. "Sign in with Google" needs the signup screen that another Worker is repairing. Then the Manager lets the one wait for the other, and the rest go on. You can also say it yourself: "Start the Google sign-in after the signup button is done." [[Can two Workers break each other's work?]] says more.
 
-Keep your own yes for the places where a mistake is costly, and [[Choose what to review]] helps you find them.
+## You answer in one place
 
-## Say enough that the Worker does not come back
+You do not open ten chats. What needs you is in [[Review]], one card after the other. Each card opens the work itself, with the agent that did it. You answer, and that Worker goes on. The others did not stop for it.
 
-A job that is not clear comes back to you as a question, or as a result that you did not want. With ten Workers, you cannot pay for many of those.
+So ten Workers can cost you a few answers, and not ten conversations.
 
-Say what must be true at the end, and why.
+## Then add more
 
-| You say | What happens |
-| --- | --- |
-| "Improve the password reset." | The Worker must guess what is wrong, or ask you. |
-| "Let people reset their password from the app. Today they write to us, and they wait a day." | The Worker knows when it is done, and can choose the way itself. |
+Each of these makes room for the next ten:
 
-[[Write a good Brief]] has more.
-
-## Keep the jobs apart
-
-One of your new jobs adds "Sign in with Google" to the signup screen. Another Worker already repairs the signup button on that screen. If both run now, one of them may have to do its work again.
-
-Let one wait for the other. Tell the Manager: "Start the Google sign-in after the signup button is done." A Manager from the Coding package is also told to do this when two jobs change the same files. The other nine Workers go on. [[Can two Workers break each other's work?]] says what is safe.
-
-## Answer in rounds
-
-Do not watch ten chats. Open Review a few times a day and answer the cards, the oldest first. A Worker on a card waits until your round, and the Workers that do not need you go on.
-
-Read each card as you did when there were three.
-
-## Signs that it is too much
-
-| What you see | What to do |
-| --- | --- |
-| You press **Approve** without reading. | Start fewer jobs, or let the Manager check more. |
-| Cards wait for days. | Answer them before you start new work. |
-| Your AI plan reaches its limit early. | Run fewer at once. In Settings, Usage, **Limits** shows what is left. All Workers on one account share it. |
-| Your computer gets slow. | Run fewer at once, or add a computer. See [[More machines]]. |
-
-There is nothing wrong with five. Ten is useful only when you can still answer well.
+- **Let the Manager check more.** When you say yes to the same kind of thing again and again, hand it over: "Check these yourself from now on." [[Choose what to review]] helps you to pick.
+- **Say what must be true at the end, and why.** "Let people reset their password from the app. Today they write to us, and they wait a day." The Worker then finds the way without a question. [[Write a good Brief]] has more.
+- **Let the work start by itself.** A bug report or a new mail can start a Worker while you do something else. See [[Schedules]].
+- **Add another line of work.** Your mail or your marketing can have its own Manager, beside the one for your app.
+- **Add a computer or another AI account.** [[More machines]] and [[AI accounts]] show how.

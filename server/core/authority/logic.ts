@@ -1,6 +1,7 @@
 import { CHIEF, OWNER } from '../contracts.ts';
 import type { Principal } from '../contracts.ts';
 import { reviewedStage } from '../../shared/agentReviewer.ts';
+import { page_of_file_id } from '../../shared/message_pages.ts';
 import { is_record } from '../records.ts';
 import { ARTIFACTS_DIRECTORY } from '../../files/logic/ticket_folder.ts';
 
@@ -108,10 +109,17 @@ export function commandTarget(
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
   // Every agent can ask for fresh figures. It changes nothing that belongs to a person.
   if (route === '/api/agent-accounts/refresh') return null;
+  // An agent sets this wait in its own name. The address takes no other agent.
+  if (route === '/api/github/check-waits') return null;
   if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
+  // The route takes only the scripts of the caller itself.
+  if (family === 'watches' && (actor.kind === 'manager' || actor.kind === 'ticket'))
+    return owned(actor);
   // A Manager can save a Worker type. The rule to ask the User first is for the agent.
   if (family === 'worker-types' && method === 'POST' && actor.kind === 'manager')
     return owned(actor);
+  // An agent reads and writes the memory in its own name. The settings of the memory act on Panels.
+  if (family === 'memory' && section === 'commands' && !read) return owned(actor);
   if (family === 'tickets') {
     const id = params.ticket_id;
     if (route.includes('/decision-operations/')) return review(id);
@@ -191,7 +199,7 @@ export function commandTarget(
   if (family === 'connections') {
     // Each agent acts through the permissions of the account, and it asks in its own name.
     if (read) return section === 'sign-ins' ? panels : null;
-    return ['run', 'files', 'sign-in-requests'].includes(section ?? '') ? null : panels;
+    return ['run', 'files', 'sign-in-requests', 'waits'].includes(section ?? '') ? null : panels;
   }
   if (family === 'conversation') {
     if (section === 'search') return owned(actor);
@@ -206,6 +214,9 @@ export function commandTarget(
       return upload ? [target, { kind: 'author', author: upload.uploader }] : target;
     }
     if (section === 'owner-sends' || route.endsWith('/owner-read')) return panels;
+    // The copy of a page holds files that its agent can read, and another agent possibly cannot.
+    if (params.conversation_id && params.stored_file_id && page_of_file_id(params.stored_file_id))
+      return owned(facts.conversation(params.conversation_id) as Principal);
     if (
       params.conversation_id &&
       (!read || route.endsWith('/cancellations') || route.includes('/answer-receipts/'))

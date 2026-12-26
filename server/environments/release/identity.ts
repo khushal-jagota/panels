@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
+import type { Dirent } from 'node:fs';
 import { access, lstat, readdir, readFile, readlink, stat } from 'node:fs/promises';
 import { dirname, extname, join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -15,6 +16,7 @@ import {
   DIGEST_FILES_AT_ONCE,
   DIGEST_WHOLE_FILE_BYTES,
   FILE_CHUNK_BYTES,
+  FOLDERS_READ_AT_ONCE,
   NODE_RUNTIME_EXECUTABLES,
   RUNTIME_CONTRACT_PATH,
   RUNTIME_INVENTORY_PATH,
@@ -23,6 +25,7 @@ import { expand_path, resolved_path } from '../paths.ts';
 import { parse_optional_runtime_contract } from '../updates/logic/runtime_contract.ts';
 import { manifest_identity, require_runtime_target } from './logic/manifest.ts';
 import { is_record } from '../../core/records.ts';
+import { timed_step } from './step_times.ts';
 export { validate_app_sha } from './logic/manifest.ts';
 
 function missing(error: unknown): boolean {
@@ -47,18 +50,38 @@ function compare_names(a: string, b: string): number {
     if (left[i] !== right[i]) return left[i] - right[i];
   return left.length - right.length;
 }
-export async function app_tree_paths(root: string): Promise<string[]> {
-  const paths: string[] = [];
-  async function visit(directory: string): Promise<void> {
-    const names = (await readdir(directory)).sort(compare_names);
-    for (const name of names) {
-      const path = join(directory, name);
-      paths.push(path);
-      if ((await lstat(path)).isDirectory()) await visit(path);
+interface TreeEntry {
+  readonly path: string;
+  readonly is_link: boolean;
+}
+/** Asks the disk one time for each folder, because one question for each file takes much longer. */
+async function app_tree(root: string): Promise<TreeEntry[]> {
+  const folders = [root],
+    lists = new Map<string, Dirent[]>();
+  for (let start = 0; start < folders.length;) {
+    const some = folders.slice(start, start + FOLDERS_READ_AT_ONCE);
+    start += some.length;
+    const found = await Promise.all(some.map((path) => readdir(path, { withFileTypes: true })));
+    for (const [index, list] of found.entries()) {
+      const folder = some[index]!;
+      lists.set(folder, list);
+      // A link to a folder is a link here, so the walk stays inside the package.
+      for (const entry of list) if (entry.isDirectory()) folders.push(join(folder, entry.name));
     }
   }
-  await visit(root);
-  return paths;
+  const entries: TreeEntry[] = [];
+  const add = (folder: string): void => {
+    for (const entry of lists.get(folder)!.sort((a, b) => compare_names(a.name, b.name))) {
+      const path = join(folder, entry.name);
+      entries.push({ path, is_link: entry.isSymbolicLink() });
+      if (entry.isDirectory()) add(path);
+    }
+  };
+  add(root);
+  return entries;
+}
+export async function app_tree_paths(root: string): Promise<string[]> {
+  return (await app_tree(root)).map(({ path }) => path);
 }
 async function assert_link(root: string, path: string): Promise<void> {
   const actual = await resolved_path(path);
@@ -118,16 +141,19 @@ async function digest_tree(
   return digest.digest('hex');
 }
 export function digest_app_source(root: string): Promise<string> {
-  return digest_tree(root);
+  return timed_step('hash', () => digest_tree(root));
 }
 export function digest_app_artifact(root: string): Promise<string> {
-  return digest_tree(root, true);
+  return timed_step('hash', () => digest_tree(root, true));
 }
-export async function validate_app_tree(root: string): Promise<void> {
-  for (const path of await app_tree_paths(root)) {
+export function validate_app_tree(root: string): Promise<void> {
+  return timed_step('check', () => check_tree(root));
+}
+async function check_tree(root: string): Promise<void> {
+  for (const { path, is_link } of await app_tree(root)) {
     if (relative(root, path).split(sep).includes('.git'))
       throw new AppValidationError('app must not contain Git metadata');
-    if ((await lstat(path)).isSymbolicLink()) await assert_link(root, path);
+    if (is_link) await assert_link(root, path);
   }
 }
 async function validate_runtime_tree(root: string): Promise<void> {

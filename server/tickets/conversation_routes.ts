@@ -1,6 +1,8 @@
+import type { Database } from '../core/database/contracts.ts';
 import { delete_ticket, preview_deletion } from './deletion.ts';
 import { discover_model, require_usable_model } from '../conversation/backend_state.ts';
 import { account_choice } from '../agent_accounts/choice.ts';
+import { runs_on_first_account } from '../agent_accounts/index.ts';
 import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -34,12 +36,16 @@ function conversations(services: AreaServices): ConversationSystem {
   if (!services.conversationSystem) throw new Error('conversation system is unavailable');
   return services.conversationSystem;
 }
-function start_values_json(values: ConversationStartValues): Record<string, unknown> {
+function start_values_json(
+  database: Database,
+  values: ConversationStartValues,
+): Record<string, unknown> {
   return {
     backend_key: values.backend_key,
     model: values.model,
     reasoning_effort: values.reasoning_effort,
     account_id: values.account_id,
+    runs_on_first_account: database.read((sql) => runs_on_first_account(sql, values.machine_id)),
     workspace_folder:
       values.workspace_path_policy === 'executor_default' ? null : values.workspace_folder,
     workspace_path_policy: values.workspace_path_policy,
@@ -58,7 +64,7 @@ async function resolve_configuration(
     const saved = data.read_ticket(sql, ticket_id);
     return {
       target: saved.machine_id,
-      employee_account_id: account_choice(sql, account, employee_backend, saved),
+      employee_account_id: account_choice(sql, account, employee_backend, saved, saved.machine_id),
     };
   });
   await discover_model(services.database, target, employee_backend, model, employee_account_id);
@@ -204,7 +210,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     conversation_id: conversation_start.read_agent_conversation(services.database, CHIEF_AGENT_KEY),
   }));
   app.get(chat + '/start-values', async () =>
-    start_values_json(conversation_start.agent_resolve(services.database)),
+    start_values_json(services.database, conversation_start.agent_resolve(services.database)),
   );
   app.post(chat + '/reset', async (request) => {
     await conversation_start.reset_agent_conversation(

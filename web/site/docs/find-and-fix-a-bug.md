@@ -1,11 +1,19 @@
 ---
-description: Get the cause of a bug first, and check it, before anyone changes your code.
+description: Let your staff find the bugs, and check the cause before anyone changes your code.
 ---
 An AI told you "fixed", and the bug came back. This often happens when it changed the code before it knew why the bug happened. A fix for a guess can hide the bug and leave it there.
 
 So ask for the cause first. You can check a cause against what you saw, even if you cannot read code.
 
 Use this guide when something is broken and you do not know why. If you already know why, ask for the change, as in [[Ship a change to your code]]. That page also shows how to add the Coding package, which you need here.
+
+## Let your staff find the bugs
+
+You do not have to see a bug first. Your users write about them, and your error reports count them. [[Connections|Connect]] your mail and the service that collects your errors, such as Sentry, and tell your [[Managers|Manager]]:
+
+> Every morning, read the new mail from users and the new errors. Tell me which bugs are behind them, the worst first, and how many people each one hurts. Find the cause of the worst one and show it to me.
+
+The Manager puts reports together that have the same cause, so ten angry mails can be one bug. For each bug that you want repaired, the steps below are the same, and the Manager can begin at step 1 without you. Later you can say: "Repair the small ones yourself, and show me only what users will see."
 
 ## 1. Say what you saw
 

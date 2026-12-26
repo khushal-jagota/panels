@@ -12,6 +12,7 @@ The lines dated 22 December are rules that agents wrote. He read them on that da
 - **Panels is for many users.** Do not argue from "one user". (4 December)
 - **No pins.** Panels holds no lists of models, model IDs, aliases or CLI versions. A new model or CLI version works without a Panels release. (11 November, 21 December)
 - **An actor can do to a thing anything that the owner can do, if the thing is under that actor.** (15 December) One exception: only the User can change Dangerous mode. (22 December)
+- **Only the User can turn a script back on after the User turned it off.** (25 December)
 - **Skills change only when he approves the exact text.** (2 December)
 - **He presses Update himself.** One press covers the server, the machines and the Mac app. Agents never restart the server, and a release is his decision. (12 December)
 - **Ticket titles have six words at most.** (3 December)

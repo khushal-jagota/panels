@@ -1,5 +1,6 @@
 import { clientFetch, clientIdentityHeaders } from "./clientIdentity";
 import { writable } from "svelte/store";
+import { selfImprovingStaffIsShown } from "./memory/shown";
 import { forgetStart, startedFromSaved } from "./phone/savedStart";
 import { prepareUpdateScreenReplacement } from "./updates/handoff";
 
@@ -10,6 +11,7 @@ export type ReleaseSnapshot = {
 
 type MetaResponse = {
   app_sha?: unknown;
+  self_improving_staff_is_shown?: unknown;
 };
 
 type ReleaseDocument = Pick<Document, "addEventListener" | "removeEventListener" | "visibilityState">;
@@ -86,6 +88,7 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
         const response = await fetchMeta("/api/meta", { cache: "no-store" });
         if (!response.ok) return false;
         const meta = (await response.json()) as MetaResponse;
+        selfImprovingStaffIsShown.set(meta.self_improving_staff_is_shown === true);
         if (options.bootSha && typeof meta.app_sha === "string") return !observeRunningSha(meta.app_sha);
         return options.bootSha === null;
       } catch {

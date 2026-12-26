@@ -11,7 +11,7 @@ With many agents, those points come all day, in many different chats. Without Re
 
 ## How it works
 
-Each thing that waits is a card. The oldest card comes first. A card shows what the agent made or asks, so you can usually decide without opening anything else.
+Each thing that waits is a card. The cards that [[The Boss]] put first come first, and then the oldest. A card shows what the agent made or asks, so you can usually decide without opening anything else.
 
 For a result, you have three answers:
 
@@ -24,6 +24,12 @@ For a result, you have three answers:
 You can add a note when you approve, too. The Worker reads it before the next stage.
 
 A message has a reply box, and **Mark read** if it needs no reply. A question shows its choices, or a field for your own words.
+
+## Answer in the result
+
+A result can hold a page where you pick or write. Say a [[Workers|Worker]] made three pictures for your website and asks which one to use. The three are in the result. You pick the second and press **Approve**, and your choice goes with it. It goes with **Send back** too.
+
+Files such as pictures, films and pages open right there in the result.
 
 ## What comes in, and what goes out
 
@@ -61,6 +67,6 @@ When you open Review, you see how many cards are new and how many you skipped. *
 - **The same on each device.** A card that you decide or skip on your phone is also gone on your computer.
 - **Keys.** On a Mac, ⌘ Return approves, ⇧⌘ Return sends back, S skips and O opens the Worker. On other computers, use Ctrl for ⌘. [[Shortcuts]] has all the keys.
 
-## When there are too many cards
+## When you want fewer cards
 
-Do not read faster. Let a [[Managers|Manager]] review more of the stages. [[Choose what to review]] says which ones.
+Let a [[Managers|Manager]] review more of the stages. The work goes on, and you read less. [[Choose what to review]] says which ones.

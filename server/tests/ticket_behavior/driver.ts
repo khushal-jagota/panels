@@ -57,6 +57,7 @@ import type { ResolvedConversationStart } from '../../conversation/contracts.ts'
 import { ACCOUNT_NOT_SIGNED_IN } from '../../ticket_workspaces/start_failures.ts';
 import { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
 import { NOTICE_SUBMISSION_PREFIX } from '../../needs/contracts.ts';
+import { mark } from '../../agent_sign_ins/data.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import { seed_machine_lease } from '../../machines/fixture.ts';
 import { manager_agent_key } from '../../managers/supervisors.ts';
@@ -85,6 +86,9 @@ import {
   command_run_receiver,
   type CommandRunTransport,
 } from '../../runtime/command_step_start.ts';
+
+/** Each case starts a whole home, and a busy computer needs more than the 5 seconds of Vitest. */
+vi.setConfig({ testTimeout: 15_000 });
 
 /** The fake clock starts here and moves only when a case moves it. */
 export const START = '2026-12-01T09:00:00+00:00';
@@ -241,6 +245,8 @@ export interface World {
   machine_starts_reviewers(able: boolean): void;
   /** Whether the home's machine code can start an agent with an added account. */
   machine_takes_accounts(able: boolean): void;
+  /** The machine becomes a cloud computer, which has only the sign-in of the home. */
+  machine_is_in_the_cloud(): void;
   /** The machine has no login for this account. */
   sign_out(account_id: string): void;
   /** No route removes an account yet, so this writes the stored fact. */
@@ -272,6 +278,8 @@ export interface World {
   end_turn(ticket: string, ending?: 'completed' | 'failed'): Promise<void>;
   /** The Worker's tool says that it cannot use the model. The machine lists only these. */
   refuse_model(ticket: string, listed: string[]): Promise<void>;
+  /** The turn failed because the sign-in of the home is missing. */
+  miss_sign_in(ticket: string): Promise<void>;
   /** The Worker's tool fails the turn with its own words, and says that they mean this limit. */
   reach_limit(ticket: string, limit: AccountLimit): Promise<void>;
   /** End the running turn of a supervisor. */
@@ -926,6 +934,8 @@ export async function open_world(): Promise<World> {
         ),
       );
     },
+    machine_is_in_the_cloud: () =>
+      current.context.database.write((tx) => mark(tx, HOME_MACHINE_ID)),
     sign_out: (account_id) => void signed_out.add(account_id),
     remove_account(account_id) {
       current.context.database.write((tx) =>
@@ -1042,6 +1052,11 @@ export async function open_world(): Promise<World> {
       );
       const child = current.registry.child(ticket_conversation(ticket)!);
       await child.emit(new TurnEnded({ ending: 'failed', model_not_found: true }));
+      await child.flush_events();
+    },
+    async miss_sign_in(ticket) {
+      const child = current.registry.child(ticket_conversation(ticket)!);
+      await child.emit(new TurnEnded({ ending: 'failed', sign_in_needed: true }));
       await child.flush_events();
     },
     async reach_limit(ticket, account_limit) {

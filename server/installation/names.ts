@@ -4,7 +4,8 @@
  * reader accepts `earlier` too.
  *
  * `desktop/src/installation_names.ts` and `scripts/panels_install.py` hold copies of the names that
- * they use, and `scripts/panels_server_setup.sh` holds two. `names.test.ts` compares them.
+ * they use, `scripts/panels_server_setup.sh` holds two, and `scripts/panels_keep_running.sh` holds two.
+ * `names.test.ts` compares them.
  */
 export interface InstalledName {
   readonly newest: string;
@@ -32,6 +33,17 @@ export const INSTALLED_NAMES = {
   /** Below `XDG_DATA_HOME`, or `.local/share`. */
   linux_joined_machine_folder: { newest: 'panels/executor-typescript', earlier: [] },
   linux_joined_machine_service: { newest: 'panels-executor-typescript.service', earlier: [] },
+  /** In the user's crontab, before the path of the unit file. */
+  linux_comeback_line_mark: {
+    newest: '# Regular Staff starts the service manager again for ',
+    earlier: [],
+  },
+  /** In `/etc/cron.d`, before the number of the user. */
+  linux_comeback_file_prefix: { newest: 'regular-staff-', earlier: [] },
+  /** In `/etc/systemd/system/user@<uid>.service.d`. */
+  linux_protection_file: { newest: 'regular-staff.conf', earlier: [] },
+  /** On a computer that the home sets up in a cloud. */
+  cloud_computer_folder: { newest: '.regular-staff', earlier: [] },
   /** Beside the home's folder. */
   installer_hidden_folder_prefix: { newest: '.panels-home-admission-', earlier: [] },
   // In the temporary folder of the system.

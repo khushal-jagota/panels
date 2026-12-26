@@ -84,6 +84,7 @@ async function urgent_messages_reach_every_device_once() {
       },
     },
     apns_adapter: {
+      reaches: () => true,
       send: async ({ intent }) => {
         shown.iphone.push(row(intent));
         return { delivered: true };
