@@ -1252,7 +1252,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'send-message',
-    'Send one message to the User, The Boss, a Ticket, or a Manager.',
+    'Send one message to the User, The Boss, a Ticket, or a Manager. HTML in a message to the User runs in the chat, as in a proposal: a complete `<div>...</div>` that starts on its own line, or `![Name](/files/.../page.html)` alone on its line. The home keeps a copy with the local pictures. A form with `data-answers` sends what the User chose back as one message, once for each page. HTML in a code block stays code.',
     [
       option('owner', '--owner', boolean, { default: false, description: 'Send to the User.' }),
       option('chief', '--chief', boolean, {

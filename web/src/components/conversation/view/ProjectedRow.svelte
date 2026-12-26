@@ -1,5 +1,6 @@
 <script lang="ts">
   import { setContext, type Snippet } from 'svelte';
+  import { messagePages, type MessagePagesOf } from '../../../lib/chatPages/chatPage';
   import { messageMedia } from '../../../lib/chatMediaPreview';
   import SkeletonRegion from "../../SkeletonRegion.svelte";
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from "../../../lib/conversation/diagnosticExpiry";
@@ -31,6 +32,10 @@
       nested?: boolean;
   } = $props();
   setContext(messageMedia, () => item?.linked_media);
+  setContext<MessagePagesOf>(messagePages, () => item.row_kind !== 'agent_message' ? null : {
+      sequence: item.source_sequence, places: item.pages ?? [],
+      answered: place => reader.status?.answered_pages?.includes(`${item.source_sequence}:${place}`) ?? false,
+  });
   let deferred = $state.raw<{ body: ViewRowBody; reference: ViewBodyReference } | null>(null);
   let error = $state<string | null>(null);
   let progress = $state<string | null>(null);
