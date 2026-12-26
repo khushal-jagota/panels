@@ -94,6 +94,42 @@
     apply(preventDefault, event, []);
   }, true);
 
+  // A press on a picture of the card. The page opens it, because the frame has no room for it.
+  const pictureOf = (target) => (closestTo(target, "a[href], button, label, summary") ? null : closestTo(target, "img[data-panels-picture]"));
+  const openPicture = (event) => {
+    const picture = event.isTrusted && !event.defaultPrevented && pictureOf(eventTarget(event));
+    if (!picture) return;
+    apply(preventDefault, event, []);
+    sayPressed({ age: now() - timeOf(event), picture: Number(apply(getAttribute, picture, ["data-panels-picture"])) });
+  };
+  addEventListener("click", openPicture);
+  addEventListener("keydown", (event) => { if (keyOf(event) === "Enter" || keyOf(event) === " ") openPicture(event); });
+  addEventListener("DOMContentLoaded", () => {
+    for (const picture of document.querySelectorAll("img[data-panels-picture]")) {
+      if (!pictureOf(picture)) continue;
+      picture.tabIndex = 0;
+      picture.setAttribute("role", "button");
+      picture.setAttribute("aria-label", `Open ${picture.alt || "picture"}`);
+    }
+  });
+
+  // A press on a button of a question. The page sends the answer only if it is the one on this button.
+  const textOf = getter(Node, "textContent");
+  const { trim } = String.prototype;
+  const answerOf = (event) => closestTo(apply(targetOf, event, [])[0], "form[data-answers] button[name]");
+  const answerOn = (button) => button && {
+    name: apply(getAttribute, button, ["name"]), value: apply(getAttribute, button, ["value"]) || apply(trim, textOf(button), []), words: wordsOn(button),
+  };
+  let downOnAnswer = null;
+  let downAnswer = null;
+  addEventListener("pointerdown", (event) => { if (event.isTrusted) downAnswer = answerOn(downOnAnswer = answerOf(event)); }, true);
+  addEventListener("click", (event) => {
+    const button = answerOf(event);
+    if (!button || !isDirect(event, button, downOnAnswer)) return;
+    const answer = answerOn(button);
+    if (answer.name === downAnswer.name && answer.value === downAnswer.value && answer.words === downAnswer.words) sayPressed({ age: now() - timeOf(event), answer });
+  }, true);
+
   // The height, so that the card has no second scroll. HTML that measures its own window can grow
   // for ever, so the frame stops after 60 changes. A person who uses it starts the count again.
   let last = 0;

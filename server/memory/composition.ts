@@ -23,6 +23,7 @@ import { AgentTokens } from './agent_tokens.ts';
 import { MemoryAgents } from './agents/agents.ts';
 import { Brain } from './brain/brain.ts';
 import { shipped_programs, shipped_gbrain_version } from './brain/programs.ts';
+import { free_ram } from './brain/ram.ts';
 import { MemoryFolder } from './folder.ts';
 import { Learning } from './learning/learning.ts';
 import { MacSources } from './mac/home.ts';
@@ -81,6 +82,7 @@ export function create_memory(context: MemoryContext): Memory {
     programs,
     children: context.child_processes,
     home_environment: process.env,
+    free_ram,
     activity_changed: context.announce,
   });
   const now = () => new Date();

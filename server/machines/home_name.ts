@@ -12,6 +12,7 @@ import { existsSync } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Config } from '../core/config.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { FORWARDED_HEADERS } from '../core/http/middleware.ts';
 import { is_record } from '../core/records.ts';
 import { refuse_page, restart_after, restart_paths, write_home_name } from './home_sharing.ts';
 
@@ -22,7 +23,7 @@ const TAILSCALE_TOOLS = [
   '/usr/local/bin/tailscale',
 ];
 const STATUS_TIMEOUT_MS = 5_000;
-const FORWARDED = ['x-forwarded-for', 'x-forwarded-host', 'forwarded', 'tailscale-user-login'];
+const FORWARDED = [...FORWARDED_HEADERS, 'tailscale-user-login'];
 
 function refuse(message: string, detail: Record<string, unknown> = {}): never {
   throw new PlannerError('validation', message, detail);

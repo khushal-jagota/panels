@@ -111,9 +111,14 @@ export class BackendCommands {
     );
     return operation;
   }
-  async shutdown(): Promise<void> {
+  /** Ends the commands of this object alone. `children` can belong to the whole machine. */
+  async end(): Promise<void> {
     this.controller.abort(new Error('Backend commands stopped at shutdown'));
+    await Promise.allSettled([...this.pending]);
+  }
+  async shutdown(): Promise<void> {
+    const ended = this.end();
     this.children.seal();
-    await Promise.all([Promise.allSettled([...this.pending]), this.children.settled()]);
+    await Promise.all([ended, this.children.settled()]);
   }
 }

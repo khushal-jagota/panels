@@ -12,8 +12,12 @@ import type { AreaServices } from '../../core/authority/register.ts';
 import { integerQuery, QueryIntegerError } from '../../list_reads/http.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
-import { resolve_linked_media } from './linked_media.ts';
+import type { ClientIdentity } from '../../client_versions/contracts.ts';
+import { declared_client } from '../../client_versions/identity.ts';
+import { pages_as_file_links } from '../../ios_compatibility/message_pages.ts';
+import { linked_files, resolve_linked_media } from './linked_media.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
+import type { KeptMessagePages } from '../message_pages/kept.ts';
 import type { ConversationViewLiveOutput } from './live_output.ts';
 import { SUBSCRIBER_BYTE_LIMIT, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
 import { current_attention } from '../publication/attention.ts';
@@ -46,6 +50,8 @@ import {
   ViewBodyChanged,
   ViewBodyRequestInvalid,
   ViewPageStale,
+  _body,
+  _row_record,
   body_content,
   render_item,
   open_turn,
@@ -56,12 +62,15 @@ import {
 } from './data/storage.ts';
 export interface ConversationViewRuntime {
   readonly message_files: ConversationMessageFiles;
+  readonly message_pages: KeptMessagePages;
   readonly database: Database;
   readonly readers?: AreaServices['readers'];
   readonly store: ConversationRecordStore;
   readonly live_tail: ConversationViewLiveOutput;
   readonly sse_heartbeat_ms: number;
   runtime_facts(conversation_id: string): Promise<{ running: boolean | null }>;
+  /** Who reads this view. */
+  readonly client?: ClientIdentity | null;
 }
 class HttpFailure extends Error {
   readonly status: number;
@@ -230,6 +239,32 @@ function number(raw: string | undefined, fallback?: number, nonnegative = false)
   return value;
 }
 
+async function finish_items(
+  runtime: ConversationViewRuntime,
+  conversation_id: string,
+  items: ConversationViewItem[],
+): Promise<void> {
+  if (runtime.client?.kind === 'ios')
+    for (const item of items) {
+      if (item.kind !== 'row' || !item.pages) continue;
+      const { sequence } = item.order;
+      const value =
+        item.body.kind === 'inline'
+          ? item.body.value
+          : runtime.database.read((sql) =>
+              _body(sql, conversation_id, _row_record(sql, conversation_id, sequence)),
+            );
+      if (value.kind !== 'agent_message') continue;
+      const message = { conversation_id, sequence, pages: item.pages };
+      item.body = {
+        kind: 'inline',
+        value: { ...value, content: pages_as_file_links(message, value.content) },
+      };
+      item.linked_media = linked_files(item.body.value);
+    }
+  await resolve_linked_media(runtime, items);
+}
+
 async function runtime_facts(runtime: ConversationViewRuntime, conversation_id: string) {
   const exists = runtime.database.read(
     (sql) =>
@@ -317,7 +352,7 @@ export async function conversation_view_snapshot(
       supported_lenses: [...CONVERSATION_VIEW_LENSES],
     };
   });
-  await resolve_linked_media(runtime, snapshot.page.items);
+  await finish_items(runtime, conversation_id, snapshot.page.items);
   return snapshot;
 }
 export function conversation_view_changes(
@@ -551,7 +586,7 @@ export async function* conversation_view_frames(
           return changes;
         },
       );
-      if (result) await resolve_linked_media(runtime, result.upserts);
+      if (result) await finish_items(runtime, conversation_id, result.upserts);
       if (
         result === null ||
         (result.upserts.some((item) => item.kind === 'row' && item.linked_media) &&
@@ -631,10 +666,16 @@ export function createConversationViewRoutes(
   record: () => ConversationViewRuntime,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
-    const getRuntime = () => ({ ...record(), readers: services.readers });
+    const getRuntime = (client: ClientIdentity | null = null) => ({
+      ...record(),
+      readers: services.readers,
+      client,
+    });
+    const client_of = (request: FastifyRequest) =>
+      declared_client(request.headers['x-panels-client']);
     const path = '/conversations/:conversation_id/view';
     services.live_subscriptions?.register('conversation_view', async (request, sink) => {
-      const runtime = getRuntime();
+      const runtime = getRuntime(request.client);
       const conversation_id = request.conversation_id;
       if (conversation_id === null) throw new HttpError(422, 'conversation_id is required');
       try {
@@ -667,13 +708,18 @@ export function createConversationViewRoutes(
       path,
       wrap(async (request) => {
         const q = queries(request);
-        return conversation_view_snapshot(getRuntime(), id(request), lens(q), transcript(q));
+        return conversation_view_snapshot(
+          getRuntime(client_of(request)),
+          id(request),
+          lens(q),
+          transcript(q),
+        );
       }),
     );
     app.get(
       path + '/pages',
       wrap(async (request) => {
-        const runtime = getRuntime(),
+        const runtime = getRuntime(client_of(request)),
           conversation_id = id(request),
           q = queries(request),
           selected_lens = lens(q);
@@ -693,7 +739,7 @@ export function createConversationViewRoutes(
               stopped: facts.running === false,
             }),
           );
-          await resolve_linked_media(runtime, page.items);
+          await finish_items(runtime, conversation_id, page.items);
           return page;
         } catch (error) {
           if (error instanceof ViewPageStale) {

@@ -1,17 +1,17 @@
 ---
-description: The one place for every decision that waits for you.
+description: What matters comes to you here, when you are needed. All else goes on without you.
 ---
-Review is the one place for every decision that waits for you. You open it, decide, and your agents go on.
+Review puts what matters in front of you, when you are needed. You decide, and your agents go on.
 
 ## Why it exists
 
-Each agent reaches a point where it needs you. It has a plan and wants your yes. It has a question. It is finished.
+With many agents, the question is where your attention goes. Review answers it. Out of all the work that is going on, it brings you the few things that only you can decide: a plan, a question, a finished result. They come one at a time, in one place, so you open no chats to look for them.
 
-With many agents, those points come all day, in many different chats. Without Review, you must open each chat to find them, and an agent that you forget waits until you do. Review brings them to you, one at a time.
+When Review is empty, nothing needs you, and the work goes on.
 
 ## How it works
 
-Each thing that waits is a card. The oldest card comes first. A card shows what the agent made or asks, so you can usually decide without opening anything else.
+Each thing that waits is a card. The cards that [[The Boss]] put first come first, and then the oldest. A card shows what the agent made or asks, so you can usually decide without opening anything else.
 
 For a result, you have three answers:
 
@@ -27,7 +27,7 @@ A message has a reply box, and **Mark read** if it needs no reply. A question sh
 
 ## Answer in the result
 
-A result can hold a page where you pick or write. Say a [[Workers|Worker]] made three pictures for your website and asks which one to use. The three are in the result. You pick the second and press **Approve**, and your choice goes with it. It goes with **Send back** too.
+A result can hold a page where you pick or write. Say a [[Workers|Worker]] made three pictures for your website and asks which one to use. The three are in the result. You pick the second and press **Approve**, and your choice goes with it. It goes with **Send back** too. [[Answer with a press]] shows more.
 
 Files such as pictures, films and pages open right there in the result.
 
@@ -67,6 +67,6 @@ When you open Review, you see how many cards are new and how many you skipped. *
 - **The same on each device.** A card that you decide or skip on your phone is also gone on your computer.
 - **Keys.** On a Mac, ⌘ Return approves, ⇧⌘ Return sends back, S skips and O opens the Worker. On other computers, use Ctrl for ⌘. [[Shortcuts]] has all the keys.
 
-## When there are too many cards
+## When you want fewer cards
 
-Do not read faster. Let a [[Managers|Manager]] review more of the stages. [[Choose what to review]] says which ones.
+Let a [[Managers|Manager]] review more of the stages. The work goes on, and you read less. [[Choose what to review]] says which ones.

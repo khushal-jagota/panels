@@ -177,6 +177,8 @@ export async function create_linux_home_service(
         if (!['inactive', 'failed'].includes(result.stdout.trim()))
           throw new Error(`Cannot confirm that the new service stopped: ${name}`);
       }
+      if (attempted.includes(machine_name))
+        host.remove_comeback?.(files[names.indexOf(machine_name)]!.path);
     },
   };
 }

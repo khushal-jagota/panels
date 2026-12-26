@@ -32,4 +32,9 @@ export const codex_manifest: DriverManifest = {
   },
   home_sign_in: 'chatgpt',
   sign_out: { kind: 'command', arguments: ['logout'] },
+  removal_sign_out: {
+    ends: 'every_login',
+    // openai/codex: `login/src/auth/storage.rs`, and `secrets/src/local.rs` for the encrypted store.
+    login_files: ['auth.json', 'secrets/codex_auth.age'],
+  },
 };

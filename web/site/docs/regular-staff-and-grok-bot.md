@@ -1,46 +1,36 @@
 ---
-description: Grok Bot is a teammate in your team chat. Regular Staff runs your own agents on jobs that stop at the steps you choose.
+description: Get a staff of your own that runs the whole job and brings you what matters, in a calm app of its own.
 ---
-Choose Grok Bot if you want AI teammates in your team chat that work in the cloud, day and night. Choose Regular Staff if you want agents such as Claude Code or Codex to do jobs on your own computer, and to bring you the plan and the result.
+Regular Staff gives you a staff of your own, in an app that is made for working with one. Agents do the jobs, a Manager checks them and learns how you like things, and only what needs you reaches you.
 
-## What Grok Bot does better
+A chat is a good place to ask for something. It is a hard place to follow ten jobs: the plan stands above, the result below, and somebody wrote about lunch in between.
 
-[Grok Bot](https://grok.com/product/bot) is from xAI. You give a Bot its job in chat, and it works on a computer in the cloud. Before some actions it [shows you a card and waits for your OK](https://docs.grok.com/grok-bot/approvals-security-and-privacy), and you can set rules for this. In these points it is ahead of us:
+## The café
 
-- **It works while your computer is off.** A Bot can start work at a set time, or [when something happens in an app that you use](https://docs.grok.com/grok-bot/skills-routines-and-automations).
-- **It works where your team talks.** It joins Slack and Teams, and you can add it to a meeting.
-- **It learns when you show it.** Show a Bot a task once, and it can save the steps and do them again.
-- **It has ready Bots** for work such as sales and support.
-- **It is on your phone,** with apps for iPhone and Android. Our [[iPhone|iPhone app]] is a beta, and we have no Android app.
+Say you have a café. You tell [[The Boss]]: "Look after the café: its website, its mail and the menu each week." You get a [[Managers|Manager]] for it.
 
-## One change, with each of them
+**The website.** You want your opening hours on it. With the [[Packages|Coding package]], a [[Workers|Worker]] plans to put them at the bottom of each page. People come to see if you are open, so you send the plan back: "Put them at the top of the first page." Nothing is built yet. The Worker builds that. The Manager sees that Monday is missing, and sends it back. What you get says "Monday: closed".
 
-Say you have a café, and you want your opening hours on its website. You are open Tuesday to Sunday, from 8 to 4.
+**The mail.** The Manager answers people who ask for a table. You read the first answers, and tell it that groups above eight must call. It writes that down.
 
-**With Grok Bot,** you ask in chat. The Bot [asks you to connect the code of the website](https://grok.com/product/bot/changelog) and does the work. If you want to see a plan first, write that in your message, and tell it to wait. It stops where your message tells it to.
+**The menu.** Each Friday, it [[Schedules|starts by itself]] with the menu for next week. You change one dish, and it goes out.
 
-**With Regular Staff,** you add the [[Packages|Coding package]]. This gives you a [[Managers|Manager]], an agent that looks after your website. You write to it:
+You did not follow three chats. The plan, the answers and the menu came to you one card at a time in [[Review]], each with the work itself in front of you.
 
-> Add our opening hours to the website. We are open Tuesday to Sunday, from 8 to 4. Show me the plan, and show me the finished change with a picture before you merge it.
+## You decide how much you see
 
-1. The Manager starts a [[Workers|Worker]] that has this one job.
-2. The Worker reads your code and brings you a plan. It puts the hours at the bottom of each page. That is a fair guess, but people come to your website to see if you are open. You send the plan back: "Put them at the top of the first page." Nothing is built yet.
-3. You approve the new plan, and the Worker builds it.
-4. It shows you the finished page. The hours say Tuesday to Sunday, and nothing about Monday. You send it back with one note: "A closed day must say Closed."
-5. The Worker repairs it. You approve, and the change goes into your code.
+For each [[Stages|step]] of a job, you choose who says yes: you, the Manager, another agent or nobody. At first you look at a lot. As the Manager learns, [[How Regular Staff becomes more autonomous without you losing control|you look at less]].
 
-You chose two places where the work needs your yes: the plan and the finished change. The steps were there from the start.
+You [[Connections|connect an account one time]] and set what must ask you first, and that holds for your whole staff. They work on your Mac, or day and night on a server in the cloud that the app sets up.
 
-## With ten jobs
+## Who Grok Bot is for
 
-One job is easy to follow. With ten, you do not want to read each step of each one.
+[Grok Bot](https://grok.com/product/bot), from xAI, puts AI teammates in your team chat, such as Slack or Teams. They work on a computer in the cloud, [show you a card before some actions](https://docs.grok.com/grok-bot/approvals-security-and-privacy), and can [start at a set time](https://docs.grok.com/grok-bot/skills-routines-and-automations).
 
-So you choose, for each step, who says yes: you, a Manager that can send work back, or nobody. The plans and results that wait for you are in one list, [[Review]]. **More agents. Less to watch.**
+**Choose Grok Bot** if your team wants to ask for things where it talks.
 
-## You can use both
+**Choose Regular Staff** if you want the work itself off your hands. It is free, and it uses [[AI accounts|your own AI account]].
 
-Keep Grok Bot for your team chat, and give your project to Regular Staff. If you have a Grok Build plan, Grok Build is one of the agents that Regular Staff can run.
-
-Regular Staff is free, and you pay your AI company on [[AI accounts|your own account]]. It runs on a Mac with Apple silicon or on a Linux server, and that computer [[Does my computer have to stay on?|must stay on]] while the agents work. To start, [[Install it]].
+You can use both, and they can come together: with a Grok Build plan, Grok Build is one of the agents that your staff can use. [[Install it]] and give it your café.
 
 _Checked on 25 December 2026. What we say about Grok Bot comes from its [product page](https://grok.com/product/bot), its [docs](https://docs.grok.com/grok-bot/overview) and its [changelog](https://grok.com/product/bot/changelog). It changes often, so check there for what is new._
