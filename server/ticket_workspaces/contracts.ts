@@ -5,9 +5,14 @@ export const RETENTION_SECONDS = 7 * 24 * 60 * 60;
 export const MIRROR_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 export const NPM_DEPENDENCY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 export const OWNERSHIP_FILE = '.panels-workspace.json';
+export interface OriginCommits {
+  readonly branches_and_tags: ReadonlySet<string>;
+  /** Only the exact heads count, so that no check downloads every pull request. */
+  readonly pull_requests: ReadonlySet<string>;
+}
 export interface WorkspaceSafetyInspection {
   readonly reason: string | null;
-  readonly advertised_refs: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  readonly origin_commits: ReadonlyMap<string, OriginCommits>;
 }
 export interface WorkspaceState {
   readonly ticket_id: string;

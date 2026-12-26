@@ -194,3 +194,54 @@ test('a Ticket that reopens after seven days gets each checkout back on its own 
   expect([await head(main), await head(checkout)]).toEqual(work);
   expect(await run(checkout, 'branch', '--show-current')).toBe('own-name');
 }, 20_000);
+
+// Risk: the recorded name of a renamed branch blocks a move, or a side branch that only this
+// machine has is left behind.
+test('a move follows the commits on origin and not the recorded branch names', async () => {
+  const app = await published('shop-app', ['main']);
+  const server = await published('shop-server', ['main']);
+  const repository: ProjectRepository = {
+    name: 'shop-app',
+    repository_url: app,
+    default_branch: 'main',
+    further: [{ name: 'shop-server', repository_url: server, default_branch: 'main' }],
+  };
+  const folder = join(root, 'files', 'tickets', ticket);
+  mkdirSync(folder, { recursive: true });
+  const main = await prepare_workspace(folder, ticket, repository, options);
+  const further = join(folder, 'shop-server');
+  const inspect = () => inspect_work_move(folder, true, options, repository);
+  for (const checkout of [main, further]) {
+    await run(checkout, 'branch', '-m', 'new-name');
+    await run(checkout, 'commit', '--allow-empty', '-m', 'work');
+    await run(checkout, 'push', 'origin', 'HEAD');
+    const proof = { published_branch: 'new-name', published_revision: await head(checkout) };
+    expect(await inspect()).toMatchObject(
+      checkout === main ? proof : { further: [{ name: 'shop-server', ...proof }] },
+    );
+
+    await run(checkout, 'switch', '-c', 'side');
+    await run(checkout, 'commit', '--allow-empty', '-m', 'side work');
+    await run(checkout, 'switch', 'new-name');
+    await expect(inspect()).rejects.toThrow(`unpushed work in ${checkout}`);
+    // A merged pull request keeps its commits after its branch is deleted.
+    await run(checkout, 'push', 'origin', 'side:refs/pull/7/head');
+    await inspect();
+    await run(checkout, 'push', 'origin', 'HEAD:refs/pull/8/head');
+    await run(checkout, 'push', 'origin', '--delete', 'new-name');
+    expect(await inspect()).toMatchObject(
+      checkout === main ? proof : { further: [{ name: 'shop-server', ...proof }] },
+    );
+  }
+
+  // The Ticket comes back. A side branch here stays, so it does not stop the start.
+  await run(main, 'switch', '-c', 'only-here');
+  await run(main, 'commit', '--allow-empty', '-m', 'only here');
+  const only_here = await head(main);
+  await run(main, 'switch', 'new-name');
+  const newer = await run(join(root, 'shop-app-source'), 'rev-parse', 'main');
+  const returning = { ...repository, published_branch: 'new-name', published_revision: newer };
+  await prepare_workspace(folder, ticket, returning, options);
+  expect(await head(main)).toBe(newer);
+  expect(await run(main, 'rev-parse', 'only-here')).toBe(only_here);
+}, 20_000);
