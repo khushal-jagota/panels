@@ -677,7 +677,8 @@ private final class PushStandIn: Sendable {
         let refresh = Task { try await open(controller, at: fern) }
         try await waitFor("the held answer") { HomesStub.held("PUT") == 1 }
         await controller.turnOff()
-        XCTAssertFalse(push.calls("DELETE", PushStandIn.service).isEmpty)
+        try await waitFor("the first delete") { !push.calls("DELETE", PushStandIn.service).isEmpty }
+        try await settle()
         XCTAssertEqual(try storage.read().deletes.count, 1, "The entry stays while the pass is on its way")
         push.release()
         try await refresh.value
