@@ -11,7 +11,7 @@ import { CONCURRENT_LOOKS, POLL_MILLISECONDS } from './configuration.ts';
 import type { GoodLook, Look, WatchFault, WatchTest } from './contracts.ts';
 import * as data from './data.ts';
 import type { WatchRow } from './data.ts';
-import { sentence } from './logic/faults.ts';
+import { OUR_FAULT, sentence } from './logic/faults.ts';
 import { Looks } from './look.ts';
 
 /** Carries the result of a test out of a write that must not stay. */
@@ -128,14 +128,31 @@ export class WatchRunner implements SlotParticipant {
       const ticket = await discover_ticket_model(this.context.database, look.good.ticket);
       return { ...look, good: { ...look.good, ticket } };
     } catch (error) {
-      return { state: 'failed', reads: look.reads, fault: this.not_saved(error) };
+      return { state: 'failed', reads: look.reads, fault: this.not_saved(row, error) };
     }
   }
-  private not_saved(error: unknown): WatchFault {
-    if (!(error instanceof PlannerError)) throw error;
+  private not_saved(row: WatchRow, error: unknown): WatchFault {
+    if (!(error instanceof PlannerError)) {
+      console.error('a look was not saved', row.id, error);
+      return { code: 'not_saved', message: OUR_FAULT };
+    }
     return { code: 'not_saved', message: 'The Ticket was refused. ' + sentence(error.message) };
   }
+  /** Each end of a look moves its next time, or the script would read the service again at once. */
   private async look_on_timer(row: WatchRow, run_id: string): Promise<void> {
+    try {
+      await this.look_and_save(row, run_id);
+    } catch (error) {
+      const fault = this.not_saved(row, error);
+      try {
+        this.write((tx, now) => data.finish_failed_look(tx, row, fault, now));
+      } catch (again) {
+        this.write((tx, now) => data.skip_look(tx, row, now));
+        throw again;
+      }
+    }
+  }
+  private async look_and_save(row: WatchRow, run_id: string): Promise<void> {
     const accounts = Object.keys(JSON.parse(row.reads) as object);
     const paused = this.looks.paused_until(accounts);
     if (paused !== null) return this.write((tx) => data.wait_for_service(tx, row, paused));
@@ -149,12 +166,7 @@ export class WatchRunner implements SlotParticipant {
       return this.write((tx) => data.wait_for_service(tx, row, look.until));
     if (look.state === 'failed')
       return this.write((tx, now) => data.finish_failed_look(tx, row, look.fault, now));
-    try {
-      this.write((tx, now) => data.finish_good_look(tx, row, look, now));
-    } catch (error) {
-      const fault = this.not_saved(error);
-      this.write((tx, now) => data.finish_failed_look(tx, row, fault, now));
-    }
+    this.write((tx, now) => data.finish_good_look(tx, row, look, now));
   }
   private async test(asked: WatchRow, run_id: string): Promise<void> {
     const { id, memory } = JSON.parse(asked.test!) as Extract<WatchTest, { state: 'waiting' }>;
@@ -164,7 +176,11 @@ export class WatchRunner implements SlotParticipant {
       text: row.text,
       memory: memory ?? row.memory,
       with_cards: true,
-    });
+    }).catch((error: unknown): Look => ({
+      state: 'failed',
+      reads: {},
+      fault: this.not_saved(row, error),
+    }));
     if (look.state === 'interrupted') {
       if (!this.stopped) this.write(data.restart_tests);
       return;
@@ -194,7 +210,7 @@ export class WatchRunner implements SlotParticipant {
           reads,
         };
       } catch (error) {
-        test = failed(this.not_saved(error));
+        test = failed(this.not_saved(row, error));
       }
     this.write((tx, now) => data.finish_test(tx, row.id, test, row.text, now));
   }

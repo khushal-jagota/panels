@@ -1,3 +1,4 @@
+import { uses_home_sign_ins } from '../agent_sign_ins/index.ts';
 import type { BackendRequest, ServerMoveNotice } from './wire.generated.ts';
 /** The committed lease cache, incarnation fence, contact flush and memory-only stalls. */
 import type { Database, ReadSql } from '../core/database/contracts.ts';
@@ -45,6 +46,7 @@ import {
   read_presence,
   record_contact,
   record_refusal,
+  record_sleep,
   same_identity,
 } from './home_presence_store.ts';
 import {
@@ -64,6 +66,7 @@ function empty_record(): PresenceRecord {
     last_contact_at_ms: null,
     last_lease_at_ms: null,
     continuous_since_ms: null,
+    asleep_since_ms: null,
     lease: null,
     refusal: null,
   };
@@ -74,6 +77,8 @@ export class MachinePresenceService {
   update_check: UpdateCheck = no_update_check;
   /** The server move this machine is the target of, for its lease reply. */
   server_move_notice: () => ServerMoveNotice | null = () => null;
+  /** The hash of the connections, so that the machine knows when its copy is old. */
+  connections_copy: () => string | null = () => null;
   incarnation_replaced: IncarnationReplaced | null = null;
   returned: (() => void) | null = null;
   leased: (() => void) | null = null;
@@ -151,6 +156,18 @@ export class MachinePresenceService {
       reject(error);
     }
     return result;
+  }
+  /** Call it only after the link to the machine closed. A later lease says that it woke. */
+  fell_asleep(): void {
+    this.admit();
+    const now = this.clock();
+    const recorded = this.database.write((tx) => record_sleep(tx, now, this.machine_id), {
+      changeSignal: 'silent',
+    });
+    if (!recorded) return;
+    this.set_record({ ...this.get_record()!, asleep_since_ms: now });
+    this.schedule_presence_change();
+    this.options.changes.emit();
   }
   /** The removal deleted the stored record. */
   machine_removed(): void {
@@ -259,15 +276,20 @@ export class MachinePresenceService {
     if (!this.closed && returned && this.returned !== null) this.returned();
     if (!this.closed) this.leased?.();
     const server_move = this.closed ? null : this.server_move_notice();
+    const connections_copy = this.closed ? null : this.connections_copy();
     let reply: WireValue<'LeaseReply'> = {
       agent_started_turns: true,
       native_timers: true,
+      ...(this.database.read((sql) => uses_home_sign_ins(sql, this.machine_id))
+        ? { home_sign_ins: true }
+        : {}),
       accepted_at_vps_ms: now,
       away_after_seconds: MACHINE_AWAY_AFTER_SECONDS,
       update: await this.check_update(),
       mailbox_high_sequence: this.mailbox.high_sequence(),
       // Other machines get no field, so their replies stay as before.
       ...(server_move === null ? {} : { server_move }),
+      ...(connections_copy === null ? {} : { connections_copy }),
     };
     try {
       encode_bounded(reply, 'LeaseReply');
@@ -520,12 +542,20 @@ export class MachinePresenceService {
       (!operation?.startsWith('github_') || record.lease.github_relay === true)
     );
   }
+  /** Older machine code ignores the name of an account and uses the machine's own login. */
+  takes_accounts(): boolean {
+    return this.get_record()?.lease?.agent_accounts === true;
+  }
   supports_ticket_previews(): boolean {
     return this.get_record()?.lease?.ticket_previews === true;
   }
   /** Machine code from before this cannot get a repository in the middle of the work. */
   supports_ticket_code(): boolean {
     return this.get_record()?.lease?.ticket_code === true;
+  }
+  /** Only a Mac whose package holds the helper says so. */
+  supports_mac_sources(): boolean {
+    return this.get_record()?.lease?.mac_sources === true;
   }
   /** Machine code from before command runs leaves this out of its lease. */
   supports_command_runs(): boolean {

@@ -38,6 +38,14 @@ import { require_current_server } from './current_server.ts';
 import type { HistoryMessageRows } from '../conversation/views/contracts.ts';
 import type { MessageStatusOutcome } from '../message_delivery/status.ts';
 import { follow_move } from './work_moves.ts';
+import { account_name, with_account_names } from '../agent_accounts/cli/read.ts';
+import {
+  account_id_for,
+  home_machine_id,
+  reviewing_agent_id,
+  use_reviewer_account_ids,
+  use_ticket_account_ids,
+} from '../agent_accounts/cli/names.ts';
 
 type Body = Record<string, any>;
 const quote = (value: string, slash = false): string => {
@@ -152,7 +160,11 @@ function own_ticket(inv: Invocation): string {
     no_route: 'Only the Worker of a Ticket can do this, from its own conversation.',
   });
 }
-function approval_holder(inv: Invocation, value: string): Principal {
+async function approval_holder(
+  inv: Invocation,
+  value: string,
+  machine_id: string | null,
+): Promise<Principal> {
   const word = value.trim().toLowerCase();
   if (word === 'owner') return OWNER;
   if (word === 'chief') return CHIEF;
@@ -163,7 +175,10 @@ function approval_holder(inv: Invocation, value: string): Principal {
         'Use --holder owner, --holder chief, or --holder MANAGER_ID for an eligible reviewer.',
     });
   if (value.includes('/')) {
-    const agent = { kind: 'agent', id: value.trim() } as const;
+    const agent = {
+      kind: 'agent',
+      id: await reviewing_agent_id(inv, value.trim(), machine_id),
+    } as const;
     if (agentReviewerChoice(agent.id) === null)
       return fail_validation(inv, 'write an agent as BACKEND/MODEL/REASONING');
     return agent;
@@ -439,6 +454,14 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
     if (one !== null) return raw(one.endsWith('\n') ? one : one + '\n');
   }
   const [header, human] = ticket_headers(data);
+  if (!inv.values.as_json) {
+    const account = await account_name(inv, data.employee_account_id);
+    if (account !== null) human.employee_account = account;
+    for (const holder of [human, human.stage_reviewers ?? {}])
+      for (const [key, value] of Object.entries(holder))
+        if ((holder !== human || key === 'ceiling_holder') && typeof value === 'string')
+          holder[key] = await with_account_names(inv, value);
+  }
   if (has(data, 'decision'))
     human.decision = decision_line(
       data.decision,
@@ -528,7 +551,9 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
   // With no --holder, the server keeps the Reviewer.
   const next_holder =
-    final_approval || v.holder == null ? undefined : approval_holder(inv, v.holder);
+    final_approval || v.holder == null
+      ? undefined
+      : await approval_holder(inv, v.holder, detail.machine_id ?? null);
   const ticket = await decide(inv, tid, {
     decision: 'approve',
     field,
@@ -576,10 +601,10 @@ async function send_back(inv: Invocation): Promise<CommandResult> {
 async function move_review(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
   const tid: string = v.ticket_id;
-  const reviewer = approval_holder(inv, v.to);
   const note = await read_text(inv, { inline: 'message', label: 'message', optional: true });
   const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
   if (!detail.pending_proposal) fail_validation(inv, 'no proposal waits for a review');
+  const reviewer = await approval_holder(inv, v.to, detail.machine_id ?? null);
   const ticket = await send(inv, 'PATCH', `/api/tickets/${tid}`, {
     json_body: {
       stage_reviewers: { [detail.stage]: reviewer },
@@ -587,7 +612,8 @@ async function move_review(inv: Invocation): Promise<CommandResult> {
       ...(note === null ? {} : { review_note: note }),
     },
   });
-  return emit(ticket, v.as_json, `${scalar(tid)} review moved to ${principal_text(reviewer)}`);
+  const moved_to = await with_account_names(inv, principal_text(reviewer));
+  return emit(ticket, v.as_json, `${scalar(tid)} review moved to ${moved_to}`);
 }
 const SCOPE_NOUNS: Record<string, [string, string]> = {
   live: ['live Ticket', 'live Tickets'],
@@ -737,6 +763,11 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
       employee_launch_reasoning_effort:
         data.manager.launch_configuration.employee_launch_reasoning_effort,
     });
+  const account_id = data.manager?.launch_configuration.employee_account_id;
+  if (account_id != null)
+    header[inv.values.as_json ? 'employee_account_id' : 'employee_account'] = inv.values.as_json
+      ? account_id
+      : await account_name(inv, account_id);
   Object.assign(header, {
     page_read: `panels page show --manager ${id}`,
     page_edit: `panels page edit --manager ${id}`,
@@ -763,26 +794,33 @@ async function review(inv: Invocation): Promise<CommandResult> {
   }
   if (inv.values.as_json) return emit(data, true, '');
   const cards: Body[] = data.cards;
-  if (!cards.length) return raw('Nothing waits on the User.\n');
+  const { claims } = data;
+  if (!cards.length && !claims) return raw('Nothing waits on the User.\n');
   const label = (card: Body) =>
     card.kind === 'chief'
       ? CHIEF_LABEL
       : `${card.kind === 'manager' ? 'Manager' : 'Ticket'} ${JSON.stringify(scalar(card.title))}`;
-  const table = columns(
-    cards.map((card, index) => [
-      String(index + 1),
-      label(card),
-      (card.skipped ? 'skipped' : 'new') + (card.placed ? ', placed' : ''),
-      (card.waits as string[]).join(', '),
-      card.waiting_since == null ? '-' : age_text(card.waiting_since),
-    ]),
-  );
-  const head = `${cards.length === 1 ? '1 card waits' : `${cards.length} cards wait`} on the User, ${cards.some((card) => card.placed) ? 'placed cards first, then ' : ''}oldest first: ${review_counts(data)}.`;
+  const rows = cards.map((card) => [
+    label(card),
+    (card.skipped ? 'skipped' : 'new') + (card.placed ? ', placed' : ''),
+    (card.waits as string[]).join(', '),
+    card.waiting_since == null ? '-' : age_text(card.waiting_since),
+  ]);
+  if (claims)
+    rows.push([
+      'Claims',
+      claims.skipped ? 'skipped' : 'new',
+      `${scalar(claims.claims)} to judge`,
+      age_text(claims.waiting_since),
+    ]);
+  const table = columns(rows.map((row, index) => [String(index + 1), ...row]));
+  const head = `${rows.length === 1 ? '1 card waits' : `${rows.length} cards wait`} on the User, ${cards.some((card) => card.placed) ? 'placed cards first, then ' : ''}oldest first: ${review_counts(data)}.`;
   return raw([head, ...table].join('\n') + '\n');
 }
 function review_counts(data: Body): string {
-  const skipped = data.cards.filter((card: Body) => card.skipped).length;
-  return `${data.cards.length - skipped} new, ${skipped} skipped`;
+  const cards: Body[] = data.claims ? [...data.cards, data.claims] : data.cards;
+  const skipped = cards.filter((card) => card.skipped).length;
+  return `${cards.length - skipped} new, ${skipped} skipped`;
 }
 async function move_review_cards(inv: Invocation): Promise<CommandResult> {
   const { to, ticket_ids, manager_ids, chief, as_json } = inv.values;
@@ -922,6 +960,15 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           data.message_id,
         ),
       );
+    case 'wait-for-checks':
+      data = await send(inv, 'POST', '/api/github/check-waits', { json_body: { url: v.url } });
+      return emit(
+        data,
+        as_json,
+        data.result === null
+          ? 'The wait started. You get a message when there is a result, so you can end your turn. A new push needs no new wait.'
+          : `There is a result already, so no wait started. ${data.result}`,
+      );
     case 'send-message': {
       const selected =
         Number(!!v.owner) +
@@ -1037,6 +1084,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'worker-type save': {
       const record = await read_json_input(inv, 'Worker type record');
       await read_design_files(inv, record.stages);
+      // The machine is known only when a Ticket uses this type.
+      await use_reviewer_account_ids(inv, record, () => null);
       data = await send(inv, 'POST', '/api/worker-types', { json_body: record });
       return emit(data, as_json, `${scalar(data.worker_type)} saved`);
     }
@@ -1235,15 +1284,21 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     }
     case 'machine list':
       data = await send(inv, 'GET', '/api/machines');
+      const { destination: cloud } = await send(inv, 'GET', '/api/cloud-computers/destination');
       return emit(
-        data,
+        cloud ? { ...data, cloud } : data,
         as_json,
-        data.machines
-          .map(
+        [
+          ...data.machines.map(
             (entry: Body) =>
               `${scalar(entry.machine_id)} ${scalar(entry.name)} ${entry.available ? 'Available' : 'Away'}`,
-          )
-          .join('\n'),
+          ),
+          ...(cloud
+            ? [
+                `${scalar(cloud.machine_id)} ${scalar(cloud.name)} ${cloud.ready ? 'Ready' : 'Needs a setup by a person'}`,
+              ]
+            : []),
+        ].join('\n'),
       );
     case 'machine move-work':
     case 'machine follow-move':
@@ -1312,6 +1367,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         body.machine_id = v.machine_id;
       }
       await read_design_files(inv, body.workflow?.stages);
+      await use_ticket_account_ids(inv, body);
       data = await send(inv, 'POST', '/api/tickets', { json_body: body });
       return emit(
         data,
@@ -1374,6 +1430,12 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       if (!Object.keys(body).length)
         fail_validation(inv, 'Ticket edit input must contain at least one field');
       await read_design_files(inv, body.add_stages);
+      await use_reviewer_account_ids(inv, body, async () => {
+        const detail = await send(inv, 'GET', '/api/tickets', {
+          params: { detail: 'full', id: tid },
+        });
+        return detail.machine_id ?? null;
+      });
       data = await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: body });
       return emit(
         data,
@@ -1469,7 +1531,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket restart-worker': {
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'restart-worker needs --backend and --model together, or neither');
-      const body =
+      const body: Body =
         v.backend != null
           ? {
               employee_backend: v.backend,
@@ -1477,12 +1539,34 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
               employee_launch_reasoning_effort: v.reasoning_effort,
             }
           : {};
+      if (v.account != null) {
+        const detail = await send(inv, 'GET', '/api/tickets', {
+          params: { detail: 'full', id: v.ticket_id },
+        });
+        // The account can stand alone. The server takes the whole choice, so the rest stays.
+        if (v.backend == null)
+          Object.assign(body, {
+            employee_backend: detail.employee_backend,
+            employee_launch_model: detail.employee_launch_model,
+            employee_launch_reasoning_effort:
+              v.reasoning_effort ?? detail.employee_launch_reasoning_effort,
+          });
+        body.employee_account_id = await account_id_for(
+          inv,
+          body.employee_backend,
+          v.account,
+          detail.machine_id ?? null,
+        );
+      }
       data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/restart-worker`, {
         json_body: body,
       });
       if (data.reruns_command) return emit(data, as_json, rerun_text(data));
       const configuration = data.employee_configuration;
-      const launch = `${scalar(configuration.employee_backend)} ${model_name(configuration.employee_launch_model ?? '')}`;
+      const account = await account_name(inv, configuration.employee_account_id);
+      const launch =
+        `${scalar(configuration.employee_backend)} ${model_name(configuration.employee_launch_model ?? '')}` +
+        (account === null ? '' : `, account "${account}"`);
       let human = data.step_queued
         ? data.step_waits_for === null
           ? `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. Its fresh step starts automatically.`
@@ -1533,6 +1617,16 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       } else if (v.reasoning_effort != null) {
         fail_validation(inv, 'manager create needs --backend and --model with --reasoning-effort');
       }
+      if (v.account != null) {
+        if (v.backend == null)
+          fail_validation(inv, 'manager create needs --backend and --model with --account');
+        body.employee_account_id = await account_id_for(
+          inv,
+          v.backend,
+          v.account,
+          await home_machine_id(inv),
+        );
+      }
       if (v.project != null) body.project = v.project;
       if (v.project_id != null) body.project_id = v.project_id;
       data = await send(inv, 'POST', '/api/managers', { json_body: body });
@@ -1558,18 +1652,41 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'manager configure': {
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'manager configure needs --backend and --model together');
-      if (v.backend == null) fail_validation(inv, 'manager configure needs --backend and --model');
-      data = await send(inv, 'PUT', `/api/managers/${v.manager_id}/launch-defaults`, {
-        json_body: {
-          employee_backend: v.backend,
-          employee_launch_model: v.model,
-          employee_launch_reasoning_effort: v.reasoning_effort ?? null,
-        },
-      });
+      if (v.backend == null && v.account == null)
+        fail_validation(inv, 'manager configure needs --backend and --model, or --account');
+      if (v.backend == null && v.reasoning_effort != null)
+        fail_validation(
+          inv,
+          'manager configure needs --backend and --model with --reasoning-effort',
+        );
+      const settings = `/api/managers/${v.manager_id}/launch-defaults`;
+      // The account can stand alone. The server takes the whole choice, so the rest stays as saved.
+      const body: Body =
+        v.backend == null
+          ? await send(inv, 'GET', settings)
+          : {
+              employee_backend: v.backend,
+              employee_launch_model: v.model,
+              employee_launch_reasoning_effort: v.reasoning_effort ?? null,
+            };
+      if (v.account != null) {
+        const detail = await send(inv, 'GET', '/api/managers', {
+          params: { detail: 'full', id: v.manager_id },
+        });
+        body.employee_account_id = await account_id_for(
+          inv,
+          body.employee_backend,
+          v.account,
+          detail.machine_id ?? null,
+        );
+      }
+      data = await send(inv, 'PUT', settings, { json_body: body });
       return emit(
         data,
         as_json,
-        `${scalar(v.manager_id)} launch settings saved. They apply to the next message and do not interrupt a running turn.`,
+        v.account == null
+          ? `${scalar(v.manager_id)} launch settings saved. They apply to the next message and do not interrupt a running turn.`
+          : `${scalar(v.manager_id)} launch settings saved. A present conversation stays on its account. To continue on "${v.account}": panels manager reset ${scalar(v.manager_id)}`,
       );
     }
     case 'manager list':

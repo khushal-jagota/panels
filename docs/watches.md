@@ -6,9 +6,9 @@ An agent can save a small script that looks at a [connected service](connections
 
 A script belongs to the Manager, The Boss or the Worker that saved it, and a note goes only to that agent. The User sees each script in Settings, Schedules, under its Manager. A script of a Worker shows the title of its Ticket, and it cannot start a Ticket.
 
-A script rests while its Manager is settled or archived, and while its Ticket is in the backlog or done. It goes when its Manager or Ticket is deleted.
+A script of a Manager rests while that Manager is settled or archived. A script of a Worker rests while its Ticket is in the backlog or done. It goes on while the Manager of the Ticket is settled, as the work of the Worker does. A script goes when its Manager or Ticket is deleted.
 
-The User can turn each script off and on. If the User turned it off, only the User can turn it on again. If its agent turned it off, both can.
+The User can turn each script off and on. If the User turned it off, only the User can turn it on again. If its agent turned it off, both can. A new save of a script that exists keeps it off. Capitals and spaces do not make another name. The agent can delete its script at any time, and the User can delete a script that is off. The script and its memory are gone then, and a look that still runs has no effect. An agent must not save a script again that the User turned off, with the same name or another one. The guide tells it so, and no check in the code stops it.
 
 ## A script is not in a sandbox
 
@@ -26,17 +26,18 @@ A changed text needs a new test. The old text runs until then. The approval of t
 
 ## One look
 
-The script gets its memory, reads, can ask a small agent, and returns its new memory. The memory, the note and the Ticket are saved in one write, or none of them is. So a failed look loses nothing, and the same news does not come two times.
+The script gets its memory, reads, can ask a small agent, and returns its new memory. The memory, the note and the Ticket are saved in one write, or none of them is. So a failed look loses nothing, and the same news does not come two times. A look can take two minutes, so a script does a fixed part in each look and keeps the rest in its memory.
 
 - **The last Ticket is still open.** The script starts no second Ticket. The same news goes to its agent at once as a note that names the open Ticket.
 - **The home was away.** Each script looks one time after the return. No script runs on another machine.
 - **The service asks for a pause.** All scripts on that account wait as long as it says. This is no fault.
 - **The script is broken.** If an account is signed out, the agent hears it at once, also when the script catches the fault, because the memory would skip news. For each other fault it hears it after the third failed look in a row. It hears it one time until the script works again. Settings shows the last fault from the first failed look.
+- **The home itself has a fault.** The look counts as failed, with words that do not blame the script. The next look waits for its time, also when nothing of this one can be saved.
 - **The script changed, stopped or was deleted during the look.** The result does not count.
 
 An update or a move of the home waits for the looks that run, two minutes at most. A look that the home had to cut leaves no trace.
 
-A note holds words from outside, so it tells the agent to treat them as data.
+A note, the Brief of a Ticket that a script starts, and the notice of a broken script can hold words from outside. Each one tells the agent to treat them as data.
 
 ## The small agent
 

@@ -14,6 +14,8 @@
   import { compareItems } from '../../../lib/conversation/view/reader.svelte';
   import type { ConversationViewItem, ConversationViewRow, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
   import type { BackendModel } from '../../../lib/conversation/wire';
+  import type { CloudStatusLine } from '../../../lib/cloud/words';
+  import { workedLines, type FinishedTurn } from '../../../../../server/shared/workedLine';
   import TurnAnchor from '../TurnAnchor.svelte';
   import ProjectedRow from './ProjectedRow.svelte';
   import HistoryGap from './HistoryGap.svelte';
@@ -22,7 +24,7 @@
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
   import SystemLine from '../SystemLine.svelte';
   import { isOwnMessage, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
-  let { initialRows, activityUncertain = false,
+  let { initialRows, activityUncertain = false, cloudLine = null,
     destinationName, reader, controller, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
       initialRows: number;
       controller: ThreadController;
@@ -31,6 +33,8 @@
       onStopDrawingMessage?: (id:string)=>Promise<void>|void;
       onSendAgain?: (id:string)=>Promise<void>|void;
       activityUncertain?: boolean;
+      /** The start or the wake of a cloud computer, where no status line stands below. */
+      cloudLine?: CloudStatusLine | null;
     destinationName?: string;
       reader: ConversationViewReader;
       models: readonly BackendModel[];
@@ -100,7 +104,7 @@
       const running = !item.settled || (stillWorking(item) && item.key === newestTurnKey);
       return !running && !item.stopped && item.ending !== 'interrupted';
   }
-  const showWorking = $derived(focus && !activityUncertain &&
+  const showWorking = $derived(focus && !activityUncertain && cloudLine === null &&
       (reader.status?.activity === 'working' || background && workTurn?.key === newestTurnKey) &&
       !reader.pages.some(page => page.scope.kind === 'timeline' && page.newer));
   function stillWorking(item: ConversationViewItem & { kind: 'turn' }): boolean {
@@ -152,6 +156,26 @@
       if (item.kind === 'row') return openedTurns.get(item.order.sequence) ?? item.turn_key;
       return item.turn_key;
   }
+  /** Team draws a failed turn's own line after its failure. */
+  function sharesLine(item: ConversationViewItem | null): item is ConversationViewItem & { kind: 'turn' } {
+      return item?.kind === 'turn' && item.ending !== 'failed' && !stillWorking(item);
+  }
+  const worked = $derived.by(() => {
+      if (reader.lens === 'full') return null;
+      const drawn: (FinishedTurn | null)[] = [];
+      for (const { item, local } of drawnSlots) {
+          if (local === null && (item === null || !presentation.has(item.key) && !isMessageRow(item))) continue;
+          drawn.push(local === null && sharesLine(item) ? { key: item.key, seconds: turnSeconds(item) } : null);
+      }
+      return workedLines(drawn);
+  });
+  /** A turn whose time another turn's line holds. */
+  function inAnotherLine(item: ConversationViewItem | null): boolean {
+      return worked !== null && sharesLine(item) && !worked.has(item.key);
+  }
+  function turnSeconds(item: ConversationViewItem & { kind: 'turn' }): number | null {
+      return workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds;
+  }
   const layout = $derived.by(() => {
       const result = new Map<string, Rhythm>();
       const before = new Set<string>();
@@ -166,7 +190,7 @@
           if (item !== null && before.has(item.key)) previous = null;
           let beat: Beat | null;
           if (slot.local !== null) beat = 'own';
-          else if (item === null || !presentation.has(item.key) && !isMessageRow(item)) beat = null;
+          else if (item === null || !presentation.has(item.key) && !isMessageRow(item) || inAnotherLine(item)) beat = null;
           else if (isMessageRow(item)) beat = item.kind === 'row' && ownMessage(item) ? 'own' : 'work';
           else if (item.kind === 'turn' || focus && item.kind === 'row' && item.row_kind === 'turn_ended') beat = 'end';
           else if (item.kind === 'work_group' || ITEM_ROWS.has(item.row_kind)) beat = 'work';
@@ -285,8 +309,8 @@
     <ViewItem itemKey={item.key} rhythm={rhythm.get(slot.key) ?? 'block'}>
       {#if item.kind==='turn'}
         <div use:demand={item}>
-          {#if turnLineDrawn(item)}
-          <TurnAnchor {focus} {activityUncertain} durationSeconds={workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds} workingSinceUnixMilliseconds={stillWorking(item) ? item.started_at_unix_milliseconds : null}/>
+          {#if turnLineDrawn(item) && !inAnotherLine(item)}
+          <TurnAnchor {focus} {activityUncertain} turns={worked?.get(item.key)?.turns} durationSeconds={worked?.get(item.key)?.seconds ?? turnSeconds(item)} workingSinceUnixMilliseconds={stillWorking(item) ? item.started_at_unix_milliseconds : null}/>
           {/if}
         </div>
       {:else if item.kind==='work_group'}
@@ -318,6 +342,11 @@
   {#if showWorking}
     <ViewItem itemKey="working" rhythm={clockGap}>
       <TurnAnchor focus active workingSinceUnixMilliseconds={reader.workStartedAt} />
+    </ViewItem>
+  {/if}
+  {#if cloudLine}
+    <ViewItem itemKey="cloud" rhythm={clockGap}>
+      <TurnAnchor active label={cloudLine.words} workingSinceUnixMilliseconds={cloudLine.since_ms} />
     </ViewItem>
   {/if}
   {#if liveOutput}

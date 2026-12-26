@@ -1,5 +1,6 @@
 import { remove_watches } from '../../watches/lifecycle.ts';
-import { reviewerLabel } from '../../shared/identity.ts';
+import { isReviewerKind, reviewerLabel } from '../../shared/identity.ts';
+import { require_account } from '../../agent_accounts/choice.ts';
 import { agentReviewerChoice, reviewedStage } from '../../shared/agentReviewer.ts';
 import { CHIEF_ID, ORDINARY_MANAGERS, supervisor_with_id } from '../../managers/supervisors.ts';
 import { end_messages_without_conversation } from '../../message_delivery/data/messages.ts';
@@ -39,6 +40,8 @@ import type {
   WorkflowDefinition,
 } from '../../worker_types/contracts.ts';
 import { worker_stage } from '../../worker_types/guidance.ts';
+import { text_of } from '../../worker_types/versions.ts';
+import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { keep_stage_designs } from '../../worker_types/stage_designs.ts';
 import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
@@ -108,8 +111,7 @@ function stored_principal(value: unknown): Principal {
   const p = value as Record<string, unknown>,
     kind = String(p.kind),
     id = String(p.id);
-  if (!['owner', 'chief', 'manager', 'agent', 'ticket'].includes(kind))
-    throw new Error('unknown principal kind');
+  if (!isReviewerKind(kind) && kind !== 'ticket') throw new Error('unknown principal kind');
   if (!id || id !== id.trim())
     throw new Error('principal id must be non-empty and must not contain outer whitespace');
   if ((kind === 'owner' || kind === 'chief') && id !== kind)
@@ -146,8 +148,10 @@ function review_holder(sql: ReadSql, p: Principal, id: string, manager_id: strin
 /** A new choice of an agent. A saved one stays, also when its model goes away later. */
 function usable_agent(sql: ReadSql, p: Principal, machine_id: string) {
   if (p.kind !== 'agent') return;
-  const { backend_key, model } = agentReviewerChoice(p.id)!;
-  require_usable_model(sql, require_conversation_backend_key(backend_key), model, machine_id);
+  const { backend_key, account_id = null, model } = agentReviewerChoice(p.id)!;
+  const program = require_conversation_backend_key(backend_key);
+  require_account(sql, program, account_id, machine_id);
+  require_usable_model(sql, program, model, machine_id, account_id);
 }
 export const TICKET_STORED_COLUMNS = [
   'id',
@@ -157,9 +161,12 @@ export const TICKET_STORED_COLUMNS = [
   'employee_backend',
   'employee_launch_model',
   'employee_launch_reasoning_effort',
+  'employee_account_id',
   'stage',
   'deadline',
   'starting_branch',
+  'without_memory',
+  'slowed_down',
   'project_id',
   'manager_id',
   'recap',
@@ -239,9 +246,12 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     employee_backend: String(r.employee_backend),
     employee_launch_model: r.employee_launch_model as string | null,
     employee_launch_reasoning_effort: r.employee_launch_reasoning_effort as string | null,
+    employee_account_id: r.employee_account_id as string | null,
     stage: r.stage,
     deadline: r.deadline as string | null,
     starting_branch: r.starting_branch as string | null,
+    without_memory: r.without_memory === 1,
+    slowed_down: r.slowed_down ? (JSON.parse(r.slowed_down as string) as string[]) : [],
     project_id: r.project_id as string | null,
     project_name: r.project_name as string | null,
     manager_id: String(r.manager_id),
@@ -381,6 +391,8 @@ export interface CreationOptions {
   employee_launch_model?: string | null;
   /** Absent keeps the Worker type's effort; null names the model's default. */
   employee_launch_reasoning_effort?: string | null;
+  /** Absent or null: nobody named an account, so the default runs. */
+  employee_account_id?: string | null;
   model_source_is_historical?: boolean;
   blocked_by_ticket_ids?: string[] | null;
   stage_review_questions?: Record<string, string[]>;
@@ -392,7 +404,10 @@ export function requested_ticket_launch_configuration(
   worker_type: string | null,
   o: Pick<
     CreationOptions,
-    'employee_backend' | 'employee_launch_model' | 'employee_launch_reasoning_effort'
+    | 'employee_backend'
+    | 'employee_launch_model'
+    | 'employee_launch_reasoning_effort'
+    | 'employee_account_id'
   > = {},
 ): EmployeeLaunchConfiguration {
   const effort = o.employee_launch_reasoning_effort;
@@ -403,6 +418,7 @@ export function requested_ticket_launch_configuration(
     );
   const named: NamedChoice = {
     backend_key: o.employee_backend ? require_conversation_backend_key(o.employee_backend) : null,
+    account_id: o.employee_account_id ?? null,
     model: o.employee_launch_model,
     reasoning_effort: effort,
   };
@@ -413,11 +429,17 @@ export function requested_ticket_launch_configuration(
         'validation',
         'a custom Ticket without a preset requires an explicit backend and model',
       );
-    base = { backend_key: named.backend_key, model: named.model, reasoning_effort: null };
+    base = {
+      backend_key: named.backend_key,
+      account_id: null,
+      model: named.model,
+      reasoning_effort: null,
+    };
   } else {
     const profile = configured_worker_type_registry().require(worker_type).worker_profile;
     base = {
       backend_key: require_conversation_backend_key(profile.default_backend),
+      account_id: null,
       model: profile.default_model,
       reasoning_effort: profile.default_reasoning_effort ?? null,
     };
@@ -438,6 +460,7 @@ export function requested_ticket_launch_configuration(
     employee_backend: choice.backend_key,
     employee_launch_model: choice.model,
     employee_launch_reasoning_effort: choice.reasoning_effort,
+    employee_account_id: choice.account_id,
   };
 }
 export function resolve_ticket_draft_context(
@@ -452,7 +475,15 @@ export function resolve_ticket_draft_context(
   const launch_configuration = requested_ticket_launch_configuration(o.worker_type, o);
   const backend = require_conversation_backend_key(launch_configuration.employee_backend);
   const { machine_id, locale } = resolve_destination(sql, o.machine_id ?? null, backend);
-  require_usable_model(sql, backend, launch_configuration.employee_launch_model!, machine_id);
+  const { employee_account_id } = launch_configuration;
+  if (employee_account_id !== null) require_account(sql, backend, employee_account_id, machine_id);
+  require_usable_model(
+    sql,
+    backend,
+    launch_configuration.employee_launch_model!,
+    machine_id,
+    employee_account_id,
+  );
   let p = o.project_id ?? null;
   const m = o.manager_id ?? CHIEF_ID;
   if (p === null) p = manager_project(sql, m);
@@ -559,7 +590,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   }
   const launch = context.launch_configuration;
   tx.run(
-    "INSERT INTO tickets (id,title,worker_type,workflow_json,employee_backend,employee_launch_model,employee_launch_reasoning_effort,stage,deadline,project_id,manager_id,recap,stage_reviewers,ceiling,ceiling_holder,conversation_id,field_values,field_approvals,pending_proposal,proposal_id,created_at,updated_at,locale,machine_id) VALUES (?,?,?,?,?,?,?,?,?,?,?, '',?,?,?,NULL,?,?,?,?,?,?,?,?)",
+    "INSERT INTO tickets (id,title,worker_type,workflow_json,employee_backend,employee_launch_model,employee_launch_reasoning_effort,employee_account_id,stage,deadline,project_id,manager_id,recap,stage_reviewers,ceiling,ceiling_holder,conversation_id,field_values,field_approvals,pending_proposal,proposal_id,created_at,updated_at,locale,machine_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, '',?,?,?,NULL,?,?,?,?,?,?,?,?)",
     [
       id,
       o.title,
@@ -568,6 +599,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       launch.employee_backend,
       launch.employee_launch_model,
       launch.employee_launch_reasoning_effort,
+      launch.employee_account_id,
       stage,
       o.deadline ?? null,
       context.project_id,
@@ -921,6 +953,65 @@ function remember_known_stages(tx: TransactionSql, before: Ticket): void {
     [stages_for_worker(before.workflow), before.conversation_id],
   );
 }
+interface TakenBackGuidance {
+  /** The stage as its Worker type has it now. */
+  readonly stage: StageDefinition;
+  readonly taken_back: readonly StageGuidanceText[];
+}
+/** The open Tickets that did not start this stage, and have exactly one of these texts for it. */
+export function tickets_with_guidance(
+  sql: ReadSql,
+  worker_type: string,
+  { stage, taken_back }: TakenBackGuidance,
+): string[] {
+  const text = ({ learned, instructions, review_questions }: StageGuidanceText) =>
+    JSON.stringify([learned, instructions, review_questions]);
+  const old = new Set(taken_back.map(text));
+  old.delete(text(text_of(stage)));
+  return sql
+    .all<{ id: string; stage: string }>(
+      `SELECT tickets.id,copy.value AS stage FROM tickets,
+         json_each(tickets.workflow_json,'$.stages') copy,
+         json_each(tickets.workflow_json,'$.stages') present
+       WHERE tickets.worker_type=? AND tickets.integrity_error_reason IS NULL
+         AND json_extract(copy.value,'$.id')=? AND json_extract(present.value,'$.id')=tickets.stage
+         AND (copy.key>present.key OR (copy.key=present.key AND tickets.pending_proposal IS NULL
+           AND NOT EXISTS(SELECT 1 FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id
+             AND a.stage=tickets.stage AND a.opener_message_id IS NOT NULL
+             AND NOT (a.state='closed' AND a.opener_dispatch='prepared'))))
+       ORDER BY tickets.id`,
+      [worker_type, stage.id],
+    )
+    .filter((row) => old.has(text(text_of(JSON.parse(row.stage) as StageDefinition))))
+    .map(({ id }) => id);
+}
+export function take_back_guidance(
+  tx: TransactionSql,
+  worker_type: string,
+  o: TakenBackGuidance & { now: number },
+): void {
+  const { learned, instructions, review_questions, version } = o.stage;
+  for (const id of tickets_with_guidance(tx, worker_type, o)) {
+    const t = load_ticket_for_write(tx, id);
+    const stages = t.workflow.stages.map((stage) => {
+      if (stage.id !== o.stage.id) return stage;
+      const { learned: _learned, ...rest } = stage;
+      return {
+        ...rest,
+        ...(learned ? { learned } : {}),
+        instructions,
+        review_questions,
+        version,
+      };
+    });
+    tx.run('UPDATE tickets SET workflow_json=?,updated_at=? WHERE id=?', [
+      workflow_to_json({ ...t.workflow, stages }),
+      o.now,
+      id,
+    ]);
+    remember_known_stages(tx, t);
+  }
+}
 /** False when the Ticket has nothing to do after a fail, or did it often enough. */
 export function continue_after_fail(
   tx: TransactionSql,
@@ -1176,6 +1267,7 @@ export function edit_ticket(
       'starting_branch' in e ? normalizeDefaultBranch(e.starting_branch!) : t.starting_branch,
     ],
     ['project_id', t.project_id, project_id],
+    ['without_memory', Number(t.without_memory), Number(e.without_memory ?? t.without_memory)],
   ] as const)
     if (before !== after) changes[key] = after;
   if ('recap' in e) {
@@ -1309,6 +1401,7 @@ export function ticket_run_choice(t: EmployeeLaunchConfiguration & { id: string 
   return {
     backend_key: require_conversation_backend_key(t.employee_backend),
     model: t.employee_launch_model,
+    account_id: t.employee_account_id,
     reasoning_effort: t.employee_launch_reasoning_effort,
   };
 }
@@ -1317,6 +1410,7 @@ export function employee_launch_configuration(t: Ticket): EmployeeLaunchConfigur
     employee_backend: t.employee_backend,
     employee_launch_model: t.employee_launch_model,
     employee_launch_reasoning_effort: t.employee_launch_reasoning_effort,
+    employee_account_id: t.employee_account_id,
   };
 }
 export function employee_configuration_editable(t: Ticket): boolean {
@@ -1331,7 +1425,7 @@ export function write_employee_configuration(
 ): Ticket {
   const backend = require_conversation_backend_key(o.employee_backend);
   const t = load_ticket_for_write(tx, id);
-  require_usable_model(tx, backend, o.employee_launch_model!, t.machine_id);
+  require_usable_model(tx, backend, o.employee_launch_model!, t.machine_id, o.employee_account_id);
   const current = employee_launch_configuration(t),
     d = employee.normalize_employee_launch_configuration(current, o);
   if (equal(current, d)) return t;
@@ -1342,8 +1436,15 @@ export function write_employee_configuration(
       { ticket_id: id },
     );
   tx.run(
-    'UPDATE tickets SET employee_backend=?,employee_launch_model=?,employee_launch_reasoning_effort=?,updated_at=? WHERE id=?',
-    [d.employee_backend, d.employee_launch_model, d.employee_launch_reasoning_effort, o.now, id],
+    'UPDATE tickets SET employee_backend=?,employee_launch_model=?,employee_launch_reasoning_effort=?,employee_account_id=?,updated_at=? WHERE id=?',
+    [
+      d.employee_backend,
+      d.employee_launch_model,
+      d.employee_launch_reasoning_effort,
+      d.employee_account_id,
+      o.now,
+      id,
+    ],
   );
   return load_ticket_for_write(tx, id);
 }
@@ -1547,15 +1648,19 @@ export function write_ticket_last_chosen_configuration(
     reasoning_effort: string | null;
     now: number;
     employee_backend?: string | null;
+    /** Absent keeps the saved account. */
+    employee_account_id?: string | null;
   },
 ): boolean {
   load_ticket_for_write(tx, id);
   return !!tx.run(
-    'UPDATE tickets SET employee_backend=COALESCE(?,employee_backend),employee_launch_model=?,employee_launch_reasoning_effort=?,updated_at=? WHERE id=? AND conversation_id=?',
+    'UPDATE tickets SET employee_backend=COALESCE(?,employee_backend),employee_launch_model=?,employee_launch_reasoning_effort=?,employee_account_id=IIF(?,?,employee_account_id),updated_at=? WHERE id=? AND conversation_id=?',
     [
       o.employee_backend ?? null,
       o.model,
       o.reasoning_effort,
+      Number(o.employee_account_id !== undefined),
+      o.employee_account_id ?? null,
       o.now,
       id,
       o.expected_conversation_id,
@@ -1714,6 +1819,16 @@ export function awaited_ticket_files(
 }
 export function record_files_arrived(tx: TransactionSql, id: string, _: { now: number }): void {
   tx.run('UPDATE tickets SET files_await_machine=0 WHERE id=?', [id]);
+}
+export function record_what_slowed(
+  tx: TransactionSql,
+  id: string,
+  { list }: { now: number; list: readonly string[] },
+): void {
+  tx.run('UPDATE tickets SET slowed_down=? WHERE id=?', [
+    list.length ? JSON.stringify(list) : null,
+    id,
+  ]);
 }
 /** The Ticket whose Worker talks in this conversation, while the note of its move is unread. */
 export function unread_move_note_ticket(sql: ReadSql, conversation_id: string): string | null {

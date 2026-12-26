@@ -1,6 +1,6 @@
 # GitHub
 
-GitHub is one [connection](connections.md) of the home. The User signs in once, and `git` and `gh` of every agent on every machine use that account. The login stays at the home. No agent and no machine gets it, and no agent uses the login of a person on a machine.
+GitHub is one [connection](connections.md) of the home. The User signs in once, and `git` and `gh` of every agent on every machine use that account. No agent gets the login, and no agent uses the login of a person on a machine.
 
 ```
  git, gh ──► relay on the machine ──► home: which account? may it? ── add the login ──► GitHub
@@ -13,7 +13,9 @@ GitHub is one [connection](connections.md) of the home. The User signs in once, 
 - **The relay on the machine.** `gh` reaches it through a socket, and Git through a proxy on the loopback address. The relay makes its certificate itself. The key stays on that machine, and only the settings of agents trust the certificate. It never goes into the trusted certificates of the computer.
 - **The home.** `account_choice.ts` finds the account. `access.ts` calls [`use`](connections.md#a-program-of-ours) of Connections, which asks the permissions and gives the login for this one request. A separate thread sends the data on as it comes, so a large clone does not hold up the home or fill its memory.
 
-An agent cannot use GitHub while the home is off. If the home or GitHub stops in the middle of a change, the relay on the machine tells `git` or `gh` that it can have happened.
+- **While the home is away.** The relay on the machine does the same with its [copy](connections.md#while-the-home-is-away): the same rule, the same choice of the account and the same way to GitHub (`relay/at_machine.ts`). An action that the User must allow waits for the home.
+
+If the home or GitHub stops in the middle of a change, `gh` hears that it can have happened. A cut `git push` hears that it can push again, because a second push of the same commits does nothing. A slow push goes on while its bytes move. A read that no answer came to goes out again.
 
 ## Which account
 
@@ -29,7 +31,9 @@ The permission of the chosen account counts. `panels service` shows the accounts
 
 ## What the permissions cover
 
-Four lines in the tool list belong to `git` and `gh` only: read, push, delete a branch or tag, and other changes. A change with `gh` that is also a tool in the list follows that tool. So "Merge a pull request" on Off also stops `gh pr merge`. All reads with `git` and `gh` follow the one line "Read with git and gh", and not a line such as "Get issue". `logic/request.ts` decides what a request does. It reads GraphQL with a parser, and a request that it cannot read counts as a change.
+Four lines in the tool list belong to `git` and `gh` only: read, push, delete a branch or tag, and other changes. A change with `gh` that is also a tool in the list follows that tool. So "Merge a pull request" on Off also stops `gh pr merge`. All reads with `git` and `gh` follow the one line "Read with git and gh", and not a line such as "Get issue". `logic/request.ts` decides what a request does. It reads GraphQL with a parser, and a request that it cannot read counts as a change. Such a request always asks, except under "No permissions", and an Allow on "other changes" does not cover it. Each change of GitHub's GraphQL API that does the work of a tool has the name of that tool in `logic/tools.ts`. One that can do the work of two tools needs both.
+
+`logic/address.ts` makes the plain address of a request one time. The account, the name of the action, the card and the request to GitHub all use that address. An address with `.` or `..` as a part, an empty part or a `#` is not taken, and the agent hears it. The body goes out as it was judged: a JSON text is written again after the check, and a compressed text is not taken.
 
 After "Allow once", the home does a `gh` action itself and tells the agent. A push needs the files, so the agent pushes again. The approval then fits only the same commits and the same branch, one time.
 
@@ -69,8 +73,21 @@ A person's own `gh` login on a machine stays for that person's terminal.
 
 The home asks each connected account for the [pull requests of a Ticket](projects.md) and joins the answers. If one account gets no answer, the last answers stay.
 
+## Wait for checks
+
+An agent runs `panels wait-for-checks URL` and ends its turn. The home then looks at GitHub on the clock of the [schedules](managers.md#schedules), once a minute, and sends the agent a [notice](needs.md) with the result. One question covers all pull requests of an account, up to 25, so more agents hardly cost more requests. When nobody waits, the home asks nothing.
+
+- **A result** is: the required checks passed, one failed, or the pull request cannot merge. Without required checks, all checks count. A required check that GitHub does not show yet still runs. Of two runs of one check from the same workflow and event, only the newer one counts.
+- **Two looks.** Green and "cancelled" count only when two looks, at least 30 seconds apart, see the same on the same commit, because GitHub shows the old state for some seconds after a push. A failure or a conflict counts at once, and the command prints it if it is there already.
+- **The end.** Each message ends the wait. A push before the message does not end it. The same command again starts anew and takes back a message that did not go out yet. After 2 hours, or when GitHub is signed out, the agent hears that there is no result. A wait of a finished Ticket or an archived Manager goes without a message.
+- **Permissions.** The first look asks the permissions of the agent. The later looks are the home's own reads.
+- **Limits.** If GitHub says that its limit is used up, the looks on that account stop until the time that it gives. A pull request without required checks and with more than 100 checks never shows green.
+
+The waits are in `check_waits`, so they go on after a restart. The home looks, so the machine of the agent does not matter.
+
 ## Code
 
 - `server/github/access.ts`: one request, and what the program hears. `account_choice.ts`: which account. It gets the facts of the home from outside. `short_code.ts`: the sign-in.
 - `server/github/logic/`: what a request does. `server/github/relay/`: both ends of the way to GitHub.
 - `server/github/machine.ts`: Git and `gh` on each machine.
+- `server/github/check_waits/`: who waits for checks, and what a result is. `pull_request_checks.ts`: the question to GitHub.

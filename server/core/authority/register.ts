@@ -1,4 +1,6 @@
 import { SavedKeys } from '../../connections/keys/index.ts';
+import type { SlotParticipant } from '../../measure_sources/participants.ts';
+import type { ConnectionOperations } from '../../connections/service.ts';
 import type { WatchConnections } from '../../watches/look.ts';
 import type { AskSmallAgent } from '../../small_agent/index.ts';
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -26,7 +28,7 @@ export interface AreaServices {
   signalAuthority?: NavigationAuthority;
   live_subscriptions?: LiveSubscriptions;
   allowsResourceKey?: (key: string) => boolean;
-  github?: Pick<HomeGitHubAccess, 'pull_requests' | 'branch_heads'>;
+  github?: Pick<HomeGitHubAccess, 'pull_requests'>;
   database: Database;
   config: Config;
   clock: Clock;
@@ -34,8 +36,9 @@ export interface AreaServices {
   identity: (request: FastifyRequest) => ReturnType<typeof requestContext>;
 }
 export interface OwnedAreaContext extends Omit<AreaServices, 'identity'> {
-  readonly connections?: WatchConnections;
+  readonly connections?: WatchConnections & Pick<ConnectionOperations, 'only_reads'>;
   readonly small_agent?: AskSmallAgent;
+  readonly check_waits?: SlotParticipant;
   changes: ChangeSignal;
   assert_database_owned(): void;
 }

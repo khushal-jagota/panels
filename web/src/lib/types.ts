@@ -177,7 +177,7 @@ export type TicketFieldApproval = {
   sent_back?: { copies_due?: true; files_without_copy?: string[] };
 };
 
-export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, string | null> & {
+export type TicketDetail = Partial<ReviewChoices> & EmployeeConfigurationSnapshot & {
   /** Missing in an older decoded body means unobserved, never compatible. */
   machine_id?: string;
   machine_name?: string | null;
@@ -197,6 +197,8 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   ceiling_holder: Principal;
   deadline?: string | null;
   starting_branch?: string | null;
+  without_memory?: boolean;
+  slowed_down?: readonly string[];
   project_id?: string | null;
   project?: string | null;
   manager_id?: string | null;
@@ -230,7 +232,10 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   worker_setup?: import("./navigation/contracts").WorkerSetup | null;
 };
 
-export type EmployeeConfigurationSnapshot = LaunchConfiguration<string, string | null>;
+export type EmployeeConfigurationSnapshot = LaunchConfiguration<string, string | null> & {
+  /** Null: nobody chose an account, so the default runs. Absent: the owner has none, as a Worker type. */
+  employee_account_id?: string | null;
+};
 
 export type TicketDeletionResponse = {
   ok: true;
@@ -290,7 +295,7 @@ export type ManagerArtifact = {
 
 export type {
   ReviewProposalItem, NavigationReviewProposalItem, ReviewMessageItem, ReviewAskItem,
-  ReviewTicketItem, NavigationReviewTicketItem, NavigationReviewItem, ReviewItem,
+  ReviewTicketItem, NavigationReviewTicketItem, NavigationReviewClaimsItem, NavigationReviewItem, ReviewItem,
 } from "./navigation/contracts";
 
 // A Manager's own identity and its manager's conversation. No card answers for
@@ -367,6 +372,7 @@ export type NotificationSubjectSettings = {
 export type NotificationSettingsResponse = {
   subjects: NotificationSubjectSettings[];
   vapid_public_key: string;
+  iphone_push: 'direct' | 'service' | 'off';
 };
 
 // One row names one durable unread conversation, independent of settlement.
@@ -391,4 +397,5 @@ export type ManagerWorkspaceContent = Pick<ManagerWorkspace, "goal" | "recap"> &
   recap_updated_at: number | null;
   recap_requested_at: number | null;
   machine_id: string;
+  cloud?: import("../../../server/shared/cloud").CloudView | null;
 };

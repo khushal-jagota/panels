@@ -37,6 +37,7 @@ import { report_review_turns } from './tickets/review_turns.ts';
 import { PromptDispatchDecision } from './conversation/contracts.ts';
 import type { OwnedAreaContext } from './core/authority/register.ts';
 import { routes as managers } from './managers/routes.ts';
+import { routes as cloudComputers } from './cloud/routes.ts';
 import { routes as machines } from './machines/routes.ts';
 import { routes as devices } from './devices/routes.ts';
 import { routes as workMoves } from './work_moves/routes.ts';
@@ -63,6 +64,8 @@ import { routes as ticketCode } from './ticket_workspaces/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
 import type { ConversationEventPayload } from './conversation/events.ts';
 import type { Config } from './core/config.ts';
+import { add_first_accounts } from './agent_accounts/index.ts';
+import { routes as agentAccounts } from './agent_accounts/routes.ts';
 import { initialize_worker_settings } from './worker_settings/startup.ts';
 import { routes as proposalEditor } from './proposal_editor/routes.ts';
 import { routes as workerSettings } from './worker_settings/routes.ts';
@@ -172,6 +175,7 @@ export function createAreasRuntime(
       open_runs: ReadonlyMap<string, OpenRunTurn> = new Map(),
     ): void {
       database.write((tx) => initialize_notifications(tx, clock.nowUnix()));
+      database.write((tx) => add_first_accounts(tx, clock.nowUnix()));
       // A Home setup ran inside the previous server process, which is gone.
       database.write((tx) => close_orphaned_home_worker_setups(tx, clock.nowUnix()));
       initialize_worker_settings(database, config);
@@ -213,7 +217,9 @@ export function createAreasRuntime(
         { prefix: '/api', routes: watches },
         { prefix: '/api', routes: packages },
         { prefix: '/api', routes: machines },
+        { prefix: '/api', routes: cloudComputers },
         { prefix: '/api', routes: devices },
+        { prefix: '/api', routes: agentAccounts },
         { prefix: '/api', routes: workMoves },
         { prefix: '/api', routes: messageDelivery },
         { prefix: '/api', routes: notifications },
@@ -274,6 +280,7 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
         ...source_participants(context, new SourceRuntime()),
         schedule_clock,
         new WatchRunner(context),
+        ...(context.check_waits ? [context.check_waits] : []),
       ],
       assert_database_owned: context.assert_database_owned,
       write_admission: context.conversationSystem?.write_admission,

@@ -20,6 +20,8 @@ export type UsageAccount = {
   readonly account_key: string;
   readonly backend_key: string;
   readonly account_label: string | null;
+  /** The names of the person's accounts with this login, only while the program has several. */
+  readonly account_names?: readonly string[];
   readonly plan: string | null;
   readonly observed_at: string | null;
   readonly windows: readonly UsageAccountWindow[];
@@ -31,6 +33,11 @@ export type UsageAccounts = {
   readonly observed_at: string | null;
   readonly accounts: readonly UsageAccount[];
 };
+
+/** Who an entry is for: the name of the account, or the login while its program has one account. */
+export function usageAccountName(account: Pick<UsageAccount, "account_label" | "account_names">): string | null {
+  return account.account_names?.length ? account.account_names.join(" and ") : account.account_label;
+}
 
 export function refreshUsageAccounts(): Promise<UsageAccounts> {
   return fetchJson("/api/conversation/usage/refresh", { method: "POST" });

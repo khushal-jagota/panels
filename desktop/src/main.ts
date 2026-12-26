@@ -27,6 +27,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   ADDRESS_PAGE_HOST,
   ADDRESS_PAGE_URL,
+  OPENING_HOST,
+  OPENING_URL,
   SCREENS_HOST,
   SCREEN_RECOVERY_HOST,
   SCREEN_RECOVERY_URL,
@@ -54,7 +56,8 @@ import { holdNotificationStream, onDeviceRemoved } from './notifications';
 import { eraseThisMac, homeRemovedThisMac } from './device_removal';
 import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersServer, serverAddress, serverScope } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
-import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
+import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady, type EarlyWindow } from './window_activation';
+import { claimLinuxDataFolder } from './single_instance';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
 import { ConfirmedSave } from './updates/failures';
@@ -88,6 +91,11 @@ if (process.env.PANELS_DESKTOP_USER_DATA) app.setPath('userData', process.env.PA
 // The lock and the confirmation belong to the same user data directory.
 // Direct launches can bypass macOS's normal single-instance behavior.
 if (packagedMac && !app.requestSingleInstanceLock()) app.exit(0);
+const linux = process.platform === 'linux';
+let folderProblem: unknown = null;
+if (linux) try {
+  if (!claimLinuxDataFolder()) app.exit(0);
+} catch (error) { folderProblem = error; }
 
 registerAppScheme();
 
@@ -328,8 +336,10 @@ async function openScreensWindow(screen: () => string, reconnect = false): Promi
 async function leaveScreens(setup = ADDRESS_PAGE_URL): Promise<void> {
   const contents = mainWindow?.webContents;
   if (!contents) return;
-  const onSetup = new URL(contents.getURL() || ADDRESS_PAGE_URL).host === ADDRESS_PAGE_HOST;
-  if (!onSetup || contents.isLoadingMainFrame()) await contents.loadURL(setup);
+  const host = new URL(contents.getURL() || ADDRESS_PAGE_URL).host;
+  // The opening page holds nothing, and the start replaces it.
+  if (host === OPENING_HOST) return;
+  if (host !== ADDRESS_PAGE_HOST || contents.isLoadingMainFrame()) await contents.loadURL(setup);
 }
 
 function closeModal(failed = false): void {
@@ -1007,7 +1017,31 @@ function savePagePicturesToDownloads(): void {
   });
 }
 
-void app.whenReady().then(async () => {
+const earlyWindow: EarlyWindow = {
+  open: () => { openWindow(OPENING_URL); },
+  waiting: () => mainWindow !== null && ['', OPENING_URL].includes(mainWindow.webContents.getURL()),
+};
+
+/** A start that stops on Linux has no other sign. The person tries again or quits. */
+async function sayStartFailed(error: unknown): Promise<void> {
+  console.error('Desktop start:', error);
+  if (mainWindow) openWindow(`${OPENING_URL}?stopped`);
+  const options = {
+    type: 'error' as const,
+    message: 'Regular Staff could not open.',
+    detail: error instanceof Error ? error.message : String(error),
+    buttons: ['Try Again', 'Quit'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = await (mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options));
+  if (response === 0) app.relaunch();
+  app.exit(0);
+}
+
+const started = app.whenReady().then(async () => {
+  if (folderProblem) throw folderProblem;
   if (!await prepareApplicationLocation()) return;
   handleAppScheme({ compare: () => compareServer(serverChangeHost), lost: serverLost });
   answerPermissionRequests();
@@ -1063,12 +1097,19 @@ void app.whenReady().then(async () => {
   });
   answerBridgeCalls();
   Menu.setApplicationMenu(applicationMenu());
+  // Dock activation and a direct second launch share the closed-window route.
+  const followActivation = () => handleWindowActivation(app, () => mainWindow, () => {
+    if (serverSetup.view().phase !== 'idle') openWindow(ADDRESS_PAGE_URL);
+    else void openScreensWindow(lastScreenUrl);
+  });
+  // The Linux window is open from here, so a second start can already bring it forward.
+  if (linux) followActivation();
   await openFirstWindow(updateRun, openWindow, async () => {
     await compareServer(serverChangeHost);
     const first = await openingPage(reopenedUpdated ? () => withUpdatedMark(lastScreenUrl()) : lastScreenUrl);
     await screens.connect();
     return first;
-  });
+  }, linux ? earlyWindow : undefined);
   startingFirstWindow = false;
   screenInterval = setInterval(() => {
     if (!modal) void screens.check();
@@ -1078,12 +1119,9 @@ void app.whenReady().then(async () => {
   screenInterval.unref();
   onDeviceRemoved(() => void eraseIfRemoved());
   holdNotificationStream(openRoute);
-  // Dock activation and a direct second launch share the closed-window route.
-  handleWindowActivation(app, () => mainWindow, () => {
-    if (serverSetup.view().phase !== 'idle') openWindow(ADDRESS_PAGE_URL);
-    else void openScreensWindow(lastScreenUrl);
-  });
+  if (!linux) followActivation();
 });
+if (linux) started.catch(sayStartFailed);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

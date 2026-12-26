@@ -282,7 +282,9 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
 
   // The iPhone app cannot read a Manager with a null project.
   const manager = database.write((tx) => {
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    );
     return create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) }).id;
   });
   const selected = JSON.stringify({
@@ -364,7 +366,7 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
       withdraw_waiting: vi.fn(),
     },
   );
-  await relay.snapshot(key);
+  await relay.snapshot(key, { account_id: key });
   const good = saved();
   const body = async (resource: typeof good) =>
     JSON.parse(JSON.stringify(await resource.read())).backends[0];
@@ -376,7 +378,7 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   });
   expect(initial.readiness.models.last_good_at).toBeTruthy();
   observing = true;
-  await relay.snapshot(key, { refresh: true });
+  await relay.snapshot(key, { account_id: key, refresh: true });
   expect(await client.next(3)).toMatchObject({ seq: 4, sub: null, kind: 'change' });
   observing = false;
   const updated = saved();

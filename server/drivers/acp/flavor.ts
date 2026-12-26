@@ -1,12 +1,15 @@
 /** What one ACP agent tells the shared ACP backend child. A Panels-sized subset of T3's flavor. */
 import type {
+  AuthenticateRequest,
   CreateElicitationRequest,
   ElicitationContentValue,
+  InitializeResponse,
   SessionNotification,
 } from '@agentclientprotocol/sdk/unstable';
 import type { AccountLimit } from '../../conversation/backends/contracts.ts';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
 import type { UserInputAnswer, UserInputQuestion } from '../../conversation/events.ts';
+import type { AcpHomeKey } from './home_key.ts';
 import type { BackendCapabilities } from '../core/capabilities.ts';
 
 /** One decoded interactive form: the questions a person answers, and the way back to the wire. */
@@ -36,6 +39,7 @@ export interface AcpLaunch {
 export interface AcpPromptFailure {
   readonly text: string;
   readonly account_limit: AccountLimit | null;
+  readonly sign_in_refused?: boolean;
 }
 /** Taken before a prompt is written. Read once the agent has answered that prompt `end_turn`. */
 export interface AcpPromptOutcomeWatch {
@@ -70,11 +74,21 @@ export interface AcpFlavor {
    */
   launch(start: ResolvedConversationStart): AcpLaunch | Promise<AcpLaunch>;
   /**
+   * The sign-in to send after `initialize` and before a session opens, for an agent that takes its
+   * secret as a message. Null: none now. A throw fails the start with its message, so that message
+   * must not hold the secret. Once it is sent, a failed start has fixed words of ours only.
+   */
+  sign_in?(initialized: InitializeResponse): Promise<AuthenticateRequest | null>;
+  /**
    * The signed-out text when this agent error means the agent needs a sign-in, else null. A
    * start that fails this way does not start; a prompt that fails this way fails its turn with
    * this text.
    */
   requires_sign_in?(error: unknown): string | null;
+  /** Set on a machine that borrows the sign-in of the home. */
+  readonly home_key?: AcpHomeKey;
+  /** The text from `requires_sign_in` already names the only way, so no sign-in is offered. */
+  readonly has_no_sign_in_button?: boolean;
   /** A turn whose agent sends nothing for this long fails, and its child is not reused. */
   readonly prompt_inactivity_timeout_ms?: number;
   /**
@@ -94,5 +108,7 @@ export interface AcpFlavor {
 
 export function signed_out_text(flavor: AcpFlavor, error: unknown): string | null {
   const signed_out = flavor.requires_sign_in?.(error);
-  return signed_out ? `${signed_out} Or sign in from Settings → Backends in Regular Staff.` : null;
+  if (signed_out && flavor.home_key) return flavor.home_key.refused;
+  if (!signed_out || flavor.has_no_sign_in_button) return signed_out ?? null;
+  return `${signed_out} Or sign in from Settings → Backends in Regular Staff.`;
 }

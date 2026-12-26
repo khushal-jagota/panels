@@ -14,6 +14,8 @@ export const HELPER_FAULTS: readonly WatchFaultCode[] = [
   'invalid_use',
   'interrupted',
 ];
+/** An error of ours must not read as a mistake of the script. */
+export const OUR_FAULT = 'Regular Staff itself failed here. The log of the server has the error.';
 export function sentence(text: string): string {
   const trimmed = text.trim();
   return /[.!?…]$/.test(trimmed) ? trimmed : trimmed + '.';

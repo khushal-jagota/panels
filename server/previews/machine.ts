@@ -10,9 +10,10 @@ import type { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import type { PreviewRequest, PreviewResult } from '../executor/wire.generated.ts';
 import { PreviewError, PreviewListenerLost, type ProcessIdentity } from './contracts.ts';
 import { process_inspector } from './platform.ts';
-import { PreviewRelay, preview_end_reason } from './relay.ts';
+import { MachineRelay, relay_end_reason } from '../executor/relay.ts';
 import { require_port } from './logic/eligibility.ts';
 import {
+  CHANNEL_RETURN_SECONDS,
   CONNECT_SECONDS,
   RESERVED_PANELS_PORT,
   LIFECYCLE_SECONDS,
@@ -23,9 +24,11 @@ interface Prepared {
   ended: boolean;
   generation: string;
   worktree: string;
-  relay?: PreviewRelay;
+  relay?: MachineRelay;
   process?: ProcessIdentity;
   restart_deadline?: number;
+  /** The channel was cut, and this preview connects again until then. */
+  return_deadline?: number;
 }
 export class MachinePreviews {
   private readonly inspector = process_inspector();
@@ -85,29 +88,35 @@ export class MachinePreviews {
     if (previous) this.end(previous, 'Replaced by a new registration.');
     const entry: Prepared = { ticket_id, ended: false, generation, worktree };
     this.prepared.set(ticket_id, entry);
-    let socket: Awaited<ReturnType<MachineHttpClient['preview_channel']>>;
     try {
       entry.process = await this.inspector.discover(port, worktree);
       await this.check(entry, entry.process);
-      socket = await this.client.preview_channel(generation, port);
+      await this.open_channel(entry);
     } catch (error) {
       if (this.prepared.get(ticket_id) === entry) this.prepared.delete(ticket_id);
       throw error;
     }
+  }
+  private async open_channel(entry: Prepared): Promise<void> {
+    const { ticket_id, generation } = entry;
+    const socket = await this.client.preview_channel(generation, entry.process!.port);
     if (this.closed || this.prepared.get(ticket_id) !== entry) {
       socket.terminate();
       throw new PreviewError('The preview registration was replaced.');
     }
-    const relay = new PreviewRelay(socket, (stream) => this.own(this.connect(entry, stream)));
+    const relay = new MachineRelay(socket, (stream) => this.own(this.connect(entry, stream)));
     entry.relay = relay;
+    entry.return_deadline = undefined;
     socket.once('close', (code, reason) => {
-      const stated = preview_end_reason(code, reason);
+      const stated = relay_end_reason(code, reason);
       if (stated) return this.end(entry, stated);
       console.info('Preview channel closed without a reason on machine', ticket_id, generation, {
         code,
         local_reason: relay.local_reason ?? null,
       });
-      this.end(entry, relay.local_reason ?? `The preview home disconnected with code ${code}.`);
+      if (entry.ended) return;
+      entry.relay = undefined;
+      entry.return_deadline = performance.now() + CHANNEL_RETURN_SECONDS * 1000;
     });
   }
   private async require_worktree(entry: Prepared): Promise<void> {
@@ -128,11 +137,14 @@ export class MachinePreviews {
     await this.inspector.check(identity);
   }
   private async recheck(entry: Prepared): Promise<void> {
-    const { process: identity, restart_deadline } = entry;
-    if (!identity || !entry.relay) return;
+    const { process: identity, restart_deadline, return_deadline } = entry;
+    if (!identity || (!entry.relay && return_deadline === undefined)) return;
     try {
+      if (return_deadline !== undefined && performance.now() >= return_deadline)
+        return this.end(entry, 'The home did not take the preview back after a cut.');
       if (restart_deadline === undefined) {
         await this.check(entry, identity);
+        if (return_deadline !== undefined) await this.open_channel(entry).catch(() => {});
         return;
       }
       if (performance.now() < restart_deadline) {

@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getConnectorAssetDirectory } from '@oomol-lab/open-connector';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { OWNER } from '../../core/contracts.ts';
 import { service_catalog } from '../catalog/index.ts';
 import {
@@ -14,6 +14,8 @@ import {
   login_state,
   LOGIN_CAN_BE_DEAD,
   LOGIN_IS_DEAD,
+  NAMED_BY_TOOL,
+  NOT_SENT,
   OTHER_WAY_IN,
 } from '../connector/client.ts';
 import type { Connector } from '../connector/process.ts';
@@ -30,8 +32,14 @@ export async function check_connector_borders(
   files: ServiceFiles,
   /** The tools that the program of a service matches its own actions to. */
   matched: Readonly<Record<string, readonly string[]>>,
+  /** The tools that a script of Regular Staff can read with. */
+  reads: ReadonlyArray<{ service: string; tool: string }>,
 ): Promise<void> {
   const client = new ConnectorClient(connector);
+  for (const { service, tool } of reads) {
+    const listed = (await client.tools(service, false)).find((known) => known.tool === tool);
+    expect([service, tool, listed?.effect]).toEqual([service, tool, 'read']);
+  }
   for (const [service, names] of Object.entries(matched)) {
     const listed = new Set((await client.tools(service, false)).map(({ tool }) => tool));
     expect(names.filter((name) => !listed.has(name))).toEqual([]);
@@ -70,6 +78,12 @@ export async function check_connector_borders(
   for (const code of [...LOGIN_IS_DEAD, ...LOGIN_CAN_BE_DEAD]) expect(codes).toContain(`${code}`);
   expect(source('connection-service.js')).toContain('credential_verification_failed');
   expect('Connect slack with OAuth first.').toMatch(OTHER_WAY_IN);
+  expect('provider network request failed (ENOTFOUND)').toMatch(NOT_SENT);
+  expect(source('providers/provider-runtime.js')).toContain('` (${code})`');
+  expect('invented MCP tool add_note returned an error: no').toMatch(NAMED_BY_TOOL);
+  expect(source('providers/mcp-tools.js')).toContain(
+    '${service} MCP tool ${toolName} returned an error: ',
+  );
   expect(source('providers/provider-credentials.js')).toContain('with OAuth first.');
 
   await client.save_client('gmail', { clientId: 'invented', clientSecret: 'invented' });
@@ -89,6 +103,18 @@ export async function check_connector_borders(
   // Risk: a file or a large result that nobody can open, or that another agent can.
   const agent = { kind: 'ticket', id: 't_asks' } as const;
   const text = 'x'.repeat(MAXIMUM_ANSWER_BYTES);
+  // Another upload starts while the connector takes the large result.
+  let first!: Awaited<ReturnType<ServiceFiles['receive']>>;
+  const { save_file } = ConnectorClient.prototype;
+  vi.spyOn(ConnectorClient.prototype, 'save_file').mockImplementationOnce(async function (
+    this: ConnectorClient,
+    path,
+    name,
+  ) {
+    const part = { upload_id: null, name: 'a note.txt', base64: 'aGVs', last: false };
+    first = await files.receive(agent, part);
+    return await save_file.call(this, path, name);
+  });
   const large = await files.hand_over(agent, { state: 'done', result: text });
   const file_id = (large as { result: { result_file: string } }).result.result_file
     .split('/')
@@ -96,12 +122,6 @@ export async function check_connector_borders(
   expect(readFileSync(files.open(agent, file_id).path, 'utf8')).toBe(JSON.stringify(text));
   expect(files.open(OWNER, file_id).name).toBe('result.json');
   expect(() => files.open({ kind: 'ticket', id: 't_other' }, file_id)).toThrow('Only the agent');
-  const first = await files.receive(agent, {
-    upload_id: null,
-    name: 'a note.txt',
-    base64: 'aGVs',
-    last: false,
-  });
   const sent = await files.receive(agent, {
     upload_id: (first as { upload_id: string }).upload_id,
     name: 'a note.txt',

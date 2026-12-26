@@ -40,6 +40,8 @@ export interface ConnectorFailure {
   retry_after: string | null;
   /** The `Link` header of a direct request. */
   link: string | null;
+  /** The request left, and nobody can say what the service did with it. */
+  unclear: boolean;
 }
 export type ConnectorOutcome = { ok: true; data: unknown } | ConnectorFailure;
 export interface ConnectorAuth {
@@ -76,6 +78,10 @@ export const LOGIN_CAN_BE_DEAD = new Set([
 export const OTHER_WAY_IN = /^(?:Connect|Configure) .+ first\.$/;
 export const DIRECT_NEEDS_OTHER_WAY = 'direct_not_possible';
 
+/** The connector writes the network code. With these, no request reached the service. */
+export const NOT_SENT = /\((?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH)\)$/;
+/** The tool of an MCP address names its own fault, and the connector gives it as an unclear one. */
+export const NAMED_BY_TOOL = / MCP tool \S+ returned an error: /;
 /** The words of the connector name its own parts, and can repeat a key. */
 const PLAIN_WORDS: Readonly<Record<string, string>> = {
   credential_verification_failed: 'The service did not accept this key.',
@@ -92,6 +98,8 @@ export const FIELDS_REFUSED =
 export function login_state(outcome: ConnectorOutcome): 'works' | 'dead' | 'unsure' {
   if (outcome.ok) return 'works';
   if (LOGIN_IS_DEAD.has(outcome.code)) return 'dead';
+  // A service at its own address has no code for this.
+  if (outcome.status === 401) return 'unsure';
   return LOGIN_CAN_BE_DEAD.has(outcome.code) ? 'unsure' : 'works';
 }
 
@@ -100,6 +108,7 @@ interface ConnectorValue {
   value: unknown;
   refusal: ServiceRefusal | null;
   unanswered: boolean;
+  address_refused?: { after_change: boolean };
 }
 export class ConnectorClient {
   private readonly process: Connector;
@@ -130,8 +139,8 @@ export class ConnectorClient {
     } catch {
       // A page or an empty answer.
     }
-    const { status, refusal, unanswered } = answer;
-    return { status, value, refusal, unanswered };
+    const { status, refusal, unanswered, address_refused } = answer;
+    return { status, value, refusal, unanswered, address_refused };
   }
   private async read(
     method: string,
@@ -370,8 +379,28 @@ export class ConnectorClient {
     return !is_record(record) || record.syncError === undefined;
   }
 }
-function outcome({ status, value, refusal, unanswered }: ConnectorValue): ConnectorOutcome {
+const is_refusal = (status: unknown): boolean =>
+  typeof status === 'number' && status >= 400 && status < 500;
+function outcome({
+  status,
+  value,
+  refusal,
+  unanswered,
+  address_refused,
+}: ConnectorValue): ConnectorOutcome {
   const record = is_record(value) ? value : {};
+  if (address_refused)
+    return {
+      ok: false,
+      code: 'address_refused',
+      message: address_refused.after_change
+        ? 'A name or an ID in the input changes the address of a request, so that request was not sent, but an earlier part of this tool was'
+        : 'A name or an ID in the input changes the address of the request, so nothing was changed. Use the plain name or ID.',
+      status: null,
+      retry_after: null,
+      link: null,
+      unclear: address_refused.after_change,
+    };
   if (status < 400 && record.success === true) return { ok: true, data: record.data ?? null };
   const message = String(record.message ?? 'The service refused this request.');
   // The connector says 504 when it stopped waiting. The service can have done the work.
@@ -383,15 +412,24 @@ function outcome({ status, value, refusal, unanswered }: ConnectorValue): Connec
       status: null,
       retry_after: null,
       link: null,
+      unclear: true,
     };
+  const code = String(record.errorCode ?? 'unknown');
   const details = is_record(record.data) ? record.data : {};
   const headers = is_record(details.headers) ? details.headers : {};
   return {
     ok: false,
-    code: String(record.errorCode ?? 'unknown'),
+    code,
     message,
     status: refusal?.status ?? null,
     retry_after: refusal?.retry_after ?? null,
     link: typeof headers.link === 'string' ? headers.link : null,
+    unclear:
+      // An answer that the connector cannot read has no refusal, and a status of the connector.
+      ((refusal?.status ?? 0) >= 500 || (status >= 500 && !is_refusal(details.status))) &&
+      code !== 'executor_unavailable' &&
+      !code.startsWith('oauth_') &&
+      !NOT_SENT.test(message) &&
+      !NAMED_BY_TOOL.test(message),
   };
 }

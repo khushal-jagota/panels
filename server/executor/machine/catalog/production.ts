@@ -17,19 +17,32 @@ import {
 import type { ExecutorCatalogCustody } from '../../../drivers/core/executor.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
-import type { MachineAdapterHost } from '../adapters.ts';
+import type { MachineAdapterHost, MachineDriver } from '../adapters.ts';
+import { NotSignedInHere } from '../login_folders/index.ts';
+import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
+import type { BackendRequest, JsonObject } from '../../wire.generated.ts';
 import { MachineCatalog } from './index.ts';
 import { constants } from 'node:os';
 import { built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import type { DriverManifest } from '../../../drivers/core/manifest.ts';
 import type { DriverSignInController } from '../../../drivers/core/sign_in.ts';
-import type { ExecutorCatalogSource } from '../../../drivers/core/executor.ts';
+import type { ExecutorCatalogSource, ExecutorDriverHost } from '../../../drivers/core/executor.ts';
 import { SignInEngine, type SignInReading } from '../../../drivers/sign_in/engine.ts';
 import { GITHUB_CONTROL_KEY } from '../../../github/contracts.ts';
 import { install_gh } from '../../../github/install.ts';
 import type { GitHubMachine } from '../../../github/machine.ts';
 import type { UsageService } from '../../../conversation/usage/UsageService.ts';
+/** Installs, updates and recorded usage belong to the whole program. */
+const ACCOUNT_OPERATIONS: ReadonlySet<BackendRequest['operation']> = new Set([
+  'capabilities',
+  'refresh_usage',
+  'sign_in_read',
+  'sign_in_start',
+  'sign_in_cancel',
+  'sign_in_return_url',
+  'sign_out',
+]);
 export function create_machine_catalog(options: {
   readonly host: MachineAdapterHost;
   readonly backend_launch_guard?: import('../runner/backend_launch_guard.ts').BackendLaunchGuard;
@@ -119,61 +132,158 @@ export function create_machine_catalog(options: {
       stop_options: () => source_stop_options,
     };
   }
-  const read_login = async (
-    instance_id: BackendInstanceId,
-    signal: AbortSignal,
-  ): Promise<SignInReading> => {
-    // The read that holds the card can end without an answer. Its older card says nothing here.
-    const card: BackendSnapshot = await snapshots.snapshot(instance_id, {
-      refresh: true,
-      after_change: true,
-      signal,
-    });
-    const identity = card.identity;
-    return {
-      status: identity?.status ?? 'unknown',
-      account_label: identity?.account_label ?? null,
+  /** One program with one account. `cards` reads the card of that same account. */
+  function program_source(
+    driver: MachineDriver,
+    key: string,
+    probes: BackendProbeEnvironment,
+    cards: () => BackendSnapshotService,
+  ) {
+    const { host, manifest, instance_id } = driver;
+    const read_login = async (signal: AbortSignal): Promise<SignInReading> => {
+      // The read that holds the card can end without an answer. Its older card says nothing here.
+      const card: BackendSnapshot = await cards().snapshot(instance_id, {
+        refresh: true,
+        after_change: true,
+        signal,
+      });
+      const identity = card.identity;
+      return {
+        status: identity?.status ?? 'unknown',
+        account_label: identity?.account_label ?? null,
+      };
     };
-  };
-  const sources = options.host.drivers.map((driver) => {
-    const source = driver.executor.catalog(driver.host, custody(driver.instance_id));
+    const source = driver.executor.catalog(host, custody(key));
     const engine =
-      driver.manifest.sign_in === undefined && driver.manifest.sign_out === undefined
+      manifest.sign_in === undefined && manifest.sign_out === undefined
         ? null
         : new SignInEngine({
-            label: built_in_driver_of(driver.instance_id)?.client.label ?? driver.driver_kind,
-            manifest: driver.manifest,
+            label: built_in_driver_of(instance_id)?.client.label ?? driver.driver_kind,
+            manifest,
             sign_in_environment: driver.executor.sign_in_environment,
-            environment: driver.host.environment,
-            home: driver.host.home,
-            executable: () => driver.host.executable,
+            environment: host.environment,
+            home: host.home,
+            executable: () => host.executable,
             executable_stamp: () => {
-              const path = environment.real_path(driver.host.executable);
-              return JSON.stringify([path, environment.modified_time_ms?.(path)]);
+              const path = probes.real_path(host.executable);
+              return JSON.stringify([path, probes.modified_time_ms?.(path)]);
             },
             child_processes: options.child_processes,
-            read_login: (signal) => read_login(driver.instance_id, signal),
+            read_login,
           });
     return {
-      instance_id: driver.instance_id,
+      key,
+      instance_id,
       // Reusing the same driver ID after changing its private home must not reuse its old list.
       profile_key: createHash('sha256')
         .update(
           JSON.stringify([
-            driver.host.environment.HOME,
-            driver.host.home,
-            driver.host.environment.XDG_DATA_HOME,
-            driver.manifest.home && driver.host.environment[driver.manifest.home.environment_name],
+            host.environment.HOME,
+            host.home,
+            host.environment.XDG_DATA_HOME,
+            manifest.home && host.environment[manifest.home.environment_name],
           ]),
         )
         .digest('hex'),
-      executable_name: driver.manifest.executable.name,
-      home: driver.manifest.home,
-      account_install: driver.manifest.account_install,
-      source: with_sign_in(source, driver.manifest, engine),
+      executable_name: manifest.executable.name,
+      home: manifest.home,
+      account_install: manifest.account_install,
+      source: without_sign_in_of_home(with_sign_in(source, manifest, engine), host),
       engine,
     };
+  }
+  type ProgramSource = ReturnType<typeof program_source>;
+  const card_source = ({
+    instance_id,
+    profile_key,
+    executable_name,
+    home,
+    account_install,
+    source,
+  }: ProgramSource) => ({
+    instance_id,
+    profile_key,
+    executable_name,
+    home,
+    account_install,
+    status: source.status,
   });
+  const sources = options.host.drivers.map((driver) =>
+    program_source(driver, driver.instance_id, environment, () => snapshots),
+  );
+  interface AddedAccount {
+    readonly program: ProgramSource;
+    readonly cards: BackendSnapshotService;
+    readonly probes: BackendProbeEnvironment;
+  }
+  /** Made at the first request that names the account. */
+  const added = new Map<string, AddedAccount>();
+  const all_sources = () => [...sources, ...[...added.values()].map(({ program }) => program)];
+  function added_account(backend: string, account_id: string, create: boolean): AddedAccount {
+    const driver = options.host.account(backend, account_id, { create });
+    const key = `${backend}/${account_id}`;
+    const known = added.get(key);
+    if (known) return known;
+    if (closed) throw new DOMException('Mac catalogs stopped.', 'AbortError');
+    // The status commands of a program run with the environment of the account too.
+    const probes =
+      options.environment ??
+      new SubprocessBackendProbeEnvironment(
+        options.one_shot_children,
+        driver.host.environment,
+        options.host.executable_path,
+      );
+    const program = program_source(driver, key, probes, () => cards);
+    const cards: BackendSnapshotService = new BackendSnapshotService({
+      environment: probes,
+      now: options.now,
+      machine_catalog: true,
+      sources: [card_source(program)],
+    });
+    const account = { program, cards, probes };
+    added.set(key, account);
+    return account;
+  }
+  const is_added = (backend: string, account_id: string | undefined): account_id is string =>
+    account_id !== undefined && account_id !== backend;
+  function requested_source({
+    backend_key,
+    account_id,
+    operation,
+  }: BackendRequest): ExecutorCatalogSource | undefined {
+    const first = sources.find(({ instance_id }) => instance_id === backend_key)?.source;
+    if (!is_added(backend_key, account_id) || !ACCOUNT_OPERATIONS.has(operation)) return first;
+    try {
+      return added_account(backend_key, account_id, operation === 'sign_in_start').program.source;
+    } catch (error) {
+      // What the program can do does not depend on the login, and the sign-in needs that answer.
+      if (error instanceof NotSignedInHere && operation === 'capabilities') return first;
+      throw error;
+    }
+  }
+  async function backend_request(
+    request: BackendRequest,
+    signal: AbortSignal,
+  ): Promise<JsonObject> {
+    let source;
+    try {
+      source = requested_source(request);
+    } catch (error) {
+      if (!(error instanceof BackendSpawnFailed)) throw error;
+      if (error instanceof NotSignedInHere && request.operation === 'sign_in_read')
+        return { sign_in: null };
+      return { error: { status: 503, message: error.message } };
+    }
+    return run_backend_request(request, source, {
+      signal,
+      resolve_secret: options.resolve_backend_secret,
+      snapshots,
+      updates,
+      recorded_usage: options.recorded_usage,
+      github: options.github,
+      install_gh: (stop) => install_gh(environment, stop),
+    });
+  }
   const changed = options.version_changed;
   const versions: VersionWatch | undefined = changed
     ? new VersionWatch(async (key, signal) => {
@@ -191,7 +301,7 @@ export function create_machine_catalog(options: {
         if (key !== GITHUB_CONTROL_KEY) await changed?.(key, signal);
       })
     : undefined;
-  const snapshots = new BackendSnapshotService({
+  const snapshots: BackendSnapshotService = new BackendSnapshotService({
     write_when_idle: updates?.write_when_idle.bind(updates),
     observed: (source, card) => {
       if (card.installed) updates?.found(source.instance_id);
@@ -200,16 +310,7 @@ export function create_machine_catalog(options: {
     environment,
     now: options.now,
     machine_catalog: true,
-    sources: sources.map(
-      ({ instance_id, profile_key, executable_name, home, account_install, source }) => ({
-        instance_id,
-        profile_key,
-        executable_name,
-        home,
-        account_install,
-        status: source.status,
-      }),
-    ),
+    sources: sources.map(card_source),
   });
   async function release(backend: string, action: () => Promise<void> | undefined) {
     try {
@@ -222,26 +323,23 @@ export function create_machine_catalog(options: {
   const catalog = new MachineCatalog({
     launched: (backend) => versions?.schedule(parse_backend_instance_id(backend)),
     snapshots,
-    backend_request: (request, signal) =>
-      run_backend_request(
-        request,
-        sources.find(({ instance_id }) => instance_id === request.backend_key)?.source,
-        {
-          signal,
-          resolve_secret: options.resolve_backend_secret,
-          snapshots,
-          updates,
-          recorded_usage: options.recorded_usage,
-          github: options.github,
-          install_gh: (stop) => install_gh(environment, stop),
-        },
-      ),
+    account_snapshots(backend, account_id) {
+      if (!is_added(backend, account_id)) return snapshots;
+      try {
+        return added_account(backend, account_id, false).cards;
+      } catch (error) {
+        if (error instanceof BackendSpawnFailed)
+          throw new ModelProbeUnavailable(error.message, { cause: error });
+        throw error;
+      }
+    },
+    backend_request,
     backend_ids: sources.map(({ instance_id }) => instance_id),
     on_failure: options.on_failure,
     async cancel_sources(reason) {
       for (const controller of controllers) controller.abort(reason);
-      const cancels = sources.map(({ instance_id, source }) =>
-        release(instance_id, () => source.cancel?.(reason)),
+      const cancels = all_sources().map(({ key, source }) =>
+        release(key, () => source.cancel?.(reason)),
       );
       const cleanup = await Promise.allSettled([...cancels, ...probes]);
       for (const result of cleanup.slice(0, cancels.length))
@@ -255,15 +353,15 @@ export function create_machine_catalog(options: {
       // Retry failed native closes before joining the barrier, since its wait depends on that
       // retry.
       environment_stop ??= Promise.allSettled([
-        Promise.resolve().then(() => environment.shutdown?.()),
+        ...[environment, ...[...added.values()].map(({ probes }) => probes)].map((probes) =>
+          Promise.resolve().then(() => probes.shutdown?.()),
+        ),
       ]);
       const shutdowns = [
         updates?.settled(),
         versions?.stop(),
-        ...sources.map(({ instance_id, source }) =>
-          release(instance_id, () => source.shutdown?.()),
-        ),
-        ...sources.map(({ engine }) =>
+        ...all_sources().map(({ key, source }) => release(key, () => source.shutdown?.())),
+        ...all_sources().map(({ engine }) =>
           Promise.resolve().then(() => engine?.shutdown(stop_options)),
         ),
         Promise.resolve().then(() => options.recorded_usage?.stop(stop_options)),
@@ -284,6 +382,16 @@ export function create_machine_catalog(options: {
  * The source's sign-in, from the one engine when the manifest declares a recipe. A driver with
  * its own sign-in (Codex's app-server) keeps it, and takes its sign-out from the engine.
  */
+/** Nobody signs in on a machine that uses the sign-ins of the home. The home can change that later. */
+const without_sign_in_of_home = (
+  source: ExecutorCatalogSource,
+  host: Pick<ExecutorDriverHost, 'home_sign_in'>,
+): ExecutorCatalogSource => ({
+  ...source,
+  get sign_in(): DriverSignInController | undefined {
+    return host.home_sign_in === undefined ? source.sign_in : undefined;
+  },
+});
 function with_sign_in(
   source: ExecutorCatalogSource,
   manifest: Pick<DriverManifest, 'sign_in' | 'status_recipe'>,
@@ -326,16 +434,23 @@ function with_sign_in(
     };
   }
   if (manifest.sign_in !== undefined) return { ...source, sign_in: engine };
-  const own = source.sign_in;
-  if (own === undefined || engine.sign_out === undefined) return source;
-  const sign_in: DriverSignInController = {
-    read: () => own.read(),
-    start: () => own.start(),
-    cancel: (session_id) => own.cancel(session_id),
-    ...(own.submit_return_url
-      ? { submit_return_url: (id: string, text: string) => own.submit_return_url!(id, text) }
-      : {}),
-    sign_out: engine.sign_out,
+  const { sign_out } = engine;
+  if (source.sign_in === undefined || sign_out === undefined) return source;
+  return {
+    ...source,
+    // The home can take over the sign-in later, so each use asks the source again.
+    get sign_in(): DriverSignInController | undefined {
+      const own = source.sign_in;
+      if (own === undefined) return undefined;
+      return {
+        read: () => own.read(),
+        start: () => own.start(),
+        cancel: (session_id) => own.cancel(session_id),
+        ...(own.submit_return_url
+          ? { submit_return_url: (id: string, text: string) => own.submit_return_url!(id, text) }
+          : {}),
+        sign_out,
+      };
+    },
   };
-  return { ...source, sign_in };
 }

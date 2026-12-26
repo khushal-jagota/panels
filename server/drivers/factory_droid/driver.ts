@@ -17,8 +17,10 @@ export const factory_droid_driver: AgentDriver<null> = {
       environment_name: 'FACTORY_HOME_OVERRIDE',
       default_path: '~',
       isolated_directory_name: 'droid',
-      skills_directory: '.factory/skills',
+      skills: { directory: '.factory/skills', form: 'links' },
     },
+    // The login is in `.factory/`. One key in the keychain encrypts the logins of all folders.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_DROID_EXECUTABLE'],
     reserved_environment_prefixes: ['DROID_', 'FACTORY_'],
     account_install: { kind: 'npm', package: 'droid' },
@@ -45,6 +47,17 @@ export const factory_droid_driver: AgentDriver<null> = {
       keeps_running: true,
     },
     sign_out: { kind: 'acp', arguments: ['exec', '--output-format', 'acp-daemon'] },
+    home_sign_in: {
+      company: 'Factory',
+      page: 'https://app.factory.ai/settings/api-keys',
+      pays: null,
+      environment_name: 'FACTORY_API_KEY',
+      test: {
+        address: 'https://api.factory.ai/api/cli/whoami',
+        refused: [{ status: 400, says: 'Invalid api key' }, { status: 401 }],
+      },
+      models: { auto: 'Auto' },
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

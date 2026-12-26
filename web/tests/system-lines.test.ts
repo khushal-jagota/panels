@@ -33,12 +33,18 @@ describe("what a status says", () => {
       brief: "The model's rate limit was reached. It resets in 41m."
     });
     expect(turnFailureSentence("codex app-server exited with code 1")).toBe("The turn stopped because the backend process exited.");
+    expect(turnFailureSentence("The Cline account has ended. Run `cline local`.")).toBe("The turn stopped because the account has ended.");
     expect(turnFailureSentence("something nobody has seen")).toBe("The turn stopped because of an error.");
     expect(turnEndingStatus("failed", "429 Too Many Requests")?.next).toBe("Send a message once the limit resets, or choose another model.");
     // The server's sentence for a used-up allowance is shown itself, and its next step is true.
     const limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.";
     expect(turnEndingStatus("failed", limit)).toMatchObject({ title: limit, detail: null, action: "wait", next: expect.stringContaining("Another Codex model does not help") });
     expect(turnFailureSentence(limit)).toBe(limit);
+    const named = limit.replace("Codex is", 'Codex account "Work 2" is');
+    expect(turnEndingStatus("failed", named)).toMatchObject({ title: named, action: "wait", next: expect.stringContaining("Another Codex model does not help") });
+    const chatgpt = "ChatGPT's usage limit is reached. See Settings > Usage in ChatGPT for the reset time and the app limit.";
+    expect(turnEndingStatus("failed", chatgpt)).toMatchObject({ title: chatgpt, detail: null, action: "wait", next: expect.stringContaining("Another ChatGPT model does not help") });
+    expect(turnFailureSentence(`the turn failed: ${chatgpt}`)).toBe(chatgpt);
     const forModel = "Claude is at its usage limit for this model.";
     expect(turnEndingStatus("failed", forModel)).toMatchObject({ title: forModel, action: "choose-model" });
     const spend = "You've hit your monthly spend limit · your weekly limit resets 8pm (UTC)";

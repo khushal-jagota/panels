@@ -6,6 +6,7 @@ import {
   error_text,
   normalized_failure_summary,
 } from '../../conversation/backends/failure_summary.ts';
+import type { CatalogReader } from '../../conversation/snapshot/contracts.ts';
 import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import {
   backend_io_is_test,
@@ -23,10 +24,11 @@ import type {
   ExecutorDriverHost,
   ExecutorCatalogCustody,
 } from '../core/executor.ts';
+import { with_home_sign_in } from '../core/home_sign_in.ts';
 import type { DriverHost } from '../core/host.ts';
 import type { DriverStatus } from '../core/status.ts';
 import { pi_driver as driver } from './driver.ts';
-import { PiChild, pi_environment } from './child.ts';
+import { PiChild, pi_command, pi_environment } from './child.ts';
 import { PiRpc, type PiModel } from './rpc.ts';
 
 type Host = Omit<ExecutorDriverHost, 'home'>;
@@ -41,7 +43,7 @@ async function discover(
   const cwd = await mkdtemp(join(tmpdir(), 'panels-pi-'));
   let owned: OwnedProcess | undefined;
   try {
-    const environment = pi_environment(host.environment, null);
+    const environment = pi_environment(host, null);
     await ensure_cli_compatible(driver.driver_kind, executable, {
       children: host.one_shot_children,
       environment,
@@ -51,9 +53,7 @@ async function discover(
     signal.throwIfAborted();
     owned = await spawn_owned_process(
       [
-        executable,
-        '--mode',
-        'rpc',
+        ...pi_command({ ...host, executable }),
         '--no-session',
         '--no-extensions',
         '--no-context-files',
@@ -105,45 +105,43 @@ function catalog(host: Host | null, custody?: ExecutorCatalogCustody) {
   const closing = new AbortController();
   const reads = new Set<Promise<unknown>>();
   let stop: StopOptions | undefined;
-  const status: DriverStatus = {
-    version_detects_upgrade: true,
-    probe: (context) =>
-      probe_card(
-        {
-          ...driver,
-          read_identity: null,
-          async read_catalog({ executable_path }) {
-            if (!host) return answer();
-            const signals = [
-              closing.signal,
-              AbortSignal.timeout(MODEL_CATALOG_PROBE_TIMEOUT_SECONDS * 1000),
-            ];
-            if (context.signal) signals.push(context.signal);
-            const run = (cancel?: AbortSignal) =>
-              discover(
-                host,
-                executable_path,
-                AbortSignal.any(cancel ? [...signals, cancel] : signals),
-                () => stop ?? custody?.stop_options(),
-              );
-            const read = custody ? custody.probe(run) : run();
-            reads.add(read);
-            try {
-              return await read;
-            } catch (error) {
-              return answer({
-                diagnoses: [
-                  'Pi could not list models. ' + normalized_failure_summary(error_text(error)),
-                ],
-              });
-            } finally {
-              reads.delete(read);
-            }
-          },
-        },
-        context,
-      ),
+  const read_catalog: CatalogReader = async ({ executable_path, signal }) => {
+    if (!host) return answer();
+    const signals = [
+      closing.signal,
+      AbortSignal.timeout(MODEL_CATALOG_PROBE_TIMEOUT_SECONDS * 1000),
+    ];
+    if (signal) signals.push(signal);
+    const run = (cancel?: AbortSignal) =>
+      discover(
+        host,
+        executable_path,
+        AbortSignal.any(cancel ? [...signals, cancel] : signals),
+        () => stop ?? custody?.stop_options(),
+      );
+    const read = custody ? custody.probe(run) : run();
+    reads.add(read);
+    try {
+      return await read;
+    } catch (error) {
+      return answer({
+        diagnoses: ['Pi could not list models. ' + normalized_failure_summary(error_text(error))],
+      });
+    } finally {
+      reads.delete(read);
+    }
   };
+  const own_status: DriverStatus = {
+    version_detects_upgrade: true,
+    probe: (context) => probe_card({ ...driver, read_identity: null, read_catalog }, context),
+  };
+  const status = with_home_sign_in(own_status, {
+    ...driver,
+    read_catalog,
+    name: 'ChatGPT sign-in',
+    needed: 'Pi needs a new sign-in.',
+    home_sign_in: () => host?.home_sign_in,
+  });
   return {
     status,
     async shutdown(options?: StopOptions) {

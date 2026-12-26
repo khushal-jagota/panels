@@ -613,7 +613,7 @@ function firstLaunch(t, record) {
   let ready;
   const launch = openFirstWindow(run, (url, resume) => {
     events.push(url);
-    ready = showWhenReady(window, false, resume);
+    ready = showWhenReady(window, false, resume, 'darwin');
   }, () => {
     events.push('connect');
     return workspace.promise;
@@ -652,6 +652,38 @@ test('ordinary startup waits for both the workspace and ready-to-show', async t 
   assert.deepEqual(page.events, ['connect', 'panels://app/']);
   page.window.emit('ready-to-show');
   assert.deepEqual(page.events, ['connect', 'panels://app/', 'show']);
+});
+
+// On Wayland `ready-to-show` often never comes, and a home can take long to answer.
+function linuxLaunch() {
+  const { openFirstWindow, showWhenReady } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'window_activation.js'));
+  const events = [];
+  const workspace = Promise.withResolvers();
+  const page = { events, waiting: true, workspace };
+  page.launch = openFirstWindow({ current: () => null }, url => events.push(url), () => workspace.promise, {
+    open: () => showWhenReady({ show: () => events.push('show'), once: () => {} }, false, undefined, 'linux'),
+    waiting: () => page.waiting,
+  });
+  return page;
+}
+
+test('the Linux window shows with no signal and before the workspace answers', async () => {
+  const page = linuxLaunch();
+  assert.deepEqual(page.events, ['show']);
+  page.workspace.resolve('panels://app/');
+  await page.launch;
+  assert.deepEqual(page.events, ['show', 'panels://app/']);
+});
+
+test('a page that the person chose during a slow Linux start stays, and a failed start is reported', async () => {
+  const page = linuxLaunch();
+  page.waiting = false;
+  page.workspace.resolve('panels://app/');
+  await page.launch;
+  assert.deepEqual(page.events, ['show']);
+  const failed = linuxLaunch();
+  failed.workspace.reject(new Error('disk full'));
+  await assert.rejects(failed.launch, /disk full/);
 });
 
 test('quit before receipt, machine retry and Mac handoff survive separate launches with one install', async t => {

@@ -25,14 +25,25 @@ struct TicketDecisionHost: ViewModifier {
             }
             .decisionSheets($decision.sheet, ticket: decision.snapshot?.ticket,
                 manifest: decision.snapshot?.manifest,
-                note: decision.snapshot?.guidance?.text,
                 onDismiss: {},
                 approve: { ceiling, holder in
-                    guard let snapshot = decision.snapshot else { throw APIError(status: 0, message: "The proposal changed. Review it again.") }
-                    try await decision.approve(snapshot, ceiling: ceiling, holder: holder) {
-                        store.permitsApproval(server: snapshot.server, ticket: snapshot.ticket, proposal: snapshot.proposal)
-                    }
+                    if let snapshot = decision.snapshot { decision.approve(snapshot, ceiling: ceiling, holder: holder, store: store) }
                 })
+    }
+}
+
+private extension TicketDecisionState {
+    func approve(_ snapshot: Snapshot, ceiling: String? = nil, holder: Principal? = nil, store: AppStore) {
+        Haptics.prepare(.success)
+        let shown = error
+        Task {
+            do {
+                try await approve(snapshot, ceiling: ceiling, holder: holder) {
+                    store.permitsApproval(server: snapshot.server, ticket: snapshot.ticket, proposal: snapshot.proposal)
+                }
+                Haptics.play(.success)
+            } catch { Haptics.playError(shown: shown, now: self.error) }
+        }
     }
 }
 
@@ -51,13 +62,6 @@ struct TicketDecisionDock: View {
     private var returned: ReturnedDecision? { decision.returned?.shown(on: presentation.ticket) }
     private var approvalOff: String? { ReviewWorkerManifest(workflow: presentation.manifest).approvalOff(presentation.ticket) }
     private var server: String { LocalStore.server(store.baseURL) }
-    /// The same rule as Review. A saved or outdated copy of the Ticket opens the sheet.
-    private var approvesInOneTap: Bool {
-        let read = store.resources.handle(TicketResources.detail(presentation.ticket.id))
-        return ReviewWorkerManifest(workflow: presentation.manifest).approvesInOneTap(presentation.ticket,
-            isCurrent: !read.isStale && store.followsChanges
-                && read.value?.detail.stageReviewers == presentation.ticket.stageReviewers)
-    }
 
     var body: some View {
         Group {
@@ -95,25 +99,13 @@ struct TicketDecisionDock: View {
                 noteEnabled: !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client) && voice.noteEnabled, accessory: voice.accessory,
                 returned: returned?.undelivered(ends: presentation.finalApproval),
                 attachments: decision.noteAttachments,
-                answers: KeptAnswers.shared.summary(AnswersScope(server: server, ticketID: presentation.ticket.id, proposal: proposal)), isCommandStage: presentation.ticket.isCommandStage,
+                answers: { KeptAnswers.shared.summary(AnswersScope(server: server, ticketID: presentation.ticket.id, proposal: proposal)) }, isCommandStage: presentation.ticket.isCommandStage,
                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
                 onFocus: { decision.noteFocused = $0 },
                 onApprove: {
                     let snapshot = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
-                    if approvesInOneTap {
-                        Haptics.prepare(.success)
-                        let shown = decision.error
-                        Task {
-                            do {
-                                try await decision.approve(snapshot) {
-                                    store.permitsApproval(server: snapshot.server, ticket: snapshot.ticket, proposal: snapshot.proposal)
-                                }
-                                Haptics.play(.success)
-                            } catch { Haptics.playError(shown: shown, now: decision.error) }
-                        }
-                    } else {
-                        decision.sheet = .approve
-                    }
+                    if snapshot.manifest.approvesInOneTap(snapshot.ticket) { decision.approve(snapshot, store: store) }
+                    else { decision.sheet = .approve }
                 }, onSendBack: {
                     let snapshot = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
                     Haptics.prepare(.success)

@@ -205,7 +205,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
 
   expect(nextReads, 'Skip reuses the prepared proposal').toBe(1);
 
-  // A card that another device decides leaves by itself, and no empty page comes in between.
+  // A card that another device decides stays until the owner leaves it, and no empty page comes in between.
   await page.evaluate(() => {
     const state = window as unknown as { __blankPages: number };
     state.__blankPages = 0;
@@ -226,6 +226,10 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     decision: 'approve', field: 'what_changes',
     next_ceiling: 'needs_implementation', next_holder: { kind: 'owner', id: 'owner' },
   });
+  await expect(first.locator('[data-review-ended]')).toHaveText('You approved this on another device.');
+  await expect(title).toHaveText(next.title);
+  await expect(first.locator('[data-accept]')).toHaveCount(0);
+  await first.getByRole('button', { name: 'Next card' }).click();
   await expect(title).toHaveText(slow.title);
   expect(await page.evaluate(() => (window as unknown as { __blankPages: number }).__blankPages)).toBe(0);
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
@@ -482,7 +486,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await expect(message.locator('[data-review-mark-read]')).toBeEnabled();
   await proposeAsWorker(server, form, '<form data-answers><button name="Layout" value="Tabs">Tabs</button> <button name="Layout" value="Cards">Cards</button></form>');
   await front.frameLocator('iframe.sp-frame').getByRole('button', { name: 'Cards' }).click();
-  await expect(front.locator('[data-answers-go]')).toHaveText('1 answer goes with your decision');
+  await expect(front.locator('[data-answers-go]')).toContainText('- Layout: Cards');
   await expect(message).toBeVisible();
   expect((await accept.boundingBox())!.y).toBeGreaterThan((await message.boundingBox())!.y);
   await captureSuccess(page, 'late-parts-5-form.png');

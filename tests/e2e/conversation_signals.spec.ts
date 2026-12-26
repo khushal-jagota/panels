@@ -446,8 +446,11 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await captureSuccess(page, 'review-before-replacement.png');
   await post(server, `/api/test/signals/${replacement}/start`);
   await bindConversation(server, 'ticket', identity, replacement);
+  // What the owner reads stays until the owner leaves it.
+  await expect(card.locator('.review-message-run')).toContainText('This message arrives after the displayed read boundary.');
+  await card.getByRole('button', { name: 'Next card' }).click({ timeout: WAIT_MS });
   await expect(page.locator('[data-review-final-count="0"]')).toBeVisible({ timeout: WAIT_MS });
-  await expect(badge).toHaveText('');
+  await expect(badge).toHaveCount(0);
   await expect(ticketCard).toHaveCount(0);
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(displayedBound);

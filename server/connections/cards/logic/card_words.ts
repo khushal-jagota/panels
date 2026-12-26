@@ -3,6 +3,7 @@ import type {
   ConnectionCardRowBody,
   ConnectionCardWords,
 } from '../../../shared/conversationView.ts';
+import { request_words } from './request_words.ts';
 
 const PERMISSION_WORDS: Record<ConnectionPermission, string> = {
   none: 'no permissions',
@@ -26,10 +27,37 @@ export function tool_label(service: string, tool: string): string {
 }
 
 /** The web and the iPhone app both show these words as they are. */
-export function card_words({
+export function card_words(
+  body: Pick<ConnectionCardRowBody, 'card' | 'state'>,
+): ConnectionCardWords {
+  const { card } = body;
+  const request =
+    card.type === 'action'
+      ? request_words(card.input, card.tool === null)
+      : { about: null, recipients: null };
+  return { ...own_words(body), ...request };
+}
+function own_words({
   card,
   state,
-}: Pick<ConnectionCardRowBody, 'card' | 'state'>): ConnectionCardWords {
+}: Pick<ConnectionCardRowBody, 'card' | 'state'>): Omit<
+  ConnectionCardWords,
+  'about' | 'recipients'
+> {
+  if (card.type === 'cloud_setup')
+    return {
+      title: 'Needs a setup',
+      line: 'Cloud computers',
+      detail: null,
+      settled:
+        state === 'pending'
+          ? null
+          : state === 'connected'
+            ? 'Cloud computers are ready'
+            : state === 'declined'
+              ? 'You declined the setup'
+              : 'The setup did not happen.',
+    };
   const who = card.account_name ?? card.service_name;
   if (card.type === 'sign_in')
     return {
@@ -66,9 +94,11 @@ export function card_words({
     };
   }
   const account = card.account_name && `With ${card.account_name}.`;
-  if (card.type === 'script')
+  if (card.type === 'script') {
+    // The name of a script reads like the other names on a card.
+    const { about } = request_words(JSON.stringify({ name: card.script_name }), false);
     return {
-      title: `Let the script ${card.script_name} use ${card.service_name}`,
+      title: `Let the script ${about ?? 'without a name'} use ${card.service_name}`,
       line: [account, 'If the script changes, it asks again.'].filter(Boolean).join(' '),
       detail: null,
       settled:
@@ -82,6 +112,7 @@ export function card_words({
                 ? 'Canceled. The script did not run.'
                 : 'Script allowed.',
     };
+  }
   const sends =
     card.tool !== null && tool_words(card.tool).some((word) => /^(send|reply)$/.test(word));
   const note =
@@ -101,7 +132,7 @@ export function card_words({
     running: sends ? 'Sending…' : 'Working…',
     done: sends ? 'Sent.' : 'Done.',
     failed: `It failed. ${nothing}`,
-    unknown: `${card.service_name} did not answer. Check there if it happened.`,
+    unknown: `${card.service_name} gave no clear answer. Check there if it happened.`,
   };
   return {
     title:

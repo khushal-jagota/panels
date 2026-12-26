@@ -2,7 +2,7 @@ import type { AccountRow } from './accounts/data.ts';
 import { DIRECT_NEEDS_OTHER_WAY } from './connector/client.ts';
 import type { ConnectorClient, ConnectorOutcome } from './connector/client.ts';
 import { ConnectorUnavailable } from './connector/process.ts';
-import { failed, NO_ANSWER, NO_ANSWER_MESSAGE } from './contracts.ts';
+import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, unclear_message } from './contracts.ts';
 import type { ActionResult } from './contracts.ts';
 
 type ActingAccount = Pick<
@@ -24,6 +24,7 @@ export async function act(
   login: string,
   tool: string | null,
   input: Readonly<Record<string, unknown>>,
+  only_reads: () => Promise<boolean>,
 ): Promise<Acted> {
   try {
     const outcome =
@@ -36,18 +37,22 @@ export async function act(
             input,
             account.mcp_address !== null,
           );
-    return { result: action_result(account, outcome), outcome };
+    const is_unclear = !outcome.ok && outcome.unclear && !(await only_reads());
+    return { result: action_result(account, outcome, is_unclear), outcome };
   } catch (error) {
     if (!(error instanceof ConnectorUnavailable)) throw error;
     return { result: failed(NO_ANSWER, NO_ANSWER_MESSAGE), outcome: null };
   }
 }
+/** A change without a clear answer is not a failure, or its agent does it again. */
 export function action_result(
   account: Pick<ActingAccount, 'service' | 'service_name'>,
   outcome: ConnectorOutcome,
+  is_unclear: boolean,
 ): ActionResult {
   if (outcome.ok) return { state: 'done', result: outcome.data };
   const { code, message, status, retry_after, link } = outcome;
+  if (is_unclear) return failed(NO_ANSWER, code === NO_ANSWER ? message : unclear_message(message));
   if (code === DIRECT_NEEDS_OTHER_WAY)
     return failed(
       code,

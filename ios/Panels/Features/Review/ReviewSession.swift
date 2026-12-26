@@ -109,8 +109,7 @@ struct ReviewQueue: Equatable, Sendable {
     private(set) var passSkippedIDs: Set<String> = []
     enum Coverage: Equatable, Sendable {
         case card
-        case markRead(through: Int)
-        case reply(through: Int)
+        case messages(through: Int)
     }
     private(set) var handled: [String: Coverage] = [:]
     private(set) var seenRefusals: Set<String> = []
@@ -123,15 +122,21 @@ struct ReviewQueue: Equatable, Sendable {
         let refusedIDs = Set(refusals.map(\.item.id))
         let remaining = live.filter { !isHandled($0) && !refusedIDs.contains($0.id) }
         var seen: Set<String> = []
-        return (refusals.map(\.item).filter { !isHandled($0) } + remaining).filter { seen.insert($0.id).inserted }
+        return (refusals.map(\.item).filter { !isHandled($0) } + remaining).filter { seen.insert($0.id).inserted }.map(pastHandledMessages)
+    }
+
+    /// The queue still holds the finished messages until the server applies the reply or the read mark.
+    private func pastHandledMessages(_ item: ReviewItem) -> ReviewItem {
+        guard item.isMessage, case .messages(let through) = handled[item.id] else { return item }
+        var item = item
+        item.ownerReadThroughSequence = max(item.ownerReadThroughSequence, through)
+        return item
     }
 
     private func isHandled(_ item: ReviewItem) -> Bool {
         switch handled[item.id] {
         case .card: true
-        // The first remaining message can share the old timestamp and card ID.
-        case .markRead(let through): item.ownerReadThroughSequence < through
-        case .reply(let through): item.unreadRunIsCovered(through: through)
+        case .messages(let through): item.ownerReadThroughSequence < through && (item.latestOwnerMessageSequence ?? 0) <= through
         case nil: false
         }
     }
@@ -162,9 +167,9 @@ struct ReviewQueue: Equatable, Sendable {
                             window: [ReviewItem]? = nil, holding: Bool = false, actedHere: (ReviewItem) -> Bool = { _ in false },
                             unsettled: (ReviewItem) -> Bool = { _ in false }) {
         var liveHandled = Set(live.filter(isHandled).map(\.id))
-        // Saved work can hide the old run before a newer message joins it offline.
-        for item in window ?? [] where item.isMessage {
-            if case .markRead = handled[item.id], isHandled(item) { liveHandled.insert(item.id) }
+        // Saved work can hide the old run before a newer message joins it.
+        for item in live + (window ?? []) where item.isMessage {
+            if case .messages(let through) = handled[item.id], item.ownerReadThroughSequence < through { liveHandled.insert(item.id) }
         }
         let heldAsks = Set((window ?? live).filter { $0.isAsk && $0.waitingSince != ReviewItem.unknownAskTime }.map(\.id))
         handled = handled.filter { liveHandled.contains($0.key) || heldAsks.contains($0.key) }
@@ -261,9 +266,14 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     mutating func resolve(_ item: ReviewItem, coverage: Coverage = .card) {
-        guard shown?.id == item.id, leaving == nil else { return }
+        guard let shown, shown.id == item.id, leaving == nil else { return }
         leaving = item
         handled[item.id] = coverage
+        // The messages that the owner has not seen are the next card.
+        if case .messages(let through) = coverage, (shown.latestOwnerMessageSequence ?? 0) > through {
+            returned.removeAll { $0 == item.id }
+            returned.insert(item.id, at: 0)
+        }
     }
 
     mutating func finishExit(_ item: ReviewItem) {
@@ -366,6 +376,21 @@ private extension ReviewItem {
             let matches = (item.pendingAsk?.askIdentity).map { $0 == answer.request.id }
                 ?? (item.waitingSince != ReviewItem.unknownAskTime && work.reviewAskWaitingSince == item.waitingSince)
             if matches { asks.append(ReviewRefusal(item: item, note: latest.note, refusalID: latest.refusalAttempt)) }
+        }
+        let openAsks = Set(window.compactMap(\.pendingAsk?.askIdentity) + window.compactMap(\.keyRequest?.cardId))
+        for saved in decided where saved.kind == "askAnswer" && saved.refused {
+            guard let work = Outbox.shared.work(server, id: saved.id), case .connection(let card, _) = work.askAnswer?.request,
+                  !openAsks.contains(card), let owner = work.owner else { continue }
+            let (kind, id) = switch owner {
+            case .ticket(let id): ("ticket", id)
+            case .manager(let id): ("manager", id)
+            case .chief: ("chief", "chief")
+            }
+            let item = ReviewItem(reviewItemType: ReviewItem.lateAnswerType, field: saved.id,
+                                  title: presentation?.ticketsById[id]?.title ?? "Connection request",
+                                  waitingSince: work.reviewAskWaitingSince ?? 0, conversationId: saved.conversationID,
+                                  ownerKind: kind, ownerId: id)
+            asks.append(ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt))
         }
         readRefusals = { [window, live, weak self] in
             ReviewSavedWork.refusals(decided, live: window.filter { item in !item.isProposal || live.contains(item) }, title: { summary in

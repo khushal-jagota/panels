@@ -22,6 +22,7 @@ const drivers = [
       environment_name: 'CODEX_HOME',
       default_path: '~/.codex',
       isolated_directory_name: 'codex',
+      skills: { directory: 'skills', form: 'links' },
     },
   }),
   driver('claude', {
@@ -165,6 +166,7 @@ describe('allowances', () => {
           environment_name: 'PI_CODING_AGENT_DIR',
           default_path: '~/.pi/agent',
           isolated_directory_name: 'pi',
+          skills: { directory: 'skills', form: 'links' },
         },
       }),
     ];
