@@ -132,9 +132,9 @@ struct PageGround: Shape {
 }
 
 extension View {
-    /// A page's content on an opened iPhone Duo is at most 720 points wide, in the middle.
+    /// A page’s content on an opened iPhone Duo is at most 720 points wide between its margins, in the middle.
     func besideWidth(_ beside: Bool) -> some View {
-        frame(maxWidth: beside ? 720 : nil).frame(maxWidth: beside ? .infinity : nil)
+        frame(maxWidth: beside ? 720 + 2 * AgentPageLayout.gutter : nil).frame(maxWidth: beside ? .infinity : nil)
     }
 }
 

@@ -98,6 +98,8 @@ struct ConversationNavigation: ViewModifier {
     /// The place of this page's chat in the path. The chat stays under a file that covers it, so Back
     /// returns to the same messages.
     @State private var chatAt: Int?
+    /// A chat that was open before the phone opened is there at once.
+    private var still: Bool { reduceMotion || frame?.turning == true }
     private var chatShown: Bool { chatOpen || chatAt.map { frame?.chats[$0] == owner } == true }
 
     @ViewBuilder func body(content: Content) -> some View {
@@ -111,10 +113,10 @@ struct ConversationNavigation: ViewModifier {
             .overlay {
                 if chatShown {
                     ConversationInPage(owner: owner, model: model, visible: pageVisible)
-                        .transition(reduceMotion ? .identity : .modifier(active: OpensUp(shown: 0), identity: OpensUp(shown: 1)))
+                        .transition(still ? .identity : .modifier(active: OpensUp(shown: 0), identity: OpensUp(shown: 1)))
                 }
             }
-            .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: chatShown)
+            .animation(still ? nil : PanelsTiming.move.animation, value: chatShown)
             .onChange(of: chatOpen, initial: true) { _, open in if open { chatAt = frame?.openChatAt } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if pageVisible {
