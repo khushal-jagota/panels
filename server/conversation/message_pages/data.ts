@@ -52,8 +52,11 @@ export function read_message_page(
   conversation_id: string,
   { sequence, place }: MessagePageKey,
 ): MessagePage | null {
-  if (!message_page_places(sql, conversation_id, sequence).includes(place)) return null;
-  return saved_pages(sql, conversation_id, sequence)[place] ?? null;
+  const page = saved_pages(sql, conversation_id, sequence)[place];
+  if (!page) return null;
+  return 'html' in page || message_page_places(sql, conversation_id, sequence).includes(place)
+    ? page
+    : null;
 }
 function saved_pages(sql: ReadSql, conversation_id: string, sequence: number): MessagePage[] {
   const event = sql.get<{ kind: ConversationEventPayload['kind']; payload: string }>(
