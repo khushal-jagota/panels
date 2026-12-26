@@ -247,6 +247,13 @@ it('the step checks cover the tables a step touched, and the tables that point t
       CREATE TABLE numbered_witness (id INTEGER REFERENCES numbered(id));
       CREATE TABLE source (parent_id TEXT);
       CREATE TABLE spare (id TEXT);
+      CREATE TABLE "É" (id TEXT PRIMARY KEY);
+      CREATE TABLE "é" (id TEXT PRIMARY KEY);
+      CREATE TABLE accent_witness (id TEXT REFERENCES "É"(id));
+      CREATE TABLE last_witness (id TEXT REFERENCES last(id));
+      CREATE TABLE last (id TEXT PRIMARY KEY);
+      INSERT INTO "É" VALUES ('p'); INSERT INTO accent_witness VALUES ('orphan');
+      INSERT INTO last_witness VALUES ('orphan');
       INSERT INTO parent VALUES ('p','a','1'),('q','b','2');
       INSERT INTO witness VALUES ('p'),('orphan');
       INSERT INTO numbered VALUES (1,'a');
@@ -286,6 +293,16 @@ it('the step checks cover the tables a step touched, and the tables that point t
         'INSERT INTO parent_new SELECT * FROM parent',
         'DROP TABLE parent',
         'ALTER TABLE parent_new RENAME TO parent',
+      ],
+      // The new table takes the pages and the text of the old one.
+      same_table_again: ['DROP TABLE last', 'CREATE TABLE last (id TEXT PRIMARY KEY)'],
+      // SQLite folds only ASCII letters, so these are two tables.
+      accent_name: ['DELETE FROM "É"'],
+      // The plan does not show what a virtual table writes.
+      virtual_table: [
+        'CREATE VIRTUAL TABLE notes USING fts5(body)',
+        'ALTER TABLE parent ADD COLUMN note TEXT',
+        "INSERT INTO notes VALUES ('a')",
       ],
       // A drop can move other tables to new pages, so a page no longer names one table.
       drop_elsewhere: ['DROP TABLE spare', 'ALTER TABLE parent ADD COLUMN note TEXT'],

@@ -537,6 +537,11 @@ function schemaEntries(connection: BetterSqlite3.Database): SchemaEntry[] {
     .all() as SchemaEntry[];
 }
 
+/** SQLite folds only ASCII letters in a name. */
+function foldedName(name: string): string {
+  return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
 /** SQLite's OPFLAG_P2ISREG: P2 of this OpenWrite names a register, not a root page. */
 const OPEN_WRITE_ROOT_IN_REGISTER = 0x10;
 
@@ -551,7 +556,7 @@ class SchemaStepFootprint {
   readonly #before: SchemaEntry[];
   readonly #written = new Set<string>();
   readonly #written_roots = new Set<number>();
-  #dropped = false;
+  #keys_provable = true;
 
   constructor(connection: BetterSqlite3.Database) {
     this.#connection = connection;
@@ -572,32 +577,36 @@ class SchemaStepFootprint {
       schemaEntries(this.#connection).map((entry) => [entry.rootpage, entry.tbl_name]),
     );
     for (const step of plan) {
-      if (step.opcode === 'Destroy' || step.opcode === 'VDestroy') this.#dropped = true;
+      // A drop can move other b-trees to new root pages. A virtual table can write to
+      // tables that the plan does not show, even in a SELECT.
+      if (/^(Destroy|V(Create|Destroy|Open|Rename|Update))$/.test(step.opcode))
+        this.#keys_provable = false;
       // Database 0 is main. A register root is a b-tree this statement creates, which the
-      // schema comparison finds. A DELETE with no WHERE empties the b-tree with Clear.
+      // schema comparison finds. A DELETE with no WHERE empties the b-tree with Clear. A
+      // table created again after a Destroy can get the same root page and text.
       const root =
         step.opcode === 'OpenWrite' &&
         step.p3 === 0 &&
         (step.p5 & OPEN_WRITE_ROOT_IN_REGISTER) === 0
           ? step.p2
-          : step.opcode === 'Clear' && step.p2 === 0
+          : (step.opcode === 'Clear' && step.p2 === 0) ||
+              (step.opcode === 'Destroy' && step.p3 === 0)
             ? step.p1
             : undefined;
       if (root === undefined) continue;
       this.#written_roots.add(root);
       const table = tables.get(root);
-      if (table !== undefined) this.#written.add(table.toLowerCase());
+      if (table !== undefined) this.#written.add(foldedName(table));
     }
   }
 
   /**
    * SQLite looks a reference up in a unique index of the parent. While each of them is the
    * same b-tree and no statement opened it to write, every reference still finds its key.
-   * A drop can move other b-trees to new root pages, so after one nothing is proven. A key
-   * that is the rowid, or a table WITHOUT ROWID, has no index of its own to prove it by.
+   * A key that is the rowid, or a table WITHOUT ROWID, has no index of its own to prove it by.
    */
   #keeps_parent_keys(table: string): boolean {
-    if (this.#dropped) return false;
+    if (!this.#keys_provable) return false;
     const unique_indexes = this.#connection
       .prepare(
         `SELECT i.name, i.origin, m.rootpage FROM pragma_index_list(?, 'main') AS i
@@ -624,7 +633,7 @@ class SchemaStepFootprint {
 
   /** `changed_parents` are the touched tables whose keys may have changed or gone. */
   touched(): { tables: string[]; changed_parents: string[] } {
-    const key = (entry: SchemaEntry) => `${entry.type}\0${entry.name.toLowerCase()}`;
+    const key = (entry: SchemaEntry) => `${entry.type}\0${foldedName(entry.name)}`;
     const shape = (entry: SchemaEntry) => `${entry.tbl_name}\0${entry.rootpage}\0${entry.sql}`;
     const after = schemaEntries(this.#connection);
     const before = new Map(this.#before.map((entry) => [key(entry), shape(entry)]));
@@ -640,11 +649,11 @@ class SchemaStepFootprint {
           (entry.type === 'table' || entry.type === 'index') &&
           other.get(key(entry)) !== shape(entry)
         )
-          touched.add(entry.tbl_name.toLowerCase());
+          touched.add(foldedName(entry.tbl_name));
     const existing = new Map(
       after
         .filter((entry) => entry.type === 'table' && entry.rootpage > 0)
-        .map((entry) => [entry.name.toLowerCase(), entry.name]),
+        .map((entry) => [foldedName(entry.name), entry.name]),
     );
     const tables: string[] = [],
       changed_parents: string[] = [];
@@ -668,8 +677,7 @@ function scopedForeignKeyViolations(
     )
     .all() as { child: string; parent: string }[];
   const scope = new Set(touched.tables);
-  for (const { child, parent } of references)
-    if (targets.has(parent.toLowerCase())) scope.add(child);
+  for (const { child, parent } of references) if (targets.has(foldedName(parent))) scope.add(child);
   const count = connection
     .prepare("SELECT count(*) FROM pragma_foreign_key_check(?, 'main')")
     .pluck();
@@ -740,6 +748,7 @@ export function applySchemaSteps(
     for (const [index, step] of pending.entries()) {
       connection.exec('BEGIN IMMEDIATE');
       let active = true;
+      let running = false;
       let integrity_scope: string[] = [];
       try {
         const footprint = new SchemaStepFootprint(connection);
@@ -751,9 +760,16 @@ export function applySchemaSteps(
         const transaction: SchemaTransaction = Object.freeze({
           run(sql: string): void {
             if (!active) throw new TypeError('schema step transaction is no longer active');
+            // SQLite can call a text function while it compiles, after the plan was recorded.
+            if (running) throw new TypeError('schema step statements cannot be nested');
             assertScopedStatement(sql);
-            footprint.record(sql);
-            connection.prepare(sql).run();
+            running = true;
+            try {
+              footprint.record(sql);
+              connection.prepare(sql).run();
+            } finally {
+              running = false;
+            }
           },
         });
         const data = Object.freeze({
@@ -762,6 +778,7 @@ export function applySchemaSteps(
             const statement = connection.prepare(sql);
             if (!statement.readonly || firstWord(sql) !== 'SELECT')
               throw new TypeError('schema step reads require SELECT');
+            footprint.record(sql);
             return statement.all() as Row[];
           },
           text_function(name: string, transform: (value: string) => string): void {
