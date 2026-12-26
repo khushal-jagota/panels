@@ -41,8 +41,9 @@ import WebKit
             else { webView?.callAsyncJavaScript("panelsLock(null, false)", in: nil, in: Self.world) }
         }
     }
-    /// A direct press on a button of a question, until the page says its answer.
+    /// A direct press on a button of a question. It and the new answer of the page come on two ways, in any order.
     @ObservationIgnored private var pressed: (answer: PageAnswers.Press, at: ContinuousClock.Instant)?
+    @ObservationIgnored private var changed: ContinuousClock.Instant?
     @ObservationIgnored var onAnswers: (() -> Void)?
 
     /// Off the screen. The page is out of the window, where WebKit stops it, and it keeps its state.
@@ -173,10 +174,10 @@ import WebKit
         guard let lockedAnswers else { return }
         webView?.callAsyncJavaScript("panelsLock(fields, true)", arguments: ["fields": Optional(lockedAnswers).forPage], in: nil, in: Self.world)
     }
-    /// The last press, once, while it is new.
-    func takePress() -> PageAnswers.Press? {
-        defer { pressed = nil }
-        return pressed.flatMap { $0.at.duration(to: .now) < .seconds(1) ? $0.answer : nil }
+    /// The last press, once the page has a new answer too.
+    var press: PageAnswers.Press? {
+        guard let pressed, let changed, max(pressed.at.duration(to: .now), changed.duration(to: .now)) < .seconds(1) else { return nil }
+        return pressed.answer
     }
 
     func runAgain() { didRestart = false; restart() }
@@ -259,7 +260,7 @@ import WebKit
                 guard let self, case .success(let kind) = result else { return }
                 answersKind = (kind as? String).flatMap(AnswersKind.init)
             }
-        case .press(let answer, let age): pressed = (answer, .now - .milliseconds(age))
+        case .press(let answer, let age): pressed = (answer, .now - .milliseconds(age)); onAnswers?()
         case .close: isFull?.wrappedValue = false
         case .leftOut(let part): if isClosed, leftOut != .scripts { leftOut = part }
         case .answers(let answers):
@@ -268,7 +269,7 @@ import WebKit
             if lockedAnswers != nil { return lock() }
             guard let answersScope else { return }
             let kept = KeptAnswers.shared.hear(answers, in: answersScope, page: address ?? "design", name: answersName)
-            guard answers.first else { onAnswers?(); return }
+            guard answers.first else { changed = .now; onAnswers?(); return }
             webView?.callAsyncJavaScript("panelsFill(fields, part)", arguments: ["fields": kept.forPage, "part": answers.part.map { $0 as Any } ?? NSNull()], in: nil, in: Self.world)
         case .height(let height):
             guard isPart else { return fit(height) }
