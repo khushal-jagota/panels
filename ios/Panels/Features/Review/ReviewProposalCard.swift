@@ -160,9 +160,9 @@ struct ReviewProposalDock: View {
                                 busyAction: busyAction, error: error ?? voice.error,
                                 noteEnabled: voice.noteEnabled, accessory: voice.accessory,
                                 returned: refusal?.shown(on: decision.ticket)?.undelivered(ends: decision.finalApproval),
-                                attachments: decision.noteAttachments, answers: answers, takesFiles: !decision.changed, isCommandStage: decision.ticket?.isCommandStage == true,
+                                attachments: decision.noteAttachments, answers: { answers }, takesFiles: !decision.changed, isCommandStage: decision.ticket?.isCommandStage == true,
                                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
-                                onApprove: openApproval, onSendBack: { Task { await sendBack() } })
+                                onApprove: openApproval, onSendBack: sendBack)
         }
         // The Ticket can say before the queue does that the proposal no longer waits.
         .task(id: decision.changed) { if decision.changed, notice == nil { await store.reviewQueueResource.refreshNow() } }
@@ -250,11 +250,14 @@ struct ReviewProposalDock: View {
             } else { busyAction = nil; Haptics.playError(shown: shown, now: decision.error) }
         }
     }
-    private func sendBack() async {
+    private func sendBack() {
+        guard let captured = decision.captureSendBack(api: api, message: decision.revisionDraft) else { return }
         busyAction = "back"; Haptics.prepare(.success)
         let shown = decision.error
-        if await decision.sendBack(api: api, message: decision.revisionDraft) { complete() }
-        else { busyAction = nil; Haptics.playError(shown: shown, now: decision.error) }
+        Task {
+            if await decision.sendBack(captured, api: api) { complete() }
+            else { busyAction = nil; Haptics.playError(shown: shown, now: decision.error) }
+        }
     }
     /// The decision is saved: the card leaves now, or once its sheet has closed.
     private func complete() {
