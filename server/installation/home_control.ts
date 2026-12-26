@@ -158,14 +158,16 @@ export async function control_home(
       // A person can install a new home in the same folder before the old one is gone.
       if (done.answer !== 'removed' || !existsSync(root)) return done;
     }
-    const homes = await account_homes(deps.host, root);
+    const unread: string[] = [];
+    const homes = await account_homes(deps.host, root, unread);
     const home = homes.find((found) => found.root === root);
     if (home === undefined) {
-      if (command === 'remove' && removal_ended(root)) return await finish_removal(root, deps);
+      if (command === 'remove' && !existsSync(root) && removal_ended(root))
+        return await finish_removal(root, deps);
       return { answer: 'refused', reason: `There is no Regular Staff home in ${request.root}.` };
     }
     if (command === 'look_at_work') return await look(home, deps);
-    if (command === 'remove') return await remove(home, homes, deps);
+    if (command === 'remove') return await remove(home, homes, unread, deps);
     return await (command === 'turn_off' ? turn_off : turn_on)(home, deps);
   } catch (error) {
     if (error instanceof Refusal) return { answer: 'refused', reason: error.message };
@@ -200,7 +202,12 @@ async function unless_damaged<T>(root: string, read: () => T | Promise<T>): Prom
 /** Also for a folder that is gone. */
 const real = (path: string): string => resolve_path_sync(path, { missing_only: true });
 
-async function account_homes(host: HomeInstallHost, asked?: string): Promise<FoundHome[]> {
+async function account_homes(
+  host: HomeInstallHost,
+  asked?: string,
+  /** Gets each folder with a home that is damaged or has no start file. */
+  unread: string[] = [],
+): Promise<FoundHome[]> {
   const places: Omit<FoundHome, 'machines'>[] = [];
   const machines: { machine: HomeMachine; server_url: string }[] = [];
   const servers: { root: string; service: string | null; usual_folder: boolean }[] =
@@ -208,8 +215,13 @@ async function account_homes(host: HomeInstallHost, asked?: string): Promise<Fou
   // On a Mac, nothing outside a chosen folder names its home while it is off.
   if (asked !== undefined && !servers.some(({ root }) => real(root) === asked))
     servers.push({ root: asked, service: null, usual_folder: false });
-  for (const server of servers) {
-    const root = real(server.root);
+  // A link at the usual place and the folder that it leads to are one home.
+  for (const root of new Set(servers.map((server) => real(server.root)))) {
+    const names = servers.filter((server) => real(server.root) === root);
+    const server = {
+      service: names.find(({ service }) => service !== null)?.service ?? null,
+      usual_folder: names.some(({ usual_folder }) => usual_folder),
+    };
     const found = await unless_damaged(root, () => {
       const service = host.system === 'darwin' ? mac_service(root) : server.service;
       if (service === null) return null;
@@ -230,7 +242,10 @@ async function account_homes(host: HomeInstallHost, asked?: string): Promise<Fou
         ),
       };
     });
-    if (found === null) continue;
+    if (found === null) {
+      unread.push(root);
+      continue;
+    }
     places.push(found.place);
     if (found.machine) machines.push(found.machine);
   }
@@ -470,11 +485,15 @@ async function look(home: FoundHome, deps: HomeControlDependencies): Promise<Hom
 async function remove(
   home: FoundHome,
   homes: readonly FoundHome[],
+  unread: readonly string[],
   deps: HomeControlDependencies,
 ): Promise<HomeControlAnswer> {
   const joined = joined_machine_root(deps.host);
   const neighbors = {
-    homes: homes.filter(({ root }) => root !== home.root),
+    homes: [
+      ...homes.filter(({ root }) => root !== home.root),
+      ...unread.map((root) => ({ root, port: null })),
+    ],
     joined: joined !== null && existsSync(joined) ? joined : null,
   };
   const usual_links = usual_server_roots(deps.host.system, deps.host.account_home).filter(
@@ -487,6 +506,10 @@ async function remove(
     await refuse_removal(home, neighbors, deps);
     const off = await stop_all(home, parts, deps);
     return off.answer === 'off' ? remove_off_home(home, neighbors, usual_links, deps) : off;
+  }).catch((error: unknown) => {
+    // Another try can rename the folder while this one waits.
+    if (removal_started(home.root)) return null;
+    throw error;
   });
   return stopped ?? finish_removal(home.root, deps);
 }

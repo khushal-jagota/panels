@@ -1,6 +1,8 @@
 /** The accounts that a person added to a home sign out before the home goes. */
 import { join } from 'node:path';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import type { ExecutorPaths } from '../executor/machine/configuration.ts';
+import { login_folders_on_disk } from '../executor/machine/login_folders/delete.ts';
 import { sign_out_added_accounts } from '../executor/machine/removal/sign_out.ts';
 import { read_server_database } from '../executor/machine/server_move/old_servers.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
@@ -14,6 +16,7 @@ import { home_paths } from './home_work.ts';
 export async function sign_out_accounts(
   root: string,
   environment: Readonly<NodeJS.ProcessEnv>,
+  others: readonly ExecutorPaths[],
   { child_processes, signal }: { child_processes: ChildProcesses; signal: AbortSignal },
 ): Promise<LeftThing[]> {
   const data = join(root, 'data');
@@ -27,15 +30,17 @@ export async function sign_out_accounts(
       child_processes,
       worker_supervision,
       signal,
+      shared: others.flatMap((other) => login_folders_on_disk(other.root)),
     });
-    return unproven.map(({ program, account_id }) => {
+    return unproven.map(({ program, account_id, is_shared }) => {
       const name = read_server_database(data, (database) =>
         database.prepare('SELECT name FROM agent_accounts WHERE account_id=?').get(account_id),
       )?.name;
       return {
         what: `${program} account "${String(name ?? account_id)}"`,
-        reason:
-          'Not sure. Its sign-out did not work, so its session can still be open. End the session on the website of the provider.',
+        reason: is_shared
+          ? 'Another home on this computer has the same account, so it stays signed in.'
+          : 'Not sure. Its sign-out did not work, so its session can still be open. End the session on the website of the provider.',
       };
     });
   } finally {

@@ -15,6 +15,7 @@ import type { ExecutorPaths } from '../configuration.ts';
 import type { KeptWorkItem } from '../../wire.generated.ts';
 import { failure_detail } from '../failure_detail.ts';
 import { login_folders_on_disk } from '../login_folders/delete.ts';
+import type { AddedAccount } from '../login_folders/index.ts';
 import { remove_login } from '../login_folders/remove_login.ts';
 import { LeavingSignOuts } from '../login_folders/sign_out.ts';
 
@@ -97,16 +98,22 @@ async function with_added_accounts(
  * Returns the accounts whose sign-out has no proof.
  */
 export async function sign_out_added_accounts(
-  options: AddedAccountsOptions,
-): Promise<{ program: string; account_id: string }[]> {
-  const unproven: { program: string; account_id: string }[] = [];
+  options: AddedAccountsOptions & { readonly shared: readonly AddedAccount[] },
+): Promise<(AddedAccount & { is_shared: boolean })[]> {
+  const unproven: (AddedAccount & { is_shared: boolean })[] = [];
   await with_added_accounts(options, async ({ host, catalog }) => {
     for (const account of login_folders_on_disk(options.paths.root)) {
       options.signal.throwIfAborted();
+      const is_shared = options.shared.some(
+        ({ program, account_id }) =>
+          program === account.program && account_id === account.account_id,
+      );
       let result: string | undefined;
       try {
-        await catalog.end_account(account);
-        result = await catalog.sign_out_account(account);
+        if (!is_shared) {
+          await catalog.end_account(account);
+          result = await catalog.sign_out_account(account);
+        }
       } catch (error) {
         options.signal.throwIfAborted();
         console.warn('An added account could not sign out:', failure_detail(error));
@@ -116,6 +123,7 @@ export async function sign_out_added_accounts(
       unproven.push({
         program: known === undefined ? account.program : host.account(account.program).label,
         account_id: account.account_id,
+        is_shared,
       });
     }
   });

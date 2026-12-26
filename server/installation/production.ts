@@ -234,8 +234,8 @@ export async function production_home_control_dependencies(
         count_running_agents(machine_root, execution.child_processes),
       report: (part) => console.log(JSON.stringify({ answer: 'work_part', ...part })),
     },
-    sign_out: (root, account_environment) =>
-      sign_out_accounts(root, account_environment, execution),
+    sign_out: (root, account_environment, others) =>
+      sign_out_accounts(root, account_environment, others, execution),
     async remove_tailscale_entries(port) {
       const tool = await tailscale_tool(environment);
       if (tool === null) return [];

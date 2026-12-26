@@ -11,6 +11,7 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { loadConfig } from '../core/config.ts';
 import { fsync_directory_sync } from '../core/fsync.ts';
+import { probe_loopback_port } from '../core/http/loopback_port.ts';
 import { flock } from '../core/locks/flock.ts';
 import { runtime_authority_path } from '../core/locks/index.ts';
 import { path_is_within } from '../core/path_containment.ts';
@@ -49,6 +50,8 @@ export interface HomeRemovalDependencies {
   readonly sign_out: (
     root: string,
     environment: Readonly<NodeJS.ProcessEnv>,
+    /** The machine code of others. A copy of a home has the same accounts, and they stay. */
+    others: readonly ExecutorPaths[],
   ) => Promise<LeftThing[]>;
   readonly remove_tailscale_entries: (port: number) => Promise<LeftThing[]>;
   readonly remove_simulators: (ids: readonly string[]) => Promise<void>;
@@ -71,7 +74,8 @@ export interface RemovableHome extends HomePlace {
 }
 /** What else Regular Staff has in this account. */
 export interface Neighbors {
-  readonly homes: readonly RemovableHome[];
+  /** The port is null when nobody could read it. */
+  readonly homes: readonly { readonly root: string; readonly port: number | null }[];
   /** The machine code of a join, or null. */
   readonly joined: string | null;
 }
@@ -92,10 +96,12 @@ interface RemovalList {
   readonly root: string;
   readonly port: number;
   readonly files: readonly OutsideFile[];
+  /** They lead to the home, and go last. A person can name the home by such a link. */
+  readonly links: readonly OutsideFile[];
   readonly comeback_units: readonly string[];
   readonly scratch: readonly string[];
   readonly simulators: readonly string[];
-  /** Null when another home uses the same port, so nobody knows whose entry it is. */
+  /** Null when something else uses the same port, so nobody knows whose entry it is. */
   readonly tailscale_port: number | null;
   readonly left: readonly LeftThing[];
 }
@@ -259,6 +265,10 @@ async function folders_elsewhere(
     ];
   }
 }
+const paths_of = ({ homes, joined }: Neighbors): ExecutorPaths[] => [
+  ...homes.map((other) => home_paths(other.root)),
+  ...(joined === null ? [] : [new ExecutorPaths(joined)]),
+];
 /** The home is off, and nothing is deleted yet. */
 async function find_outside(
   home: RemovableHome,
@@ -278,7 +288,6 @@ async function find_outside(
   for (const what of starts.unsure)
     left.push({ what, reason: 'Not sure. It has a name of this home, but no proof is in it.' });
 
-  for (const path of usual_links) files.push({ path, proof: await proof_of(path) });
   for (const name of every_form(INSTALLED_NAMES.command)) {
     const path = join(account_home, name);
     if (!present(path)) continue;
@@ -300,10 +309,7 @@ async function find_outside(
   }
 
   // A copy of a home has the same Tickets, so a folder can belong to two homes.
-  const others = [
-    ...homes.map((other) => home_paths(other.root)),
-    ...(joined === null ? [] : [new ExecutorPaths(joined)]),
-  ];
+  const others = paths_of({ homes, joined });
   const of_others = new Set<string>();
   for (const other of others)
     for (const path of await own_scratch_folders(other, account_home)) of_others.add(path);
@@ -336,21 +342,29 @@ async function find_outside(
   const lock = runtime_authority_path(join(root, 'data/planner.db'));
   if (present(lock)) files.push({ path: lock, proof: await proof_of(lock) });
 
-  const same_port = homes.find((other) => other.port === port);
-  if (same_port)
+  const same_port = homes.find((other) => other.port === port || other.port === null);
+  // The home is off, so another program answers there.
+  const port_in_use = await probe_loopback_port(port).then(
+    () => false,
+    () => true,
+  );
+  if (same_port || port_in_use)
     left.push({
       what: 'The address in Tailscale',
-      reason: `Not sure. The home in ${same_port.root} has the same port ${port}, so an entry for it stays.`,
+      reason: `Not sure. ${same_port ? `The home in ${same_port.root}` : 'Another program'} can use the same port ${port}, so an entry for it stays.`,
     });
   return {
     version: 1,
     root,
     port,
     files,
+    links: await Promise.all(
+      usual_links.map(async (path) => ({ path, proof: await proof_of(path) })),
+    ),
     comeback_units: starts.comeback_units,
     scratch,
     simulators: host.system === 'darwin' ? await own_simulators(paths) : [],
-    tailscale_port: same_port ? null : port,
+    tailscale_port: same_port || port_in_use ? null : port,
     left,
   };
 }
@@ -372,10 +386,14 @@ export async function remove_off_home(
     atomic_write_json(path, { ...list });
     // On a Mac a login is named for the path of its folder, so this comes before the rename.
     const { HOME, PATH, XDG_RUNTIME_DIR } = deps.host.environment;
-    const signed_in = await deps.sign_out(root, {
-      ...{ HOME, PATH, XDG_RUNTIME_DIR },
-      ...(await deps.services.environment(home, 'machine')),
-    });
+    const signed_in = await deps.sign_out(
+      root,
+      {
+        ...{ HOME, PATH, XDG_RUNTIME_DIR },
+        ...(await deps.services.environment(home, 'machine')),
+      },
+      paths_of(neighbors),
+    );
     if (signed_in.length) atomic_write_json(path, { ...list, left: [...list.left, ...signed_in] });
     const old = removed_folder(root);
     if (present(old)) await remove_tree(old);
@@ -415,14 +433,18 @@ export async function finish_removal(
     }
   }
   const removed = removed_folder(root);
-  return { answer: 'removed', folder: removed, left: read_list(removed).left };
+  const { links, left } = read_list(removed);
+  for (const link of links)
+    if (present(link.path) && (await still_proven(link))) await remove_tree(link.path);
+  return { answer: 'removed', folder: removed, left };
 }
 /** One removal at a time. The system frees the lock when its owner ends. */
 async function with_list_held(
   folder: string,
   action: () => Promise<void>,
 ): Promise<HomeRemovalAnswer | null> {
-  const lock = openSync(join(folder, LIST), 'r');
+  // The folder keeps this lock when it gets another name.
+  const lock = openSync(folder, 'r');
   try {
     const until = performance.now() + HOME_LOCK_WAIT_SECONDS * 1000;
     while (flock(lock, 'try-exclusive') !== 0) {
@@ -462,20 +484,42 @@ async function delete_everything(
   const { host, services, execution } = deps;
   const list = read_list(folder);
   const left: LeftThing[] = [...list.left];
-  // Everything outside names the path of the home. A new home in the same place owns it now.
-  const replaced = present(root);
-  if (!replaced) {
+  /** One thing that cannot go must not keep the rest. */
+  const remove = (path: string) =>
+    remove_tree(path).catch((error: unknown) => {
+      left.push({ what: path, reason: erase_failure(error) });
+    });
+  // An entry of a work folder can go only after that folder.
+  for (const path of list.scratch) {
+    execution.signal.throwIfAborted();
+    await remove(path);
+  }
+  await rmdir(join(host.account_home, SCRATCH_ROOT_NAME)).catch(() => {});
+  // Everything else outside names the path of the home. A new home in the same place owns it now.
+  if ((await names_in(root)).length) {
+    const reason = `Not sure. ${root} is there again, so a new home can use it.`;
+    for (const { path } of list.files) if (present(path)) left.push({ what: path, reason });
+    for (const unit of list.comeback_units)
+      left.push({ what: `The crontab line for ${unit}`, reason });
+    if (list.tailscale_port !== null) left.push({ what: 'The address in Tailscale', reason });
+  } else {
     for (const file of list.files) {
       execution.signal.throwIfAborted();
       if (!present(file.path)) continue;
-      if (await still_proven(file)) await remove_tree(file.path);
+      if (await still_proven(file)) await remove(file.path);
       else
         left.push({
           what: file.path,
-          reason: 'It changed after the removal started, so it stays.',
+          reason: 'Not sure. It is not the same as at the start of the removal.',
         });
     }
-    await services.forget_files();
+    await services.forget_files().catch((error: unknown) => {
+      execution.signal.throwIfAborted();
+      left.push({
+        what: 'The service manager',
+        reason: `It can still know the deleted start files. The next login clears that. (${refusal_words(error)})`,
+      });
+    });
     for (const unit of list.comeback_units)
       if (host.remove_comeback?.(unit) === false)
         left.push({
@@ -485,11 +529,6 @@ async function delete_everything(
     if (list.tailscale_port !== null)
       left.push(...(await deps.remove_tailscale_entries(list.tailscale_port)));
   }
-  for (const path of list.scratch) {
-    execution.signal.throwIfAborted();
-    await remove_tree(path);
-  }
-  await rmdir(join(host.account_home, SCRATCH_ROOT_NAME)).catch(() => {});
   if (list.simulators.length)
     await deps.remove_simulators(list.simulators).catch((error: unknown) => {
       execution.signal.throwIfAborted();

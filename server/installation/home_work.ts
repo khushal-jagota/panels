@@ -96,6 +96,9 @@ export async function look_at_work(
       ),
     ),
     check('running_agents', async () => {
+      // A damaged address hides the machine code of a home.
+      if (!home.machines.length)
+        throw new Error('The part that runs the agents of this home was not found.');
       let sum = 0;
       for (const { root } of home.machines) sum += await options.running_agents(root);
       return sum;
@@ -140,8 +143,7 @@ async function folders_with_work(root: string, options: HomeWorkOptions): Promis
     const folder = join(workspaces, name);
     const found = await checkouts(folder);
     for (const checkout of found) await check(checkout, folder);
-    if (!found.length && (await holds_something(folder)))
-      keep(folder, 'files in a work folder without Git');
+    if (await holds_something(folder, found)) keep(folder, 'files in a work folder without Git');
   }
   for (const { folder, is_link } of account_folders(join(paths.root, LOGIN_FOLDERS)))
     if (!is_link) for (const work of await work_folders(folder)) await check(work, folder);
@@ -161,14 +163,16 @@ async function folders_with_work(root: string, options: HomeWorkOptions): Promis
     in_login_folders: extra,
   }).find(signal);
 }
-async function holds_something(path: string): Promise<boolean> {
+async function holds_something(path: string, except: readonly string[]): Promise<boolean> {
+  if (except.includes(path)) return false;
   const entries = await readdir(path, { withFileTypes: true }).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code === 'ENOTDIR') return null;
     throw error;
   });
   if (entries === null) return true;
   for (const entry of entries)
-    if (!entry.isDirectory() || (await holds_something(join(path, entry.name)))) return true;
+    if (!entry.isDirectory() || (await holds_something(join(path, entry.name), except)))
+      return true;
   return false;
 }
 

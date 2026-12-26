@@ -21,7 +21,9 @@ export async function tailscale_tool(
   if (stand_in) return stand_in;
   return (
     TAILSCALE_TOOLS.find((path) => existsSync(path)) ??
-    (await find_release_executable('tailscale', { PATH: `${environment.PATH ?? ''}:/usr/bin` }))
+    (await find_release_executable('tailscale', {
+      PATH: `${environment.PATH ?? ''}:/usr/bin:/snap/bin`,
+    }))
   );
 }
 const leads_to = (address: unknown, port: number): boolean =>

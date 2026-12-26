@@ -588,7 +588,13 @@ test('a removal that stops at any step leaves the home whole or goes on to the e
     lines.add('another line');
     const [others, before] = [f.snapshot(), files_in(f.account)];
 
-    const root = await f.home(f.usual, 'com.panels.home', 45000, true);
+    // One home is on another disk, with a link at the usual place. The person names the link.
+    const place = system === 'darwin' ? join(f.account, 'disk/home') : f.usual;
+    const root = await f.home(place, 'com.panels.home', 45000, true);
+    if (place !== f.usual) {
+      mkdirSync(dirname(f.usual), { recursive: true });
+      symlinkSync(place, f.usual);
+    }
     const work = join(root, 'data/files/tickets/t_11111111/worktree');
     const entry = join(project, '.git/worktrees/own');
     f.file(join(work, 'work.txt'), 'only here');
@@ -625,7 +631,8 @@ test('a removal that stops at any step leaves the home whole or goes on to the e
         assert.deepEqual(listed.removals, [{ root, state: 'removing' }], where);
       }
     }
-    const done = await f.ask('remove');
+    // At the end, the link is gone too.
+    const done = await f.ask('remove', first instanceof Error ? f.usual : root);
     assert(done.answer === 'removed', `${where}: ${JSON.stringify(done)}`);
     assert.deepEqual(
       done.left.map(({ what }) => what).filter((what) => what.startsWith(f.account)),
@@ -676,7 +683,11 @@ test('the look at the work names each check that fails, and never shows a zero f
       answer.parts.map((part) => [part.what, 'count' in part ? part.count : 'failed']),
     );
   };
-  const good = { open_tickets: 1, other_machines: 1, running_agents: 0, folders: 2 };
+  // Files beside a checkout count too, and Git fails on this one.
+  f.file(join(root, 'workspaces/w2/repository/.git'), 'broken');
+  f.file(join(root, 'workspaces/w2/beside.txt'), 'only here');
+  Object.assign(before, files_in(f.account));
+  const good = { open_tickets: 1, other_machines: 1, running_agents: 0, folders: 4 };
   assert.deepEqual(await counts(), good);
   assert.deepEqual(files_in(f.account), before);
 
