@@ -9,6 +9,26 @@ const SIZES = {
   phone: { head: 60, avatar: 52, full: 96, wide: 104, narrow: 88, stack: 72, line: 24, x: 72, air: 8 },
 };
 
+/** Stops at each `yield` between reading and writing, so that many headers share one page layout. */
+type LayoutSteps = Generator<void, void, void>;
+
+function layOut(headers: LayoutSteps[]): void {
+  while (headers.length) headers = headers.filter((steps) => !steps.next().done);
+}
+
+type SizedHeader = { sizeChanged: () => boolean; steps: () => LayoutSteps };
+const sized = new Map<Element, SizedHeader>();
+let sizeObserver: ResizeObserver | undefined;
+
+function watchSizes(nodes: HTMLElement[], header: SizedHeader): () => void {
+  sizeObserver ??= new ResizeObserver((entries) => {
+    const changed = new Set(entries.flatMap(({ target }) => sized.get(target) ?? []));
+    layOut([...changed].filter((each) => each.sizeChanged()).map((each) => each.steps()));
+  });
+  for (const node of nodes) { sized.set(node, header); sizeObserver.observe(node); }
+  return () => { for (const node of nodes) { sized.delete(node); sizeObserver?.unobserve(node); } };
+}
+
 export function sidebarHeader(header: HTMLElement, { large, marked, title, onPlace }: { large: boolean; marked: boolean; title: string; onPlace?: (placement: HeaderPlacement) => void }) {
   const name = header.querySelector<HTMLElement>(".item-name")!;
   const signal = header.querySelector<HTMLElement>(".signal")!;
@@ -25,15 +45,18 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
   }
 
   const range = document.createRange();
-  function protectTitle(x: number, y: number) {
+  function readTitle() {
     range.selectNodeContents(name);
     const text = range.getBoundingClientRect();
+    return { width: text.width, height: text.height, top: text.top - name.getBoundingClientRect().top, lineHeight: parseFloat(getComputedStyle(name).lineHeight) };
+  }
+  function protectTitle(text: ReturnType<typeof readTitle>, x: number, y: number) {
     const right = x + text.width;
-    if (right < width - 80 && text.height <= parseFloat(getComputedStyle(name).lineHeight)) {
+    if (right < width - 80 && text.height <= text.lineHeight) {
       header.style.removeProperty("--print-mask");
       return;
     }
-    const top = y + text.top - name.getBoundingClientRect().top;
+    const top = y + text.top;
     const bottom = top + text.height;
     const px = (x: number) => Math.round(x) + "px";
     const vertical = `linear-gradient(to bottom, black ${px(top - 9)}, transparent ${px(top + 1)}, transparent ${px(bottom - 1)}, black ${px(bottom + 9)})`;
@@ -42,7 +65,7 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
   }
 
   let width = 0, textHeight = 0;
-  function layout(instant: boolean) {
+  function* steps(instant: boolean): LayoutSteps {
     width = header.clientWidth;
     if (!width) return;
     const portrait = header.querySelector<HTMLElement>(".rail-avatar");
@@ -52,9 +75,12 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
     const inlineSize = small ? sizes.narrow : sizes.wide;
     let stack = large && marked && width < 240;
     if (large && marked && !stack) {
+      yield;
       // min-content excludes emergency breaks, so the longest word sets the width.
       name.style.width = "min-content";
+      yield;
       stack = name.offsetWidth > width - inlineSize - 12 - 36;
+      yield;
     }
     header.toggleAttribute("data-stacked", stack);
     const size = !large ? sizes.avatar : stack ? sizes.stack : inlineSize;
@@ -64,14 +90,17 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
     if (stack) name.style.width = compactWidth + "px";
     const bend = marked && width < 240 && (!stack || name.offsetHeight === sizes.line);
     name.style.width = available - x - (stack ? 12 : large ? 36 : 30) + "px";
+    yield;
     textHeight = name.offsetHeight;
+    const titleText = large && marked && !stack ? readTitle() : null;
+    yield;
     header.toggleAttribute("data-wrapped", large && textHeight > sizes.line);
     const height = stack ? size + 32 + textHeight
       : large ? Math.max(sizes.full, textHeight + 24) : Math.max(sizes.head, textHeight + sizes.air);
     const px = !large || stack ? 12 : small ? 0 : 4;
     const py = stack ? 12 : large ? height - size + (small ? 8 : 12) : (height - size) / 2;
     if (large) header.style.setProperty("--art-height", height + "px");
-    if (large && marked && !stack) protectTitle(x, (height - textHeight) / 2);
+    if (titleText) protectTitle(titleText, x, (height - textHeight) / 2);
     else header.style.removeProperty("--print-mask");
     place(header, { height }, instant);
     if (portrait) place(portrait, { x: px, y: py, scale: size / 104 }, instant);
@@ -94,11 +123,11 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
       crewLeft: stack ? size + 18 : (phone ? sizes.wide : size) + 8 });
   }
 
-  const observer = new ResizeObserver(() => {
-    if (header.clientWidth !== width || name.offsetHeight !== textHeight) layout(true);
+  const layout = (instant: boolean) => layOut([steps(instant)]);
+  const unwatch = watchSizes([header, name], {
+    sizeChanged: () => header.clientWidth !== width || name.offsetHeight !== textHeight,
+    steps: () => steps(true),
   });
-  observer.observe(header);
-  observer.observe(name);
   layout(true);
   document.fonts.ready.then(() => { if (header.isConnected) layout(true); });
   return {
@@ -109,7 +138,7 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
       layout(instant);
     },
     destroy() {
-      observer.disconnect();
+      unwatch();
       for (const node of goals.keys()) release(node);
     },
   };
