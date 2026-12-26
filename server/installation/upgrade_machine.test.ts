@@ -7,6 +7,7 @@ import { application_schema_seed } from '../core/database/admission.ts';
 import { bootstrap_application } from '../environments/bootstrap.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { has_home_credential, verify_enrolled_executor } from '../machines/executor_credentials.ts';
+import type { HomeInstallDependencies } from './contracts.ts';
 import { prepare_first_machine } from './machine.ts';
 import { create_linux_home_service } from './linux.ts';
 import { home_install_fixture } from './testing/home_fixture.ts';
@@ -22,10 +23,10 @@ it('resumes a missing local machine after a failed unit start without replacing 
     bootstrap_application(tx, 1),
   );
   let starts = 0;
-  const deps = {
+  const deps: HomeInstallDependencies = {
     ...f.deps,
     prepare_machine: prepare_first_machine,
-    service: create_linux_home_service,
+    service: (request, host) => create_linux_home_service(request, host),
     command: async (argv: readonly string[]) => {
       if (argv.includes('enable') && ++starts === 1)
         throw new Error('simulated unit start failure');

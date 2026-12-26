@@ -515,7 +515,7 @@ test('replacement root and changed service files retain their trees before any u
         ...darwin.deps,
         system: 'darwin',
         architecture: 'arm64',
-        service: async (request, host, names_app) =>
+        service: async (request, host, { names_app }) =>
           (plan = await create_darwin_home_service(
             request,
             host,
@@ -617,7 +617,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     const steps: string[] = [];
     const deps: HomeInstallDependencies = {
       ...f.deps,
-      service: create_linux_home_service,
+      service: (request, host) => create_linux_home_service(request, host),
       healthy: async () => true,
       report_step: (text) => steps.push(text),
       async command(argv) {

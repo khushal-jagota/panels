@@ -110,7 +110,7 @@ export async function production_home_dependencies(
       ),
     healthy: (port, revision, signal) =>
       wait_for_ready_home(port, revision, HOME_HEALTH_TIMEOUT_SECONDS, signal, environment),
-    service: (request, host, names_app) =>
+    service: (request, host, { names_app }) =>
       system === 'darwin'
         ? create_darwin_home_service(request, host, true, names_app)
         : create_linux_home_service(request, host),

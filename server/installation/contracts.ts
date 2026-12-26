@@ -97,7 +97,7 @@ export interface HomeInstallDependencies extends HomeInstallHost {
   readonly service: (
     request: HomeInstallRequest,
     host: HomeInstallHost,
-    names_app: boolean,
+    form: { readonly names_app: boolean },
   ) => Promise<HomeServicePlan>;
 }
 /** Stop and remove the home services of `root`, refusing any service that names another root. */

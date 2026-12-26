@@ -122,7 +122,7 @@ export async function install_moved_home(
   const attempt: InstallationAttempt = { files: new InstallationFiles(deps.execution), root_path };
   const { files } = attempt;
   try {
-    const service = (attempt.service = await deps.service(request, deps, false));
+    const service = (attempt.service = await deps.service(request, deps, { names_app: false }));
     await service.preflight(deps.execution);
     await check_home_port(request.port);
     assert_release_execution(deps.execution);
