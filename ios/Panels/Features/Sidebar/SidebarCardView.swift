@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SidebarCardSlot: View {
+    let openConnections: (ConnectionAccount?) -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -12,14 +13,14 @@ struct SidebarCardSlot: View {
                     content(card)
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("sidebar-card")
-                    if card.isStep, card.phase != .done {
+                    if card.canClose, card.phase != .done {
                         dismiss(card)
                     }
                 }
                 // The largest size at which every word still fits whole on the wall. Past it, the
                 // card would also take the list's room on the smallest iPhone.
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                if !card.isStep, card.action != nil, let error = store.updateActions.error {
+                if !card.canClose, card.action != nil, let error = store.updateActions.error {
                     Text(error).font(.footnote).foregroundStyle(PanelsTheme.error)
                 }
             }
@@ -45,6 +46,8 @@ struct SidebarCardSlot: View {
     @ViewBuilder private func content(_ card: SidebarCard) -> some View {
         if card.phase == .rest, case .perform(let step) = card.action {
             Button { step.run() } label: { SidebarCardView(card: card) }
+        } else if case .connections(let account) = card.action {
+            Button { openConnections(account) } label: { SidebarCardView(card: card) }
         } else if card.phase == .rest, let status = store.updateStatus, card.action == .install {
             HomeInstallButton(store: store, status: status, identifier: "sidebar-card") { SidebarCardView(card: card) }
         } else if card.phase == .rest, let status = store.updateStatus,
@@ -73,7 +76,7 @@ struct SidebarCardView: View {
     private var done: Bool { card.phase == .done }
     /// Larger text makes the card taller, so most words sit above the scene and can run wider.
     private var words: CGFloat { typeSize.isAccessibilitySize ? 176 : Look.words }
-    private var night: Bool { card.picture == "cant-reach" }
+    private var night: Bool { card.kind == .problem }
     private var ink: Color { slim ? PanelsTheme.strong : night ? Look.lightInk : Look.dayInk }
 
     var body: some View {
@@ -169,7 +172,7 @@ struct SidebarCardView: View {
                 if let text = card.pill {
                     HStack(spacing: 6) {
                         Text(text).lineLimit(1)
-                        Image(systemName: card.kind == .problem ? "arrow.triangle.2.circlepath" : "arrow.right")
+                        Image(systemName: card.kind == .problem && card.stops.isEmpty ? "arrow.triangle.2.circlepath" : "arrow.right")
                             .accessibilityHidden(true)
                     }
                     .padding(.horizontal, slim ? 0 : 13).padding(.vertical, slim ? 0 : 6)
