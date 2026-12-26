@@ -102,7 +102,7 @@
   // A press on a picture of the card. The page opens it, because the frame has no room for it.
   const pictureOf = (target) => (closestTo(target, "a[href], button, label, summary") ? null : closestTo(target, "img[data-panels-picture]"));
   const openPicture = (event) => {
-    const picture = event.isTrusted && !event.defaultPrevented && pictureOf(eventTarget(event));
+    const picture = event.isTrusted && !event.defaultPrevented && pictureOf(apply(targetOf, event, [])[0]);
     if (!picture) return;
     apply(preventDefault, event, []);
     sayPressed({ age: now() - timeOf(event), picture: Number(apply(getAttribute, picture, ["data-panels-picture"])) });
