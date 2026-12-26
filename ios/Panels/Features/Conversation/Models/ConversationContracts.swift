@@ -390,6 +390,7 @@ extension ConversationStatus {
         liveToolKey = try c.decodeIfPresent(String.self, forKey: .liveToolKey)
         liveToolProgress = try c.decodeIfPresent(ConversationBodyReference.self, forKey: .liveToolProgress)
         waitingMessagesRevision = try c.decodeIfPresent(Int.self, forKey: .waitingMessagesRevision)
+        answeredPages = try c.decodeIfPresent([String].self, forKey: .answeredPages)
         // An older server sends no activity, and this build may not name a newer one; the turn,
         // its asks and background tasks then decide.
         guard authority == "current" else { activity = nil; return }

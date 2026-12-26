@@ -91,8 +91,8 @@ import Observation
         frame.onShown = { [weak self] in self?.follow() }
     }
 
-    /// The view that shows the page now. After a change between Focus and Full, the new row appears before the old one goes.
-    var shownBy: UUID?
+    /// The views that show the page. The last one has it. A new row appears before the old one goes, and either can stay.
+    var views: [UUID] = []
     enum Place { case onScreen, near, away }
     @ObservationIgnored var place = Place.away {
         didSet {
@@ -126,7 +126,7 @@ import Observation
     /// The User sees what goes to the agent before it goes. So a press sends only the answer that its button shows.
     private func sendPress() {
         guard frame.answersKind == .press, answered == nil, !sending, answersTo != nil,
-              let press = frame.takePress(),
+              let press = frame.press,
               let text = KeptAnswers.shared.answers(scope, page: link.address)?.text(after: press, named: link.name) else { return }
         Task { await send(text) }
     }

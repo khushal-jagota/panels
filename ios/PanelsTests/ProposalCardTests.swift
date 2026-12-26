@@ -124,7 +124,11 @@ final class ProposalCardTests: XCTestCase {
         try await open("", asks: "Rows", until: "")
         // A live page in a chat takes one answer, from any device. It shows the answer, and it takes another when the home gives it back.
         let link = try XCTUnwrap(ConversationFileLink(URL(string: "https://panels.test/api/conversation/conversations/c/files/page_7_0")!, baseURL: URL(string: "https://panels.test")!, label: "Pick.html").flatMap(MessagePageLink.init))
-        let page = ChatPages().page(link, home: URL(string: "https://panels.test")!, in: SealedPage(baseCSS: "", script: ours))
+        let status = #"{"authority":"current","turn_running":false,"rest":{"latest_happened":null,"latest_tool":null,"permission_title_excerpt":null,"plan_progress":{"current_text_excerpt":null}},"answered_pages":["8:0"]}"#
+        let pages = ChatPages()
+        pages.read(try APIClient.decoder().decode(ConversationStatus.self, from: Data(status.utf8)))
+        XCTAssertEqual(pages.answered, ["8:0"])
+        let page = pages.page(link, home: URL(string: "https://panels.test")!, in: SealedPage(baseCSS: "", script: ours))
         let frame = page.frame
         frame.answersScope = page.scope; frame.answersName = "Pick"
         frame.lockedAnswers = [.init(name: "Size", values: ["L"])]
