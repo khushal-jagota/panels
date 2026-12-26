@@ -24,6 +24,8 @@ import os
             for wake in foregroundWakes.values { wake.continuation.yield(()) }
         }
     }
+    /// What the home answered for a card that is closed. The chat can hold an older row of it.
+    private(set) var closedCards: [String: ConversationBody] = [:]
     private(set) var transcriptionsInFlight: Set<String> = []
     @ObservationIgnored private var emptyVoiceIDs: Set<String> = []
     func takeEmptyVoice(_ id: String) -> Bool { emptyVoiceIDs.remove(id) != nil }
@@ -815,6 +817,7 @@ import os
             if case .connection(let card, let choice) = answer.request {
                 try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
                 let now = try await api.answerConnectionCard(card, answer: choice)
+                if now.state != "pending" { closedCards[card] = now }
                 if now.took(choice) { try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) } }
                 else { await settleFailure(.refused("Your answer came too late, so it did not count. This request is closed: \(now.words?.settled ?? "The result is not known.")"), id: work.id, server: server) }
                 return
@@ -894,8 +897,10 @@ import os
         let status = try await api.conversationSnapshot(answer.conversationID, lens: .focus, transcript: false).status
         guard status.authority == "current" else { return true }
         switch answer.request {
-        case .permission, .connection: return status.pendingPermission != nil
+        case .permission: return status.pendingPermission != nil
         case .userInput, .decline: return status.pendingUserInput != nil
+        // The home answers a card with its present state, so nobody asks this about one.
+        case .connection: return true
         }
     }
 

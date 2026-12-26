@@ -1,5 +1,20 @@
 import Foundation
 
+/// A list from the home. A row that this app cannot read leaves the other rows on the screen.
+@propertyWrapper struct ReadableRows<Row: Codable & Sendable & Equatable>: Codable, Sendable, Equatable {
+    private struct Skip: Decodable { init(from decoder: Decoder) throws {} }
+    var wrappedValue: [Row]
+    init(wrappedValue: [Row]) { self.wrappedValue = wrappedValue }
+    init(from decoder: Decoder) throws {
+        var list = try decoder.unkeyedContainer(), rows: [Row] = []
+        while !list.isAtEnd {
+            if let row = try? list.decode(Row.self) { rows.append(row) } else { _ = try list.decode(Skip.self) }
+        }
+        wrappedValue = rows
+    }
+    func encode(to encoder: Encoder) throws { try wrappedValue.encode(to: encoder) }
+}
+
 struct ConnectionAccount: Codable, Sendable, Identifiable, Equatable {
     let accountId: String
     let service: String
@@ -11,7 +26,7 @@ struct ConnectionAccount: Codable, Sendable, Identifiable, Equatable {
     let state: String
     let stoppedAt: Double?
     /// The scripts that a person approved. Each asks again without its approval.
-    let scripts: [Script]
+    @ReadableRows var scripts: [Script]
     struct Script: Codable, Sendable, Identifiable, Equatable {
         let approvalId: String
         let name: String
@@ -24,7 +39,7 @@ struct ConnectionAccount: Codable, Sendable, Identifiable, Equatable {
     var isStopped: Bool { state == "signed_out" }
     var label: String { name ?? serviceName }
 }
-struct ConnectionAccounts: Codable, Sendable { let accounts: [ConnectionAccount] }
+struct ConnectionAccounts: Codable, Sendable { @ReadableRows var accounts: [ConnectionAccount] }
 
 /// One row of the Connected list: a service with all of its accounts.
 struct ConnectedService: Identifiable, Equatable {
@@ -82,7 +97,7 @@ struct ConnectionTool: Codable, Sendable, Identifiable, Equatable {
 }
 struct ConnectionTools: Codable, Sendable, Equatable {
     var account: ConnectionAccount
-    var tools: [ConnectionTool]
+    @ReadableRows var tools: [ConnectionTool]
 
     struct Group: Identifiable, Equatable {
         let id: String
@@ -108,9 +123,6 @@ enum ConnectionWords {
         let words = id.replacing(/([a-z0-9])([A-Z])/) { "\($0.1) \($0.2)" }.split(whereSeparator: { "_-. ".contains($0) }).map { $0.lowercased() }.joined(separator: " ")
         return words.prefix(1).uppercased() + words.dropFirst()
     }
-    static func list(_ names: [String]) -> String {
-        names.count < 3 ? names.joined(separator: " and ") : names.dropLast().joined(separator: ", ") + " and " + names.last!
-    }
 }
 
 struct ConnectionService: Codable, Sendable, Identifiable, Equatable {
@@ -127,7 +139,7 @@ struct ConnectionService: Codable, Sendable, Identifiable, Equatable {
 struct ConnectionServiceList: Codable, Sendable {
     struct Group: Codable, Sendable { let name: String; let first: [String] }
     let categories: [String]
-    let services: [ConnectionService]
+    @ReadableRows var services: [ConnectionService]
     let suggested: [String]
     let groups: [Group]
 }

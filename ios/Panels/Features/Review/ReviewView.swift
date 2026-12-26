@@ -219,7 +219,7 @@ struct ReviewView: View {
                 let decision = session.askDecisions.decision(for: item)
                 let viewFreshAt = store.viewFreshAt
                 if !decision.loaded { loads.append { await decision.load(item: item, api: api, viewFreshAt: viewFreshAt) } }
-            case ReviewItem.returnedType: break
+            case ReviewItem.returnedType, ReviewItem.lateAnswerType: break
             default:
                 let decision = session.decisions.decision(for: item)
                 // The shown card reads itself again on each connection.

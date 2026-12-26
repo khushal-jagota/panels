@@ -65,10 +65,17 @@ struct GoogleSetupDraft: Codable, Equatable {
     static let outOfTime = "The sign-in ran out of time."
     static let notFinished = "The service did not finish the sign-in."
     static let googleSteps = 4
+    /// The same words as on the web.
+    static let otherAccountTitle = "A different account is connected"
+    static func otherAccountLine(connected: String?, stopped: String?) -> String {
+        "\(connected ?? "Another account") is connected now. \(stopped ?? "The first one") still needs a sign-in."
+    }
 
     private(set) var request: ConnectRequest
     private(set) var way: Way
     private(set) var phase = Phase.form
+    /// The person signed in with a different account, so the account that stopped still needs its sign-in.
+    private(set) var otherAccount: String?
     private(set) var problem: String?
     private(set) var setup: ConnectionSetup?
     private(set) var setupFailure: String?
@@ -152,9 +159,11 @@ struct GoogleSetupDraft: Codable, Equatable {
                 let result = try? await home.result(started.attemptId)
                 guard isWaiting else { return }
                 switch result?.state {
-                case "connected": return done()
+                case "connected": return done(result?.accountId)
                 case "timed_out": return fail(Self.outOfTime)
                 case "failed", "not_approved": return fail(result?.message ?? Self.notFinished)
+                // The home says itself when the time is over. If it does not answer, the sheet says it.
+                case nil where Date.now.timeIntervalSince1970 >= started.expiresAt: return fail(Self.outOfTime)
                 default: break
                 }
             }
@@ -172,9 +181,7 @@ struct GoogleSetupDraft: Codable, Equatable {
     var savedSetups: [ConnectionSetup.Saved] {
         guard !makesNewSetup, let setup else { return [] }
         // An account signs in again with its own setup, which the list for a new account leaves out.
-        if let account = request.account, setup.savedSetups.isEmpty || setup.savedSetups.contains(where: { $0.accountId == account.accountId }) {
-            return [.init(accountId: account.accountId, name: account.name)]
-        }
+        if let account = request.account { return [.init(accountId: account.accountId, name: account.name)] }
         return setup.savedSetups
     }
     func makeNewSetup() { makesNewSetup = true; problem = nil }
@@ -233,13 +240,14 @@ struct GoogleSetupDraft: Codable, Equatable {
         } catch { fail(ServerActionFailure.readMessage(error)) }
     }
 
-    /// A closed window proves nothing: the person can have approved before.
+    /// A closed window proves nothing: the person can have approved before, and the home can need a moment.
     private func finish(_ started: ConnectionSignIn, _ end: WindowEnd) async {
-        let tries = end == .returned ? 20 : 1
+        let tries = end == .returned ? 20 : 3
         for attempt in 1...tries {
             do {
-                switch try await home.result(started.attemptId).state {
-                case "connected": return done()
+                let result = try await home.result(started.attemptId)
+                switch result.state {
+                case "connected": return done(result.accountId)
                 case "not_approved": return fail(Self.notApproved)
                 case "timed_out": return fail(Self.outOfTime)
                 case "failed": return fail(Self.notFinished)
@@ -256,13 +264,14 @@ struct GoogleSetupDraft: Codable, Equatable {
         phase = .checking; problem = nil
         let fields = key.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
         do {
-            _ = try await home.saveKey(.init(service: request.service, mcpAddress: needsAddress ? mcpAddress : nil, accountId: request.account?.accountId,
+            let account = try await home.saveKey(.init(service: request.service, mcpAddress: needsAddress ? mcpAddress : nil, accountId: request.account?.accountId,
                                              authType: isAddress ? "api_key" : keyWay?.authType ?? "api_key", fields: fields))
-            done()
+            done(account.accountId)
         } catch { fail(ServerActionFailure.message(error)) }
     }
 
-    private func done() {
+    private func done(_ account: String?) {
+        if let stopped = request.account?.accountId, let account, account != stopped { otherAccount = account }
         phase = .done; problem = nil
         key = [:]; client = [:]
         defaults.removeObject(forKey: draftKey)

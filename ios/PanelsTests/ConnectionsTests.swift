@@ -14,12 +14,18 @@ final class ConnectionsTests: XCTestCase {
         return .init(service: "gmail", keyWays: [], clientFields: [field("client_id", secret: false), field("client_secret", secret: true)],
                      returnAddress: "https://home.example/return", savedSetups: saved)
     }
-    @MainActor private func run(_ request: ConnectRequest, results: [String], saved: [ConnectionSetup.Saved] = []) -> ConnectRun {
+    /// "silent" is a home that does not answer.
+    @MainActor private func run(_ request: ConnectRequest, results: [String], saved: [ConnectionSetup.Saved] = [], account: String? = nil,
+                                started: (@Sendable (ConnectionSignInBody) async -> Void)? = nil) -> ConnectRun {
         let answers = Answers(results)
         var home = ConnectRun.Home(
             setup: { _ in Self.setup(saved: saved) },
-            start: { _ in .init(attemptId: "a1", signInUrl: "https://service.example", userCode: "7K4Q-W2MX", expiresAt: 0) },
-            result: { _ in .init(attemptId: "a1", state: await answers.next(), accountId: nil) },
+            start: { body in await started?(body); return .init(attemptId: "a1", signInUrl: "https://service.example", userCode: "7K4Q-W2MX", expiresAt: 0) },
+            result: { _ in
+                let state = await answers.next()
+                if state == "silent" { throw URLError(.timedOut) }
+                return .init(attemptId: "a1", state: state, accountId: account)
+            },
             saveKey: { _ in throw URLError(.badServerResponse) })
         home.ways = { _ in ["github", "key"] }
         return ConnectRun(request, server: "home", home: home, defaults: defaults)
@@ -38,6 +44,7 @@ final class ConnectionsTests: XCTestCase {
             (ConnectRun.WindowEnd.closed, ["connected"], String?.none),
             (.returned, ["waiting", "connected"], nil),
             (.closed, ["waiting"], ConnectRun.notApproved),
+            (.closed, ["waiting", "connected"], nil),
             (.returned, ["timed_out"], ConnectRun.outOfTime),
             (.returned, ["failed"], ConnectRun.notFinished),
         ] {
@@ -52,7 +59,8 @@ final class ConnectionsTests: XCTestCase {
     @MainActor func testAGitHubCodeWaitsForTheHome() async {
         // A card in Review or the sidebar can open before the list of services is here.
         let github = ConnectRequest(service: "github", name: "GitHub")
-        for (results, problem) in [(["waiting", "connected"], String?.none), (["waiting", "timed_out"], ConnectRun.outOfTime), (["failed"], ConnectRun.notFinished)] {
+        for (results, problem) in [(["waiting", "connected"], String?.none), (["waiting", "timed_out"], ConnectRun.outOfTime), (["failed"], ConnectRun.notFinished),
+                                   (["waiting", "silent"], ConnectRun.outOfTime)] {
             let run = run(github, results: results)
             XCTAssertEqual(run.phase, .loading)
             await run.load()
@@ -65,6 +73,53 @@ final class ConnectionsTests: XCTestCase {
         run.use(.key)
         await wait.value
         XCTAssertNil(run.problem); XCTAssertNotEqual(run.phase, .done)
+    }
+
+    private static func account(_ id: String, _ name: String) -> ConnectionAccount {
+        .init(accountId: id, service: "gmail", serviceName: "Gmail", name: name, authType: "oauth2", permission: "changes", state: "signed_out", stoppedAt: 1, scripts: [])
+    }
+    private actor Bodies {
+        private(set) var all: [ConnectionSignInBody] = []
+        func add(_ body: ConnectionSignInBody) { all.append(body) }
+    }
+
+    // A Google setup works only for the account that made it, and the list for a new account leaves out the own one.
+    @MainActor func testAnAccountSignsInAgainWithItsOwnSetup() async {
+        let bodies = Bodies()
+        let again = ConnectRequest(service: "gmail", name: "Gmail", account: Self.account("own", "sam@example.com"), ways: ["google"])
+        let run = run(again, results: ["failed", "connected"], saved: [.init(accountId: "calendar", name: "ada@example.com")], account: "own") { await bodies.add($0) }
+        await run.loadSetup()
+        XCTAssertEqual(run.savedSetups.map(\.accountId), ["own"])
+        await run.signIn { _ in .returned }
+        // The home can lose a setup. The person then makes a new one.
+        run.makeNewSetup()
+        XCTAssertTrue(run.showsGoogleSteps)
+        run.client = ["client_id": "invented-id", "client_secret": "invented-secret"]
+        await run.signIn { _ in .returned }
+        XCTAssertEqual(run.phase, .done); XCTAssertNil(run.otherAccount)
+        let sent = await bodies.all
+        XCTAssertEqual(sent.map(\.setupOf), ["own", nil])
+        XCTAssertEqual(sent.map { $0.client?["client_id"] }, [nil, "invented-id"])
+    }
+
+    // The person can choose another account on the page of the service. The stopped one then still needs its sign-in.
+    @MainActor func testASignInWithADifferentAccountDoesNotSayThatTheOldOneWorks() async {
+        let again = ConnectRequest(service: "slack", name: "Slack", account: Self.account("own", "sam@example.com"), ways: ["sign_in"])
+        for (came, other) in [("own", String?.none), ("new", "new")] {
+            let run = run(again, results: ["connected"], account: came)
+            await run.signIn { _ in .returned }
+            XCTAssertEqual(run.phase, .done); XCTAssertEqual(run.otherAccount, other)
+        }
+        XCTAssertEqual(ConnectRun.otherAccountLine(connected: "eve@example.com", stopped: "sam@example.com"),
+                       "eve@example.com is connected now. sam@example.com still needs a sign-in.")
+    }
+
+    func testARowThatTheAppCannotReadLeavesTheOthers() throws {
+        let row = #"{"account_id":"a","service":"gmail","service_name":"Gmail","name":null,"auth_type":"oauth2","permission":"none","state":"connected","stopped_at":null,"scripts":[]}"#
+        let read = try APIClient.decoder().decode(ConnectionAccounts.self, from: Data("{\"accounts\":[{\"account_id\":7},\(row)]}".utf8))
+        XCTAssertEqual(read.accounts.map(\.accountId), ["a"])
+        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
+        XCTAssertEqual(try APIClient.decoder().decode(ConnectionAccounts.self, from: encoder.encode(read)).accounts, read.accounts)
     }
 
     @MainActor func testAGoogleSetupComesBackWithoutItsSecret() async throws {

@@ -57,7 +57,8 @@ struct ConnectSheet: View {
         }
         .onChange(of: run.phase) { _, phase in
             guard phase == .done else { return }
-            Haptics.play(.success); onConnected()
+            Haptics.play(.success)
+            if run.otherAccount == nil { onConnected() }
             let accounts = store.resources.handle(ConnectionResources.accounts)
             Task { await accounts.refreshNow() }
         }
@@ -65,10 +66,11 @@ struct ConnectSheet: View {
 
     @ViewBuilder private var head: some View {
         let done = run.phase == .done, again = request.account != nil
-        let title = done ? again ? "\(request.name) works again" : request.service == nil ? "It is connected" : "\(request.name) is connected"
+        let other = run.otherAccount.map { id in store.resources.handle(ConnectionResources.accounts).value?.accounts.first { $0.accountId == id }?.name }
+        let title = other != nil ? ConnectRun.otherAccountTitle : done ? again ? "\(request.name) works again" : request.service == nil ? "It is connected" : "\(request.name) is connected"
             : again ? "Sign in to \(request.name) again" : request.service == nil ? request.title : "Connect \(request.name)"
-        let line = done ? "All your agents can use it." : again ? request.account?.name
-            : request.service.map { Self.does[$0] ?? "For all your agents" } ?? "By its MCP address"
+        let line = other.map { ConnectRun.otherAccountLine(connected: $0, stopped: request.account?.name) } ?? (done ? "All your agents can use it." : again ? request.account?.name
+            : request.service.map { Self.does[$0] ?? "For all your agents" } ?? "By its MCP address")
         if let service = request.service {
             ConnectionHead(service: service, iconName: request.name, name: title, detail: line, compact: true)
         } else {

@@ -442,14 +442,14 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         return through > ownerReadThroughSequence && through >= latestOwnerMessageSequence
     }
     var isAsk: Bool { reviewItemType == "ask" }
-    /// An ask with no recorded time sorts last under this time, and all such asks in a
-    /// conversation share one identity.
+    /// An ask with no recorded time sorts last under this time.
     static let unknownAskTime: Double = 9_007_199_254_740_991
     var id: String {
         switch reviewItemType {
         // The time is the first unread message's, so it changes when that message is read elsewhere.
         case "message": "message:\(conversationId ?? "")"
-        case "ask": "ask:\(conversationId ?? ""):\(waitingSince)"
+        // Two asks of one conversation can share their second. The skip mark names the request, as on the web.
+        case "ask": "ask:\(conversationId ?? ""):\(waitingSince):\(skipMark?.asks.keys.first ?? "")"
         case Self.lateAnswerType: "late_answer:\(field)"
         case Self.returnedType: "returned:\(ticketId):\(field):\(waitingSince):\(proposalID ?? 0)"
         default: "\(ticketId):\(field):\(waitingSince)" + (proposalID.map { ":proposal:\($0)" } ?? "")

@@ -51,7 +51,7 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     let senderMessageId: String?
     let turnKey: String?
     let sourceSequence: Int?
-    let body: ConversationDeliveredBody?
+    var body: ConversationDeliveredBody?
     var linkedMedia: [String: LinkedMedia?]? = nil
     struct LinkedMedia: Codable, Equatable, Sendable {
         let kind: String

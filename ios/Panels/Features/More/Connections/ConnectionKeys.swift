@@ -21,7 +21,7 @@ struct ConnectionKey: Codable, Sendable, Identifiable, Equatable {
     let values: [Value]
     var name: String { reference.name }
 }
-struct ConnectionKeys: Codable, Sendable { let credentials: [ConnectionKey] }
+struct ConnectionKeys: Codable, Sendable { @ReadableRows var credentials: [ConnectionKey] }
 
 /// The form of "Add a key". One value needs no name. A script asks for each of two or more by its name.
 struct NewConnectionKey: Equatable {

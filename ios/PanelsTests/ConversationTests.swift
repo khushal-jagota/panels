@@ -1515,7 +1515,7 @@ struct StubUploads {
         let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(Self.snapshot([row], ownerSequence: 8).utf8))
         let stale = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: snapshot.status.rest)
         let saved = ConversationDisplaySnapshot(schema: 1, conversationID: id, lens: "focus", page: snapshot.page, status: stale)
-        try await LocalStore.shared.cacheResponse(server: LocalStore.server(api.baseURL), id: "conversation-display:v1:" + id + ":focus", data: JSONEncoder().encode(saved))
+        try await LocalStore.shared.cacheResponse(server: LocalStore.server(api.baseURL), id: "conversation-display:v2:" + id + ":focus", data: JSONEncoder().encode(saved))
         let model = ConversationModel(); model.conversationID = id
         model.restore(owner: .chief, api: api)
         XCTAssertEqual(model.rows.first?.text, "Saved words")
@@ -1803,6 +1803,41 @@ struct StubUploads {
         await latest.value
         XCTAssertEqual(model.items.first?.id, "row-1", "A drag into history before Latest's read landed keeps the reader's history")
         XCTAssertTrue(model.hasNewerHistory)
+    }
+
+    /// Risk: the phone keeps a request that somebody answered elsewhere, and it hides the one that is open.
+    func testARequestAboveTheNewestPageShowsOnlyAfterItsRowIsReadAgain() async throws {
+        func row(_ sequence: Int, state: String? = nil) -> [String: Any] {
+            var row = Self.item("e\(sequence)", kind: "agent_message", text: "Words")
+            if let state {
+                let card: [String: Any] = ["type": "script", "service": "gmail", "service_name": "Gmail"]
+                row["body"] = ["kind": "inline", "value": ["kind": "connection_card", "card_id": "card-\(sequence)", "state": state, "card": card,
+                                                           "words": ["title": "Let the script run"]]]
+            }
+            row["order"] = ["sequence": sequence, "slot": 0]
+            return row
+        }
+        for (now, shown) in [("declined", "card-4"), ("pending", "card-1")] {
+            let service = ConversationStub()
+            let model = ConversationModel(); model.conversationID = "conv_1"
+            await service.setSnapshot(Self.snapshot([row(1, state: "pending"), row(2), row(3)]))
+            await model.refresh(using: service, transcript: true)
+            XCTAssertEqual(model.connectionAsk?.cardId, "card-1")
+            // The newest page overlaps the rows of the phone, and it starts below the old request.
+            let older: [String: Any] = ["projection_version": 4, "lens": "focus", "scope": ["kind": "timeline", "key": NSNull()], "order": ["sequence": 2, "slot": 0]]
+            var page = try JSONSerialization.jsonObject(with: Data(Self.snapshot([row(2), row(3), row(4, state: "pending")]).utf8)) as! [String: Any]
+            page["page"] = (page["page"] as! [String: Any]).merging(["older": older]) { _, new in new }
+            await service.setSnapshot(String(decoding: try JSONSerialization.data(withJSONObject: page), as: UTF8.self))
+            await service.setPage(try APIClient.decoder().decode(ConversationPage.self, from: JSONSerialization.data(withJSONObject: ["items": [row(1, state: now)], "older": NSNull()])))
+            await service.holdPage()
+            await model.refresh(using: service, transcript: true)
+            XCTAssertEqual(model.connectionAsk?.cardId, "card-4")
+            while await !service.pageHeld { await Task.yield() }
+            await service.releasePage()
+            await model.settleEarlierAsks()
+            XCTAssertEqual(model.connectionAsk?.cardId, shown)
+            XCTAssertEqual(model.items.map(\.key), ["e1", "e2", "e3", "e4"])
+        }
     }
 
     func testHistoryBoundsKeepVisibleAnchorAndExposeOlderAndLatestRecovery() async throws {

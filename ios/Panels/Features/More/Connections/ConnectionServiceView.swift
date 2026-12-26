@@ -6,13 +6,14 @@ import SwiftUI
     private(set) var choices: [String: ConnectionToolChoice] = [:]
     private(set) var error: String?
     @ObservationIgnored private var saves = 0
+    @ObservationIgnored private var saving = false
     @ObservationIgnored private var last: Task<Void, Never>?
 
     func save(permission: ConnectionPermission? = nil, choices: [String: ConnectionToolChoice] = [:], account: String,
-              using client: APIClient, refresh: @escaping () async -> Void) {
+              using client: APIClient, refresh: @escaping () async -> Void, read: @escaping () -> Void) {
         if let permission { self.permission = permission }
         self.choices.merge(choices) { _, new in new }
-        error = nil; saves += 1
+        error = nil; saves += 1; saving = true
         let save = saves, before = last
         last = Task {
             await before?.value
@@ -23,8 +24,15 @@ import SwiftUI
             guard save == saves else { return }
             await refresh()
             guard save == saves else { return }
-            self.permission = nil; self.choices = [:]
+            saving = false
+            if failure != nil { self.permission = nil; self.choices = [:] } else { read() }
         }
+    }
+    /// The press stays on the screen until the home gives the account again.
+    func read(permission: Bool = false, choices: Bool = false) {
+        guard !saving else { return }
+        if permission { self.permission = nil }
+        if choices { self.choices = [:] }
     }
 }
 
@@ -113,6 +121,7 @@ private struct ConnectionAccountSections: View {
     @State private var editor = ConnectionPermissionEditor()
     @State private var removal = SheetAction()
     private var tools: ResourceHandle<ConnectionTools> { store.resources.handle(ConnectionResources.tools(account.accountId)) }
+    private var accounts: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
     private var permission: ConnectionPermission? { editor.permission ?? ConnectionPermission(rawValue: account.permission) }
 
     var body: some View {
@@ -127,6 +136,8 @@ private struct ConnectionAccountSections: View {
             .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
         } header: { SettingsHeading("Permissions") }
         .resourceDemand(tools, active: permission == .custom)
+        .onChange(of: accounts.isStale) { _, stale in if !stale { editor.read(permission: true) } }
+        .onChange(of: tools.isStale) { _, stale in if !stale { editor.read(choices: true) } }
         if permission == .custom {
             if let value = tools.value {
                 ForEach(shown(value).groups) { group in
@@ -161,7 +172,7 @@ private struct ConnectionAccountSections: View {
                 catch let error as APIError where error.status == 404 {}
             } onRemoved: {
                 onRemoved()
-                let accounts = store.resources.handle(ConnectionResources.accounts)
+                let accounts = accounts
                 Task { await accounts.refreshNow() }
             }
         }.listRowBackground(PanelsTheme.raised)
@@ -185,11 +196,13 @@ private struct ConnectionAccountSections: View {
         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
     }
     private func save(permission: ConnectionPermission? = nil, choices: [String: ConnectionToolChoice] = [:]) {
-        let accounts = store.resources.handle(ConnectionResources.accounts), tools = tools
+        let accounts = accounts, tools = tools
         editor.save(permission: permission, choices: choices, account: account.accountId, using: store.client) {
             async let list: Void = accounts.refreshNow()
             async let own: Void = tools.refreshNow()
             _ = await (list, own)
+        } read: {
+            editor.read(permission: !accounts.isStale, choices: !tools.isStale)
         }
     }
 }

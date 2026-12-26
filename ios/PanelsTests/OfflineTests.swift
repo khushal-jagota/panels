@@ -3418,6 +3418,7 @@ import UserNotifications
             await outbox.drain(api: api)
             XCTAssertEqual(outbox.work(server, id: operation)?.state, state)
             if state == .failed {
+                XCTAssertEqual(outbox.closedCards["cc1"]?.state, "declined")
                 XCTAssertEqual(outbox.work(server, id: operation)?.note,
                                "Your answer came too late, so it did not count. This request is closed: You said no. Nothing was sent.")
             }
