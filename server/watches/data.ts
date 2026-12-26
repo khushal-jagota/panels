@@ -63,7 +63,7 @@ const NAMED = `SELECT s.*,t.title AS ticket_title,COALESCE(t.manager_id,s.actor_
  LEFT JOIN managers m ON m.id=COALESCE(t.manager_id,s.actor_id)`;
 /** A script rests while its Manager is settled or archived, and while its Ticket waits or is done. */
 const ACTIVE =
-  "(s.actor_kind='chief' OR (s.actor_kind='manager' AND m.settled=0) OR (s.actor_kind='ticket' AND t.stage!='done' AND t.is_backlogged=0))";
+  "(s.actor_kind='chief' OR (s.actor_kind='manager' AND m.settled=0) OR (s.actor_kind='ticket' AND t.stage!='done' AND t.is_backlogged=0 AND m.archived_at IS NULL))";
 
 const fail = (message: string): never => {
   throw new PlannerError('validation', message);

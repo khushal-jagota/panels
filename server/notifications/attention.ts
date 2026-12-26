@@ -1,4 +1,4 @@
-import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
+import { CHIEF_AGENT_KEY, ticket_is_archived } from '../managers/supervisors.ts';
 import type { ConversationAttention } from '../conversation/contracts.ts';
 import { shown_question } from '../conversation/activity.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
@@ -14,7 +14,7 @@ import { ticket_actions, derive_ticket_status } from '../tickets/logic/status_pr
 import { URGENT_MESSAGE_TYPE, URGENT_SUBJECT_KEY, type EdgeKey } from './contracts.ts';
 export const TASK_ALERT_IS_CURRENT = `(d.subject_kind!='ticket'
   OR d.notification_type NOT IN ('awaiting_approval','assigned','awaiting_answer')
-  OR (EXISTS (SELECT 1 FROM tickets t WHERE t.id=d.subject_id AND t.is_backlogged=0)
+  OR (EXISTS (SELECT 1 FROM tickets t WHERE t.id=d.subject_id AND t.is_backlogged=0 AND NOT ${ticket_is_archived('t')})
     AND EXISTS (SELECT 1 FROM notification_attention_state a
       WHERE a.subject_kind=d.subject_kind AND a.subject_id=d.subject_id
         AND a.notification_type=d.notification_type AND a.active=1 AND a.generation=d.generation)))`;
