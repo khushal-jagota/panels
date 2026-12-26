@@ -196,10 +196,10 @@ esac
 def selinux():
     if run("getenforce").stdout.strip() != "Enforcing":
         sys.exit("SELinux is not on")
-    # An empty answer counts only from a log that works.
-    if "SERVICE_START" not in run("sudo", "sh", "-c", "ausearch --message SERVICE_START | tail -n 3").stdout:
+    # Without --input-logs it reads the empty input of SSH. An empty answer counts only from a full log.
+    if "SERVICE_START" not in run("sudo", "sh", "-c", "ausearch --input-logs --message SERVICE_START | tail -n 3").stdout:
         sys.exit("The audit log is empty")
-    found = run("sudo", "ausearch", "--message", "AVC,USER_AVC,SELINUX_ERR", "--interpret", check=False).stdout
+    found = run("sudo", "ausearch", "--input-logs", "--message", "AVC,USER_AVC,SELINUX_ERR", "--interpret", check=False).stdout
     if "<no matches>" not in found:
         ours = [line for line in found.splitlines() if "avc:" in line
                 and re.search(r"panels|/home/|node|proof|user_home|unconfined|crond", line)]
