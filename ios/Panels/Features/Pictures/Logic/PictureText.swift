@@ -80,7 +80,7 @@ struct PictureText {
         let name = Array(name.lowercased())
         guard !name.isEmpty else { return nil }
         func isWord(_ at: Int, _ span: Span) -> Bool { span.contains(at) && (text[at].isLetter || text[at].isNumber) }
-        for span in plain.reversed() where span.lowerBound >= inside.lowerBound && span.upperBound <= inside.upperBound && span.count >= name.count {
+        for span in plain.reversed().map({ $0.clamped(to: inside) }) where span.count >= name.count {
             for at in stride(from: span.upperBound - name.count, through: span.lowerBound, by: -1) {
                 let end = at + name.count
                 guard zip(name, text[at..<end]).allSatisfy({ String($0) == $1.lowercased() }) else { continue }
