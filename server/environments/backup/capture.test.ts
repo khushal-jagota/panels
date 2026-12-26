@@ -81,7 +81,8 @@ test('a staged copy shrinks to the stopped database, and logins and the memory c
 
   // Risk: the connector writes during a backup, and a snapshot with the key opens each login.
   const root = dirname(database);
-  for (const name of ['connections', 'connection-secrets']) mkdirSync(join(root, name));
+  for (const name of ['connections', 'connection-secrets'])
+    mkdirSync(join(root, name), { recursive: true });
   writeFileSync(join(root, 'connection-secrets/key'), 'invented key');
   mkdirSync(join(root, 'agent-sign-ins/pi_coding_agent/agent'), { recursive: true });
   writeFileSync(join(root, 'agent-sign-ins/pi_coding_agent/agent/auth.json'), 'invented sign-in');
