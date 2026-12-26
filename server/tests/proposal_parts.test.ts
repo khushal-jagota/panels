@@ -17,6 +17,7 @@ import {
 } from '../tickets/data/filed_texts.ts';
 import type { ProposalStructure } from '../tickets/logic/proposal_parts/contracts.ts';
 import { filed_values, read_filing } from '../tickets/logic/proposal_parts/filing.ts';
+import { parts_not_drawn } from '../tickets/logic/proposal_parts/settings.ts';
 import {
   remove_unnamed_proposal_files,
   sent_files,
@@ -510,21 +511,42 @@ async function a_worker_designs_the_card_of_one_proposal(
     kind: 'table',
     label: 'Costs',
     guidance: 'All.',
-    columns: ['Euros'],
+    columns: ['For', 'Euros', 'Note'],
   };
-  const with_costs = `${body}\n=== costs\n| Euros |\n|---|\n| 5 |`;
+  const with_costs = `${body}\n=== costs\n| For | Euros | Note |\n|---|---|---|\n| Rent | 5 | |`;
   for (const [marks, missing] of [
-    ['{{costs}}', 'costs (write {{#costs}} {{Euros}} {{/costs}} or <part name="costs"></part>)'],
+    [
+      '{{costs}}',
+      'costs (write {{#costs}} {{For}} {{Euros}} {{/costs}} or <part name="costs"></part>)',
+    ],
     ['{{#costs}}<h2>Costs</h2>{{costs}}{{/costs}}', 'costs'],
     ['<!-- {{#costs}}{{Euros}}{{/costs}} <part name="costs"></part> -->', 'costs'],
+    [
+      '{{#costs}}{{For}}{{/costs}}',
+      'costs.Euros (write {{#costs}} {{Euros}} {{/costs}} or <part name="costs"></part>)',
+    ],
+    ['{{#costs}}{{For}}{{#Note}}{{Euros}}{{/Note}}{{/costs}}', 'costs.Euros'],
     ['{{^costs}}<part name="costs"></part>{{/costs}}', 'costs'],
   ]) {
     const card = { structure: [...structure, costs], design: { html: html + marks } };
     expect(() => file(unreviewed, with_costs, card)).toThrow(`does not show ${missing}`);
   }
+  const pictures: ProposalStructure = [
+    { id: 'shots', kind: 'images', label: 'Shots', guidance: 'All.' },
+  ];
+  const shots = (caption: string) => ({ shots: [{ caption, path: 'artifacts/a.png' }] });
+  const picture = (inside: string) => `{{#shots}}<img src="{{file}}"${inside}{{/shots}}`;
+  const no_caption =
+    'shots.caption (write {{#shots}} {{caption}} {{/shots}} or <part name="shots"></part>)';
+  expect(parts_not_drawn(picture('>'), pictures, shots('Now'))).toEqual([no_caption]);
+  expect(parts_not_drawn(picture(' alt="{{caption}}">'), pictures, shots('Now'))).toEqual([
+    no_caption,
+  ]);
+  expect(parts_not_drawn(picture('>{{caption}}'), pictures, shots('Now'))).toEqual([]);
+  expect(parts_not_drawn(picture('>'), pictures, shots(''))).toEqual([]);
   file(ticket({ by: 'worker' }), with_costs, {
     structure: [...structure, costs],
-    design: { html: `${html}{{#costs}}{{Euros}}{{/costs}}` },
+    design: { html: `${html}{{#costs}}{{For}} {{Euros}}{{/costs}}` },
   });
   const plain_items = { structure, design: { html: '<h1>{{pick}}</h1>{{flats}}' } };
   expect(() => file(unreviewed, body, plain_items)).toThrow(
