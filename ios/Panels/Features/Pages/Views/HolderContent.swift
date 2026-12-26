@@ -6,13 +6,16 @@ struct HolderContent: View {
     @Environment(AppStore.self) private var store
     @State private var pageSession: PageSession?
     private var holderStamp: String? { holder.kind == .chief ? store.chiefStamp() : store.managerStamp(holder.id ?? "") }
-    private var documentBlocks: [PageJSON] { (pageSession?.page?["blocks"].array ?? []).filter { $0.type != "tickets" } }
+    private var documentBlocks: [PageJSON] { PagePresentation.drawn(pageSession?.page?["blocks"].array ?? []) }
     var body: some View {
+        let above = documentBlocks.filter(PagePresentation.standsAboveTickets)
+        let below = documentBlocks.filter { !PagePresentation.standsAboveTickets($0) }
         VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
+            if let session = pageSession, !above.isEmpty { ButtonsAboveTickets { PageBlocks(blocks: above, session: session) } }
             HolderTickets(holder: holder, first: store.resources.handle(ActiveTickets.read(holder)))
             if let session = pageSession {
-                if !documentBlocks.isEmpty {
-                    PageBlocks(blocks: documentBlocks, session: session)
+                if !below.isEmpty {
+                    PageBlocks(blocks: below, session: session)
                         .accessibilityIdentifier("holder-document")
                 }
                 PageSaveFailure(session: session)

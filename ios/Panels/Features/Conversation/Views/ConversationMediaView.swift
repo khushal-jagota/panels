@@ -361,12 +361,15 @@ private struct SealedAttachment: View {
     let name: String
     /// Without a page the viewer shows the text of the file.
     let failed: () -> Void
+    let close: () -> Void
     @Environment(AppStore.self) private var store
+    @Environment(\.openURL) private var openURL
     @Environment(\.artifactDock) private var dock
     @Environment(ReviewSession.self) private var reviewSession: ReviewSession?
     @State private var browser = ArtifactBrowser()
     @State private var reloads = 0
     @State private var answersPage: String?
+    @State private var missesPage = false
     @State private var linkToOpen: URL?
     private var answersGo: AnswersGo? { AnswersGo(dock, session: reviewSession, server: LocalStore.server(store.baseURL)) }
 
@@ -379,7 +382,14 @@ private struct SealedAttachment: View {
                                 guard let answersGo else { return nil }
                                 answersPage = page.path
                                 return KeptAnswers.shared.hear(message, in: answersGo.scope, page: page.path, name: name)
-                            }, needsSeal: true, asksToOpen: { linkToOpen = $0 })
+                            }, needsSeal: true, pressed: { link in
+                                switch SealedPage.panelsPage(of: link, home: store.baseURL) {
+                                case .opens(let url): close(); openURL(url)
+                                case .onlyOnTheWeb: missesPage = true
+                                case nil: break
+                                }
+                            }, asksToOpen: { linkToOpen = $0 })
+                .missingPage($missesPage)
                 .asksToOpen($linkToOpen) { UIApplication.shared.open($0) }
             if let answersPage, case .agent(let owner, let scope)? = answersGo {
                 AnswersBar(scope: scope, page: answersPage, owner: owner)
@@ -412,7 +422,7 @@ struct ConversationMediaViewer: View {
                 if let image { ArtifactImageView(image: image).accessibilityLabel(name) }
                 else if let player { VideoPlayer(player: player).onDisappear { player.pause() } }
                 else if let page, document != nil, !pageRefused {
-                    SealedAttachment(url: page, name: name) { pageRefused = true }
+                    SealedAttachment(url: page, name: name, failed: { pageRefused = true }, close: { dismiss() })
                 } else if let document {
                     if let text = document.text {
                         VStack {

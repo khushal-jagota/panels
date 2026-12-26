@@ -107,7 +107,7 @@ enum ArtifactLink {
         switch screen(url, baseURL: baseURL) {
         case .ticket(let id): owner = .init(kind: .ticket, id: id)
         case .chief: owner = .chief
-        case .orchestrator, .review, nil: return nil
+        case .orchestrator, .review, .settings, nil: return nil
         }
         guard let fragment = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedFragment,
               let query = URLComponents(string: fragment)?.queryItems,

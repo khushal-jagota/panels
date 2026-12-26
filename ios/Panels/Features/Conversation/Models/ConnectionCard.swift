@@ -85,9 +85,10 @@ struct ConnectionRequestData: Equatable {
     struct Field: Equatable { let name, value: String }
     let fields: [Field]
 
-    init(_ card: ConnectionCard) {
-        guard let input = card.input, let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? NSDictionary else {
-            fields = card.input.flatMap { $0.isEmpty ? nil : [Field(name: "Request", value: HiddenCharacters.visible($0))] } ?? []; return
+    init(_ card: ConnectionCard) { self.init(input: card.input) }
+    init(input: String?) {
+        guard let input, let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? NSDictionary else {
+            fields = input.flatMap { $0.isEmpty ? nil : [Field(name: "Request", value: HiddenCharacters.visible($0))] } ?? []; return
         }
         func rank(_ key: String) -> Int {
             let name = key.lowercased()
