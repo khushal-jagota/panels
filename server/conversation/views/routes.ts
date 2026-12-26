@@ -14,7 +14,7 @@ import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
 import { declared_client } from '../../client_versions/identity.ts';
-import { pages_as_file_links } from '../../ios_compatibility/message_pages.ts';
+import { gets_page_links, pages_as_file_links } from '../../ios_compatibility/message_pages.ts';
 import { linked_files, resolve_linked_media } from './linked_media.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
 import type { KeptMessagePages } from '../message_pages/kept.ts';
@@ -244,9 +244,9 @@ async function finish_items(
   conversation_id: string,
   items: ConversationViewItem[],
 ): Promise<void> {
-  if (runtime.client?.kind === 'ios')
+  if (runtime.database.read((sql) => gets_page_links(sql, runtime.client)))
     for (const item of items) {
-      if (item.kind !== 'row' || !item.pages) continue;
+      if (item.kind !== 'row' || item.row_kind !== 'agent_message') continue;
       const { sequence } = item.order;
       const value =
         item.body.kind === 'inline'
@@ -255,11 +255,10 @@ async function finish_items(
               _body(sql, conversation_id, _row_record(sql, conversation_id, sequence)),
             );
       if (value.kind !== 'agent_message') continue;
-      const message = { conversation_id, sequence, pages: item.pages };
-      item.body = {
-        kind: 'inline',
-        value: { ...value, content: pages_as_file_links(message, value.content) },
-      };
+      const message = { conversation_id, sequence, pages: item.pages ?? [] };
+      const content = pages_as_file_links(message, value.content);
+      if (!content.some((piece, index) => piece !== value.content[index])) continue;
+      item.body = { kind: 'inline', value: { ...value, content } };
       item.linked_media = linked_files(item.body.value);
     }
   await resolve_linked_media(runtime, items);

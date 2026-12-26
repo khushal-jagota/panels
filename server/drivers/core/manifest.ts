@@ -1,4 +1,5 @@
 /** Server-side static data about a driver. Readable without loading the driver's runtime. */
+import type { DriverAccess } from '../../agent_access/contracts.ts';
 import type { AccountInstall, ProgramCheck } from './account_install.ts';
 import type { HomeKey } from './home_key.ts';
 import type { OwnProgramSignIn } from './own_program.ts';
@@ -25,6 +26,8 @@ export interface DriverManifest {
      * the real program: an agent that skips our skills can stay silent.
      */
     readonly skills: { readonly directory: string; readonly form: SkillForm };
+    /** Folders in it that only our driver makes. They stay after a home is removed, and it names them. */
+    readonly driver_folders?: readonly string[];
     /** The provider behaves differently when the variable names the default path than when unset. */
     readonly leave_default_unset?: boolean;
     /** Each other folder setting that the login needs, with its folder below the home. */
@@ -36,6 +39,8 @@ export interface DriverManifest {
    * folder, two logins mix. Then, or without proof, say `one`.
    */
   readonly accounts: 'one' | 'several';
+  /** Absent: the program has no modes here, and it can ask. */
+  readonly access?: DriverAccess;
   readonly launcher_environment_names: readonly string[];
   /** Variables with these prefixes are the driver's own and never stored per environment. */
   readonly reserved_environment_prefixes?: readonly string[];

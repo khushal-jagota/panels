@@ -5,12 +5,14 @@
   import FullScreenButton from "./FullScreenButton.svelte";
   import SealedFrame from "./SealedFrame.svelte";
 
-  let { address = "", html, read, id = address, name, onPage = false, answered = null }: {
+  let { address = "", html, read, isClosed, id = address, name, onPage = false, answered = null }: {
     address?: string;
     /** HTML that is here already, such as in a chat message. */
     html?: string;
     /** Reads HTML that can come later. */
     read?: () => Promise<string>;
+    /** After the read: the agent that wrote this HTML asks first. */
+    isClosed?: () => boolean;
     /** Names HTML that has no address of its own. */
     id?: string;
     name: string;
@@ -25,7 +27,7 @@
 <div class="sp-card live-page" class:on-page={onPage} data-live-page={id}>
   <section class="sp-part" data-kind="html">
     <div class="sp-label"><span>{name}</span><FullScreenButton name={name || "HTML"} onclick={() => frame?.openFull()} /></div>
-    <SealedFrame bind:this={frame} {id} {address} {html} {read} answers={answered} title={name} part inText scrolls={onPage} />
+    <SealedFrame bind:this={frame} {id} {address} {html} {read} {isClosed} answers={answered} title={name} part inText scrolls={onPage} />
   </section>
 </div>
 

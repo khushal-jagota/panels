@@ -165,9 +165,13 @@ export class ResolvedConversationStart {
   readonly workspace_folder: string;
   readonly access: ConversationAccess;
   readonly workspace_path_policy: WorkspacePathPolicy;
-  /** The owner's Dangerous mode was on when this process started. A backend that Panels
-   * normally keeps from acting without approval starts in its own full-access mode. */
+  /** The program was free when this process started. The name is the one of the machine
+   * protocol. */
   readonly dangerous_mode: boolean;
+  /** Absent: a program that starts with full access unless it is told otherwise does so. */
+  readonly asks_first?: true;
+  /** The mode that the User chose. Only the driver knows it. */
+  readonly mode?: string;
   constructor(values: {
     conversation_id: string;
     backend_key: BackendInstanceId;
@@ -179,6 +183,8 @@ export class ResolvedConversationStart {
     access: ConversationAccess;
     workspace_path_policy?: WorkspacePathPolicy;
     dangerous_mode?: boolean;
+    asks_first?: boolean;
+    mode?: string;
   }) {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
@@ -193,6 +199,8 @@ export class ResolvedConversationStart {
         ? WorkspacePathPolicy.home_relative
         : values.workspace_path_policy;
     this.dangerous_mode = values.dangerous_mode ?? false;
+    if (values.asks_first) this.asks_first = true;
+    if (values.mode !== undefined) this.mode = values.mode;
   }
 }
 export class DeploymentRecoveryReference {
@@ -498,8 +506,11 @@ export interface ConversationSystem {
   /** The agent's program is there, also between turns. A message to it starts nothing. */
   agent_program_runs(conversation_id: string): Promise<boolean>;
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
-  /** The Dangerous mode switch changed: answer, or give back, the permission asks that wait. */
-  settle_permission_asks_for_dangerous_mode?(): Promise<void>;
+  /**
+   * The access of a program or Dangerous mode changed: tell the agents that work, and answer, or give back, the
+   * permission asks that wait. The answer counts the agents of each program that did not take it.
+   */
+  apply_program_access?(): Promise<Readonly<Record<string, number>>>;
   has_pending_user_input(conversation_id: string): Promise<boolean>;
 }
 

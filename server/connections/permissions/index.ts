@@ -3,11 +3,14 @@
  * blocked or wait. Only an answer of this module makes a permit, and nothing reaches a service
  * without one. The choices, the switch, script approvals, cards and Undo stay in here.
  */
+import type { DraftBlockKind } from '../../shared/draftProposal.ts';
 import { randomUUID } from 'node:crypto';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import * as approvals from '../../command_approvals/data.ts';
+import { announce_change_after_commit } from '../../core/database/index.ts';
 import { encoded } from '../../request_cards/delivery.ts';
 import { origin_conversation } from '../../request_cards/origin.ts';
 import type {
@@ -17,7 +20,13 @@ import type {
   ScriptCovers,
   ToolChoice,
 } from '../../shared/connections.ts';
-import type { ConnectionCard, ConnectionCardRowBody } from '../../shared/conversationView.ts';
+import type {
+  ConnectionCard,
+  ConnectionCardAccount,
+  ConnectionCardRowBody,
+} from '../../shared/conversationView.ts';
+import { has_string } from '../accounts/logic/has_string.ts';
+import type { AccountRow } from '../accounts/data.ts';
 import { find_account, read_account } from '../accounts/data.ts';
 import { check_login } from '../accounts/logic/made_for.ts';
 import type { MadeFor } from '../accounts/logic/made_for.ts';
@@ -104,6 +113,12 @@ export type PermissionAnswer =
 /** The switch answers a waiting card without a grant that stays. */
 type Settlement = CardAnswer | 'dangerous_mode';
 type ActionCard = Extract<ConnectionCard, { type: 'action' }>;
+/** An account that a script names, with its tools that the User set to "Ask". */
+export interface NamedAccount {
+  readonly account_id: string;
+  readonly tools: readonly AskedTool[];
+}
+type CommandCard = Extract<ConnectionCard, { type: 'command' }>;
 
 export interface PermissionsRuntime {
   readonly database: Database;
@@ -119,6 +134,12 @@ export interface PermissionsRuntime {
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 
 const NOT_A_PERMIT = 'A connection permit was not made here or was used before.';
+/** Why a press on Send does nothing now. The draft stays. */
+export interface DraftBlock {
+  readonly reason: string;
+  /** `checking` is after a backup came back. */
+  readonly kind: DraftBlockKind;
+}
 
 export class Permissions {
   private readonly runtime: PermissionsRuntime;
@@ -199,6 +220,33 @@ export class Permissions {
         },
     );
   }
+  /** Why a draft cannot go out now. No choice, no switch and no approval lets one go by itself. */
+  draft_block(sql: ReadSql, account_id: string, tool: AskedTool): DraftBlock | null {
+    const decision = decide(data.read_facts(sql, account_id), {
+      actions: [tool],
+      input: {},
+      script: null,
+    });
+    return decision.state === 'blocked'
+      ? { reason: decision.reason, kind: decision.signed_out ? 'signed_out' : 'off' }
+      : null;
+  }
+  /** The press of the User on Send is the approval of this one draft. */
+  permit_for_draft(
+    ctx: RequestContext,
+    { account_id, tool }: { account_id: string; tool: AskedTool },
+    input: Input,
+    made_for: MadeFor,
+  ): Permit {
+    if (ctx.principal.kind !== 'owner')
+      throw new PlannerError('agent_forbidden', 'Only the User can send this.');
+    const block = this.runtime.database.read((sql) => this.draft_block(sql, account_id, tool));
+    if (block) throw invalid(block.reason);
+    return this.valid(this.permit(account_id, [tool.tool], input), made_for);
+  }
+  is_unused(permit: Permit): boolean {
+    return this.permits.has(permit);
+  }
   /** The part that opens a login compares this with the login that the account has then. */
   made_for(permit: Permit): MadeFor | null {
     const made_for = this.permits.get(permit);
@@ -217,6 +265,38 @@ export class Permissions {
   private valid(permit: Permit, made_for: MadeFor | null): Permit {
     this.permits.set(permit, made_for);
     return permit;
+  }
+  /**
+   * What the text of a script names, before its first run. A reading tool asks only if the User set
+   * it to "Ask", so no other tool needs a look.
+   */
+  async named_in_script(account_ids: readonly string[], text: string): Promise<NamedAccount[]> {
+    const { database, tools } = this.runtime;
+    const found: NamedAccount[] = [];
+    for (const account_id of account_ids) {
+      const { choices } = database.read((sql) => data.read_permissions(sql, account_id));
+      const names = Object.keys(choices).filter(
+        (tool) => choices[tool] === 'ask' && has_string(text, tool),
+      );
+      if (names.length) found.push({ account_id, tools: await tools(account_id, names) });
+    }
+    return found;
+  }
+  /** The accounts that would ask now if this script read from them. */
+  accounts_to_ask(
+    sql: ReadSql,
+    script: ConnectionScript,
+    named: readonly NamedAccount[],
+  ): ConnectionCardAccount[] {
+    return named
+      .filter(({ account_id, tools }) => {
+        const facts = data.read_facts(sql, account_id);
+        return tools.some(
+          (tool) =>
+            decide(facts, { actions: [tool], input: {}, script, only_reads: true }).state === 'ask',
+        );
+      })
+      .map(({ account_id }) => card_account(read_account(sql, account_id)));
   }
   /** Null if an earlier "Allow once" fits this repeated request. That uses it up. */
   private wait(
@@ -239,12 +319,7 @@ export class Permissions {
     const row = read_account(tx, account_id);
     // The cards of an earlier login are closed now, so a new one must not be about that login.
     check_login(made_for, row);
-    const account = {
-      service: row.service,
-      service_name: row.service_name,
-      account_id,
-      account_name: row.name,
-    };
+    const account = card_account(row);
     const shown = JSON.stringify(input, null, 2);
     if (Buffer.byteLength(shown) > MAXIMUM_ASKED_INPUT_BYTES)
       throw invalid('This request is too large for a person to read. Make it smaller.');
@@ -323,6 +398,8 @@ export class Permissions {
     const { cards, now } = this.runtime;
     if (body.state !== 'pending') return { value: null, payloads: [] };
     const card = body.card;
+    if (card.type === 'command') return this.settle_command(tx, body, card, answer);
+    if (answer === 'allow_command') throw invalid('This card does not take this answer.');
     if (answer === 'decline') {
       body.state = 'declined';
       return cards.tell_agent(
@@ -340,7 +417,7 @@ export class Permissions {
         body.state = 'allowed_by_dangerous_mode';
         return cards.tell_agent(tx, body, 'Dangerous mode allows this now. Run the script again.');
       }
-      data.approve_script(
+      approvals.approve_script(
         tx,
         card.account_id,
         { script_id: card.script_id, name: card.script_name, sha256: card.script_sha256 },
@@ -387,6 +464,46 @@ export class Permissions {
       );
     card.outcome = 'running';
     return { value: null, payloads: [connection_cards.update(tx, body, now())] };
+  }
+  private settle_command(
+    tx: TransactionSql,
+    body: ConnectionCardRowBody,
+    card: CommandCard,
+    answer: Settlement,
+  ): CardMutation {
+    const { cards, now } = this.runtime;
+    if (answer !== 'allow_command' && answer !== 'decline')
+      throw invalid('Reload this page to answer. It is from an earlier version of Regular Staff.');
+    const allowed = answer === 'allow_command';
+    const script = approvals.approval_state(tx, card.approval_id);
+    const waited = approvals.settle_command(
+      tx,
+      card.approval_id,
+      allowed ? 'allowed' : 'declined',
+      { by_user: true, now: now() },
+    );
+    body.state = !waited ? 'canceled' : allowed ? 'allowed_once' : 'declined';
+    if (waited && allowed && script)
+      for (const { account_id } of card.accounts)
+        if (find_account(tx, account_id))
+          approvals.approve_script(
+            tx,
+            account_id,
+            { script_id: script.owner_id, name: script.name, sha256: script.sha256 },
+            'reading',
+            now(),
+          );
+    // A Ticket goes on by itself, so its next step must be looked for now.
+    announce_change_after_commit(tx);
+    if (!waited || card.runs === 'command')
+      return { value: null, payloads: [connection_cards.update(tx, body, now())] };
+    return cards.tell_agent(
+      tx,
+      body,
+      allowed
+        ? 'The User allowed this script. Run it again. If the script changes, it asks again.'
+        : 'The User said no, so this script does not run. Do not look for another way.',
+    );
   }
   private run_allowed(card_id: string, made_for: MadeFor | null): void {
     void this.runtime.cards
@@ -524,7 +641,7 @@ export class Permissions {
       { ...before, choices: Object.fromEntries(choices) },
       this.runtime.now(),
     );
-    data.forget_scripts(tx, account_id);
+    approvals.forget_scripts(tx, account_id);
   }
   permission(sql: ReadSql, account_id: string): ConnectionPermission {
     return data.read_permissions(sql, account_id).permission;
@@ -532,13 +649,13 @@ export class Permissions {
   /** Under "No permissions" a script that an agent runs never asks, so its approval says nothing. */
   scripts(sql: ReadSql, account_id: string): ApprovedScript[] {
     const asks = this.permission(sql, account_id) !== 'none';
-    return data
+    return approvals
       .approved_scripts(sql, account_id)
       .filter(({ script_id, built_in }) => (built_in ? !has_own_switch(script_id) : asks))
       .map(({ script_id: _, ...script }) => script);
   }
   built_in_is_approved(sql: ReadSql, account_id: string, script: BuiltInScript): boolean {
-    return data
+    return approvals
       .approved_scripts(sql, account_id)
       .some((approved) => approved.built_in && approved.script_id === script.built_in);
   }
@@ -549,16 +666,16 @@ export class Permissions {
     script: BuiltInScript,
     covers: ScriptCovers,
   ): void {
-    data.approve_script(tx, account_id, script, covers, this.runtime.now());
+    approvals.approve_script(tx, account_id, script, covers, this.runtime.now());
   }
   take_back_built_in(tx: TransactionSql, account_id: string, script: BuiltInScript): void {
-    data.forget_built_in(tx, account_id, script);
+    approvals.forget_built_in(tx, account_id, script);
   }
   /** The script asks again. A built-in script is blocked until a person approves it again. */
   async take_back(account_id: string, approval_id: string): Promise<void> {
     const { database, cards } = this.runtime;
     await cards.shield_operation(async () =>
-      database.write((tx) => data.forget_script(tx, account_id, approval_id)),
+      database.write((tx) => approvals.forget_script(tx, account_id, approval_id)),
     );
   }
   /** What the rule reads, for a machine that decides while the home is away. */
@@ -661,6 +778,12 @@ export class Permissions {
   }
 }
 
+const card_account = (row: AccountRow): ConnectionCardAccount => ({
+  service: row.service,
+  service_name: row.service_name,
+  account_id: row.account_id,
+  account_name: row.name,
+});
 function refusal_words({ status, message, headers }: FailedAction): string {
   const later = headers['retry-after'];
   return [

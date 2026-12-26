@@ -80,6 +80,7 @@ export function read_question(
       ask_id: asked.ask_id,
       title: asked.title,
       detail: asked.detail,
+      ...(asked.reason && { reason: asked.reason }),
       options: asked.options.map((option) => ({
         option_id: option.option_id,
         label: option.label,

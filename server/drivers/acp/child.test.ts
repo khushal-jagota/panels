@@ -444,13 +444,13 @@ test('a refused effort rolls back the model or requires a fresh child', async ()
 });
 
 // An empty load is a valid ACP reply even when the requested Hermes session is gone.
-test('Hermes requires exact session provenance before it can select a model', async () => {
+test('Hermes requires exact session provenance before it can select a model, and starts only in its mode', async () => {
   const loaded = (id: string) => ({
     _meta: { hermes: { sessionProvenance: { acpSessionId: SESSION, currentHermesSessionId: id } } },
     models: { currentModelId: 'plain', availableModels: [{ modelId: 'other', name: 'Other' }] },
   });
   for (const id of [null, 'other', SESSION]) {
-    const peer = scripted({ session_models }, (method) =>
+    const peer = scripted({ session_models, session_mode: ({ mode }) => mode }, (method) =>
       method === 'session/load' ? { result: id === null ? {} : loaded(id) } : ordinary(method),
     );
     const start = peer.child.start(peer.resolved, { vendor_session_cursor: SESSION });
@@ -464,6 +464,26 @@ test('Hermes requires exact session provenance before it can select a model', as
       expect(peer.requests('session/set_model')).toEqual([]);
     }
     expect(peer.requests('session/new')).toEqual([]);
+    await peer.child.stop();
+  }
+  // An agent that stays in another mode can do more than the User chose.
+  for (const takes_it of [true, false]) {
+    const peer = scripted({ session_mode: ({ mode }) => mode }, (method) =>
+      method !== 'session/set_mode'
+        ? ordinary(method)
+        : takes_it
+          ? { result: {} }
+          : { error: { code: -32602, message: 'unknown mode' } },
+    );
+    const start = peer.child.start(
+      new ResolvedConversationStart({ ...peer.resolved, mode: 'accept_edits' }),
+      { vendor_session_cursor: null },
+    );
+    if (takes_it) await start;
+    else await expect(start).rejects.toThrow('did not take the mode that you chose');
+    expect(peer.requests('session/set_mode')).toMatchObject([
+      { params: { sessionId: SESSION, modeId: 'accept_edits' } },
+    ]);
     await peer.child.stop();
   }
 });

@@ -355,7 +355,12 @@ export function default_model_refusal(
   return null;
 }
 /** Only a switch-off in Settings refuses a model. A list never does: the tool knows what it runs. */
-export function model_refusal(
+export function model_refusal(...of: Parameters<typeof disabled_model>): string | null {
+  const name = disabled_model(...of);
+  return name === null ? null : `Model "${name}" is disabled. Choose an enabled model.`;
+}
+/** The name of the model that this start uses, if a person disabled it. */
+export function disabled_model(
   sql: ReadSql,
   backend_key: BackendInstanceId,
   model_id: string,
@@ -369,9 +374,7 @@ export function model_refusal(
   if (!target) return null;
   const matches = (snapshot?.available_models ?? []).filter((m) => model_ids(m).includes(target));
   return disabled.has(target) || matches.some((m) => model_ids(m).some((id) => disabled.has(id)))
-    ? 'Model "' +
-        model_name(target, matches[0]?.display_name) +
-        '" is disabled. Choose an enabled model.'
+    ? model_name(target, matches[0]?.display_name)
     : null;
 }
 /**

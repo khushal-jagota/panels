@@ -1,9 +1,10 @@
-import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
+import { read_mounts } from '../core/mounts.ts';
 import { path_is_within } from '../core/path_containment.ts';
 import { EXECUTOR_ROOT_ENV } from '../executor/machine/configuration.ts';
 import {
@@ -36,54 +37,14 @@ async function prepare_root(home: string): Promise<string> {
   return root;
 }
 async function disk_directory(root: string, processes: OwnedChildProcesses): Promise<void> {
+  const resolved = await realpath(root);
+  let deepest = -1;
   let kind: string | undefined;
-  if (process.platform === 'linux') {
-    const resolved = await realpath(root);
-    let deepest = -1;
-    for (const line of (await readFile('/proc/self/mountinfo', 'utf8')).trimEnd().split('\n')) {
-      const [before, after] = line.split(' - ');
-      if (!before || !after) continue;
-      const mount = before
-        .split(' ')[4]
-        ?.replace(/\\([0-7]{3})/g, (_, octal: string) => String.fromCharCode(parseInt(octal, 8)));
-      if (mount && path_is_within(mount, resolved) && mount.length >= deepest) {
-        deepest = mount.length;
-        kind = after.split(' ')[0];
-      }
+  for (const mount of await read_mounts(processes))
+    if (path_is_within(mount.path, resolved) && mount.path.length >= deepest) {
+      deepest = mount.path.length;
+      kind = mount.kind;
     }
-  } else if (process.platform === 'darwin') {
-    const output = await new Promise<string>((resolve, reject) => {
-      const child = processes.spawn('/sbin/mount', [], {
-        env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
-        stdio: ['ignore', 'pipe', 'pipe'],
-        detached: false,
-      });
-      let text = '';
-      const timeout = setTimeout(() => child.kill('SIGKILL'), 5000);
-      child.stdout!.on('data', (chunk) => {
-        text += String(chunk);
-      });
-      let failure: Error | undefined;
-      child.once('error', (error) => {
-        failure = error;
-      });
-      child.once('close', (code) => {
-        clearTimeout(timeout);
-        if (failure) reject(failure);
-        else if (code === 0) resolve(text);
-        else reject(new Error('Cannot inspect the Mac scratch filesystem'));
-      });
-    });
-    const resolved = await realpath(root);
-    let deepest = -1;
-    for (const line of output.split('\n')) {
-      const match = /.+ on (.+) \(([^,)]+).+\)/.exec(line);
-      if (match && path_is_within(match[1]!, resolved) && match[1]!.length >= deepest) {
-        deepest = match[1]!.length;
-        kind = match[2];
-      }
-    }
-  }
   if (!kind || ['tmpfs', 'ramfs', 'devfs', 'mfs'].includes(kind))
     throw new Error(`Worker temporary storage must use disk: ${root}`);
 }
@@ -192,34 +153,36 @@ export async function prune_ticket_scratch(
  * Put Panels' `npm` wrapper first on the Worker's PATH, so `npm ci` uses the machine's shared npm
  * dependency cache. The wrapper takes its own folder off PATH, so the real npm and everything it
  * starts never see it. Machine code names its root in PLAN_EXECUTOR_ROOT, and the cache sits there.
+ * One wrapper serves every Worker, so it is not in the scratch of one.
  */
-async function install_npm_wrapper(
-  directory: string,
-  environment: Record<string, string>,
-): Promise<void> {
+async function install_npm_wrapper(environment: Record<string, string>): Promise<void> {
   const executor_root = process.env[EXECUTOR_ROOT_ENV];
   if (!executor_root || !environment.PATH) return;
-  const bin = join(directory, 'bin');
-  await mkdir(bin, { mode: 0o700 });
-  await writeFile(
-    join(bin, 'npm'),
+  const bin = join(executor_root, 'npm-wrapper');
+  await mkdir(bin, { recursive: true, mode: 0o700 });
+  const wrapper =
     '#!/bin/sh\n' +
-      '# Regular Staff: `npm ci` reuses the shared npm dependency cache. Other npm commands run unchanged.\n' +
-      `wrapper_dir=${shell_quote(bin)}\n` +
-      'PATH=$(printf %s "$PATH" | tr : "\\n" | grep -vxF "$wrapper_dir" | paste -s -d : -)\n' +
-      'export PATH\n' +
-      'real=$(command -v npm) || { echo "npm: command not found" >&2; exit 127; }\n' +
-      // A Worker can outlive the release or Node that wrote this file. Then npm runs unchanged.
-      `[ -x ${shell_quote(process.execPath)} ] && [ -f ${shell_quote(NPM_WRAPPER_MAIN)} ] && ` +
-      'for argument in "$@"; do\n' +
-      '  case $argument in ci|clean-install)\n' +
-      `    exec ${shell_quote(process.execPath)} ${shell_quote(NPM_WRAPPER_MAIN)} ` +
-      `${shell_quote(npm_dependency_cache_root(executor_root))} "$real" "$@";;\n` +
-      '  esac\n' +
-      'done\n' +
-      'exec "$real" "$@"\n',
-    { mode: 0o700 },
-  );
+    '# Regular Staff: `npm ci` reuses the shared npm dependency cache. Other npm commands run unchanged.\n' +
+    `wrapper_dir=${shell_quote(bin)}\n` +
+    'PATH=$(printf %s "$PATH" | tr : "\\n" | grep -vxF "$wrapper_dir" | paste -s -d : -)\n' +
+    'export PATH\n' +
+    'real=$(command -v npm) || { echo "npm: command not found" >&2; exit 127; }\n' +
+    // A Worker can outlive the release or Node that wrote this file. Then npm runs unchanged.
+    `[ -x ${shell_quote(process.execPath)} ] && [ -f ${shell_quote(NPM_WRAPPER_MAIN)} ] && ` +
+    'for argument in "$@"; do\n' +
+    '  case $argument in ci|clean-install)\n' +
+    `    exec ${shell_quote(process.execPath)} ${shell_quote(NPM_WRAPPER_MAIN)} ` +
+    `${shell_quote(npm_dependency_cache_root(executor_root))} "$real" "$@";;\n` +
+    '  esac\n' +
+    'done\n' +
+    'exec "$real" "$@"\n';
+  const path = join(bin, 'npm');
+  if ((await readFile(path, 'utf8').catch(() => null)) !== wrapper) {
+    // Another Worker can run the old file now.
+    const next = `${path}.${randomBytes(6).toString('hex')}`;
+    await writeFile(next, wrapper, { mode: 0o700 });
+    await rename(next, path);
+  }
   environment.PATH = `${bin}:${environment.PATH}`;
 }
 export class WorkerScratch {
@@ -264,7 +227,7 @@ export class WorkerScratch {
     });
     try {
       await mkdir(join(directory, 'screen'), { mode: 0o700 });
-      await install_npm_wrapper(directory, scratch.environment);
+      await install_npm_wrapper(scratch.environment);
       delete scratch.environment.TMUX;
       delete scratch.environment.STY;
       await prune(root, pattern, await readdir(root), directory);

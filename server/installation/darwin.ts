@@ -17,6 +17,7 @@ import {
   assert_release_execution,
   ReleaseCommandTimedOut,
 } from '../environments/release/process.ts';
+import { path_is_within } from '../core/path_containment.ts';
 import { mac_installation_paths } from '../executor/machine/platform.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
 import { service_answer } from './service_answer.ts';
@@ -31,6 +32,7 @@ import {
   home_jobs,
   home_machine_job,
   home_service_names,
+  home_start_files,
   home_update_label,
   login_link,
   MACHINE_SUFFIX,
@@ -383,6 +385,20 @@ const names_of = (folder: string): string[] => (present(folder) ? readdirSync(fo
 const plist_text = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
+function plist_environment(plist: string): Record<string, string> {
+  const values =
+    /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(plist)?.[1] ?? '';
+  const plain = (text: string) =>
+    text.replace(
+      /&(lt|gt|quot|apos|amp);/g,
+      (_, name: string) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[name]!,
+    );
+  return Object.fromEntries(
+    [...values.matchAll(/<key>([^<]*)<\/key>\s*<string>([^<]*)<\/string>/g)].map(
+      ([, name, value]) => [plain(name!), plain(value!)],
+    ),
+  );
+}
 /** The job of a home update has the name of its attempt, and its login link has a fixed name. */
 function darwin_update_job(home: HomePlace, account_home: string): LoginJob | null {
   const stored = join(home.root, 'data/update-agent/installer.plist');
@@ -503,5 +519,31 @@ export function darwin_home_control(
       await (job.linked ? symlink(job.stored, job.login) : rename(job.stored, job.login));
     },
     start: (part) => jobs.start(job_of(part)),
+    async start_files(home) {
+      // A job of a home is a link in the login folder, and turn off took it away. The proof is the
+      // place that it leads to, so it does not matter which program the job starts.
+      const own: string[] = [],
+        unsure: string[] = [];
+      for (const { path, inside_home } of home_start_files({
+        system: 'darwin',
+        account_home: host.account_home,
+        root: home.root,
+        service: home.service,
+      })) {
+        if (inside_home || !present(path)) continue;
+        const target = await readlink(path).catch(() => '');
+        (path_is_within(home.root, target) ? own : unsure).push(path);
+      }
+      return { own, comeback_units: [], unsure };
+    },
+    async environment(home, part) {
+      const file = home_job_file(
+        home.root,
+        home.service + (part === 'machine' ? MACHINE_SUFFIX : ''),
+      );
+      return present(file) ? plist_environment(readFileSync(file, 'utf8')) : {};
+    },
+    // launchd reads the login folder only at login.
+    forget_files: async () => {},
   };
 }

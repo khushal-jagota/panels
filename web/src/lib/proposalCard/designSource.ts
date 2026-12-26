@@ -6,7 +6,8 @@ import StillPart from "../../components/proposalCard/StillPart.svelte";
 import { measureLocalMedia, type MediaSize } from "../mediaFrame";
 import { appearance } from "../appearance.svelte";
 import { fillDesign } from "./design";
-import { filedHtml, pictureData } from "./filedHtml";
+import { runs_closed_scripts } from "../../../../server/shared/closedPages.ts";
+import { filedHtml, isClosedPage, pictureData } from "./filedHtml";
 import { frameDocument, frameThemeCss } from "./frame";
 import { cardPictures } from "./pictures";
 import { cardValue, type CardValues, type ProposalCard, type ProposalPart } from "./layout";
@@ -24,6 +25,10 @@ async function readAll(all: string[], read: (address: string) => Promise<string>
   return (address) => found.get(address) ?? "";
 }
 
+/** The stricter access counts for a card with the HTML of more than one agent. */
+export const isClosedDesign = ({ structure, values }: ProposalCard, design: string): boolean =>
+  [design, ...pages(structure, values)].some(isClosedPage);
+
 export async function designSource(card: ProposalCard, design: string): Promise<string> {
   const { structure, values } = card;
   const pictures = cardPictures(structure, values).map(({ href }) => href);
@@ -32,6 +37,9 @@ export async function designSource(card: ProposalCard, design: string): Promise<
     readAll(pictures, pictureData),
     readAll(pages(structure, values), filedHtml),
   ]);
+  // A part is a frame with scripts of ours, and they do not run there. The standard look has the same parts.
+  if (isClosedDesign(card, design) && pages(structure, values).length && !runs_closed_scripts(navigator.userAgent))
+    throw new Error("The design of this proposal opens in the Mac app or in a new version of Chrome.");
   const sizes = new Map<string, MediaSize | null>(await Promise.all(pictures
     .map(async (address) => [address, await measureLocalMedia(picture(address), "image")] as const)));
   const page = (address: string) => frameDocument(html(address), frameThemeCss(appearance.theme), "part");

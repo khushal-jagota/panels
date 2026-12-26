@@ -1,15 +1,23 @@
 import { requestOrigin } from '../core/http/origin.ts';
-import { file_type } from './mime.ts';
+import { file_type, is_playlist } from './mime.ts';
 import { preview_missing } from './chat_previews.ts';
-import { open } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { PlannerError } from '../core/contracts.ts';
+import type { ReadSql } from '../core/database/contracts.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { sendFile } from '../core/http/static.ts';
+import type { PageWriter, Writers } from '../agent_access/contracts.ts';
+import { PageAccess } from '../agent_access/pages.ts';
+import { close_file, is_text } from './closed_page/file.ts';
+import { ABOUT_OLD_APP, shows_closed_pages } from './closed_page/old_app.ts';
+import { send_closed_page } from './closed_page/index.ts';
+import { packed_page } from './closed_page/packed.ts';
+import { agent_of, copy_writers, file_writers, keep_writers } from './page_writers.ts';
 import { send_sealed_page } from './sealed_page.ts';
 import { file_response_etag } from '../core/http/gzip.ts';
 import {
@@ -24,6 +32,7 @@ import { CHIEF_ID } from '../managers/supervisors.ts';
 import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
 import { read_filed_file, read_filed_html_part } from '../tickets/proposal_files.ts';
 import { read_stage_design } from '../worker_types/stage_designs.ts';
+import { CLOSED_PAGE_ADDRESS } from '../shared/closedPages.ts';
 import type { OwnerKind } from './contracts.ts';
 import {
   resolveFile,
@@ -46,21 +55,32 @@ import {
   type MissingTicketFile,
 } from './contracts.ts';
 const REUSE_MEMORY_BOUND_BYTES = 2 * 1024 * 1024;
-async function serve(request: FastifyRequest, reply: FastifyReply, file: string): Promise<void> {
-  const { mime, precompressed } = file_type(file);
+async function serve(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  file: string,
+  closed: boolean,
+): Promise<void> {
+  if (closed && !close_file(request, reply, file))
+    throw new PlannerError('not_found', 'this playlist opens as text only', {});
+  const { precompressed, ...type } = file_type(file);
+  // Code goes out as text.
+  const mime =
+    closed && (is_playlist(file) || is_text(request, type.mime)) ? 'text/plain' : type.mime;
   const filename = basename(file),
     encoded = encodeURIComponent(filename).replace(
       /[!'()*]/g,
       (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
     );
+  const place = closed && mime === 'application/pdf' ? 'attachment' : 'inline';
   reply
     .header(
       'content-disposition',
       encoded === filename
-        ? `inline; filename="${filename.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
-        : `inline; filename*=utf-8''${encoded}`,
+        ? `${place}; filename="${filename.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+        : `${place}; filename*=utf-8''${encoded}`,
     )
-    .header('cache-control', 'private, no-cache');
+    .header('cache-control', closed ? 'no-store' : 'private, no-cache');
   const contentType = mime.startsWith('text/') ? mime + '; charset=utf-8' : mime;
   if (!request.headers.range && !/^(audio|video)\//.test(mime)) {
     const bytes = Buffer.alloc(REUSE_MEMORY_BOUND_BYTES + 1);
@@ -114,6 +134,22 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
     rangeErrorHeaders: ['cache-control', 'content-disposition'],
   });
 }
+/** `path_of` finds a file beside this one that the reader can open, by its path in the same folder. */
+async function send_closed_file(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  file: string,
+  path_of: (path: string) => string,
+) {
+  if (file_type(file).mime !== 'text/html') return serve(request, reply, file, true);
+  const address = request.url.split('?')[0]!;
+  const below = address.startsWith('/files/chief/') ? 3 : 4;
+  const html = request.method === 'HEAD' ? '' : await readFile(file, 'utf8');
+  const page = await packed_page(address, html, (needed) =>
+    path_of(needed.split('/').slice(below).map(decodeURIComponent).join('/')),
+  );
+  return send_closed_page(request, reply, page);
+}
 /**
  * One part of a file as JSON, for `panels file get`. Machine code relays an agent's reads as JSON
  * with a size limit, so a picture or a large file cannot pass in one text answer.
@@ -140,6 +176,11 @@ function part_start(start: string): number {
   if (!/^\d{1,15}$/.test(start)) throw new PlannerError('validation', 'invalid file part', {});
   return Number(start);
 }
+/** The same for HTML that the home keeps. */
+const kept_part = (
+  { bytes, size }: { bytes: Uint8Array; size: number },
+  version: string,
+): FilePart => ({ base64: Buffer.from(bytes).toString('base64'), size, version });
 /** The same for a design. */
 function text_part(text: string, start: string): FilePart {
   const bytes = Buffer.from(text);
@@ -150,34 +191,59 @@ function text_part(text: string, start: string): FilePart {
     version: createHash('sha256').update(bytes).digest('hex'),
   };
 }
+/** An app without the frame for a closed page gets a text. */
+export const part_of_page = (
+  request: FastifyRequest,
+  reader: Principal,
+  part: FilePart,
+  closed: boolean,
+): FilePart =>
+  closed && !shows_closed_pages(request, reader)
+    ? text_part(`<p>${ABOUT_OLD_APP}</p>`, requested_part(request)!)
+    : { ...part, ...(closed && { closed }) };
 export const requested_part = (request: FastifyRequest) =>
   (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  const access = new PageAccess();
+  const is_closed = (writers: (sql: ReadSql) => Writers) =>
+    services.database.read((sql) => access.asks_first(sql, () => writers(sql)));
+  /** HTML that the home keeps for a card or a page. The files that it names are in it. */
+  const send_kept_html = (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    html: string,
+    closed: boolean,
+  ) =>
+    closed
+      ? send_closed_page(request, reply, { html, misses: false })
+      : send_sealed_page(reply, [html]);
+  const html_part = (request: FastifyRequest, part: FilePart, closed: boolean) =>
+    part_of_page(request, services.identity(request).principal, part, closed);
   /** The copy of HTML that a page shows, or null for any other file. */
   const send_page_html = (
+    request: FastifyRequest,
+    writer: PageWriter,
     manager_id: string,
     path: string,
-    part: string | undefined,
     reply: FastifyReply,
   ) => {
+    const sha256 = filed_reference(path);
+    if (sha256 === null) return null;
+    const part = requested_part(request);
+    const closed = () => is_closed((sql) => copy_writers(sql, writer, sha256));
     if (part === undefined) {
       const html = services.database.read((sql) => page_html(sql, manager_id, path));
       // A reply has a then, so a database read refuses it.
-      return html === null ? null : send_sealed_page(reply, [html]);
+      return html === null ? null : send_kept_html(request, reply, html, closed());
     }
-    return services.database.read((sql) => {
-      if (filed_reference(path) === null) return null;
-      const found = page_html_part(sql, manager_id, path, part_start(part), FILE_PART_BYTES);
-      return (
-        found &&
-        ({
-          base64: Buffer.from(found.bytes).toString('base64'),
-          size: found.size,
-          version: found.sha256,
-        } satisfies FilePart)
-      );
-    });
+    const from = part_start(part);
+    const found = services.database.read((sql) =>
+      page_html_part(sql, manager_id, path, from, FILE_PART_BYTES),
+    );
+    return found && html_part(request, kept_part(found, found.sha256), closed());
   };
+  // The page around the HTML of a card. The card gives it the HTML.
+  app.get(CLOSED_PAGE_ADDRESS, (request, reply) => send_closed_page(request, reply, null));
   for (const family of ['tickets', 'managers', 'sprint-items'] as const) {
     const kind: OwnerKind = family === 'tickets' ? 'ticket' : 'manager';
     const parameter = kind === 'ticket' ? 'ticket_id' : 'manager_id';
@@ -194,23 +260,26 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           const key = `${kind}/${owner}/${params['*']!}`;
           const part = requested_part(request);
           let file: string;
+          const writer: PageWriter = { kind, id: owner };
           if (kind === 'manager' && !preview) {
-            const answer = send_page_html(owner, params['*']!, part, reply);
+            const answer = send_page_html(request, writer, owner, params['*']!, reply);
             if (answer) return answer;
           }
           const stored_id = kind === 'ticket' ? filed_reference(params['*']!) : null;
+          /** Another agent can write this file, and a proposal can show the file of another. */
+          const closed = () =>
+            is_closed((sql) =>
+              stored_id === null
+                ? file_writers(sql, services.config.db_path, { writer, path: params['*']! })
+                : copy_writers(sql, writer, stored_id),
+            );
           if (stored_id !== null && part !== undefined && !preview) {
             const from = part_start(part);
             const html = services.database.read((sql) =>
               read_filed_html_part(sql, owner, stored_id, from, FILE_PART_BYTES),
             );
             // The stored ID of HTML is its SHA-256.
-            if (html)
-              return {
-                base64: Buffer.from(html.bytes).toString('base64'),
-                size: html.size,
-                version: stored_id,
-              } satisfies FilePart;
+            if (html) return html_part(request, kept_part(html, stored_id), closed());
           }
           const filed =
             stored_id === null
@@ -218,20 +287,17 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
               : services.database.read((sql) =>
                   read_filed_file(sql, services.config.db_path, owner, stored_id),
                 );
-          if (filed && 'html' in filed && !preview) return send_sealed_page(reply, [filed.html]);
+          if (filed && 'html' in filed && !preview)
+            return send_kept_html(request, reply, filed.html, closed());
+          // Admission lets a Worker read only the artifacts of its own Manager.
+          const folder =
+            kind === 'manager' && services.identity(request).principal.kind === 'ticket'
+              ? ARTIFACTS_DIRECTORY
+              : '';
+          const path_of = (path: string) =>
+            resolveFile(services.config.db_path, kind, owner, path, folder);
           try {
-            if (filed && 'file' in filed) file = filed.file;
-            // Admission lets a Worker read only the artifacts of its own Manager.
-            else
-              file = resolveFile(
-                services.config.db_path,
-                kind,
-                owner,
-                params['*']!,
-                kind === 'manager' && services.identity(request).principal.kind === 'ticket'
-                  ? ARTIFACTS_DIRECTORY
-                  : '',
-              );
+            file = filed && 'file' in filed ? filed.file : path_of(params['*']!);
           } catch {
             if (preview && services.chatPreviews) return services.chatPreviews.missing(key, reply);
             if (kind === 'ticket' && part !== undefined) {
@@ -247,13 +313,21 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             }
             throw missing();
           }
-          if (!preview && part !== undefined) return file_part(file, part);
-          if (!preview && filed && file_type(file).mime === 'text/html')
-            return send_sealed_page(
-              reply,
-              (await open(file)).createReadStream({ encoding: 'utf8' }),
-            );
-          if (!preview) return serve(request, reply, file);
+          if (!preview && part !== undefined) {
+            const found = await file_part(file, part);
+            return file_type(file).mime === 'text/html'
+              ? html_part(request, found, closed())
+              : found;
+          }
+          if (!preview) {
+            if (closed()) return send_closed_file(request, reply, file, path_of);
+            if (filed && file_type(file).mime === 'text/html')
+              return send_sealed_page(
+                reply,
+                (await open(file)).createReadStream({ encoding: 'utf8' }),
+              );
+            return serve(request, reply, file, false);
+          }
           if (!services.chatPreviews) return preview_missing(reply);
           return services.chatPreviews.send(request, reply, key, file, file_type(file).mime);
         },
@@ -274,8 +348,16 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           const content =
             method === 'PUT' ? body_str(request.body as Record<string, unknown>, 'content') : '';
           const root = ownerRoot(services.config.db_path, kind, owner, method === 'PUT');
-          if (method === 'PUT') writeText(root!, path, content, label);
-          else deleteFile(root, path, label);
+          if (method === 'PUT') {
+            const bytes = Buffer.from(content);
+            const sha256 = createHash('sha256').update(bytes).digest('hex');
+            const { principal } = services.identity(request);
+            services.database.write((tx) =>
+              keep_writers(tx, { kind, id: owner }, sha256, bytes.length, agent_of(principal)),
+            );
+            writeText(root!, path, content, label);
+          }
+          if (method === 'DELETE') deleteFile(root, path, label);
           if (method === 'DELETE') return { ok: true, [parameter]: owner, path };
           return { [parameter]: owner, path, url: `/files/managers/${owner}/${path}` };
         },
@@ -288,7 +370,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       const html = services.database.read((sql) => read_stage_design(sql, request.params.sha256));
       if (html === null) throw new PlannerError('not_found', 'design not found', {});
       const part = requested_part(request);
-      return part === undefined ? send_sealed_page(reply, [html]) : text_part(html, part);
+      // The home does not keep who wrote a design.
+      const closed = is_closed(() => [null]);
+      if (part === undefined) return send_kept_html(request, reply, html, closed);
+      return html_part(request, text_part(html, part), closed);
     },
   );
   // The Chief's home has no writes and no owner ID. Only identified callers read it.
@@ -302,9 +387,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           throw new PlannerError('agent_forbidden', 'this request has no Regular Staff identity');
         if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
         const path = (request.params as { '*': string })['*'];
-        const page = preview
-          ? null
-          : send_page_html(CHIEF_ID, path, requested_part(request), reply);
+        const writer: PageWriter = { kind: 'chief', id: '' };
+        const page = preview ? null : send_page_html(request, writer, CHIEF_ID, path, reply);
         if (page) return page;
         const key = `chief/${path}`;
         let file: string;
@@ -315,8 +399,22 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           throw missing();
         }
         const part = requested_part(request);
-        if (!preview && part !== undefined) return file_part(file, part);
-        if (!preview) return serve(request, reply, file);
+        if (!preview && part !== undefined) {
+          const found = await file_part(file, part);
+          return file_type(file).mime === 'text/html'
+            ? html_part(
+                request,
+                found,
+                is_closed(() => [writer]),
+              )
+            : found;
+        }
+        if (!preview)
+          return is_closed(() => [writer])
+            ? send_closed_file(request, reply, file, (needed) =>
+                resolveChiefFile(services.config.db_path, needed),
+              )
+            : serve(request, reply, file, false);
         if (!services.chatPreviews) return preview_missing(reply);
         return services.chatPreviews.send(request, reply, key, file, file_type(file).mime);
       },

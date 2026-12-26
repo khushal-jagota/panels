@@ -72,6 +72,6 @@ export function failureNote(account: Pick<UsageAccount, "failure" | "observed_at
 }
 export function observedLine(value: UsageAccounts, now: number): string {
   if (value.refresh.running)
-    return `Checking ${value.refresh.accounts_checking} of ${value.refresh.accounts_in_run} accounts…`;
+    return !value.refresh.accounts_in_run ? "Checking…" : `Checking ${value.refresh.accounts_checking} of ${value.refresh.accounts_in_run} accounts…`;
   return value.observed_at === null ? "" : `Observed ${ageText(Date.parse(value.observed_at), now)}`;
 }

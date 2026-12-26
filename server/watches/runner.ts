@@ -102,6 +102,8 @@ export class WatchRunner implements SlotParticipant {
     run_id: string,
     how: { text: string; memory: string; with_cards: boolean },
   ): Promise<Look> {
+    const refused = this.write((tx, now) => data.approval_fault(tx, row, how.text, now));
+    if (refused) return { state: 'failed', reads: {}, fault: refused };
     const principal = data.owner_of(row);
     const { last, conversationId } = this.context.database.read((sql) => ({
       last: data.last_ticket(sql, row),

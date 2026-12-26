@@ -567,6 +567,9 @@ export class MachinePresenceService {
   brings_homes(): boolean {
     return this.get_record()?.lease?.brings_homes === true;
   }
+  agent_access(): boolean {
+    return this.get_record()?.lease?.agent_access === true;
+  }
   current_identity(): ExecutorIdentity | null {
     const record = this.get_record();
     return record?.executor_incarnation == null ? null : record.identity;

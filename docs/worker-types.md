@@ -37,9 +37,11 @@ Each stage can have instructions for the Worker and review questions for a Manag
 
 A saved stage can also hold the structure of its proposal and the design of its card. A stage without a structure takes [anything](tickets.md), and one part of the kind text makes a stage that takes words only. The Worker reads the structure with its workflow guide and at the start of the stage. A custom workflow for one Ticket can set both, and so can a saved Worker type. Regular Staff keeps the HTML of a design while a Ticket, a schedule or a Worker type uses it. A change reaches new Tickets only.
 
+A design can also be `{"by": "worker"}`. Then nobody designs the stage in advance: the Worker decides for each proposal if a card of its own helps, and it can bring parts if the stage has none. [Tickets](tickets.md#a-card-that-the-worker-designs) says how. A stage with any other design keeps it, and its Worker cannot replace it.
+
 An author works with commands, so a new card needs no release:
 
-1. `panels structure schema` prints how to write both.
+1. `panels structure schema` prints how to write both, what makes a card good, and how to design one from the last approved results.
 2. `panels structure preview` checks the file, draws the card on web and on a phone, and prints the text that the Worker will read.
 3. `panels structure save` puts the file on one stage of a saved Worker type. A file without a design removes the design that the stage had, and the answer says so.
 

@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import { frontmatter_bounds } from '../skills/logic.ts';
-import { is_one_text, shape_of } from '../tickets/logic/proposal_parts/contracts.ts';
+import {
+  has_worker_parts,
+  is_one_text,
+  shape_of,
+} from '../tickets/logic/proposal_parts/contracts.ts';
 import { after_fail_words, MAX_REPAIRS } from './contracts.ts';
 import type {
   StageDefinition,
@@ -25,6 +29,7 @@ export function worker_stage({
   command,
   after_fail,
   structure,
+  design,
   repeats,
 }: StageDefinition): Pick<
   StageDefinition,
@@ -50,7 +55,8 @@ export function worker_stage({
     ...(learned ? { learned } : {}),
     ...(command === undefined ? {} : { command }),
     ...(after_fail === undefined ? {} : { after_fail }),
-    ...(structure ? { structure } : {}),
+    // The Worker brought these parts itself, so they are no change of its stages.
+    ...(structure && !has_worker_parts({ design }) ? { structure } : {}),
     ...(repeats ? { repeats } : {}),
   };
 }

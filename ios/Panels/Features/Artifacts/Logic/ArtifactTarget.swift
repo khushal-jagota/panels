@@ -107,7 +107,7 @@ enum ArtifactLink {
         switch screen(url, baseURL: baseURL) {
         case .ticket(let id): owner = .init(kind: .ticket, id: id)
         case .chief: owner = .chief
-        case .orchestrator, .review, nil: return nil
+        case .orchestrator, .review, .settings, nil: return nil
         }
         guard let fragment = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedFragment,
               let query = URLComponents(string: fragment)?.queryItems,
@@ -122,6 +122,29 @@ enum ArtifactLink {
     private static func port(_ url: URL) -> Int? {
         url.port ?? ["https": 443, "http": 80][url.scheme?.lowercased() ?? ""]
     }
+}
+
+/// The home sends each live page of a message as a link to its kept copy, alone in its paragraph
+/// (`server/ios_compatibility/message_pages.ts`).
+struct MessagePageLink: Hashable, Sendable {
+    let file: ConversationFileLink
+    let sequence: Int
+    let place: Int
+    var address: String { file.id }
+    var key: String { AnsweredPage.key(sequence: sequence, place: place) }
+    /// Empty for a page without a name.
+    var name: String {
+        let name = file.label.replacingOccurrences(of: #"\.html$"#, with: "", options: .regularExpression)
+        return name == "Page" ? "" : name
+    }
+
+    init?(_ file: ConversationFileLink) {
+        guard let match = file.file.wholeMatch(of: /page_(\d{1,15})_(\d{1,6})/), let sequence = Int(match.1), let place = Int(match.2) else { return nil }
+        self.file = file; self.sequence = sequence; self.place = place
+    }
+
+    /// A message with a page needs the whole width, also before its text is parsed.
+    static func isIn(_ source: String) -> Bool { source.contains("/files/page_") }
 }
 
 /// Only the server pathname identifies an attachment link, even when the author added a query or
@@ -144,12 +167,6 @@ struct ConversationFileLink: Identifiable, Hashable, Sendable {
         self.conversation = conversation
         self.file = file
         self.label = label.isEmpty ? file : label
-    }
-
-    func piece(_ media: ConversationItem.LinkedMedia?) -> ConversationBody.Piece? {
-        guard let media, media.kind == "image" || media.kind == "video" else { return nil }
-        return .init(piece: media.kind, text: nil, fileName: label, storedFileId: file,
-                     mediaType: media.kind + "/*", width: media.width, height: media.height)
     }
 
     func metadata(_ client: APIClient) async throws -> ConversationItem.LinkedMedia? {

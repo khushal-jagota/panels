@@ -1,3 +1,4 @@
+import type { Writers } from '../agent_access/contracts.ts';
 import type { KeptCloudWork } from '../shared/cloud.ts';
 import { NEED_BY_GROUP } from './logic/status_presentation.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
@@ -173,6 +174,8 @@ export interface SentFile {
   readonly media_type: string;
   readonly byte_count: number;
   text(): string;
+  /** The agents whose file the path names. */
+  writers(): Writers;
   /** Keep a copy under this ID, which its row then names. */
   keep(stored_file_id: string, name: string): void;
 }

@@ -9,6 +9,8 @@ import type { CloudComputers } from '../cloud/index.ts';
 import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
 import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
+import { CommandApprovals } from '../command_approvals/index.ts';
+import { create_command_approval_routes } from '../command_approvals/routes.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
@@ -66,6 +68,8 @@ import {
   createServiceFileRoute,
   createSignInReturnRoute,
 } from '../connections/routes.ts';
+import { DraftProposals } from '../draft_proposals/index.ts';
+import { draft_proposal_routes } from '../draft_proposals/routes.ts';
 import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
 import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
 import { refresh_route } from '../agent_accounts/routes.ts';
@@ -128,6 +132,7 @@ export class ServerServices {
     (value, stop) => value.close(stop),
     (value) => value.settled(),
   );
+  private draft_proposals?: DraftProposals;
   readonly recorded_usage_windows = new RecordedUsageWindows();
   readonly areas = createAreasRuntime(() => [
     new RecordedUsageResources(this.recorded_usage_windows),
@@ -175,6 +180,10 @@ export class ServerServices {
     (value) => value.settled(),
   );
   readonly cloud_setup = this.resources.service<CloudSetup>('cloud setup', (value) => value.stop());
+  readonly command_approvals = this.resources.service<CommandApprovals>(
+    'command approvals',
+    (value) => value.stop(),
+  );
   readonly app = this.resources.service<FastifyInstance>('HTTP server', (value) => value.close());
   readonly credentials = this.resources.service<CredentialRequestOperations>(
     'credential requests',
@@ -400,9 +409,12 @@ export class ServerServices {
                   database.read((sql) => cloud_is_on(sql) || fly_accounts(sql).length > 0),
               }),
             },
+            options.createConnector,
           )
         : undefined;
     this.connections.own(connections);
+    this.draft_proposals =
+      connections && new DraftProposals(database, connections, () => clock.nowUnix());
     if (connections && options.createMemory)
       this.memory_sources.own(
         new MemorySources({ database, connections, now: () => clock.nowUnix() }),
@@ -551,8 +563,17 @@ export class ServerServices {
       const setup = new CloudSetup({ database, changes, cards });
       bind_cloud_setup(database, setup);
       this.cloud_setup.own(setup);
+      this.command_approvals.own(
+        new CommandApprovals({
+          database,
+          changes,
+          connections,
+          now: () => context.clock.nowUnix(),
+        }),
+      );
     }
     const cloud_setup = this.cloud_setup.value;
+    const command_approvals = this.command_approvals.value;
     this.assert_startup_open();
     const testAreas =
       typeof options.testAreas === 'function'
@@ -596,7 +617,16 @@ export class ServerServices {
         ...(cloud_setup
           ? [{ prefix: '/api', routes: create_cloud_setup_routes(cloud_setup) }]
           : []),
+        ...(command_approvals
+          ? [{ prefix: '/api', routes: create_command_approval_routes(command_approvals) }]
+          : []),
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
+        {
+          prefix: '/api',
+          routes: draft_proposal_routes(
+            connections ? { proposals: this.draft_proposals!, drafts: connections.drafts } : null,
+          ),
+        },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {
@@ -705,6 +735,7 @@ export class ServerServices {
         if (!admitted) return;
         uploads.recover_and_cleanup();
         await clean_proposal_files();
+        this.draft_proposals?.catch_up();
       });
       void this.attachment_cleanup_work
         .catch((error) => {
@@ -724,6 +755,7 @@ export class ServerServices {
           context.clock,
           integrity_issues,
         );
+        await core.settle_permission_asks_after_restart();
         await core.tell_agents_of_background_tasks_lost_at_restart();
       });
       await run_automatic_recovery(core, context.database);
@@ -824,7 +856,9 @@ export class ServerServices {
         await background.start();
         background_ready();
         this.connections.value?.start_checks();
+        this.draft_proposals?.catch_up();
         this.cloud_setup.value?.start();
+        this.command_approvals.value?.start();
         if (this.runs_the_agents()) {
           this.cloud.value?.start();
           this.agent_sign_ins.value?.start_keeping();

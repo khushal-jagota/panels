@@ -64,8 +64,7 @@ struct ReviewNotice: Equatable, Sendable {
     static let notWaiting = "This no longer waits for you."
     let item: ReviewItem
     let ending: ReviewEnding
-    private var movedTo: MovedReviewer? { if case .moved(let reviewer) = ending { reviewer } else { nil } }
-    var reviewer: String? { movedTo?.name }
+    var movedTo: MovedReviewer? { if case .moved(let reviewer) = ending { reviewer } else { nil } }
     var principal: Principal? { movedTo?.principal }
     var newVersion: ReviewItem? { if case .newVersion(let item) = ending { item } else { nil } }
     /// A Reviewer who hands the proposal back gives the same text a new number.

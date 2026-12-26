@@ -7,6 +7,7 @@ const numeric_fields = [
   'protocol_version',
   'outbox_format',
   'failure_records_version',
+  'closed_pages',
 ] as const;
 
 /** The middleware already checked the header. It names the caller and grants nothing. */

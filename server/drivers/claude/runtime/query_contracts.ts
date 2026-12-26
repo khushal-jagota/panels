@@ -8,6 +8,7 @@ import type {
 import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
 import type { LocalChildIdentity } from '../../../conversation/local_child_contracts.ts';
 import type { BackendEventSink } from '../../../conversation/backends/contracts.ts';
+import type { ClaudeAccess } from './access.ts';
 
 export type ClaudeSdkMessage = Record<string, unknown> & { type: string };
 export type ClaudeSdkOptions = Options & {
@@ -36,6 +37,7 @@ export interface ClaudeSdkClient {
   stop_task(id: string): Promise<void>;
   task_output_bytes(id: string): Promise<number>;
   apply_reasoning_effort(level: EffortLevel): Promise<void>;
+  change_access(access: ClaudeAccess): Promise<void>;
   disconnect(options?: StopOptions): Promise<void>;
   local_child_identity?(): Promise<LocalChildIdentity | null>;
   settled?(): Promise<void>;

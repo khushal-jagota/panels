@@ -229,9 +229,10 @@ extension ConversationItemWords where Content == PanelsSelectableTextWrapper {
 }
 struct PanelsSelectableTextWrapper: View {
     let text: String
+    var monospaced = false
     @ScaledMetric(relativeTo: .footnote) private var size = PanelsTheme.Item.metaSize
     var body: some View {
-        PanelsSelectableText(text, font: .systemFont(ofSize: size), color: UIColor(PanelsTheme.Item.quiet))
+        PanelsSelectableText(text, font: monospaced ? .monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size), color: UIColor(PanelsTheme.Item.quiet))
     }
 }
 

@@ -31,18 +31,18 @@
   onDestroy(() => clearTimeout(forgetting));
 
   /** `sure` is false when a page can have pressed with a focus that it moved. Then Panels asks first. */
-  function press(action: PageAction, trigger: Element | VirtualElement, sure: boolean): void {
+  function press(action: PageAction, trigger: Element | VirtualElement, sure: boolean, closed = false): void {
     // The second of two quick presses finds the first one running, done or asking.
     if (!holder?.pressable || running || done?.action === action || open?.action === action) return;
     clearTimeout(forgetting);
     done = null;
-    const next: OpenAction = { action, trigger, press_id: randomClientId(), sure, state: "asks" };
+    const next: OpenAction = { action, trigger, press_id: randomClientId(), sure, closed, state: "asks" };
     if (action.ask !== undefined || action.confirm !== undefined || !sure) open = next;
     else void run(next, "");
   }
   function onact(pressed: FrameAct, trigger: VirtualElement): void {
     const action = pressedAction(actions, pressed);
-    if (action) press(action, trigger, pressed.direct);
+    if (action) press(action, trigger, pressed.direct, pressed.closed);
   }
   async function run(pressed: OpenAction, answer: string): Promise<void> {
     if (!holder || running) return;

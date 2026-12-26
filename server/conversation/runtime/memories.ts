@@ -29,7 +29,13 @@ export async function bring_memories(
       // A notice of Panels alone is about nothing that the memory knows.
       if (talk.moment === 'message' && now.length === 0) return null;
       const turns = [...talk.turns, ...now].slice(-TURNS);
-      return turns.length === 0 ? null : { ...talk, turns };
+      return turns.length === 0
+        ? null
+        : {
+            ...talk,
+            turns,
+            asks_first: !host.options.acts_without_a_yes?.(state.record.backend_key),
+          };
     });
     return (
       memories &&

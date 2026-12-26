@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { is_record as object } from '../../../core/records.ts';
+import type { MissingSandboxTools } from '../../../conversation/snapshot/contracts.ts';
 import { probe_card } from '../../../conversation/snapshot/probe.ts';
 import type { ClaudeModelCatalogSource } from './contracts.ts';
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
@@ -92,21 +93,29 @@ export function create_claude_status(sources: {
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly read_freshness?: (() => string | null) | null;
   readonly home_sign_in?: () => HomeSignInOnMachine | undefined;
+  readonly missing_sandbox_tools?: () => Promise<MissingSandboxTools | null>;
 }): DriverStatus {
   const read_catalog = claude_catalog_reader(sources.catalog);
   const status: DriverStatus = {
     version_detects_upgrade: true,
     ...(sources.read_freshness ? { freshness_key: () => sources.read_freshness?.() ?? null } : {}),
-    probe: (context) =>
-      probe_card(
-        {
-          driver_kind: claude_driver.driver_kind,
-          manifest: claude_manifest,
-          read_identity: (outcome) => read_claude_identity(outcome, sources.environment),
-          read_catalog,
-        },
-        context,
-      ),
+    probe: async (context) => {
+      const [card, missing] = await Promise.all([
+        probe_card(
+          {
+            driver_kind: claude_driver.driver_kind,
+            manifest: claude_manifest,
+            read_identity: (outcome) => read_claude_identity(outcome, sources.environment),
+            read_catalog,
+          },
+          context,
+        ),
+        sources.missing_sandbox_tools?.() ?? null,
+      ]);
+      return card.installed && missing !== null
+        ? { ...card, missing_sandbox_tools: missing }
+        : card;
+    },
   };
   return with_home_sign_in(status, {
     driver_kind: claude_driver.driver_kind,

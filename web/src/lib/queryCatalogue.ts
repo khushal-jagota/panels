@@ -2,7 +2,7 @@ import type { ExecutorHealth, TicketLocale } from "./ticketMachines";
 import { MACHINE_HEALTH_POLL_MS, MACHINE_REMOVAL_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
 import { serverMoveActive } from "./machines/logic/serverMove";
 import { machineUpdateInProgress } from "./machines/machineUpdateStatus";
-import { queryOptions } from "@tanstack/svelte-query";
+import { keepPreviousData, queryOptions } from "@tanstack/svelte-query";
 import { fetchJson, PlannerFetchError } from "./api";
 import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query";
 import type { ConversationStartValues, OwnerMessage } from "./conversation/wire";
@@ -188,6 +188,17 @@ export const queries = {
   }),
   workspaceTicketField: (ticketId: string, field: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceFieldBody>(["ticket", ticketId, "workspace", "field", field], `/api/tickets/${encodeURIComponent(ticketId)}/workspace/fields/${encodeURIComponent(field)}`),
+  // The message of a proposal that the User sends. It changes while it goes out.
+  draftProposal: (ticketId: string, draftId: string) => ({
+    ...jsonQuery<import("../../../server/shared/draftProposal").DraftProposalView>(["ticket", ticketId, "draft", draftId], `/api/tickets/${encodeURIComponent(ticketId)}/drafts/${draftId}`),
+    // Send again gives the message a new ID. The card stays drawn.
+    placeholderData: keepPreviousData
+  }),
+  // The mailbox can take a second, and the earlier message does not change.
+  earlierMessage: (ticketId: string, draftId: string) => ({
+    ...jsonQuery<{ message: import("../../../server/shared/draftProposal").EarlierMessage | null }>(["ticket", ticketId, "draft", draftId, "earlier"], `/api/tickets/${encodeURIComponent(ticketId)}/drafts/${draftId}/earlier`),
+    meta: { resourceBody: true, followsChangeStream: false }
+  }),
   // What a conversation started right now would run on, for each owner that starts one.
   // It follows the change stream because the owner can change it: Config sets the
   // Chief's, and a Ticket's own last-chosen values move when its worker is talked to.
@@ -272,6 +283,7 @@ export const queries = {
   agentSignIns: () => jsonQuery<{ sign_ins: import("./cloud/setupSteps").AgentSignIn[] }>(["agent-sign-ins"], "/api/agent-sign-ins"),
   /** The setup card of the chat that waits for this task. Null when no agent asked for it. */
   cloudSetupCard: (ticketId: string) => jsonQuery<{ card: import("../../../server/shared/conversationView").ConnectionCardRowBody | null }>(["cloud-setup-card", ticketId], `/api/cloud-setup/tickets/${encodeURIComponent(ticketId)}`),
+  commandApprovalCard: (ticketId: string) => jsonQuery<{ card: import("../../../server/shared/conversationView").ConnectionCardRowBody | null }>(["command-approval-card", ticketId], `/api/command-approvals/tickets/${encodeURIComponent(ticketId)}`),
   savedKeys: () => queryOptions({ queryKey: ["saved-keys"], queryFn: readSavedKeys, retry: false }),
   connectionCatalog: () => queryOptions({
     queryKey: ["connection-catalog"], queryFn: readServiceCatalog, staleTime: Infinity, retry: false, meta: { followsChangeStream: false }
@@ -286,5 +298,12 @@ export const queries = {
   connectionDangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["connection-dangerous-mode"], "/api/connections/dangerous-mode"),
   dangerousMode: () =>
-    jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode")
+    jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode"),
+  agentAccess: () =>
+    jsonQuery<import("../../../server/agent_access/contracts").AgentAccessResponse>(["agent-access"], "/api/agent-access"),
+  // Each start asks again, because the answer can change while the app is closed.
+  agentAsksFirst: () => ({
+    ...jsonQuery<{ asks_first: boolean; version: string }>(["agent-asks-first"], "/api/agent-access/asks-first"),
+    meta: { resourceBody: true, savedForNextLaunch: false }
+  })
 };

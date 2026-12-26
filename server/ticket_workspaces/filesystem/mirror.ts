@@ -11,6 +11,9 @@ import { entry_stat, git, token } from './shared.ts';
 
 const REFSPEC = ['+refs/heads/*:refs/heads/*', '--prune'];
 
+/** No agent works in a mirror. */
+const git_in_mirror = (path: string, args: readonly string[], options: WorkspaceOptions) =>
+  git(path, args, { ...options, checkout_asks_first: false });
 function mirror_name(repository_url: string): string {
   return createHash('sha256').update(repository_url).digest('hex').slice(0, 24);
 }
@@ -38,7 +41,11 @@ export async function warm_mirror(url: string, options: WorkspaceOptions): Promi
 }
 async function refresh(mirror: string, repository_url: string, options: WorkspaceOptions) {
   if (await entry_stat(mirror)) {
-    const fetched = await git(mirror, ['fetch', '--no-tags', 'origin', ...REFSPEC], options);
+    const fetched = await git_in_mirror(
+      mirror,
+      ['fetch', '--no-tags', 'origin', ...REFSPEC],
+      options,
+    );
     if (!fetched.returncode) return true;
     await rm(mirror, { recursive: true, force: true });
   }
@@ -56,11 +63,16 @@ async function fill(
       ['init', '--bare', '--', partial],
       ['-C', partial, 'remote', 'add', 'origin', repository_url],
     ]) {
-      if ((await git(dirname(mirror), args, options)).returncode) return false;
+      if ((await git_in_mirror(dirname(mirror), args, options)).returncode) return false;
     }
     if (
-      (await git(partial, [...flags, 'fetch', '--no-tags', 'origin', ...REFSPEC], options))
-        .returncode
+      (
+        await git_in_mirror(
+          partial,
+          [...flags, 'fetch', '--no-tags', 'origin', ...REFSPEC],
+          options,
+        )
+      ).returncode
     )
       return false;
     await rename(partial, mirror);
@@ -130,7 +142,7 @@ export async function link_mirror_packs(
   // A large fetch already leaves packs. Only loose objects need a repack before we detach.
   const objects = join(mirror, 'objects');
   if ((await readdir(objects)).some((name) => /^[0-9a-f]{2}$/.test(name))) {
-    if ((await git(mirror, ['repack', '-d', '-q'], options)).returncode)
+    if ((await git_in_mirror(mirror, ['repack', '-d', '-q'], options)).returncode)
       throw new Error('Cannot pack the Project mirror');
   }
   const source = join(objects, 'pack'),

@@ -7,6 +7,7 @@ import { loadConfig } from '../core/config.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { routes as file_routes } from '../files/routes.ts';
 import { OWNER, type Principal } from '../core/contracts.ts';
+import type { Database } from '../core/database/contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import * as data from '../tickets/data/index.ts';
 import {
@@ -16,6 +17,7 @@ import {
 } from '../tickets/data/filed_texts.ts';
 import type { ProposalStructure } from '../tickets/logic/proposal_parts/contracts.ts';
 import { filed_values, read_filing } from '../tickets/logic/proposal_parts/filing.ts';
+import { parts_not_drawn } from '../tickets/logic/proposal_parts/settings.ts';
 import {
   remove_unnamed_proposal_files,
   sent_files,
@@ -364,6 +366,16 @@ test('a proposal in parts keeps its content and its own files, and later filings
     remove_unused_stage_designs(tx);
   });
   expect(designs()).toBe(3);
+  await a_worker_designs_the_card_of_one_proposal(database, (ticket) =>
+    copy_sent_back_files(
+      database,
+      db_path,
+      uploads,
+      ticket,
+      () => now,
+      async (save) => save(),
+    ),
+  );
 
   // The Worker reads the parts, and not how the card looks.
   const { stages } = (ticket_json(settled) as { workflow: { stages: object[] } }).workflow;
@@ -443,4 +455,136 @@ function content_that_looks_like_a_heading_stays_content() {
   const wrong = file(`=== code\nx\n${flat('A', '1')}${flat('B', 'cheap')}${flat('C', '3')}`);
   expect(wrong.refusal).toMatch(/flats 2.*rent/);
   expect(wrong.refusal).toContain('takes up to 2 items');
+}
+
+// Risk: a card that the Worker designed is gone when nobody reviews the stage, hides words from the
+// Reviewer, stays after a refusal, replaces the look of an author, or reads as a change of stages.
+async function a_worker_designs_the_card_of_one_proposal(
+  database: Database,
+  copy_files: (ticket_id: string) => Promise<unknown>,
+) {
+  const ticket = (design: object) => {
+    const { id, workflow, stage } = create(database);
+    const stages = workflow.stages.map((s) => (s.id === stage ? { ...s, design } : s));
+    database.write((tx) =>
+      tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [
+        JSON.stringify({ ...workflow, stages }),
+        id,
+      ]),
+    );
+    return id;
+  };
+  const file = (id: string, body: string, card?: unknown) =>
+    database.write((tx) =>
+      apply(tx, 'propose', id, { body, principal: worker(id), now, files: null, card }),
+    );
+  const stage_of = (id: string, number = 0) =>
+    read(database, id).workflow.stages.filter((s) => s.design && 'by' in s.design)[number]!;
+  const card_of = (id: string, number = 0) => {
+    const field = stage_of(id, number).gating_field!;
+    return database.read((sql) => filed_card(sql, data.read_ticket(sql, id), field))?.card;
+  };
+
+  const structure: ProposalStructure = [
+    { id: 'pick', kind: 'text', label: 'Pick', guidance: 'One.' },
+    {
+      id: 'flats',
+      kind: 'items',
+      label: 'Flats',
+      guidance: 'All.',
+      parts: [{ id: 'rent', kind: 'number', label: 'Rent', guidance: 'Euros.' }],
+    },
+  ];
+  const html = '<h1>{{pick}}</h1>{{#flats}}<p>{{rent}}</p>{{/flats}}';
+  const body = '=== pick\nOslo\n=== flats\n--- rent\n900';
+  const unreviewed = ticket({ by: 'worker' });
+  edit(database, read(database, unreviewed), { ceiling: 'needs_implementation' });
+  const told = data.stages_for_worker(read(database, unreviewed).workflow);
+
+  const hides = {
+    structure,
+    design: { html: '<h1>{{pick}}</h1>{{#flats}}<p>A flat</p>{{/flats}}' },
+  };
+  expect(() => file(unreviewed, body, hides)).toThrow('does not show flats.rent');
+  const costs = {
+    id: 'costs',
+    kind: 'table',
+    label: 'Costs',
+    guidance: 'All.',
+    columns: ['For', 'Euros', 'Note'],
+  };
+  const with_costs = `${body}\n=== costs\n| For | Euros | Note |\n|---|---|---|\n| Rent | 5 | |`;
+  for (const [marks, missing] of [
+    [
+      '{{costs}}',
+      'costs (write {{#costs}} {{For}} {{Euros}} {{/costs}} or <part name="costs"></part>)',
+    ],
+    ['{{#costs}}<h2>Costs</h2>{{costs}}{{/costs}}', 'costs'],
+    ['<!-- {{#costs}}{{Euros}}{{/costs}} <part name="costs"></part> -->', 'costs'],
+    [
+      '{{#costs}}{{For}}{{/costs}}',
+      'costs.Euros (write {{#costs}} {{Euros}} {{/costs}} or <part name="costs"></part>)',
+    ],
+    ['{{#costs}}{{For}}{{#Note}}{{Euros}}{{/Note}}{{/costs}}', 'costs.Euros'],
+    ['{{^costs}}<part name="costs"></part>{{/costs}}', 'costs'],
+  ]) {
+    const card = { structure: [...structure, costs], design: { html: html + marks } };
+    expect(() => file(unreviewed, with_costs, card)).toThrow(`does not show ${missing}`);
+  }
+  const pictures: ProposalStructure = [
+    { id: 'shots', kind: 'images', label: 'Shots', guidance: 'All.' },
+  ];
+  const shots = (caption: string) => ({ shots: [{ caption, path: 'artifacts/a.png' }] });
+  const picture = (inside: string) => `{{#shots}}<img src="{{file}}"${inside}{{/shots}}`;
+  const no_caption =
+    'shots.caption (write {{#shots}} {{caption}} {{/shots}} or <part name="shots"></part>)';
+  expect(parts_not_drawn(picture('>'), pictures, shots('Now'))).toEqual([no_caption]);
+  expect(parts_not_drawn(picture(' alt="{{caption}}">'), pictures, shots('Now'))).toEqual([
+    no_caption,
+  ]);
+  expect(parts_not_drawn(picture('>{{caption}}'), pictures, shots('Now'))).toEqual([]);
+  expect(parts_not_drawn(picture('>'), pictures, shots(''))).toEqual([]);
+  file(ticket({ by: 'worker' }), with_costs, {
+    structure: [...structure, costs],
+    design: { html: `${html}{{#costs}}{{For}} {{Euros}}{{/costs}}` },
+  });
+  const plain_items = { structure, design: { html: '<h1>{{pick}}</h1>{{flats}}' } };
+  expect(() => file(unreviewed, body, plain_items)).toThrow(
+    'does not show flats.rent (write {{#flats}} {{rent}} {{/flats}})',
+  );
+  expect(() => file(unreviewed, body, { design: { html } })).toThrow('bring them');
+  expect(stage_of(unreviewed).design).toEqual({ by: 'worker' });
+
+  file(unreviewed, body, { structure, design: { html } });
+  const settled = read(database, unreviewed);
+  expect(settled.stage).toBe('needs_implementation');
+  expect(card_of(unreviewed)).toMatchObject({ structure, values: { pick: 'Oslo' } });
+  expect(card_of(unreviewed)!.design).toHaveProperty('html');
+  expect(data.stages_for_worker(settled.workflow)).toBe(told);
+
+  // After Send back, one part comes alone, new parts replace all, and one text drops the card.
+  const reviewed = ticket({ by: 'worker' });
+  file(reviewed, body, { structure, design: { html } });
+  const { proposal_id } = read(database, reviewed);
+  const field = stage_of(reviewed).gating_field!;
+  const back = { decision: 'send_back', field, proposal_id } as const;
+  database.write((tx) => apply(tx, 'decide', reviewed, 'back own card', back, OWNER, now));
+  await copy_files(reviewed);
+  file(reviewed, '=== pick\nRome');
+  expect(card_of(reviewed, 1)).toMatchObject({
+    design: card_of(reviewed)!.design,
+    values: { pick: 'Rome', flats: [{ rent: '900' }] },
+  });
+  const other_parts = [
+    { id: 'flats', kind: 'text', label: 'Flats', guidance: 'All.' },
+    { id: 'why', kind: 'text', label: 'Why', guidance: 'One.', optional: true },
+  ];
+  file(reviewed, '=== flats\nNone.', { structure: other_parts });
+  expect(card_of(reviewed, 1)).toMatchObject({ design: null, values: { flats: 'None.' } });
+  file(reviewed, 'Just words.');
+  expect(card_of(reviewed, 1)).toBeUndefined();
+  expect(read(database, reviewed).pending_proposal!.body).toBe('Just words.');
+  expect(card_of(reviewed)!.values).toMatchObject({ pick: 'Oslo' });
+
+  expect(() => file(ticket({}), body, { structure, design: { html } })).toThrow('author');
 }

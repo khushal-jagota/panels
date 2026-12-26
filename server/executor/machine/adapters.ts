@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { RELEASE_COPY, managed_root } from '../../conversation/snapshot/bundled.ts';
 import {
   AgentNotInstalled,
@@ -115,7 +115,10 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
   ].map((name) =>
     join(managed_root(join(environment.HOME ?? homedir(), '.local'), name), 'current/bin'),
   );
-  environment.PATH = [environment.PATH, ...own_folders].filter(Boolean).join(delimiter);
+  // An empty or relative entry has no fixed folder.
+  environment.PATH = [...(environment.PATH ?? '').split(delimiter), ...own_folders]
+    .filter(isAbsolute)
+    .join(delimiter);
   const expand = (path: string) => expand_executor_path(path, environment);
   const overrides = new Map<DriverKind, string>();
   for (const { driver_kind, manifest } of options.drivers) {

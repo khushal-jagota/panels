@@ -16,7 +16,7 @@ export const SERVER_SETUP_SENTENCES = {
   'not-an-administrator': 'This account cannot make changes on your server.',
 
   // What the server is, or already has. Nothing changed on it.
-  unsupported: 'Your server cannot run Regular Staff. It needs Debian 13 or Ubuntu 24.04.',
+  unsupported: 'Your server cannot run Regular Staff. It needs a newer Linux system, for example Debian 13 or Ubuntu 24.04.',
   'too-small': 'Your server is too small for Regular Staff.',
   'home-exists': 'Regular Staff is already on this server. Nothing was changed.',
   'port-in-use': 'Another program on your server is in the way of Regular Staff.',

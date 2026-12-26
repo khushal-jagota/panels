@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { OWNERSHIP_FILE } from './contracts.ts';
 import { cleanup_local_workspaces, prepare_workspace } from './filesystem.ts';
 import { git } from './filesystem/shared.ts';
 import { inspect_work_move } from './filesystem/work_move.ts';
@@ -31,7 +32,10 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 async function run(path: string, ...args: string[]): Promise<string> {
-  const result = await git(path, [...AUTHOR, ...args], options);
+  const result = await git(path, [...AUTHOR, ...args], {
+    ...options,
+    checkout_asks_first: false,
+  });
   expect(result.returncode, result.stderr).toBe(0);
   return result.stdout.trim();
 }
@@ -178,8 +182,15 @@ test('a Ticket that reopens after seven days gets each checkout back on its own 
   const report_path = join(root, 'report');
   await cleanup_local_workspaces(tickets, done, 8 * 86_400, { ...options, report_path });
   expect(readdirSync(folder)).toEqual(['logs']);
+  // A name that is no folder of this Ticket is left out.
+  const record_path = join(folder, 'logs', '.panels-checkout.json');
+  const record = JSON.parse(readFileSync(record_path, 'utf8'));
+  record.further['../elsewhere'] = { branch: 'own-name', revision: work[0] };
+  writeFileSync(record_path, JSON.stringify(record));
 
   await prepare_workspace(folder, ticket, repository, options);
+  const marker = JSON.parse(readFileSync(join(folder, OWNERSHIP_FILE), 'utf8'));
+  expect(Object.keys(marker.further).sort()).toEqual(['shop-server', 'wiki']);
   expect([await head(main), await head(checkout)]).toEqual(work);
   expect(await run(checkout, 'branch', '--show-current')).toBe('own-name');
 }, 20_000);

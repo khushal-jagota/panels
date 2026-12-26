@@ -166,6 +166,8 @@ export type PendingAsk =
       ask_id: string;
       title: string;
       detail: string | null;
+      /** The agent's own words. Absent if it gave none. */
+      reason?: string;
       options: Array<{ option_id: string; label: string; option_kind: string }>;
     }
   | {

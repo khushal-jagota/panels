@@ -28,6 +28,7 @@ import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
 import { create_machine_update_composition } from '../environments/updates/machine/composition.ts';
 import type { ApplicationSchemaSeed, ReadSql } from '../core/database/contracts.ts';
 import { afterEach, expect, test, vi } from 'vitest';
+import { choose_program_modes } from '../agent_access/index.ts';
 import { create, fixture, fixture_path } from './ticket_fixture.ts';
 import { startServer } from '../core/start.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
@@ -436,6 +437,8 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
   });
   // The first read after a restart works even when the update gate holds all writes.
   f.database.write((tx) => {
+    // Without a question, nobody would see the permission asks of this test.
+    choose_program_modes(tx, { claude: 'default', codex: 'ask_for_approval' }, 0);
     for (const id of ['replay-first', 'replay-second']) {
       tx.run(
         `INSERT INTO conversations

@@ -67,6 +67,7 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
           'A null tool sends a request outside the list of tools, with method, endpoint, and optionally query, headers and body. ' +
           'The permissions of the account apply. If the script needs something that asks, a run that you request puts one ' +
           'approval in your chat and fails. Run it again after the answer. A changed script asks again. ' +
+          'If your program asks first, the User must also allow each new or changed script, and its first run fails with needs_user until then. ' +
           'So test the final script yourself before its daily run, because a daily run cannot ask. ' +
           'If the User must allow something, the run fails with needs_user, and if the account is signed out, with signed_out. ' +
           'The script is fine then. Another refusal fails with service_failed. failure.response_body holds the reason. ' +

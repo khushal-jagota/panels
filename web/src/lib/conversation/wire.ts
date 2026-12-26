@@ -153,6 +153,8 @@ export type PendingPermissionAsk = {
   ask_id: string;
   title: string;
   detail: string | null;
+  /** The agent's own words. Absent if it gave none. */
+  reason?: string;
   options: PermissionAskOption[];
 };
 

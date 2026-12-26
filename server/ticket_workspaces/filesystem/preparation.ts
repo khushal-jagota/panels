@@ -30,7 +30,8 @@ import {
   json,
   token,
   workspace_identity,
-  write_json,
+  note_asks_first,
+  write_marker,
   write_json_sync,
   read_workspace_identity,
 } from './shared.ts';
@@ -171,7 +172,7 @@ async function finish_clone(
 ): Promise<string> {
   const path = join(root, OWNERSHIP_FILE);
   marker.preparing = false;
-  await write_json(path, marker);
+  write_marker(path, marker);
   if (marker.fresh_copy_notice) {
     options.on_fresh_copy?.(() => {
       const current = read_workspace_identity(root, marker.ticket_id);
@@ -229,7 +230,7 @@ async function prepare_main_checkout(
       throw new Error('The managed Ticket workspace is missing or incomplete');
     await validate_clone(destination, marker.preparing ? marker.branch : null, options);
     if (await recover_published_checkout(root, marker, destination, repository, options))
-      await write_json(marker_path, marker);
+      write_marker(marker_path, marker);
     if (marker.preparing) await prove_complete(destination, options);
     return finish_clone(root, marker, options);
   }
@@ -251,7 +252,7 @@ async function prepare_main_checkout(
       } else if (!entry?.isDirectory()) throw new Error('The managed Ticket workspace is missing');
       if (selected) await validate(selected, destination, entry ? null : marker.branch, options);
       if (await recover_published_checkout(root, marker, destination, repository, options))
-        await write_json(marker_path, marker);
+        write_marker(marker_path, marker);
       return destination;
     }
   } else {
@@ -276,7 +277,7 @@ async function prepare_main_checkout(
       if (options.after_move && !marker.after_move) {
         // A later start does not know about the move.
         marker.after_move = true;
-        await write_json(marker_path, marker);
+        write_marker(marker_path, marker);
       }
       let on_default_branch = false;
       if (marker.after_move && !restore && !missing_checkout && default_branch !== null) {
@@ -366,7 +367,7 @@ async function prepare_main_checkout(
             repository?.published_branch ?? marker.recovered_published_branch,
           temporary: temporary.slice(root.length + 1),
         });
-        await write_json(marker_path, marker);
+        write_marker(marker_path, marker);
         recorded = true;
         if (saved) await unlink(checkout_record_path(root));
         await rename(temporary, destination);
@@ -382,7 +383,7 @@ async function prepare_main_checkout(
       preparing: true,
       initial_commit: null,
     });
-    await write_json(marker_path, marker);
+    write_marker(marker_path, marker);
   }
   if (selected === null) await mkdir(destination, { recursive: true });
   else if (await entry_stat(destination)) {
@@ -409,7 +410,7 @@ async function prepare_main_checkout(
     await validate(selected, destination, marker.branch, options);
   }
   marker.preparing = false;
-  await write_json(marker_path, marker);
+  write_marker(marker_path, marker);
   return destination;
 }
 
@@ -420,6 +421,12 @@ export async function prepare_workspace(
   repository: ProjectRepository | null,
   options: WorkspaceOptions = {},
 ): Promise<string> {
+  const { checkout_asks_first, ...of_folder } = options;
+  if (checkout_asks_first) {
+    workspace_identity(admit(root, options));
+    note_asks_first(admit(root, options));
+  }
+  options = { ...of_folder, ticket_folder: admit(root, options) };
   const { defer_clone, ...immediate } = options;
   let deferred = false;
   await keep_recorded_further(admit(root, options));

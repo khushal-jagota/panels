@@ -314,7 +314,12 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
     ],
     [
       'proposal_filed',
-      { ticket_id: 't_demo', ticket_title: 'Shorter header', field_label: 'Brief' },
+      {
+        ticket_id: 't_demo',
+        ticket_title: 'Shorter header',
+        field_label: 'Brief',
+        text: 'The whole proposal.',
+      },
       false,
       false,
       true,
@@ -399,6 +404,15 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
         };
         expect(walk(true)).toEqual(walk(false));
       }
+  });
+  // Only the memory reads the text of a filed proposal.
+  const [kind, filed] = cases.find(([name]) => name === 'proposal_filed')!;
+  projected([[kind, filed]]).read((sql) => {
+    const input = { conversation_id: 'c', after: null, before: null, limit: 9, message_rows: true };
+    for (const reply of [read_page(sql, 'c', 'full'), read_history(sql, input)]) {
+      expect(JSON.stringify(reply)).toContain('Shorter header');
+      expect(JSON.stringify(reply)).not.toContain('The whole proposal.');
+    }
   });
 });
 

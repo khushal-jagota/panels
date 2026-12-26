@@ -39,9 +39,11 @@ export function approvalLabel(
     method?: string;
     principal?: { kind?: string } | null;
     display_label: string;
+    outcome?: 'sent' | 'said_sent';
   },
   ends: boolean,
 ): string {
+  if (approval.outcome) return approval.outcome === 'sent' ? 'You sent it' : 'You said it went out';
   const done =
     approval.method === 'sent_back' ? 'sent it back' : approvalWords(ends).done.toLowerCase();
   switch (approval.principal?.kind) {

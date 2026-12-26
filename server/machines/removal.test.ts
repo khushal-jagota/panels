@@ -28,6 +28,8 @@ import type { Message } from '../conversation/runtime/contracts.ts';
 import { RecipientDeliveryStale } from '../message_delivery/contracts.ts';
 import { begin_message_attempt } from '../message_delivery/data/messages.ts';
 import { PromptDeliveryQueued } from '../conversation/contracts.ts';
+import { add_first_accounts } from '../agent_accounts/index.ts';
+import { list_removal_notices } from '../agent_accounts/removal_notices.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { issue_launch_token } from '../agent_identity/data.ts';
@@ -509,7 +511,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   // Only fakes and these tools, so that no case can sign out the login of the person who runs it.
   const machine_path = join(home, 'machine-path');
   mkdirSync(machine_path);
-  for (const tool of ['git'])
+  for (const tool of ['git', 'rm'])
     symlinkSync(
       process.env
         .PATH!.split(':')
@@ -548,13 +550,13 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   sign_in();
   const repository = join(home, 'repository');
   git(home, 'clone', origin, repository);
-  const claude = (exit: number) =>
+  const claude = (exit: number, then = ':') =>
     writeFileSync(
       join(programs, 'claude'),
       `#!/bin/sh
 [ "$1" = --version ] && echo "99.0.0 (Claude Code)" && exit 0
 [ "$2" = status ] && [ ! -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] && echo '{"loggedIn": false}' && exit 1
-[ "$2" = logout ] && [ -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] && echo "$CLAUDE_CONFIG_DIR" >> ${home}/sign-outs.log && exit ${exit}
+[ "$2" = logout ] && [ -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] && echo "$CLAUDE_CONFIG_DIR" >> ${home}/sign-outs.log && ${then} && exit ${exit}
 exit 1
 `,
       { mode: 0o755 },
@@ -678,8 +680,23 @@ exit 1
   expect(database.read(removed_machines_with_work)).toMatchObject([
     { erase_error: expect.stringContaining('The sign-out failed for an account of Claude.') },
   ]);
-  claude(0);
+  // Risk: the provider was away, so its session stays open, and the person never hears of it. The
+  // program deleted its own login, and the last deletion of the machine takes the outcome.
+  database.write((tx) => {
+    add_first_accounts(tx, now);
+    tx.run(
+      "INSERT INTO agent_accounts(account_id,backend_key,owner_kind,owner_id,name,is_default,created_at) SELECT 'acc_work',backend_key,owner_kind,owner_id,'Work',0,created_at FROM agent_accounts WHERE account_id='claude'",
+    );
+  });
+  claude(1, 'rm -f "$CLAUDE_CONFIG_DIR/.credentials.json"');
   expect(await remove()).toBe('removed');
+  expect(database.read(list_removal_notices)).toMatchObject([
+    {
+      account_name: 'Work',
+      machine_name: 'Studio Mac',
+      text: expect.stringContaining('did not sign it out'),
+    },
+  ]);
   vi.unstubAllEnvs();
   expect(readFileSync(join(home, 'sign-outs.log'), 'utf8')).toBe(`${login}\n${login}\n`);
   const codex_calls = readFileSync(join(home, 'codex-sign-outs.log'), 'utf8').trim().split('\n');

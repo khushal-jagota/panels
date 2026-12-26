@@ -50,8 +50,10 @@ async function work(): Promise<void> {
         continue;
       }
       if (!page.first && !(await quiet())) continue;
+      const { html } = page.read;
+      if (html === null && !page.read.tooLong) continue;
       if (!waiting.delete(page)) continue;
-      await page.show(page.read.html);
+      await page.show(html);
     } catch (error) {
       if (waiting.delete(page)) page.fail(error);
     }

@@ -14,6 +14,8 @@ export interface WorkspaceProposal {
   body: string;
   /** Present when the proposal has parts. `body` is then the same proposal as plain text. */
   card?: ProposalCard;
+  /** The ID of the message that the User sends from the card. */
+  draft?: string;
   proposed_by: string;
   created_at: number;
   proposal_id: number;
@@ -133,6 +135,8 @@ export interface TicketFieldApproval {
   method: 'explicit_accept' | 'auto_accept' | 'sent_back' | 'failed' | 'unknown';
   principal: Principal | null;
   display_label: string;
+  /** The approval of a message. With `said_sent`, only the User said that it went out. */
+  outcome?: 'sent' | 'said_sent';
   sent_back?: {
     copies_due?: true;
     /** Files of the proposal or the note that have no copy. */
@@ -150,6 +154,8 @@ export interface WorkspaceFieldBody {
   editable_text?: string;
   /** The HTML that shows live in the result. */
   pages?: { address: string; byte_count: number }[];
+  /** The ID of the message that the User sent, or sent back. */
+  readonly draft?: string;
 }
 
 export interface BrokenTicketProjection {

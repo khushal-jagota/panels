@@ -486,7 +486,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       [source, ['config', 'user.email', 'proof@example.test']],
       [source, ['config', 'user.name', 'Synthetic proof']],
     ] as const) {
-      const result = await git(cwd, [...args]);
+      const result = await git(cwd, [...args], { checkout_asks_first: false });
       expect(result.returncode, result.stderr).toBe(0);
     }
     writeFileSync(join(source, 'README.md'), 'hello\n');
@@ -496,7 +496,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       ['remote', 'add', 'origin', remote],
       ['push', 'origin', 'main'],
     ]) {
-      const result = await git(source, args);
+      const result = await git(source, args, { checkout_asks_first: false });
       expect(result.returncode, result.stderr).toBe(0);
     }
     const paths = new ExecutorPaths(join(root, 'exec'));

@@ -7,17 +7,15 @@ import type {
   PermissionSnapshot,
   ScriptCovers,
 } from '../../../shared/connections.ts';
-import type { AskedTool, BuiltInScript, ConnectionScript } from '../../contracts.ts';
+import type {
+  AskedTool,
+  BuiltInScript,
+  ConnectionScript,
+  ScriptApproval,
+} from '../../contracts.ts';
 import { tool_choice } from './choices.ts';
 import { has_list, is_listed_read } from './built_in_scripts.ts';
 
-export interface ScriptApproval {
-  built_in: boolean;
-  script_id: string;
-  /** Null for a script of Regular Staff itself. */
-  sha256: string | null;
-  covers: ScriptCovers;
-}
 export interface AccountFacts {
   service: string;
   service_name: string;

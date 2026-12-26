@@ -1,3 +1,4 @@
+import { ACCOUNT_NOT_SIGNED_IN } from '../../ticket_workspaces/start_failures.ts';
 import { resource_epoch } from '../../resource_versions/epoch.ts';
 import { BackendPickerResources, backend_resource_key, picker_cards } from './resource_versions.ts';
 import { decode_machine_update } from './machine.ts';
@@ -189,10 +190,7 @@ async function machine_cards(
           if (value.update) update = decode_machine_update(value.update);
           install_failure =
             typeof value.install_failure === 'string' ? value.install_failure : null;
-          capabilities = {
-            can_sign_in: value.can_sign_in === true,
-            reports_allowance_usage: value.reports_allowance_usage === true,
-          };
+          capabilities = capabilities_of(value);
           const kept = runtime.backend_state?.keep_machine_capabilities(
             machine_id,
             snapshot.backend_key,
@@ -261,6 +259,29 @@ function selected_account(
   if ('refusal' in answer) throw new HttpError(409, answer.refusal);
   return account_id === program ? {} : answer;
 }
+const capabilities_of = (value: Record<string, unknown>) => ({
+  can_sign_in: value.can_sign_in === true,
+  reports_allowance_usage: value.reports_allowance_usage === true,
+});
+/** Asks a machine what a program can do there. The card is first, because it says if Usage covers it. */
+export async function learn_capabilities(
+  runtime: BackendHttpRuntime,
+  machine_id: string,
+  backend_key: BackendInstanceId,
+): Promise<void> {
+  await runtime.machine_catalog(machine_id)?.snapshot(backend_key, { account_id: backend_key });
+  const source = runtime.backend_state?.capability_source(machine_id, backend_key);
+  const value = await runtime
+    .machine_backends?.(machine_id)
+    ?.request({ backend_key, operation: 'capabilities' });
+  if (value)
+    runtime.backend_state?.keep_machine_capabilities(
+      machine_id,
+      backend_key,
+      capabilities_of(value),
+      source,
+    );
+}
 /** A machine that cannot answer for one backend fails that backend's refresh, not the request. */
 async function machine_usage_refresh(
   runtime: BackendHttpRuntime,
@@ -289,7 +310,10 @@ async function machine_usage_refresh(
     );
     return {
       backend_key,
-      outcome: 'failed',
+      outcome:
+        error instanceof HttpError && error.message === ACCOUNT_NOT_SIGNED_IN
+          ? 'unauthenticated'
+          : 'failed',
       detail:
         error instanceof HttpError
           ? error.message

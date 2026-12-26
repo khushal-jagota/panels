@@ -9,6 +9,7 @@ import { read_json_input } from '../../cli/input.ts';
 import type { ConnectionAccount, ConnectionTool } from '../../shared/connections.ts';
 import { MAXIMUM_FILE_BYTES, SERVICE_CALL_SECONDS } from '../configuration.ts';
 import type { ActionAnswer, SignInAsked } from '../contracts.ts';
+import type { DraftAnswer } from '../drafts/index.ts';
 import type { FilePartReceived } from '../files/index.ts';
 import { FILE_PART_BYTES } from '../../files/contracts.ts';
 
@@ -129,6 +130,17 @@ export async function run_service_command(inv: Invocation): Promise<CommandResul
       return await run(inv, null);
     case 'file':
       return await send_file(inv);
+    case 'draft': {
+      const saved = (await send(inv, 'POST', '/api/connections/drafts', {
+        json_body: {
+          account: v.account,
+          tool: v.tool,
+          input: await read_json_input(inv, 'tool input'),
+        },
+      })) as DraftAnswer;
+      if (saved.state === 'waits') return emit_text(saved, v.as_json, saved.card_id);
+      return { ...emit_text(saved, v.as_json, saved.reason), exit_code: 1 };
+    }
     case 'request': {
       const asked = (await send(inv, 'POST', '/api/connections/sign-in-requests', {
         json_body: { service: v.service, reason: v.reason },

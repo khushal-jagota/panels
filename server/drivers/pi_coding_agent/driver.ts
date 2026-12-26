@@ -53,6 +53,7 @@ export const pi_driver: AgentDriver<null> = {
     },
     // The login is in `auth.json`.
     accounts: 'several',
+    access: { modes: { detail: 'It cannot ask.', acts: 'free' } },
     launcher_environment_names: ['PLAN_PI_EXECUTABLE'],
     reserved_environment_prefixes: ['PI_'],
     cli_floor: {

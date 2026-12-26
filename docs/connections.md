@@ -20,7 +20,7 @@ Connections holds the logins and keys that people and agents use for outside ser
 - **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it. `suggested.ts` beside it holds the order that a person sees first. The icons are two pictures in `assets/connections/`, one for each theme, and the list says where each icon is in them.
 - **The screens.** Settings, Connections is `ConnectionSettings.svelte`. `connections/SavedKeys.svelte` is its "Keys" part. It shows names, and never a saved value. `connections/ConnectSheet.svelte` is the one sheet that connects a service or signs an account in again, from any screen.
 - **The iPhone app.** It has the same page, sheet, cards and sidebar card as the web. [The app’s README](../ios/README.md) says how.
-- **The commands.** `panels service` lists accounts and tools, runs a tool and asks for a sign-in. `panels credential` lists the names of saved keys, asks for a key and renames one.
+- **The commands.** `panels service` lists accounts and tools, runs a tool, saves a draft and asks for a sign-in. `panels credential` lists the names of saved keys, asks for a key and renames one.
 
 ```
  agent ── panels service run ──► permissions ─ permit ─► connector ──► service
@@ -45,7 +45,7 @@ A tool of an MCP address counts as reading or changing only if the service says 
 
 `connector/tool_effect.ts` is the one place that says what a tool does. The connector marks some tools as reading that change something, and that file corrects them. A test fails when an update of the connector brings another tool with a doubtful mark. Then look at each tool that `tools/doubtful_reads.ts` prints, correct it or save it as looked at.
 
-A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies about a file. A script in a request must be a file with its full path, so no request can name a script that the home runs itself, such as a chart script. The permissions of the account list each approved script, and the User can take an approval back with "Ask again".
+A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. `server/command_approvals/` stores it. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies about a file. A script in a request must be a file with its full path, so no request can name a script that the home runs itself, such as a chart script. The permissions of the account list each approved script, and the User can take an approval back with "Ask again".
 
 An approval covers everything or only reading. For a script of an agent, "only reading" lets the tools run that say they read. It blocks all else, also under "No permissions". An approval on a card covers everything.
 
@@ -59,19 +59,29 @@ The User and The Boss can change permissions. Only the User can answer a card. T
 
 A chart script calls `service(account, tool, input)` ([Project measures](measures.md)). It gets the same rule as an agent, so a reading tool runs with no ask. If the script needs something that asks, its run fails with the reason, and one card appears in the chat of the agent that asked for the run. After the answer, the agent runs it again. A daily run has no chat, so it fails and says that an agent must run the script first.
 
-**Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. The usual Dangerous mode does not cover connections.
+**Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. Dangerous mode for the agents and the modes of the agent programs do not cover connections.
 
 ## Ready-made checks
 
 The connector has 14 checks that say what is new in a service since a starting point, for example new mail in Gmail. They stand in the list of tools with a name that starts with `check:`, and they count as reading. The input has `config` and `checkpoint`, and the answer has `events`, the next `checkpoint` and `hasMore`. The first call, without a checkpoint, gives only a starting point. A check is a line of its own in the permissions of the account. So if a person turns a tool such as "read messages" to Off, the check for new mail still gives the text of new mail until its own line is Off. The code is `connector/checks.ts`.
 
-A caller of `run` can say `only_reads`. Then each tool that does not say that it reads is refused, also under "No permissions" and in Dangerous mode. If the account is signed out, `run` answers with the code `signed_out`, also when the home knew it before.
+A caller of `run` can say `only_reads`. Then each tool that does not say that it reads is refused, also under "No permissions" and in Dangerous mode for connections. If the account is signed out, `run` answers with the code `signed_out`, also when the home knew it before.
 
 ## Cards and late answers
 
 Each card brings its own words from `server/connections/cards/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.
 
 A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. A `git push` is different, because the home does not have the files. The agent hears that it can do the same again, and that fits only the same request, one time. If the connector stops in the middle, or the home has a fault after the action began, the card says that the outcome is not known, and the home does not try again. If the fault came before, the card says that nothing was done.
+
+## Drafts
+
+A draft is one request that an agent saves and the User sends. `panels service draft <account> <tool> --input-json <file>` saves it and prints its ID. Nothing goes out, no permission is asked and no card appears. A Worker files the ID as [a proposal that the User sends](tickets.md#an-email-as-a-proposal).
+
+Only the User sends a draft, and the press is the approval. So "Ask" does not ask again. A tool that is Off, an account that is signed out and a backup that is not settled stop the press, and the draft stays. The home checks the input against the rules of the tool when the agent saves it, so a draft that the tool always refuses does not reach the User. It does this only for tools in the catalog of the connector. The rules of an outside MCP server can hold a pattern that never ends, so the home does not run them. The input is then fixed. The home keeps its own copy of each file, because the connector keeps a file for one day only. The copies go when the draft is sent or dropped.
+
+A draft goes out one time. It is "sending" in the database before the request leaves. If the service refuses it, the draft failed, and Send again makes the next draft of the same request. If no clear answer comes, or the home stops in the middle, the state is "unknown", and the home never tries again by itself. If the database cannot save the result, the home tries that write again, and at last the state is "unknown". If the account changes to another person or is disconnected, the draft ended. The draft also keeps who signed in when the agent saved it. Its permit is good only for that person, by the same rule as every other permit. If the account belongs to another person at the press, or when the request is about to leave, nothing goes out and the draft ended. A draft that no proposal takes is dropped after a day.
+
+Drafts are rows of `connection_cards` with a body of their own, and no query for cards finds one. The code is in `server/connections/drafts/`.
 
 ## A program of ours
 
@@ -135,7 +145,7 @@ Both sides ask the same rule (`permissions/logic/decide.ts`) and act through the
 
 **How it stays fresh.** Each accepted lease brings the hash of the copy that the machine must have. If it differs, the machine gets the new copy at once. The copy is encrypted, with its key beside it, as at the home. It lives for 7 days after the last contact. The machine looks at its age at each start and one time each hour. A removed machine deletes it as soon as the home says that it is removed, also if the machine keeps work that is not pushed. The home remembers which accounts each machine has (`connection_copies`), also after the machine is lost, so Settings → Machines can name them. The home renews those logins early, so they work for long after it goes away.
 
-**What waits for the home.** An action that asks the User, a file for a tool, a login that ended, a service that signs each call with the secret of its setup, and a machine whose connector or list of services is another one than at the home. Nothing is done, and the agent hears why. When the home is back, it tells each waiting conversation one time for each account, and the agent then does it again. The home does no late action itself. The command of a stage has no chat, so it only fails and says why.
+**What waits for the home.** Each request of an agent that [asks first](conversations.md#the-modes-of-an-agent-program), an action that asks the User, a file for a tool, a login that ended, a service that signs each call with the secret of its setup, and a machine whose connector or list of services is another one than at the home. Nothing is done, and the agent hears why. When the home is back, it tells each waiting conversation one time for each account, and the agent then does it again. The home does no late action itself. The command of a stage has no chat, so it only fails and says why.
 
 **When no answer came back.** A request that only reads goes out again with the copy. A change does not, because it can have happened. If a home goes silent in the middle of a request and no bytes move, the machine notices it after 10 to 30 seconds. If the home stops, it notices at once.
 
@@ -199,7 +209,7 @@ The logins are in `connections/` beside the database, encrypted with the key in 
 
 The same key seals the values of the saved keys. If the key is lost, a saved key keeps its name and its fields, and each value shows that it is needed again. A new request for the same name fills it.
 
-A [backup](backups.md) holds the encrypted logins and not the key. A restore by hand keeps the logins that are on the home if the present key opens them, because a service can have replaced those in the backup. An update that goes back takes the copy from its own backup, because the older connector cannot always read what the newer one wrote. After a restore, the home checks every account by itself, and an account waits for its check before its first use. An account without a login that works shows "Signed out". Requests that waited in the backup end, because the User can have answered them later. The check also settles each login that no account names. If the service says that it is the person of a signed-out account, that account takes it. If not, the home removes it. The home does not do this during a sign-in.
+A [backup](backups.md) holds the encrypted logins and not the key. A restore by hand keeps the logins that are on the home if the present key opens them, because a service can have replaced those in the backup. An update that goes back takes the copy from its own backup, because the older connector cannot always read what the newer one wrote. After a restore, the home checks every account by itself, and an account waits for its check before its first use. The restore leaves the mark for this before it replaces the database, so a stop in the middle does not lose it. On a new computer it makes the folder for that. An account without a login that works shows "Signed out". Requests that waited in the backup end, because the User can have answered them later. The check also settles each login that no account names. If the service says that it is the person of a signed-out account, that account takes it. If not, the home removes it. The home does not do this during a sign-in.
 
 A new sign-in and this check remove an old login only from the home. They do not tell the service, because a service such as Google then ends each login of that person. "Disconnect" tells the service, except when another account is the same person.
 

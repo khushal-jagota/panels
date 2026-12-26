@@ -354,6 +354,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Give a file to the home for a tool. Put the printed object in the input of the tool. A file that a tool gives back has a link for `panels file get`.',
     [argument('path', '<FILE>', readable_path('file', true), {}), json_output()],
   );
+  command(
+    'service draft',
+    'Save one email for a proposal. Nothing goes out. File the printed ID as the proposal text. Then the User reads the email there and presses Send.',
+    [SERVICE_ACCOUNT(), argument('tool', '<TOOL>', text, {}), json_input(), json_output()],
+  );
   command('service request', 'Ask the User to connect a service or to sign in again.', [
     argument('service', '<SERVICE>', text, {}),
     option('reason', '--reason <TEXT>', text, {
@@ -1498,6 +1503,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description:
           'Say that you read the note of the last decision, by the number of its proposal. Needed only for a note that came during your turn.',
       }),
+      option('card', '--card <FILE>', readable_file, {
+        description:
+          'Design the card of this proposal, on a Stage that lets its Worker do so. The JSON file holds "structure" and "design". See panels structure schema --for proposal.',
+      }),
       json_output(),
     ]),
     { audience: 'worker' },
@@ -1635,7 +1644,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Say which parts the proposal of a Stage has, and how its card looks.',
     'data',
   );
-  command('structure schema', 'Show how to write a structure and a design.', [json_output()]);
+  command('structure schema', 'Show how to write a structure and a design.', [
+    option('for', '--for <WHAT>', choice(['stage', 'proposal']), {
+      description:
+        'stage: one look for each proposal of a Stage. proposal: the look of the one that you file now.',
+      default: 'stage',
+    }),
+    json_output(),
+  ]);
   command(
     'structure preview',
     'Check a structure file, draw its card on web and phone, and show the text for the agent.',
@@ -1643,7 +1659,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       json_input(),
       option('content', '--content <FILE>', readable_file, {
         description:
-          'Fill the card with this proposal text. Its files count from its folder. Default: sample content.',
+          'Fill the card with this proposal text. Its files count from its folder, and artifacts/ is the one of your Ticket. Default: sample content.',
       }),
       out_folder(),
       json_output(),

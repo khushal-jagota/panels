@@ -35,6 +35,9 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'keys/requests/service.ts': /^server\/core\/server_services\.ts$/,
   'keys/routes.ts': /^server\/areas\.ts$/,
   'keys/requests/data.ts': /^server\/areas\.ts$/,
+  'drafts/index.ts': null,
+  'drafts/data.ts': /^server\/areas\.ts$/,
+  'testing/stand_in_door.ts': /^server\/draft_proposals\/testing\//,
   'cards/data.ts': /^server\/areas\.ts$/,
   'copies.ts': /^server\/(?:app\.ts$|cloud\/data\.ts$|executor\/app_transport\.ts$|machines\/)/,
   'request.ts': /^server\/executor\/machine\/ipc\//,
@@ -47,14 +50,13 @@ const connection_path = /['"`][^'"`\s]*\bconnections\/([\w/.-]+\.ts)['"`]/;
 const connector_package = /['"`]@oomol-lab\/open-connector/;
 /** `areas.ts` puts two of these records into the conversations, and has no SQL. */
 const connection_tables =
-  /\bconnection_(?:accounts|copies|tool_choices|script_approvals|permission_changes|cards|card_delivery_attempts|files|dangerous_mode|store|keys|key_values|keys_to_move|key_requests|key_request_delivery_attempts|private_texts)\b/;
+  /\bconnection_(?:accounts|copies|tool_choices|permission_changes|cards|card_delivery_attempts|files|dangerous_mode|store|keys|key_values|keys_to_move|key_requests|key_request_delivery_attempts|private_texts)\b/;
 const connection_table_owners =
   /^server\/(?:areas\.ts$|connections\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;
 const connector_owners =
   /^server\/connections\/(?:connector\/|accounts\/|act\.ts$|replica\/machine\.ts$|service\.ts$|compose\.ts$|testing\/(?:connector_borders|plain_addresses)\.ts$)/;
-const permission_tables =
-  /\bconnection_(?:tool_choices|script_approvals|permission_changes|dangerous_mode)\b/;
+const permission_tables = /\bconnection_(?:tool_choices|permission_changes|dangerous_mode)\b/;
 const permission_table_owners =
   /^server\/(?:connections\/permissions\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 /** For one line, or for one whole import that has more lines. */
@@ -118,7 +120,7 @@ export function native_style_findings(diff: string): Finding[] {
       add('Keep Python path, integer and whitespace compatibility at the executor wire boundary.');
     if (goes_around_connections(path, text, imported))
       add(
-        'Go through Connections: run or use in service.ts, SavedKeys in keys/index.ts, waiting.ts, connected.ts or home_files.ts.',
+        'Go through Connections: run or use in service.ts, drafts/index.ts, SavedKeys in keys/index.ts, waiting.ts, connected.ts or home_files.ts.',
       );
     if (fake_python_error_name.test(text))
       add('Use native error classes instead of Python error-name assignments or branches.');

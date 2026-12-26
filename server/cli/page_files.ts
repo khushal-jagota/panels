@@ -1,24 +1,30 @@
 /** Send the HTML files that a page shows, before the page. */
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { file_address } from '../files/cli/links.ts';
+import { file_address, is_of_another } from '../files/cli/links.ts';
 import { read_served_file } from '../files/cli/index.ts';
 import { ARTIFACTS_DIRECTORY } from '../files/logic/ticket_folder.ts';
 import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
 import type { Invocation } from './contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { pack_page } from './pack_page.ts';
+import { write_temporary_file } from './temporary_file.ts';
 
-/** A path on this machine. `artifacts/name` stands in this folder or in one above it. */
-function local_file(file: string): string | null {
+/**
+ * A path on this machine. `artifacts/name` stands in this folder or in one above it, but not in the
+ * folder of another agent: that file has a link.
+ */
+function local_file(holder: Holder, file: string): string | null {
   if (file.startsWith('/files/')) return null;
   if (isAbsolute(file)) return existsSync(file) ? file : null;
   if (!file.startsWith(`${ARTIFACTS_DIRECTORY}/`)) return null;
   for (let folder = process.cwd(); ; folder = dirname(folder)) {
-    if (existsSync(join(folder, file))) return join(folder, file);
+    const found = join(folder, file);
+    if (existsSync(found))
+      return is_of_another(found, files_prefix(holder).slice('/files/'.length)) ? null : found;
     if (dirname(folder) === folder) return null;
   }
 }
@@ -52,7 +58,7 @@ export async function packed_page(
   file: string,
   missing: Set<string>,
 ): Promise<{ name: string; html: string } | null> {
-  const local = local_file(file);
+  const local = local_file(holder, file);
   const address = address_of(holder, file, local);
   if (!address) return null;
   /** A file beside the page comes from this machine, because the home can have an older one. */
@@ -88,7 +94,7 @@ export async function send_page_files(
   const temporary = await mkdtemp(join(inv.environment.TMPDIR || tmpdir(), 'panels-page-'));
   try {
     for (const file of html_files(page)) {
-      const address = address_of(holder, file, local_file(file));
+      const address = address_of(holder, file, local_file(holder, file));
       // The home has this copy already.
       if (address?.startsWith(prefix) && filed_reference(address.slice(prefix.length))) continue;
       const packed = await packed_page(inv, holder, file, missing);
@@ -96,9 +102,7 @@ export async function send_page_files(
         files[file] = null;
         continue;
       }
-      const folder = await mkdtemp(join(temporary, 'file-'));
-      const path = join(folder, packed.name);
-      await writeFile(path, packed.html);
+      const path = await write_temporary_file(temporary, 'file-', packed.name, packed.html);
       [files[file]] = (await upload_message_files(inv, holder, randomUUID(), [path])) as [string];
     }
   } finally {

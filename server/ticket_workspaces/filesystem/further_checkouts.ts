@@ -19,7 +19,7 @@ import {
   recover_published_checkout,
   validate_clone,
 } from './checkout_recovery.ts';
-import { admit, entry_stat, git, json, token, workspace_identity, write_json } from './shared.ts';
+import { admit, entry_stat, git, json, token, workspace_identity, write_marker } from './shared.ts';
 
 /** The record goes when the main checkout is back, so the marker takes the further ones first. */
 export async function keep_recorded_further(root: string): Promise<void> {
@@ -31,7 +31,7 @@ export async function keep_recorded_further(root: string): Promise<void> {
   const marker = await json<WorkspaceMarker>(path);
   const record = await read_checkout_record(root, marker);
   if (!record?.further) return;
-  await write_json(path, { ...marker, further: { ...record.further, ...marker.further } });
+  write_marker(path, { ...marker, further: { ...record.further, ...marker.further } });
 }
 
 /** So that a clone under a lock finds its mirror. A failure shows in that clone. */
@@ -61,7 +61,7 @@ export async function prepare_further_checkouts(
     if (!(await entry_stat(join(root, item.name)))) made.push(item.name);
     const checkout = await prepare(root, ticket_id, marker, item, repository, options);
     if (checkout !== null)
-      await write_json(path, { ...marker, further: { ...marker.further, [item.name]: checkout } });
+      write_marker(path, { ...marker, further: { ...marker.further, [item.name]: checkout } });
   }
   // Code that names its neighbor by its repository name, such as `../shop-app`, finds it.
   const link = repository.name === undefined ? null : join(root, repository.name);

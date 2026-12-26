@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { fixture } from '../tests/ticket_fixture.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { OWNER, PlannerError } from '../core/contracts.ts';
 import { read_skill, save_skill } from './service.ts';
 import { render_new_skill } from './logic.ts';
 import { save_worker_type_definition } from '../worker_settings/service.ts';
@@ -141,7 +141,11 @@ test('incomplete publication preserves the committed source and identifies file 
     worker_profile: { ...preset.worker_profile, specialist_skill: 'example-type' },
   };
   try {
-    save_worker_type_definition(database, definition, null, { now: 3, database_parent: path });
+    save_worker_type_definition(database, definition, null, {
+      now: 3,
+      database_parent: path,
+      author: OWNER,
+    });
   } catch (e) {
     error = e;
   }

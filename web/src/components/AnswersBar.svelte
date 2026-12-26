@@ -36,7 +36,7 @@
 <div class="answers" data-answers-bar>
   {#if error}<ErrorLine error={{ message: error }} />{/if}
   <div class="going" role="status">{#if sent}Sent{:else if answers.text}<AnswersText text={answers.text} />{:else}No answers yet{/if}</div>
-  <Button variant="primary" data-send-answers disabled={sending || sent || answers.count === 0} {...seen.press} onclick={(event) => void send(event)}>Send answers</Button>
+  <Button variant="primary" data-send-answers disabled={sending || sent || answers.count === 0 || answers.waits} {...seen.press} onclick={(event) => void send(event)}>Send answers</Button>
 </div>
 
 <style>

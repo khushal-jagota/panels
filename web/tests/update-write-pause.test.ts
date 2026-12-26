@@ -217,6 +217,10 @@ it("keeps a refused action in the handoff when renderer replacement aborts its c
     secret.abort(new Error("renderer replaced"));
     await expect(credential).rejects.toThrow("renderer replaced");
   }
+  // An email must not go out hours after the press.
+  const send = await clientFetch("/api/tickets/t_1/drafts/send", { method: "POST", body: "{}" });
+  expect((await send.json()).error).toMatchObject({ code: "update_in_progress", message: expect.stringContaining("Nothing was sent") });
+  expect(request).not.toHaveBeenCalled();
   expect(retainRefusedWrite).not.toHaveBeenCalled();
   vi.mocked(isUpdateScreenReplacement).mockReturnValue(false);
   observeUpdateAdmission(status(), false);

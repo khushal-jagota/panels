@@ -34,9 +34,16 @@ export const isWholePage = (html: string): boolean => /^\s*(?:<!--(?:(?!-->)[^])
 /** The height of a whole page counts the margin of its last element. */
 const WHOLE_PAGE_CSS = "body{display:flow-root}";
 
+/** What stands before the HTML of the writer. */
+export const frameStart = (themeCss: string, holds: "part" | "design" | "page"): { attributes: string; styles: string } => ({
+  attributes: holds === "part" ? "" : ` data-panels-${holds}`,
+  styles: `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss}}</style>`,
+});
+
 export function frameDocument(html: string, themeCss: string, holds: "part" | "design" | "page"): string {
-  return `<!doctype html><html${holds === "part" ? "" : ` data-panels-${holds}`}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="viewport" content="width=device-width">` +
-    `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss}}</style><script>${script}\n${staysStillScript}\n${answersScript}</script>${html}`;
+  const { attributes, styles } = frameStart(themeCss, holds);
+  return `<!doctype html><html${attributes}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="viewport" content="width=device-width">` +
+    `${styles}<script>${script}\n${staysStillScript}\n${answersScript}</script>${html}`;
 }
 
 export type FrameMessage =
@@ -81,6 +88,8 @@ export type FrameAct = {
   /** True only if a pointer went down and up on this button. Enter, Space and a label can come from
    *  a focus that the HTML moved, so an action that creates or sends something asks first. */
   direct: boolean;
+  /** The page of an agent that asks first. The page around the frame says it. */
+  closed?: boolean;
   /** The place of the button in the frame. */
   at: { left: number; top: number; width: number; height: number };
 };

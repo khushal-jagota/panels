@@ -1,5 +1,6 @@
 <script lang="ts">
   import { USER_ANSWER, USER_PERMISSION } from "../../../../server/tickets/logic/status_presentation";
+  import { command_note } from "../../../../server/shared/commandNote";
   import LinkedText from "../LinkedText.svelte";
   import type { Snippet } from "svelte";
   import AskShell from "./AskShell.svelte";
@@ -46,6 +47,7 @@
     ? askQuestionChoices(ask).map((choice) => ({ ...choice, emphasis: "option" as const }))
     : permissionAnswerRows(ask));
   let detail = $derived(readableConversationDetail(ask.detail));
+  let commandNote = $derived(shape === "question" ? null : command_note(ask.detail));
   let detailPieces = $derived(detail === null ? [] : detail.split(/([ \n]+)/).filter(piece => piece !== ""));
   let tiles = $derived(rows);
   let eyebrow = $derived(shape === "question" ? USER_ANSWER : USER_PERMISSION);
@@ -85,6 +87,9 @@
   data-conversation-ask={ask.askId}
   data-conversation-ask-shape={shape}
 >
+  {#if commandNote}
+    <p class="c2-ask-from-app" data-conversation-ask-from-app><strong>Regular Staff:</strong> {commandNote}</p>
+  {/if}
   {#if shape !== "question" && detail}
     <pre class="c2-ask-detail" data-conversation-ask-detail>{#each detailPieces as piece, index (index)}{#if /^[ \n]+$/.test(piece)}{piece}{:else}<span class="c2-ask-word">{piece}</span>{/if}{/each}</pre>
   {/if}
@@ -144,6 +149,11 @@
     font: var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono);
     white-space: pre-wrap;
     overflow-wrap: normal;
+  }
+  .c2-ask-from-app {
+    margin: 0 0 var(--cv-s3);
+    color: var(--cv-t1);
+    font: var(--cv-weight-body) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font);
   }
   .c2-ask-word { white-space: pre; }
   .c2-ask-raw-toggle { margin: var(--cv-s2) 0 0 calc(var(--cv-s2) * -1); }

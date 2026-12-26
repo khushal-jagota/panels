@@ -941,6 +941,7 @@ test('a queued Ticket creation and proposal each record once in the chat that as
           ticket_id,
           ticket_title: ticket.title,
           field_label: ticket.workflow.fields.find((each) => each.id === field)!.label,
+          text: 'The plan',
         },
       ],
     );

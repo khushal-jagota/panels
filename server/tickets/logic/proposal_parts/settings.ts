@@ -1,6 +1,6 @@
 /** Read what an author writes on a stage: its structure and its design. Names every mistake at once. */
 import { is_record } from '../../../core/records.ts';
-import type { ItemsPart, ProposalPart, StageDesign } from './contracts.ts';
+import type { ItemsPart, PartValue, PartValues, ProposalPart, StageDesign } from './contracts.ts';
 import { DESIGN_LIMIT_BYTES, type ProposalStructure } from './contracts.ts';
 import type { PartProblem } from './text.ts';
 
@@ -13,10 +13,11 @@ const KIND_KEYS: Record<ProposalPart['kind'], readonly string[]> = {
   file: [],
   html: [],
   anything: [],
+  draft: [],
   items: ['min', 'max', 'parts'],
 };
 const KINDS = Object.keys(KIND_KEYS);
-const NOT_IN_ITEMS = ['items', 'anything'];
+const NOT_IN_ITEMS = ['items', 'anything', 'draft'];
 const PART_KEYS = ['id', 'kind', 'label', 'guidance', 'optional'];
 /** The arrangements of the standard look, by kind. */
 const ARRANGEMENTS: Partial<Record<ProposalPart['kind'], readonly string[]>> = {
@@ -72,6 +73,15 @@ function read_parts(raw: unknown, where: string, inside_items: boolean, report: 
         report(at, `needs ${key}: a list of ${least} or more texts.`);
       else if (names.some((name) => name.includes('|')) || new Set(names).size < names.length)
         report(at, `${key} must be different texts without "|".`);
+    }
+    if (kind === 'draft') {
+      if (index < raw.length - 1 || part.optional)
+        report(at, 'must be the last part of its stage, and not optional.');
+      // The User could choose something on the card that the message does not say.
+      if (
+        raw.some((other) => is_record(other) && ['html', 'anything'].includes(String(other.kind)))
+      )
+        report(at, 'cannot stand beside a part of the kind html or anything.');
     }
     if (kind === 'items') read_parts(part.parts, `${at}.parts`, true, report);
   });
@@ -166,6 +176,140 @@ function read_template(html: string, structure: ProposalStructure, report: Repor
   for (const { id } of scopes.slice(1)) report(where, `{{#${id}}} is not closed. Add {{/${id}}}.`);
 }
 
+interface Mark {
+  readonly sign: string;
+  readonly id: string;
+  readonly is_part: boolean;
+  /** In a comment, or in the `alt` of a picture. The reader sees neither. */
+  readonly is_unseen: boolean;
+}
+function read_marks(html: string): Mark[] {
+  const unseen = [...html.matchAll(/<!--[^]*?(?:-->|$)|\salt\s*=\s*(?:"[^"]*"|'[^']*')/gi)].map(
+    ({ index, 0: text }) => [index, index + text.length] as const,
+  );
+  return [...html.matchAll(TEMPLATE_MARK), ...html.matchAll(TEMPLATE_PART)]
+    .sort((a, b) => a.index - b.index)
+    .map((mark) => {
+      const is_part = mark[0].startsWith('<');
+      return {
+        sign: is_part ? '' : mark[1]!,
+        id: is_part ? mark[1]! : mark[2]!,
+        is_part,
+        is_unseen: unseen.some(([from, to]) => from < mark.index && mark.index < to),
+      };
+    });
+}
+
+/** The kinds that `{{id}}` alone can show. The card leaves it empty for the others. */
+const SHOWN_BY_A_NAME: readonly ProposalPart['kind'][] = ['text', 'number', 'choice', 'file'];
+
+const standard_look = (part: ProposalPart) => `<part name="${part.id}"></part>`;
+/** What to write in the HTML, so that the card shows a part. */
+function how_to_show(part: ProposalPart, names: readonly string[]): string {
+  if (SHOWN_BY_A_NAME.includes(part.kind)) return `{{${part.id}}}`;
+  if (!names.length) return standard_look(part);
+  const inside = names.map((name) =>
+    name === 'file' && part.kind === 'images' ? '<img src="{{file}}">' : `{{${name}}}`,
+  );
+  return `{{#${part.id}}} ${inside.join(' ')} {{/${part.id}}} or ${standard_look(part)}`;
+}
+
+/** The rows of a table or the pictures: what each one holds, by the name that shows it. */
+function named_rows(part: ProposalPart, value: PartValue): Readonly<Record<string, string>>[] {
+  if (part.kind === 'table')
+    return (value as readonly (readonly string[])[]).map((row) =>
+      Object.fromEntries(part.columns.map((name, cell) => [name, row[cell] ?? ''])),
+    );
+  if (part.kind === 'images')
+    return (value as readonly { caption: string; path: string }[]).map(({ caption, path }) => ({
+      file: path,
+      caption,
+    }));
+  return [];
+}
+
+/**
+ * The filled parts that the HTML of a design does not show, each with what to write.
+ * `flats.rent` is a part of an item, and `costs.Price` a column of a table. It follows the same rules as `fillDesign` in the web app.
+ */
+export function parts_not_drawn(
+  html: string,
+  structure: ProposalStructure,
+  values: PartValues,
+): string[] {
+  return missing_parts(read_marks(html), structure, values).map(
+    ([id, write]) => `${id} (write ${write})`,
+  );
+}
+
+function missing_parts(
+  marks: readonly Mark[],
+  parts: ProposalStructure,
+  values: PartValues,
+): [id: string, write: string][] {
+  const drawn = new Set<string>();
+  const in_items = new Map<string, Mark[]>();
+  const key = (part_id: string, row: number, name: string) => JSON.stringify([part_id, row, name]);
+  /** `names` come from the rows and the pictures around the marks. */
+  type Names = ReadonlyMap<string, { readonly key: string; readonly is_filled: boolean }>;
+  const read = (some: readonly Mark[], names: Names) => {
+    for (let at = 0; at < some.length; at++) {
+      const { sign, id, is_part, is_unseen } = some[at]!;
+      const part = parts.find((one) => one.id === id);
+      if (!sign) {
+        if (is_unseen) continue;
+        if (!is_part && names.has(id)) drawn.add(names.get(id)!.key);
+        else if (part && (is_part || SHOWN_BY_A_NAME.includes(part.kind))) drawn.add(id);
+        continue;
+      }
+      const from = at + 1;
+      for (let depth = 1; depth && ++at < some.length;)
+        if (some[at]!.sign) depth += some[at]!.sign === '/' ? -1 : 1;
+      const inside = some.slice(from, at);
+      const is_filled = values[id] !== undefined || !!names.get(id)?.is_filled;
+      if (is_filled !== (sign === '#')) continue;
+      if (sign === '#' && part?.kind === 'items')
+        in_items.set(id, [...(in_items.get(id) ?? []), ...inside]);
+      else if (sign === '#' && (part?.kind === 'table' || part?.kind === 'images')) {
+        named_rows(part, values[id]!).forEach((row, number) => {
+          const own = Object.entries({ ...row, number: `${number + 1}` }).map(
+            ([name, text]) =>
+              // The number of a row takes the place of a column with the same name.
+              [
+                name,
+                { key: name === 'number' ? '' : key(id, number, name), is_filled: !!text },
+              ] as const,
+          );
+          read(inside, new Map([...names, ...own]));
+        });
+      } else read(inside, names);
+    }
+  };
+  read(marks, new Map());
+  return parts.flatMap((part): [string, string][] => {
+    const value = values[part.id];
+    if (value === undefined || drawn.has(part.id)) return [];
+    if (part.kind === 'table' || part.kind === 'images') {
+      const rows = named_rows(part, value);
+      const filled = Object.keys(rows[0] ?? {}).filter((name) => rows.some((row) => row[name]));
+      const hidden = filled.filter((name) =>
+        rows.some((row, number) => row[name] && !drawn.has(key(part.id, number, name))),
+      );
+      if (filled.length && hidden.length === filled.length)
+        return [[part.id, how_to_show(part, filled)]];
+      return hidden.map((name) => [`${part.id}.${name}`, how_to_show(part, [name])]);
+    }
+    if (part.kind !== 'items') return [[part.id, how_to_show(part, [])]];
+    const missing = (value as readonly PartValues[]).flatMap((item) =>
+      missing_parts(in_items.get(part.id) ?? [], part.parts, item),
+    );
+    return [...new Map(missing)].map(([id, write]) => [
+      `${part.id}.${id}`,
+      `{{#${part.id}}} ${write} {{/${part.id}}}`,
+    ]);
+  });
+}
+
 const TAG_REST = `(?:"[^"]*"|'[^']*'|[^'"<>])*>`;
 /** Comments first, so that a script inside one does not count. */
 const CODE_PLACES = new RegExp(
@@ -204,6 +348,8 @@ const SHA256 = /^[0-9a-f]{64}$/;
 export const names_saved_design = (html: string) => SHA256.test(html);
 
 function read_design(raw: unknown, structure: ProposalStructure, report: Report) {
+  if (structure.at(-1)?.kind === 'draft')
+    return report('design', 'A message that the User sends has its own look.');
   if (!is_record(raw) || Object.keys(raw).length !== 1 || !('layout' in raw || 'html' in raw))
     return report('design', 'must be {"layout": [...]} or {"html": "@card.html"}.');
   if ('layout' in raw) return read_layout(raw.layout, structure, report);
@@ -238,6 +384,40 @@ function read_design(raw: unknown, structure: ProposalStructure, report: Report)
   read_template(html, structure, report);
 }
 
+/** The Worker designs each card. The author says no more about the look. */
+const is_by_worker = (design: unknown) =>
+  is_record(design) && design.by === 'worker' && Object.keys(design).length === 1;
+
+/** What a Worker sends to design one proposal. A key that it leaves out stays as it is. */
+export interface WorkerCard extends Omit<StageSettings, 'design'> {
+  /** Null is the standard look. */
+  readonly design?: StageDesign | null;
+}
+export function read_worker_card(
+  raw: unknown,
+  /** The parts that the author gave the stage, or that an earlier proposal brought. */
+  now: { readonly structure?: ProposalStructure; readonly parts_are_fixed: boolean },
+): { card: WorkerCard; problems: readonly PartProblem[] } {
+  const problems: PartProblem[] = [];
+  const report: Report = (where, what) => void problems.push([where, what]);
+  if (!is_record(raw)) report('card', 'must be an object.');
+  const card = (is_record(raw) ? raw : {}) as WorkerCard;
+  unknown_keys(card, ['structure', 'design'], 'card', report);
+  const structure = card.structure ?? now.structure;
+  if (card.structure !== undefined && now.parts_are_fixed)
+    report('structure', 'this Stage has its own parts. Send only a design.');
+  else if (!structure) report('structure', 'is missing. This Stage has no parts, so bring them.');
+  else if (card.structure !== undefined) read_parts(structure, 'structure', false, report);
+  // Only the User can review a message that goes out, so the author of the Stage asks for it.
+  if (
+    Array.isArray(card.structure) &&
+    card.structure.some((part) => is_record(part) && part.kind === 'draft')
+  )
+    report('structure', 'cannot hold the kind draft. Only the author of the Stage can ask for it.');
+  if (!problems.length && card.design != null) read_design(card.design, structure!, report);
+  return { card, problems };
+}
+
 export interface StageSettings {
   readonly structure?: ProposalStructure;
   readonly design?: StageDesign;
@@ -251,7 +431,7 @@ export function read_stage_settings(raw: {
   const report: Report = (where, what) => void problems.push([where, what]);
   const { structure, design } = raw;
   if (structure !== undefined) read_parts(structure, 'structure', false, report);
-  if (design !== undefined) {
+  if (design !== undefined && !is_by_worker(design)) {
     if (structure === undefined) report('design', 'needs a structure on the same stage.');
     // The names in a design mean nothing while the parts have mistakes.
     else if (!problems.length) read_design(design, structure as ProposalStructure, report);

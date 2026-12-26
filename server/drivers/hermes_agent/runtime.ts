@@ -122,6 +122,11 @@ export const { executor, create_instance } = acp_runtime(
       return answer({ models: entries, default_model_id: current, complete: true });
     },
   },
-  { label: hermes_agent_driver.client.label, session_models, check_resume },
+  {
+    label: hermes_agent_driver.client.label,
+    session_models,
+    check_resume,
+    session_mode: ({ mode }) => mode,
+  },
   (env) => [['HERMES_HOME', home(env)]],
 );

@@ -148,7 +148,9 @@
     if (backend) openSheet({ ...backend, id: account.account_id, account, first: false }, "sign_in");
   }
   let noticeError = $state<string | null>(null);
-  const notices = $derived(accounts.data?.removal_notices?.filter(notice => notice.machine_name === machine?.name) ?? []);
+  // A removed machine has no page of its own, so its notices show on each page.
+  const notices = $derived(!machines.data ? [] : accounts.data?.removal_notices?.filter(notice => notice.machine_name === machine?.name
+    || !machines.data.machines.some(listed => listed.name === notice.machine_name)) ?? []);
   async function closeNotice(noticeId: string): Promise<void> {
     noticeError = null;
     try { await closeRemovalNotice(noticeId); } catch (error) { noticeError = errorMessage(error); }

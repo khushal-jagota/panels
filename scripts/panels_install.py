@@ -10,11 +10,6 @@ import platform
 import sys
 import tarfile
 
-# The release names the systems that it accepts, but an old Python cannot come that far.
-# A test holds these names equal to SUPPORTED_PLATFORMS in
-# server/environments/updates/logic/runtime_contract.ts.
-LINUX_SYSTEMS = ("Debian 13", "Ubuntu 24.04", "Ubuntu 26.04")
-LINUX_SYSTEMS_IN_WORDS = ", ".join(LINUX_SYSTEMS[:-1]) + " and " + LINUX_SYSTEMS[-1]
 PROTECTION_SCRIPT = (
     "https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh"
 )
@@ -29,9 +24,7 @@ if sys.version_info < (3, 11) or not hasattr(tarfile, "data_filter"):
             if sys.platform == "darwin"
             else "This Linux system is too old for Regular Staff. Its Python is "
             + platform.python_version()
-            + ", and Regular Staff needs 3.11.8 or newer. It runs on "
-            + LINUX_SYSTEMS_IN_WORDS
-            + "."
+            + ", and Regular Staff needs 3.11.8 or newer."
         )
     )
 
@@ -923,12 +916,33 @@ def extract_bootstrap(archive: Path, destination: Path, digest: str, command: st
         packed.extractall(destination, members=members, filter=safe_member)
 
 
-def check_linux_contract(contract: dict[str, Any]) -> None:
-    """Check loader prerequisites before the download, and before the sealed runtime can start."""
+def linux_release() -> dict[str, str]:
     try:
-        release = platform.freedesktop_os_release()
+        return platform.freedesktop_os_release()
     except OSError:
-        release = {}
+        return {}
+
+
+def tested_linux(contract: dict[str, Any]) -> bool:
+    """A tested system, or one that names a tested system as its base."""
+    release = linux_release()
+    family = release.get("ID_LIKE", "").split()
+    return any(
+        (item["distribution"], item["version"]) == (release.get("ID"), release.get("VERSION_ID"))
+        or (
+            item["distribution"] in family
+            and "codename" in item
+            and item["codename"] == release.get(item["distribution"].upper() + "_CODENAME")
+        )
+        for item in contract["platforms"]
+    )
+
+
+def minimum_glibc(contract: dict[str, Any]) -> str:
+    """The home of a package without this fact updates only on the exact systems that it names."""
+    if "minimum_glibc" in contract:
+        return str(contract["minimum_glibc"])
+    release = linux_release()
     supported = next(
         (
             item
@@ -947,13 +961,22 @@ def check_linux_contract(contract: dict[str, Any]) -> None:
             release[key] for key in ("NAME", "VERSION_ID") if release.get(key)
         ) or "this Linux system"
         raise ValueError(f"Regular Staff does not run on {system}. It runs on {names}.")
+    return str(supported["minimum_glibc"])
+
+
+def check_linux_contract(contract: dict[str, Any]) -> None:
+    """Check loader prerequisites before the download, and before the sealed runtime can start."""
+    minimum = minimum_glibc(contract)
     libc, version = platform.libc_ver()
-    if libc != "glibc" or tuple(map(int, version.split("."))) < tuple(
-        map(int, supported["minimum_glibc"].split("."))
-    ):
+    if libc != "glibc":
         raise ValueError(
-            f"The C library of this system is too old. Regular Staff needs glibc "
-            f"{supported['minimum_glibc']} or newer. Update the system, then run the command again."
+            "This system does not have the C library that Regular Staff needs: "
+            f"glibc {minimum} or newer."
+        )
+    if tuple(map(int, version.split("."))) < tuple(map(int, minimum.split("."))):
+        raise ValueError(
+            f"The C library of this system is too old: glibc {version}. Regular Staff needs glibc "
+            f"{minimum} or newer. Update the system, then run the command again."
         )
     feature_sets = [
         set(line.split(":", 1)[1].split())
@@ -1265,9 +1288,10 @@ def main() -> None:
             if target == "linux":
                 if args.command == "join":
                     linux_node = linux_executor_node(payload, receipt["revision"])
-                check_linux_contract(
-                    json.loads((payload / "manifest.json").read_text())["runtime_contract"]
-                )
+                contract = json.loads((payload / "manifest.json").read_text())["runtime_contract"]
+                check_linux_contract(contract)
+                if not tested_linux(contract):
+                    say("We did not test Regular Staff on this system.")
             environment = release_environment()
             if args.command == "home":
                 node = payload / "node/bin/node"
@@ -1327,7 +1351,8 @@ def main() -> None:
                 if target == "linux":
                     offer_protection()
                 return
-            if target == "linux":
+            # The installer of a newer package does this itself.
+            if target == "linux" and "minimum_glibc" not in contract:
                 turn_on_lingering()
             say("Installing Regular Staff. This takes about a minute.")
             output = HomeInstallerOutput()

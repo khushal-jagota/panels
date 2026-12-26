@@ -32,6 +32,7 @@ import type { MemoryService } from '../service.ts';
 import { Learning } from './learning.ts';
 import {
   add_invented_day,
+  add_invented_talk,
   add_invented_ticket,
   add_later_words,
   INVENTED_MANAGER,
@@ -362,6 +363,21 @@ test('a note says what each remark is about, and who gave each answer', async ()
     apply(tx, 'opener_outcome', attempt_id, { kind: 'delivered' }, at);
   });
   decide('approve', 'Three lines.', 'Now I can read it.');
+  const [first, next] = read_ticket(database, id).workflow.fields.slice(1);
+  const [first_label, next_label] = [first!.label, next!.label];
+  add_invented_talk(
+    database,
+    id,
+    [
+      { by: 'agent', text: 'An old line.' },
+      { filed: first_label },
+      { filed: next_label },
+      { filed: next_label },
+      { by: 'agent', text: 'The proposal is filed.' },
+      { by: 'user', text: 'I like the plain words.' },
+    ],
+    at + 60,
+  );
   database.write((tx) =>
     tx.run(
       "UPDATE tickets SET stage='done',ceiling='done',stage_reviewers='{}',done_at=? WHERE id=?",
@@ -370,18 +386,28 @@ test('a note says what each remark is about, and who gave each answer', async ()
   );
   await work_after();
 
-  const [answered, decided] = [...pages.values()].map((page) => page.split('<!-- timeline')[0]!);
-  expect(answered).toContain('> Blue.');
-  expect(answered).not.toMatch(/Red|Green/);
-  expect(decided).toMatch(/"Three pages\. [^"]+The end\."\n\n> Too long\./);
-  expect(decided).toMatch(/"Three lines\."\n\n> Now I can read it\./);
-  expect([...originals.values()].map(({ text }) => text)).toContain(refused);
   const own_words = () =>
     JSON.parse(
       database.read((sql) =>
         sql.get<{ own_words: string }>('SELECT own_words FROM learning_notes ORDER BY rowid DESC'),
       )!.own_words,
     ) as { text: string; answers: string; answered: string | null }[];
+  // A replaced text is lost, and the last text of each field is there.
+  const plain = own_words().at(-1)!;
+  expect(plain.answers.split('\n').slice(1)).toEqual([
+    `The Worker filed this proposal for ${first_label}: "${refused.slice(0, 500)} […] ${refused.slice(-500)}"`,
+    `The Worker filed a proposal for ${next_label}. The text of that proposal is not kept.`,
+    `The Worker filed this proposal for ${next_label}: "Three lines."`,
+    'The Worker wrote in this conversation: "The proposal is filed."',
+  ]);
+  expect(plain.answered).toBe('Three lines.');
+
+  const [answered, decided] = [...pages.values()].map((page) => page.split('<!-- timeline')[0]!);
+  expect(answered).toContain('> Blue.');
+  expect(answered).not.toMatch(/Red|Green/);
+  expect(decided).toMatch(/"Three pages\. [^"]+The end\."\n\n> Too long\./);
+  expect(decided).toMatch(/"Three lines\."\n\n> Now I can read it\./);
+  expect([...originals.values()].map(({ text }) => text)).toContain(refused);
 
   const status = `While I wait, I write the tests.${' More.'.repeat(600)}`;
   add_invented_ticket(
@@ -398,17 +424,29 @@ test('a note says what each remark is about, and who gave each answer', async ()
         { by: 'agent', text: status },
         { by: 'user', text: 'The blue one.' },
         { by: 'user', text: 'On each page.' },
+        { filed: first_label, text: 'Approved before the next line.' },
+        { failed: 'npm test', detail: 'It took long.', seconds: 2400 },
         { by: 'agent', text: 'I draw each drop by hand.' },
         { by: 'agent', text: 'Now I sort the files.' },
         { by: 'manager', text: 'Pick red.' },
         { by: 'user', text: 'Not so fast.' },
         answer('Both.', OWNER),
         { by: 'user', text: 'Thanks.' },
+        { filed: first_label, text: 'Old: four pages.' },
+        { filed: 'Sketch', text: null },
+        { filed: next_label },
+        { by: 'user', text: 'Too long.' },
       ],
+      proposals: { what_changes: 'A list of texts.', [next!.id]: 'Edited, or very old.' },
+      reviews: [{ field: 'what_changes', decision: 'approve', message: '' }],
     }),
   );
   await work_after();
-  const [icon, same, chat, both] = own_words();
+  const [icon, same, chat, both, , long] = own_words();
+  expect(long!.answers).toMatch(
+    /: "Old: four pages\." The Ticket has a changed text there now\.\nThe Worker filed a proposal for Sketch\. [^\n]+ not kept\.\n[^\n]+ not kept\.$/,
+  );
+  expect(long!.answered).toBeNull();
   expect(icon!.answers.split('\n').slice(1)).toEqual([
     'The Worker wrote to the User: "The rain page is there."',
     'The Worker wrote to the User: "A gray cloud or a blue drop?"',
@@ -794,7 +832,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
         stages: stored.stages.map((one) => (one.id === stage().id ? { ...one, ...change } : one)),
       },
       null,
-      { ...options(), change: { by } },
+      { ...options(), author: OWNER, change: { by } },
       stored,
     );
   };

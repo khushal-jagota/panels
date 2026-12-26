@@ -73,32 +73,26 @@ struct ReviewerFaceView: View {
 enum StageHeaderFit {
     static let buttonFaceSize: CGFloat = 20
     static let sheetFaceSize: CGFloat = 24
+    static let faceGap: CGFloat = 4
 
-    static func requiredWidth(label: String, hasMark: Bool, reviewerTitle: String? = nil, dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+    static func requiredWidth(label: String, hasMark: Bool, reviewWords: String? = nil, dynamicTypeSize: DynamicTypeSize) -> CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
         let metrics = UIFontMetrics(forTextStyle: .body)
         let labelFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.Web.bodySize, compatibleWith: traits), weight: .semibold)
-        let regularKeyFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.TypeScale.smallestSize, compatibleWith: traits), weight: .regular)
-        let mediumKeyFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.TypeScale.smallestSize, compatibleWith: traits), weight: .medium)
+        let keyFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.TypeScale.smallestSize, compatibleWith: traits), weight: .medium)
 
         let labelWidth = ceil((InlineMarkdown.label(label) as NSString).size(withAttributes: [.font: labelFont]).width)
-        let reviewerWordWidth = ceil(("Reviewer" as NSString).size(withAttributes: [.font: regularKeyFont]).width)
-        var roleWidth = max(
-            ceil(("Manager" as NSString).size(withAttributes: [.font: mediumKeyFont]).width),
-            ceil(("The Boss" as NSString).size(withAttributes: [.font: mediumKeyFont]).width)
-        )
-        if let reviewerTitle {
-            let titleWidth = ceil((InlineMarkdown.label(reviewerTitle) as NSString).size(withAttributes: [.font: mediumKeyFont]).width)
-            roleWidth = max(roleWidth, titleWidth)
-        }
+        // The usual words count too, so the faces of the rows on one page show or hide together.
+        let words = [ReviewWords.waiting(Principal(kind: "owner", id: "owner")), ReviewWords.waiting(Principal(kind: "manager", id: "")), ReviewWords.waiting(Principal(kind: "chief", id: "chief")), reviewWords]
+        let wordsWidth = words.compactMap { $0 }.map { ceil(($0 as NSString).size(withAttributes: [.font: keyFont]).width) }.max() ?? 0
 
         let leftWidth: CGFloat = 24 + (hasMark ? 29 : 10) + labelWidth
-        let rightWidth: CGFloat = 24 + reviewerWordWidth + 8 + buttonFaceSize + 4 + roleWidth
+        let rightWidth: CGFloat = 24 + wordsWidth + faceGap + buttonFaceSize
         return leftWidth + 8 + rightWidth
     }
 
-    static func showsFace(availableWidth: CGFloat, label: String, hasMark: Bool, reviewerTitle: String? = nil, dynamicTypeSize: DynamicTypeSize) -> Bool {
+    static func showsFace(availableWidth: CGFloat, label: String, hasMark: Bool, reviewWords: String? = nil, dynamicTypeSize: DynamicTypeSize) -> Bool {
         guard !dynamicTypeSize.isAccessibilitySize, availableWidth > 0 else { return false }
-        return requiredWidth(label: label, hasMark: hasMark, reviewerTitle: reviewerTitle, dynamicTypeSize: dynamicTypeSize) <= availableWidth
+        return requiredWidth(label: label, hasMark: hasMark, reviewWords: reviewWords, dynamicTypeSize: dynamicTypeSize) <= availableWidth
     }
 }

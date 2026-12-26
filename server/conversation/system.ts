@@ -681,7 +681,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     ask_id: string,
     option_id: string,
     operation_id: string | null = null,
-    options: { answered_by_dangerous_mode?: boolean } = {},
+    options: { answered_by?: import('./events.ts').AutomaticAnswer } = {},
   ): Promise<AnswerFate> {
     const state = this.conversation_state(conversation_id);
     return state
@@ -693,7 +693,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
             ask_id,
             option_id,
             operation_id,
-            options.answered_by_dangerous_mode ?? false,
+            options.answered_by ?? null,
           ),
         )
       : AnswerFate.refused;
@@ -725,9 +725,12 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   /** Automatic answers on their way, so that a switch to off can wait for them. */
   readonly dangerous_mode_answers = new Set<Promise<void>>();
-  /** The Dangerous mode switch changed: answer, or give back, the asks that wait. */
-  settle_permission_asks_for_dangerous_mode(seconds?: number): Promise<void> {
-    return answers.settle_permission_asks_for_dangerous_mode(this, seconds);
+  settle_permission_asks_after_restart(): Promise<void> {
+    return answers.settle_permission_asks_after_restart(this);
+  }
+  /** The access of a program or Dangerous mode changed: answer, or give back, the asks that wait. */
+  apply_program_access(seconds?: number): Promise<Readonly<Record<string, number>>> {
+    return answers.apply_program_access(this, seconds);
   }
   async release_dangerous_mode_ask(conversation_id: string, ask_id: string): Promise<void> {
     const state = this.conversation_state(conversation_id);

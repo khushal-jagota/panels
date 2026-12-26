@@ -21,6 +21,7 @@ import type { FileStaging } from '../executor/home_files.ts';
 import type { QueuedEnvelope } from '../executor/wire.generated.ts';
 import { message_from } from '../message_delivery/data/messages.ts';
 import { CommandReplyEventPayload, MessageToOwnerEventPayload } from '../conversation/events.ts';
+import { save_page_answers } from '../conversation/message_pages/data.ts';
 import { read_unread_messages } from '../conversation/reads.ts';
 
 const clock = { nowUnix: () => 100 } as Clock;
@@ -114,6 +115,39 @@ test('owner custody records and publishes once while native and conversation-lin
         { sequence: 2, text: 'Older native save' },
         { sequence: 3, text: 'Second' },
       ],
+    });
+    // Review on the iPhone locks a page that was answered on another device.
+    const [asked] = f.store.append_events('core', [
+      new MessageToOwnerEventPayload({
+        content: text_message_content(
+          '<form data-answers><button name="Size">Small</button></form>',
+        ),
+        sender_label: 'Chief',
+        sender,
+        recipient,
+        sender_message_id: 'page',
+      }),
+    ]);
+    const { sequence } = asked;
+    f.database.write((tx) =>
+      save_page_answers(
+        tx,
+        'core',
+        { sequence, place: 0, fields: [['Size', ['Small']]] },
+        'answer',
+      ),
+    );
+    const on_phone = f.database.read((sql) =>
+      read_unread_messages(
+        sql,
+        { conversation_id: 'core' },
+        { kind: 'ios', device_id: 'phone', version: '1' },
+      ),
+    );
+    expect(on_phone!.messages.at(-1)).toEqual({
+      sequence,
+      answered_pages: [0],
+      text: `[Page.html](/api/conversation/conversations/core/files/page_${sequence}_0)`,
     });
   } finally {
     release.resolve();

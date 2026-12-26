@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WebKit
 import ObjectiveC
 
 extension EnvironmentValues {
@@ -532,6 +533,8 @@ struct CardHold: UIGestureRecognizerRepresentable {
             var view = touch.view
             while let current = view {
                 if let text = current as? SelectionTextView, text.linksOnly { return false }
+                // A long press in a live page is for the page.
+                if current is WKWebView { return false }
                 view = current.superview
             }
             return true

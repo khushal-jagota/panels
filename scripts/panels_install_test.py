@@ -22,7 +22,7 @@ import tempfile
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import panels_install
 
@@ -283,29 +283,51 @@ class ExistingInstall(unittest.TestCase):
 
 
 class HostChecks(unittest.TestCase):
-    def test_the_names_for_an_old_python_are_the_accepted_systems(self) -> None:
-        contract = (
-            Path(__file__).parents[1] / "server/environments/updates/logic/runtime_contract.ts"
-        ).read_text()
-        accepted = re.findall(r"distribution: '(\w+)', version: '([\d.]+)', minimum_glibc", contract)
-        self.assertEqual(
-            sorted(panels_install.LINUX_SYSTEMS),
-            sorted(f"{name.capitalize()} {version}" for name, version in accepted),
-        )
+    def test_only_a_missing_need_stops_a_system(self) -> None:
+        repository = Path(__file__).parents[1] / "server/environments"
+        systems = json.loads((repository / "release/testing/linux_systems.json").read_text())
+        source = (repository / "updates/logic/runtime_contract.ts").read_text()
+        platforms = [
+            {"distribution": name, "version": version, "minimum_glibc": glibc,
+             **({"codename": codename} if codename else {})}
+            for name, version, glibc, codename in re.findall(
+                r"distribution: '(\w+)', version: '([\d.]+)', minimum_glibc: '([\d.]+)'"
+                r"(?:, codename: '(\w+)')?", source)
+        ]
+        needs = {"cpu_features": [], "external_libraries": [], "external_executables": []}
+        old = {"system": "linux", "platforms": platforms, **needs}
+        minimum = re.search(r"MINIMUM_GLIBC = '([\d.]+)'", source)[1]
+        new = {**old, "minimum_glibc": minimum}
+        download = Mock(side_effect=InterruptedError)
+        for system in systems:
+            lines = "\n".join(system["os_release"])
+            release = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', lines, re.MULTILINE))
+            with self.subTest(source=system["source"]), \
+                 patch.object(panels_install.platform, "freedesktop_os_release", return_value=release), \
+                 patch.object(panels_install.platform, "libc_ver", return_value=("glibc", system["glibc"])), \
+                 patch.object(Path, "read_text", return_value="flags : sse2\n"), \
+                 patch.object(panels_install, "_get", download):
+                def attempt(contract):
+                    download.reset_mock()
+                    receipt = {"artifact_id": 1, "manifest": {"runtime_contract": contract}}
+                    panels_install.download_release(receipt, "home", Path("/nonexistent"))
 
-    def test_another_system_is_refused_before_the_download(self) -> None:
-        receipt = {"artifact_id": 1, "manifest": {"runtime_contract": {
-            "system": "linux",
-            "platforms": [{"distribution": "ubuntu", "version": "24.04", "minimum_glibc": "2.39"}],
-        }}}
-        with patch.object(panels_install.platform, "freedesktop_os_release", return_value={
-            "ID": "fedora", "NAME": "Fedora Linux", "VERSION_ID": "45",
-        }), patch.object(panels_install, "_get") as download:
-            with self.assertRaisesRegex(
-                ValueError, "does not run on Fedora Linux 45. It runs on Ubuntu 24.04."
-            ):
-                panels_install.download_release(receipt, "home", Path("/nonexistent"))
-        download.assert_not_called()
+                if system["glibc"] == "2.35":
+                    with self.assertRaisesRegex(ValueError, f"too old: glibc 2.35. .* glibc {minimum} or"):
+                        attempt(new)
+                    download.assert_not_called()
+                    continue
+                with self.assertRaises(InterruptedError):
+                    attempt(new)
+                self.assertEqual(panels_install.tested_linux(new), system["tested"])
+                # The home of an older package updates only on the exact systems that it names.
+                if release["ID"] in ("ubuntu", "debian", "fedora"):
+                    with self.assertRaises(InterruptedError):
+                        attempt(old)
+                else:
+                    with self.assertRaisesRegex(ValueError, "does not run on .* It runs on Debian 13"):
+                        attempt(old)
+                    download.assert_not_called()
 
     def test_each_disk_has_its_own_need(self) -> None:
         with tempfile.TemporaryDirectory() as sandbox:

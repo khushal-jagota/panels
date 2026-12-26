@@ -61,6 +61,12 @@ export interface BackendUpdateAdvisory {
 }
 export const cancelled_catalog = Symbol('cancelled catalog');
 export const pending_advisory = Symbol('pending update check');
+export interface MissingSandboxTools {
+  /** Empty: the tools are there, and the system stops them. */
+  readonly names: readonly string[];
+  /** Null: we do not know the installer of this system. */
+  readonly install_command: string | null;
+}
 export interface BackendSnapshot {
   readonly [cancelled_catalog]?: boolean;
   readonly [pending_advisory]?: Promise<
@@ -86,6 +92,8 @@ export interface BackendSnapshot {
   readonly default_reasoning_effort: string | null;
   readonly update_advisory: BackendUpdateAdvisory | null;
   readonly diagnoses: readonly string[];
+  /** Present: this program asks before each command here, because its sandbox cannot start. */
+  readonly missing_sandbox_tools?: MissingSandboxTools;
   readonly models_complete: boolean;
   readonly model_read?: ModelRead;
   readonly [model_read_facts]?: ModelReadFacts;

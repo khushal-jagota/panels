@@ -14,6 +14,7 @@ import {
   SEED_STATEMENT_QUERY,
 } from './index.ts';
 import { application_schema_seed } from './admission.ts';
+import { OWNER } from '../contracts.ts';
 import { SCHEMA_STEPS, link_schema_steps } from './schema_steps/contracts.ts';
 import { machine_names_step } from './schema_steps/ts_0025_machine_names.ts';
 import { worker_type_names_step } from './schema_steps/ts_20270204_worker_type_names.ts';
@@ -1201,7 +1202,7 @@ it('the machine names and worker type name steps rewrite only old defaults and k
         upgraded_db,
         next,
         null,
-        { now: 100, database_parent: upgraded_root },
+        { now: 100, database_parent: upgraded_root, author: OWNER },
         loaded,
       );
       assert.equal(saved.guidance, next.guidance);

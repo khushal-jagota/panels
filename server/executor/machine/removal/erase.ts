@@ -38,6 +38,14 @@ export interface EraseOptions {
 const darwin = process.platform === 'darwin';
 const account_home = ({ environment }: Pick<EraseOptions, 'environment'>) =>
   environment.HOME || homedir();
+/** For the person. */
+export function erase_failure(error: unknown): string {
+  const { path, code } = error as NodeJS.ErrnoException;
+  if (path && ['EACCES', 'EPERM'].includes(code ?? ''))
+    return `This account has no right to delete ${path}.`;
+  if (path) return `It cannot delete ${path}.`;
+  return error instanceof Error ? error.message : String(error);
+}
 /** A link goes alone. Its target belongs to somebody else. */
 export async function remove_tree(path: string): Promise<void> {
   const info = await lstat(path).catch((error: unknown) => {
@@ -146,27 +154,38 @@ async function remove_old_server(
     });
 }
 /** Only links to this machine's own skills and copies of them. The agents keep every other skill. */
-async function remove_skills({ paths, environment }: EraseOptions): Promise<void> {
+export async function own_skills({
+  paths,
+  environment,
+}: Pick<EraseOptions, 'paths' | 'environment'>): Promise<string[]> {
+  const found: string[] = [];
   for (const { path, skills_directory } of account_skill_homes(environment)) {
     const folder = join(path, skills_directory);
     for (const name of await names_in(folder)) {
       const target = await readlink(join(folder, name)).catch(() => null);
       if (target === null) {
         const copied = copied_skill_source(folder, name);
-        if (copied && path_is_within(paths.skills, copied)) await remove_tree(join(folder, name));
+        if (copied && path_is_within(paths.skills, copied)) found.push(join(folder, name));
         continue;
       }
       const source = isAbsolute(target) ? target : resolve(folder, target);
-      if (path_is_within(paths.skills, source)) await unlink(join(folder, name));
+      if (path_is_within(paths.skills, source)) found.push(join(folder, name));
     }
   }
+  return found;
 }
-async function remove_simulators({ paths, child_processes }: EraseOptions): Promise<void> {
+export async function own_simulators(paths: ExecutorPaths): Promise<string[]> {
   const names = await names_in(join(paths.root, 'simulator-clones'));
-  const ours = new Set(names.map((name) => basename(name, '.json').toUpperCase()));
-  if (!ours.size) return;
+  return names.map((name) => basename(name, '.json').toUpperCase());
+}
+export async function remove_simulators(
+  own: readonly string[],
+  child_processes: ChildProcesses,
+): Promise<void> {
+  if (!own.length) return;
   const simctl = mac_simctl(child_processes);
-  for (const { udid } of await inventory(simctl)) if (ours.has(udid)) await simctl('delete', udid);
+  for (const { udid } of await inventory(simctl))
+    if (own.includes(udid)) await simctl('delete', udid);
 }
 /** After this, only the machine's key, its server, the order and the start file are left. */
 export async function erase_contents(
@@ -175,8 +194,8 @@ export async function erase_contents(
   server: MachineServerRecord,
 ): Promise<void> {
   const { paths } = options;
-  await remove_skills(options);
-  if (darwin) await remove_simulators(options);
+  for (const path of await own_skills(options)) await remove_tree(path);
+  if (darwin) await remove_simulators(await own_simulators(paths), options.child_processes);
   for (const path of plan.scratch) await remove_tree(path);
   if (plan.servers.length) {
     const command = await old_server_command(

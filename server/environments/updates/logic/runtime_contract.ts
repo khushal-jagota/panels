@@ -4,10 +4,18 @@
  */
 import { is_record as object } from '../../../core/records.ts';
 import type { DarwinNodeRuntimeContract, RuntimeContract, RuntimePlatform } from '../contracts.ts';
+/** One package serves every system, so the build refuses a file that needs a newer glibc. */
+export const MINIMUM_GLIBC = '2.39';
+/**
+ * A home from before `minimum_glibc` finds its own exact entry here, or it can never update. Keep
+ * each entry.
+ */
 export const SUPPORTED_PLATFORMS: readonly RuntimePlatform[] = [
-  { distribution: 'debian', version: '13', minimum_glibc: '2.41' },
-  { distribution: 'ubuntu', version: '24.04', minimum_glibc: '2.39' },
-  { distribution: 'ubuntu', version: '26.04', minimum_glibc: '2.43' },
+  { distribution: 'debian', version: '13', minimum_glibc: '2.41', codename: 'trixie' },
+  { distribution: 'ubuntu', version: '24.04', minimum_glibc: '2.39', codename: 'noble' },
+  { distribution: 'ubuntu', version: '26.04', minimum_glibc: '2.43', codename: 'resolute' },
+  { distribution: 'fedora', version: '44', minimum_glibc: '2.39' },
+  { distribution: 'fedora', version: '45', minimum_glibc: '2.39' },
 ];
 export const SUPPORTED_CPU_FEATURES = [
   'avx',
@@ -107,6 +115,11 @@ export function parse_optional_runtime_contract(value: unknown): RuntimeContract
     )
   )
     fail('runtime platforms must name a distribution, version and minimum glibc');
+  if (
+    value.minimum_glibc !== undefined &&
+    (typeof value.minimum_glibc !== 'string' || !fullmatch(/^\d+(?:\.\d+)*$/, value.minimum_glibc))
+  )
+    fail('invalid runtime minimum glibc');
   versions(value);
   return {
     ...value,

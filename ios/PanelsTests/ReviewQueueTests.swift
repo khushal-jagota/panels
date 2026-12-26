@@ -303,7 +303,7 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(queue.notice, ReviewNotice(item: proposal, ending: .moved(MovedReviewer(name: "Chief of Staff", principal: chief))))
         XCTAssertEqual(queue.counts(queue.cards([chiefMessage], refusals: [])).newCount, 1, "The notice is not counted")
         reconcile(&queue, [chiefMessage], moved: [proposal.id: MovedReviewer(name: "Wren", principal: wren)])
-        XCTAssertEqual(queue.notice?.reviewer, "Wren")
+        XCTAssertEqual(queue.notice?.movedTo?.name, "Wren")
         XCTAssertEqual(queue.notice?.principal, wren)
         queue.skip(proposal); reconcile(&queue, [chiefMessage], moved: [proposal.id: MovedReviewer(name: "Wren", principal: wren)])
         XCTAssertNil(queue.notice)
@@ -318,7 +318,7 @@ final class ReviewQueueTests: XCTestCase {
             XCTAssertNil(early.notice)
             reconcile(&early, [chiefMessage], moved: moved)
             XCTAssertEqual(early.notice?.item.id, proposal.id)
-            XCTAssertEqual(early.notice?.reviewer, moved[proposal.id]?.name)
+            XCTAssertEqual(early.notice?.movedTo?.name, moved[proposal.id]?.name)
         }
         var saved = ReviewQueue()
         saved.startPass(.new, in: [proposal, chiefMessage]); reconcile(&saved, [proposal, chiefMessage])

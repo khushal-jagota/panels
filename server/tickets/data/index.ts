@@ -27,6 +27,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql, SqlValue } from '../../core/database/contracts.ts';
 import { PlannerError, CHIEF, OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
+import { record_commands, ticket_owners, workflow_commands } from '../../command_approvals/data.ts';
 import { newId } from '../../core/ids.ts';
 import { require_conversation_backend_key } from '../../conversation/contracts.ts';
 import {
@@ -51,6 +52,8 @@ import { worker_stage } from '../../worker_types/guidance.ts';
 import { text_of } from '../../worker_types/versions.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { keep_stage_designs } from '../../worker_types/stage_designs.ts';
+import { LONG_TEXT } from '../logic/proposal_parts/content.ts';
+import { keep_worker_card } from './worker_cards.ts';
 import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
 import * as decision_messages from './decision_messages.ts';
@@ -79,6 +82,7 @@ import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
 import * as admission from '../logic/admission.ts';
 import {
   check_expected_reviews,
+  check_named_reviewers,
   edit_reviews,
   initial_reviews,
   review_plan,
@@ -96,7 +100,14 @@ import {
   record_sent_back_files,
   type SentBackCopies,
 } from './sent_back_files.ts';
-import { is_one_text, shape_of } from '../logic/proposal_parts/contracts.ts';
+import {
+  end_returned_draft,
+  outcome_words,
+  require_no_open_sending,
+  require_outcome,
+  type DraftOutcome,
+} from '../../draft_proposals/filing.ts';
+import { is_draft, is_one_text, shape_of } from '../logic/proposal_parts/contracts.ts';
 import { gating_field } from '../logic/rules/stages.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
@@ -550,6 +561,7 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
       throw new PlannerError('validation', 'A Worker must leave the ceiling at Brief.');
     if (o.stated_ceiling != null || o.stated_holder != null)
       throw new PlannerError('validation', 'Use either stage_reviewers or the ceiling shortcut.');
+    check_named_reviewers(workflow, o.stage_reviewers);
     plan = { ...o.stage_reviewers };
   } else {
     const p = o.stated_holder ?? (review.eligible_holder(o.principal, m) ? o.principal : null);
@@ -571,7 +583,8 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
     // Somebody above a Worker always reviews the Brief that it wrote.
     if (o.principal.kind === 'ticket') plan[initial] = p;
   }
-  const { ceiling, ceiling_holder } = review_plan(workflow, initial, plan);
+  const { ceiling, ceiling_holder, stage_reviewers } = review_plan(workflow, initial, plan);
+  plan = stage_reviewers;
   admission.validate_creation_ceiling(ceiling);
   for (const p of Object.values(plan))
     if (p) {
@@ -580,6 +593,20 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
     }
   if (o.starting_branch != null) normalizeDefaultBranch(o.starting_branch);
   return { id, m, workflow, preset, context, initial, plan, ceiling, ceiling_holder };
+}
+function record_ticket_commands(
+  tx: TransactionSql,
+  ticket: Pick<Ticket, 'id' | 'worker_type' | 'workflow'>,
+  { principal, now }: { principal: Principal; now: number },
+  before: Ticket['workflow'] | null,
+): void {
+  const [own, ...also] = ticket_owners(ticket);
+  record_commands(tx, own, workflow_commands(ticket.workflow.stages), {
+    author: principal,
+    now,
+    before: workflow_commands(before?.stages ?? []),
+    also,
+  });
 }
 export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   const { id, m, workflow, context, initial, plan, ceiling, ceiling_holder } =
@@ -646,6 +673,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       stage: stage_of_field(workflow, 'brief')!,
       body: o.brief,
       files: null,
+      principal: o.principal,
       no_files: 'A new Ticket cannot take files. Leave its Brief empty, and its Worker writes it.',
     });
     if (plain !== o.brief)
@@ -655,6 +683,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
         id,
       ]);
   }
+  record_ticket_commands(tx, { id, worker_type: o.worker_type, workflow }, o, null);
   step_attempts.open_next_attempt(tx, id, o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
   return load_ticket_for_write(tx, id);
@@ -746,10 +775,12 @@ export function file_current_proposal(
     files?: SentFiles | null;
     /** The command run whose output this is. A Worker's own proposal has none. */
     command_run?: ProposalCommandRun & { attempt_id: number };
+    /** The parts and the look that the Worker designed for this proposal. */
+    card?: unknown;
   },
 ): { ticket: Ticket; parts: FiledParts | null } {
   requireAbove(tx, o.principal, proposalTarget(id));
-  const t = load_ticket_for_write(tx, id);
+  let t = load_ticket_for_write(tx, id);
   if (copies_due(t))
     throw new PlannerError(
       'retry_later',
@@ -789,17 +820,28 @@ export function file_current_proposal(
       },
     );
   if (!command_stage) step_attempts.all_notes_read(tx, id);
+  const stage = t.workflow.stages.find((one) => one.id === t.stage)!;
+  const designed = keep_worker_card(tx, stage, {
+    card: o.card,
+    text: o.files?.get(LONG_TEXT)?.text() ?? o.body,
+  });
+  if (designed.stage !== stage) {
+    const stages = t.workflow.stages.map((one) => (one === stage ? designed.stage : one));
+    t = { ...t, workflow: { ...t.workflow, stages } };
+    tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [workflow_to_json(t.workflow), id]);
+  }
   // The Ticket keeps the plain text, so every reader of a proposal finds it there.
   const { plain, parts } = keep_filed_text(tx, {
     ticket_id: id,
     ticket: t,
-    stage: t.workflow.stages.find((stage) => stage.id === t.stage)!,
+    stage: designed.stage,
     body: o.body,
     files: o.files ?? null,
+    principal: o.principal,
     no_files: o.command_run
       ? 'A command cannot send files. It can print HTML in its output.'
       : 'Update this machine: its version cannot send files with a proposal.',
-    replaces_all: o.command_run !== undefined,
+    replaces_all: o.command_run !== undefined || designed.are_parts_new,
   });
   const d = decisions.decide_file_proposal(t, {
     body: plain,
@@ -855,6 +897,8 @@ export interface AcceptOptions {
   proposal_id: number | bigint;
   message?: string | null;
   decision_id: string;
+  /** The User sent the draft of this proposal. */
+  draft_outcome?: DraftOutcome;
 }
 export function accept_proposal(
   tx: TransactionSql,
@@ -880,6 +924,8 @@ export function accept_proposal(
     request_ceiling = alias.id;
   }
   require_parked(t, o.proposal_id);
+  const sends = is_draft(t.workflow.stages[index(t.workflow, t.stage)]!);
+  if (sends) require_outcome(tx, id, field, o.draft_outcome);
   if (o.next_holder) {
     review_holder(tx, o.next_holder, id, t.manager_id);
     usable_agent(tx, o.next_holder, t.machine_id);
@@ -903,7 +949,10 @@ export function accept_proposal(
     proposal_id: o.proposal_id,
   });
   _apply_decision(tx, t, d, o.now, { title: o.kickoff_title });
-  step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
+  step_attempts.add_decision_note(tx, id, {
+    operation_id: o.decision_id,
+    text: o.draft_outcome ? `${note}\n\n${outcome_words(o.draft_outcome)}` : note,
+  });
   record_approval(tx, {
     ticket_id: id,
     field,
@@ -955,9 +1004,14 @@ export function reject_proposal(
     message: o.message,
     proposal_id: o.proposal_id,
   });
+  const stage = t.workflow.stages[index(t.workflow, t.stage)]!;
+  const draft_words = is_draft(stage) ? `\n\n${end_returned_draft(tx, id, field!)}` : '';
   // The new stage opens the attempt that brings the note.
   _apply_decision(tx, planned, decision, o.now);
-  step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
+  step_attempts.add_decision_note(tx, id, {
+    operation_id: o.decision_id,
+    text: note + draft_words,
+  });
   return load_ticket_for_write(tx, id);
 }
 /** The stages before a change, so that the Worker hears of it with its next message. */
@@ -1203,9 +1257,11 @@ function edit_filed_text(
   t: Ticket,
   { field, body, parts }: { field: string; body: string; parts: boolean },
   e: TicketEdit,
-  now: number,
+  { principal, now }: { principal: Principal; now: number },
 ): string {
   const stage = stage_of_field(t.workflow, field);
+  if (stage && is_draft(stage))
+    throw new PlannerError('validation', 'This is the message that went out, so its text stays.');
   if (parts) {
     const filed = filed_card(tx, t, field);
     if (!filed) throw new PlannerError('validation', 'This result has no parts.', { field });
@@ -1225,6 +1281,7 @@ function edit_filed_text(
     stage: stage!,
     body,
     files: null,
+    principal,
     no_files: 'An edit cannot bring a new file.',
     edited_at: now,
   }).plain;
@@ -1301,7 +1358,7 @@ export function edit_ticket(
       const { field, parts } = change;
       const decision = decisions.decide_edit_settled_field(d, {
         field,
-        new_body: edit_filed_text(tx, t, change, e, o.now),
+        new_body: edit_filed_text(tx, t, change, e, o),
         replaced_body: parts ? t.field_values[field] : e.replaced_field_values?.[field],
         worker_type_definition: t.workflow,
       });
@@ -1319,7 +1376,7 @@ export function edit_ticket(
       field_ids(t),
     );
   }
-  return write_ticket_edit(
+  const edited_ticket = write_ticket_edit(
     tx,
     t,
     o.now,
@@ -1328,6 +1385,8 @@ export function edit_ticket(
     e,
     o.principal.kind === 'reviewer' ? reviewerLabel(o.principal) : undefined,
   );
+  if (e.add_stages) record_ticket_commands(tx, edited_ticket, o, t.workflow);
+  return edited_ticket;
 }
 /** Whether this review still waits for this agent. */
 export function holds_review(t: Ticket, reviewer: Principal): boolean {
@@ -1699,6 +1758,7 @@ export function delete_ticket_records(
   }>('SELECT title,manager_id,conversation_id FROM tickets WHERE id=?', [id]);
   if (!t) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
   require_sources_handed_off(tx, id);
+  require_no_open_sending(tx, id);
   const rows = tx.all<{
     blocking_ticket_id: string;
     blocked_ticket_id: string;

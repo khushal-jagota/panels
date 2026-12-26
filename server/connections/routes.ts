@@ -28,7 +28,7 @@ import type { ConnectionOperations } from './service.ts';
 
 const PERMISSIONS: readonly ConnectionPermission[] = ['none', 'changes', 'custom'];
 const CHOICES: readonly ToolChoice[] = ['allow', 'ask', 'off'];
-const ANSWERS: readonly CardAnswer[] = ['once', 'always', 'everything', 'decline'];
+const ANSWERS: readonly CardAnswer[] = ['once', 'always', 'everything', 'allow_command', 'decline'];
 
 function body_of(request: FastifyRequest): Record<string, unknown> {
   if (!is_record(request.body)) throw invalid('Send a JSON object.');
@@ -146,6 +146,17 @@ export function createConnectionRoutes(
         optional_text(body, 'account'),
       );
       return { told: true };
+    });
+    app.post('/connections/drafts', async (request) => {
+      const body = body_of(request);
+      if (!is_record(body.input)) throw invalid('input must be a JSON object.');
+      const { account_id } = active().accounts.find(text(body, 'account'));
+      const { input } = body;
+      return await active().drafts.draft(services.identity(request), {
+        account_id,
+        tool: text(body, 'tool'),
+        input,
+      });
     });
     app.post('/connections/files', async (request) => {
       const body = body_of(request);

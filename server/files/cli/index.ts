@@ -1,10 +1,11 @@
 /** `panels file get`: copy a served file, with the files that its page needs, to this machine. */
-import { mkdir, mkdtemp, open, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { CliFailure } from '../../cli/errors.ts';
 import { emit, fail_validation, send } from '../../cli/http.ts';
+import { open_new_file } from '../../cli/temporary_file.ts';
 import { numeric_value } from '../../core/http/numeric_json.ts';
 import { is_record } from '../../core/records.ts';
 import { RETENTION_SECONDS } from '../../ticket_workspaces/contracts.ts';
@@ -136,7 +137,8 @@ async function copy(inv: Invocation, address: string, root: string, room: number
     );
   const path = join(root, ...address_names(address));
   await mkdir(dirname(path), { recursive: true });
-  const file = await open(path, 'wx', 0o600);
+  const real_folder = join(await realpath(dirname(root)), relative(dirname(root), dirname(path)));
+  const file = await open_new_file(path, real_folder);
   try {
     let written = 0;
     for (let part = first; ; part = await read_part(inv, address, written)) {

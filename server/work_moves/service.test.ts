@@ -1,3 +1,4 @@
+import { record_commands, workflow_commands } from '../command_approvals/data.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
 /** Gap: work relocation spans cleanup proof, identity, workflow gates and the actual prompt.
@@ -468,6 +469,14 @@ test('a move during a command run stops the run before the proof, and no run sta
     ),
   );
   const ticket = read(database, id);
+  database.write((tx) =>
+    record_commands(
+      tx,
+      { kind: 'ticket_command', owner_id: id },
+      workflow_commands(ticket.workflow.stages),
+      { author: OWNER, now, before: [] },
+    ),
+  );
   const send_command_run = vi.fn(async () => {});
   const start = () =>
     start_ready_command_step(id, {

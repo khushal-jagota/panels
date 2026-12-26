@@ -322,9 +322,9 @@ struct StubUploads {
             }
         }
         let neutral = ["Permission request", "Question"]
-        let waiting = ["Needs User permission", "Needs User answer"]
+        let waiting = ["Needs your permission", "Needs your answer"]
         XCTAssertEqual(try labels(json), waiting)
-        XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs User answer"])
+        XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs your answer"])
         XCTAssertEqual(try labels(json), waiting)
         let stale = json.replacingOccurrences(of: "current", with: "stale")
         XCTAssertEqual(try labels(stale), waiting)
@@ -801,18 +801,18 @@ struct StubUploads {
         XCTAssertEqual(decision.attachments.map(\.fileName), ["shot.png"])
         let line = ConversationItemPresentation.stepDecision(decision)
         XCTAssertEqual(line.label, "Sent back Plan")
-        XCTAssertEqual(line.preview, "by User")
+        XCTAssertEqual(line.preview, "by you")
         XCTAssertEqual(line.mark, .icon(.sendBack))
         let full = ConversationItemPresentation.workerStep(try opener(.full), lens: .full)
         XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).label },
                        ["Sent back Plan", "Approved Wireframe"])
-        XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).preview }, ["by User", "by The Boss"])
+        XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).preview }, ["by you", "by The Boss"])
         let failed = ConversationItemPresentation.workerStep(try opener(.full), lens: .focus, failed: true)
         XCTAssertEqual(failed.decisions, full.decisions, "A refusal must retain even The Boss’s approval without a note")
         XCTAssertNil(failed.brief)
         XCTAssertNil(full.decisions.last?.note)
         XCTAssertEqual(full.brief, "Work ticket t_abc — the brief.")
-        XCTAssertEqual(ConversationItemPresentation.workerBrief(try XCTUnwrap(full.brief)).label, "Worker brief")
+        XCTAssertEqual(ConversationItemPresentation.workerBrief(try XCTUnwrap(full.brief)).label, "Task brief")
     }
 
     func testEveryConversationShapeTheServerWritesDecodes() throws {
@@ -1051,17 +1051,6 @@ struct StubUploads {
         ], in: LocalStore.directory)
         XCTAssertEqual(prepared.first?.width, 20)
         XCTAssertEqual(prepared.first?.height, 40)
-    }
-
-    func testMediaBoxHasItsFinalHeightBeforeThePictureLoads() {
-        let sized = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 1200, height: 800)
-        XCTAssertEqual(sized.mediaBoxHeight(width: 300), 200)
-        let tall = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 800, height: 1600)
-        XCTAssertEqual(tall.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMaximumHeight)
-        let unsized = ConversationBody.Piece(piece: "image", text: nil, fileName: nil)
-        XCTAssertEqual(unsized.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMaximumHeight)
-        let strip = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 100_000, height: 1)
-        XCTAssertEqual(strip.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMinimumHeight)
     }
 
     func testHEICPhotoBecomesReadableJPEGBeforeItJoinsTheMessage() async throws {
@@ -2770,7 +2759,7 @@ import os
         var layouts = FocusReplyLayouts()
         var heights: [CGFloat] = []
         for (width, scale) in [(430.0, 1.0), (340.0, 1.5)] {
-            let request = FocusReplyLayouts.Request(sources: thread.replySources, baseURL: home,
+            let request = FocusReplyLayouts.Request(sources: thread.replySources("harbor", baseURL: home), baseURL: home,
                                                     conversationID: "harbor", width: width, scale: scale)
             let result = await layouts.prepare(request, layout: thread)
             layouts = try XCTUnwrap(result)

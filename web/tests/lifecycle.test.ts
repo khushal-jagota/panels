@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { advanceTargetFor, buildLifecycle, ceilingOptionsFor, ceilingPickerChoices, finalApprovalFor, preferredScopeCeilingFor, type WorkerTypeManifest } from "../src/lib/lifecycle";
+import { afterSend } from "../src/lib/drafts/afterSend";
 
 function manifest(stages: string[], advance: Record<string, string>): WorkerTypeManifest {
   return {
@@ -66,5 +67,11 @@ describe("Consequences review", () => {
     expect(finalApprovalFor(lifecycle, "land")).toBe(true);
     expect(ceilingOptionsFor(lifecycle, "draft").map(option => option.value)).toEqual(["draft", "land", "done"]);
     expect(preferredScopeCeilingFor(lifecycle, "land")).toBe("land");
+    // The line above Send on an email. A message that did not go out must not promise the next step.
+    const you = { land: { kind: "owner", id: "owner" } } as const;
+    expect(afterSend(lifecycle, "draft", you, false)).toBe("After Send, the next step is “Consequences”. It comes to you for review.");
+    expect(afterSend(lifecycle, "draft", {}, false)).toContain("No other review is planned.");
+    expect(afterSend(lifecycle, "draft", you, true)).toBe("“Consequences” starts only after this goes out.");
+    expect(afterSend(lifecycle, "land", you, false)).toBe("After Send, this task is done.");
   });
 });

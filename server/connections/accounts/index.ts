@@ -15,6 +15,8 @@ import type {
 } from '../../shared/connections.ts';
 import type { ConnectionCard } from '../../shared/conversationView.ts';
 import type { ConnectionCards } from '../cards/index.ts';
+import { other_person } from '../drafts/index.ts';
+import type { Drafts } from '../drafts/index.ts';
 import { CHECK_INTERVAL_SECONDS, CONNECT_ATTEMPT_SECONDS } from '../configuration.ts';
 import type { ConnectorAuth, ConnectorClient, ConnectorLogin } from '../connector/client.ts';
 import type { ForTheHomeOnly, SignInAsked } from '../contracts.ts';
@@ -23,6 +25,7 @@ import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
 import type { Logins } from './logins.ts';
 import { own_account_id } from './logic/account_identity.ts';
+import { has_string } from './logic/has_string.ts';
 import { is_same_login, signed_in_again } from './logic/made_for.ts';
 import type { NewLogin, SignInState, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
 
@@ -39,6 +42,7 @@ const FOLLOW_MILLISECONDS = 2000;
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 
 export interface AccountsRuntime {
+  readonly drafts: Pick<Drafts, 'end_for_account'>;
   readonly database: Database;
   readonly client: ConnectorClient;
   readonly cards: ConnectionCards;
@@ -118,6 +122,20 @@ export class Accounts {
     return data.named_account(
       rows.filter((row) => !this.runtime.home_only(row.service)),
       named,
+    );
+  }
+  /** The accounts that a program names in its text, with a name that `find` takes. */
+  named_in(text: string): AccountRow[] {
+    const rows = this.runtime.database.read(data.list_accounts);
+    return rows.filter((row) =>
+      [row.account_id, ...data.names_of(row)].some((name) => {
+        if (!has_string(text.toLowerCase(), name.toLowerCase())) return false;
+        try {
+          return this.find(name).account_id === row.account_id;
+        } catch {
+          return false;
+        }
+      }),
     );
   }
   /** For the home itself, which already has the ID. */
@@ -427,8 +445,11 @@ export class Accounts {
     const { row, replaced } = database.write((tx) => {
       const { current, is_same } = account_of(of_service(tx));
       if (current) {
-        // Here, because the User can still answer a card until the last one is closed.
-        if (!is_same) permissions.end_trust(tx, current.account_id);
+        // Here, because the User can still answer a card or save a draft until the last card is closed.
+        if (!is_same) {
+          permissions.end_trust(tx, current.account_id);
+          this.runtime.drafts.end_for_account(tx, current.account_id, other_person(known.name));
+        }
         data.use_login(tx, current.account_id, next, now());
         if (script) permissions.approve_built_in(tx, current.account_id, script, 'everything');
         const row = data.read_account(tx, current.account_id);
@@ -492,6 +513,11 @@ export class Accounts {
             { task_count },
           );
         data.stop_account(tx, account_id, this.runtime.now());
+        this.runtime.drafts.end_for_account(
+          tx,
+          account_id,
+          `${row.service_name} was disconnected.`,
+        );
       });
       if (row.connector_id) {
         const logins = await this.runtime.client.logins();

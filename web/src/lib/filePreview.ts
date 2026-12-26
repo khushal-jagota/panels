@@ -48,11 +48,6 @@ const KINDS_RENDERED_FROM_URL = new Set<FilePreviewKind>(["image", "video", "aud
 const RESIDUAL_UNSAFE_RE = /%(?:25|2e|2f|5c)/i;
 const MAX_MARKDOWN_EMBED_DEPTH = 2;
 
-/** Whether the server always seals this page: a file of a message, or a copy that a proposal kept.
- *  Any other page could say by itself that a person pressed. */
-export const opensSealed = (target: ViewerTarget): boolean =>
-  target.kind === "conversation-file" || (target.kind === "ticket-file" && target.path.startsWith(`${FILED_FOLDER}/`));
-
 export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
   if (target.kind === "external-link") {
     const label = target.label || target.href;

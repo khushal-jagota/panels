@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
+import type { Principal } from '../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import {
   backend_is_ready,
@@ -149,6 +150,7 @@ export function add_package(...input: Parameters<typeof add_one>): ReturnType<ty
 async function add_one(
   services: AreaServices,
   id: string,
+  author: Principal,
   read_hash?: unknown,
 ): Promise<{ manager: Manager; worker_types: string[] }> {
   const { database, clock, config } = services;
@@ -185,7 +187,7 @@ async function add_one(
       database,
       definition,
       { description: line },
-      { now: clock.nowUnix(), database_parent: dirname(resolve(config.db_path)) },
+      { now: clock.nowUnix(), database_parent: dirname(resolve(config.db_path)), author },
     );
   const manager = database.write((tx) => {
     const now = clock.nowUnix();

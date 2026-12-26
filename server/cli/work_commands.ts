@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { CHIEF_LABEL, reviewerLabel } from '../shared/identity.ts';
 import { agentReviewerChoice } from '../shared/agentReviewer.ts';
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
@@ -11,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { send_proposal_files } from './proposal_files.ts';
+import { is_of_another } from '../files/cli/links.ts';
 import { read_design_files, write_design_files } from './stage_designs.ts';
 import { read_served_file } from '../files/cli/index.ts';
 import { design_address } from '../tickets/logic/proposal_parts/addresses.ts';
@@ -350,6 +352,18 @@ async function card_design(inv: Invocation, data: Body, field: string): Promise<
   );
   const html = card?.design?.html;
   return html ? (await read_served_file(inv, html)).toString('utf8') : null;
+}
+/** The parts and the design of one proposal, with the HTML in place of its file name. */
+async function read_card_file(inv: Invocation, ticket_id: string, file: string) {
+  if (is_of_another(resolve(file), `tickets/${ticket_id}/`))
+    fail_validation(
+      inv,
+      `${file} is in the folder of another agent. Make a card file of your own.`,
+    );
+  const from_file = { ...inv, values: { ...inv.values, input_json: file } };
+  const card = await read_json_input(from_file, 'card file');
+  await read_design_files(from_file, [card], ticket_id);
+  return card;
 }
 const read_design = async (inv: Invocation, sha256: string) =>
   (await read_served_file(inv, design_address(sha256))).toString('utf8');
@@ -1381,9 +1395,16 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket propose': {
       const tid = own_ticket(inv);
       const body = await read_text(inv, { inline: 'message', label: 'proposal' });
-      const { missing = [], ...filed } = await send_proposal_files(inv, tid, body!);
+      const card = v.card == null ? null : await read_card_file(inv, tid, v.card);
+      const { missing = [], ...filed } = await send_proposal_files(
+        inv,
+        tid,
+        body!,
+        card?.structure,
+      );
       const json_body: Record<string, unknown> = {
         ...filed,
+        ...(card && { card }),
         // Always sent: a request without it comes from a CLI that cannot name a note.
         read_note: v.read_note ?? null,
       };

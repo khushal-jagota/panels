@@ -3,6 +3,10 @@ import { chmod, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'n
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
+import { AppValidationError } from './contracts.ts';
+import type { RuntimeContract } from './contracts.ts';
+import { os_release_values, verify_runtime_host_facts } from './logic/host.ts';
+import { MINIMUM_GLIBC, SUPPORTED_PLATFORMS } from '../updates/logic/runtime_contract.ts';
 import { digest_app_artifact, validate_app_manifest, validate_app_tree } from './identity.ts';
 import { create_app_archive } from './archive.ts';
 import { ArchiveMembers } from './logic/archive_members.ts';
@@ -55,6 +59,40 @@ test('a release that lacks this version’s files and constants still validates'
         verify_artifact_digest: false,
       });
     expect((await validate()).runtime_contract).toEqual(contract);
+
+    // Risk: a home installs on a system without its own entry, and can then never update.
+    const systems = JSON.parse(
+      await readFile(new URL('./testing/linux_systems.json', import.meta.url), 'utf8'),
+    ) as { os_release: string[]; glibc: string }[];
+    const old_contract = { ...contract, platforms: [...SUPPORTED_PLATFORMS] } as RuntimeContract;
+    const admitted = (candidate: RuntimeContract) =>
+      systems.flatMap(({ os_release, glibc }) => {
+        const { ID = '', VERSION_ID = '' } = os_release_values(os_release.join('\n'));
+        try {
+          verify_runtime_host_facts(candidate, {
+            system: 'linux',
+            architecture: 'x86_64',
+            distribution: ID,
+            version: VERSION_ID,
+            glibc,
+            feature_sets: [['sse2']],
+          });
+          return [ID];
+        } catch (error) {
+          expect(error).toBeInstanceOf(AppValidationError);
+          return [];
+        }
+      });
+    expect(admitted({ ...old_contract, minimum_glibc: MINIMUM_GLIBC } as RuntimeContract)).toEqual([
+      'ubuntu',
+      'debian',
+      'fedora',
+      'linuxmint',
+      'pop',
+      'zorin',
+      'arch',
+    ]);
+    expect(admitted(old_contract)).toEqual(['ubuntu', 'debian', 'fedora']);
     await rm(join(root, 'bin/panels-launcher'));
     await expect(validate()).rejects.toThrow('runtime file is missing: bin/panels-launcher');
 

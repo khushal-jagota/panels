@@ -79,7 +79,7 @@
 
 <section class="file-preview-route" data-file-preview-route>
   {#if target?.kind === "conversation-file"}
-    <FileDocument {target} registerArtifactFrame={(frame) => hearFileLinks(frame, (hash) => { window.location.hash = hash; })} />
+    <FileDocument {target} registerArtifactFrame={(frame) => hearFileLinks(frame, (hash) => { window.location.hash = hash; }, (preview) => { window.location.hash = preview; })} />
   {:else if target}
     <ManagerFrame owner={owner ? { kind: owner.kind, id: owner.id } : undefined} openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
       <p>{linkLabels(owner?.title ?? "Artifact")}</p>
