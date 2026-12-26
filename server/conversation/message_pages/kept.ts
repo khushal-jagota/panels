@@ -5,12 +5,13 @@ import type { Database } from '../../core/database/contracts.ts';
 import { read_file_for_agent } from '../../files/agent_file.ts';
 import { file_address } from '../../files/cli/links.ts';
 import { file_type } from '../../files/mime.ts';
+import { agent_of, keep_writers, named_writers } from '../../files/page_writers.ts';
 import { conversation_machine_id } from '../../machines/conversation_machine.ts';
 import { home_machine_id } from '../../machines/home.ts';
 import { page_file_id, type MessagePageKey } from '../../shared/message_pages.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
 import type { StoredConversationEvent } from '../record/contracts.ts';
-import { pages_of_event, read_message_page } from './data.ts';
+import { copy_id_of, pages_of_event, read_message_page } from './data.ts';
 
 /**
  * The files of an agent on another machine follow its message by some seconds. The home can also
@@ -68,7 +69,7 @@ export class KeptMessagePages {
     const tries = at_home ? [0] : FROM_ANOTHER_MACHINE_MS;
     for (const place of pages.keys()) {
       const page = { sequence, place };
-      const key = key_of(conversation_id, page);
+      const key = copy_id_of(conversation_id, page);
       if (!at_home) this.#waiting.add(key);
       for (const [index, wait] of tries.entries())
         this.#later(wait, async () => {
@@ -81,7 +82,7 @@ export class KeptMessagePages {
 
   /** Null when the page is not there yet. `before` is an earlier copy without all of its files. */
   #keep(conversation_id: string, page: MessagePageKey, before: Copy | null = null) {
-    const key = key_of(conversation_id, page);
+    const key = copy_id_of(conversation_id, page);
     const running = this.#work.get(key);
     if (running) return running;
     const work = this.#copy(conversation_id, page, before).finally(() => this.#work.delete(key));
@@ -94,7 +95,7 @@ export class KeptMessagePages {
     try {
       this.#files.path_of(conversation_id, page_file_id(page));
     } catch {
-      if (!this.#waiting.has(key_of(conversation_id, page)))
+      if (!this.#waiting.has(copy_id_of(conversation_id, page)))
         await this.#keep(conversation_id, page);
     }
   }
@@ -155,6 +156,19 @@ export class KeptMessagePages {
     const packed = await pack_page(read_part, address, html, missing, MOST_BYTES);
     const copy = { html, missing: missing.size };
     if (before && copy.missing >= before.missing) return before;
+    // Another agent can have written the file, and it can change after this copy.
+    if ('address' in page)
+      this.#database.write((tx) => {
+        for (const holder of agent_of(agent))
+          if (holder)
+            keep_writers(
+              tx,
+              holder,
+              copy_id_of(conversation_id, key),
+              packed.length,
+              named_writers(tx, this.#db_path, holder, page.address),
+            );
+      });
     await this.#files.keep(conversation_id, Buffer.from(packed), {
       media_type: 'text/html',
       stored_file_id: page_file_id(key),
@@ -162,5 +176,3 @@ export class KeptMessagePages {
     return copy;
   }
 }
-const key_of = (conversation_id: string, page: MessagePageKey) =>
-  `${conversation_id}/${page_file_id(page)}`;

@@ -56,6 +56,8 @@ export interface AcpFlavor {
   /** Older ACP agents expose models separately from config options. Fixed: no change in a session. */
   session_models?(response: unknown, session_id: string): { current: string; fixed?: boolean };
   readonly use_agent_defaults?: boolean;
+  /** The ACP mode of the session. Undefined: the session keeps the mode that the agent gives it. */
+  session_mode?(start: ResolvedConversationStart): string | undefined;
   /**
    * True when the agent ignores file links (`resource_link` blocks). The base then refuses a
    * prompt that carries a file attachment, before it sends any part or changes the model, so the

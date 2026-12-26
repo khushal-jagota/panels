@@ -5,7 +5,12 @@ import {
 import { randomUUID } from 'node:crypto';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
-import type { EffortLevel, Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  EffortLevel,
+  Options,
+  SDKUserMessage,
+  Settings,
+} from '@anthropic-ai/claude-agent-sdk';
 import * as B from '../../../conversation/backends/contracts.ts';
 import type {
   ResolvedConversationStart,
@@ -56,7 +61,6 @@ import type {
 import {
   CLAUDE_CANCEL_QUEUED_TIMEOUT_SECONDS,
   CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
-  CLAUDE_PERMISSION_MODE,
   STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
 } from './configuration.ts';
 import {
@@ -89,6 +93,9 @@ import {
 
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
 import { claude_key_settings, refused_key_words } from './home_sign_in.ts';
+import { ASKS_FIRST_NOTE } from '../../../agent_access/allowed_commands.ts';
+import { access_mode, asks_first_settings, missing_sandbox_tools } from './access.ts';
+import type { ClaudeAccess } from './access.ts';
 
 export interface ClaudeAgentSdkChildLaunch {
   claude_executable: string;
@@ -195,8 +202,9 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     this.resolved_start = resolved_start;
     const cursor = options.vendor_session_cursor;
     const minted = cursor === null ? randomUUID() : null;
+    const access = await this.access_now(resolved_start);
     const client = this.client_factory(
-      this.options(resolved_start, cursor, minted, options.notice?.text),
+      this.options(resolved_start, access, cursor, minted, options.notice?.text),
     );
     this.wire_broken = true;
     this.client = client;
@@ -252,8 +260,21 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     }
     options.notice?.delivered();
   }
+  private async access_now({ asks_first, mode }: B.ChangedAccess): Promise<ClaudeAccess> {
+    if (!asks_first) return { asks_first: false };
+    const environment = Object.fromEntries(this.launch.environment_overrides ?? []);
+    return {
+      asks_first,
+      mode,
+      has_sandbox: (await missing_sandbox_tools(this.one_shot_children, environment)) === null,
+    };
+  }
+  async change_access(access: B.ChangedAccess): Promise<void> {
+    await this.connected_client().change_access(await this.access_now(access));
+  }
   private options(
     start: ResolvedConversationStart,
+    access: ClaudeAccess,
     resume: string | null,
     sessionId: string | null,
     notice?: string,
@@ -263,6 +284,10 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       [LAUNCH_TOKEN_ENVIRONMENT_NAME, UNIDENTIFIED_LAUNCH_TOKEN],
       ...(start.role_materials?.identity_environment_variables ?? []),
     ]);
+    const append = [notice, access.asks_first ? ASKS_FIRST_NOTE : null]
+      .filter(Boolean)
+      .join('\n\n');
+    const key_settings = claude_key_settings(this.launch.home_sign_in);
     return {
       child_processes: this.child_processes,
       one_shot_children: this.one_shot_children,
@@ -276,18 +301,27 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
-        ...(notice ? { append: notice } : {}),
+        ...(append ? { append } : {}),
       },
       ...(start.model ? { model: start.model } : {}),
       ...(start.reasoning_effort === null
         ? {}
         : { effort: start.reasoning_effort as Options['effort'] }),
       // Native restrictions can still ask through canUseTool in bypass mode.
-      permissionMode: start.access === ConversationAccess.full ? CLAUDE_PERMISSION_MODE : 'default',
+      permissionMode: start.access === ConversationAccess.full ? access_mode(access) : 'default',
+      // A later change to full access needs it from the start.
+      ...(access.asks_first ? { allowDangerouslySkipPermissions: true } : {}),
       ...(resume !== null ? { resume } : {}),
       ...(sessionId !== null ? { sessionId } : {}),
       env: environment,
-      ...claude_key_settings(this.launch.home_sign_in),
+      ...(access.asks_first
+        ? {
+            settings: {
+              ...(key_settings.settings as Settings | undefined),
+              ...asks_first_settings(access.has_sandbox, start.workspace_folder),
+            },
+          }
+        : key_settings),
       includePartialMessages: true,
       canUseTool: this.asks.can_use_tool,
       hooks: native_timer_hooks((timers_can_fire) => this.report_native_timers(timers_can_fire)),

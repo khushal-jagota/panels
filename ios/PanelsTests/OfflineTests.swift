@@ -1100,6 +1100,29 @@ import UserNotifications
         XCTAssertNotNil(try store.outgoing.work(server: server, id: "unsent"))
     }
 
+    /// A person can go back to an address that they left. After an announced move, the new address stays.
+    func testThePersonCanGoBackToAnEarlierAddressButAnOldAddressDoesNotWinOverAMove() throws {
+        let suite = "earlier-address-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let first = URL(string: "https://first.invalid")!, second = URL(string: "https://second.invalid")!, third = URL(string: "https://third.invalid")!
+        func go(to address: URL, _ number: Int) throws {
+            try SettingsServerAddress.select(SavedHome(address: address, location: HomeLocation(address: address, id: "fern", number: number)), in: defaults)
+        }
+        try go(to: first, 5)
+        try go(to: second, 9_007_199_254_740_991)
+        try go(to: first, 5)
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults), first)
+        try go(to: second, 9_007_199_254_740_991)
+        try go(to: first, 5)
+
+        // The first address announces a move.
+        let saved = try XCTUnwrap(SettingsServerAddress.selection(in: defaults))
+        try SettingsServerAddress.confirm(HomeLocation(address: third, id: "fern", number: 6), replacing: saved, in: defaults)
+        XCTAssertThrowsError(try go(to: first, 5))
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults), third)
+    }
+
     /// Risk: the User types the saved server in another spelling, and the unsent message stays
     /// behind with the old one or goes out a second time.
     func testATypedSpellingOfTheSavedServerKeepsTheUnsentMessageAndSendsItOnce() async throws {

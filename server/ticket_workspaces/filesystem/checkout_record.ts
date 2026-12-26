@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
 import { OWNERSHIP_FILE } from '../contracts.ts';
 import type { FurtherCheckout, RecoveredMove, TicketHeads, WorkspaceMarker } from '../contracts.ts';
@@ -45,6 +45,7 @@ export function record_checkout(root: string, checkout: TicketHeads): void {
   } satisfies CheckoutRecord);
 }
 
+const is_folder_name = (name: string) => basename(name) === name && !['.', '..'].includes(name);
 export async function read_checkout_record(
   root: string,
   marker: Pick<WorkspaceMarker, 'ticket_id' | 'machine_id'>,
@@ -58,5 +59,7 @@ export async function read_checkout_record(
   if (record.ticket_id === marker.ticket_id && record.machine_id !== marker.machine_id) return null;
   if (record.ticket_id !== marker.ticket_id || !record.branch || !record.revision)
     throw new Error('Ticket checkout record does not match this workspace');
-  return record;
+  if (!record.further) return record;
+  const further = Object.entries(record.further).filter(([name]) => is_folder_name(name));
+  return { ...record, further: Object.fromEntries(further) };
 }

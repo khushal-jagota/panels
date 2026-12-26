@@ -3,7 +3,7 @@ import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import type { AgentToStop } from '../message_delivery/data/lifecycles.ts';
 import { with_admission_lease } from '../runtime/admission_locks.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
-import type { Database, TransactionSql } from '../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { with_agents_stopped } from '../runtime/forced_stop.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -20,7 +20,7 @@ import {
   require_manager_can_delete,
   return_outside_reviews,
 } from './data.ts';
-import type { Manager, ManagerTicketFate, TicketHolder } from './contracts.ts';
+import type { Manager, ManagerTicketFate } from './contracts.ts';
 import { CHIEF_HOLDER } from './contracts.ts';
 import type { QuarantinedFiles } from '../files/lifecycle.ts';
 import {
@@ -63,37 +63,65 @@ export function run_manager_retirement<T>(id: string, operation: () => Promise<T
   return conversation_link_lock(`retirement:manager:${id}`).run_lifecycle(operation);
 }
 
+function manager_agent(sql: ReadSql, id: string): AgentToStop {
+  return { kind: 'manager', id, conversation_id: manager_conversation_id(sql, id) };
+}
+/** The Manager, the Worker of each of its Tickets, and each agent that reviews one. */
+function manager_agents(sql: ReadSql, id: string): AgentToStop[] {
+  return [
+    manager_agent(sql, id),
+    ...manager_ticket_ids(sql, id).flatMap((ticket_id): AgentToStop[] => [
+      {
+        kind: 'ticket',
+        id: ticket_id,
+        conversation_id: read_deletion_subject(sql, ticket_id).conversation_id,
+      },
+      ...review_agents(sql, ticket_id),
+    ]),
+  ];
+}
+
 /** Both take `run_manager_retirement` and no other lock, so a reset or a move cannot hold them. */
 export function archive_manager(
   system: ConversationSystem,
   database: Database,
   id: string,
-  options: { tickets_to: TicketHolder | null; principal: Principal; now: () => number },
-): Promise<{ manager: Manager; moved_ticket_ids: string[] }> {
-  const { tickets_to, principal, now } = options;
+  options: { principal: Principal; now: () => number },
+): Promise<Manager> {
+  const { principal, now } = options;
   return run_manager_retirement(id, async () => {
-    const conversation_id = database.read((sql) => {
-      require_manager_can_archive(sql, id, principal, tickets_to);
-      return manager_conversation_id(sql, id);
+    const agents = database.read((sql) => {
+      require_manager_can_archive(sql, id, principal);
+      return manager_agents(sql, id);
     });
     return with_agents_stopped(
       system,
       {
-        agents: [{ kind: 'manager', id, conversation_id }],
+        agents,
         origin: { reason: 'manager_archived', principal },
         for_good: false,
       },
       () =>
         database.write((tx) => {
-          require_manager_can_archive(tx, id, principal, tickets_to);
+          require_manager_can_archive(tx, id, principal);
           return {
-            // The agent keeps its link to the stopped conversation, so a restore continues it.
-            conversation_ids: [manager_conversation_id(tx, id)],
-            value: archive_manager_rows(tx, id, { tickets_to, principal, now: now() }),
+            // Each agent keeps its link to the stopped conversation, so a restore continues it.
+            conversation_ids: manager_agents(tx, id).map((agent) => agent.conversation_id),
+            value: archive_manager_rows(tx, id, { principal, now: now() }),
           };
         }),
     );
   });
+}
+
+/** The messages that waited for this restore go out after its save. */
+export function deliver_after_restore(
+  system: ConversationSystem,
+  database: Database,
+  id: string,
+): void {
+  for (const { conversation_id } of database.read((sql) => manager_agents(sql, id)))
+    if (conversation_id !== null) system.deliver_waiting_messages(conversation_id);
 }
 
 export function delete_manager(
@@ -116,12 +144,7 @@ export function delete_manager(
   return run_manager_retirement(id, async () => {
     const agents = database.read((sql): AgentToStop[] => {
       require_manager_can_delete(sql, id, tickets);
-      const manager = {
-        kind: 'manager' as const,
-        id,
-        conversation_id: manager_conversation_id(sql, id),
-      };
-      if (tickets?.kind !== 'delete') return [manager];
+      if (tickets?.kind !== 'delete') return [manager_agent(sql, id)];
       const { confirmation } = preview_manager_deletion(sql, id);
       if (tickets.confirmation != null && tickets.confirmation !== confirmation)
         throw new PlannerError(
@@ -129,17 +152,7 @@ export function delete_manager(
           "The Manager's Workers changed, so nothing was deleted. Check the new numbers and try again.",
           { manager_id: id },
         );
-      return [
-        manager,
-        ...manager_ticket_ids(sql, id).flatMap((ticket_id): AgentToStop[] => [
-          {
-            kind: 'ticket',
-            id: ticket_id,
-            conversation_id: read_deletion_subject(sql, ticket_id).conversation_id,
-          },
-          ...review_agents(sql, ticket_id),
-        ]),
-      ];
+      return manager_agents(sql, id);
     });
     const agreed = agents.flatMap((agent) => (agent.kind === 'ticket' ? [agent.id] : []));
     let quarantined: QuarantinedFiles | null = null;
@@ -166,7 +179,7 @@ export function delete_manager(
       const moved_ticket_ids =
         tickets === null
           ? []
-          : hand_over_manager_work(tx, id, 'all', {
+          : hand_over_manager_work(tx, id, {
               ...o,
               to: tickets.kind === 'move' ? tickets.to : CHIEF_HOLDER,
             });

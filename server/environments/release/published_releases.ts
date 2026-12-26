@@ -1,6 +1,6 @@
 /**
  * The one server check that trusts and chooses a published release. `scripts/panels_install.py`
- * and `desktop/src/this_mac/release.ts` cannot import it. `testing/published_releases.json` holds
+ * and `desktop/src/this_computer/release.ts` cannot import it. `testing/published_releases.json` holds
  * the cases that all of them must answer alike.
  */
 import { is_record } from '../../core/records.ts';

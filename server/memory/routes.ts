@@ -79,7 +79,7 @@ export function create_memory_routes({
     const only_the_user = (request: FastifyRequest) => {
       const { kind } = caller(request);
       if (kind !== 'owner')
-        throw new PlannerError('agent_forbidden', 'Only the User can change the memory', {
+        throw new PlannerError('agent_forbidden', 'Only the User can do this', {
           principal_kind: kind,
         });
     };
@@ -102,6 +102,10 @@ export function create_memory_routes({
       only_the_user(request);
       learning.try_again();
       return view();
+    });
+    app.get('/memory/learning/not-used', async (request) => {
+      only_the_user(request);
+      return { lessons: learning.not_used() };
     });
     app.post('/memory/allow-removal', async (request) => {
       only_the_user(request);

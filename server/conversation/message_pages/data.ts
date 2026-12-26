@@ -1,9 +1,13 @@
 /** Which messages have live HTML pages, and what the User answered on each page. */
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { canonical_principal } from '../../agent_identity/data.ts';
+import type { Writers } from '../../agent_access/contracts.ts';
+import { agent_of, message_page_writers } from '../../files/page_writers.ts';
 import {
   may_hold_pages,
   message_pages,
+  page_file_id,
   type MessagePage,
   type MessagePageKey,
 } from '../../shared/message_pages.ts';
@@ -58,6 +62,22 @@ export function read_message_page(
     ? page
     : null;
 }
+/** Names the kept copy where the home keeps who wrote it. */
+export const copy_id_of = (conversation_id: string, page: MessagePageKey) =>
+  `${conversation_id}/${page_file_id(page)}`;
+
+/** The agent that sent the page, and each other agent that wrote its file. */
+export function writers_of_message_page(
+  sql: ReadSql,
+  conversation_id: string,
+  page: MessagePageKey,
+): Writers {
+  const agent = canonical_principal(sql, conversation_id);
+  return (agent ? agent_of(agent) : [null]).flatMap((holder) =>
+    holder ? message_page_writers(sql, holder, copy_id_of(conversation_id, page)) : [null],
+  );
+}
+
 function saved_pages(sql: ReadSql, conversation_id: string, sequence: number): MessagePage[] {
   const event = sql.get<{ kind: ConversationEventPayload['kind']; payload: string }>(
     'SELECT kind,payload FROM conversation_events WHERE conversation_id=? AND sequence=?',

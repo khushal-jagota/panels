@@ -38,6 +38,7 @@ import type { MemoryFolder } from './folder.ts';
 import type { MacSources } from './mac/home.ts';
 import type { MemorySearch } from './search/search.ts';
 import { days_after, first_night, is_time_zone, local_time, night_is_due } from './night.ts';
+import { problem_words } from './problem_words.ts';
 
 const AGENT_LIMIT_SECONDS = 1800;
 const CHECK_SECONDS = 60;
@@ -150,7 +151,7 @@ export class MemoryService {
       night_runs: this.#night !== null,
       next_night: choices?.enabled ? (state?.next_night ?? null) : null,
       last_night: state?.last_night ?? null,
-      problem,
+      problem: problem && choices && { ...problem, ...problem_words(problem, choices) },
       agents: options,
       macs,
       mac_sources: this.#options.has_mac_helper
