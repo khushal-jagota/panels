@@ -218,9 +218,11 @@ test('a list shows the real question before a short answer, and why words became
   const first = three_lists(copy, join(folder, 'copy'), [checked], []);
   expect(first.html).toContain('1. A gray cloud. 2. A blue drop.');
   expect(first.html).toMatch(/The learning took this<\/b><br><small>To the User, 120 s before:/);
-  expect(first.counts).toMatchObject({ lessons_from_a_short_answer: 1, not_read_yet: 4 });
-  const ids = [...first.to_mark.matchAll(/^(?:LESSON|WORDS) (\S+)/gm)].map((one) => one[1]!);
-  const MARKS = ['right', 'missed', 'missed_proposal', 'reason_lost'] as const;
+  expect(first.counts).toMatchObject({ lessons_from_a_short_answer: 1, not_read_yet: 5 });
+  const ids = [...first.to_mark.matchAll(/^(?:LESSON|STOPPED|WORDS) (\S+)/gm)].map(
+    (one) => one[1]!,
+  );
+  const MARKS = ['right', 'stop_right', 'missed', 'missed_proposal', 'reason_lost'] as const;
   const marks = ids.map((id, index) => ({
     id,
     mark: MARKS[index]!,
@@ -228,7 +230,12 @@ test('a list shows the real question before a short answer, and why words became
       ? {}
       : { only_quoted: 'always', out_of_date: { what: 'the kickoff', extent: 'part' } as const }),
   }));
-  const { html, counts, items } = three_lists(copy, join(folder, 'copy'), [checked], marks);
+  const { kind, subject_id, moment } = work;
+  const piece = `${kind} ${subject_id} ${moment}`;
+  const { html, counts, items } = three_lists(copy, join(folder, 'copy'), [checked], marks, [
+    { piece, title: '', text: '', answer: '{"same":"no"}' },
+    { piece, title: 'Another page', text: '', answer: '{"same":"yes"}' },
+  ]);
   expect(counts).toMatchObject({
     right: 1,
     wrong: 0,
@@ -237,6 +244,7 @@ test('a list shows the real question before a short answer, and why words became
     out_of_date: 1,
     out_of_date_part: 1,
     out_of_date_whole: 0,
+    stop_right: 1,
     missed: 1,
     missed_proposal: 1,
     reason_lost: 1,
@@ -248,6 +256,9 @@ test('a list shows the real question before a short answer, and why words became
     { lessons: [{ title: 'Rain is a blue drop', words: [words], mark: { mark: 'right' } }] },
   ]);
   expect(items[0]!.lost).toHaveLength(3);
+  expect(items[0]!.stopped).toMatchObject([
+    { why: 'meaning', reason: '{"same":"no"}', mark: { mark: 'stop_right' } },
+  ]);
 });
 test('two runs: the same words belong together, and the rest is new, gone or lost again', () => {
   const lesson = (id: string, ...words: string[]) => ({ id, title: id, text: '', words });
@@ -257,6 +268,7 @@ test('two runs: the same words belong together, and the rest is new, gone or los
       ...item,
       lessons: [lesson('blue', 'The blue one, always.'), lesson('big', 'Make it big.')],
       lost: ['I hate gray.', 'No sound.'],
+      stopped: [],
     },
   ];
   const second: RunItem[] = [
@@ -268,9 +280,19 @@ test('two runs: the same words belong together, and the rest is new, gone or los
         lesson('gray', 'I hate gray.'),
       ],
       lost: [],
+      stopped: [
+        {
+          ...lesson('alone', 'Make it big.'),
+          why: 'permission',
+          reason: '{"lets":"build alone","fault_1":["Build it alone"],"fault_2":[]}',
+          mark: { id: 'alone', mark: 'stop_wrong', why: 'It is about size.' },
+        },
+      ],
     },
   ];
-  const { counts, to_mark } = compare_runs(first, second, []);
+  const { counts, to_mark, html } = compare_runs(first, second, []);
+  for (const shown of ['lets an agent do more', 'Build it alone', 'stop is wrong', 'about size'])
+    expect(html).toContain(shown);
   expect(counts).toMatchObject({
     'not read yet': 1,
     new: 1,
@@ -298,22 +320,24 @@ test('the tokens and the answer of Codex are written down, and its output goes o
   writeFileSync(program, `#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '${lines.join("' '")}'\n`);
   chmodSync(program, 0o700);
   writeFileSync(piece, 'ticket t 1');
-  const out = execFileSync(
-    process.execPath,
-    [join(import.meta.dirname, 'logged_agent.mjs'), 'exec', '-m', 'small', '-'],
-    {
-      input: 'A person wrote the messages below',
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        IMPORT_AGENT: 'codex',
-        IMPORT_PROGRAM: program,
-        IMPORT_LOG: log,
-        IMPORT_ANSWERS: answers,
-        IMPORT_PIECE: piece,
+  const ask = (input: string) =>
+    execFileSync(
+      process.execPath,
+      [join(import.meta.dirname, 'logged_agent.mjs'), 'exec', '-m', 'small', '-'],
+      {
+        input,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          IMPORT_AGENT: 'codex',
+          IMPORT_PROGRAM: program,
+          IMPORT_LOG: log,
+          IMPORT_ANSWERS: answers,
+          IMPORT_PIECE: piece,
+        },
       },
-    },
-  );
+    );
+  const out = ask('A person wrote the messages below');
   expect(out).toBe(`${lines.join('\n')}\n`);
   expect(JSON.parse(readFileSync(log, 'utf8'))).toMatchObject({
     kind: 'writers',
@@ -327,6 +351,13 @@ test('the tokens and the answer of Codex are written down, and its output goes o
   expect(JSON.parse(readFileSync(answers, 'utf8'))).toEqual({
     piece: 'ticket t 1',
     kind: 'writers',
+    answer: 'Mine.',
+  });
+  ask('An agent wrote a page about\n\n## The page\nTitle: "A \\"b\\""\nText: "One."\nEND 1');
+  expect(JSON.parse(readFileSync(join(place, 'second-reader.jsonl'), 'utf8'))).toEqual({
+    piece: 'ticket t 1',
+    title: 'A "b"',
+    text: 'One.',
     answer: 'Mine.',
   });
 });

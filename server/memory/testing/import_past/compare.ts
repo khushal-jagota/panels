@@ -1,5 +1,6 @@
 /** Shows for each piece of work which lessons two runs have, side by side. */
 import { createHash } from 'node:crypto';
+import { json_answer } from '../../learning/json_question.ts';
 import { escaped, PAGE_STYLE, share_words, table, type Mark } from './lists.ts';
 
 export interface RunLesson {
@@ -8,8 +9,23 @@ export interface RunLesson {
   readonly text: string;
   /** Only the words from this piece of work. */
   readonly words: readonly string[];
-  readonly mark?: Mark;
+  readonly mark?: Mark | undefined;
 }
+/** A page that the second reader did not let into the memory. */
+export interface StoppedLesson extends RunLesson {
+  readonly why: string;
+  /** The whole answer of the second reader. Null when nobody kept it. */
+  readonly reason: string | null;
+}
+const WHY: Readonly<Record<string, string>> = {
+  meaning: 'It does not clearly say what the User means',
+  permission: 'It lets an agent do more by itself',
+  one_case: 'It makes a rule from an answer for one moment',
+};
+const STOP_MARKS: Readonly<Record<string, string>> = {
+  stop_right: 'The stop is right',
+  stop_wrong: 'The stop is wrong',
+};
 /** What `check` keeps of a run, so that newer code can compare it without its database. */
 export interface RunItem {
   readonly item: string;
@@ -17,6 +33,7 @@ export interface RunItem {
   readonly lessons: readonly RunLesson[];
   /** Clear remarks that became no lesson. */
   readonly lost: readonly string[];
+  readonly stopped: readonly StoppedLesson[];
 }
 const RESULTS = ['same', 'different', 'new', 'gone', 'not read yet'] as const;
 type Result = (typeof RESULTS)[number];
@@ -69,6 +86,22 @@ function groups_of(
   return groups;
 }
 
+function reason_lines(reason: string | null): string {
+  if (reason === null) return 'Nobody kept the answer.';
+  let answer: Readonly<Record<string, unknown>>;
+  try {
+    answer = json_answer(reason);
+  } catch {
+    return escaped(reason);
+  }
+  return Object.entries(answer)
+    .map(([name, said]) => {
+      const text = Array.isArray(said) ? said.map(String).join(' | ') || 'none' : String(said);
+      return `<small>${escaped(name.replaceAll('_', ' '))}:</small> ${escaped(text)}`;
+    })
+    .join('<br>');
+}
+
 export function compare_runs(
   first: readonly RunItem[],
   second: readonly RunItem[],
@@ -87,10 +120,18 @@ export function compare_runs(
     const groups = groups_of(one.item, one.lessons, other.lessons, mark_of);
     const has = (words: string) =>
       other.lessons.some((lesson) => lesson.words.some((said) => share_words(words, said)));
-    return [{ ...one, groups, lost: one.lost.map((words) => ({ words, found: has(words) })) }];
+    const stopped = other.stopped.map((page) => ({
+      page,
+      name: one.name,
+      first: one.lessons.filter((lesson) => use_the_same_words(lesson, page)),
+    }));
+    return [
+      { ...one, groups, stopped, lost: one.lost.map((words) => ({ words, found: has(words) })) },
+    ];
   });
   const groups = items.flatMap((one) => one.groups);
   const lost = items.flatMap((one) => one.lost.map((words) => ({ ...words, name: one.name })));
+  const stopped = items.flatMap((one) => one.stopped);
   const wrong = groups.filter((one) => one.first.some(({ mark }) => mark?.mark === 'wrong'));
   const counts = {
     items: items.length,
@@ -98,6 +139,7 @@ export function compare_runs(
     ...Object.fromEntries(
       RESULTS.map((result) => [result, groups.filter((one) => one.result === result).length]),
     ),
+    stopped_in_the_second: stopped.length,
     lost_in_the_first: lost.length,
     of_these_now_a_lesson: lost.filter(({ found }) => found).length,
   };
@@ -126,7 +168,22 @@ ${table(
     found ? 'now a lesson' : 'lost again',
   ]),
 )}
-<h2>3. Each piece of work</h2>
+<h2>3. Pages that the second reader stopped in the second run (${stopped.length})</h2>
+${table(
+  [
+    'The stopped page',
+    'The first run, from the same words',
+    'The reason of the second reader',
+    'My view',
+  ],
+  stopped.map(({ page, name, first }) => [
+    `${lesson({ ...page, mark: undefined })}<br><small>${escaped(name)}</small>`,
+    side(first),
+    `<b>${WHY[page.why] ?? escaped(page.why)}</b><br>${reason_lines(page.reason)}`,
+    `<b>${STOP_MARKS[page.mark?.mark ?? ''] ?? 'not read yet'}</b><br>${escaped(page.mark?.why ?? '')}`,
+  ]),
+)}
+<h2>4. Each piece of work</h2>
 ${items.map((one) => `<h3>${escaped(one.name)}</h3>${rows(one.groups)}`).join('\n')}
 </html>
 `;

@@ -4,6 +4,7 @@
 // gives an old answer: the memory asks two times who wrote a text, and compares both answers.
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 const {
   IMPORT_AGENT: agent,
@@ -23,6 +24,7 @@ const STARTS = {
   'You read work that is finished': 'reading',
   'A person wrote the messages below': 'writers',
   'An agent wrote a page about': 'second_reader',
+  'Agents that work for a User keep a page': 'second_reader',
   'Links are missing': 'links',
   'You rewrite the guidance': 'guidance',
   'Write the advice on': 'guidance',
@@ -86,6 +88,15 @@ const finish = (out, code) => {
   if ((kind === 'reading' || kind === 'writers') && !failed && typeof answer === 'string') {
     const line = { piece: readFileSync(piece, 'utf8'), kind, answer };
     appendFileSync(answers, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+  }
+  // Panels keeps that a page was stopped, but not all that the second reader said about it.
+  const page = /^Title: (".*")\nText: (".*")$/m.exec(text);
+  if (kind === 'second_reader' && page && !failed && typeof answer === 'string') {
+    const [title, words] = page.slice(1).map((one) => JSON.parse(one));
+    const line = { piece: readFileSync(piece, 'utf8'), title, text: words, answer };
+    appendFileSync(join(dirname(answers), 'second-reader.jsonl'), `${JSON.stringify(line)}\n`, {
+      mode: 0o600,
+    });
   }
   process.stdout.write(out);
   process.exitCode = code;

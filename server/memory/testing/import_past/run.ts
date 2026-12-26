@@ -41,7 +41,7 @@ import { create_memory } from '../../composition.ts';
 import type { QueuedWork } from '../../learning/queue.ts';
 import { check_words, words_report, type KeptAnswer } from './check_words.ts';
 import { compare_runs, type ComparedMark, type RunItem } from './compare.ts';
-import { three_lists, type Mark } from './lists.ts';
+import { three_lists, type Mark, type ReaderAnswer } from './lists.ts';
 import { past_work, type PastWork } from './past_work.ts';
 
 const TIME_ZONE = 'Europe/London';
@@ -104,7 +104,8 @@ if (command === 'check') {
   const { text, counts } = words_report(checked);
   writeFileSync(join(home, 'check.md'), text, { mode: 0o600 });
   const marks = lines_of<Mark>(join(home, 'marks.jsonl'));
-  const lists = three_lists(database, home, checked, marks);
+  const reader = lines_of<ReaderAnswer>(join(home, 'second-reader.jsonl'));
+  const lists = three_lists(database, home, checked, marks, reader);
   writeFileSync(join(home, 'lists.html'), lists.html, { mode: 0o600 });
   writeFileSync(join(home, 'to-mark.txt'), lists.to_mark, { mode: 0o600 });
   writeFileSync(join(home, 'items.json'), JSON.stringify(lists.items), { mode: 0o600 });

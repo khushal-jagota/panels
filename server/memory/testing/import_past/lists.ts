@@ -14,7 +14,7 @@ import { place_of, plain } from '../../learning/exact_words.ts';
 import { one_line } from '../../learning/page_parts.ts';
 import { above_timeline, IS_JOINED } from '../../learning/pages.ts';
 import type { CheckedWords } from './check_words.ts';
-import type { RunItem } from './compare.ts';
+import type { RunItem, StoppedLesson } from './compare.ts';
 
 const SHORT_ANSWER_WORDS = 12;
 /** The text of a stage comes from its lessons and from all taste pages. */
@@ -39,7 +39,7 @@ const LOSSES = {
 export interface Mark {
   readonly id: string;
   /** `nothing` is for words that I read and that are no clear remark. */
-  readonly mark: 'right' | 'wrong' | keyof typeof LOSSES | 'nothing';
+  readonly mark: 'right' | 'wrong' | keyof typeof LOSSES | 'nothing' | 'stop_right' | 'stop_wrong';
   readonly why?: string;
   /** For a right lesson: the words of the User that only its quotation has, and not its text. */
   readonly only_quoted?: string;
@@ -54,6 +54,13 @@ interface OutOfDate {
   readonly holds?: string;
 }
 const EXTENTS = { whole: 'the whole lesson', part: 'a part', name: 'only a name' } as const;
+/** What the second reader said about a page. */
+export interface ReaderAnswer {
+  readonly piece: string;
+  readonly title: string;
+  readonly text: string;
+  readonly answer: string;
+}
 interface Before {
   readonly text: string;
   readonly seconds: number;
@@ -93,6 +100,8 @@ const title_of = (page: string) =>
 /** What changed is new to read, so its old mark does not count. */
 const with_version = (id: string, ...parts: readonly string[]) =>
   `${id}#${createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 6)}`;
+const item_of = ({ kind, subject_id, moment }: CheckedWords['work']) =>
+  `${kind} ${subject_id} ${moment}`;
 const word_count = (text: string) => text.match(/[\p{L}\p{N}'’]+/gu)?.length ?? 0;
 const is_short_answer = ({ words, message, before }: LessonWords) =>
   word_count(words) <= SHORT_ANSWER_WORDS && (!!message?.answered || before.length > 0);
@@ -272,6 +281,7 @@ export function three_lists(
   home: string,
   checked: readonly CheckedWords[],
   marks: readonly Mark[],
+  reader: readonly ReaderAnswer[] = [],
 ): {
   /** For the person who checks. */
   readonly html: string;
@@ -295,6 +305,28 @@ export function three_lists(
     const words = mark_of.get(one.id)?.only_quoted;
     return words ? [{ ...one, words }] : [];
   });
+  const stopped_in = ({ work, stopped }: CheckedWords): StoppedLesson[] =>
+    stopped.map((lesson) => {
+      const { title, text, said, why = 'meaning' }: typeof lesson & { why?: string } = lesson;
+      const words = said.map((one) => one.words);
+      const id = with_version(
+        `stopped/${item_of(work).replaceAll(' ', '/')}`,
+        title,
+        text,
+        ...words,
+      );
+      const mark = mark_of.get(id);
+      const answers = reader.filter(
+        (one) => one.piece === item_of(work) && one.title === title && one.text === text,
+      );
+      return {
+        ...{ id, title, text, words, why },
+        // The last answer stopped it.
+        reason: answers.at(-1)?.answer ?? null,
+        ...(mark ? { mark } : {}),
+      };
+    });
+  const stopped = checked.flatMap(stopped_in);
   const out_of_date = lessons.flatMap((one) => {
     const old = mark_of.get(one.id)?.out_of_date;
     return old ? [{ ...one, old }] : [];
@@ -309,6 +341,9 @@ export function three_lists(
     wrong: marked(lessons, 'wrong'),
     lost,
     only_a_part: in_part.length,
+    stopped: stopped.length,
+    stop_right: marked(stopped, 'stop_right'),
+    stop_wrong: marked(stopped, 'stop_wrong'),
     out_of_date: out_of_date.length,
     ...Object.fromEntries(
       Object.keys(EXTENTS).map((extent) => [
@@ -317,7 +352,7 @@ export function three_lists(
       ]),
     ),
     ...Object.fromEntries(losses.map(({ kind, found }) => [kind, found.length])),
-    not_read_yet: [...lessons, ...words].filter(({ id }) => !mark_of.has(id)).length,
+    not_read_yet: [...lessons, ...words, ...stopped].filter(({ id }) => !mark_of.has(id)).length,
   };
   const mark = ({ id }: { id: string }) => {
     const one = mark_of.get(id);
@@ -440,6 +475,17 @@ ${table(
           ),
         ].join('\n'),
       ),
+    ...stopped
+      .filter(open)
+      .map(({ id, title, text, words, why, reason }) =>
+        [
+          `STOPPED ${id}`,
+          title,
+          text,
+          ...words.map((one) => `  "${one_line(one)}"`),
+          `  ${why}: ${reason ?? 'not kept'}`,
+        ].join('\n'),
+      ),
     ...words
       .filter(open)
       .map(({ id, words, why, work, talk }) =>
@@ -452,17 +498,21 @@ ${table(
         ].join('\n'),
       ),
   ];
-  const items = checked.map(({ work, note }): RunItem => ({
-    item: `${work.kind} ${work.subject_id} ${work.moment}`,
-    name: `${work.date} ${work.title}`,
-    lessons: lessons.flatMap(({ id, title, text, said }) => {
-      const words = said.filter((one) => one.note === note).map((one) => one.words);
-      const mark = mark_of.get(id);
-      return words.length ? [{ id, title, text, words, ...(mark ? { mark } : {}) }] : [];
-    }),
-    lost: losses.flatMap(({ found }) =>
-      found.filter((one) => one.subject === work).map((one) => one.words),
-    ),
-  }));
+  const items = checked.map((one): RunItem => {
+    const { work, note } = one;
+    return {
+      item: item_of(work),
+      name: `${work.date} ${work.title}`,
+      lessons: lessons.flatMap(({ id, title, text, said }) => {
+        const words = said.filter((one) => one.note === note).map((one) => one.words);
+        const mark = mark_of.get(id);
+        return words.length ? [{ id, title, text, words, ...(mark ? { mark } : {}) }] : [];
+      }),
+      lost: losses.flatMap(({ found }) =>
+        found.filter((one) => one.subject === work).map((one) => one.words),
+      ),
+      stopped: stopped_in(one),
+    };
+  });
   return { html, items, to_mark: `${to_mark.join('\n\n')}\n`, counts };
 }
