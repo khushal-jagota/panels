@@ -396,7 +396,11 @@ test('an email that possibly went out stays unknown until the User says what hap
   const email = { ...text('email'), kind: 'draft' };
   expect(refused(text('room'), email)).toBe('');
   expect(refused(email, text('room'))).toContain('must be the last part');
-  expect(refused({ ...text('page'), kind: 'html' }, email)).toContain('cannot stand beside');
+  const html = { ...text('page'), kind: 'html' };
+  const rooms = (...parts: object[]) => ({ ...text('rooms'), kind: 'items', parts });
+  expect(refused(html, email)).toContain('cannot stand beside');
+  expect(refused(rooms(text('name'), html), email)).toContain('cannot stand beside');
+  expect(refused(rooms(text('name')), email)).toBe('');
   const job = await home([text('room')], [text('answer'), text('price')]);
   const booking = await job.save(silent);
   job.gmail.goes_silent.add('silent@fernhill.example');
