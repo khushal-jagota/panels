@@ -232,10 +232,12 @@ Files from a proposal keep its decision controls.
 
 Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
 Reviewer buttons and Reviewer choices in sheets show a face beside User, Manager and The Boss when the line has room, and hide faces at accessibility text sizes. "None" stays text on the button and uses a short dash in lists.
-Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
+Approve opens one sheet on both screens, with the behavior of the desktop panel. Review stage and Reviewer stand beside one list, and above it at accessibility text sizes.
+The next planned review and its Reviewer are marked. The second pick approves, and the marked pair keeps the plan. Another pair changes the next review and preserves later choices.
+The sheet closes at the second pick. The card shows the progress and a failed save.
 A final approval takes one tap.
 Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
-Approve also takes one tap when the current plan has no later Reviewer.
+Approve also takes one tap when the plan on the phone has no later Reviewer. The server refuses a plan that changed.
 
 ## Build and run headless
 
@@ -1365,10 +1367,9 @@ carry the complete note with the exact proposal id and stable operation
 identity. The shared server action saves the decision and attributed instruction
 together. Full history shows the actual Worker prompt as a system message.
 
-When a current guidance draft exists, the approval sheet displays its exact text
-as a read-only note. The confirmation submits that displayed snapshot. It never
-adds an undisplayed draft or reads a replacement note after the tap. This adds no
-note editor or separate chat send.
+The note stays on the card, and the approval sheet does not repeat it. Approve captures
+the exact text at the first tap. The approval submits that snapshot and never reads a
+replacement note after the tap. There is no separate chat send.
 
 Send back preserves whitespace, line breaks, and Unicode. Without a file, a note must contain more than spaces. The outbox clears a note draft only after an applied receipt,
 and only when its text and saved timestamp still match the captured draft. Waiting
