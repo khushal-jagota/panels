@@ -376,7 +376,9 @@ it('Claude Code that asks first uses its sandbox only where it can start, and ta
       failIfUnavailable: true,
     });
     // A change to the settings of an agent program asks.
-    const { permissions, sandbox } = state.sdk_options.settings as Settings;
+    const { permissions, sandbox, autoMode } = state.sdk_options.settings as Settings;
+    // Our rule stands next to the own rules of Claude Code and does not replace them.
+    expect(autoMode?.hard_deny).toEqual(['$defaults', expect.stringContaining('Only the User')]);
     const settings_folder = join(state.sdk_options.cwd!, '.codex');
     expect(sandbox!.filesystem!.denyWrite).toContain(settings_folder);
     expect(permissions!.ask).toContain(`Edit(/${settings_folder}/**)`);
