@@ -46,6 +46,8 @@ struct MemoryMacSheet: View {
                 .multilineTextAlignment(.center).padding(.horizontal, 20).padding(.top, PanelsTheme.Space.xl).padding(.bottom, PanelsTheme.Space.md)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
+        // With large text a step is longer than the sheet. The next one starts at its top.
+        .id("\(follows) \(opened) \(chosen?.state.kind ?? "")")
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) { SheetCloseButton { dismiss() }.padding(PanelsTheme.Space.sm) }
         .modifier(PaperSheet())

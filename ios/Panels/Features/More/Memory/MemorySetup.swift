@@ -7,6 +7,7 @@ struct MemorySetup: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var sheets = MemorySourceSheets()
     @State private var saving = false
     @State private var problem: String?
@@ -64,9 +65,10 @@ struct MemorySetup: View {
         default: .step(view.choices?.setupStep ?? .memory)
         }
     }
-    /// The accounts and the key need the room of the picture.
+    /// The accounts, the key and the largest text need the room of the picture.
     private func scene(_ shown: Shown) -> String? {
-        switch shown {
+        if typeSize.isAccessibilitySize { return nil }
+        return switch shown {
         case .step(.accounts), .step(.search): nil
         case .step(.on), .failed, .done: "off"
         case .step(let step): step.rawValue
@@ -127,12 +129,12 @@ struct MemorySetup: View {
             }
             .padding(.horizontal, 20).padding(.vertical, 10)
             // Words that scroll must not show behind the button.
-            .background { if [.accounts, .search].contains(memory.view?.choices?.setupStep) { MemorySetupLook.wall.ignoresSafeArea() } }
+            .background { if typeSize.isAccessibilitySize || [.accounts, .search].contains(memory.view?.choices?.setupStep) { MemorySetupLook.wall.ignoresSafeArea() } }
         }
     }
     private func button(_ title: String, isMain: Bool = true, isBusy: Bool = false, isOff: Bool = false, _ press: @escaping () -> Void) -> some View {
         Button { Haptics.play(.press); press() } label: {
-            HStack(spacing: 9) { if isBusy { RingSpinner(size: .compact, color: MemorySetupLook.buttonInk) }; Text(title) }
+            HStack(spacing: 9) { if isBusy { RingSpinner(size: .compact, color: MemorySetupLook.buttonInk) }; Text(title).multilineTextAlignment(.center) }
                 .panelsScaledFont(size: 17, relativeTo: .body, weight: .semibold)
                 .foregroundStyle(isMain ? MemorySetupLook.buttonInk : MemorySetupLook.secondInk)
                 .padding(.horizontal, PanelsTheme.Space.md).frame(maxWidth: .infinity, minHeight: 50)
