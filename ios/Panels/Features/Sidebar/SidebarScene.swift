@@ -172,7 +172,9 @@ struct SidebarPictures: ViewModifier {
 
     private var cards: Set<String>? {
         guard store.workspaceView?.window("rail_parents") != nil, store.workspaceView?.mode == "current" else { return nil }
-        return Set(["chief"] + store.managers.map(\.id))
+        let ids = ["chief"] + store.managers.map(\.id)
+        // The Sidebar beside the page has its own, lower pictures.
+        return Set(ids + ids.map { $0 + SidebarBesideStyle.picture })
     }
 
     private var looks: [AvatarLook] {

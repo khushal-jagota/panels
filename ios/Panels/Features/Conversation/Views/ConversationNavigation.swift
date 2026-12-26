@@ -68,6 +68,8 @@ struct ConversationNavigation: ViewModifier {
     var retry: (() async -> Void)?
     @Environment(AppStore.self) private var store
     @Environment(\.openRoute) private var openRoute
+    @Environment(PageFrame.self) private var frame: PageFrame?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conversationModels) private var conversationModels
     var textEntry: ScreenTextEntryContext? = nil
     /// False for the dock under an artifact, which keeps no keyboard across navigation.
@@ -81,6 +83,8 @@ struct ConversationNavigation: ViewModifier {
     @State private var surfaceHeight: CGFloat = 0
     @State private var model = ConversationModel()
     @State private var speech = VoiceRecorder()
+    /// The chat is open inside this page, on an opened iPhone Duo.
+    private var chatOpen: Bool { pageVisible && frame?.openChat == owner }
 
     @ViewBuilder func body(content: Content) -> some View {
         if let textEntry { navigation(content: content, textEntry: textEntry) }
@@ -89,17 +93,27 @@ struct ConversationNavigation: ViewModifier {
 
     private func navigation(content: Content, textEntry: ScreenTextEntryContext) -> some View {
         content
+            .accessibilityHidden(chatOpen)
+            .overlay {
+                if chatOpen {
+                    ConversationInPage(owner: owner, model: model)
+                        .transition(reduceMotion ? .identity : .modifier(active: OpensUp(shown: 0), identity: OpensUp(shown: 1)))
+                }
+            }
+            .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: chatOpen)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if pageVisible {
                     AfterSidebarClose {
                         ConversationSurface(owner: owner, conversationID: conversationID, isPage: false,
                                             active: !(conversationModels?.openPages.contains(owner) ?? false),
                                             open: {
-                                                if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { open() }
+                                                if chatOpen { frame?.closeChat() }
+                                                else if frame?.beside == true { open() }
+                                                else if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { open() }
                                                 else { textEntry.endEditingBeforeNavigation { open() } }
                                             },
                                             model: model, speech: speech, refreshError: refreshError, retry: retry,
-                                            passesKeyboard: passesKeyboard)
+                                            passesKeyboard: passesKeyboard, beside: frame?.beside == true, chatOpen: chatOpen)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { surfaceHeight = $0 }
                     }
                 } else {
@@ -115,6 +129,79 @@ struct ConversationNavigation: ViewModifier {
 
     private func open() {
         openRoute(.conversation(owner: owner, id: conversationID, linked: false))
+    }
+}
+
+/// The chat opens up from the message field, as on the desktop.
+private struct OpensUp: ViewModifier, Animatable {
+    var shown: CGFloat
+    var animatableData: CGFloat { get { shown } set { shown = newValue } }
+    func body(content: Content) -> some View {
+        content.mask { GeometryReader { Rectangle().offset(y: $0.size.height * (1 - shown)).ignoresSafeArea() } }
+    }
+}
+
+/// The messages over their page. The page's own message field stays below them, so its words and
+/// the keyboard stay too.
+private struct ConversationInPage: View {
+    let owner: ConversationOwner
+    let model: ConversationModel
+    @Environment(AppStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var scrolledFromTop: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ConversationPlaceLine(owner: owner).padding(.horizontal, AgentPageLayout.gutter).besideWidth(true)
+            if TicketMachine.isExternal(model.machineLocale) {
+                TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
+                    .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter).besideWidth(true)
+            }
+            ConversationThread(model: model, owner: owner, readOnly: archived, active: scenePhase == .active && !store.contentCovered,
+                               scrolledFromTop: $scrolledFromTop)
+                .besideWidth(true)
+                .overlay(alignment: .top) { ConversationTopFade(underBar: false, scrolledFromTop: scrolledFromTop) }
+        }
+        .background(PanelsTheme.surface.ignoresSafeArea())
+        .accessibilityIdentifier("conversation-in-page")
+    }
+
+    private var archived: Bool { if case .manager(let id) = owner { store.archivedAt(id) != nil } else { false } }
+}
+
+/// The page's top line, which the page's name joins while its chat is open.
+private struct ConversationPlaceLine: View {
+    let owner: ConversationOwner
+    @Environment(AppStore.self) private var store
+    @Environment(PageFrame.self) private var frame: PageFrame?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            switch owner {
+            case .chief: face(.chief); name(store.chief?.label ?? RoleName.boss)
+            case .manager(let id): face(.manager(id)); name(store.presentation?.managersById[id]?.title ?? RoleName.manager)
+            case .ticket(let id):
+                let ticket = store.presentation?.ticketsById[id]
+                let detail = store.resources.handle(TicketResources.detail(id)).value?.detail
+                let manager = ticket?.managerId ?? detail?.managerId
+                let title = manager.flatMap { store.presentation?.managersById[$0]?.title } ?? detail?.managerTitle ?? store.chief?.label ?? RoleName.boss
+                Button { frame?.select(manager.map { .manager($0) } ?? .chief) } label: {
+                    HStack(spacing: 6) { face(manager.map { .manager($0) } ?? .chief); Text(InlineMarkdown.label(title)).lineLimit(1) }
+                        .frame(minHeight: 28).contentShape(Rectangle())
+                }.buttonStyle(.plain).layoutPriority(1)
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
+                name(ticket?.title ?? detail?.title ?? "")
+            }
+            Spacer(minLength: 0)
+        }
+        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+        .frame(minHeight: 34)
+    }
+
+    private func face(_ owner: AvatarOwner) -> some View { FeltAvatarView(owner: owner, size: 20, role: .still) }
+    private func name(_ text: String) -> some View {
+        Text(InlineMarkdown.label(text)).fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.strong).lineLimit(1).truncationMode(.tail)
     }
 }
 

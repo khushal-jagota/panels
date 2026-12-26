@@ -17,6 +17,7 @@ struct TicketView: View {
     private var artifactResource: ResourceHandle<ArtifactPage> { store.resources.handle(ArtifactResources.page(owner)) }
     private var codeResource: ResourceHandle<TicketCode> { store.resources.handle(TicketResources.code(ticketID)) }
     private var error: String? { resource.error ?? manifestResource?.error }
+    @Environment(PageFrame.self) private var frame: PageFrame?
     @State private var actionsOpen = false
     @State private var deleted = false
     @State private var moveOpen = false
@@ -73,6 +74,8 @@ struct TicketView: View {
         .modifier(DecisionNoteInSight(focused: decision.noteFocused))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { ticketMenu } }
+        // Beside the page, the Sidebar shows the way back.
+        .navigationBarBackButtonHidden(frame?.beside == true)
         .scrollContentBackground(.hidden).textCase(nil)
         .background(PanelsTheme.Web.surface).foregroundStyle(PanelsTheme.Web.text)
         .conversationNavigation(owner: .ticket(ticketID), conversationID: detail?.conversationId, refreshError: error, retry: { await load() }, textEntry: textEntry)
@@ -170,7 +173,10 @@ struct TicketView: View {
 
     @ViewBuilder private func mastheadHead(managerId: String?, managerTitle: String?, title: String, locale: String?, machineId: String?, machineName: String?) -> some View {
         HStack(spacing: 8) {
-            Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
+            Button {
+                if let frame, frame.beside { frame.select(managerId.map { .manager($0) } ?? .chief) }
+                else { openRoute(managerId.map { .orchestrator($0) } ?? .chief) }
+            } label: {
                 HStack(spacing: 6) {
                     FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
                     Text(InlineMarkdown.label(managerTitle ?? RoleName.boss)).lineLimit(1)

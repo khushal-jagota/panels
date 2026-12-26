@@ -4,6 +4,7 @@ import UIKit
 struct OrchestratorView: View {
     let managerID: String
     let editOwner: PageSessionRoute
+    @Environment(PageFrame.self) private var frame: PageFrame?
     @Environment(AppStore.self) private var store
     private var resource: ResourceHandle<ManagerDetail> { store.resources.handle(ManagerResources.detail(managerID)) }
     static func open(_ managerID: String, resources: ResourceOwner) -> [OpenedRead] {
@@ -50,6 +51,7 @@ struct OrchestratorView: View {
                     }
                 }
             }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.xl)
+                .besideWidth(frame?.beside == true)
         }
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -7,6 +7,9 @@ struct AppShell: View {
     @Environment(NotificationController.self) private var notifications
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.verticalSizeClass) private var heightClass
     @State private var updateRequired = false
     @State private var savedReviewWork = ReviewSavedWork()
     @State private var reviewSession = ReviewSession()
@@ -17,12 +20,19 @@ struct AppShell: View {
     /// The Sidebar's offset lives in this object, so a moving finger redraws the Sidebar, not the shell.
     @State private var sidebar = SidebarPresentation()
     @State private var sidebarWidth: CGFloat = 0
+    @State private var frame = PageFrame()
+    /// The width of the Sidebar beside the page of an opened iPhone Duo.
+    @AppStorage("panels.sidebar.beside-width") private var savedBesideWidth = Double(SidebarWidth.start)
+    @State private var besideWidth: CGFloat?
     @State private var savingTime = UIBackgroundTaskIdentifier.invalid
     @State private var arrivals = 0
     @State private var cardClose: SidebarCardClose?
     @State private var connecting: ConnectRequest?
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
+    private var beside: Bool { PageFrame.fits(idiom: UIDevice.current.userInterfaceIdiom, width: widthClass, height: heightClass) }
+    private var chats: ChatInPage { ChatInPage(root: destination, current: { [store] in store.currentConversationID($0) }) }
+    private var openChat: ConversationOwner? { beside ? chats.open(currentPath) : nil }
     private var reviewQueue: ResourceHandle<ReviewQueueResponse> { store.reviewQueueResource }
 
     private var cardRequests: [SidebarCard] {
@@ -42,13 +52,27 @@ struct AppShell: View {
     var body: some View {
         GeometryReader { geometry in
             let width = min(geometry.size.width * 0.85, 400)
+            let side = besideWidth ?? SidebarWidth.dragged(to: savedBesideWidth)
             ZStack(alignment: .leading) {
                 stack
-                    .gesture(SidebarEdgePan(enabled: !sidebar.open && currentPath.isEmpty,
+                    .modifier(PagePanel(beside: beside, sidebar: side))
+                    .gesture(SidebarEdgePan(enabled: !beside && !sidebar.open && currentPath.isEmpty,
                                             began: edgeDragBegan,
                                             changed: { sidebar.drag($0, width: width) },
                                             ended: { edgeDragEnded(velocity: $0, width: width) }))
-                if sidebar.shown {
+                if beside {
+                    PageGround(sidebar: side).fill(ground, style: FillStyle(eoFill: true))
+                        .ignoresSafeArea().allowsHitTesting(false)
+                    SidebarView(width: side, current: destination, reviewBadge: reviewBadge, beside: true, holder: holder, ticket: openTicketID,
+                                openTicket: { id, manager in go(AppPlace(destination: manager, paths: paths.merging([manager: [.ticket(id)]]) { $1 })) },
+                                select: select, openSettings: openSettings, openConnections: openConnections)
+                        .frame(width: side).background(ground)
+                        .ignoresSafeArea(.container)
+                    SidebarGrip(width: side, resize: resizeBeside, ended: { savedBesideWidth = Double(besideWidth ?? side) })
+                        .frame(width: 24).offset(x: side - 8)
+                        .ignoresSafeArea(.container)
+                }
+                if !beside, sidebar.shown {
                     SidebarOverlay(presentation: sidebar, width: width, current: destination, reviewBadge: reviewBadge,
                                    select: select, openSettings: openSettings, openConnections: openConnections, close: closeSidebar,
                                    beginDrag: sidebar.beginDrag,
@@ -58,6 +82,11 @@ struct AppShell: View {
                         .transition(.identity)
                 }
             }
+            .onChange(of: beside, initial: true) { _, beside in
+                frame.setBeside(beside)
+                if beside { sidebar.reset() }
+            }
+            .onChange(of: openChat, initial: true) { _, owner in frame.openChat = owner }
             .onChange(of: width, initial: true) { _, width in
                 sidebarWidth = width
                 sidebar.fit(width: width)
@@ -99,6 +128,7 @@ struct AppShell: View {
         .environment(savedReviewWork)
         .environment(reviewSession)
         .environment(rowActions)
+        .environment(frame)
         .resourceDemand(store.healthResources)
         .resourceDemand(connections)
         .sheet(item: $connecting) { ConnectSheet($0, store: store) }
@@ -218,8 +248,15 @@ struct AppShell: View {
 
     private var stack: some View {
         let shown = destination
-        return RouteStack(path: Binding(get: { paths[shown] ?? [] }, set: { paths[shown] = $0 })) {
+        return RouteStack(path: Binding(
+            get: { beside ? chats.pages(paths[shown] ?? []) : paths[shown] ?? [] },
+            set: { paths[shown] = beside ? chats.path(paths[shown] ?? [], showing: $0) : $0 }
+        )) {
             root(shown)
+        }
+        .onAppear {
+            frame.closeChat = { if chats.open(currentPath) != nil { paths[destination]?.removeLast() } }
+            frame.select = { select($0) }
         }
         .id(shown)
         .environment(\.sidebarPageArriving, arrivals > 0)
@@ -230,15 +267,55 @@ struct AppShell: View {
         case .review:
             ReviewView(savedWork: savedReviewWork, session: reviewSession, isActive: currentPath.isEmpty && scenePhase == .active)
             .toolbar(.hidden, for: .navigationBar)
-            .overlay(alignment: .topLeading) { reviewSidebarButton.padding(.leading, 16).padding(.top, 4) }
+            .overlay(alignment: .topLeading) { if !beside { reviewSidebarButton.padding(.leading, 16).padding(.top, 4) } }
         case .chief: RouteDestination(route: .chief).toolbar { sidebarToolbarItem }
         case .manager(let id): RouteDestination(route: .orchestrator(id)).toolbar { sidebarToolbarItem }
         case .settings: RouteDestination(route: .settings).toolbar { sidebarToolbarItem }
         }
     }
 
-    private var sidebarToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) { sidebarButton }
+    @ToolbarContentBuilder private var sidebarToolbarItem: some ToolbarContent {
+        if !beside { ToolbarItem(placement: .topBarLeading) { sidebarButton } }
+    }
+
+    // MARK: Beside the page
+
+    /// The Ticket of the page on screen.
+    private var openTicketID: String? {
+        for route in currentPath.reversed() { if case .ticket(let id) = route { return id } }
+        return nil
+    }
+
+    /// The Manager or The Boss that the page on screen belongs to.
+    private var holder: AppDestination? {
+        for route in currentPath.reversed() {
+            switch route {
+            case .ticket(let id):
+                guard let ticket = store.presentation?.ticketsById[id] else { continue }
+                return ticket.managerId.map { .manager($0) } ?? .chief
+            case .orchestrator(let id): return .manager(id)
+            case .chief: return .chief
+            default: continue
+            }
+        }
+        if destination == .review, let item = reviewSession.shown {
+            return item.managerId.map { .manager($0) } ?? .chief
+        }
+        return destination == .review || destination == .settings ? nil : destination
+    }
+
+    private var ground: Color {
+        let owner: AvatarOwner = if case .manager(let id) = holder { .manager(id) } else { .chief }
+        let look = AvatarDrafts.shared.shown(owner, in: store.resources.handle(AvatarResources.all).value)
+        return PanelsTheme.Web.pageGround(PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")], scheme: colorScheme)
+    }
+
+    private func resizeBeside(_ next: CGFloat) {
+        let now = besideWidth ?? SidebarWidth.dragged(to: savedBesideWidth)
+        guard next != now else { return }
+        let snaps = (next == SidebarWidth.faces) != (now == SidebarWidth.faces)
+        if snaps { Haptics.play(.snap) }
+        withAnimation(snaps && !reduceMotion ? PanelsTiming.move.animation : nil) { besideWidth = next }
     }
 
     private var sidebarButton: some View {

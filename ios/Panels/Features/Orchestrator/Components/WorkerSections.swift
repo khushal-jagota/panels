@@ -90,7 +90,7 @@ struct WorkerRows<T: GroupedWorker>: View {
     }
 }
 
-private struct TicketActivityMark: View {
+struct TicketActivityMark: View {
     let mark: TicketRowMark?
     let colour: Color
 

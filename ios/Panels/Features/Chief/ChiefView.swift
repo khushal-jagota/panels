@@ -3,6 +3,7 @@ import UIKit
 
 struct ChiefView: View {
     let editOwner: PageSessionRoute
+    @Environment(PageFrame.self) private var frame: PageFrame?
     @Environment(AppStore.self) private var store
     private var resource: ResourceHandle<ChiefRoster> { store.resources.handle(ChiefResources.roster) }
     static func open(resources: ResourceOwner) -> [OpenedRead] {
@@ -26,6 +27,7 @@ struct ChiefView: View {
                 }
                 if settled { AfterSidebarClose { HolderContent(holder: .chief, editOwner: editOwner) } }
             }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.xl)
+                .besideWidth(frame?.beside == true)
         }
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar {
