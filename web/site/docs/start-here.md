@@ -5,13 +5,19 @@ AI agents can work for you much like regular staff, and Regular Staff is the app
 
 It can also start the work without you, such as the answers to your mail each morning. You choose how much you see: how it is done, only the result, or only what needs you. We believe that you can run about five times as many agents this way, and read less.
 
-## Begin in three steps
+## The idea, in five lines
 
-1. **See if it is for you.** [[What Regular Staff is]] shows the idea on one example, and says what you need.
-2. **Put it on your computer.** On a Mac, it is one download. [[Install it]] takes you through it.
-3. **Give it one small real task.** [[Your first piece of work]] helps you to choose one, and to answer what comes back.
+- **Agents can work for you like staff.** One gives out the work, others do it, and you say what you want. [[What Regular Staff is]]
+- **You hold less in your head.** The app keeps the list of who does what and what waits for you. [[Less to keep in your head]]
+- **It learns how you work.** You set up nothing, and you say a thing once. [[It learns how you work]]
+- **You choose how much you see.** Each plan, only the result, or only what needs you. [[You choose how much you see]]
+- **It can run without you.** Set up one kind of work like a factory, or let your Manager get there with time. [[Let a Manager run on its own]]
 
-Connect GitHub or your mail, and your agents can do the job there, not only write about it. [[Connections]] shows how.
+## Begin
+
+1. **Put it on your computer.** On a Mac, it is one download. [[Install it]] takes you through it.
+2. **Give it one small real task.** [[Your first piece of work]] helps you to choose one, and to answer what comes back.
+3. **Connect your mail, your calendar or GitHub.** Your agents can then do the job there, and not only write about it. [[Connections]] shows how.
 
 ## Then learn two things
 
@@ -22,7 +28,7 @@ With these two, you can find your way in the whole app.
 
 ## If you came with a question
 
-- **Can it do more than code?** Yes. [[Let a Manager run on its own]] shows it with mail.
+- **Do I have to set up a package?** No. [[Packages]]
 - **What does it cost?** [[Is it free?]]
 - **What can an agent reach?** [[Permissions]]
 - **Where does my work go?** [[Privacy and security]]

@@ -4,11 +4,12 @@
  * and the name of the group in the menu opens it.
  */
 export const GROUPS = [
-  { title: "Start here", pages: ["Start here", "What Regular Staff is", "Less to keep in your head", "Install it", "Your first piece of work", "Connections"] },
+  { title: "Start here", pages: ["Start here", "What Regular Staff is", "Less to keep in your head", "It learns how you work", "You choose how much you see", "Let a Manager run on its own"] },
+  { title: "Get started", pages: ["Install it", "Your first piece of work", "Connections"] },
   { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "Workers"] },
   { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Reviewers", "Review", "Talk to an agent", "Projects and code"] },
   { title: "Guides", pages: ["Ship a change to your code", "Find and fix a bug", "Start a large piece of work"] },
-  { title: "How to get good work", pages: ["Write a good Brief", "Choose what to review", "Let a Manager run on its own", "Run many Workers at once"] },
+  { title: "How to get good work", pages: ["Write a good Brief", "Choose what to review", "Run many Workers at once"] },
   { title: "Using it", pages: ["Packages", "iPhone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Schedules", "Shortcuts", "Self-improving staff"] },
   { title: "Your setup", pages: ["AI accounts", "Several accounts", "Permissions", "Privacy and security", "Backups", "Costs and limits"] },
   {

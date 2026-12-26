@@ -1,7 +1,7 @@
 ---
 description: Do you want one assistant, or a staff of agents that check each other's work and learn how you like it?
 ---
-Choose a bot if you want one assistant that is ready at once. Choose Regular Staff if you want agents that work for you like staff: for your mail, your projects and your code, with a Manager that checks the work and learns how you like it.
+A bot is one assistant. Regular Staff is a whole staff: agents do your mail, your projects and your code, and a Manager checks the work and learns how you like it. Choose a bot if one assistant is enough, or if you want it in the cloud.
 
 ## What each one is
 
@@ -62,7 +62,7 @@ If you want this inside one of those products, compare it with Regular Staff bef
 - Windows works through a browser, but you cannot install Regular Staff on it.
 - On a phone you get less than many bots give you. The iPhone app is a beta and sends no notifications. A web version on your Home Screen sends them. There is no Android app.
 
-You can start with any kind of work on the first day: tell [[The Boss]] what you want, and you get a Manager. There is nothing to set up for it, and it learns how you like things as you go. Many bots know more daily tasks from the start.
+You can start with any kind of work on the first day: tell [[The Boss]] what you want. For work that goes on, you get a Manager. There is nothing to set up for it, and it learns how you like things as you go. Many bots know more daily tasks from the start.
 
 ## Which one to pick
 

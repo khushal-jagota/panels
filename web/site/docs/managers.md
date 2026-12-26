@@ -7,15 +7,11 @@ A Manager takes that job from you. It is an agent that looks after one line of w
 
 ## It learns how you like things
 
-You talk to a Manager in its own chat. Tell it what the work is for, what matters and how you like things done. When something is not right, say so in your own words: "Too long. Say the price first."
+You talk to a Manager in its own chat. Tell it what the work is for and what matters. When something is not right, say so in your own words: "Too long. Say the price first."
 
-The Manager writes down what you tell it in its own files, and reads it again each time it starts. It passes it on to the next [[Workers|Worker]], and it checks the work against it. So you say a thing once, and over time it works more and more the way you like.
+The Manager writes that down, reads it again each time it starts, and checks the next work against it. So over time it works more and more the way you like, and you set up nothing. [[It learns how you work]] says more.
 
-You do not have to tell it how to do the work. Give it the idea, and it finds the way. It asks you when it needs something that only you know. This works for any kind of work, from the first day.
-
-What you tell one Manager stays with that Manager. If all of them must know it, tell [[The Boss]] to pass it on.
-
-Its page can also show charts, such as the orders of your shop by week. A chart can read a [[Connections|connected account]], and then it updates by itself once a day.
+A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a [[Connections|connected account]], and then it updates by itself once a day.
 
 ## From a wish to finished work
 

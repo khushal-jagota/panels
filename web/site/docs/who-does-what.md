@@ -1,7 +1,7 @@
 ---
 description: You, The Boss, Managers and Workers: who does which part, and whom to write to.
 ---
-Your agents work like a staff. You say what you want, and three kinds of agent share the rest: one finds the right place for the work, one looks after it, and one does it.
+You do not have to run each agent yourself, because they are arranged like staff. You say what you want. One agent finds the right place for it, one looks after it, and one does it.
 
 ## The three kinds of agent
 

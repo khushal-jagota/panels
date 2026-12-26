@@ -1,7 +1,7 @@
 ---
 description: Coding apps help you work with your agents. In Regular Staff, agents work for you like staff, on code and on other work.
 ---
-A coding app is the better choice if you want to work on the code together with your agents. Choose Regular Staff if you want agents to work for you like staff, on code and on any other work: a Manager hands out the jobs, checks them, and learns how you like things.
+In a coding app, you work with your agents. In Regular Staff, agents work for you: a Manager hands out the jobs, checks them, and learns how you like things, on code and on any other work. Choose a coding app if you want to be in the code yourself.
 
 ## What they have in common
 

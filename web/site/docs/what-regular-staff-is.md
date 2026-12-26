@@ -5,6 +5,14 @@ AI agents can work for you much like regular staff. You say what you want. Agent
 
 It is not a new AI. It runs agents that you may know already, such as Claude Code and Codex, on your own computer and with your own account.
 
+## Is it for you?
+
+**You want something that just works.** It is ready from the start. You say what you want, think about less, and check only what you care about.
+
+**You want to build a factory.** Take one kind of work and tune it: its steps, who checks them, when it starts and what it can use, until almost all of it runs by itself.
+
+**The first person gets there too.** You set up nothing. Your Manager writes down what you correct, works that way the next time, and asks when it needs something that only you know. It takes a little longer, because the Manager works it out for you. [[Let a Manager run on its own]] shows both ways.
+
 ## Why it exists
 
 One agent waits for you. It works when you ask, you check what it made, and tomorrow you ask again. If the same work comes back each morning, so do you.
@@ -35,27 +43,17 @@ You did not say how to do the work. The Manager worked that out, and fitted it t
 
 ## You choose how much you see
 
-| You want to | What happens |
-| --- | --- |
-| **See how it is done** | The plan comes to you before the work starts, and then the result. |
-| **See only the result** | The work comes to you when it is finished. |
-| **Let the Manager check** | It compares the work with what you told it, and sends back what is wrong. |
-| **Let another agent check** | An agent that did not do the work looks at it, for example Codex at the work of Claude. |
-| **Let it run on its own** | The Manager starts the work, checks it, and comes to you only for what you named. See [[Let a Manager run on its own]]. |
+You can see how each thing is done, or only the result. You can let the Manager check it, or another agent, or let the work run on its own and hear only what needs you. You choose this for each kind of work, and you can change it at any time: [[You choose how much you see]].
 
-You choose this for each kind of work, and you can change it at any time. [[Reviewers]] shows how. What waits for you is in one place, [[Review]], and you can open any piece of work and look.
+## What we believe
 
-## Work that repeats needs you less
+The same kind of work comes again and again: a fix in your code, or the mail that needs an answer. What you correct stays with the Manager, so you say it once and can leave more to it. [[It learns how you work]] shows how.
 
-A fix in your code, or the mail that needs an answer: the same kind of work comes again and again. What you correct stays with the Manager, so you do not say it each time, and you can leave more to it.
-
-That is how the number of agents can grow without your day getting longer. We believe that you can run about five times as many agents as you do now, get more done in step with that, and have less to read and to keep in your head.
+That is how the number of agents can grow without your day getting longer. We believe that you can run about five times as many agents as you do now, get more done in step with that, get better work back than from most other ways, and have less to read and to keep in your head.
 
 ## Start with any work
 
-Write to The Boss on the first day, about your mail, your code or your holiday. You get a Manager, and you have nothing to set up for it: it learns the work with you.
-
-Code is the one exception. Good work on code follows much the same steps for everybody, so a [[Packages|package]] has them ready from the start. [[Ship a change to your code]] shows it at work.
+Write to The Boss on the first day, about your mail, your code or your holiday. For work that goes on, you get a Manager, and you have nothing to set up for it. For code, a [[Packages|package]] has the steps ready from the start, and [[Ship a change to your code]] shows it at work.
 
 ## What you need
 
