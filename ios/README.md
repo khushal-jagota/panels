@@ -1009,6 +1009,8 @@ message box, with the whole request in a row that opens. "Always allow" answers 
 tool, because the home refuses them for others. These answers take the way of every permission: the outbox
 keeps them without a connection. "Decline" of a sign-in in the thread, "Undo" and "Retry delivery" go
 straight to the home. A card over 128 KB loads its request by itself.
+A card of a type that the app does not know shows the title and the line of the home, and
+"Do this on the web or in the Mac app.", in the thread and in Review. It takes no answer.
 
 Opening shows the latest line. The thread is a UIKit collection view with its own
 layout; each row is still SwiftUI. The layout measures each row and keeps the
