@@ -68,6 +68,7 @@ export interface SignInEngineHost {
   readonly bounds?: Partial<SignInEngineBounds>;
 }
 
+const LAST_OUTPUT_MS = 1000;
 const OUTPUT_LIMIT_CHARACTERS = 64 * 1024;
 const PASTE_LIMIT_CHARACTERS = 16_384;
 /** A hidden terminal this wide keeps a long link on one line. */
@@ -224,6 +225,8 @@ export function read_paste(text: string, paste: SignInPaste, state: string | nul
 interface Run {
   readonly owned: OwnedProcess;
   readonly exit_code: Promise<number | null>;
+  /** The last output can come after the exit. */
+  readonly output_ended: Promise<unknown>;
   send(line: string): Promise<void>;
   stop(options?: StopOptions): Promise<void>;
 }
@@ -278,8 +281,14 @@ async function start_run(
     stream.on('data', (chunk: Buffer) => on_output(decoder.write(chunk)));
   }
   const ending = terminal ? '\r' : '\n';
+  const output_ended = Promise.all(
+    [owned.child.stdout, owned.child.stderr].map(
+      (stream) => new Promise<void>((resolve_end) => stream.once('close', () => resolve_end())),
+    ),
+  );
   return {
     owned,
+    output_ended,
     exit_code: owned.exited.then(() => owned.child.exitCode),
     send: (line) =>
       new Promise<void>((resolve_send, reject) =>
@@ -448,11 +457,15 @@ export class SignInEngine implements DriverSignInController {
   }
   private lock: Promise<void> = Promise.resolve();
   readonly sign_out?: () => Promise<void>;
+  readonly sign_out_for_removal?: () => Promise<'confirmed' | 'unconfirmed'>;
 
   constructor(host: SignInEngineHost) {
     this.host = host;
     this.bounds = { ...SIGN_IN_ENGINE_BOUNDS, ...host.bounds };
-    if (host.manifest.sign_out !== undefined) this.sign_out = () => this.sign_out_now();
+    if (host.manifest.sign_out !== undefined) {
+      this.sign_out = () => this.sign_out_now();
+      this.sign_out_for_removal = () => this.sign_out_and_confirm();
+    }
   }
   read(): SignInSession | null {
     return this.session === null ? null : this.view(this.session);
@@ -891,6 +904,23 @@ export class SignInEngine implements DriverSignInController {
       this.session = null;
     });
   }
+  private sign_out_and_confirm(): Promise<'confirmed' | 'unconfirmed'> {
+    return this.with_lock(async () => {
+      if (this.session !== null && this.waiting(this.session))
+        await this.settle(this.session, 'ended', 'The sign-in was cancelled by sign-out.');
+      // An agent can delete its login first and fail at the provider. Only a login that was never
+      // there makes that failure harmless.
+      const nobody_was_signed_in = await this.reads_signed_out();
+      try {
+        return await this.run_sign_out(this.host.manifest.sign_out!);
+      } catch (error) {
+        if (error instanceof SignInEnvironmentRefused) throw error;
+        if (nobody_was_signed_in) return 'confirmed';
+        if (await this.reads_signed_out()) return 'unconfirmed';
+        throw error;
+      }
+    });
+  }
   private async reads_signed_out(): Promise<boolean> {
     try {
       const reading = await this.host.read_login(this.within(this.bounds.status_poll_seconds));
@@ -899,7 +929,7 @@ export class SignInEngine implements DriverSignInController {
       return false;
     }
   }
-  private async run_sign_out(recipe: SignOutRecipe): Promise<void> {
+  private async run_sign_out(recipe: SignOutRecipe): Promise<'confirmed' | 'unconfirmed'> {
     const signal = this.within(this.bounds.sign_out_seconds);
     if (recipe.kind === 'remove_files') {
       const home = this.host.home;
@@ -910,7 +940,7 @@ export class SignInEngine implements DriverSignInController {
           throw new Error(`${path} is not inside the agent's home.`);
         await rm(target, { force: true });
       }
-      return;
+      return 'confirmed';
     }
     if (recipe.kind === 'acp') {
       await with_acp(
@@ -929,9 +959,12 @@ export class SignInEngine implements DriverSignInController {
           }
         },
       );
-      return;
+      return 'confirmed';
     }
-    const reader = new OutputReader({ link: /$^/, answers: recipe.answers });
+    const reader = new OutputReader({
+      link: recipe.unconfirmed ?? /(?!)/,
+      answers: recipe.answers,
+    });
     const answering = new Answering();
     const run = await start_run(
       [this.host.executable(), ...expand_arguments(recipe.arguments, this.host.home)],
@@ -947,6 +980,8 @@ export class SignInEngine implements DriverSignInController {
         throw new Error(`${this.host.label} did not finish signing out in time.`);
       if (exit.value !== 0)
         throw new Error(`${this.host.label} stopped with code ${exit.value} while signing out.`);
+      if (recipe.unconfirmed !== undefined) await observe_promise(run.output_ended, LAST_OUTPUT_MS);
+      return reader.offer(true) === null ? 'confirmed' : 'unconfirmed';
     } finally {
       await run.stop(this.stop_options);
     }

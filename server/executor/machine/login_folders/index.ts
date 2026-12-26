@@ -1,5 +1,5 @@
 /** Turns a program and an account into the folder and environment that the program starts with. */
-import { lstatSync, mkdirSync, readdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
@@ -8,6 +8,7 @@ import type { DriverKind } from '../../../drivers/core/identity.ts';
 import type { DriverManifest } from '../../../drivers/core/manifest.ts';
 import { home_stays_unset } from '../../../drivers/core/paths.ts';
 import { resolve_native_skill_path } from '../../../skills/native_publication.ts';
+import { ADDED_ACCOUNT_ENV } from '../../../worker_supervision/config.ts';
 import { ACCOUNT_NOT_SIGNED_IN } from '../../../ticket_workspaces/start_failures.ts';
 import { expand_executor_path } from '../platform.ts';
 
@@ -25,6 +26,24 @@ export interface LoginFolders {
   /** Only a sign-in calls this. A start must never make an empty login. */
   create(program: string, account_id?: string): LoginFolder;
   list(): AddedAccount[];
+  /** From now on, nothing starts, signs in or reads with this account here. */
+  leave(account: AddedAccount): void;
+  /** Home no longer calls the account removed, or its folder is gone. */
+  stay(account: AddedAccount): void;
+  /**
+   * The folder of an account that leaves, for its sign-out. Null: only the folder goes, because a
+   * sign-out has no proof or can reach another account. It throws if a link is in the path above.
+   */
+  open_for_sign_out(account: AddedAccount): LoginFolder | null;
+  /** The folders of the other added accounts of the program, also of one that is a link. */
+  other_added_folders(account: AddedAccount): string[];
+  /** Every folder with recorded usage of an added account, also of a removed one. */
+  usage_folders(): UsageFolder[];
+}
+export interface UsageFolder {
+  readonly program: string;
+  readonly folder: string;
+  readonly environment: Readonly<NodeJS.ProcessEnv>;
 }
 export interface LoginFolderOptions {
   readonly drivers: readonly {
@@ -37,25 +56,84 @@ export interface LoginFolderOptions {
   readonly executor_root: string;
   readonly platform: NodeJS.Platform;
 }
+/** Below the executor root: the logins, and what the usage still counts after a removal. */
+export const LOGIN_FOLDERS = 'agent-accounts';
+export const KEPT_FOLDERS = 'removed-agent-accounts';
 export class NotSignedInHere extends BackendSpawnFailed {}
 
 /** The ID becomes a folder name, and it comes from the wire. */
-const ACCOUNT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+export const ACCOUNT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-function names_in(folder: string): string[] {
-  try {
-    return readdirSync(folder);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
+/** A stray file beside the folders must not stop the work with every account. */
+export const missing = (error: unknown) =>
+  ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+export interface AccountFolder extends AddedAccount {
+  readonly folder: string;
+  /** Only a removal looks at a link, to refuse it. */
+  readonly is_link: boolean;
+}
+/** What `root` holds for each account, also of a program that this machine code does not know. */
+export function account_folders(root: string): AccountFolder[] {
+  const entries = (folder: string) => {
+    try {
+      return readdirSync(folder, { withFileTypes: true });
+    } catch (error) {
+      if (missing(error)) return [];
+      throw error;
+    }
+  };
+  return entries(root)
+    .filter(({ name }) => ACCOUNT_ID.test(name))
+    .flatMap(({ name: program }) =>
+      entries(join(root, program))
+        .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+        .map((entry) => ({
+          program,
+          account_id: entry.name,
+          folder: join(root, program, entry.name),
+          is_link: entry.isSymbolicLink(),
+        })),
+    );
+}
+/**
+ * The folder below the executor root, or null when it is missing. It refuses a link at each step,
+ * because a link can lead to the login of the person.
+ */
+export function own_folder(
+  executor_root: string,
+  names: readonly string[],
+  { make }: { make: boolean },
+): string | null {
+  let path = realpathSync(executor_root);
+  for (const name of names) {
+    path = join(path, name);
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    if (info?.isDirectory()) continue;
+    if (info !== undefined) throw new Error(`${path} is not a folder.`);
+    if (!make) return null;
+    mkdirSync(path, { mode: 0o700 });
   }
+  return path;
+}
+/** True if the file is a link, a second name of another file, or below a link in the folder. */
+function is_linked(folder: string, file: string): boolean {
+  let path = folder;
+  for (const name of file.split('/')) {
+    path = join(path, name);
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    if (info === undefined) return false;
+    if (info.isSymbolicLink() || (info.isFile() && info.nlink > 1)) return true;
+  }
+  return false;
 }
 const is_folder = (path: string) =>
   lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 
 export function create_login_folders(options: LoginFolderOptions): LoginFolders {
   const { environment, platform } = options;
-  const root = join(options.executor_root, 'agent-accounts');
+  const root = join(options.executor_root, LOGIN_FOLDERS);
+  const leaving = new Set<string>();
+  const key = ({ program, account_id }: AddedAccount) => `${program}/${account_id}`;
 
   function first_home({ home }: DriverManifest): string | null {
     if (home === undefined) return null;
@@ -98,11 +176,16 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
       throw new BackendSpawnFailed(`${label} can have one account only.`);
     if (!ACCOUNT_ID.test(account_id)) throw new BackendSpawnFailed('The account ID is not valid.');
     const folder = join(root, program, account_id);
+    if (leaving.has(key({ program, account_id }))) throw new NotSignedInHere(ACCOUNT_NOT_SIGNED_IN);
     if (make) mkdirSync(folder, { recursive: true, mode: 0o700 });
     if (!is_folder(folder)) throw new NotSignedInHere(ACCOUNT_NOT_SIGNED_IN);
+    return in_folder(manifest, folder, { program, account_id });
+  }
+  function in_folder(manifest: DriverManifest, folder: string, account: AddedAccount) {
     return {
       environment: {
         ...added_environment(manifest),
+        [ADDED_ACCOUNT_ENV]: key(account),
         [manifest.home!.environment_name]: folder,
         ...Object.fromEntries(
           Object.entries(manifest.home!.account_folders ?? {}).map(([name, inside]) => [
@@ -118,10 +201,39 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
     open: (program, account_id) => login_folder(program, account_id, false),
     create: (program, account_id) => login_folder(program, account_id, true),
     list: () =>
-      [...programs.keys()].flatMap((program) =>
-        names_in(join(root, program))
-          .filter((name) => ACCOUNT_ID.test(name) && is_folder(join(root, program, name)))
-          .map((account_id) => ({ program, account_id })),
-      ),
+      account_folders(root)
+        .filter(
+          ({ program, account_id, is_link }) =>
+            programs.has(program) && ACCOUNT_ID.test(account_id) && !is_link,
+        )
+        .map(({ program, account_id }) => ({ program, account_id })),
+    leave: (account) => void leaving.add(key(account)),
+    stay: (account) => void leaving.delete(key(account)),
+    open_for_sign_out({ program, account_id }) {
+      const names = [LOGIN_FOLDERS, program, account_id];
+      if (own_folder(options.executor_root, names, { make: false }) === null) return null;
+      const manifest = programs.get(program)?.manifest;
+      if (manifest?.accounts !== 'several' || manifest.removal_sign_out === undefined) return null;
+      const folder = join(root, program, account_id);
+      if (manifest.removal_sign_out.login_files.some((file) => is_linked(folder, file)))
+        return null;
+      return in_folder(manifest, folder, { program, account_id });
+    },
+    other_added_folders: ({ program, account_id }) =>
+      account_folders(root)
+        .filter((other) => other.program === program && other.account_id !== account_id)
+        .map(({ folder }) => folder),
+    usage_folders: () =>
+      [root, join(options.executor_root, KEPT_FOLDERS)]
+        .flatMap(account_folders)
+
+        .flatMap(({ folder, is_link, ...account }) => {
+          const { program } = account;
+          const manifest = programs.get(program)?.manifest;
+          if (manifest?.home === undefined || is_link) return [];
+          return [
+            { program, folder, environment: in_folder(manifest, folder, account).environment },
+          ];
+        }),
   };
 }
