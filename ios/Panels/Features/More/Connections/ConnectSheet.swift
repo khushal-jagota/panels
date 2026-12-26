@@ -129,7 +129,7 @@ struct ConnectSheet: View {
 
     @ViewBuilder private func savedSetups(_ title: String, another: String) -> some View {
         ForEach(run.savedSetups) { saved in
-            signInButton(request.account == nil ? saved.name.map { "Sign in as \($0)" } ?? title : title, with: saved)
+            signInButton(run.signsInWithOwnSetup ? title : saved.name.map { "Sign in as \($0)" } ?? title, with: saved)
         }
         Button(another) { run.makeNewSetup() }.buttonStyle(ConnectionButtonStyle(kind: .quiet)).disabled(busy)
     }

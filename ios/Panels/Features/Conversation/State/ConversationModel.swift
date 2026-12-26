@@ -603,9 +603,15 @@ struct ConversationTailWaits {
         earlierAskRead = Task { [weak self] in
             var cursor = start
             while let from = cursor, let self, self.items.contains(where: { self.earlierRows.contains($0.key) && self.isOpenAsk($0) }) {
-                let page = try? await service.conversationPage(id, cursor: from)
+                let page: ConversationPage?, noAnswer: Bool
+                do { page = try await service.conversationPage(id, cursor: from); noAnswer = false }
+                catch { let failure = ServerReadFailure(error); page = nil; noAnswer = failure.cannotReach || failure.noAnswer }
                 guard !Task.isCancelled, generation == self.readerGeneration, history == self.historyGeneration, id == self.conversationID else { return }
-                guard let page else { self.earlierAsksFrom = from; return }
+                guard let page else {
+                    // A home that refuses the page would refuse it again at each change.
+                    if noAnswer { self.earlierAsksFrom = from }
+                    return
+                }
                 let read = Dictionary(page.items.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
                 let next = self.items.map { self.earlierRows.contains($0.key) ? read[$0.key] ?? $0 : $0 }
                 for (old, new) in zip(self.items, next) where old.body != new.body { self.expandedBodies[old.key] = nil }

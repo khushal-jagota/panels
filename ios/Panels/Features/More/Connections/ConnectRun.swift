@@ -177,11 +177,13 @@ struct GoogleSetupDraft: Codable, Equatable {
         catch { setupFailure = ServerActionFailure.readMessage(error) }
     }
 
+    /// An account with a key has no setup, so it starts like a new account.
+    var signsInWithOwnSetup: Bool { request.account?.authType == "oauth2" }
     /// The setups that the home can use again for this sign-in.
     var savedSetups: [ConnectionSetup.Saved] {
         guard !makesNewSetup, let setup else { return [] }
-        // An account signs in again with its own setup, which the list for a new account leaves out.
-        if let account = request.account { return [.init(accountId: account.accountId, name: account.name)] }
+        // The list for a new account leaves out the own setup.
+        if signsInWithOwnSetup, let account = request.account { return [.init(accountId: account.accountId, name: account.name)] }
         return setup.savedSetups
     }
     func makeNewSetup() { makesNewSetup = true; problem = nil }

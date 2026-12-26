@@ -75,8 +75,8 @@ final class ConnectionsTests: XCTestCase {
         XCTAssertNil(run.problem); XCTAssertNotEqual(run.phase, .done)
     }
 
-    private static func account(_ id: String, _ name: String) -> ConnectionAccount {
-        .init(accountId: id, service: "gmail", serviceName: "Gmail", name: name, authType: "oauth2", permission: "changes", state: "signed_out", stoppedAt: 1, scripts: [])
+    private static func account(_ id: String, _ name: String, authType: String = "oauth2") -> ConnectionAccount {
+        .init(accountId: id, service: "gmail", serviceName: "Gmail", name: name, authType: authType, permission: "changes", state: "signed_out", stoppedAt: 1, scripts: [])
     }
     private actor Bodies {
         private(set) var all: [ConnectionSignInBody] = []
@@ -100,6 +100,16 @@ final class ConnectionsTests: XCTestCase {
         let sent = await bodies.all
         XCTAssertEqual(sent.map(\.setupOf), ["own", nil])
         XCTAssertEqual(sent.map { $0.client?["client_id"] }, [nil, "invented-id"])
+
+        // An account with a key has no setup of its own.
+        let key = ConnectRequest(service: "gmail", name: "Gmail", account: Self.account("key", "eve@example.com", authType: "api_key"), ways: ["google", "key"])
+        for (saved, first) in [([ConnectionSetup.Saved(accountId: "calendar", name: "ada@example.com")], "calendar"), ([], nil)] {
+            let run = self.run(key, results: ["connected"], saved: saved, account: "key") { await bodies.add($0) }
+            await run.loadSetup()
+            run.use(.google)
+            XCTAssertEqual(run.savedSetups.first?.accountId, first); XCTAssertFalse(run.signsInWithOwnSetup)
+            XCTAssertEqual(run.showsGoogleSteps, first == nil)
+        }
     }
 
     // The person can choose another account on the page of the service. The stopped one then still needs its sign-in.
@@ -150,11 +160,14 @@ final class ConnectionsTests: XCTestCase {
         editor.read(accounts, tools)
         XCTAssertNil(editor.permission); XCTAssertEqual(editor.choices, [:])
 
-        editor.save(permission: ConnectionPermission.none, account: "a", using: client, accounts: accounts, tools: tools)
-        XCTAssertEqual(editor.permission, ConnectionPermission.none)
+        editor.save(permission: .changes, account: "a", using: client, accounts: accounts, tools: tools)
+        XCTAssertEqual(editor.permission, .changes)
         await editor.last?.value
+        // Somebody changes it on the web, and the page is still open.
+        HomesStub.answer(home("none"))
+        await accounts.refreshNow()
         XCTAssertNil(editor.permission)
-        XCTAssertEqual(accounts.value?.accounts.first?.permission, "changes")
+        XCTAssertEqual(accounts.value?.accounts.first?.permission, "none")
     }
 
     @MainActor func testAGoogleSetupComesBackWithoutItsSecret() async throws {
