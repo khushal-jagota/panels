@@ -46,14 +46,17 @@ final class TicketTests: XCTestCase {
         XCTAssertTrue(discard(APIError(status: 0, message: "Broken Ticket: Worker type is missing")))
     }
 
-    func testFiledProposalHasDecisionsOnlyWhileThatTextWaits() throws {
+    func testFiledProposalHasDecisionsOnlyWhileTheHomeSaysThatItWaits() throws {
         let ticket = try ticket()
         let proposal = try XCTUnwrap(ticket.pendingProposal)
-        func line(_ text: String, at time: Double) -> FiledProposal { .init(ticketID: ticket.id, text: text, filedAt: time) }
-        XCTAssertEqual(line(proposal.body, at: proposal.createdAt).waiting(in: ticket), proposal)
-        XCTAssertNil(line(proposal.body, at: proposal.createdAt - 1).waiting(in: ticket), "The same text was filed before")
-        XCTAssertNil(line("Replaced", at: proposal.createdAt).waiting(in: ticket))
-        XCTAssertNil(line(proposal.body, at: proposal.createdAt).waiting(in: nil))
+        func answer(_ id: String) throws -> FiledProposalBody {
+            try APIClient.decoder().decode(FiledProposalBody.self, from: Data(#"{"value":"Plan","proposal_id":\#(id),"files_without_copy":["plan.html"]}"#.utf8))
+        }
+        XCTAssertEqual(try answer("\(proposal.proposalID)").waiting(in: ticket), proposal)
+        XCTAssertNil(try answer("\(proposal.proposalID + 1)").waiting(in: ticket))
+        let replaced = try answer("null")
+        XCTAssertNil(replaced.waiting(in: ticket))
+        XCTAssertEqual(replaced.filesWithoutCopy, ["plan.html"])
     }
 
     func testWritesUseExistingEndpointsAndKeepReviewerOnlyChangeNarrow() async throws {

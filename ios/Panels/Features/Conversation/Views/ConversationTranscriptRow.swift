@@ -359,9 +359,9 @@ struct ConversationTranscriptRow: View {
                 ConversationConnectionRow(row: body, model: model, readOnly: readOnly, open: $open)
             case "turn_ended" where body.ending == "failed":
                 turnFailed(body)
-            case "proposal_filed" where row.filedProposal != nil:
+            case "proposal_filed" where row.filedProposal(in: model.conversationID) != nil:
                 ConversationItemRow(line: ConversationItemPresentation.proposal(body), open: $open) {
-                    if let filed = row.filedProposal { ConversationFiledProposal(filed: filed) }
+                    if let filed = row.filedProposal(in: model.conversationID) { ConversationFiledProposal(filed: filed) }
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("conversation-proposal")

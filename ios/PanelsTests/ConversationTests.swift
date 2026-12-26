@@ -706,9 +706,8 @@ struct StubUploads {
                        team.page.items.filter { $0.kind == "row" }.map(\.key))
         XCTAssertEqual(model.rows.filter { $0.body?.kind.hasPrefix("proposal_") == true }.map(\.text),
                        ["Proposed What Changes", "Sent back Brief"])
-        let filed = try XCTUnwrap(model.rows.first { $0.body?.kind == "proposal_filed" }?.filedProposal)
-        XCTAssertEqual(filed.text, "Water the plants at dawn.")
-        XCTAssertGreaterThan(filed.filedAt, 0)
+        let filed = try XCTUnwrap(model.rows.first { $0.body?.kind == "proposal_filed" }?.filedProposal(in: "chat"))
+        XCTAssertGreaterThan(filed.sequence, 0)
         let focus = try await open(.focus)
         let keys = focus.page.items.filter { $0.kind == "row" }.map(\.key)
         XCTAssertEqual(model.rows.compactMap(\.item).filter { $0.kind == "row" }.map(\.key), keys)

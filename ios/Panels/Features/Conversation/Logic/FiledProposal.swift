@@ -1,25 +1,42 @@
 import Foundation
 
-/// A proposal as its line in the chat holds it.
+/// The line of a filed proposal in a chat.
 struct FiledProposal: Equatable {
     let ticketID: String
-    let text: String
-    /// In seconds.
-    let filedAt: Double
+    let conversationID: String
+    let sequence: Int
+}
 
-    /// The proposal that waits, if it is this one. An agent can file the same text again, and the line of
-    /// the earlier filing is older than the proposal that waits.
+/// What the line opens. The home decides which files the links open and whether the proposal waits.
+struct FiledProposalBody: Decodable, Sendable {
+    let value: String
+    let proposalId: Int?
+    let filesWithoutCopy: [String]
+    /// A card that this app cannot read leaves the text to show.
+    let card: ProposalCard?
+    let pages: [ShownPage]?
+
+    private enum CodingKeys: String, CodingKey { case value, proposalId, filesWithoutCopy, card, pages }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        value = try values.decode(String.self, forKey: .value)
+        proposalId = try values.decodeIfPresent(Int.self, forKey: .proposalId)
+        filesWithoutCopy = try values.decode([String].self, forKey: .filesWithoutCopy)
+        card = try? values.decodeIfPresent(ProposalCard.self, forKey: .card)
+        pages = try values.decodeIfPresent([ShownPage].self, forKey: .pages)
+    }
+
     func waiting(in ticket: TicketDetail?) -> TicketProposal? {
-        guard let proposal = ticket?.pendingProposal, proposal.body == text, filedAt >= proposal.createdAt else { return nil }
-        return proposal
+        ticket?.pendingProposal.flatMap { $0.proposalID == proposalId ? $0 : nil }
     }
 }
 
 extension ConversationRow {
     /// Nil also for a line from before its text was kept.
-    var filedProposal: FiledProposal? {
-        guard let body, body.kind == "proposal_filed", let ticketID = body.ticketId, let text = body.text, !text.isEmpty,
-              let filedAt = item?.createdAt else { return nil }
-        return FiledProposal(ticketID: ticketID, text: text, filedAt: filedAt)
+    func filedProposal(in conversationID: String?) -> FiledProposal? {
+        guard let conversationID, let body, body.kind == "proposal_filed", let ticketID = body.ticketId, body.text?.isEmpty == false,
+              let sequence = item?.sourceSequence else { return nil }
+        return FiledProposal(ticketID: ticketID, conversationID: conversationID, sequence: sequence)
     }
 }

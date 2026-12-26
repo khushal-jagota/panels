@@ -60,8 +60,6 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     }
     var order: ConversationCursor.Order? = nil
     var rowKind: String? = nil
-    /// In seconds.
-    var createdAt: Double? = nil
     var workGroupKey: String? = nil
     var parentTaskKey: String? = nil
     var foldRule: String? = nil
