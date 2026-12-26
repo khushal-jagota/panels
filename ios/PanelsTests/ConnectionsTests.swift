@@ -139,7 +139,7 @@ final class ConnectionsTests: XCTestCase {
         defer { session.invalidateAndCancel(); HomesStub.reset() }
         @Sendable func home(_ permission: String?) -> @Sendable (URLRequest) -> HomesStub.Answer {
             { request in
-                if request.httpMethod == "PATCH" { return .json("{}") }
+                if request.httpMethod == "PATCH" || !request.url!.path.hasPrefix("/api/connections") { return .json("{}") }
                 guard let permission else { return .fails(.networkConnectionLost) }
                 let row = "{\"account_id\":\"a\",\"service\":\"gmail\",\"service_name\":\"Gmail\",\"name\":null,\"auth_type\":\"oauth2\",\"permission\":\"\(permission)\",\"state\":\"connected\",\"stopped_at\":null,\"scripts\":[]}"
                 return .json(request.url!.path.hasSuffix("/tools") ? "{\"account\":\(row),\"tools\":[]}" : "{\"accounts\":[\(row)]}")

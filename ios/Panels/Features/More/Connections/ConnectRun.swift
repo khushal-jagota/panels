@@ -280,3 +280,41 @@ struct GoogleSetupDraft: Codable, Equatable {
     }
     private func fail(_ words: String) { phase = .form; problem = words }
 }
+
+/// Saves the permissions of one account. The screen shows a press at once.
+@MainActor @Observable final class ConnectionPermissionEditor {
+    private(set) var permission: ConnectionPermission?
+    private(set) var choices: [String: ConnectionToolChoice] = [:]
+    private(set) var error: String?
+    @ObservationIgnored private var saves = 0
+    @ObservationIgnored private var saving = false
+    @ObservationIgnored private(set) var last: Task<Void, Never>?
+
+    func save(permission: ConnectionPermission? = nil, choices: [String: ConnectionToolChoice] = [:], account: String,
+              using client: APIClient, accounts: ResourceHandle<ConnectionAccounts>, tools: ResourceHandle<ConnectionTools>) {
+        if let permission { self.permission = permission }
+        self.choices.merge(choices) { _, new in new }
+        error = nil; saves += 1; saving = true
+        let save = saves, before = last
+        last = Task {
+            await before?.value
+            var failure: String?
+            do { try await client.setConnectionPermission(account, permission: permission, choices: choices.isEmpty ? nil : choices) }
+            catch { failure = ServerActionFailure.unsaved(ServerActionFailure.message(error)) }
+            if let failure { error = failure }
+            guard save == saves else { return }
+            async let list: Void = accounts.refreshNow()
+            async let own: Void = tools.refreshNow()
+            _ = await (list, own)
+            guard save == saves else { return }
+            saving = false
+            if failure != nil { self.permission = nil; self.choices = [:] } else { read(accounts, tools) }
+        }
+    }
+    /// The press stays on the screen until the home gives the account again. These lists have no version, so they always count as stale.
+    func read(_ accounts: ResourceHandle<ConnectionAccounts>, _ tools: ResourceHandle<ConnectionTools>) {
+        guard !saving else { return }
+        if accounts.failure == nil { permission = nil }
+        if tools.failure == nil { choices = [:] }
+    }
+}
