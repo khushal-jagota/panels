@@ -169,3 +169,11 @@ A Mac Ticket can rehearse the executor against a synthetic Linux home when the D
 - Run `node scripts/release-prep/mac_linux_fixture.mjs <fixture-root> <VPS-port> <managed-file-root>`. Record the PID from `pid`. The process writes `ready` after the listener opens.
 - Send only the fixture certificate and the mode-0600 `inputs/machine-credential.json` to the Mac Ticket. The fixture's HTTPS `GET /__fixture/status` returns the lease and completed upload responses.
 - After the Mac check, stop the fixture and SSH forward by their recorded PIDs. Check both listeners and remove the private fixture and its credential.
+
+## Compare the account and access upgrade
+
+Run these commands from the checkout under the same isolated Linux network and private user unit as the rehearsal. Use one job at a time.
+
+- For the old saved-key schema, run `node scripts/release-prep/key_rehearsal.mjs SOURCE_DATA_DIRECTORY`. This opens the specified source read-only. Only the saved rows enter an in-memory database. It tests conversion and opening again with and without the files. It prints counts and removes its temporary vault. Use `node scripts/release-prep/restore_keys.mjs` to test actual backups and restores with nine fictional rows.
+- Run `node scripts/release-prep/opencode_signout.mjs OLD_CHECKOUT NEW_CHECKOUT` with absolute paths and dependencies installed. The fixture models two provider logins and another provider. Check that the selected logins disappear and the other one remains.
+- Keep the sanitized input at ROOT/data/planner.db. Put its disposable copy at ROOT/replay/planner.db and run schema_timed.mjs on that copy only. On Linux the report includes start and end CPU counters, disk bytes read and load. Run `python3 -I scripts/release-prep/compare_rehearsal.py ROOT` for the upgrade from ts_20270208_retire_paired through ts_20270220_command_approvals. Keep only the counts after cleanup.
