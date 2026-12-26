@@ -1,4 +1,5 @@
 import { read_start_failure } from "../../../../server/ticket_workspaces/start_failures.ts";
+import { formatDuration } from "../../../../server/shared/workedLine";
 import type {
   AutomaticCompactionResult,
   ConversationTurnEnding,
@@ -508,26 +509,6 @@ export function askDeadSentence(reason: PermissionAskDeadReason | null): string 
 export const TURN_STOPPED_SENTENCE = "turn stopped without an ending";
 
 export type ToolCallRow = Extract<TranscriptRow, { kind: "tool_call" }>;
-
-/** A length of time, in the one format this pane says them in.
- *
- * Whole seconds throughout: the record keeps integer unix seconds, so a tenth of a second
- * is not a thing anybody here can know. Under a minute is just seconds; under an hour it is
- * minutes and seconds, with the seconds left off when there are none; from an hour it is
- * hours and minutes.
- */
-export function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return remainder === 0 ? `${minutes}m` : `${minutes}m ${remainder}s`;
-}
-
-export function workedSentence(durationSeconds: number | null): string {
-  if (durationSeconds === null || durationSeconds <= 0) return "Worked";
-  return `Worked for ${formatDuration(durationSeconds)}`;
-}
 
 /**
  * A timer aimed exactly at a second can fire early and repeat a number, so the tick is aimed 20

@@ -72,14 +72,17 @@ function review(db: Database): string[] {
       .all<{ id: string }>('SELECT id FROM tickets ORDER BY id')
       .map((row) => data.read_ticket(sql, row.id))
       .filter((t) =>
-        eligibleForOwnerReview({
-          ticket_status: t.ticket_status,
-          is_backlogged: t.is_backlogged,
-          ceiling_holder: { kind: t.ceiling_holder.kind, id: t.ceiling_holder.id },
-          gating_field: gating_field(t.workflow, t.stage),
-          proposal_field: t.pending_proposal?.field ?? null,
-          proposal_created_at: t.pending_proposal?.created_at ?? null,
-        }),
+        eligibleForOwnerReview(
+          {
+            ticket_status: t.ticket_status,
+            is_backlogged: t.is_backlogged,
+            ceiling_holder: { kind: t.ceiling_holder.kind, id: t.ceiling_holder.id },
+            gating_field: gating_field(t.workflow, t.stage),
+            proposal_field: t.pending_proposal?.field ?? null,
+            proposal_created_at: t.pending_proposal?.created_at ?? null,
+          },
+          false,
+        ),
       )
       .map((t) => t.id),
   );
