@@ -185,7 +185,7 @@ private struct ConversationInPage: View {
         }
         .background(PanelsTheme.Web.surface.ignoresSafeArea())
         .toolbar { ToolbarItem(placement: .topBarTrailing) { ConversationActions(owner: owner, model: model, archived: archived) } }
-        .accessibilityIdentifier("conversation-in-page")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("conversation-in-page")
     }
 
     private var archived: Bool { if case .manager(let id) = owner { store.archivedAt(id) != nil } else { false } }
