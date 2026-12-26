@@ -22,6 +22,7 @@ import WebKit
     /// Only a proposal that waits for a decision has somewhere to send answers.
     @ObservationIgnored var answersScope: AnswersScope?
     @ObservationIgnored var answersName = ""
+    @ObservationIgnored var loadsAtOnce = 1
 
     /// A live page in a chat: a press on its button can send, or it needs a button that sends.
     enum AnswersKind: String { case press, form }
@@ -95,7 +96,7 @@ import WebKit
             defer { if webView == nil { turn = nil } }
             // A page of unknown size can wait for its file, and then the others must not wait for it.
             let known = isPart && size == 0 ? try await read() : nil
-            if isPart { turn = try await LiveHTMLQueue.shared.turn(size: known?.utf8.count ?? size) }
+            if isPart { turn = try await LiveHTMLQueue.shared.turn(size: known?.utf8.count ?? size, atOnce: loadsAtOnce) }
             let html = if let known { known } else { try await read() }
             asksAnswersKind = onAnswers != nil && html.contains("data-answers")
             // A long page needs more time before it can answer.

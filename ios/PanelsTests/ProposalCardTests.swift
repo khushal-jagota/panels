@@ -158,7 +158,7 @@ final class ProposalCardTests: XCTestCase {
         KeptAnswers.shared.forget(page.scope)
     }
 
-    /// Risk: a large page delays the small ones, two load at once, or a page that leaves the screen stops the rest.
+    /// Risk: a large page delays the small ones, two of a proposal load at once, the third page of a chat waits for the others, or a page that leaves the screen stops the rest.
     @MainActor func testPagesLoadInTurnSmallOnesFirst() async throws {
         let queue = LiveHTMLQueue()
         var order: [Int] = []
@@ -178,6 +178,14 @@ final class ProposalCardTests: XCTestCase {
         gone.cancel(); held = nil
         for page in pages { try await page.value }
         XCTAssertEqual(order, [10, -10, 20, -20, 30, -30])
+        // A chat loads three at once, and the fourth waits.
+        var turns: [LiveHTMLQueue.Turn] = []
+        for size in 1...3 { turns.append(try await queue.turn(size: size, atOnce: 3)) }
+        let fourth = Task { @MainActor in _ = try await queue.turn(size: 1, atOnce: 3); order = [] }
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(order.count, 6); turns.removeLast()
+        try await fourth.value
+        XCTAssertEqual(order, [])
     }
 
     /// Risk: a card shows half of its HTML, or shows nothing in a loss although the phone read it.
