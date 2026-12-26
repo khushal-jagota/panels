@@ -12,6 +12,8 @@ import { add_invented_ticket, INVENTED_MANAGER } from '../../learning/testing/in
 
 const AUGUST = Date.UTC(2026, 7, 20, 10) / 1000;
 const NOVEMBER = Date.UTC(2026, 10, 20, 10) / 1000;
+export const PASTED_MAIL =
+  'Dear customer, thank you for your interest in our premium seed collection. We always recommend a dark green page with large pictures. Kind regards, Marlene Vogt, Vogt Seeds';
 export const INVENTED_KEY = `ghp_${'aB3'.repeat(12)}`;
 type Event = readonly [kind: string, payload: Readonly<Record<string, unknown>>];
 
@@ -78,6 +80,7 @@ export interface InventedHome {
   readonly files: string;
   readonly old_ticket: string;
   readonly new_ticket: string;
+  readonly pasted_ticket: string;
 }
 export function make_invented_home(folder: string): InventedHome {
   mkdirSync(folder, { recursive: true });
@@ -151,6 +154,26 @@ export function make_invented_home(folder: string): InventedHome {
       answer('The rows stay big.'),
     ],
   );
+  const from_owner = (words: string): Event => [
+    'prompt',
+    {
+      ...text(words),
+      sender_label: 'owner',
+      mode: 'queue',
+      sender: { kind: 'owner', id: 'owner' },
+      recipient: { kind: 'ticket', id: 't_invented' },
+    },
+  ];
+  const pasted_ticket = add('Seed order', 'The page lists the seeds.', NOVEMBER + 86_400, [
+    answer('What must the page for the seed order show?'),
+    from_owner(
+      `Show the price of each bag. I hate it when a shop hides the price until the end.\n\nThis is the mail that I got from the shop:\n\n${PASTED_MAIL}`,
+    ),
+  ]);
+  add('Shed door', 'The door has a sensor.', NOVEMBER + 2 * 86_400, [
+    answer('Shall I start with the sensor for the door?'),
+    from_owner('Yes, start.'),
+  ]);
   database.write((tx) => {
     tx.run("UPDATE tickets SET field_values=replace(field_values,'/ID/',?) WHERE id=?", [
       `/${new_ticket}/`,
@@ -192,5 +215,5 @@ export function make_invented_home(folder: string): InventedHome {
   const artifacts = join(files, 'tickets', new_ticket, 'artifacts');
   mkdirSync(artifacts, { recursive: true });
   writeFileSync(join(artifacts, 'list.html'), `<h1>Beds</h1><p>${INVENTED_KEY}</p>`);
-  return { database: path, files, old_ticket, new_ticket };
+  return { database: path, files, old_ticket, new_ticket, pasted_ticket };
 }

@@ -6,9 +6,16 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createDatabase, type Database } from '../../../core/database/index.ts';
 import { INVENTED_MANAGER } from '../../learning/testing/invented_work.ts';
 import { read_day_work, read_ticket_work } from '../../learning/records.ts';
-import { INVENTED_KEY, make_invented_home, type InventedHome } from './invented_home.ts';
+import { check_words, words_report } from './check_words.ts';
+import {
+  INVENTED_KEY,
+  make_invented_home,
+  PASTED_MAIL,
+  type InventedHome,
+} from './invented_home.ts';
+import { who_wrote } from '../../learning/who_wrote.ts';
 import { decided_text, filings_in } from './old_records.ts';
-import { past_work } from './past_work.ts';
+import { past_work, type PastWork } from './past_work.ts';
 import { without_secrets } from './secrets.ts';
 
 let folder: string;
@@ -62,8 +69,57 @@ test('the list has the oldest words first, and nothing of a deleted Manager', ()
     ['ticket', 'Frost alert', '2026-08-20', 3],
     ['day', 'Manager Garden app, 2026-08-21', '2026-08-21', 1],
     ['ticket', 'Watering list', '2026-11-20', 2],
+    ['ticket', 'Seed order', '2026-11-21', 1],
+    ['ticket', 'Shed door', '2026-11-22', 1],
   ]);
 });
+
+test('the check shows each word that did not count, also after a try that failed', async () => {
+  const work = copy
+    .read((sql) => past_work(sql, 'UTC'))
+    .find(({ subject_id }) => subject_id === home.pasted_ticket)!;
+  const asked = await pieces_in(work);
+  const writers = (by: string) => ({
+    piece: '',
+    kind: 'writers' as const,
+    answer: JSON.stringify({
+      pieces: [
+        { from: 1, to: 2, by: 'person' },
+        { from: 3, to: asked, by },
+      ],
+    }),
+  });
+  const liked = ['I hate it when a shop hides the price until the end.', 'Use dark green.'];
+  const reading = {
+    piece: '',
+    kind: 'reading' as const,
+    answer: JSON.stringify({
+      note: { liked: liked.map((words) => ({ words })), disliked: [], problems: [] },
+      slowed: [],
+    }),
+  };
+  const kept = [writers('other'), writers('other'), writers('other'), writers('unsure'), reading];
+  const checked = await check_words(copy, work, kept, 'UTC');
+  const { counts, text } = words_report([checked]);
+  expect(counts).toMatchObject({ not_known: 0, views: 1, messages_with_unsure: 1, not_exact: 1 });
+  expect(text).toContain(PASTED_MAIL.slice(0, 40));
+  expect(text).toContain('Use dark green.');
+  expect(text).toContain('No view:\n> Show the price of each bag.');
+  const cut_off = words_report([await check_words(copy, work, kept.slice(0, 2), 'UTC')]);
+  expect(cut_off.counts.not_known).toBe(1);
+});
+/** The number of pieces, from the question for the model. */
+async function pieces_in(work: PastWork): Promise<number> {
+  const { said } = copy.read((sql) => read_ticket_work(sql, work.subject_id, 'UTC'));
+  let count = 0;
+  await who_wrote(said, (question) => {
+    count = Math.max(
+      ...[...question.matchAll(/^\[[0-9a-f]+ (\d+)\]/gm)].map((one) => Number(one[1])),
+    );
+    return Promise.reject(new Error('Only the question'));
+  }).catch(() => {});
+  return count;
+}
 
 const text_of = (command: string, failed = false) =>
   decided_text(filings_in([{ at: 1, title: '', detail: JSON.stringify({ command }), failed }]), {

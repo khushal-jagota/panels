@@ -1,10 +1,11 @@
 // Puts past work into a memory of its own, one piece at a time and oldest first, with the learning
 // that new work has. No server runs, so nothing here has an account, a schedule or a message.
-// Use: node run.ts list <home>                              one line of JSON for each piece
-//      node run.ts learn <home> <list> <most dollars>       goes on where it stopped
-//      node run.ts read <home> <list> <most dollars>        only the small model, and `learn` uses its answers
-//      node run.ts pages <home> <folder>                    writes each page to a file, to check it
-//      node run.ts guidance <home> <most dollars> [type/stage…]
+// Use: node run.ts list <home>                        one line of JSON for each piece
+//      node run.ts learn <home> <list> <pieces>       reads and files the first pieces of the list,
+//                                                     and goes on where it stopped
+//      node run.ts check <home> <list> <pieces>       which words of the User did not count
+//      node run.ts pages <home> <folder>              writes each page to a file, to check it
+//      node run.ts guidance <home> [type/stage…]
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -17,15 +18,13 @@ import { createDatabase } from '../../../core/database/index.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { ClaudeUsageAdapter } from '../../../drivers/claude/runtime/allowance_usage.ts';
 import { read_claude_usage } from '../../../drivers/claude/runtime/usage.ts';
-import { AgentAnswerRefused } from '../../../drivers/core/question.ts';
 import { BUILT_IN_DRIVERS } from '../../../drivers/built_in.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { load_worker_runtime_definitions } from '../../../worker_types/configuration.ts';
 import { create_memory } from '../../composition.ts';
-import { read_reading, reading_questions } from '../../learning/note.ts';
 import type { QueuedWork } from '../../learning/queue.ts';
-import { read_day_work, read_ticket_work } from '../../learning/records.ts';
+import { check_words, words_report, type KeptAnswer } from './check_words.ts';
 import { past_work, type PastWork } from './past_work.ts';
 
 const TIME_ZONE = 'Europe/London';
@@ -34,7 +33,6 @@ const NEVER = Number.MAX_SAFE_INTEGER;
 const CLOSE_SECONDS = 60;
 const LOOK_MS = 500;
 // All Workers share the plan of the machine.
-const READS_AT_ONCE = 1;
 const PLAN_CHECK_MS = 300_000;
 const MOST_OF_PLAN = { five_hour: 80, seven_day: 90 };
 
@@ -42,6 +40,8 @@ const [command, folder, ...rest] = process.argv.slice(2) as [string, string, ...
 const home = resolve(folder);
 const log = join(home, 'cost-of-each-question.jsonl');
 const pieces = join(home, 'cost-of-each-piece.jsonl');
+const answers = join(home, 'answers.jsonl');
+const piece_now = join(home, 'piece-now.txt');
 const db_path = join(home, 'planner.db');
 if (!existsSync(db_path)) throw new Error('The home has no database.');
 const database = createDatabase(db_path);
@@ -60,6 +60,34 @@ if (command === 'list') {
   process.exit(0);
 }
 
+type Name = Pick<QueuedWork, 'kind' | 'subject_id' | 'moment'>;
+const row = ({ kind, subject_id, moment }: Name) =>
+  database.read((sql) =>
+    sql.get<QueuedWork & { next_try_at: number }>(
+      'SELECT * FROM learning_work WHERE kind=? AND subject_id=? AND moment=?',
+      [kind, subject_id, moment],
+    ),
+  );
+const id_of = ({ kind, subject_id, moment }: Name) => `${kind} ${subject_id} ${moment}`;
+/** The number is always from the start of the list, so the same command goes on after a break. */
+function first_pieces(): PastWork[] {
+  const count = Number(rest[1]);
+  if (!(count > 0)) throw new Error('Say how many pieces of the list.');
+  return lines_of<PastWork>(rest[0]!).slice(0, count);
+}
+if (command === 'check') {
+  const kept = Map.groupBy(lines_of<KeptAnswer>(answers), ({ piece }) => piece);
+  const done = first_pieces().filter((one) => row(one)?.state === 'done');
+  const checked = [];
+  for (const one of done)
+    checked.push(await check_words(database, one, kept.get(id_of(one)) ?? [], TIME_ZONE));
+  const { text, counts } = words_report(checked);
+  writeFileSync(join(home, 'check.md'), text, { mode: 0o600 });
+  console.log(counts);
+  database.close();
+  process.exit(0);
+}
+
 interface Question {
   readonly kind: string;
   readonly dollars: number | null;
@@ -68,7 +96,8 @@ interface Question {
 }
 process.env.IMPORT_CLAUDE = process.env.PLAN_CLAUDE_EXECUTABLE ?? 'claude';
 process.env.IMPORT_LOG = log;
-process.env.IMPORT_READINGS = process.env.IMPORT_READINGS ?? join(dirname(home), 'readings');
+process.env.IMPORT_ANSWERS = answers;
+process.env.IMPORT_PIECE = piece_now;
 process.env.PLAN_CLAUDE_EXECUTABLE = join(import.meta.dirname, 'logged_agent.mjs');
 database.read(load_worker_runtime_definitions);
 const driver = BUILT_IN_DRIVERS.find(({ driver_kind }) => driver_kind === 'claude')!;
@@ -125,15 +154,6 @@ async function look_at_plan(): Promise<void> {
   }
 }
 
-type Name = Pick<QueuedWork, 'kind' | 'subject_id' | 'moment'>;
-const row = ({ kind, subject_id, moment }: Name) =>
-  database.read((sql) =>
-    sql.get<QueuedWork>('SELECT * FROM learning_work WHERE kind=? AND subject_id=? AND moment=?', [
-      kind,
-      subject_id,
-      moment,
-    ]),
-  );
 /** The guidance is written when it is asked for, and not in the middle of the notes. */
 const hold_guidance = () =>
   database.write((tx) =>
@@ -169,7 +189,10 @@ async function finish(name: Name, about: object): Promise<string> {
   memory.learning.try_again();
   let state = row(name)?.state;
   // A stop waits for the piece, because half of a piece is paid again.
-  while (state === 'read' || state === 'file') {
+  // Between two tries nothing is open, so a stop does not wait there.
+  const is_between_tries = () =>
+    (row(name)?.next_try_at ?? 0) > Date.now() / 1000 + CLOSE_SECONDS / 4;
+  while ((state === 'read' || state === 'file') && !(stopped && is_between_tries())) {
     await sleep(LOOK_MS);
     state = row(name)?.state;
   }
@@ -209,23 +232,16 @@ try {
   await memory.front.settled();
   if (memory.front.ready === null) throw new Error('The memory did not start.');
   // Only the learning, for its own next tries. The night and the sources stay off.
-  // It files each piece that waits, so a reading must not start it.
+  // It files each piece that waits, so a look at the pages must not start it.
   if (command === 'learn' || command === 'guidance') memory.learning.start();
-  const [first, ...others] = rest;
-  const most = Number(command !== 'guidance' ? others[0] : first);
-  if (command !== 'pages' && !(most > 0))
-    throw new Error('Say the most dollars that this home may cost.');
   const now = () => Math.floor(Date.now() / 1000);
   if (command === 'learn') {
-    for (const { kind, subject_id, moment, title, date, words } of lines_of<PastWork>(first!)) {
+    for (const { kind, subject_id, moment, title, date, words } of first_pieces()) {
       const name = { kind, subject_id, moment };
       if (row(name)?.state === 'done') continue;
       await look_at_plan();
       if (stopped) break;
-      if (spent() >= most) {
-        console.log(`Stops, because $${spent().toFixed(2)} is spent.`);
-        break;
-      }
+      writeFileSync(piece_now, id_of(name), { mode: 0o600 });
       database.write((tx) =>
         tx.run(
           `INSERT OR IGNORE INTO learning_work(kind,subject_id,moment,state,next_try_at,created_at,updated_at)
@@ -238,48 +254,6 @@ try {
       // Newer work must not go in before the older one, so a failure stops the run.
       if (state !== 'done') break;
     }
-  } else if (command === 'read') {
-    const list = lines_of<PastWork>(first!);
-    let no_view = 0;
-    let unread = 0;
-    const read_next = async (): Promise<void> => {
-      for (let one = list.shift(); one; one = list.shift()) {
-        await look_at_plan();
-        if (stopped || spent() >= most) return void unread++;
-        const { kind, subject_id, moment } = one;
-        const work = database.read((sql) =>
-          kind === 'ticket'
-            ? read_ticket_work(sql, subject_id, TIME_ZONE)
-            : read_day_work(sql, subject_id, moment, TIME_ZONE),
-        );
-        try {
-          const ask = async () => {
-            const answers: string[] = [];
-            for (const text of reading_questions(work))
-              answers.push(
-                (await memory.front.run_agent({ size: 'small', text, uses_memory: false })).text,
-              );
-            return read_reading(answers);
-          };
-          // A small model sometimes writes JSON with a fault.
-          const { note } = await ask().catch((error: unknown) => {
-            if (error instanceof AgentAnswerRefused) throw error;
-            return ask();
-          });
-          const views = Object.values(note).flat().length;
-          if (views === 0) no_view++;
-          appendFileSync(join(home, 'readings.jsonl'), `${JSON.stringify({ ...one, views })}\n`, {
-            mode: 0o600,
-          });
-        } catch (error) {
-          if (error instanceof AgentAnswerRefused && error.refusal !== 'failed') stopped = true;
-          unread++;
-          console.error(`Not read: ${kind} ${subject_id}`, error);
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: READS_AT_ONCE }, read_next));
-    console.log({ no_view, not_read: unread + list.length });
   } else if (command === 'pages') {
     for (const { slug } of await all_pages()) {
       const { text } = await memory.front.use_for_learning('get_page', {
@@ -287,7 +261,7 @@ try {
         source_id: 'default',
         include_content: true,
       });
-      const path = join(resolve(first!), `${slug}.md`);
+      const path = join(resolve(rest[0]!), `${slug}.md`);
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       writeFileSync(path, (JSON.parse(text) as { content: string }).content, { mode: 0o600 });
     }
@@ -298,10 +272,10 @@ try {
           "SELECT kind,subject_id,moment FROM learning_work WHERE kind IN ('guidance','advice') AND state='read' ORDER BY kind,subject_id",
         ),
       )
-      .filter(({ subject_id }) => !others.length || others.includes(subject_id));
+      .filter(({ subject_id }) => !rest.length || rest.includes(subject_id));
     for (const name of waiting) {
       await look_at_plan();
-      if (stopped || spent() >= most) break;
+      if (stopped) break;
       database.write((tx) =>
         tx.run(
           'UPDATE learning_work SET next_try_at=0 WHERE kind=? AND subject_id=? AND moment=?',
