@@ -43,14 +43,14 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   const acted = new Set<string>();
   let page: ReviewPage | null = null;
   const news = (next: Parameters<typeof card>[0] | null | undefined) => {
-    page = withNews(page, next ? card(next) : next, (part) => acted.has(name({ ...part, ended: false })));
+    page = withNews(page, next ? card(next) : next, (part) => acted.has(name({ ...part, ended: false })), () => true);
     return page?.groups.map((group) => group.map(name)) ?? null;
   };
   // The queue names a question first, then the proposal, then the messages.
   expect(news({ version: 1, messages: { b: 1 } })).toEqual([["v1", "b>0"]]);
   expect(news({ ask: "1", version: 1, messages: { c: 1, b: 1 } })).toEqual([["v1", "b>0"], ["ask 1", "c>0"]]);
   const reread: ReviewPage = page!;
-  expect(withNews(reread, reread.card, () => false), "the same news changes nothing").toBe(reread);
+  expect(withNews(reread, reread.card, () => false, () => true), "the same news changes nothing").toBe(reread);
   // Filed again, read elsewhere, and answered elsewhere.
   expect(news({ ask: "2", version: 2, messages: { c: 1 } })).toEqual([["v1 ended", "b>0 ended"], ["ask 1 ended", "c>0"], ["ask 2", "v2"]]);
   // A queue that cannot say changes nothing, and a card that left the queue keeps all that it showed.
@@ -71,10 +71,24 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   expect(news({ version: 3, ask: "3" })!.flat(), "the queue still holds the decided part").toEqual(["ask 3", "v3"]);
   expect(news({ ask: "3" })).toEqual([["ask 3"]]);
 
+  // A proposal that ended before its text loaded has nothing to read and no button, so it goes by itself.
+  const loaded = new Set<string>();
+  const unread = (before: ReviewPage | null, next: Parameters<typeof card>[0] | null) =>
+    withNews(before, next && card(next), () => false, ({ proposal }) => !proposal || loaded.has(`v${proposal.proposal_id}`));
+  const names = (at: ReviewPage | null) => at?.groups.flat().map(name) ?? null;
+  const alone = unread(null, { version: 1 });
+  expect(names(alone), "it still waits, so it can still load").toEqual(["v1"]);
+  expect(unread(alone, null)).toBeNull();
+  expect(names(unread(alone, { version: 2 }))).toEqual(["v2"]);
+  // The message beside it can hold a reply, so it stays with its own button.
+  expect(names(unread(unread(null, { version: 1, messages: { a: 1 } }), null))).toEqual(["a>0 ended"]);
+  loaded.add("v1");
+  expect(names(unread(alone, null)), "what the owner can read stays").toEqual(["v1 ended"]);
+
   // The server keeps one read mark for each conversation. Mark read on the new message must not
   // clear the older question above it.
   page = null;
-  const latest = (sequence: number, read = 0) => (page = withNews(page, card({ messages: { a: sequence }, read }), () => false))?.groups.flat().map(name);
+  const latest = (sequence: number, read = 0) => (page = withNews(page, card({ messages: { a: sequence }, read }), () => false, () => true))?.groups.flat().map(name);
   const seen = (after: number, through: number) => { page = runShown(page!, "a", after, through, through); };
   const finish = (after: number) => {
     const done = finishRun(page!, "a", after);

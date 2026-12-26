@@ -2167,6 +2167,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270222_button_presses() {
+    // No release before this one has buttons, so no press waits for its answer.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS presses FROM button_presses'),
+      expected: { presses: 0 },
+    };
+  },
   ts_20270220_command_approvals(tx) {
     // Each command of the home is allowed, and an approved script of a connected account stays so.
     const command = { text: 'npm test', secret_names: ['b', 'a'] };

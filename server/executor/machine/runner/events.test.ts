@@ -389,7 +389,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     expect(cancelled_tokens).toEqual([token]);
     expect(child.active_turn).toEqual({ conversation_id: 'one', turn_number: 3 });
     const delivered = vi.fn();
-    child.notice = { text: 'New checkout', delivered };
+    child.notice = { text: 'New checkout', parts: [], delivered };
     steer.mockResolvedValueOnce(new BackendSteerAccepted());
     expect((await send_steer(3)).result).toMatchObject({ kind: 'steer_accepted' });
     expect(steer).toHaveBeenLastCalledWith(

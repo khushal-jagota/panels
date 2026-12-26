@@ -36,7 +36,7 @@ export function viewWindow(section:ViewWindowRequest['section'],owner:ViewOwner|
   return {section,owner,group:'all',child_filter:'all',anchor:null,direction:'after',limit:30,...options};
 }
 export function windowIdentity(window:ViewWindowRequest):string {
-  return JSON.stringify([window.section,window.owner,window.group,window.child_filter]);
+  return JSON.stringify([window.section,window.owner?.kind,window.owner?.id,window.group,window.child_filter]);
 }
 export function defaultViewRequest(locale='en-US'):ViewRequest {
   return {projection_version:VIEW_PROJECTION_VERSION,scope_generation:0,locale,selected:null,selected_conversation_id:null,windows:[
@@ -270,6 +270,12 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     recover:()=>replaceScope(),setDemand,
     prioritizeWindow(window:ViewWindowRequest|undefined){if(!window)return;const identity=windowIdentity(window);if(priorityWindow!==identity){priorityWindow=identity;refreshDemand();}},
     getRequest:()=>request,
+    /** The row budget gives this window fewer rows than the screen asked for. */
+    isCut(window:ViewWindowRequest):boolean {
+      const identity=windowIdentity(window);
+      const given=request.windows.find(entry=>windowIdentity(entry)===identity)?.limit ?? 0;
+      return [...demands.values()].some(({windows})=>windows.some(entry=>windowIdentity(entry)===identity&&entry.limit>given));
+    },
     getState:()=>state,
     subscribe(listener:(state:ScopedNavigationOwnerState)=>void){listeners.add(listener);listener(state);return()=>{listeners.delete(listener);};},
     invalidateDurableFact(conversationId:string,fact:DurableFact,boundary:number){const effective=knowledge.invalidateDurableFact(conversationId,fact,boundary);state={...state,effective};emit();},

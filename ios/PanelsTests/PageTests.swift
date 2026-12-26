@@ -276,6 +276,24 @@ import UIKit
         XCTAssertNotEqual(tries[2].pressId, tries[3].pressId, "A refusal is an answer")
     }
 
+    /// Risk: an answer goes to an agent that the person did not see, or it is lost, because the
+    /// button changed while its question was open.
+    @MainActor func testAChangedButtonKeepsTheAnswerAndSendsNothingMore() async throws {
+        let saved = try json(#"{"name":"tell","label":"Tell…","ask":"What?","to":"fern","do":{"kind":"send_message","text":"{answer}"}}"#)
+        let presses = ActionPresses()
+        var sent: [PressBody] = []
+        presses.isPressable = true
+        presses.send = { _, body in
+            sent.append(body)
+            throw APIError(status: 409, message: "This button changed after you opened it.")
+        }
+        presses.press(SavedButton(saved)); presses.go("a link")
+        for _ in 0..<200 where presses.running != nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(presses.box?.step, .changed("This button changed after you opened it.", said: "a link"))
+        presses.go("")
+        XCTAssertNil(presses.running); XCTAssertEqual(sent.map(\.action), [saved])
+    }
+
     /// Risk: a press in the page of an agent that asks first sends words that nobody saw.
     @MainActor func testAPressOnAClosedPageShowsAllThatItSends() throws {
         let look = SavedButton(try json(#"{"name":"look","label":"Look","do":{"kind":"create_ticket","at":"09:00","ticket":{"title":"Look at {answer}","brief":"Do\u202e it.","worker_type":"coding"}}}"#))

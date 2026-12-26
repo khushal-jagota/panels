@@ -33,6 +33,16 @@ function unknown_keys(value: object, allowed: readonly string[], where: string, 
     if (!allowed.includes(key)) report(where, `"${key}" is not a key here. ${one_of(allowed)}`);
 }
 
+/** A page in one of these parts can hold a form, also inside items. */
+const can_take_answers = (parts: readonly unknown[]): boolean =>
+  parts.some(
+    (part) =>
+      is_record(part) &&
+      (part.kind === 'html' ||
+        part.kind === 'anything' ||
+        (Array.isArray(part.parts) && can_take_answers(part.parts))),
+  );
+
 function read_parts(raw: unknown, where: string, inside_items: boolean, report: Report) {
   if (!Array.isArray(raw) || !raw.length) return report(where, 'must be a list of parts.');
   const seen = new Set<string>();
@@ -78,10 +88,8 @@ function read_parts(raw: unknown, where: string, inside_items: boolean, report: 
       if (index < raw.length - 1 || part.optional)
         report(at, 'must be the last part of its stage, and not optional.');
       // The User could choose something on the card that the message does not say.
-      if (
-        raw.some((other) => is_record(other) && ['html', 'anything'].includes(String(other.kind)))
-      )
-        report(at, 'cannot stand beside a part of the kind html or anything.');
+      if (can_take_answers(raw))
+        report(at, 'cannot stand beside a part of the kind html or anything, also inside items.');
     }
     if (kind === 'items') read_parts(part.parts, `${at}.parts`, true, report);
   });

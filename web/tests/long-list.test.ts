@@ -42,6 +42,8 @@ describe("long lists", () => {
     expect(nextStart({ first: 105, last: 114 }, view)).toBe(80);
     expect(nextStart({ first: 0, last: 9 }, view)).toBe(0);
     expect(nextStart({ first: 290, last: 299 }, view)).toBe(240);
+    // An answer of 30 rows at the end of the list stays there, although the list asked for 60.
+    expect(nextStart({ first: 25, last: 44 }, { first: 20, count: 30, limit: LIMIT, total: 50 })).toBe(20);
   });
 
   it("asks for the place where a fast scroll stops, not for each place on the way", () => {
