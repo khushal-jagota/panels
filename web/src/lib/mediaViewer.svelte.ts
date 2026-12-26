@@ -1,4 +1,5 @@
 import { mount } from "svelte";
+import type { MediaSize } from "./mediaFrame";
 import MediaViewer from "../components/MediaViewer.svelte";
 
 export type ViewedMedia = {
@@ -8,6 +9,18 @@ export type ViewedMedia = {
   downloadName: string;
   /** An SVG that a message keeps: the app must build the picture (readSvgPicture). */
   chatSvg?: boolean;
+};
+
+/** A picture or film in a strip. */
+export type StripItem = ViewedMedia & {
+  size?: MediaSize | null;
+  caption?: string;
+  /** The place of an attached file in its message. */
+  at?: number | null;
+  fileName?: string | null;
+  outgoing?: boolean;
+  /** The upload of this browser that this item draws. */
+  sending?: { progress: number | null } | null;
 };
 
 /** The pictures and videos that the view moves between, and the one that it shows. */

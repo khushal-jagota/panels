@@ -6,7 +6,7 @@ const MESSAGE = [
   'Model: Codex, high.',
   'Frames:',
   '/files/tickets/t_dr3z8y22/artifacts/frames.html',
-  '/files/tickets/t_dr3z8y22/artifacts/kite.png',
+  '![](/files/tickets/t_dr3z8y22/artifacts/kite.png)',
   '',
   'After the paywall',
   '5. The kite is off-centre.',
