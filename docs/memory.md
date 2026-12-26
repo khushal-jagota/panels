@@ -217,7 +217,7 @@ A start needs much more RAM than the memory uses later. On a server with 2 GB an
 - "Free" is what the system can give at once: `MemAvailable` on Linux and `kern.memorystatus_level` on a Mac. The usual number for a Mac leaves out all that macOS can take back.
 - If a container or a service around the home has a memory limit (cgroup v2), the smaller number counts. Files that Linux only keeps for speed count as free there too.
 - In the first minute of the server the home still loads. If there is not at least 1 GB more than the memory needs, the server waits for that minute and looks again. The page says "Starting".
-- With too little, nothing starts. The page names the free and the needed RAM. If the memory was on, it stays chosen, and the server tries again each minute. The notes stay.
+- With too little, nothing starts. The page names the free and the needed RAM. `server/memory/problem_words.ts` writes the sentences for this and for each other reason, and the web and the iPhone app show them. If the memory was on, it stays chosen, and the server tries again each minute. The notes stay.
 - This is a look and not a limit. A program that takes the RAM after the look can still fill the computer.
 - If one program of GBrain ends by itself and starts again, nothing looks at the RAM before that start.
 
