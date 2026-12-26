@@ -352,8 +352,8 @@ screen at once. From a Review card it joins the outbox. An open conversation kee
 its newest point in memory and sends it at most once in ten seconds. When the person
 leaves the chat or the app, the phone saves the point: as sent, or as waiting work if
 the server does not have it yet. The point joins the outbox at once when a send
-fails. If iOS stops the app before the send, that point is lost and the chat can show
-as unread again. Each conversation keeps one waiting read and one sent read, at the
+fails. If iOS stops the app before the person leaves, the phone does not have that
+point, so with no connection the chat can show as unread again. Each conversation keeps one waiting read and one sent read, at the
 highest point. A Review message card leaves at once and stays hidden until the
 server's read point catches up; a newer message brings it back.
 

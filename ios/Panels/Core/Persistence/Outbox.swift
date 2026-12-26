@@ -5,8 +5,8 @@ import Observation
 import os
 #endif
 
-/// Every action is saved before it is sent; a message resends with the same sender message ID,
-/// which the server drops if repeated.
+/// Every action except the read point of an open chat is saved before it is sent; a message
+/// resends with the same sender message ID, which the server drops if repeated.
 @MainActor @Observable final class Outbox {
     static let shared = Outbox(store: .shared)
     let store: LocalStore
