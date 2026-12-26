@@ -41,6 +41,7 @@ import {
   REVIEWER_KEY_PREFIX,
   reviewer_agent_key,
 } from '../../agent_identity/data.ts';
+import { conversations_with_messages_to_deliver } from '../../message_delivery/data/messages.ts';
 import { message_content_text } from '../../conversation/message_content.ts';
 import {
   BackendPromptRejected,
@@ -137,6 +138,8 @@ export interface Response {
 
 /** One principal's use of today's routes. Each call answers with the HTTP response. */
 export interface Actor {
+  /** A route that has no name of its own here. */
+  request(method: string, route: string, body?: Body): Promise<Response>;
   /** As the CLI files it. `older_cli` sends no `read_note`, as a CLI from before that option. */
   propose(
     ticket: string,
@@ -201,6 +204,8 @@ export interface Attention {
 }
 
 export interface World {
+  /** The services of the running server, for a loop that this world does not start. */
+  services(): TestCompositionContext;
   /** Every prompt delivered so far, in order. */
   readonly deliveries: readonly Delivery[];
   /** How many times start admission refused a supervisor notice, so far. */
@@ -258,6 +263,7 @@ export interface World {
   break_starts(message: string): () => void;
   create_manager(title?: string): Promise<string>;
   archive_manager(id: string): Promise<Response>;
+  restore_manager(id: string): Promise<Response>;
   /** Create a Ticket as the owner. Its Brief is approved at creation. */
   create(options?: CreateOptions): Promise<string>;
   /** The Worker files a proposal and ends its turn. */
@@ -272,6 +278,8 @@ export interface World {
   /** The revision an open browser reads for the Ticket's workspace. */
   workspace_revision(ticket: string): Promise<string>;
   review(): Promise<any>;
+  /** The Tickets that the list of open work and the sidebar show. */
+  open_work(): Promise<{ list: string[]; sidebar: string }>;
   /** What asks for the owner's attention about the Ticket: the flags that are on, and how many
    * times each flag rose. A rise is what the owner's devices hear. */
   attention(ticket: string): Attention;
@@ -285,7 +293,11 @@ export interface World {
   reach_limit(ticket: string, limit: AccountLimit): Promise<void>;
   /** End the running turn of a supervisor. */
   end_supervisor_turn(supervisor: Supervisor): Promise<void>;
+  /** The Worker asks the User questions in its running turn. */
+  ask_questions(ticket: string): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
+  /** Conversations whose waiting messages keep a machine awake. */
+  messages_to_deliver(): number;
   /** A conversation's turn runs, read by its id: it outlives a deleted Ticket. */
   conversation_running(conversation_id: string): Promise<boolean>;
   compact(ticket: string): Promise<void>;
@@ -310,6 +322,28 @@ export interface World {
   /** While on, every stop of a running turn fails, as one to a machine that does not answer. */
   interrupts_fail(failing: boolean): void;
 }
+
+/** What an open browser asks for its sidebar. */
+const SIDEBAR = encodeURIComponent(
+  JSON.stringify({
+    projection_version: 8,
+    scope_generation: 1,
+    locale: 'en-US',
+    selected: { kind: 'chief', id: 'chief' },
+    selected_conversation_id: null,
+    windows: [
+      {
+        section: 'active_tickets',
+        owner: null,
+        group: 'all',
+        child_filter: 'all',
+        anchor: null,
+        direction: 'after',
+        limit: 0,
+      },
+    ],
+  }),
+);
 
 function holder_body(holder: Holder): Body {
   if (holder === 'owner') return { kind: 'owner', id: 'owner' };
@@ -658,6 +692,7 @@ export async function open_world(): Promise<World> {
         : response;
     };
     return {
+      request: as,
       show: (ticket) => as('GET', `/tickets/${ticket}/worker-self`),
       workspace: (ticket) => as('GET', `/tickets/${ticket}/workspace`),
       propose: (ticket, body = 'Proposal.', options = {}) =>
@@ -816,6 +851,7 @@ export async function open_world(): Promise<World> {
   };
 
   const world: World = {
+    services: () => current.context,
     deliveries,
     command_runs,
     command_stops,
@@ -972,14 +1008,16 @@ export async function open_world(): Promise<World> {
         await call(
           'POST',
           '/managers',
-          { title, goal: 'Goal.', project_id: 'project_other' },
+          { title, frame: 'Goal.', project_id: 'project_other' },
           null,
         ),
       );
       expect(body.startup).toMatchObject({ fate: 'started' });
       return body.id as string;
     },
+    // An iPhone app that is not updated still sends this body.
     archive_manager: (id) => call('POST', `/managers/${id}/archive`, { tickets_to: 'chief' }, null),
+    restore_manager: (id) => call('POST', `/managers/${id}/restore`, {}, null),
     async create(options = {}) {
       const body = ok(
         await call(
@@ -1038,6 +1076,16 @@ export async function open_world(): Promise<World> {
       return body.resources[0].revision;
     },
     review: async () => ok(await call('GET', '/review', undefined, null)),
+    open_work: async () => ({
+      list: (
+        ok(await call('GET', '/tickets?detail=summary', undefined, null)).tickets as {
+          id: string;
+        }[]
+      ).map((ticket) => ticket.id),
+      sidebar: JSON.stringify(
+        ok(await call('GET', `/navigation/view/snapshot?view=${SIDEBAR}`, undefined, null)),
+      ),
+    }),
     attention: (ticket) =>
       current.context.database.read((sql) => ({
         on: sql
@@ -1049,7 +1097,7 @@ export async function open_world(): Promise<World> {
         raised: Object.fromEntries(
           sql
             .all<{ notification_type: string; rises: number }>(
-              "SELECT notification_type,count(*) rises FROM notification_attention_edges WHERE subject_kind='ticket' AND subject_id=? GROUP BY notification_type ORDER BY notification_type",
+              "SELECT notification_type,count(*) rises FROM notification_attention_edges WHERE subject_kind='ticket' AND subject_id=? AND decided=0 GROUP BY notification_type ORDER BY notification_type",
               [ticket],
             )
             .map((row) => [row.notification_type, row.rises]),
@@ -1084,8 +1132,12 @@ export async function open_world(): Promise<World> {
       await child.flush_events();
     },
     end_supervisor_turn: (supervisor) => end(supervisor_conversation(supervisor), 'completed'),
+    ask_questions: (ticket) =>
+      current.registry.child(ticket_conversation(ticket)!).request_questions(),
     turn_running: (ticket) => running(ticket_conversation(ticket)),
     conversation_running: running,
+    messages_to_deliver: () =>
+      current.context.database.read(conversations_with_messages_to_deliver).length,
     async compact(ticket) {
       await current.registry.child(ticket_conversation(ticket)!).emit(new ContextCompacted());
     },

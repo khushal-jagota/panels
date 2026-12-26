@@ -34,6 +34,7 @@ export interface MachineRunningChild {
   readonly launch_input: StartRun;
   readonly localized_start: ResolvedConversationStart;
   readonly workspace: WorkspaceIdentity | null;
+  readonly manager_frame_written: boolean;
   readonly lock: FifoLock;
   notice?: SessionNotice;
   active_turn: TurnToken | null;
@@ -44,6 +45,7 @@ export interface MachineRunningChild {
   /** What the child runs, so that an older home's partial change on the wire can be read. */
   model: string | null;
   reasoning_effort: string | null;
+  asks_first: boolean;
 }
 export class MachineChildAdmissionRefused extends Error {}
 export class MachinePermissionDenied extends Error {

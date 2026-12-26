@@ -1,7 +1,5 @@
 export const DATABASE_NAME = 'gbrain';
 export const DATABASE_USER = 'gbrain';
-/** The notes of finished work. The themes step of GBrain reads this folder. */
-export const NOTES_FOLDER = 'sources/notes';
 export const START_LIMIT_SECONDS = 60;
 /**
  * Measured on servers with 3 and 4 GB: the first start takes 1.3 GB for a moment, and a later one

@@ -510,7 +510,7 @@ last, in red, in its own group. The shell owns `RowActions`, which runs the acti
 A row is dim while its write runs, but not for a cleanup check. A choice that cannot run now is gray,
 as on the web. Failures, the cleanup answer and the Delete question name their row and show one
 after the other, over any page or sheet. A Ticket under Blocked by offers Copy and Remove blocker.
-A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to three lines.
+Recaps show up to three lines.
 Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
@@ -1326,8 +1326,8 @@ the source conversation or Review controls. Global Settings uses the Chief conve
 Titles, controls and compact previews show only the link label. The app keeps the original
 text for edits, answers and Share delivery. Commands and code stay literal.
 
-An archived Manager's page stays readable. A line with the archive date and Restore takes the place of its
-composer. A message that waited offline is refused, and its words stay in its bubble for Try again after Restore.
+The page of an archived Manager, and of each Worker archived with it, stays readable. A line with the archive
+date and Restore takes the place of its composer. The proposal of such a Worker shows without its buttons. A message that waited offline is refused, and its words stay in its bubble for Try again after Restore.
 
 `ManagerRetirementModel` runs an archive or a delete, with the words and the rules of the web dialog
 (`docs/managers.md`). A delete that takes the Tickets sends the `confirmation` of the numbers on screen. If the

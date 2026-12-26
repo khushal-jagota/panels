@@ -14,6 +14,7 @@ import type { FileVersion } from './file_metadata.ts';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS } from '../configuration.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
+import { INSTALLED_NAMES } from '../../installation/names.ts';
 import { joined_machine_job } from '../../installation/service_definition.ts';
 import { flock } from '../../core/locks/flock.ts';
 import { WORKER_LAUNCHER_MODE } from '../../platform_runtime/darwin/launchd/configuration.ts';
@@ -585,7 +586,7 @@ export function acquire_process_lock(root: string): { close(): void } {
 }
 
 function darwin_executor_root(home: string): string {
-  return join(home, 'Library', 'Application Support', 'Panels', 'executor-typescript');
+  return join(home, INSTALLED_NAMES.mac_joined_machine_data_folder.newest);
 }
 export function default_executor_root(home: string, xdg_data_home?: string): string {
   return process.platform === 'linux'
@@ -760,10 +761,10 @@ export function legacy_process_inspector(children: OwnedOneShotChildren): Inspec
 }
 
 /** Fixed places below an account's home. The signed launcher holds no account path. */
-const MAC_INSTALL_DIRECTORY = 'Deployments/PanelsExecutorTypeScript';
+const MAC_INSTALL_DIRECTORY = INSTALLED_NAMES.mac_joined_machine_program_folder.newest;
 const MAC_SUPERVISOR_NODE = 'supervisor/node/bin/node';
 const MAC_SUPERVISOR_BOOTSTRAP = 'supervisor/server/executor/mac/entrypoint.ts';
-const MAC_APP_NAME = 'Panels TypeScript.app';
+export const MAC_APP_NAME = INSTALLED_NAMES.mac_joined_machine_app.newest;
 const MAC_BUNDLE_ID = 'com.panels.executor.typescript.app';
 export const MAC_RUNTIME_LAUNCHER_APP = `launcher/${MAC_APP_NAME}`;
 export function mac_installation_paths(home: string) {
@@ -773,6 +774,7 @@ export function mac_installation_paths(home: string) {
   const supervisor = join(install, 'supervisor'),
     state = darwin_executor_root(home);
   const app = join(home, 'Applications', MAC_APP_NAME);
+  const job = INSTALLED_NAMES.mac_joined_machine_job.newest;
   return {
     home,
     install,
@@ -783,8 +785,8 @@ export function mac_installation_paths(home: string) {
     bootstrap: join(install, MAC_SUPERVISOR_BOOTSTRAP),
     console: join(install, 'bin/panels'),
     app_executable: join(app, 'Contents/MacOS/Panels'),
-    plist: join(home, 'Library/LaunchAgents/com.panels.executor.typescript.plist'),
-    job: 'com.panels.executor.typescript',
+    plist: join(home, 'Library/LaunchAgents', job + '.plist'),
+    job,
     bundle_id: MAC_BUNDLE_ID,
     stdout: join(state, 'logs/launch-agent.stdout.log'),
     stderr: join(state, 'logs/launch-agent.stderr.log'),

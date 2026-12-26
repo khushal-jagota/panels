@@ -1,3 +1,5 @@
+import { agent_access_step } from './ts_20270219_agent_access.ts';
+import { command_approvals_step } from './ts_20270220_command_approvals.ts';
 import { removal_notices_step } from './ts_20270217_removal_notices.ts';
 import { agent_accounts_step } from './ts_20270216_agent_accounts.ts';
 import { account_readings_step } from './ts_20270215_account_readings.ts';
@@ -103,6 +105,8 @@ import { learning_notes_step } from './ts_20270217_learning_notes.ts';
 import { waiting_claims_step } from './ts_20270218_waiting_claims.ts';
 import { phone_message_keys_step } from './ts_20270219_phone_message_keys.ts';
 import { message_pages_step } from './ts_20270220_message_pages.ts';
+import { lessons_not_used_step } from './ts_20270220_lessons_not_used.ts';
+import { manager_frames_step } from './ts_20270221_manager_frames.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -277,6 +281,10 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   phone_message_keys_step,
   message_pages_step,
   removal_notices_step,
+  lessons_not_used_step,
+  manager_frames_step,
+  agent_access_step,
+  command_approvals_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

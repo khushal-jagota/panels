@@ -1,6 +1,7 @@
 import { agent_accounts_upgrade } from '../../../../agent_accounts/testing/upgrade.ts';
 import { account_readings_upgrade } from '../../../../conversation/account_readings/upgrade.ts';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { CredentialMetadata, CredentialSecret } from '../../../../connections/keys/index.ts';
 import { application_schema_seed } from '../../../../core/database/admission.ts';
@@ -9,6 +10,7 @@ import {
   SCHEMA_STEPS,
   select_schema_steps,
 } from '../../../../core/database/schema_steps/contracts.ts';
+import { BUILT_IN_MANIFESTS } from '../../../../drivers/built_in_manifests.ts';
 import { read_dangerous_mode } from '../../../../dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from '../../../../execution_identity.ts';
 import { read_work_activity } from '../../../../measure_sources/work_activity.ts';
@@ -76,7 +78,8 @@ const assertions: Record<string, UpgradeAssertion> = {
   },
   ts_20261223_dangerous_mode(tx) {
     assert.equal(tx.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'"), undefined);
-    return { read: read_dangerous_mode, expected: { enabled: false, changed_at: null } };
+    // A later step replaces the table, so its result covers this one.
+    return { read: () => null, expected: null };
   },
   ts_20261224_simulator_keys(tx) {
     tx.run(
@@ -1035,11 +1038,70 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270220_lessons_not_used(tx) {
+    // The words of each message stay, in their order. An older home has no notes before the update.
+    const has_notes = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_notes'");
+    const notes = has_notes
+      ? [
+          ['sources/notes/two', ['Say "why".', 'Zwei\nZeilen.']],
+          ['sources/notes/none', []],
+        ]
+      : [];
+    for (const [note, words] of notes)
+      tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
+        note as string,
+        JSON.stringify(words),
+      ]);
+    return {
+      read: (sql) => sql.all('SELECT * FROM learning_notes ORDER BY rowid'),
+      expected: notes.map(([note, words]) => ({
+        note,
+        own_words: JSON.stringify(
+          (words as string[]).map((text) => ({ text, answers: '', answered: null })),
+        ),
+        not_used: '[]',
+      })),
+    };
+  },
   ts_20270218_waiting_claims() {
     // The switch is off after the update, so no claim waits.
     return {
       read: (sql) => sql.get('SELECT count(*) AS cards FROM waiting_claims'),
       expected: { cards: 0 },
+    };
+  },
+  ts_20270221_manager_frames(tx) {
+    // The goal of each Manager waits for its file.
+    const goal = 'Grow ferns.\n\nThe Boss said: never water them.';
+    const { id } = tx.get<{ id: string }>("SELECT id FROM managers WHERE title='Garden'")!;
+    tx.run('UPDATE managers SET goal=? WHERE id=?', [goal, id]);
+    const has_drafts = !!tx.get(
+      "SELECT 1 FROM pragma_table_info('manager_packages') WHERE name='draft'",
+    );
+    if (has_drafts)
+      tx.run('UPDATE manager_packages SET draft=?,draft_revision=3', [
+        JSON.stringify({ title: 'Ferns', goal }),
+      ]);
+    const drafts = has_drafts ? tx.all('SELECT 1 FROM manager_packages').length : 0;
+    return {
+      read: (sql) => ({
+        managers: sql.all("SELECT title,unwritten_frame FROM managers WHERE title='Garden'"),
+        drafts: sql.all(
+          'SELECT draft,draft_revision FROM manager_packages WHERE draft IS NOT NULL',
+        ),
+      }),
+      expected: {
+        managers: [
+          {
+            title: 'Garden',
+            unwritten_frame: `This was your goal in Regular Staff. Keep what the User said they want, and take out each limit that did not come from them.\n\n${goal}`,
+          },
+        ],
+        drafts: Array.from({ length: drafts }, () => ({
+          draft: '{"title":"Ferns"}',
+          draft_revision: 3,
+        })),
+      },
     };
   },
   ts_20270220_message_pages() {
@@ -1682,7 +1744,7 @@ const assertions: Record<string, UpgradeAssertion> = {
     return {
       read: (sql) => ({
         boss: sql.get(
-          'SELECT title,goal,project_id,manager_backend,manager_model,manager_reasoning_effort,settled,archived_at,recap,recap_updated_at,page,page_revision,avatar_default_character,avatar_default_eyes,avatar_character,avatar_eyes,colour_default,colour FROM managers WHERE id=?',
+          'SELECT title,unwritten_frame,project_id,manager_backend,manager_model,manager_reasoning_effort,settled,archived_at,recap,recap_updated_at,page,page_revision,avatar_default_character,avatar_default_eyes,avatar_character,avatar_eyes,colour_default,colour FROM managers WHERE id=?',
           ['chief'],
         ),
         chat: sql.all(
@@ -1707,7 +1769,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: {
         boss: {
           title: 'The Boss',
-          goal: '',
+          unwritten_frame: '',
           project_id: null,
           manager_backend: 'codex',
           manager_model: 'pine',
@@ -1774,11 +1836,10 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270212_connections() {
-    // New tables only. A home has no connected account and no switch before this step.
+    // New tables only, and a later step takes the approvals of scripts into its own table. A home has no connected account and no switch before this step.
     const tables = [
       'connection_accounts',
       'connection_tool_choices',
-      'connection_script_approvals',
       'connection_permission_changes',
       'connection_cards',
       'connection_card_delivery_attempts',
@@ -2080,6 +2141,79 @@ const assertions: Record<string, UpgradeAssertion> = {
         push_to_start_token: '50e2',
         update_token: '50e3',
         next_attempt_at: null,
+      },
+    };
+  },
+  ts_20270219_agent_access(tx) {
+    // The switch for all stays as it was, and nobody chose for a program. The older releases have no
+    // switch yet.
+    if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'"))
+      tx.run('INSERT OR REPLACE INTO dangerous_mode(id,enabled,changed_at) VALUES(1,1,7)');
+    const before = tx.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'")
+      ? { enabled: true, changed_at: 7 }
+      : { enabled: false, changed_at: null };
+    return {
+      read: (sql) => ({
+        dangerous_mode: read_dangerous_mode(sql),
+        chosen: sql.all('SELECT * FROM agent_access'),
+        writers: sql.get(
+          "SELECT group_concat(name) AS columns FROM pragma_table_info('file_writers')",
+        ),
+      }),
+      expected: {
+        dangerous_mode: before,
+        chosen: [],
+        writers: { columns: 'folder,content_id,byte_count,writer' },
+      },
+    };
+  },
+  ts_20270220_command_approvals(tx) {
+    // Each command of the home is allowed, and an approved script of a connected account stays so.
+    const command = { text: 'npm test', secret_names: ['b', 'a'] };
+    const after_fail = [{ label: 'Clean', command: { text: 'npm run clean' } }];
+    const workflow = JSON.stringify({ stages: [{ label: 'Checks', command, after_fail }] });
+    const types = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='worker_types'");
+    if (types)
+      tx.run('INSERT INTO worker_types VALUES(?,999,?,1)', ['approved-commands', workflow]);
+    const accounts = !!tx.get(
+      "SELECT 1 FROM sqlite_schema WHERE name='connection_script_approvals'",
+    );
+    if (accounts) {
+      tx.run(
+        `INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at)
+          VALUES('approved','mail','Mail','mail','oauth','changes','active',1,1)`,
+      );
+      tx.run(
+        "INSERT INTO connection_script_approvals VALUES('kept','approved',0,'/a.mjs','a.mjs','abc','everything',5)",
+      );
+    }
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+    return {
+      read: (sql) => ({
+        type: sql.all(
+          "SELECT sha256,name,state FROM command_approvals WHERE owner_id='approved-commands' ORDER BY name",
+        ),
+        script: sql.get(
+          "SELECT kind,owner_id,sha256,state,covers,changed_at FROM command_approvals WHERE approval_id='kept'",
+        ),
+      }),
+      expected: {
+        type: types
+          ? [
+              { sha256: sha('["npm test",["a","b"]]'), name: 'Checks', state: 'allowed' },
+              { sha256: sha('["npm run clean",[]]'), name: 'Clean', state: 'allowed' },
+            ]
+          : [],
+        script: accounts
+          ? {
+              kind: 'service_script',
+              owner_id: '/a.mjs',
+              sha256: 'abc',
+              state: 'allowed',
+              covers: 'everything',
+              changed_at: 5,
+            }
+          : undefined,
       },
     };
   },

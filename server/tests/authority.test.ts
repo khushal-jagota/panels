@@ -196,6 +196,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
               try_again: () => {},
               allow_removal: () => {},
               view: () => ({ waiting: 0, set_aside: 0, first_removal: null }),
+              not_used: () => [],
             }),
           ),
           services,
@@ -271,7 +272,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     };
     expect(await change_memory({})).toEqual({ statusCode: 200, activity: 'on', problem: null });
     memory_agent_is_there = false;
-    expect(await change_memory({ only_my_taste: true })).toEqual({
+    expect(await change_memory({ only_my_taste: true })).toMatchObject({
       statusCode: 200,
       activity: 'on',
       problem: { kind: 'no_model' },
@@ -292,13 +293,16 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         ['PUT', '/api/memory'],
         ['POST', '/api/memory/try-again'],
         ['POST', '/api/memory/allow-removal'],
+        ['GET', '/api/memory/learning/not-used'],
         ['POST', '/api/memory/claims/judge'],
       ] as const) {
         const refused = await app.inject({
           method,
           url,
           headers,
-          payload: url.endsWith('judge') ? { claims: [7], accepted: true } : choices,
+          ...(method !== 'GET' && {
+            payload: url.endsWith('judge') ? { claims: [7], accepted: true } : choices,
+          }),
         });
         expect(refused.json().error.code).toBe('agent_forbidden');
       }

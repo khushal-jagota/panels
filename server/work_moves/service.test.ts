@@ -1,3 +1,4 @@
+import { record_commands, workflow_commands } from '../command_approvals/data.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
 /** Gap: work relocation spans cleanup proof, identity, workflow gates and the actual prompt.
@@ -468,6 +469,14 @@ test('a move during a command run stops the run before the proof, and no run sta
     ),
   );
   const ticket = read(database, id);
+  database.write((tx) =>
+    record_commands(
+      tx,
+      { kind: 'ticket_command', owner_id: id },
+      workflow_commands(ticket.workflow.stages),
+      { author: OWNER, now, before: [] },
+    ),
+  );
   const send_command_run = vi.fn(async () => {});
   const start = () =>
     start_ready_command_step(id, {
@@ -595,7 +604,6 @@ test('Chief and Manager moves retain their own destination after reset and recei
     tx.run('INSERT OR IGNORE INTO agents(agent_key,conversation_id) VALUES (?,NULL)', [
       `manager_${id}`,
     ]);
-    tx.run("UPDATE managers SET goal='Keep this goal' WHERE id=?", [id]);
   });
   for (const owner of [{ kind: 'manager' as const, id }, { kind: 'chief' as const }]) {
     const key = owner.kind === 'chief' ? 'manager_chief' : `manager_${id}`;
@@ -680,7 +688,7 @@ test('Chief and Manager moves retain their own destination after reset and recei
       .map((observation) => observation.text)
       .join('\n');
     expect(prompt).toContain(
-      owner.kind === 'manager' ? 'Keep this goal' : 'current page for The Boss',
+      owner.kind === 'manager' ? 'Move this Manager' : 'current page for The Boss',
     );
     await reset_agent_conversation(system, database, key);
     expect(database.read((sql) => agent_machine_id(sql, owner))).toBe(ORIGINAL_MAC_MACHINE_ID);

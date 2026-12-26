@@ -16,9 +16,12 @@ import { read_ticket } from '../../tickets/data/index.ts';
 import { brief_field } from '../../tickets/logic/rules/rounds.ts';
 import type { StageDefinition } from '../../worker_types/contracts.ts';
 import { day_bounds, local_time } from '../night.ts';
+import { answered_proposal, answered_question, OpenWords, QUESTION } from './answered.ts';
 import type { Line, Said, Speaker, Work, WorkStage } from './contracts.ts';
 
 const LONG_WAIT_SECONDS = 600;
+/** So far back a day looks for what its first messages answer. */
+const EARLIER_SECONDS = 7 * 86_400;
 const TROUBLE_LIMIT = 60;
 const TROUBLE_TEXT = 400;
 const LINE_KINDS = [
@@ -37,6 +40,11 @@ const SPEAKERS: Readonly<Record<string, Speaker>> = {
   manager: 'manager',
   ticket: 'worker',
 };
+const OWN_NAMES: Partial<Record<Speaker, string>> = {
+  boss: 'The Boss',
+  manager: 'the Manager',
+  worker: 'the Worker',
+};
 const speaker = (sender: PrincipalValue | null): Speaker =>
   SPEAKERS[sender?.kind ?? ''] ?? 'system';
 
@@ -46,6 +54,15 @@ function content_text(content: MessageContent): string {
     .filter(Boolean)
     .join('\n');
 }
+/** A line, with the one text that it surely answers. */
+interface TalkLine extends Line {
+  /** Null when nobody can know the text of the proposal any more. */
+  readonly proposal?: string | null;
+  readonly question?: Line;
+  /** The stage whose proposal is decided with this line. */
+  readonly settles?: string;
+}
+const plain_line = ({ proposal: _, question: __, settles: ___, ...line }: TalkLine): Line => line;
 interface EventRow {
   readonly kind: string;
   readonly payload: string;
@@ -58,15 +75,15 @@ function conversation_lines(
   own: Speaker,
   from = 0,
   until = Number.MAX_SAFE_INTEGER,
-): Line[] {
+): TalkLine[] {
   const rows = sql.all<EventRow>(
     `SELECT kind,payload,created_at FROM conversation_events
      WHERE conversation_id=? AND kind IN (${LINE_KINDS.map(() => '?').join(',')})
        AND created_at>=? AND created_at<? ORDER BY sequence`,
     [conversation_id, ...LINE_KINDS, from, until],
   );
-  const questions = new Map<string, string>();
-  return rows.flatMap(({ kind, payload, created_at: at }): Line[] => {
+  const questions = new Map<string, Line>();
+  return rows.flatMap(({ kind, payload, created_at: at }): TalkLine[] => {
     const event = conversation_event_payload_from_canonical_json(
       kind as ConversationEventKind,
       payload,
@@ -76,11 +93,24 @@ function conversation_lines(
         // A step text repeats a decision, and the record of the decision has it.
         if (event.system_generated) return [];
         const by = speaker(event.sender);
-        return by === 'system' ? [] : [{ at, by, text: content_text(event.content) }];
+        const text = content_text(event.content);
+        if (by === 'system') return [];
+        return by === 'user'
+          ? [{ at, by, text }]
+          : [{ at, by: by === own ? 'another' : by, text, about: `message to ${OWN_NAMES[own]}` }];
       }
       case 'agent_message':
-      case 'message_to_owner':
         return [{ at, by: own, text: content_text(event.content) }];
+      case 'message_to_owner':
+        return [
+          {
+            at,
+            by: own,
+            text: content_text(event.content),
+            about: 'message to the User',
+            to_user: true,
+          },
+        ];
       case 'message_to_agent':
         return [
           {
@@ -91,20 +121,18 @@ function conversation_lines(
           },
         ];
       case 'user_input_requested':
-        for (const { question_id, question } of event.questions)
-          questions.set(question_id, question);
-        return event.questions.map(({ question }) => ({
-          at,
-          by: own,
-          text: question,
-          about: 'question',
-        }));
+        return event.questions.map(({ question_id, question }) => {
+          const line = { at, by: own, text: question, about: QUESTION, to_user: true } as const;
+          questions.set(question_id, line);
+          return line;
+        });
       case 'user_input_answered':
         return event.answers.map(({ question_id, answers }) => ({
           at,
           by: event.answered_by ? speaker(event.answered_by) : 'unknown',
           text: answers.join('\n'),
-          about: `answer to: ${questions.get(question_id) ?? 'a question'}`,
+          about: `answer to: ${questions.get(question_id)?.text ?? 'a question'}`,
+          question: questions.get(question_id),
         }));
       case 'model_changed':
         return [{ at, by: 'system', text: `The model changed to ${event.model}`, about: 'model' }];
@@ -121,11 +149,43 @@ const work_stage = (stage: StageDefinition, has_type: boolean): WorkStage => ({
   guidance: [stage.learned, stage.instructions].filter(Boolean).join('\n\n'),
   questions: stage.review_questions ?? [],
 });
-/** A decision with the text that it read. Null when nobody can know that text any more. */
-interface Decision extends Line {
-  readonly proposal: string | null;
+/**
+ * Each proposal that the Worker filed, with the text that its event saved. For an older event, the
+ * Ticket keeps the last text of a field. An edit takes away the approval, and a very old result has
+ * none, so that text is not surely the filed one.
+ */
+function filed_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
+  const rows = sql.all<EventRow>(
+    `SELECT e.kind,e.payload,e.created_at FROM conversation_events e JOIN ticket_conversations c USING(conversation_id)
+     WHERE c.ticket_id=? AND e.kind='proposal_filed' ORDER BY e.created_at,e.rowid`,
+    [ticket.id],
+  );
+  const filed = rows.flatMap(({ payload, created_at: at }) => {
+    const event = conversation_event_payload_from_canonical_json('proposal_filed', payload);
+    return event.kind === 'proposal_filed' && event.ticket_id === ticket.id ? [{ at, event }] : [];
+  });
+  return filed.map(({ at, event }, index) => {
+    const label = event.field_label;
+    const field = ticket.workflow.fields.find((one) => one.label === label)?.id ?? '';
+    const approval = ticket.field_approvals[field];
+    const is_last = !filed.slice(index + 1).some((later) => later.event.field_label === label);
+    const now = is_last ? ticket.field_values[field] : undefined;
+    const is_unsure = !approval || approval.method === 'unknown';
+    const text = (event.text === undefined ? !is_unsure && now : event.text) || '';
+    return {
+      at,
+      by: 'worker',
+      text,
+      about: `proposal for ${label}`,
+      to_user: true,
+      proposal_for: label,
+      ...(text && is_unsure && now !== undefined && now !== text ? { is_changed: true } : {}),
+      ...(is_last && approval?.method === 'auto_accept' ? { settles: label } : {}),
+    };
+  });
 }
-function decision_lines(sql: ReadSql, ticket: Ticket): Decision[] {
+/** Each decision has the text that it read. */
+function decision_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
   const rows = sql.all<{
     operation_id: string;
     actor_kind: string;
@@ -156,6 +216,7 @@ function decision_lines(sql: ReadSql, ticket: Ticket): Decision[] {
       by: speaker({ kind: row.actor_kind, id: row.actor_id }),
       text: typeof command.message === 'string' ? command.message : '',
       about: `review of ${stage?.label ?? field}, ${is_sent_back ? 'sent back' : 'approved'}`,
+      settles: ticket.workflow.fields.find(({ id }) => id === field)?.label ?? field,
       ...(stage ? { stage_id: stage.id } : {}),
       proposal: (has_its_text && ticket.field_values[field]) || null,
     };
@@ -187,25 +248,25 @@ function troubles(sql: ReadSql, conversation_id: string): string[] {
 }
 
 function said_in(
-  lines: readonly (Line & Partial<Decision>)[],
+  lines: readonly TalkLine[],
   first_model: string | null,
   stage_of: (line: Line) => WorkStage | null,
 ): Said[] {
   let model = first_model;
-  let before: Line | null = null;
+  const open = new OpenWords();
   return lines.flatMap((line): Said[] => {
     if (line.about === 'model') model = line.text.replace('The model changed to ', '');
-    if (line.by !== 'user') {
-      if (line.text && line.by !== 'system') before = line;
-      return [];
-    }
+    if (line.question) open.closed(line.question);
+    if (line.by !== 'user') open.heard(line);
+    if (line.settles) open.settled(line.settles);
+    if (line.by !== 'user') return [];
     if (!line.text.trim()) return [];
     const answers =
       line.proposal !== undefined
-        ? { by: 'worker' as const, text: line.proposal }
-        : before && !line.about
-          ? { by: before.by, text: before.text }
-          : null;
+        ? answered_proposal(line.proposal)
+        : line.about
+          ? answered_question(line.question)
+          : open.take();
     return [
       {
         at: line.at,
@@ -239,7 +300,8 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     const id = stage_id ?? steps.findLast(({ opened_at }) => opened_at <= at)?.stage;
     return stages.find((stage) => stage.id === id) ?? null;
   };
-  const lines: (Line & Partial<Decision>)[] = [
+  const lines: TalkLine[] = [
+    ...filed_lines(sql, ticket),
     ...conversations.flatMap(({ conversation_id }) =>
       conversation_lines(sql, conversation_id, 'worker'),
     ),
@@ -275,7 +337,7 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     stages,
     proposals,
     said,
-    lines: lines.filter(({ text, about }) => text || about).map(({ proposal: _, ...line }) => line),
+    lines: lines.filter(({ text, about }) => text || about).map(plain_line),
     facts: [
       `Workflow: ${workflow.label}${worker_type === null ? ', made for this Ticket only' : ''}.`,
       `Model: ${models.join(', ') || 'the default of the agent'} (${ticket.employee_backend}).${effort ? ` Effort: ${effort}.` : ''}`,
@@ -376,9 +438,13 @@ export function read_day_work(
   const { from, until } = day_bounds(date, time_zone);
   const own: Speaker = manager_id === CHIEF_ID ? 'boss' : 'manager';
   const conversations = supervisor_conversations(sql, manager_id);
-  const lines = conversations
-    .flatMap((conversation_id) => conversation_lines(sql, conversation_id, own, from, until))
+  // A message in the morning can answer a text of the day before.
+  const talk = conversations
+    .flatMap((conversation_id) =>
+      conversation_lines(sql, conversation_id, own, from - EARLIER_SECONDS, until),
+    )
     .sort((a, b) => a.at - b.at);
+  const is_today = ({ at }: { readonly at: number }) => at >= from;
   const name = actor_name(sql, supervisor(manager_id));
   const launch = sql.get<{ model: string; backend: string }>(
     'SELECT manager_model AS model,manager_backend AS backend FROM managers WHERE id=?',
@@ -393,8 +459,8 @@ export function read_day_work(
     brief: null,
     stages: [],
     proposals: [],
-    said: said_in(lines, launch?.model || null, () => null),
-    lines,
+    said: said_in(talk, launch?.model || null, () => null).filter(is_today),
+    lines: talk.filter(is_today).map(plain_line),
     facts: [
       `The User talked with ${name}. No stage and no guidance of a Worker is part of this.`,
       ...(launch

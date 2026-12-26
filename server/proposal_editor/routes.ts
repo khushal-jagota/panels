@@ -11,10 +11,8 @@ import {
 } from './messages.ts';
 
 type Message = { Params: { message_id: string } };
-export const routes: FastifyPluginAsync<AreaServices> = async (
-  app,
-  { database, clock, config },
-) => {
+export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  const { database, clock, config } = services;
   app.get<{ Params: { worker_type: string } }>(
     '/worker-types/:worker_type/proposal-messages',
     (request) => ({ messages: read_proposal_messages(database, request.params.worker_type) }),
@@ -31,6 +29,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (
     return answer_proposal_message(database, request.params.message_id, request.body, {
       now: clock.nowUnix(),
       database_parent: dirname(resolve(config.db_path)),
+      author: services.identity(request).principal,
     });
   });
   app.delete<Message>('/proposal-messages/:message_id', (request) => {

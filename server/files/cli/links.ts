@@ -7,10 +7,16 @@ const HOME = 'http://home';
 const DISK_FILE =
   /^\/(?:.*?\/)?(?:data\/files|Panels\/[^/]+\/artifacts)\/((?:tickets|managers|chief)\/.+)$/;
 
-/** The `/files/...` address that a link means, or null when Panels serves no such file. */
 /** A file that a tool of a service gave. It names no other file. */
 const SERVICE_FILE = /^\/files\/connections\/[0-9a-f]{32}(?:\.[a-z0-9]{1,16})?$/;
 
+/** Whether a path on the disk stands in the folder of another agent than `own`, such as `managers/m_1/`. */
+export const is_of_another = (path: string, own: string): boolean => {
+  const name = DISK_FILE.exec(path)?.[1];
+  return name !== undefined && !name.startsWith(own);
+};
+
+/** The `/files/...` address that a link means, or null when Panels serves no such file. */
 export function file_address(link: string): string | null {
   let path = link.trim();
   if (SERVICE_FILE.test(path)) return path;

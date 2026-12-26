@@ -129,6 +129,14 @@ export type MemoryProblem =
       readonly needed_bytes: number;
     }
   | { readonly kind: 'night_failed' };
+/** The home writes these, so that an older app can also show a reason that it does not know. */
+export interface ProblemWords {
+  readonly title: string;
+  /** Empty when there is nothing to add. */
+  readonly text: string;
+  /** For a setup that did not turn on. */
+  readonly setup_text: string;
+}
 
 export interface MemoryModelOption {
   readonly model_id: string;
@@ -170,7 +178,7 @@ export interface MemoryView {
   readonly night_runs: boolean;
   readonly next_night: string | null;
   readonly last_night: MemoryNight | null;
-  readonly problem: MemoryProblem | null;
+  readonly problem: (MemoryProblem & ProblemWords) | null;
   readonly agents: readonly MemoryAgentOption[];
   /** The Macs that can give messages and contacts. */
   readonly macs: readonly MacChoice[];
@@ -188,6 +196,15 @@ export interface LearningView {
   readonly set_aside: number;
   /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
   readonly first_removal: string | null;
+}
+/** A lesson that did not go into the memory, because a second reader gave no clear yes. */
+export interface LessonNotUsed {
+  readonly title: string;
+  readonly text: string;
+  /** Exact words of the User, and the text that they answered. */
+  readonly said: readonly { readonly words: string; readonly answered: string | null }[];
+  /** Unix seconds. */
+  readonly stopped_at: number;
 }
 /** What someone believes, as the night found it on a page. It counts only after a yes of the User. */
 export interface FoundClaim {
@@ -251,6 +268,8 @@ export interface MemoryReading {
 
 /** What is said in a conversation when a message goes to its agent. */
 export interface Talk {
+  /** The agent runs a command alone, without a pipe. */
+  readonly asks_first?: boolean;
   readonly conversation_id: string;
   readonly moment: 'start' | 'after_compaction' | 'message';
   /** The last turns, with the message that goes now at the end. */

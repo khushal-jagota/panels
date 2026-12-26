@@ -17,7 +17,6 @@ export type ManagerLaunchConfiguration = AccountLaunchConfiguration<BackendInsta
 export interface Manager {
   id: string;
   title: string;
-  goal: string;
   recap: string;
   recap_updated_at: number | null;
   recap_requested_at: number | null;

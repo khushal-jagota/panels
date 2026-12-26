@@ -88,7 +88,7 @@
 
 <svelte:window onkeydown={keydown} />
 
-{#snippet icon()}{#if card.type !== "cloud_setup"}<ServiceIcon service={card.service} name={card.service_name} />{/if}{/snippet}
+{#snippet icon()}{#if card.type !== "cloud_setup" && card.type !== "command"}<ServiceIcon service={card.service} name={card.service_name} />{/if}{/snippet}
 
 <div class="connection-card" data-conversation-row="connection_card" data-connection-card={body.card_id} data-connection-card-state={body.state}>
   {#if card.type === "sign_in"}
@@ -121,7 +121,7 @@
       <AskShell kind="permission" eyebrow={USER_PERMISSION} title={words.title} description={words.line} aria-label="Permission ask">
         <ConnectionRequest {body} />
         {#if !readOnly}
-          <div class="cv-ask-rows" class:apart={card.type === "action"} role="group" aria-label="Answers">
+          <div class="cv-ask-rows" class:apart={card.type === "action" || card.type === "command"} role="group" aria-label="Answers">
             {#each answers as { value, label }, index (value)}
               <button type="button" class="cv-ask-row" class:decline={value === "decline"} data-connection-answer={value} aria-keyshortcuts={String(index + 1)} disabled={busy} onclick={() => answer(value)}>
                 <AskOptionContent {label} digit={index + 1} keyTag="kbd" />

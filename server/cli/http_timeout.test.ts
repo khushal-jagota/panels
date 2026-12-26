@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { expect, test } from 'vitest';
 import { create_commands } from './commands.ts';
 import { CliFailure } from './errors.ts';
-import { send } from './http.ts';
+import { fail_connection, send } from './http.ts';
 import { parse } from './parser.ts';
 
 async function with_server(
@@ -31,7 +31,7 @@ function invocation(args: string[], url: string) {
 
 // Risk: a slow response past the read timeout once reported an outage, hiding that the request
 // may still run.
-test('CLI reports a response read timeout distinctly from an unavailable server', async () => {
+test('CLI reports a response read timeout distinctly from an unavailable server and from a sandbox without a network', async () => {
   const limits = { connect_ms: 1000, write_ms: 1000, read_ms: 30 };
   const sockets = new Set<import('node:net').Socket>();
   const identities: unknown[] = [];
@@ -116,6 +116,24 @@ test('CLI reports a response read timeout distinctly from an unavailable server'
   expect(refused.exit_code).toBe(2);
   expect(refused.stderr).toContain('The Regular Staff server is unavailable.');
   expect(refused.stderr).toContain('No panels call can work until the server is available.');
+
+  // Risk: an agent that asks first runs `panels` beside another command, hears that the server is
+  // down, and stops its work.
+  const stopped = Object.assign(new Error('connect EPERM'), { code: 'EPERM' });
+  for (const args of [
+    ['ticket', 'show', 't_1'],
+    ['ticket', 'show', 't_1', '--json'],
+  ])
+    for (const error of [stopped, new Error('failed', { cause: stopped })]) {
+      const failure = await fail_connection(invocation(args, 'http://127.0.0.1:1'), error).catch(
+        (thrown: unknown) => thrown,
+      );
+      const { stderr, exit_code } = (failure as CliFailure).result;
+      expect(exit_code).toBe(2);
+      expect(stderr).toContain('ran in the sandbox of your agent program');
+      expect(stderr).toContain('Run the panels command alone');
+      expect(stderr).not.toContain('unavailable');
+    }
 });
 
 test('CLI includes validation details from the server', async () => {
