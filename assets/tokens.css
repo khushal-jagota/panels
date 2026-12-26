@@ -134,9 +134,7 @@
   --media-duration-fill: rgb(0 0 0 / 60%);
   --media-duration-pad-block: 2px;
   --media-duration-line-height: 1.5;
-  /* One picture, video or card in a message. A narrow screen has its own sizes, below. */
-  --msg-box-w: 360px;
-  --msg-box-h: 320px;
+  /* One card in a message. A narrow screen has its own size, below. */
   --msg-card-w: 360px;
   --msg-part-gap: 4px;
   --msg-gap: 14px;
@@ -1285,7 +1283,7 @@
 }
 
 @media (max-width: 720px) {
-  :root { --msg-box-w: 264px; --msg-box-h: 300px; --msg-card-w: 264px; }
+  :root { --msg-card-w: 264px; }
 }
 
 /* The largest text on the smallest phone: a long word must still fit in a title. */
