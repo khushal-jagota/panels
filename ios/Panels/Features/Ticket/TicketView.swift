@@ -228,6 +228,7 @@ private struct WorkerErrorCard: View {
     let ticket: TicketDetail
     let reason: String
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var expanded = false
     @State private var rerunFailure: String?
     /// Lives as long as this error, so a press after Cancel still checks for a lost answer first.
@@ -256,15 +257,30 @@ private struct WorkerErrorCard: View {
     private var savedName: String? { removed ? nil : store.agentAccounts?.shownName(ticket.employeeAccountId, of: ticket.employeeBackend) }
     private var accountChoice: some View {
         let machine = store.machineName(ticket.machineId)
-        return LabeledContent("Account") {
-            Picker(selection: Binding(get: { pickedCard?.id ?? "" }, set: { picked = $0; Haptics.play(.selection) })) {
-                if pickedCard == nil { Text("Choose").tag("") }
-                ForEach(accountCards) { card in
-                    Text(accountName(card) + (card.accountDetail(machine: machine).map { ", " + $0 } ?? "")).tag(card.id).selectionDisabled(!card.selectable)
-                }
-            } label: { Text("Account") } currentValueLabel: { Text(pickedCard.map(accountName) ?? savedName ?? "Choose") }
-                .pickerStyle(.menu).labelsHidden()
-        }.accessibilityIdentifier("ticket-restart-account")
+        let shown = pickedCard.map(accountName) ?? savedName ?? "Choose"
+        let large = typeSize.isAccessibilitySize
+        let row = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
+        return VStack(alignment: .leading, spacing: 0) {
+            PanelsTheme.border.frame(height: 1)
+            row {
+                Text("Account").accessibilityHidden(true)
+                if !large { Spacer() }
+                Menu {
+                    Picker("Account", selection: Binding(get: { pickedCard?.id ?? "" }, set: { picked = $0; Haptics.play(.selection) })) {
+                        if pickedCard == nil { Text("Choose").tag("") }
+                        ForEach(accountCards) { card in
+                            Text(accountName(card) + (card.accountDetail(machine: machine).map { ", " + $0 } ?? "")).tag(card.id).selectionDisabled(!card.selectable)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: PanelsTheme.Space.xs) {
+                        Text(shown).multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Account, \(shown)").accessibilityIdentifier("ticket-restart-account")
+            }
+            PanelsTheme.border.frame(height: 1)
+        }
     }
 
     var body: some View {
