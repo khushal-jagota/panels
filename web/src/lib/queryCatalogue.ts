@@ -8,6 +8,9 @@ import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query"
 import type { ConversationStartValues, OwnerMessage } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
 import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
+import type { CloudAccount, ConnectionAccount, ConnectionTool } from "../../../server/shared/connections";
+import { readSavedKeys } from "./connections/savedKeys";
+import { readServiceCatalog } from "./connections/catalog";
 import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
 import type { WorkspaceTicket } from "./ticketWorkspace/contracts";
@@ -62,6 +65,7 @@ export const queries = {
       ["machine-removal", machineId], `/api/machines/${encodeURIComponent(machineId)}/removal`),
     retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
   schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
+  watches: () => jsonQuery<import("../../../server/watches/contracts").WatchList>(["watches"], "/api/watches"),
   devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
@@ -76,6 +80,7 @@ export const queries = {
     queryKey: ["drivers"], queryFn: readDrivers, staleTime: Infinity, retry: false,
     meta: { followsChangeStream: false }
   }),
+  agentAccounts: () => ({...jsonQuery<import("./agentAccounts").AgentAccounts>(["agent-accounts"], "/api/agent-accounts"), retry: false}),
   backends: (refresh = false) => backendQuery(["backends"], undefined, refresh),
   ticketBackends: (ticketId: string, machineId: string | undefined, locale: TicketLocale | undefined,
     values: ConversationStartValues | null | undefined, refresh = false) =>
@@ -112,6 +117,10 @@ export const queries = {
     select: (result: ResourceQueryData<RecordedUsage>): RecordedUsageRead => ({ ...result.body, window: input }),
     retry: false
   }),
+  memory: () => ({...jsonQuery<import("./memory/memory").MemoryView>(["memory"], "/api/memory"), retry: false}),
+  claims: () => ({...jsonQuery<import("./memory/memory").ClaimsView>(["claims"], "/api/memory/claims"), retry: false}),
+  memorySources: () => jsonQuery<import("../../../server/memory_sources/contracts").MemorySourcesView>(["memory-sources"], "/api/memory/sources"),
+  memoryTokens: () => ({...jsonQuery<import("./memory/memory").MemoryTokensView>(["memory-tokens"], "/api/memory/tokens"), retry: false}),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
   avatars: () => versionedJsonQuery<import("../../../server/managers/contracts").AvatarsResponse>(["avatars"], "/api/avatars"),
   reviewQueue: () => ({
@@ -207,6 +216,8 @@ export const queries = {
   supportedWorkerTypeManifests: () => versionedJsonQuery<WorkerTypesResponse>(["worker-types", "supported"], "/api/worker-types?supported=true"),
   workerTypeRecord: (workerType: string) =>
     jsonQuery<import("./types").WorkerTypeRecord>(["worker-type-record", workerType], `/api/worker-types/${encodeURIComponent(workerType)}`),
+  workerTypeLearning: (workerType: string) =>
+    jsonQuery<import("../../../server/shared/workflow").WorkerTypeLearning>(["worker-type-learning", workerType], `/api/worker-types/${encodeURIComponent(workerType)}/learning`),
   // The list of other people comes from the internet, so it does not follow each change here.
   packages: () => ({
     ...jsonQuery<import("../../../server/packages/contracts").PackageListResponse>(["packages", "list"], "/api/packages"),
@@ -254,6 +265,25 @@ export const queries = {
     refetchInterval: query => query.state.data?.first_task ? FIRST_TASK_POLL_MS : false,
     retry: false, meta: { followsChangeStream: false }
   }),
+  connections: () => jsonQuery<{ accounts: ConnectionAccount[]; cloud_accounts: CloudAccount[] }>(["connections"], "/api/connections"),
+  /** `on` is the switch of the whole home. A computer that exists stays in the list while it is off. */
+  cloudComputers: () => jsonQuery<{ on: boolean; computers: import("../../../server/shared/cloud").CloudComputerRow[] }>(["cloud-computers"], "/api/cloud-computers"),
+  agentSignIns: () => jsonQuery<{ sign_ins: import("./cloud/setupSteps").AgentSignIn[] }>(["agent-sign-ins"], "/api/agent-sign-ins"),
+  /** The setup card of the chat that waits for this task. Null when no agent asked for it. */
+  cloudSetupCard: (ticketId: string) => jsonQuery<{ card: import("../../../server/shared/conversationView").ConnectionCardRowBody | null }>(["cloud-setup-card", ticketId], `/api/cloud-setup/tickets/${encodeURIComponent(ticketId)}`),
+  savedKeys: () => queryOptions({ queryKey: ["saved-keys"], queryFn: readSavedKeys, retry: false }),
+  connectionCatalog: () => queryOptions({
+    queryKey: ["connection-catalog"], queryFn: readServiceCatalog, staleTime: Infinity, retry: false, meta: { followsChangeStream: false }
+  }),
+  /** Read again when the account changes. Each read asks the connector, so it does not follow every other change. */
+  connectionTools: (account: Pick<ConnectionAccount, "account_id" | "updated_at">) => queryOptions({
+    queryKey: ["connection-tools", account.account_id, account.updated_at],
+    queryFn: () => fetchJson<{ tools: ConnectionTool[] }>(`/api/connections/accounts/${account.account_id}/tools`),
+    placeholderData: (previous, query) => query?.queryKey[1] === account.account_id ? previous : undefined,
+    retry: false, meta: { followsChangeStream: false }
+  }),
+  connectionDangerousMode: () =>
+    jsonQuery<{ enabled: boolean; changed_at: number | null }>(["connection-dangerous-mode"], "/api/connections/dangerous-mode"),
   dangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode")
 };

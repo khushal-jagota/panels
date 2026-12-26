@@ -6,13 +6,14 @@ Review shows everything waiting on the owner, oldest first. The Boss can [put ca
 
 - **Needs your review.** Only the current proposal and its Reviewer determine where it appears. The User, The Boss and the current Manager can decide it. A proposal that waits for [an agent](tickets.md#an-agent-as-reviewer) is not here. See [Ticket lifecycle](tickets.md).
 - **Unread messages to the owner** from a Ticket’s current conversation, a Manager, or Chief.
-- **Asks for the owner.** Anyone above the work can answer a question or permission request. Both end with the turn. A [key request](credentials.md) can outlast it.
+- **Asks for the owner.** Anyone above the work can answer a question or permission request. Both end with the turn. A [key request](connections.md#saved-keys) can outlast it.
+- **The claims of the night**, if the owner turned them on. See [below](#the-claims-of-the-night).
 
 Review uses the same current conversation as replies. After a Worker restart, reset or machine move, old messages and asks stay in **Earlier conversations**, read-only. Only the original conversation can receive a key request’s outcome. The new Worker must ask again if needed. Proposals stay with the Ticket.
 
 The browser, desktop app and `panels review` count one card per Ticket, dated by its oldest item. Each Manager or Chief conversation gets one card for unread messages and one for an open ask. The first unread message dates the message card. The ask takes the time the agent raised it. The badge and command line count both new and skipped cards. The iPhone and Live Activity count each proposal, group of unread messages and ask separately.
 
-The [Ticket rules](tickets.md) decide what qualifies. Done and backlogged Tickets contribute nothing. A block holds proposals and unread messages out of Review and its count. Open questions, permission requests and key requests stay. When the last blocker clears, only undecided proposals and still-unread messages return. A [settled Manager](managers.md) hides its own and its Tickets' messages and requests. Eligible child proposals stay.
+The [Ticket rules](tickets.md) decide what qualifies. Done and backlogged Tickets contribute nothing. A block holds proposals and unread messages out of Review and its count. Open questions, permission requests and key requests stay. When the last blocker clears, only undecided proposals and still-unread messages return. A [settled Manager](managers.md) hides its own messages and requests, and the proposals, messages and requests of its Tickets. Nothing is decided. What still waits returns when the Manager is reopened or the Ticket moves to a live Manager or to The Boss.
 
 ## How it works
 
@@ -66,7 +67,7 @@ A decision that did not count comes back with its reason, its note and its files
 
 A proposal can be decided on another device while the browser is offline. The browser's decision then has no card to come back to. The connection card says that the proposal was already decided, and stays until the owner opens it or closes it, also after a reload. "Open it" shows the note and the reason on the Ticket page. If the Ticket moved to a later stage that waits for the owner, they show on that stage's card. If the Ticket was deleted, the card says so and leads nowhere. The card says "went through" only for a decision that this window saw count.
 
-An ask shows in the same card style as a proposal. A permission ask answers with one click on its options. A question shows its numbered options and a field for the owner's answer, and Send answer submits them. A key request shows the same form as in its conversation. The ask itself is read from its conversation, and a key request from the conversation record. A card leaves when its own answer closes the ask. It never leaves because its read finds no ask, so the screen counts what the badge counts. The queue carries the waiting ask, while it is still open and 4 KB or less, and the sequence of the newest message to the owner, so the phone can act offline on a card it never read. The phone's outbox can send each answer with an operation ID and resend it, because the server returns the saved fate for a repeat ([conversations](conversations.md#models-and-asks)). Answering removes only that part of the card. The agent then continues, and a second ask in the same turn shows in its place.
+An ask shows in the same card style as a proposal. A permission ask answers with one click on its options. A question shows its numbered options and a field for the owner's answer, and Send answer submits them. A key request shows the same form as in its conversation, and so does a sign-in that an agent needs. An [action that waits](connections.md) shows with its content and its answers. The ask itself is read from its conversation, and a key request from the conversation record. A card leaves when its own answer closes the ask. It never leaves because its read finds no ask, so the screen counts what the badge counts. The queue carries the waiting ask, while it is still open and 4 KB or less, and the sequence of the newest message to the owner, so the phone can act offline on a card it never read. The phone's outbox can send each answer with an operation ID and resend it, because the server returns the saved fate for a repeat ([conversations](conversations.md#models-and-asks)). Answering removes only that part of the card. The agent then continues, and a second ask in the same turn shows in its place.
 
 If the index is unreliable, Review says “Unavailable.” If a queue refresh fails, the browser keeps the open card and file in place. So it does while the index is unreliable. The final page shows “Unavailable” until a successful read restores the counts and return buttons.
 
@@ -109,6 +110,12 @@ A skip also remembers whether it covered every card of its Ticket. The browser s
 
 The queue comes whole, with no windows and no tail reads, so the counts are exact however many cards are skipped. A skipped card that changed is new again on the next read, and the count moves with it.
 
+## The claims of the night
+
+All claims that [the memory](memory.md#the-claims-of-the-night) suggests wait on one card. It counts as one card in the browser, the desktop app and `panels review`, and it is always the last one, also after the cards that The Boss placed. Accept and Reject take a claim away at once. "Reject the rest" rejects only the claims that the page showed. A skip holds until a night finds a newer claim.
+
+The queue read gives the card in its own part, `claims`, and not among the entries, because an installed iPhone app cannot read an entry of a kind that it does not know. The iPhone and the Live Activity do not show or count claims.
+
 ## The order that The Boss sets
 
 The Boss puts cards first with `panels order-review-cards <ID>...`, in the order that he names them. An ID is a Ticket ID, a Manager ID or `chief`. New and skipped cards each go first in their own pile. Cards that already have a place follow the named cards, and all other cards follow oldest first, so a new card goes behind the placed cards. The command changes nothing if one card is not in Review. `--oldest-first` removes every place. `panels review` marks the placed cards.
@@ -136,6 +143,8 @@ saved page ──> sealed frame <── live facts: counts, cards, staff
 
 The HTML stands in the same [sealed frame](tickets.md) as the HTML of a proposal. It cannot act and cannot scroll. It can start a pass over the new cards, the skipped ones, or the cards of one agent, and it can use the [action buttons](managers.md) that are saved with it. Such a button works for The Boss, or for the Manager that its action names. It cannot decide or skip a card. The message box is not in the HTML: Panels draws it over the place that the page leaves for it.
 
+The page can also hold the charts of a Manager page. They are saved with it as `charts`, and the HTML leaves a place for each: `data-panels="chart"`, or `data-panels="figure"` for one number in a sentence. Panels draws the same chart component over the place, with the [readings of Manager pages](managers.md), so a missing or late number shows in the same words. The HTML gets no number. It gets the height of a chart, and the width of a figure, which tells about how many digits it has. The page waits up to three seconds for its charts before it shows, so that its words do not jump. A press in a chart does not move the page. A chart that takes input is refused, because the HTML can move it under the pointer. The preview reads unsaved charts through `POST /api/managers/chief/review-page/readings`, which saves nothing.
+
 The standard page shows when no page is saved, on a phone, while the queue is unavailable, and when the page of The Boss fails. It fails if it does not load or answer, if one of its two return buttons is not there to press, or if it would need less than 80% of its size to fit. **Standard page** in the top line shows it at any time.
 
 ## How it moves
@@ -146,7 +155,7 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 
 ## Decisions that shape it
 
-- **Review is derived, not stored.** It cannot drift from the proposals and messages it shows.
+- **Review is derived, not stored.** It cannot drift from the proposals and messages it shows. The one exception is the count of claims, because the claims are in GBrain. The server writes it again each time it reads them.
 - **Only what is addressed to the owner.** Supervisors handle what is addressed to them, so the owner's queue stays short. An ask is addressed to the owner because no agent can answer it.
 - **Fail closed.** An unknown queue is shown as unknown, never as empty.
 
@@ -154,8 +163,9 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 
 - `server/navigation/`: the index, Review membership (`views/review.ts`) and card order (`logic/review_cards.ts`). `views/review_cards.ts` builds the one Review queue read, with skips, marks and counts.
 - `web/src/routes/ReviewRoute.svelte` and `web/src/components/Review*.svelte`: the pass and its cards. `web/src/lib/review/shown.ts` owns what is shown, a card or the final page. `ReviewAskCard.svelte` draws and answers an ask.
+- `server/review_skips/claims.ts`: the row of the claims card. `web/src/components/ReviewClaimsCard.svelte` draws it, and `web/src/lib/review/claimsCards.ts` adds it to the counts.
 - `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, `messages.ts` keeps the shared message queue, and `sender.ts` schedules sends. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`).
-- `web/src/components/reviewPage/` and `web/src/lib/reviewPage/`: the final page of The Boss. `insidePage.js` runs in the frame. `server/managers/review_final_page.ts` saves the page, and `server/managers/review_page_cli/` holds its commands, its guide and the standard page to start from.
+- `web/src/components/reviewPage/` and `web/src/lib/reviewPage/`: the final page of The Boss. `insidePage.js` runs in the frame. `ReviewPageCharts.svelte` draws the charts, and `web/src/lib/pageKit/pageReadings.svelte.ts` reads the numbers for this page and for Manager pages. `server/managers/review_final_page.ts` saves the page, and `server/managers/review_page_cli/` holds its commands, its guide and the standard page to start from.
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
 - `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
 

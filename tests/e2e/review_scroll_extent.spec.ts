@@ -115,7 +115,6 @@ test('test_review_scroll_past_card_end_moves_nothing_above_it', async ({ signalS
     // The keys decide nothing on an old version.
     await note.press('ControlOrMeta+Enter');
     await expect(versions).toHaveCount(2);
-    await captureSuccess(page, 'review-old-version-stays.png');
 
     await versions.first().getByRole('button', { name: 'Go to the new version' }).click();
     await expect(versions).toHaveCount(1);
@@ -131,5 +130,7 @@ test('test_review_scroll_past_card_end_moves_nothing_above_it', async ({ signalS
     });
     await expect(versions.locator('[data-review-ended]')).toHaveText('The Boss reviews this now.');
     expect(await place(), 'a card that another Reviewer gets stays').toBeCloseTo(beforeEnd, 0);
+    // A picture counts as a press in the frame for about 5 s, and then the HTML can scroll. So it comes last.
+    await captureSuccess(page, 'review-ended-card-stays.png');
   }
 });

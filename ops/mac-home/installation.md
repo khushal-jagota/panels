@@ -4,7 +4,7 @@ One command installs the server and machine code on Apple Silicon or Linux x86_6
 The server holds the record. Machine code runs as a separate service on the same account.
 The installer connects the two through the local executor link, without a credential prompt. The Mac home runs in your graphical login session.
 Logout stops the Mac home. Sleep makes it unreachable. Linux uses a systemd user service.
-Linux setup requires user lingering so that the home and its backup stay available after logout.
+On Linux, setup turns on user lingering, so that the home and its backup stay available after logout.
 Regular Staff requires Tailscale for supported use from other devices and for extra machines.
 A release home runs the TypeScript server and supports updates and rollback.
 The home supplies native previews, metrics, maintenance, and stall alarms.
@@ -16,27 +16,44 @@ The test home does not create, replace, or remove the account command.
 
 ## Set up on a Mac with the app
 
-On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 800 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
+On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 90 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
 
 ## Install with one command
 
-The server release carries its own Node. The installer needs `curl` and Python 3.11.8 or newer. The Mac requires macOS 15 or newer.
-Linux requires x86_64, an active systemd user manager, and user lingering.
-If lingering is absent, setup refuses before installation. Run `loginctl enable-linger "$USER"`, then repeat the command.
-The sealed release also checks its native runtime requirements before the service starts.
+The server release carries its own Node. The command needs only Python 3.11.8 or newer, which Ubuntu 24.04 and Debian 13 have. The Mac requires macOS 15 or newer.
+Linux requires x86_64, an active systemd user manager, and 5 GB of free disk.
+An install needs the 1 GiB that the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
+On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. It turns on lingering just before the installation. If the system does not allow that, setup gives the command for it.
 
 Mac release jobs use bundled tools, resolved provider CLI directories, common user bins, and standard system directories.
 The bundled Node directory precedes provider directories.
 Jobs do not inherit the entire installation shell PATH. Direct use of the packaged installer preserves an explicit `PLAN_CLAUDE_EXECUTABLE`.
 On Linux, use the machine account's `~/.local/bin` or the system bin directories for provider commands you install yourself.
 
-Setup uses the host's time zone for attention and daily measures. To choose a different IANA time zone, add an option like `--time-zone Asia/Tokyo` after `home` in the command.
+Setup uses the host's time zone for attention and daily measures. To choose a different IANA time zone, add an option like `--time-zone Asia/Tokyo` after `home` at the end of the command.
 
 ```sh
-(panels_setup=$(mktemp) && trap 'rm -f -- "$panels_setup"' EXIT && curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$panels_setup" 'https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_install.py' && python3 "$panels_setup" home)
+python3 -I -c '
+import runpy, sys, tempfile, urllib.request as web
+try:
+    https = web.OpenerDirector()
+    for part in (web.ProxyHandler, web.HTTPSHandler, web.HTTPRedirectHandler,
+                 web.HTTPErrorProcessor, web.HTTPDefaultErrorHandler, web.UnknownHandler):
+        https.add_handler(part())
+    file = tempfile.NamedTemporaryFile()
+    file.write(https.open("https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_install.py", timeout=30).read())
+    file.flush()
+except BaseException:
+    sys.exit("The download did not start. Check the internet connection and the free space on the disk, then run the command again.")
+with file:
+    runpy.run_path(file.name, run_name="__main__")
+' home
 ```
 
-The command uses the official public releases. Anyone can download them without a GitHub login.
+To add an option, write it after `home` at the end.
+
+The command uses HTTPS only, also after a redirect. It keeps the installer in a private temporary file, which goes at the end.
+It uses the official public releases. Anyone can download them without a GitHub login.
 It selects the newest [trusted release](../../docs/deployment.md#which-release-is-trusted) that has a package for this machine.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port. It also refuses a Mac account that already does work for another home.
@@ -44,7 +61,7 @@ It also refuses if a numbered folder next to the root, such as `PanelsHome-2`, h
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
 If the path exceeds that limit, choose a shorter `--root`.
 It starts only the new server and machine code.
-It checks the exact release health and an accepted machine connection before it reports its address.
+It checks the exact release health and an accepted machine connection before it reports its address. On a computer with a desktop, it then opens that address in the browser.
 It writes a small command to `~/.local/bin/panels` that runs the installed app. If a command is already there, it stays, and the installer names this home's own command, `app/bin/panels` in the installation root.
 
 The Mac default root is `~/Library/Application Support/PanelsHome`. The service name is `com.panels.home`.
@@ -123,6 +140,22 @@ if the key changed. The server must join the same Tailscale account as the Mac.
 
 Make the first project with the Chief, because a terminal on the server is not the owner.
 
+## Keep Linux services running
+
+On Linux, the home and the machine code run under the service manager of their user (`systemd --user`). If a program ends that manager, everything under it ends. Two parts help:
+
+- **Comeback.** The machine code keeps one line in the user's crontab. Each minute, cron looks if the manager ended and starts it again. This needs no password, but it needs cron. Without the protection below, it can wait until you log out of that computer, for example from an SSH connection. If you stop the manager on purpose, it comes back too, unless you first run `loginctl disable-linger`. A normal stop of one service stays a stop.
+- **Protection.** After one administrator command, the manager ignores a plain `kill` and `systemctl --user exit`. The command restarts nothing, and installs cron if it is missing. It also gives the comeback to root (`/etc/cron.d/`), which then works while you are logged in to that computer too:
+
+```sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh | sudo sh -s -- USER
+```
+
+`USER` is the user that runs Regular Staff on that computer. The server setup above and the setup of a cloud computer run it for you. The installer prints it on other Linux computers. A home from before this change gets the comeback with its next update, and you run the command once.
+A forced kill (`kill -9`) still ends everything, and then the comeback helps. The removal of a machine takes its crontab line away. The protection stays, because other services of the user can need it. `--remove` before `USER` undoes it.
+
+A Mac needs neither part. There the manager is launchd, which belongs to the system.
+
 ## After the install
 
 The installer prints the local address. Do these steps in this order. Each step names how to check it.
@@ -149,7 +182,7 @@ The installer puts `panels` in `~/.local/bin`. If the installer said that this f
 
 Make the first project before step 4. After step 4, whether you or the app did it, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
 
-For a private Project repository, configure Git access for each machine account that runs its Tickets. Check that account's access with `git ls-remote` before starting a Ticket. Configure push access only on machines that need it for approved work.
+For code on GitHub, connect GitHub once in Settings, Connections. All machines use that [connection](../../docs/github.md). For a private repository on another host, configure Git access for each machine account that runs its Tickets, and check it with `git ls-remote` before you start a Ticket.
 
 ### 4. Reach the home from a different device
 

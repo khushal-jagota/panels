@@ -11,11 +11,13 @@ export type DriverPresentation = {
   label: string;
   machine_named?: boolean;
   account_name?: string;
+  first_in_setup?: true;
   installed_by_person?: { how: string; page: string };
   icon: DriverIconPresentation;
   accent_color: string;
   checks_for_updates: boolean;
   signs_out?: boolean;
+  several_accounts?: boolean;
 };
 
 export type DriversResponse = {

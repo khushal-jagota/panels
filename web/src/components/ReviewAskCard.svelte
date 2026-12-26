@@ -24,11 +24,13 @@
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import DeclineConfirm from "./conversation/DeclineConfirm.svelte";
   import { recallDraftUploads } from "../lib/conversation/attachmentUploads/localSends";
-  import ConversationCredentialRequestCard from "./conversation/ConversationCredentialRequestCard.svelte";
+  import ConnectionCard from "./connections/ConnectionCard.svelte";
+  import KeyRequestCard from "./connections/KeyRequestCard.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { withinScreenWait } from "../lib/mutate";
   import type { ReviewAskItem } from "../lib/types";
   import { machineName } from "../lib/ticketMachines";
+  import { readKnownMachines } from "../lib/machines/knownMachines.svelte";
   import { queries } from "../lib/queryCatalogue";
   import { queryClient } from "../lib/queryClient";
   import { reviewQuestion } from "../lib/review/prepare";
@@ -82,8 +84,8 @@
   let note = $state<string | null>(null);
   let noteSaved = $state(false);
   let noteDeclined = $state(false);
-  const machines = createQuery(() => ({ ...queries.machines(), enabled: !!view?.machine_id }));
-  const destinationName = $derived(machineName(undefined, view?.machine_id, machines.data?.machines));
+  const machines = readKnownMachines(() => !!view?.machine_id);
+  const destinationName = $derived(machineName(undefined, view?.machine_id, machines.list));
   const displayedNote = $derived(noteSaved ? executorAnswerSentence("saved", destinationName, noteDeclined) : note);
   let draft = $state<UserInputDraft>(emptyUserInputDraft());
   let savedDraft: SavedUserInputDraft | null = null;
@@ -103,6 +105,7 @@
   let permission = $derived(shown.permission);
   let userInput = $derived(shown.userInput);
   let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
+  let connectionCard = $derived(item.pending_ask?.kind === "connection_card" ? item.pending_ask.card : null);
   let from = $derived(item.owner_kind === "ticket" ? "the task" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
   let available = $derived(
     permission
@@ -339,7 +342,11 @@
       </section>
     {:else if credentialRequest}
       <div class="ask-credential" inert={!!ended} data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
-        <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} onanswer={onAnswered} />
+        <KeyRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} onanswer={onAnswered} />
+      </div>
+    {:else if connectionCard}
+      <div class="ask-credential" inert={!!ended} data-review-card class:ask--alone={!embedded}>
+        <ConnectionCard card={connectionCard} requester={`From ${linkLabels(item.title)}`} onanswer={onAnswered} />
       </div>
     {:else if error}
       <ErrorLine {error} />

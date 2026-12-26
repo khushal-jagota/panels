@@ -118,7 +118,7 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
  * One part of a file as JSON, for `panels file get`. Machine code relays an agent's reads as JSON
  * with a size limit, so a picture or a large file cannot pass in one text answer.
  */
-async function file_part(file: string, start: string): Promise<FilePart> {
+export async function file_part(file: string, start: string): Promise<FilePart> {
   const from = part_start(start);
   const handle = await open(file, 'r');
   try {
@@ -150,7 +150,7 @@ function text_part(text: string, start: string): FilePart {
     version: createHash('sha256').update(bytes).digest('hex'),
   };
 }
-const requested_part = (request: FastifyRequest) =>
+export const requested_part = (request: FastifyRequest) =>
   (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   /** The copy of HTML that a page shows, or null for any other file. */

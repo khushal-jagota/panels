@@ -1,15 +1,17 @@
+import { isDeepStrictEqual } from 'node:util';
 import { read_supervisor, update_supervisor } from '../managers/data.ts';
 import { CHIEF_ID } from '../managers/supervisors.ts';
 import { is_new_skill_name } from '../skills/new_name.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
+import { account_choice, with_saved_account } from '../agent_accounts/choice.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { check_edited_from } from '../core/stale_save.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
+import type { AccountLaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import { validate_launch_defaults } from './logic/launch_defaults.ts';
 import { add_chief_conversation_signals } from './signals.ts';
 export { validate_launch_defaults } from './logic/launch_defaults.ts';
@@ -18,7 +20,7 @@ import {
   launch_defaults,
   resolve_preset_save,
 } from './logic/preset_save.ts';
-import type { WorkerTypeDefinition } from '../worker_types/contracts.ts';
+import type { StageDefinition, WorkerTypeDefinition } from '../worker_types/contracts.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import {
   configured_worker_type_registry,
@@ -30,6 +32,20 @@ import {
   delete_definition,
   find_definition,
 } from '../worker_types/store.ts';
+import {
+  read_type_learning,
+  set_lock,
+  text_of,
+  write_advice,
+  write_waiting_guidance,
+  type GuidanceChange,
+} from '../worker_types/versions.ts';
+import {
+  back_at_version,
+  type WaitingGuidance,
+  type WorkerTypeLearning,
+} from '../shared/workflow.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { keep_stage_designs } from '../worker_types/stage_designs.ts';
 import { render_workflow_guide } from '../worker_types/guidance.ts';
 import {
@@ -55,20 +71,18 @@ import type {
   WorkerManagementDetail,
 } from './contracts.ts';
 export const CHIEF_SKILL_NAME = 'panels-chief-of-staff';
+export const MAX_LEARNED_QUESTIONS = 5;
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
-export function resolve_launch_defaults(
-  sql: ReadSql,
-  raw: unknown,
-  machine_id = home_machine_id(sql),
-): ManagedWorkerLaunchDefaults {
+export function resolve_launch_defaults(sql: ReadSql, raw: unknown): ManagedWorkerLaunchDefaults {
   const defaults = validate_launch_defaults(raw);
   require_usable_model(
     sql,
     require_conversation_backend_key(defaults.employee_backend),
     defaults.employee_launch_model,
-    machine_id,
+    home_machine_id(sql),
+    null,
   );
   return defaults;
 }
@@ -167,37 +181,67 @@ export function update_chief_recap_in_transaction(
   update_supervisor(tx, CHIEF_ID, { ...options, edits: { recap } });
   return read_chief_settings(tx);
 }
+export function resolve_chief_launch_defaults(
+  sql: ReadSql,
+  raw: Record<string, unknown>,
+): AccountLaunchConfiguration {
+  const { employee_account_id: named, ...rest } = raw;
+  const defaults = validate_launch_defaults(rest);
+  const saved = read_chief_settings(sql).launch_defaults;
+  const machine_id = agent_machine_id(sql, { kind: 'chief' });
+  const employee_account_id = account_choice(
+    sql,
+    named,
+    defaults.employee_backend,
+    saved,
+    machine_id,
+  );
+  require_usable_model(
+    sql,
+    require_conversation_backend_key(defaults.employee_backend),
+    defaults.employee_launch_model,
+    machine_id,
+    employee_account_id,
+  );
+  return { ...defaults, employee_account_id };
+}
 export function update_chief_launch_defaults(
   database: Database,
-  payload: unknown,
+  payload: Record<string, unknown>,
   edited_from?: unknown,
 ): ManagedChiefSettings {
-  const d = validate_launch_defaults(payload);
   return database.write((tx) => {
-    check_edited_from(edited_from, read_chief_settings(tx).launch_defaults, d, 'model choice');
+    const d = resolve_chief_launch_defaults(tx, payload);
+    const saved = read_chief_settings(tx).launch_defaults;
+    check_edited_from(with_saved_account(edited_from, saved), saved, d, 'model choice');
     write_chief_launch_defaults(tx, d);
     return read_chief_settings(tx);
   });
 }
 export function write_chief_launch_defaults(
   tx: TransactionSql,
-  defaults: ManagedWorkerLaunchDefaults,
+  defaults: AccountLaunchConfiguration,
 ): void {
   tx.run(
-    'UPDATE managers SET manager_backend=?,manager_model=?,manager_reasoning_effort=? WHERE id=?',
+    'UPDATE managers SET manager_backend=?,manager_model=?,manager_reasoning_effort=?,manager_account_id=? WHERE id=?',
     [
       defaults.employee_backend,
       defaults.employee_launch_model,
       defaults.employee_launch_reasoning_effort,
+      defaults.employee_account_id,
       CHIEF_ID,
     ],
   );
+}
+interface SaveOptions {
+  readonly now: number;
+  readonly database_parent: string;
 }
 export function save_worker_type_definition(
   database: Database,
   submitted: WorkerTypeDefinition,
   skill: Record<string, unknown> | null,
-  options: { now: number; database_parent: string },
+  options: SaveOptions & { readonly change?: GuidanceChange },
   edited_from: WorkerTypeDefinition | null = null,
   /** What must be saved together with the Worker type, or not at all. */
   with_save: (tx: TransactionSql) => void = () => {},
@@ -218,6 +262,7 @@ export function save_worker_type_definition(
         require_conversation_backend_key(profile.default_backend),
         profile.default_model,
         home_machine_id(tx),
+        null,
       );
       const name = profile.specialist_skill;
       if (stored?.worker_profile.specialist_skill !== name) {
@@ -252,7 +297,7 @@ export function save_worker_type_definition(
         : render_new_skill(name, description, body);
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
-      write_definition(tx, definition, options.now);
+      write_definition(tx, definition, options.now, options.change);
       with_save(tx);
       return { definition: read_definition(tx, definition.worker_type), text };
     });
@@ -270,6 +315,174 @@ export function save_worker_type_definition(
     }
     return definition;
   });
+}
+export function read_worker_type_learning(sql: ReadSql, worker_type: string): WorkerTypeLearning {
+  return read_type_learning(sql, read_definition(sql, worker_type));
+}
+/** What the memory read before its model wrote. */
+export interface SeenStage {
+  readonly stage: StageDefinition;
+  readonly guidance_locked: boolean;
+  readonly locked_questions: readonly string[];
+}
+/**
+ * The memory wrote this text for a stage. The first one waits until the User lets the stage use it.
+ * A later one is a version at once, and the answer is its number, except when it only waits or when
+ * the User went back to an older version. Nothing is saved when somebody changed the stage or a
+ * lock while the model wrote.
+ */
+export function save_learned_guidance(
+  database: Database,
+  worker_type: string,
+  stage_id: string,
+  written: WaitingGuidance,
+  seen: SeenStage,
+  options: SaveOptions,
+  only_waits = false,
+): number | 'waits' | 'changed_meanwhile' {
+  const { stage, locks } = database.read((sql) => {
+    const definition = find_definition(sql, worker_type);
+    return {
+      stage: definition?.stages.find(({ id }) => id === stage_id),
+      locks: definition && read_type_learning(sql, definition).stages[stage_id],
+    };
+  });
+  if (
+    stage === undefined ||
+    !locks ||
+    !isDeepStrictEqual(text_of(stage), text_of(seen.stage)) ||
+    locks.guidance_locked !== seen.guidance_locked ||
+    !isDeepStrictEqual(locks.locked_questions, seen.locked_questions)
+  )
+    return 'changed_meanwhile';
+  if (stage.learned && !only_waits && back_at_version(locks.versions) === null)
+    return put_into_use(database, worker_type, stage_id, written, options);
+  database.write((tx) => write_waiting_guidance(tx, worker_type, stage_id, written));
+  return 'waits';
+}
+/** What the User locked stays, and a newer text that does not fit a lock waits next to it. */
+function put_into_use(
+  database: Database,
+  worker_type: string,
+  stage_id: string,
+  written: WaitingGuidance,
+  options: SaveOptions,
+): number {
+  const { definition, learning } = database.read((sql) => {
+    const definition = read_definition(sql, worker_type);
+    return { definition, learning: read_type_learning(sql, definition) };
+  });
+  const stage = definition.stages.find(({ id }) => id === stage_id)!;
+  const { guidance_locked, locked_questions } = learning.stages[stage_id]!;
+  const kept = (stage.review_questions ?? []).filter((one) => locked_questions.includes(one));
+  const others = written.review_questions.filter((one) => !kept.includes(one));
+  const next: StageDefinition = {
+    ...stage,
+    learned: guidance_locked ? stage.learned : written.learned,
+    instructions: written.hard_facts ?? stage.instructions,
+    review_questions: [...kept, ...others].slice(0, Math.max(MAX_LEARNED_QUESTIONS, kept.length)),
+  };
+  const saved = save_worker_type_definition(
+    database,
+    { ...definition, stages: definition.stages.map((one) => (one === stage ? next : one)) },
+    null,
+    {
+      ...options,
+      change: {
+        by: { kind: 'memory', id: '' },
+        reason: written.reason,
+        problem: written.problem,
+      },
+    },
+    definition,
+    (tx) =>
+      write_waiting_guidance(
+        tx,
+        worker_type,
+        stage_id,
+        guidance_locked && written.learned !== stage.learned ? written : null,
+      ),
+  );
+  return saved.stages.find(({ id }) => id === stage_id)?.version ?? 1;
+}
+/**
+ * The yes of the User for some stages of one Worker type. `read` has the texts that the User read,
+ * by stage, because the memory can write a newer one meanwhile.
+ */
+export function use_learned_guidance(
+  database: Database,
+  worker_type: string,
+  read: Readonly<Record<string, WaitingGuidance>>,
+  options: SaveOptions,
+): void {
+  const { stages } = database.read((sql) => read_worker_type_learning(sql, worker_type));
+  for (const [id, text] of Object.entries(read))
+    if (stages[id]?.guidance_locked !== false || !isDeepStrictEqual(stages[id].waiting, text))
+      throw new PlannerError('revision_conflict', 'The memory wrote a newer text');
+  for (const [id, text] of Object.entries(read))
+    put_into_use(database, worker_type, id, text, options);
+}
+/**
+ * The User takes the newer texts of one stage back. What they locked stays. Open Tickets that have
+ * one of these texts and did not start the stage follow, so no Worker gets it any more.
+ */
+export function go_back_to_version(
+  database: Database,
+  worker_type: string,
+  { stage: stage_id, version }: { readonly stage: string; readonly version: number },
+  options: SaveOptions & { readonly by: GuidanceChange['by'] },
+): void {
+  const { definition, learning } = database.read((sql) => {
+    const definition = read_definition(sql, worker_type);
+    return { definition, learning: read_type_learning(sql, definition).stages[stage_id] };
+  });
+  const stage = definition.stages.find(({ id }) => id === stage_id);
+  const back = learning?.versions.find((one) => one.version === version);
+  if (!stage || !learning || !back)
+    throw new PlannerError('not_found', 'The stage or the version is not there any more', {
+      stage: stage_id,
+      version,
+    });
+  const { guidance_locked, locked_questions } = learning;
+  // A text without a paragraph is the whole guidance, so it cannot stand next to a locked one.
+  const keeps_text = guidance_locked && !(stage.learned && back.learned);
+  const kept = (stage.review_questions ?? []).filter(
+    (one) => locked_questions.includes(one) && !back.review_questions.includes(one),
+  );
+  const { learned: _learned, ...rest } = stage;
+  const learned = guidance_locked ? stage.learned : back.learned;
+  const next: StageDefinition = {
+    ...rest,
+    ...(learned ? { learned } : {}),
+    instructions: keeps_text ? stage.instructions : back.instructions,
+    review_questions: [...kept, ...back.review_questions],
+  };
+  save_worker_type_definition(
+    database,
+    { ...definition, stages: definition.stages.map((one) => (one === stage ? next : one)) },
+    null,
+    {
+      ...options,
+      change: { by: options.by, reason: `Back to version ${version}.`, went_back_to: version },
+    },
+    definition,
+    (tx) =>
+      apply(tx, 'guidance_taken_back', worker_type, {
+        stage: read_definition(tx, worker_type).stages.find(({ id }) => id === stage_id)!,
+        taken_back: learning.versions.filter((one) => one.version > version),
+        now: options.now,
+      }),
+  );
+}
+export function save_model_advice(database: Database, worker_type: string, advice: string): void {
+  database.write((tx) => write_advice(tx, worker_type, advice));
+}
+export function change_guidance_lock(
+  database: Database,
+  worker_type: string,
+  lock: Parameters<typeof set_lock>[2],
+): void {
+  database.write((tx) => set_lock(tx, read_definition(tx, worker_type), lock));
 }
 export function delete_worker_type_definition(database: Database, worker_type: string): void {
   database.write((tx) => delete_definition(tx, worker_type));

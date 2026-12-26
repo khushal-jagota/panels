@@ -38,15 +38,19 @@ struct ReviewWorkerManifest: Decodable, Sendable {
         HomeNeed.approval(reviewPlanSent: ticket.stageReviewers != nil, nobodyToChoose: nobodyToChoose(at: ticket.stage)).reason(homeLevel: nil)
     }
 
-    /// The plan must name each unfinished stage and be the server's current answer. Any doubt
-    /// opens the sheet.
-    func approvesInOneTap(_ ticket: TicketDetail, isCurrent: Bool) -> Bool {
+    func laterStages(after ticket: TicketDetail) -> [Stage] {
+        approvalStages(after: ticket.stage).filter { !isTerminal($0) }
+    }
+
+    func plannedReview(after ticket: TicketDetail) -> Stage? {
+        laterStages(after: ticket).first { (ticket.stageReviewers?[$0.id] ?? nil) != nil }
+    }
+
+    /// The request carries the plan on this phone, and the server refuses a plan that changed.
+    func approvesInOneTap(_ ticket: TicketDetail) -> Bool {
         if isFinalApproval(at: ticket.stage) { return true }
         if ticket.stageReviewers == nil { return approvalOff(ticket) == nil }
-        guard isCurrent, let plan = ticket.stageReviewers else { return false }
-        let unfinished = stages.drop { $0.id != ticket.stage }.filter { !isTerminal($0) }
-        return !unfinished.isEmpty && Set(plan.keys) == Set(unfinished.map(\.id))
-            && plan.allSatisfy { $0.key == ticket.stage || $0.value == nil }
+        return plannedReview(after: ticket) == nil
     }
 
     var approvalBoundaries: [Stage] { stages.filter { ceilingRange.contains($0.id) } }

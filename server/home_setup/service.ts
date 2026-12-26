@@ -26,11 +26,13 @@ export function choose_agent(services: AreaServices, backend_key: string, model:
   database.write((tx) => {
     // An agent whose install or sign-in still runs has no models yet, and starts with its default.
     const card = ready_card(tx, agent);
-    const old_defaults = read_chief_settings(tx).launch_defaults;
+    const { employee_account_id: _account, ...old_defaults } =
+      read_chief_settings(tx).launch_defaults;
     const defaults = {
       employee_backend: agent,
       employee_launch_model: model || (card ? first_model(card) : ''),
       employee_launch_reasoning_effort: null,
+      employee_account_id: null,
     };
     write_chief_launch_defaults(tx, defaults);
     update_launch_defaults(tx, defaults);
@@ -46,7 +48,12 @@ export function choose_agent(services: AreaServices, backend_key: string, model:
   database.read(load_worker_runtime_definitions);
 }
 function ready_card(sql: ReadSql, key: string): AgentCard | null {
-  const card = stored_catalog(sql, home_machine_id(sql), require_conversation_backend_key(key));
+  const card = stored_catalog(
+    sql,
+    home_machine_id(sql),
+    require_conversation_backend_key(key),
+    null,
+  );
   return card !== null && agent_is_ready(card) ? card : null;
 }
 /**

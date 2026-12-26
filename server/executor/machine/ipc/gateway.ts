@@ -19,22 +19,33 @@ import type {
   IpcResponse,
   JsonObject,
   LiveReadRequest,
+  ServiceCall,
 } from '../../wire.generated.ts';
+import { NO_ANSWER_MESSAGE } from '../../../connections/contracts.ts';
+import { answer_from_copy, HomeIsAway } from '../../../connections/replica/door.ts';
+import { waiting_agent } from './outbox.ts';
+import { action_request } from '../../../connections/request.ts';
+import { PlannerError } from '../../../core/contracts.ts';
+import { is_service_read, SERVICE_CALL_OPERATION, SERVICE_RUN_PATH } from '../../service_calls.ts';
+import type { WaitingAgent } from '../../../connections/replica/door.ts';
 import { safe_component } from '../files.ts';
 import { CLI_RESULT_TIMEOUT_SECONDS, CLI_READ_RETRY_SECONDS } from '../configuration.ts';
 import { same_reference } from '../../child_reference.ts';
-import { ExecutorHttpError, HttpTimeout } from '../transport/errors.ts';
+import { ExecutorHttpError, HttpTimeout, was_not_taken } from '../transport/errors.ts';
 import { failure_detail } from '../failure_detail.ts';
 import type { GatewayOptions, Publication } from './contracts.ts';
 import { GatewayListener } from './listener.ts';
 import { child_ticket_id } from '../runner/logic/child_owner.ts';
 import { COMMAND_RUN_CREDENTIAL_READ_PATH } from '../../../command_runs/contracts.ts';
-import type { CommandRunIdentity } from '../../../command_runs/machine.ts';
+import type { CommandRunIdentity } from '../../../command_runs/contracts.ts';
 const monotonic = () => {
   const [seconds, nanoseconds] = process.hrtime();
   return seconds + nanoseconds / 1_000_000_000;
 };
 class GatewayConnectionError extends Error {}
+const as_the_home_tells = ({ code, message }: PlannerError): JsonObject => ({
+  error: { code, message, detail: {} },
+});
 const permission = (message: string) => new MachinePermissionDenied(message);
 const connection = (message: string) => new GatewayConnectionError(message);
 
@@ -119,13 +130,10 @@ export class AgentGateway {
         throw new ExecutorValidationError(
           'This machine no longer publishes previews for Workers. Ask The Boss to publish it',
         );
-      // A running command has its own identity. It may read its declared credentials, and
-      // nothing else.
+      // A running command has its own identity, never the one of an agent.
       const command_run =
         this.options.runner.command_runs?.identify(request.child_id, request.capability) ?? null;
-      if (command_run !== null) return await this.command_run_credential(request, command_run);
-      // The CLI hides the text of a permission refusal from an agent, so these refusals are
-      // validation errors: the caller needs the reason.
+      if (command_run !== null) return await this.command_run_request(request, command_run);
       if (request.operation === 'read' && request.payload.path === COMMAND_RUN_CREDENTIAL_READ_PATH)
         throw new ExecutorValidationError(
           'Only a running command can read a credential value. Agents use credential names.',
@@ -142,16 +150,24 @@ export class AgentGateway {
           throw connection('VPS unavailable; reads never use journal');
         let result: JsonObject;
         try {
-          result = await this.read_through_restart(
-            {
-              child: child.reference,
-              path: scalar_text(request.payload.path),
-              params: (request.payload.params ?? {}) as JsonObject,
-            },
-            deadline,
-          );
+          const read = {
+            child: child.reference,
+            path: scalar_text(request.payload.path),
+            params: (request.payload.params ?? {}) as JsonObject,
+          };
+          const from_copy = answer_from_copy(read.path, read.params);
+          const at_home = (patient: boolean) => this.read_through_restart(read, deadline, patient);
+          result = (await (from_copy
+            ? this.options.connections.look(from_copy, at_home)
+            : at_home(true))) as JsonObject;
         } catch (error) {
           if (error instanceof ExecutorValidationError) throw error;
+          if (error instanceof PlannerError)
+            return {
+              request_id: request.request_id,
+              result: as_the_home_tells(error),
+              error: null,
+            };
           if (error instanceof ExecutorHttpError) {
             if (error.status === 400 && error.message === 'unsupported executor read')
               throw new ExecutorValidationError(
@@ -210,6 +226,12 @@ export class AgentGateway {
         });
         if (result instanceof Error) throw result;
         return { request_id: request.request_id, result, error: null };
+      }
+      if (incoming.operation === SERVICE_CALL_OPERATION) {
+        const { runner, outbox } = this.options;
+        const agent = waiting_agent(child, runner, outbox);
+        const caller = { child: child.reference, command_run: null };
+        return await this.service_write(request.request_id, caller, incoming.arguments, agent);
       }
       if (incoming.operation === 'message.attach') {
         const { target, message_id, path, filename } = incoming.arguments;
@@ -312,7 +334,43 @@ export class AgentGateway {
       };
     }
   }
-  /** Reads have no effects. Only transport failures and temporary refusals repeat. */
+  /** A command uses its declared credentials and the connected services, and nothing else. */
+  private async command_run_request(
+    request: IpcRequest,
+    command_run: CommandRunIdentity,
+  ): Promise<IpcResponse> {
+    const { operation, payload } = request;
+    const caller = { child: null, command_run };
+    if (operation === 'write' && payload.operation === SERVICE_CALL_OPERATION)
+      return await this.service_write(request.request_id, caller, payload.arguments, null);
+    if (operation === 'read' && typeof payload.path === 'string') {
+      if (payload.path === COMMAND_RUN_CREDENTIAL_READ_PATH)
+        return await this.command_run_credential(request, command_run);
+      if (is_service_read(payload.path)) {
+        const params = new URLSearchParams();
+        for (const [name, value] of Object.entries((payload.params ?? {}) as JsonObject))
+          if (value !== null) params.append(name, String(value));
+        const path = params.size === 0 ? payload.path : `${payload.path}?${params}`;
+        const result = await this.service_call({ ...caller, path, body: null }, null);
+        return { request_id: request.request_id, result, error: null };
+      }
+    }
+    throw new ExecutorValidationError(
+      `A command run can only read its declared credentials and use connected services (Ticket ${command_run.ticket_id}, attempt ${command_run.attempt_id}).`,
+    );
+  }
+  private async service_write(
+    request_id: string,
+    caller: Pick<ServiceCall, 'child' | 'command_run'>,
+    given: unknown,
+    agent: WaitingAgent | null,
+  ): Promise<IpcResponse> {
+    const { path, body } = is_record(given) ? given : {};
+    if (typeof path !== 'string' || !is_record(body))
+      throw new ExecutorValidationError('Invalid service call.');
+    const result = await this.service_call({ ...caller, path, body: body as JsonObject }, agent);
+    return { request_id, result, error: null };
+  }
   /**
    * A running command's credential read goes to the home as that run. The run remembers the
    * value before the command sees it, so the run record never holds it.
@@ -321,10 +379,6 @@ export class AgentGateway {
     request: IpcRequest,
     run: CommandRunIdentity,
   ): Promise<IpcResponse> {
-    if (request.operation !== 'read' || request.payload.path !== COMMAND_RUN_CREDENTIAL_READ_PATH)
-      throw new ExecutorValidationError(
-        `A command run can only read its declared credentials (Ticket ${run.ticket_id}, attempt ${run.attempt_id}).`,
-      );
     const params = request.payload.params;
     const name = is_record(params) ? params.name : undefined,
       field = is_record(params) ? (params.field ?? null) : undefined;
@@ -356,9 +410,46 @@ export class AgentGateway {
     this.options.runner.command_runs!.remember(run.attempt_id, name, value);
     return { request_id: request.request_id, result: { value }, error: null };
   }
+  /** A running command has no conversation, so no message can wake it. */
+  private async service_call(call: ServiceCall, agent: WaitingAgent | null): Promise<JsonObject> {
+    const { client, connections } = this.options;
+    const { path, body } = call;
+    const at_home = async (signal?: AbortSignal) => {
+      if (!client?.service_call) throw connection('The home is not available. Nothing was sent.');
+      return await client.service_call(
+        call,
+        AbortSignal.any([this.controller.signal, ...(signal ? [signal] : [])]),
+      );
+    };
+    const from_copy = body === null ? answer_from_copy(path, {}) : null;
+    try {
+      if (from_copy) return (await connections.look(from_copy, () => at_home())) as JsonObject;
+      return (await (path === SERVICE_RUN_PATH && body
+        ? connections.run(agent, action_request(body), at_home)
+        : connections.only_at_home(agent, at_home))) as JsonObject;
+    } catch (error) {
+      if (error instanceof HomeIsAway) throw connection(error.message);
+      if (error instanceof PlannerError) return as_the_home_tells(error);
+      if (was_not_taken(error))
+        throw connection(
+          error instanceof ExecutorHttpError && error.message
+            ? `${error.message} Nothing was done. Try again later.`
+            : 'The home is not available. Nothing was sent.',
+        );
+      if (error instanceof ExecutorValidationError || error instanceof GatewayConnectionError)
+        throw error;
+      if (error instanceof ExecutorHttpError && error.status < 500) {
+        if (error.status === 403) throw permission(error.message || 'The home refused this.');
+        throw new ExecutorValidationError(error.message || 'The home refused this.');
+      }
+      throw new ExecutorValidationError(NO_ANSWER_MESSAGE);
+    }
+  }
+  /** Reads have no effects. Only transport failures and temporary refusals repeat. */
   private async read_through_restart(
     request: LiveReadRequest,
     deadline: number,
+    patient: boolean,
   ): Promise<JsonObject> {
     const signal = AbortSignal.any([
       this.controller.signal,
@@ -377,7 +468,7 @@ export class AgentGateway {
               (error instanceof Error &&
                 'code' in error &&
                 error.code === 'ERR_STREAM_PREMATURE_CLOSE');
-        if (!temporary || signal.aborted || monotonic() >= deadline) throw error;
+        if (!patient || !temporary || signal.aborted || monotonic() >= deadline) throw error;
         await sleep(
           Math.min(CLI_READ_RETRY_SECONDS, Math.max(0, deadline - monotonic())) * 1000,
           undefined,

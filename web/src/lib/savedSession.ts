@@ -2,6 +2,7 @@
 // data would show under another.
 import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/svelte-query";
 import { derived, writable, type Readable } from "svelte/store";
+import { installedOnPhone } from "./phone/isInstalled";
 import type { NavigationPublication } from "./navigation/publication";
 
 const DATABASE = "panels-saved-session";
@@ -112,9 +113,15 @@ function followRestoredReads(queryClient: QueryClient): void {
   update();
 }
 
+/** After Remove, a late save must not bring the data back. */
+export function stopSavingSession(): void {
+  clearTimeout(saveTimer);
+  client = undefined;
+}
+
 /** Call before the screens mount. */
 export async function restoreSavedSession(queryClient: QueryClient): Promise<void> {
-  if (!inDesktopApp()) return;
+  if (!inDesktopApp() && !installedOnPhone()) return;
   client = queryClient;
   const limit = new Promise<null>((resolve) => setTimeout(() => resolve(null), READ_LIMIT_MS));
   const saved = await Promise.race([readSaved().catch(() => null), limit]);

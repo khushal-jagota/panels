@@ -9,7 +9,7 @@
   import RefreshIcon from "../RefreshIcon.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { onMount } from "svelte";
-  import { failureNote, limitHasReset, refreshUsageAccounts, RESET_LIMIT, resetsIn } from "../../lib/usage/usageAccounts";
+  import { failureNote, limitHasReset, refreshUsageAccounts, RESET_LIMIT, resetsIn, usageAccountName } from "../../lib/usage/usageAccounts";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
   import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
   import { usageWindowGroups, usageWindowName } from "../../lib/usage/usageWindowGroups";
@@ -48,12 +48,13 @@
   {#if limits.data}
     {#each limits.data.accounts as account (account.account_key)}
       {@const icon = driverFor(account.backend_key, drivers.data?.drivers)?.icon}
+      {@const name = usageAccountName(account)}
       {@const failure = account.checking ? null : failureNote(account, now)}
       <section class="usage-card-account" class:is-reading={account.checking} style:--account-color={usageSourceColor(account.backend_key, drivers.data?.drivers)} data-usage-card-account={account.backend_key} aria-busy={account.checking}>
         <div class="usage-card-name">
           {#if icon}<img class="usage-card-mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}
           <span class="usage-card-provider">{usageSourceLabel(account.backend_key, drivers.data?.drivers)}</span>
-          {#if account.account_label}<span class="usage-card-who" title={account.account_label}>{account.account_label}</span>{/if}
+          {#if name}<span class="usage-card-who" title={name}>{name}</span>{/if}
         </div>
         {#if failure}
           <p class="usage-card-note is-failed">{failure}</p>

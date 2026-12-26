@@ -16,7 +16,6 @@ async function fixture() {
   const paths: ServerStatePaths = {
     server_root: root,
     database_path: join(root, 'record.sqlite'),
-    credential_key_path: join(root, 'credential-secrets/key'),
     apns_key_path: join(root, 'secrets/push.p8'),
     update_token_path: join(root, 'secrets/update-token'),
   };
@@ -25,7 +24,8 @@ async function fixture() {
     await writeFile(join(root, path), bytes);
   }
   await put('record.sqlite', 'checkpointed database image');
-  await put('credential-secrets/key', 'key');
+  await put('connection-secrets/key', 'key of the logins');
+  await put('connections/connect.sqlite', 'sealed logins');
   await put('files/tickets/example/artifacts/evidence.png', 'image');
   await put('skills/example/SKILL.md', 'possibly unmanaged disk-only skill');
   await put('skills/example/references/guide.md', 'support file');
@@ -43,18 +43,23 @@ test('the full inventory covers the five state classes and verifies the same byt
     'updates/attempt.json',
     'metrics.sqlite',
     'backups/old/database.sqlite',
+    'connections/files/passing',
     'executor-uploads/abandoned',
     'worker-settings/settings.json',
     'skills/.publication.lock',
     'skills/example/.SKILL.md.tmp-123-01234567-89ab-cdef-0123-456789abcdef',
     'files/conversations/example/.0123456789abcdef0123456789abcdef',
     'providers/codex/auth.json',
+    'agent-sign-ins/opencode/data/opencode/auth.json',
     'files/tickets/example/worktree/node_modules/large',
+    'memory/database/PG_VERSION',
+    'memory/state.json',
     'files/tickets/example/.panels-workspace.json',
     'files/tickets/example/.panels-workspace.json.0123456789abcdef0123456789abcdef.tmp',
   ])
     await f.put(excluded);
   await f.put('files/tickets/example/artifacts/back\\slash.txt', 'backslash filename');
+  await f.put('memory/copy/database.dump', 'dump');
   // A link among the served files stays on the machine, and the caller hears of it.
   await mkdir(join(f.root, 'files/chief'));
   await symlink('CLAUDE.md', join(f.root, 'files/chief/AGENTS.md'));
@@ -64,9 +69,11 @@ test('the full inventory covers the five state classes and verifies the same byt
   });
   expect(left_out).toEqual(['files/chief/AGENTS.md']);
   expect(Object.keys(manifest)).toEqual([
-    'credential-secrets/key',
+    'connection-secrets/key',
+    'connections/connect.sqlite',
     'files/tickets/example/artifacts/back\\slash.txt',
     'files/tickets/example/artifacts/evidence.png',
+    'memory/copy/database.dump',
     'record.sqlite',
     'secrets/push.p8',
     'secrets/update-token',
@@ -86,7 +93,6 @@ test('the full inventory covers the five state classes and verifies the same byt
   const moved = {
     server_root: copy,
     database_path: join(copy, 'record.sqlite'),
-    credential_key_path: join(copy, 'credential-secrets/key'),
     apns_key_path: join(copy, 'secrets/push.p8'),
     update_token_path: join(copy, 'secrets/update-token'),
   };
@@ -114,12 +120,6 @@ test('a full inventory refuses links, live WAL, and secrets outside its explicit
   await expect(
     server_state_manifest({
       ...f.paths,
-      credential_key_path: join(dirname(f.root), 'outside-key'),
-    }),
-  ).rejects.toThrow('credential key');
-  await expect(
-    server_state_manifest({
-      ...f.paths,
       update_token_path: join(dirname(f.root), 'outside-token'),
     }),
   ).rejects.toThrow('secrets folder');
@@ -129,8 +129,8 @@ test('a full inventory refuses links, live WAL, and secrets outside its explicit
 
 async function rename_key_directory(root: string) {
   await mkdir(join(root, 'elsewhere'));
-  await rm(join(root, 'credential-secrets'), { recursive: true });
-  await symlink(join(root, 'elsewhere'), join(root, 'credential-secrets'));
+  await rm(join(root, 'connection-secrets'), { recursive: true });
+  await symlink(join(root, 'elsewhere'), join(root, 'connection-secrets'));
 }
 
 // A running server's live WAL is expected, and the database entry must come from the checked copy

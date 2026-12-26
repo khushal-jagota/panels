@@ -301,6 +301,7 @@ test('answer uploads retain readable files and their identity across retries and
     expect(rows).toHaveLength(1);
     const payload = rows[0]
       .payload as import('../conversation/events.ts').UserInputAnsweredEventPayload;
+    expect(payload.answered_by).toEqual({ kind: 'owner', id: 'owner' });
     const attachment = payload.answers.find((answer) => answer.question_id === 'proof')!
       .attachments![0];
     expect(

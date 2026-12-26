@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { create_database_backup } from './backup/capture.ts';
 import { restore_database_snapshot } from './backup/restore.ts';
 import { put_home_place, read_home_place } from '../server_link/home_place.ts';
+import { take_over_machines } from '../server_link/take_over.ts';
 import { remove_home_setup } from '../home_setup/data.ts';
 import { AppManifestValidationFailure } from './command_contracts.ts';
 import { domain_error } from './operator_errors.ts';
@@ -14,6 +15,7 @@ import type {
   EnvironmentCommandResult as Result,
   HostEnvironmentCommandDependencies,
   OperatorPathInputs,
+  TakeOverCommandDependencies,
 } from './command_contracts.ts';
 import { EnvironmentValidationError } from './registry/contracts.ts';
 import type { EnvironmentManifest } from './registry/contracts.ts';
@@ -167,6 +169,7 @@ export async function environment_restore(
       : args.destination_db;
     await restore_database_snapshot(snapshot, destination, {
       live_stopped: args.live_stopped,
+      keep_live_logins: true,
       async prepare_copy(copy, database) {
         if (!existsSync(database)) return;
         try {
@@ -176,7 +179,8 @@ export async function environment_restore(
             'Warning: the restore could not keep the move number and address of this home ' +
             `(${error instanceof Error ? error.message : String(error)}). ` +
             'Machines and apps can refuse this home. ' +
-            'A backup from after the last move of the home does not have this problem.\n';
+            'If they do, stop this home and every other copy of it, then run ' +
+            '`panels environment take-over-machines`.\n';
         }
       },
     });
@@ -186,6 +190,31 @@ export async function environment_restore(
   } catch (error) {
     if (!domain_error(error)) throw error;
     return failed(error, warning);
+  }
+}
+export async function environment_take_over_machines(
+  args: Args['take-over-machines'],
+  deps: TakeOverCommandDependencies,
+): Promise<Result> {
+  if (!args.yes)
+    return failed(
+      new Error(
+        'Nothing changed. This makes the home in this folder the one that its machines accept. ' +
+          'Stop every other copy of this home first, also on another computer. A copy that still ' +
+          'runs loses each machine that changes over. To confirm, run the command again with --yes.',
+      ),
+    );
+  try {
+    const database = deps.admit_path(deps.expand_path(args.database));
+    const { machine_name } = await take_over_machines(database, deps.home, deps.environment);
+    return success(
+      `This is the home now, and ${machine_name} is its own machine. Start the home.\n` +
+        'At the same address, the joined machines connect again with no step on them. ' +
+        'At a new address, run the line from Settings → Machines on each joined machine.',
+    );
+  } catch (error) {
+    if (!domain_error(error)) throw error;
+    return failed(error);
   }
 }
 async function registry_result(

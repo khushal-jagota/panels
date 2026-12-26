@@ -21,7 +21,10 @@ export const hermes_agent_driver: AgentDriver<null> = {
       environment_name: 'HERMES_HOME',
       default_path: '~/.hermes',
       isolated_directory_name: 'hermes',
+      skills: { directory: 'skills', form: 'links' },
     },
+    // The login is in `auth.json`.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_HERMES_EXECUTABLE'],
     reserved_environment_prefixes: ['HERMES_'],
     // No account_install: it keeps its Python environment in its home, beside the person's own data.

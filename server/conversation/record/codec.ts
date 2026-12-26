@@ -9,7 +9,10 @@ import {
   refusal_code,
 } from '../contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
-import type { CredentialRequestRowBody } from '../../shared/conversationView.ts';
+import type {
+  ConnectionCardRowBody,
+  CredentialRequestRowBody,
+} from '../../shared/conversationView.ts';
 import {
   message_content_from_stored,
   message_content_json_entries,
@@ -151,6 +154,15 @@ function stored_permission_option(option: E.PermissionAskOption) {
   return { option_id: option.option_id, label: option.label, option_kind: option.option_kind };
 }
 
+/** Only the home writes a card, so this checks its shape and not each word in it. */
+export function connection_card_snapshot(value: unknown): ConnectionCardRowBody {
+  const row = record(value);
+  if (required(row, 'kind') !== 'connection_card') throw new Error('invalid connection card');
+  text(row, 'card_id');
+  text(row, 'state');
+  text(record(required(row, 'card')), 'type');
+  return value as ConnectionCardRowBody;
+}
 /** Decodes the public metadata snapshot only. Secret storage and request rules belong to credentials. */
 export function credentialSnapshot(value: unknown): CredentialRequestRowBody {
   try {
@@ -296,6 +308,7 @@ export function conversation_event_payload_from_canonical_json(
         system_generated:
           'system_generated' in stored ? boolean(stored, 'system_generated') : false,
         step_decisions: step_decisions(stored),
+        memory_pages: optionalNumber(stored, 'memory_pages', true),
       });
     case 'prompt_delivery_refused':
       return new E.PromptDeliveryRefusedEventPayload({
@@ -463,12 +476,17 @@ export function conversation_event_payload_from_canonical_json(
         answer_id: stored.answer_id as string | null | undefined,
         operation_id: stored.operation_id as string | null | undefined,
         user_input_action,
+        answered_by: principal(stored, 'answered_by'),
         answers: parsed,
       });
     }
     case 'credential_request':
       return new E.CredentialRequestEventPayload({
         request: credentialSnapshot(required(stored, 'request')),
+      });
+    case 'connection_card':
+      return new E.ConnectionCardEventPayload({
+        card: connection_card_snapshot(required(stored, 'card')),
       });
     case 'user_input_failed':
       return new E.UserInputFailedEventPayload({
@@ -547,6 +565,7 @@ export function conversation_event_payload_from_canonical_json(
             ? null
             : choice(result, E.AutomaticCompactionResult, 'AutomaticCompactionResult'),
         saved_session_missing: stored.saved_session_missing === true,
+        sign_in_needed: stored.sign_in_needed === true,
       });
     }
   }
@@ -593,6 +612,8 @@ export function conversation_event_payload_json_object(
       };
     case 'credential_request':
       return { request: payload.request };
+    case 'connection_card':
+      return { card: payload.card };
     case 'prompt':
     case 'prompt_delivery_refused':
     case 'prompt_delivery_uncertain':
@@ -623,6 +644,7 @@ export function conversation_event_payload_json_object(
           ? {
               ...minted('reconciles_sequence', payload.reconciles_sequence),
               ...(payload.system_generated ? { system_generated: true } : {}),
+              ...minted('memory_pages', payload.memory_pages),
             }
           : {}),
         ...(payload.kind !== 'prompt_discarded' && payload.step_decisions.length
@@ -733,6 +755,7 @@ export function conversation_event_payload_json_object(
         ...(payload.user_input_action === UserInputAction.decline
           ? { user_input_action: payload.user_input_action }
           : {}),
+        ...minted('answered_by', payload.answered_by),
         answers: Object.fromEntries(
           payload.answers.map((answer) => [
             answer.question_id,
@@ -796,6 +819,7 @@ export function conversation_event_payload_json_object(
         error_summary: payload.error_summary,
         ...minted('automatic_compaction_result', payload.automatic_compaction_result),
         ...(payload.saved_session_missing ? { saved_session_missing: true } : {}),
+        ...(payload.sign_in_needed ? { sign_in_needed: true } : {}),
       };
   }
 }
