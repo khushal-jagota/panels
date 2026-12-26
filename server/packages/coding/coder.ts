@@ -22,6 +22,7 @@ details[open] summary{margin-bottom:6px}
 <section><small>How it was done</small><part name="how"></part></section>
 {{#unchecked}}<section><small>Not checked</small><part name="unchecked"></part></section>{{/unchecked}}
 <section><part name="screens"></part></section>
+<section><small>If you approve</small><part name="yes"></part></section>
 {{#more}}<details><summary>See more</summary><part name="more"></part></details>{{/more}}
 `;
 
@@ -89,7 +90,7 @@ If a decision belongs to the User, say what happens today, what the choices are,
       owner: 'worker',
       instructions: `Do the approved work in the Ticket worktree. Then propose it as you would describe a pull request. If people see the change, use it in the real product and show screenshots.
 
-Keep the card short. The checks, the choices that matter and what Consequences will do go in See more, or in one page that it links.
+Keep the card short. The checks and the choices that matter go in See more, or in one page that it links.
 
 Say what you did not check. Keep the text in proportion to the work. Do not merge at this stage.`,
       structure: [
@@ -144,13 +145,21 @@ Say what you did not check. Keep the text in proportion to the work. Do not merg
           guidance: 'Only if the change can be seen: pictures of the real result.',
         },
         {
+          id: 'yes',
+          kind: 'text',
+          label: 'If you approve',
+          max_characters: 150,
+          guidance:
+            'One or two short sentences, in plain words: what a yes starts, and what it does not do yet. Example: "I merge it. It is not released yet." If nothing merges, say what happens instead. With No, say also what happens to the missing part, or that it stays as it is. Name no stage and no branch.',
+        },
+        {
           id: 'more',
           kind: 'text',
           label: 'See more',
           optional: true,
           max_characters: 800,
           guidance:
-            'At most six short lines: how you checked it and what Consequences will do. For more than that, give one link to an HTML or Markdown page. A fault, a decision or an untested thing never stands only here.',
+            'At most six short lines: how you checked it. For more than that, give one link to an HTML or Markdown page. A fault, a decision or an untested thing never stands only here.',
         },
       ],
       design: { html: IMPLEMENTATION_CARD },
