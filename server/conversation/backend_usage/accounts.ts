@@ -7,7 +7,12 @@ import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { list_machines } from '../../machines/data.ts';
 import { list_accounts } from '../../agent_accounts/index.ts';
-import { list_readings, read_account, type AccountKey } from '../account_readings/index.ts';
+import {
+  list_readings,
+  read_account,
+  type AccountKey,
+  type AccountReading,
+} from '../account_readings/index.ts';
 import { datetime_json } from '../snapshot/presentation.ts';
 import {
   MACHINE_UNAVAILABLE_DETAIL,
@@ -54,6 +59,15 @@ function plan_of(detail: string | null): string | null {
   return plan ? plan[0]!.toUpperCase() + plan.slice(1) : null;
 }
 
+/** An added account that has no login on this machine, or whose login nobody saw there yet. */
+function has_no_login(reading: AccountReading): boolean {
+  const { backend_key, account_id, figures, failure, card, snapshot } = reading;
+  if (account_id === backend_key || figures?.windows.length) return false;
+  if (snapshot?.identity?.status === 'unauthenticated') return true;
+  if (failure?.outcome === 'unauthenticated') return true;
+  return card.read_at === null && figures === null && failure?.outcome !== 'failed';
+}
+
 interface Building {
   account_key: string;
   backend_key: BackendInstanceId;
@@ -71,9 +85,15 @@ interface Building {
  */
 export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null): UsageAccounts {
   const machines = new Set(list_machines(sql).map((machine) => machine.machine_id));
+  const readings = list_readings(sql);
   const pairs = new Map(
-    list_readings(sql)
-      .filter((row) => row.figures || row.failure)
+    readings
+      .filter(
+        (row) =>
+          row.figures ||
+          row.failure ||
+          (has_no_login(row) && row.snapshot?.identity?.status === 'unauthenticated'),
+      )
       .map((row) => [usage_refresh_pair_key(row), row]),
   );
   for (const member of run?.members ?? []) {
@@ -100,10 +120,17 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
     }
     return value;
   };
+  const is_pending = (pair: AccountKey) => run?.pending.has(usage_refresh_pair_key(pair)) ?? false;
+  const without_login: AccountReading[] = [];
   for (const pair of pairs.values()) {
     const { machine_id, account: card, figures, failure, covered } = pair;
-    if (!machines.has(machine_id) || !covered) continue;
-    const pending = run?.pending.has(usage_refresh_pair_key(pair)) ?? false;
+    if (!machines.has(machine_id)) continue;
+    if (has_no_login(pair)) {
+      if (pair.abilities?.reports_allowance_usage) without_login.push(pair);
+      continue;
+    }
+    if (!covered) continue;
+    const pending = is_pending(pair);
     const current = entry(
       pair,
       card?.account_label ?? figures?.account_label ?? failure?.account_label ?? null,
@@ -116,10 +143,40 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
     if (failed_account !== current) current.failures.push(null);
     if (figures === null) continue;
     const owner = figures.account_label === null ? current : entry(pair, figures.account_label);
-    if (owner.figures === null || figures.observed_at > owner.figures.observed_at) {
+    const has_more = Boolean(figures.windows.length) && !owner.figures?.windows.length;
+    const has_less = !figures.windows.length && Boolean(owner.figures?.windows.length);
+    if (
+      owner.figures === null ||
+      has_more ||
+      (!has_less && figures.observed_at > owner.figures.observed_at)
+    ) {
       owner.figures = figures;
       if (figures.account_detail !== null) owner.detail = figures.account_detail;
     }
+  }
+  const elsewhere = new Set([
+    ...[...building.values()].flatMap((value) => [...value.account_ids]),
+    ...readings
+      .filter((row) => row.card.read_at !== null && !has_no_login(row))
+      .map((row) => row.account_id),
+  ]);
+  const nowhere = Map.groupBy(
+    without_login.filter(({ account_id }) => !elsewhere.has(account_id)),
+    ({ account_id }) => account_id,
+  );
+  for (const [account_id, places] of nowhere) {
+    const only = entry(places[0]!, null);
+    only.account_ids.add(account_id);
+    only.checking = places.some(is_pending);
+    for (const { failure, card, snapshot } of places)
+      if (failure !== null) only.failures.push(failure);
+      else if (card.read_at !== null && snapshot?.identity?.status === 'unauthenticated')
+        only.failures.push({
+          account_label: null,
+          outcome: 'unauthenticated',
+          detail: null,
+          failed_at: card.read_at,
+        });
   }
   const names_of = ({ backend_key, account_ids }: Building) => {
     const accounts = list_accounts(sql, backend_key);
@@ -141,7 +198,11 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
       account_label: value.account_label,
       account_names: names_of(value),
       plan: plan_of(value.detail),
-      observed_at: value.figures?.observed_at ?? null,
+      // The warning of a failure names the age of the figures, and here are none.
+      observed_at:
+        failed !== null && !value.figures?.windows.length
+          ? null
+          : (value.figures?.observed_at ?? null),
       windows: value.figures?.windows ?? [],
       checking: value.checking,
       failure: failed,

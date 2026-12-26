@@ -33,6 +33,10 @@ struct AgentAccounts: Decodable, Sendable {
     var removedAccounts: [Removed]? = nil
     var removalNotices: [RemovalNotice]? = nil
 
+    /// A removed machine has no page of its own, so its notices show on the page of each machine.
+    func notices(on machine: String, machines: [String]) -> [RemovalNotice] {
+        (removalNotices ?? []).filter { $0.machineName == machine || !machines.contains($0.machineName) }
+    }
     func of(_ program: String) -> [Account] { accounts.filter { $0.program == program } }
     func several(_ program: String) -> Bool { of(program).count > 1 }
 

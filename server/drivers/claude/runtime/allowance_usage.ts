@@ -55,7 +55,7 @@ export class ClaudeUsageAdapter implements BackendUsageAdapter {
     if (!object(answer.rate_limits))
       return result('failed', 'Claude could not refresh its usage. Try again.');
     const windows = claude_usage_windows(answer.rate_limits);
-    if (!windows.length)
+    if (!windows.length && !has_no_figures_yet(answer.rate_limits))
       return result(
         'failed',
         'Claude returned usage in a format Regular Staff does not understand.',
@@ -68,6 +68,27 @@ export class ClaudeUsageAdapter implements BackendUsageAdapter {
       windows,
     };
   }
+}
+
+/** Every limit is readable, and none has a reset time. This is a guess about an account that nobody used yet. */
+function has_no_figures_yet(rate_limits: Record<string, unknown>): boolean {
+  const list = (value: unknown) => (Array.isArray(value) ? value : []);
+  const limits = [
+    rate_limits.five_hour,
+    rate_limits.seven_day,
+    ...list(rate_limits.limits),
+    ...list(rate_limits.model_scoped),
+  ].filter((limit) => limit !== undefined);
+  return (
+    limits.length > 0 &&
+    limits.every(
+      (limit) =>
+        limit === null ||
+        (object(limit) &&
+          (percentage(limit.percent) ?? percentage(limit.utilization)) !== null &&
+          (limit.resets_at ?? limit.reset_at ?? null) === null),
+    )
+  );
 }
 
 function claude_limit_entry(value: unknown): BackendUsageWindow | null {

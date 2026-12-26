@@ -405,7 +405,12 @@ export type ItemSubmission = { envelope: QueuedEnvelope; sender_refusal?: string
 export type JsonObject = { [key: string]: JsonValue };
 export type JsonValue =
   boolean | number | string | JsonValue[] | { [key: string]: JsonValue } | null;
-export type KeptWork = { count: number; erase_error?: string; items: KeptWorkItem[] };
+export type KeptWork = {
+  account_folders?: AgentAccountFolder[];
+  count: number;
+  erase_error?: string;
+  items: KeptWorkItem[];
+};
 export type KeptWorkItem = { owner_id: string; path: string; reason: string };
 export type LeaseRefused = {
   error: JsonObject;

@@ -63,7 +63,9 @@ private struct BackendMachineList: View {
                 }
             }
     }
-    private var notices: [AgentAccounts.RemovalNotice] { store.agentAccounts?.removalNotices?.filter { $0.machineName == machine.name } ?? [] }
+    private var notices: [AgentAccounts.RemovalNotice] {
+        store.agentAccounts?.notices(on: machine.name, machines: store.machines.map(\.name)) ?? []
+    }
 
     var body: some View {
         List {
