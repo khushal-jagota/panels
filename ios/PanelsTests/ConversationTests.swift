@@ -538,6 +538,8 @@ struct StubUploads {
         await model.refresh(using: service, transcript: true)
         let grownReads = await service.liveReads
         XCTAssertEqual(grownReads, 2)
+        let starts = await service.liveStarts
+        XCTAssertEqual(starts, ["", "Live words"], "Text that grows is read from its end")
         let beforeOverlap = await service.requestedLenses.count
         await service.holdNextSnapshot()
         let first = Task { await model.refresh(using: service, transcript: true) }
@@ -549,6 +551,23 @@ struct StubUploads {
         let lenses = await service.requestedLenses
         XCTAssertEqual(lenses.suffix(2), [.full, .focus])
         XCTAssertEqual(lenses.count, beforeOverlap + 2)
+    }
+    /// The thread compares the full text of every row when the layout is another one.
+    func testNewsThatChangesNoShownRowKeepsTheThreadLayout() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub()
+        let reply = Self.item("reply", kind: "agent_message", text: "Shown")
+        await service.setSnapshot(Self.snapshot([reply]))
+        await model.refresh(using: service, transcript: true)
+        let layout = model.threadLayout, builds = model.projectionBuildCount
+        var step = Self.item("step", kind: "tool_call", text: "Hidden in Focus"); step["work_group_key"] = "group"
+        await service.setSnapshot(Self.snapshot([reply, step]))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertTrue(model.threadLayout === layout)
+        XCTAssertGreaterThan(model.projectionBuildCount, builds)
+        await service.setSnapshot(Self.snapshot([Self.item("reply", kind: "agent_message", text: "Changed")]))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertEqual(model.threadLayout.shown.map(\.text), ["Changed"])
     }
     func testTailFramesUpdateWindowWithoutReadingTranscript() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
@@ -2329,8 +2348,10 @@ private actor ConversationStub: ConversationServing {
     func releaseSnapshot() { held?.resume(); held = nil }
     var sideReadsFail = false
     func failSideReads() { sideReadsFail = true }
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String {
+    var liveStarts: [String] = []
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String) async throws -> String {
         liveReads += 1
+        liveStarts.append(start)
         if sideReadsFail { throw APIError(status: 409, message: "The live output changed.") }
         return "Live words"
     }

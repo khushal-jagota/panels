@@ -85,6 +85,19 @@ private struct ThreadEntry: Identifiable, Equatable {
     /// Under the last message that waits for the connection or sends a file.
     var wait: String? = nil
     let content: Content
+    /// The layout that the row and its steps come from.
+    var layout: ConversationThreadLayout? = nil
+
+    /// Two entries of one layout have the same row, so their long text needs no comparison.
+    static func == (old: Self, new: Self) -> Bool {
+        guard old.id == new.id, old.gap == new.gap, old.wait == new.wait else { return false }
+        if let layout = old.layout, layout === new.layout,
+           case .row(_, _, let oldUnknown, let oldNote, let oldHandoff, let oldReadOnly, let oldLens) = old.content,
+           case .row(_, _, let unknown, let note, let handoff, let readOnly, let lens) = new.content {
+            return oldUnknown == unknown && oldNote == note && oldHandoff == handoff && oldReadOnly == readOnly && oldLens == lens
+        }
+        return old.content == new.content
+    }
 }
 
 struct ConversationThread: View {
@@ -193,7 +206,7 @@ struct ConversationThread: View {
                                  wait: wait?.row == row.id ? wait?.words : nil, content: .row(
                 row, steps: layout.steps[row.id] ?? [],
                 activityUnknown: showsActivity && unknown,
-                note: note(row), handoff: reduceMotion ? nil : layout.bubbleTurn[row.id], readOnly: readOnly, lens: model.lens)))
+                note: note(row), handoff: reduceMotion ? nil : layout.bubbleTurn[row.id], readOnly: readOnly, lens: model.lens), layout: layout))
         }
         if model.status?.stoppedWithoutEnding == true, !model.rows.contains(where: { $0.body?.kind == "turn_stopped" }) {
             entries.append(.init(id: "~stopped", gap: 16, content: .stopped))

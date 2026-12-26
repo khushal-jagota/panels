@@ -815,6 +815,13 @@ struct ConversationTailWaits {
     private var liveConversationID: String?
     private var liveReference: ConversationBodyReference?
 
+    private struct LayoutInput: Equatable {
+        let rows: [ConversationRow]
+        let lens: ConversationLens
+        let openedTurns: [Int: String]
+        let backgroundKey: String?
+    }
+    @ObservationIgnored private var projectedLayoutInput: LayoutInput?
     @ObservationIgnored private var projectedLayout = ConversationThreadLayout(rows: [], lens: .focus)
     @ObservationIgnored private var projectedCommandNames: [String: String] = [:]
     @ObservationIgnored private var projectedTurnDurations: [String: Double] = [:]
@@ -836,8 +843,12 @@ struct ConversationTailWaits {
         for item in items where item.kind == "turn" {
             if let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
         }
-        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens, openedTurns: openedTurns,
-                                                   backgroundKey: backgroundTurnKey(lastKnownStatus))
+        let input = LayoutInput(rows: projectedRows, lens: lens, openedTurns: openedTurns, backgroundKey: backgroundTurnKey(lastKnownStatus))
+        // The thread compares its rows by their layout, so rows that did not change keep it.
+        if input != projectedLayoutInput {
+            projectedLayoutInput = input
+            projectedLayout = ConversationThreadLayout(rows: input.rows, lens: input.lens, openedTurns: input.openedTurns, backgroundKey: input.backgroundKey)
+        }
         var names: [String: String] = [:], durations: [String: Double] = [:]
         var lastCommand: String?
         for item in items {
@@ -1562,8 +1573,10 @@ struct ConversationTailWaits {
         guard liveTextRead == nil else { liveTextAgain = true; return }
         guard !(id == liveConversationID && output.reference == liveReference && liveRow != nil) else { return }
         let generation = readerGeneration
+        // Text of one version only grows, so only its new part is read.
+        let start = liveRow?.text ?? ""
         liveTextRead = Task { [weak self] in
-            let text = try? await service.conversationLiveText(id, reference: output.reference)
+            let text = try? await service.conversationLiveText(id, reference: output.reference, after: start)
             guard let self else { return }
             self.liveTextRead = nil
             let again = self.liveTextAgain
