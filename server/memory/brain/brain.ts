@@ -32,7 +32,6 @@ import {
   DATABASE_FILES_STOP_SECONDS,
   FIRST_START_BYTES,
   LATER_START_BYTES,
-  NOTES_FOLDER,
   PROGRAMS_STOP_SECONDS,
   RESTART_WAITS_SECONDS,
   START_LIMIT_SECONDS,
@@ -491,7 +490,8 @@ export class Brain {
       [CLAIMS_SWITCH]: String(settings.suggests_claims),
       'cycle.propose_takes.types': JSON.stringify(CLAIM_PAGE_TYPES),
       'agent.use_gateway_loop': 'true',
-      'dream.patterns.source_slug_prefix': NOTES_FOLDER,
+      // Nothing checks a theme page against the words of the User.
+      'dream.patterns.enabled': 'false',
       'cycle.timezone': settings.time_zone,
       'search.reranker.enabled': String(settings.search?.service === 'voyage'),
       ...(settings.search?.service === 'voyage' && {
