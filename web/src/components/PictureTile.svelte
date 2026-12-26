@@ -3,7 +3,7 @@
   import { readSvgPicture } from "../lib/chatMediaPreview";
   import type { MediaSize } from "../lib/mediaFrame";
   import type { StripItem } from "../lib/mediaViewer.svelte";
-  import type { PictureBox } from "../lib/pictureStrip";
+  import type { PictureBox } from "../lib/pictureSize";
   import FileWait from "./FileWait.svelte";
   import ChatMediaImage from "./conversation/ChatMediaImage.svelte";
 
