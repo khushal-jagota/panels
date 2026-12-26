@@ -24,10 +24,9 @@ import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineHttpClient } from '../transport/http.ts';
 import { KeptWorkSearch } from './kept_work.ts';
 import { erase_contents, finish_erase, plan_erase } from './erase.ts';
+import { LOOK_AGAIN_SECONDS, remove_added_accounts, type AddedAccountsState } from './sign_out.ts';
 import { order_removal, removal_order, type RemovalOrder } from './order.ts';
 
-/** A person pushes or copies the work in this time, so the removal looks again. */
-const LOOK_AGAIN_SECONDS = 600;
 const RETRY_SECONDS = 30;
 const NOTHING: KeptWork = { items: [], count: 0 };
 const HALF_REMOVED =
@@ -47,6 +46,7 @@ export interface RemovalState {
   order?: RemovalOrder;
   /** The machine's key is gone or about to go, so no server can answer any more. */
   finishing?: boolean;
+  added_accounts?: AddedAccountsState;
 }
 
 /** True when the saved server itself says it now. Null when this answer decides nothing. */
@@ -150,6 +150,17 @@ export async function remove_once(
       await unlink(paths.removal_order);
       return 'known_again';
     }
+    state.added_accounts = await remove_added_accounts(
+      {
+        ...erase_options,
+        panels_server_url: options.panels_server_url,
+        worker_supervision: supervision,
+      },
+      state.added_accounts,
+    );
+    const { work, problem } = state.added_accounts.left;
+    if (problem !== undefined)
+      console.warn('An added account could not leave:', failure_detail(problem));
     if (!order.erasing) {
       outbox = await OutboxStore.open(
         paths.spool,
@@ -185,12 +196,17 @@ export async function remove_once(
         }),
         git: { children: one_shot_children, environment },
         server: () => link.current(),
+        in_login_folders: work,
       }).find(signal);
-      await client.report_kept_work(kept, signal);
+      await client.report_kept_work(
+        problem === undefined ? kept : { ...kept, erase_error: erase_failure(problem) },
+        signal,
+      );
       if (kept.count) {
         log_kept_work(kept);
         return 'kept';
       }
+      if (problem !== undefined) return 'failed';
       await outbox.stop(stop_options);
       await outbox.settled();
       outbox = undefined;
@@ -201,6 +217,7 @@ export async function remove_once(
     }
     const plan = state.order!.erasing!;
     try {
+      if (problem !== undefined) throw problem;
       await erase_contents(erase_options, plan, link.current());
     } catch (error) {
       signal.throwIfAborted();

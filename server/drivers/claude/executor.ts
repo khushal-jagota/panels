@@ -13,9 +13,11 @@ import {
   create_claude_status,
   read_claude_auth_freshness,
 } from './runtime/status.ts';
+import { a_logout_can_end_a_login_of } from './runtime/login.ts';
 import { read_claude_usage } from './runtime/usage.ts';
 
 export const claude_executor: ExecutorDriver = {
+  can_share_a_login: a_logout_can_end_a_login_of,
   child_factory(host) {
     return create_claude_backend_child_factory(
       {
@@ -61,6 +63,7 @@ export const claude_executor: ExecutorDriver = {
               throw error;
             }
           }),
+        environment: host.environment,
         read_freshness: auth_paths === null ? null : () => read_claude_auth_freshness(auth_paths),
       }),
     };

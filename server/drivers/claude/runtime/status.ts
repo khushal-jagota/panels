@@ -86,6 +86,7 @@ export function read_claude_auth_freshness(paths: ClaudeAuthPaths): string {
 
 export function create_claude_status(sources: {
   readonly catalog: ClaudeModelCatalogSource | null;
+  readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly read_freshness?: (() => string | null) | null;
 }): DriverStatus {
   const read_catalog = claude_catalog_reader(sources.catalog);
@@ -97,7 +98,7 @@ export function create_claude_status(sources: {
         {
           driver_kind: claude_driver.driver_kind,
           manifest: claude_manifest,
-          read_identity: read_claude_identity,
+          read_identity: (outcome) => read_claude_identity(outcome, sources.environment),
           read_catalog,
         },
         context,

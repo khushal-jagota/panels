@@ -47,6 +47,7 @@ export const factory_droid_driver: AgentDriver<null> = {
       keeps_running: true,
     },
     sign_out: { kind: 'acp', arguments: ['exec', '--output-format', 'acp-daemon'] },
+    // No `removal_sign_out`: nobody proved that this logout keeps the shared key of the keychain.
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {
