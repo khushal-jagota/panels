@@ -742,10 +742,11 @@ export function attempt_interrupted(
   turn_number: number,
   reason: string,
   now: number,
+  options: { in_a_row?: boolean } = {},
 ): number | undefined {
   const row = following(tx, attempt_id, turn_number);
   if (row === null) return;
-  return interrupt(tx, row, reason, now);
+  return interrupt(tx, row, reason, now, options);
 }
 
 function interrupt(
@@ -753,8 +754,9 @@ function interrupt(
   row: AttemptRow,
   reason: string,
   now: number,
+  { in_a_row = true }: { in_a_row?: boolean } = {},
 ): number | undefined {
-  const resumes = resume_count(tx, row.attempt_id);
+  const resumes = in_a_row ? resume_count(tx, row.attempt_id) : 0;
   if (resumes >= MAX_RESUMES_IN_A_ROW) {
     fail(
       tx,
@@ -801,9 +803,10 @@ export function command_interrupted(
   attempt_id: number,
   reason: string,
   now: number,
+  options: { in_a_row?: boolean } = {},
 ): void {
   const row = running_command_attempt(tx, attempt_id);
-  if (row !== null) interrupt(tx, row, reason, now);
+  if (row !== null) interrupt(tx, row, reason, now, options);
 }
 
 /**

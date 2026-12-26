@@ -21,6 +21,7 @@ export function worker_step_blocker(
   ticket: Ticket,
   options: ReadinessOptions,
 ): string | null {
+  if (ticket.manager_archived_at !== null) return 'the Manager of the Ticket is archived';
   if (ticket.is_backlogged) return 'the Ticket is backlogged';
   if (!locale_configuration.can_execute_machine(ticket.machine_id, sql)) {
     return locale_configuration.machine_unavailable_reason(ticket.machine_id, sql);
@@ -43,7 +44,11 @@ export function worker_step_is_due(
   ticket: Ticket,
   options: ReadinessOptions,
 ): boolean {
-  return !ticket.is_backlogged && due_step_blocker(sql, ticket, options) === null;
+  return (
+    ticket.manager_archived_at === null &&
+    !ticket.is_backlogged &&
+    due_step_blocker(sql, ticket, options) === null
+  );
 }
 function due_step_blocker(sql: ReadSql, ticket: Ticket, options: ReadinessOptions): string | null {
   if (stage_definition(options.worker_type_definition, ticket.stage).is_terminal) {
