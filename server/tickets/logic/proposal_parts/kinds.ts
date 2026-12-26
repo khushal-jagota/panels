@@ -27,7 +27,7 @@ const ASK_IN_HTML = `To ask the User for choices or text, put the fields in <for
 Buttons with the same name are one choice: <button name="Layout" value="Tabs">Tabs</button>. For a control of your own, keep its value in a hidden field, and draw it again when that field gets a change event.
 The answers come back under the note of the decision. Add no send or copy button, and give a whole page a <title>.`;
 
-const PAGE_LINKS = `A link to a page of Regular Staff opens that page when the User presses it: <a href="#/workspace/TICKET_ID">, <a href="#/workspace/manager/MANAGER_ID">, #/review or #/settings. A script cannot open it. The iPhone app does not open it yet.`;
+const PAGE_LINKS = `A link to a page of Regular Staff opens that page when the User presses it: <a href="#/workspace/TICKET_ID">, <a href="#/workspace/manager/MANAGER_ID">, #/review or #/settings. A script cannot open it. The iPhone app opens it after its next update.`;
 
 const HTML_HELP = `HTML, shown straight on the card, in light and dark. Write it here, or give one file: @artifacts/name.html
 Scripts work, but it cannot reach Regular Staff. Put everything inside it, also pictures and scripts, because it cannot see your files.
@@ -55,6 +55,8 @@ export function part_rule(part: ProposalPart): string {
         : 'Words and Markdown links only.';
     case 'anything':
       return `Text, pictures, films and HTML, in any mix. HTML in the text shows live. Show a file with ![Name](artifacts/page.html), also a picture or a film.\n${ASK_IN_HTML}`;
+    case 'draft':
+      return `The ID of a saved email. Save the email first, with its files: \`panels service draft gmail send_email --input-json email.json\`. For a reply use reply_to_thread. Write plain text, without isHtml. Nothing goes out: the User reads the email in the proposal and presses Send. Never send it yourself. To change it, save a new one and file its ID.`;
     case 'number':
       return `One number${part.unit ? `, in ${part.unit}` : ''}, with no words.`;
     case 'choice':
@@ -138,6 +140,7 @@ const good = (value: PartValue): PartReading => ({ value, problems: [] });
 export function read_part(part: SimplePart, text: string, find: FindReference): PartReading {
   switch (part.kind) {
     case 'anything':
+    case 'draft':
       return good(text);
     case 'text': {
       const length = [...text].length;

@@ -29,6 +29,8 @@ enum NotificationDestination: Equatable, Sendable {
     case ticket(String)
     case orchestrator(String)
     case chief
+    /// Only a link leads here.
+    case settings
 }
 
 struct NotificationOpen: Equatable, Sendable {

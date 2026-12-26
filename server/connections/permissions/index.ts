@@ -3,6 +3,7 @@
  * blocked or wait. Only an answer of this module makes a permit, and nothing reaches a service
  * without one. The choices, the switch, script approvals, cards and Undo stay in here.
  */
+import type { DraftBlockKind } from '../../shared/draftProposal.ts';
 import { randomUUID } from 'node:crypto';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
@@ -133,6 +134,12 @@ export interface PermissionsRuntime {
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 
 const NOT_A_PERMIT = 'A connection permit was not made here or was used before.';
+/** Why a press on Send does nothing now. The draft stays. */
+export interface DraftBlock {
+  readonly reason: string;
+  /** `checking` is after a backup came back. */
+  readonly kind: DraftBlockKind;
+}
 
 export class Permissions {
   private readonly runtime: PermissionsRuntime;
@@ -212,6 +219,33 @@ export class Permissions {
           effect: 'unknown',
         },
     );
+  }
+  /** Why a draft cannot go out now. No choice, no switch and no approval lets one go by itself. */
+  draft_block(sql: ReadSql, account_id: string, tool: AskedTool): DraftBlock | null {
+    const decision = decide(data.read_facts(sql, account_id), {
+      actions: [tool],
+      input: {},
+      script: null,
+    });
+    return decision.state === 'blocked'
+      ? { reason: decision.reason, kind: decision.signed_out ? 'signed_out' : 'off' }
+      : null;
+  }
+  /** The press of the User on Send is the approval of this one draft. */
+  permit_for_draft(
+    ctx: RequestContext,
+    { account_id, tool }: { account_id: string; tool: AskedTool },
+    input: Input,
+    made_for: MadeFor,
+  ): Permit {
+    if (ctx.principal.kind !== 'owner')
+      throw new PlannerError('agent_forbidden', 'Only the User can send this.');
+    const block = this.runtime.database.read((sql) => this.draft_block(sql, account_id, tool));
+    if (block) throw invalid(block.reason);
+    return this.valid(this.permit(account_id, [tool.tool], input), made_for);
+  }
+  is_unused(permit: Permit): boolean {
+    return this.permits.has(permit);
   }
   /** The part that opens a login compares this with the login that the account has then. */
   made_for(permit: Permit): MadeFor | null {

@@ -21,7 +21,7 @@
       "PanelsReviewUITests :: PanelsReviewUITests/ReviewMessagesTests.swift :: testFirstTapReplyWhileUnreadRefreshWaits": "Prove tapping Reply once leaves its real card before a held unread request completes.",
       "PanelsReviewUITests :: PanelsReviewUITests/ReviewQueueScreensTests.swift :: testCardsNeverReadActOffline": "Prove real offline question and permission controls replay once from a saved card with no conversation read.",
       "PanelsReviewUITests :: PanelsReviewUITests/ShareTargetTests.swift :: testShareAPhotoAVideoAndALink": "Prove the real system share sheet launches the extension and accepts a photo, video and link.",
-      "PanelsReviewUITests :: PanelsReviewUITests/SidebarNavigationTests.swift :: testDestinationsBackSwipeAndOneComposer": "Prove that Copy and a drag on a card leave the page intact, edge and Back gestures work, Back preserves the open checklist item, and the Chief editor survives destination switches.",
+      "PanelsReviewUITests :: PanelsReviewUITests/SidebarNavigationTests.swift :: testDestinationsBackSwipeAndOneComposer": "Prove that Copy and a drag on a card leave the page intact, edge and Back gestures work, Back preserves the open checklist item, a real touch on a button in HTML presses it without a question, and the Chief editor survives destination switches.",
       "PanelsReviewUITests :: PanelsReviewUITests/SidebarNavigationTests.swift :: testReviewSelectionClearsRetainedArtifactPath": "Prove the Sidebar and a synthetic notification clear a retained native artifact route instead of reopening it.",
       "PanelsReviewUITests :: PanelsReviewUITests/TextSelectionTests.swift :: testCopyTextWithoutLosingNavigation": "Prove OS Copy and Paste coexist with Review swipes, safe draft dismissal, in-app attachments and conversation-row navigation.",
       "PanelsReviewUITests :: PanelsReviewUITests/UpdateFlowTests.swift :: testUpdateCardAndTargetedRetry": "Prove the native restart cover restores after an actual listener loss and the retry targets one machine.",
@@ -29,7 +29,7 @@
     }
   },
   "chromium": {
-    "limit": 64,
+    "limit": 65,
     "cases": {
       "action_buttons.spec.ts :: only a press of a person on a button that an agent drew does its action, once": "Prove that agent HTML in a sealed frame cannot press its own button or open its own link to a page of the app in a real browser: only the browser marks an event as trusted and gives the click count of a pointer, and only it sends both clicks of a double click. Prove that a press on a picture in a card that an author drew opens it over the page: the picture keeps its width in the real layout of the frame, and the press crosses the frame.",
       "agent_text.spec.ts :: test_agent_text_reads_as_written_in_focus_and_full": "Prove live agent text reaches the expected renderer and that the browser preserves links and both lenses.",
@@ -52,6 +52,7 @@
       "conversation_signals.spec.ts :: test_exact_conversation_signals_cross_runtime_stream_and_surfaces": "Prove runtime events cross the real socket and update the browser surfaces that display those signals.",
       "conversation_video_upload.spec.ts :: test_video_upload_early_send_and_native_range_playback": "Prove real upload admission and Chromium range playback while a video is still in the send path.",
       "desktop_sidebar_drag.spec.ts :: the Mac sidebar button stays outside the drag region when the sidebar closes": "Prove Chromium hit testing excludes the Mac Sidebar button from the drag region when the panel closes.",
+      "draft_send.spec.ts :: an email leaves on a press of Send and never on a key": "Prove that only a real press sends the email of a proposal, one time, and that no shortcut does. Prove that characters without a shape stand on the card as codes and that a long file name wraps in the real layout.",
       "driver_marks.spec.ts :: test_driver_marks_load_from_the_live_server_routes": "Prove Chromium accepts the live icon headers both for image tags and for the composer CSS mask.",
       "live_update.spec.ts :: test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_again": "Prove a sustained socket drop shows one warning, that several Review decisions made in it wait and each go once after automatic reconnection, and that the same page receives a later title change. Check that the same sidebar exposes machine retry after a reload without a transient success cover and shows success after the target arrives.",
       "live_update.spec.ts :: test_composing_survives_a_change_to_the_same_ticket": "Prove a live same-ticket change keeps the browser editor and its draft in place.",
@@ -109,7 +110,7 @@
     }
   },
   "server": {
-    "limit": 1668
+    "limit": 1674
   },
   "web": {
     "limit": 943
