@@ -1,12 +1,20 @@
 import { SvelteMap } from "svelte/reactivity";
 import script from "../../../assets/htmlAnswers.js?raw";
 import type { PendingTicketProposal } from "./types";
+import { READ_MS } from "./seenAnswers";
 import { watchFrameDocuments } from "./framePage";
 import { answerLines, answersChanged, answersText, readAnswersMessage, type AnswerFields, type PageAnswers } from "./htmlAnswers";
 
 type Pages = Record<string, PageAnswers>;
 const PREFIX = "panels:html-answers:";
 const shown = new SvelteMap<string, Pages>();
+
+/** The page of an agent that asks first changed its answers, so the person gets time to read them. */
+const waiting = new SvelteMap<string, ReturnType<typeof setTimeout>>();
+function waitToRead(scope: string): void {
+  clearTimeout(waiting.get(scope));
+  waiting.set(scope, setTimeout(() => waiting.delete(scope), READ_MS));
+}
 
 /** The answers in all HTML of one proposal. They go with its decision. */
 export const proposalAnswers = (ticketId: string, proposal: Pick<PendingTicketProposal, "field" | "created_at">): string =>
@@ -30,18 +38,18 @@ export function forgetAnswers(scope: string): void {
 }
 
 /** What goes to the agent from one proposal, or from one page of it. */
-export function answersIn(scope: string, page?: string): { text: string; count: number; changed: boolean; sent?: string } {
+export function answersIn(scope: string, page?: string): { text: string; count: number; changed: boolean; waits: boolean; sent?: string } {
   const all = pagesOf(scope);
   const pages = page === undefined ? Object.values(all) : all[page] ? [all[page]] : [];
-  return { text: answersText(pages), count: pages.reduce((sum, one) => sum + answerLines(one).length, 0), changed: pages.some(answersChanged), sent: pages[0]?.sent };
+  return { text: answersText(pages), count: pages.reduce((sum, one) => sum + answerLines(one).length, 0), changed: pages.some(answersChanged), waits: waiting.has(scope), sent: pages[0]?.sent };
 }
 export function answersSent(scope: string, page: string, sent: string): void {
   const pages = pagesOf(scope);
   if (pages[page]) keep(scope, { ...pages, [page]: { ...pages[page], sent } });
 }
 
-/** Take one message of a page. False when it is about something else. */
-export function hearAnswers(scope: string, page: string, name: string, data: unknown, reply: (message: object) => void): boolean {
+/** Take one message of a page. False when it is about something else. A closed page is of an agent that asks first. */
+export function hearAnswers(scope: string, page: string, name: string, data: unknown, reply: (message: object) => void, closed = false): boolean {
   const message = readAnswersMessage(data);
   if (!message) return false;
   const { first, part, title, fields, initial, form, hidden } = message;
@@ -51,6 +59,7 @@ export function hearAnswers(scope: string, page: string, name: string, data: unk
   const before = pages[key]?.form === form ? pages[key] : undefined;
   const kept: AnswerFields | null = first ? before?.fields ?? null : null;
   keep(scope, { ...pages, [key]: { title: title.trim() || name, fields: kept ?? fields, initial, form, hidden, sent: before?.sent } });
+  if (closed && answersText(Object.values(pages)) !== answersIn(scope).text) waitToRead(scope);
   if (first) reply({ panels: "fill", fields: kept, part });
   return true;
 }
@@ -62,6 +71,7 @@ export function watchFileAnswers(frame: HTMLIFrameElement, scope: () => string, 
   let page = "";
   let name = "";
   let early: unknown = null;
+  let closed = false;
   const stop = watchFrameDocuments(frame, () => {
     const inside = frame.contentDocument;
     const address = new URL(inside ? inside.URL : frame.src, location.href);
@@ -76,12 +86,14 @@ export function watchFileAnswers(frame: HTMLIFrameElement, scope: () => string, 
     run.remove();
   });
   function hear({ source, data }: MessageEvent): void {
-    if (source !== frame.contentWindow || !page) return;
+    if (source !== frame.contentWindow) return;
+    if (data?.panels === "closed") closed = true;
+    if (!page) return;
     if (!scope()) early = data;
     else take(data);
   }
   function take(data: unknown): void {
-    if (hearAnswers(scope(), page, name, data, (message) => frame.contentWindow?.postMessage(message, "*"))) at(page);
+    if (hearAnswers(scope(), page, name, data, (message) => frame.contentWindow?.postMessage(message, "*"), closed)) at(page);
   }
   addEventListener("message", hear);
   return {
