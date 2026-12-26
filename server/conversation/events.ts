@@ -781,8 +781,7 @@ export class ProposalFiledEventPayload {
   readonly ticket_id: string;
   readonly ticket_title: string;
   readonly field_label: string;
-  /** Its whole text at the filing, for a later message about it. No page shows it from here. Older
-   *  events do not have it, and null says that it was not kept. */
+  /** Its whole text at the filing. Older events do not have it, and null says that it was not kept. */
   readonly text?: string | null;
   constructor(values: {
     ticket_id: string;
