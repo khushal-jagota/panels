@@ -27,6 +27,7 @@ import {
 import type { ReleaseExecution } from './contracts.ts';
 import {
   GLIBC_LIBRARIES,
+  MINIMUM_GLIBC,
   MINIMUM_NODE_VERSION,
   RuntimeContractError,
   SUPPORTED_CPU_FEATURES,
@@ -41,6 +42,7 @@ import {
   read_dynamic,
   read_elf,
 } from './native/elf.ts';
+import { at_least } from './logic/host.ts';
 import {
   copied_component,
   copy_with_metadata,
@@ -50,7 +52,6 @@ import {
 } from './native/providers.ts';
 import {
   GLIBC_INTERPRETER,
-  MAXIMUM_GLIBC,
   NATIVE_TOOL_SECONDS,
   PRIVATE_LIBRARY_DIRECTORY,
 } from './native/configuration.ts';
@@ -208,14 +209,10 @@ export async function complete_node_runtime(
     const versions = [
       ...new Set([...version_notes.matchAll(/\bGLIBC_(\d+\.\d+)\b/g)].map((match) => match[1])),
     ].sort();
-    if (
-      !inactive &&
-      versions.some((version) => {
-        const [major, minor] = version.split('.').map(Number);
-        return major > MAXIMUM_GLIBC[0] || (major === MAXIMUM_GLIBC[0] && minor > MAXIMUM_GLIBC[1]);
-      })
-    )
-      throw new RuntimeContractError(`ELF exceeds supported glibc 2.39 boundary: ${name}`);
+    if (!inactive && versions.some((version) => !at_least(MINIMUM_GLIBC, version)))
+      throw new RuntimeContractError(
+        `ELF exceeds supported glibc ${MINIMUM_GLIBC} boundary: ${name}`,
+      );
     drafts.set(path, {
       path: name,
       format: 'ELF',
@@ -307,6 +304,7 @@ export async function complete_node_runtime(
     system: 'linux',
     architecture: 'x86_64',
     platforms: SUPPORTED_PLATFORMS.map((platform) => ({ ...platform })),
+    minimum_glibc: MINIMUM_GLIBC,
     node_major: 22,
     minimum_node_version: MINIMUM_NODE_VERSION,
     cpu_features: [...SUPPORTED_CPU_FEATURES],

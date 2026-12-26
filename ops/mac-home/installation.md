@@ -20,10 +20,10 @@ On an Apple Silicon Mac, the Regular Staff app can set up the home with no termi
 
 ## Install with one command
 
-The server release carries its own Node. The command needs only Python 3.11.8 or newer, which Ubuntu 24.04 and Debian 13 have. The Mac requires macOS 15 or newer.
-Linux requires x86_64, an active systemd user manager, and 5 GB of free disk.
-An install needs the 1 GiB that the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
-On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. It turns on lingering just before the installation. If the system does not allow that, setup gives the command for it.
+The server release carries its own Node. The command needs only Python 3.11.8 or newer. The Mac requires macOS 15 or newer.
+Linux requires x86_64, glibc 2.39 or newer, and an active systemd user manager. The name of the system stops nobody. We test Ubuntu 24.04 and 26.04, Debian 13, Fedora 44 and 45, and Mint 22. On a system that is not one of these and is not built on one of these Ubuntu or Debian versions, setup says that we did not test it, and goes on.
+An install needs free disk of 1 GiB, which the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
+On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. The installer turns on lingering before it writes anything. If the system does not allow that, setup gives the command for it.
 
 Mac release jobs use bundled tools, resolved provider CLI directories, common user bins, and standard system directories.
 The bundled Node directory precedes provider directories.
@@ -111,8 +111,8 @@ step 4 below for you. Run it as root, or with sudo:
 curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
 ```
 
-The server must run a Linux distribution that the release supports, today Debian 13 or
-Ubuntu 24.04. The script makes a `panels` user with lingering and installs the home as that
+The server must have glibc 2.39 and Python 3.11.8 or newer, for example Debian 13 or Ubuntu 24.04.
+A server without `apt-get`, such as Fedora, must also have `git` and cron already. The script makes a `panels` user with lingering and installs the home as that
 user. If that user cannot run `git`, the script installs it from the distribution's own packages.
 It installs Tailscale with Tailscale's own script and runs `tailscale up`. Open the sign-in
 address that it prints, and sign in as the owner.
