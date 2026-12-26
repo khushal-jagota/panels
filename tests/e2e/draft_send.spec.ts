@@ -35,7 +35,32 @@ test('an email leaves on a press of Send and never on a key', async ({ serverFac
 
   // The email goes out and no answer comes back.
   const phone = await (await newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  // Characters that a screen does not show stand on the card as their codes, and a long file name keeps its end.
+  const long = `${'plan-of-the-new-garden-room-'.repeat(5)}\u202Efdp.exe`;
+  await phone.route(/\/drafts\/[^/]+(\/earlier)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return await route.fallback();
+    if (route.request().url().endsWith('/earlier'))
+      return await route.fulfill({ json: { message: { from: 'Mo\u3164 <mo@shop.example>', at: null, text: 'Yes\u200B\nthanks' } } });
+    const response = await route.fetch();
+    const view = await response.json();
+    Object.assign(view.content, {
+      ...{ from: { name: null, address: 'a\u034F@b.example' }, to: [{ name: 'Jo\u3164', address: 'jo\u034F@shop.example' }] },
+      ...{ subject: 'Hi \u202Ereh', body: 'One\u{E0041}\n\u{1F469}\u200D\u{1F4BB} two', is_reply: true },
+      ...{ files: [{ index: 0, name: long, byte_count: 2_000 }], other: [{ name: 'x\u200B', value: 'y\u2066' }] },
+    });
+    await route.fulfill({ response, json: view });
+  });
   await phone.goto(`${server.base}/#/ticket/${unanswered}`);
+  const email = phone.locator('[data-email-draft]');
+  await expect(email.locator('summary')).toContainText('Mo[U+3164]', { timeout: WAIT_MS });
+  const shown = (await email.evaluate((node) => node.textContent))!;
+  for (const words of [
+    ...['from a[U+034F]@b.example', 'Jo[U+3164] jo[U+034F]@shop.example', 'Hi [U+202E]reh'],
+    ...['One[U+E0041]\n\u{1F469}\u200D\u{1F4BB} two', long.replace('\u202E', '[U+202E]')],
+    ...['x[U+200B] y[U+2066]', 'Yes[U+200B]\nthanks'],
+  ])
+    expect(shown).toContain(words);
+  expect(await email.locator('.file b').evaluate((name) => name.scrollWidth <= name.clientWidth)).toBe(true);
   await phone.locator('[data-draft="send"]').click({ timeout: WAIT_MS });
   const status = phone.locator('[data-draft-state="unknown"]');
   await expect(status).toContainText('Nobody knows if this went out.', { timeout: WAIT_MS });
