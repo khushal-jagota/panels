@@ -11,17 +11,17 @@ final class MemoryTests: XCTestCase {
     // Risk: the app shows the feature although the home hides it, or on a home that has no such feature.
     @MainActor func testOnlyAHomeThatShowsTheFeatureBringsItToTheApp() async {
         for (name, shown) in [("older", false), ("hidden", false), ("shown", true)] {
-            let memory = home(name).memory
+            let store = home(name), memory = store.memory
             XCTAssertFalse(memory.isShown, "Nothing shows before the home answers")
             await memory.meta.refreshNow()
             XCTAssertNotNil(memory.meta.value, name)
-            XCTAssertEqual(memory.isShown, shown, name)
+            XCTAssertEqual(store.memory.isShown, shown, name)
         }
     }
 
     // Risk: two fast changes reach the home together, and the older one is saved last.
     @MainActor func testTwoFastChangesEndWithTheNewerOne() async throws {
-        let memory = home("shown").memory
+        let store = home("shown"), memory = store.memory
         await memory.page.refreshNow()
         XCTAssertEqual(memory.view?.choices?.daysBetweenNights, 1)
         async let first: Void = memory.change(.choices(.init(daysBetweenNights: 7)))
@@ -29,7 +29,7 @@ final class MemoryTests: XCTestCase {
         async let second: Void = memory.change(.choices(.init(daysBetweenNights: 2)))
         _ = try await (first, second)
         XCTAssertEqual(MemoryHomeStub.saved, [7, 2])
-        XCTAssertEqual(memory.view?.choices?.daysBetweenNights, 2)
+        XCTAssertEqual(store.memory.view?.choices?.daysBetweenNights, 2)
     }
 
     // Risk: a reason or a setup step of a newer home breaks the page, or shows no words.

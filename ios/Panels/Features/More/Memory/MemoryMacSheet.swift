@@ -78,7 +78,7 @@ struct MemoryMacSheet: View {
                 }.tint(PanelsTheme.text)
             }.modifier(ConnectWell())
             if source == .imessage { say("Messages come from one Mac only.") }
-            wide("Continue", connect)
+            wide("Continue", press: connect)
         } else if kind == "ready" {
             head("\(source.name) is connected", "All your agents can read it.")
             say(view?.choices?.enabled == true ? "Self-improving staff now learns from it." : "Self-improving staff will learn from it after you turn it on.")
@@ -89,17 +89,17 @@ struct MemoryMacSheet: View {
         } else if kind == "failed" {
             head("\(source.name) is not connected", mac)
             Text(chosen?.state.reason ?? "").font(.subheadline).foregroundStyle(PanelsTheme.error).textSelection(.enabled)
-            wide("Try again", connect)
+            wide("Try again", press: connect)
         } else if kind == "not_asked" {
             head("Connect Apple Contacts", "macOS asks for it")
             opensOnTheMac
             wait("Answer on \(mac).")
-            wide("Ask again", .plain, allow)
+            wide("Ask again", .plain, press: allow)
         } else if kind == "no_access", opened {
             head("Allow it on \(mac)", "Goes on when GBrain Helper is on")
             opensOnTheMac
             wait("Turn on GBrain Helper.")
-            wide("Open System Settings again", .plain, allow)
+            wide("Open System Settings again", .plain, press: allow)
         } else if kind == "no_access" {
             if source == .imessage {
                 head("Allow it on \(mac)", "macOS keeps your messages locked")
@@ -110,7 +110,7 @@ struct MemoryMacSheet: View {
                 say("On \(mac), turn on **GBrain Helper** in System Settings, under Contacts.")
             }
             opensOnTheMac
-            wide("Open System Settings", allow)
+            wide("Open System Settings", press: allow)
             if source == .contacts { wide("Not now", .quiet) { dismiss() } }
         } else {
             head("Connect \(source.name)", mac)
@@ -134,7 +134,7 @@ struct MemoryMacSheet: View {
     private func wait(_ words: String) -> some View {
         HStack(spacing: PanelsTheme.Space.sm) { RingSpinner(size: .small); Text(words).font(.subheadline).foregroundStyle(PanelsTheme.text) }.frame(minHeight: 30)
     }
-    private func wide(_ title: String, _ kind: ConnectionButtonStyle.Kind = .primary, _ press: @escaping () -> Void) -> some View {
+    private func wide(_ title: String, _ kind: ConnectionButtonStyle.Kind = .primary, press: @escaping () -> Void) -> some View {
         Button(title) { Haptics.play(.press); press() }.buttonStyle(ConnectionButtonStyle(kind: kind)).disabled(action.busy)
     }
     private func connect() {

@@ -180,14 +180,14 @@ private struct MemoryIntervalRow: View {
 private struct MemoryTokensRow: View {
     let counts: MemoryTokens.Counts?
     let note: String
-    @State private var period = \MemoryTokens.Counts.week
-    private static let periods = [("24h", \MemoryTokens.Counts.day), ("7d", \.week), ("30d", \.month), ("90d", \.quarter)]
+    @State private var period = 1
+    private static let periods = ["24h", "7d", "30d", "90d"]
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            Picker("Token period", selection: $period) { ForEach(Self.periods, id: \.0) { Text($0.0).tag($0.1) } }.accessibleSegmentedPicker().labelsHidden()
+            Picker("Token period", selection: $period) { ForEach(Self.periods.indices, id: \.self) { Text(Self.periods[$0]).tag($0) } }.accessibleSegmentedPicker().labelsHidden()
             VStack(alignment: .leading, spacing: 2) {
                 if let counts {
-                    Text(counts[keyPath: period].formatted(.number.notation(.compactName).precision(.significantDigits(1...3))))
+                    Text([counts.day, counts.week, counts.month, counts.quarter][period].formatted(.number.notation(.compactName).precision(.significantDigits(1...3))))
                         .font(PanelsTheme.TypeScale.heading).monospacedDigit().foregroundStyle(PanelsTheme.strong).accessibilityIdentifier("memory.tokens")
                 }
                 Text(note).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
@@ -211,7 +211,7 @@ private struct MemoryLessonsRow: View {
                         Text("A second check stopped these, because they possibly do not say what you mean. Nobody works with them. If one is right, say it again in your next task.")
                             .foregroundStyle(PanelsTheme.muted)
                     }
-                    ForEach(Array(lessons.enumerated()), id: \.offset) { Section { MemoryLessonView(lesson: $0.element) } }
+                    ForEach(Array(lessons.enumerated()), id: \.offset) { _, lesson in Section { MemoryLessonView(lesson: lesson) } }
                 }
             }
         }

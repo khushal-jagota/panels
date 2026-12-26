@@ -154,7 +154,7 @@ private struct MemorySourceSheetViews: ViewModifier {
             .resourceDemand(store.resources.handle(ConnectionResources.accounts))
             .task(id: store.baseURL) { await store.connectionCatalog.load(using: store.client) }
             .sheet(item: $sheets.connecting) { request in
-                ConnectSheet(request, store: store) { AnyView(MemoryNowLearns(account: $0, hasChannels: request.service == "slack", isSetup: isSetup)) }
+                ConnectSheet(request, store: store, ending: { AnyView(MemoryNowLearns(account: $0, hasChannels: request.service == "slack", isSetup: isSetup)) })
             }
             .sheet(item: $sheets.mac) { MemoryMacSheet(source: $0.source, isChosen: $0.isChosen) }
             .sheet(item: $sheets.channels) { account in

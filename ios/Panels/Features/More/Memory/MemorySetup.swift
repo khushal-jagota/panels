@@ -261,7 +261,7 @@ private struct MemorySetupCard<Content: View>: View {
                 }
             }
         }
-        .padding(.horizontal, PanelsTheme.Space.lg)
+        .padding(.horizontal, PanelsTheme.Space.lg).padding(.vertical, PanelsTheme.Space.xs)
         .background(MemorySetupLook.card, in: RoundedRectangle(cornerRadius: 22))
     }
 }
@@ -274,21 +274,23 @@ private struct MemorySetupScene: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            if let scene {
-                ZStack {
-                    picture(scene)
-                    if scene == "off" { picture("on").opacity(isLit ? 1 : 0) }
+        // An overlay keeps the size of the screen. The picture itself is wider, and would push the words out.
+        Color.clear.overlay(alignment: .bottomTrailing) {
+            ZStack {
+                if let scene {
+                    ZStack {
+                        picture(scene)
+                        if scene == "off" { picture("on").opacity(isLit ? 1 : 0) }
+                    }
+                    .id(scene).transition(.opacity)
                 }
-                .id(scene).transition(.opacity)
             }
+            .frame(width: 738, height: 415)
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.22), .init(color: .black, location: 0.84), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0.44), .init(color: .black, location: 0.6)], startPoint: .leading, endPoint: .trailing))
+            .offset(x: 8, y: -28)
         }
-        .frame(width: 738, height: 415)
-        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.22), .init(color: .black, location: 0.84), .init(color: .clear, location: 1)],
-                             startPoint: .top, endPoint: .bottom))
-        .mask(LinearGradient(stops: [.init(color: .clear, location: 0.44), .init(color: .black, location: 0.6)], startPoint: .leading, endPoint: .trailing))
-        .offset(x: 8, y: -28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .clipped().allowsHitTesting(false).accessibilityHidden(true)
         .animation(reduceMotion ? nil : PanelsTiming.colour.animation, value: scene)
         .animation(reduceMotion ? nil : PanelsTiming.colour.animation, value: isLit)

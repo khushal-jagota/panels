@@ -68,7 +68,7 @@ struct MemoryModelRow: View {
                     if let backend = view.chosenModel(use)?.backendKey { ConversationBackendMark(backend: backend).accessibilityHidden(true) }
                     Text(view.modelName(use) ?? "Choose a model").font(.subheadline).foregroundStyle(PanelsTheme.muted).multilineTextAlignment(.trailing)
                     SettingsChevron()
-                }
+                }.layoutPriority(1)
             }.contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityIdentifier("memory.model.\(use.title)")
