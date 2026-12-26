@@ -9,53 +9,36 @@ Open **Settings**, then [[Connections]]. For each account you choose what your a
 
 ## On the computer
 
-Your agents get on with the job here too, with the files and programs of the computer that they work on. Pick how:
+Your agents get on with the job here too, with the files and programs of the computer that they work on. Choose how, for each agent program, such as Claude Code or Codex:
 
-| You choose | What happens |
-| --- | --- |
-| **They go ahead** | Claude Code and Codex start this way, with full access to the computer. You are asked about a plan, a design or a result, and not about each command. |
-| **They ask first** | [Claude Code asks you](#make-claude-code-ask) before it changes a file or runs most commands. |
-| **They go ahead, except where you say** | [A rule](#set-a-rule-for-one-command) keeps single commands for you, in Claude Code and in Codex. |
+1. Open **Settings**, then **Managers and staff**.
+2. Under **Agent programs**, find the program and choose its mode.
+
+The modes have the names that the program itself gives them. Each one says in a line when it asks you.
+
+| Program | It asks you | It checks itself | It goes ahead |
+| --- | --- | --- | --- |
+| **Claude Code** | **Manual**, or **Accept edits**, which changes files by itself | **Auto** | **Bypass permissions** |
+| **Codex** | **Ask for approval** | **Approve for me** | **Full access** |
+
+Claude Code and Codex start in the last column, so you are asked about a plan, a design or a result, and not about each command. In another mode, the question waits for you in [[Review]], and the work goes on after your answer. You can change the mode on any day.
+
+This goes with the modes:
+
+- A new or changed command asks once.
+- A change to the settings of an agent program asks.
+- A page has the access of the agent that wrote it.
+- The answers of a page show before they go to the agent.
+
+**Dangerous mode** is a switch of its own, on the same screen. When it is on, Regular Staff says yes to these questions for you. It is off at the start. **Dangerous mode for connections** is separate, and [[Connections]] says what it does.
 
 You also choose [what is there for them to use](#choose-what-an-agent-can-reach).
 
-## Make Claude Code ask
-
-One line in Claude Code's own settings makes it ask you before it changes a file or runs most commands. The question waits for you in [[Review]]. Simple steps, such as listing files, need no question.
-
-1. On the computer where your agents work, open the file `~/.claude/settings.json`. If it is not there, make it.
-2. Put this in it. If the file has settings already, add these to them.
-
-   ```json
-   {
-     "permissions": {
-       "disableBypassPermissionsMode": "disable",
-       "allow": [
-         "Bash(panels ticket show *)",
-         "Bash(panels ticket propose *)",
-         "Bash(panels recap *)",
-         "Bash(panels send-message *)",
-         "Bash(panels file get *)"
-       ]
-     }
-   }
-   ```
-
-3. Save the file, and start a new conversation with the agent.
-
-The first line inside `permissions` makes Claude Code ask. With the lines under `allow`, agents can read their job and report without a question. This choice is for Claude Code. In Codex, a rule keeps single commands for you: see the next part.
-
-This helps you to set it up well:
-
-- **Fewer questions.** The work waits for each answer. If a command that you trust asks too often, add a line for it under `allow`, such as `"Bash(npm test *)"`. Put a comma between the lines.
-- **More than one computer.** The file counts for the computer that it is on, also when you use Claude Code there yourself. If your agents work on [[More machines|more machines]], add the lines on each one.
-- **Dangerous mode.** Leave it off in Settings, as it is at the start. When it is on, it answers these questions for you.
-
 ## Set a rule for one command
 
-You can also leave the rest as it is, and choose single commands. A rule covers the command as you write it.
+You can also leave the mode as it is, and choose single commands. A rule covers the command as you write it, on the computer that has the file.
 
-**In Claude Code**, use the same file. With this, it asks before it pushes code, and it cannot run the command that publishes a package:
+**In Claude Code**, put it in the file `~/.claude/settings.json`. With this, it asks before it pushes code, and it cannot run the command that publishes a package:
 
 ```json
 {
@@ -84,6 +67,6 @@ An agent works with the files, sign-ins and tools of the computer that it is on.
 
 ## How this fits with your reviews
 
-The [[Stages]] of a piece of work decide when it comes to you. The choices on this page decide what an agent can open and what it asks on the way. Some other agents ask first, as they come. If you want them to go ahead too, turn on **Dangerous mode** in Settings.
+The [[Stages]] of a piece of work decide when it comes to you. The choices on this page decide what an agent can open and what it asks on the way.
 
 For where your work goes and who can see it, read [[Privacy and security]].
