@@ -385,7 +385,7 @@ export class ReviewReplyComposer {
       fate: { kind: 'waiting' }
     };
     this.#saving += 1;
-    const refusal = await this.#ledger.submit(reply, true);
+    const refusal = await this.#ledger.submit(reply, true, undefined, this.textKey);
     if (!refusal) removeDraftUploads(uploads);
     // Recovery must not prepend the refused reply to its own submitted words.
     this.#draft.clearSubmitted(originalText);
