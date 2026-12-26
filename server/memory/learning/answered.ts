@@ -1,0 +1,96 @@
+/**
+ * Finds what a message of the User answers, and says it in words of Panels. All that read the User's
+ * words get this one text: who wrote which piece, the note, and the second reader.
+ */
+import type { Answered, Line, Speaker } from './contracts.ts';
+import { cut } from './json_question.ts';
+
+/** The User mostly answers this text, so it gets the most room. */
+const MAIN_TEXT = 2000;
+const SENT_TEXT = 1000;
+const OTHER_TEXT = 500;
+const PROPOSAL_TEXT = 700;
+const MAX_SENT = 3;
+/** What a line is that asks the User. */
+export const QUESTION = 'question';
+export const NAMES: Readonly<Record<Speaker, string>> = {
+  user: 'The User',
+  boss: 'The Boss',
+  manager: 'A Manager',
+  worker: 'The Worker',
+  another: 'Another agent',
+  system: 'Regular Staff',
+  unknown: 'Somebody, and nobody knows who',
+};
+const SEVERAL =
+  'The User mostly answers what was written to them. Their own words show which text they mean, and they can also begin something new.';
+
+function sentence({ by, about, to_user, text }: Line, limit: number): string {
+  const how = to_user
+    ? about === QUESTION
+      ? 'asked the User'
+      : 'wrote to the User'
+    : about
+      ? `wrote this ${about}, not to the User`
+      : 'wrote in this conversation';
+  return `${NAMES[by]} ${how}: "${cut(text, limit)}"`;
+}
+function answered(lines: readonly Line[]): Answered | null {
+  const main = lines.findLast(({ to_user }) => to_user) ?? lines[0];
+  if (!main) return null;
+  const texts = lines.map((line) =>
+    sentence(line, line === main ? MAIN_TEXT : line.to_user ? SENT_TEXT : OTHER_TEXT),
+  );
+  const many = lines.length > 1 ? ` ${SEVERAL}` : '';
+  return {
+    text: `The message comes after these words, which are not the User's.${many}\n${texts.join('\n')}`,
+    words: lines.map(({ text }) => text).join('\n'),
+    shown: cut(main.text, PROPOSAL_TEXT),
+  };
+}
+/** Null is a text that was not kept. */
+export const answered_proposal = (text: string | null): Answered => ({
+  text:
+    text === null
+      ? 'It answers a proposal of the Worker. The text of that proposal is not kept.'
+      : `It answers these words of the Worker, which are not the User's: "${cut(text, PROPOSAL_TEXT)}"`,
+  words: text ?? '',
+  shown: text === null ? null : cut(text, PROPOSAL_TEXT),
+});
+export const answered_question = (question: Line | undefined): Answered | null =>
+  answered(question ? [question] : []);
+
+/** Reads the lines of a talk in their order, and knows what the next message of the User answers. */
+export class OpenWords {
+  /** What agents sent to the User since the last message of the User. */
+  #sent: Line[] = [];
+  /** The agent of this conversation wrote it, and sent it to nobody. */
+  #own: Line | null = null;
+  /** The line directly before the message. Null when that is a message of the User. */
+  #last: Line | null = null;
+  #before: Answered | null = null;
+
+  /** A line of somebody else than the User. */
+  heard(line: Line): void {
+    if (!line.text.trim() || line.by === 'system') return;
+    this.#last = line;
+    if (line.to_user) this.#sent.push(line);
+    else if (!line.about) this.#own = line;
+  }
+  /** A question that has its answer waits for no message. */
+  closed(question: Line): void {
+    this.#sent = this.#sent.filter((line) => line !== question);
+    if (this.#last === question) this.#last = this.#sent.at(-1) ?? this.#own;
+  }
+  /** The User wrote. A second message in a row answers the same as the first. */
+  take(): Answered | null {
+    if (this.#last) {
+      const lines = this.#sent.length ? this.#sent.slice(-MAX_SENT) : this.#own ? [this.#own] : [];
+      if (!lines.includes(this.#last)) lines.push(this.#last);
+      this.#before = answered(lines);
+    }
+    this.#sent = [];
+    this.#last = null;
+    return this.#before;
+  }
+}
