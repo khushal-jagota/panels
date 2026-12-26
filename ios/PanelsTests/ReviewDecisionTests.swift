@@ -679,13 +679,30 @@ import UniformTypeIdentifiers
         // The other tests use the same proposal.
         defer { KeptAnswers.shared.hear(PageAnswers.Message(["form": 0, "hidden": [String](), "title": "", "initial": [[Any]](), "fields": [[Any]]()])!, in: scope, page: "a", name: "") }
         decision.revisionDraft = "Go on"
+        let shown = KeptAnswers.shared.summary(scope).text
         let draftID = try XCTUnwrap(decision.revisionDraftID)
         let accepted = await decision.approve(try XCTUnwrap(decision.captureApproval(api: api)), api: api)
         XCTAssertTrue(accepted)
         await settle(api)
         let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(ReviewStub.state.protectedWrites.first?.httpBody))
+        XCTAssertEqual(command.message, "Go on\n\n" + shown)
         XCTAssertEqual(command.message, "Go on\n\nAnswers in “Settings Delete it”:\n- Layout: Cards\n- Name: One\n  Two")
         XCTAssertEqual(LocalStore.shared.draft(server: server, id: draftID), "")
+    }
+
+    func testAPressKeepsTheWordsFromItsStart() {
+        let start = Date(timeIntervalSince1970: 0)
+        var press = PressedWords()
+        press.press(true, words: "A")
+        XCTAssertTrue(press.take(shown: "A", now: "A"))
+        press.press(true, words: "A")
+        XCTAssertFalse(press.take(shown: "B", now: "B"))
+        XCTAssertTrue(press.take(shown: "B", now: "B"))
+        XCTAssertFalse(press.take(shown: "B", now: "C"))
+        press.press(true, words: "A"); press.press(false, words: "B", at: start)
+        XCTAssertFalse(press.take(shown: "B", now: "B", at: start))
+        press.press(true, words: "A"); press.press(false, words: "A", at: start)
+        XCTAssertTrue(press.take(shown: "B", now: "B", at: start.addingTimeInterval(5)))
     }
 
     func testApprovalReceiptKeepsANewerVersionWithTheSameWordsAndFiles() async throws {
@@ -1636,6 +1653,13 @@ import UniformTypeIdentifiers
         decision.refreshVoiceDraft()
         XCTAssertEqual(decision.revisionDraft, "For Rosa: New words Recovered recording")
         XCTAssertEqual(store.draft(server: server, id: id), decision.revisionDraft)
+    }
+}
+
+private extension ReviewDecision {
+    func sendBack(api: APIClient, message: String) async -> Bool {
+        guard let captured = captureSendBack(api: api, message: message) else { return false }
+        return await sendBack(captured, api: api)
     }
 }
 

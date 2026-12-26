@@ -177,6 +177,23 @@ enum AnswersGo: Equatable {
     }
 }
 
+/// The words on the screen when a press began.
+struct PressedWords {
+    private var began: String?
+    private var ended: Date?
+
+    mutating func press(_ isPressed: Bool, words: String, at time: Date = .now) {
+        if isPressed { began = words; ended = nil } else { ended = time }
+    }
+    /// True when `words` are those from the start of the press. A press by VoiceOver or a keyboard has no start and uses `shown`.
+    mutating func take(shown: String, now words: String, at time: Date = .now) -> Bool {
+        defer { began = nil; ended = nil }
+        let isOld = ended.map { time.timeIntervalSince($0) > 0.5 } ?? false
+        let first = isOld ? nil : began
+        return (first ?? shown) == words
+    }
+}
+
 extension [PageAnswers.Field]? {
     /// As the page reads it. A page that has no kept answers still waits for this.
     var forPage: Any {

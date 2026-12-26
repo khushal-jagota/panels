@@ -11,6 +11,7 @@ enum ReviewStyle {
 /// accent fill with inverse ink for the one action that moves work forward.
 struct ReviewButtonStyle: ButtonStyle {
     var primary = false
+    var pressed: (Bool) -> Void = { _ in }
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -22,6 +23,7 @@ struct ReviewButtonStyle: ButtonStyle {
             .background(primary ? PanelsTheme.accent : PanelsTheme.Web.button, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .opacity(isEnabled ? 1 : 0.38)
+            .onChange(of: configuration.isPressed) { _, isPressed in pressed(isPressed) }
     }
 }
 
@@ -360,7 +362,7 @@ struct DecisionNoteActions: View {
     /// The note's pictures and files, where the note takes them (Review and the Ticket page).
     var attachments: ComposerDraft? = nil
     /// What the User chose and wrote in the HTML of the proposal.
-    var answers: KeptAnswers.Summary? = nil
+    var answers: () -> KeptAnswers.Summary? = { nil }
     /// False while the note on screen belongs to an old proposal: a new file would go to that draft.
     var takesFiles = true
     /// A command takes text only. A file that the note already holds stays until the person removes it.
@@ -374,9 +376,11 @@ struct DecisionNoteActions: View {
     @State private var inputID = UUID()
     @State private var requestedNote = false
     @State private var returnedOpen = false
+    @State private var backPress = PressedWords()
+    @State private var approvePress = PressedWords()
     @State private var picking = AttachmentPicking()
     private var empty: Bool {
-        note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true) && answers?.changed != true
+        note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true) && answers()?.changed != true
     }
     private var holdsRefusedFiles: Bool {
         guard isCommandStage, let attachments else { return false }
@@ -384,11 +388,15 @@ struct DecisionNoteActions: View {
     }
     private var focused: Bool { textEntry?.focus.wrappedValue == inputID }
     var body: some View {
+        let answers = self.answers(), words = answers?.text ?? ""
         VStack(spacing: 10) {
             if let answers, answers.count > 0 {
-                Text(answers.count == 1 ? "1 answer goes with your decision" : "\(answers.count) answers go with your decision")
-                    .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("review.answers")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(answers.count == 1 ? "1 answer goes with your decision" : "\(answers.count) answers go with your decision")
+                        .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("review.answers")
+                    AnswersText(text: answers.text)
+                }
             }
             VStack(alignment: .leading, spacing: 6) {
                 if let attachments, !attachments.attachments.isEmpty || attachments.preparingPhoto {
@@ -428,15 +436,19 @@ struct DecisionNoteActions: View {
             ReviewDecisionRow(held: !noteEnabled) {
                 if showsSendBack {
                     Button {
+                        guard backPress.take(shown: words, now: self.answers()?.text ?? "") else { return }
                         if empty { requestedNote = true; textEntry?.requestFocus(inputID) }
                         else { textEntry?.endEditing(); onSendBack() }
                     } label: { actionLabel("Send back", systemImage: "arrow.uturn.backward", active: busyAction == "back") }
-                        .buttonStyle(ReviewButtonStyle())
+                        .buttonStyle(ReviewButtonStyle { backPress.press($0, words: words) })
                         .disabled(!ready || !canReturn || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                         .accessibilityIdentifier("review.sendBack")
                 }
-                Button { textEntry?.endEditing(); onApprove() } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
-                    .buttonStyle(ReviewButtonStyle())
+                Button {
+                    guard approvePress.take(shown: words, now: self.answers()?.text ?? "") else { return }
+                    textEntry?.endEditing(); onApprove()
+                } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
+                    .buttonStyle(ReviewButtonStyle { approvePress.press($0, words: words) })
                     .disabled(!ready || approvalOff || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                     .accessibilityLabel(busyAction == "approve" ? ApprovalWords(ends: ends).saving : ApprovalWords(ends: ends).action)
                     .accessibilityIdentifier("review.approve")

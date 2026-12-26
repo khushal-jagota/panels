@@ -6,18 +6,24 @@ struct AnswersBar: View {
     let page: String
     let owner: ConversationOwner
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var sending = false
     @State private var error: String?
+    @State private var press = PressedWords()
 
     var body: some View {
         let answers = KeptAnswers.shared.summary(scope, page: page)
         let sent = answers.count > 0 && answers.sent == answers.text
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: PanelsTheme.Space.md) {
-                Text(sent ? "Sent" : answers.count == 0 ? "No answers yet" : answers.count == 1 ? "1 answer" : "\(answers.count) answers")
-                    .foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
-                Button("Send answers") { Task { await send(answers.text) } }
-                    .buttonStyle(ReviewButtonStyle(primary: true)).fixedSize()
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.md))
+            layout {
+                AnswersText(text: sent ? "Sent" : answers.count == 0 ? "No answers yet" : answers.text)
+                Button("Send answers") {
+                    let words = KeptAnswers.shared.summary(scope, page: page).text
+                    guard press.take(shown: answers.text, now: words) else { return }
+                    Task { await send(words) }
+                }
+                    .buttonStyle(ReviewButtonStyle(primary: true) { press.press($0, words: answers.text) }).fixedSize()
                     .disabled(sending || sent || answers.count == 0)
                     .accessibilityIdentifier("artifact-send-answers")
             }
@@ -45,6 +51,27 @@ struct AnswersBar: View {
             self.error = ServerActionFailure.readMessage(error)
             Haptics.play(.error)
         }
+    }
+}
+
+/// The words that go to the agent. Long ones scroll.
+struct AnswersText: View {
+    let text: String
+    @State private var height: CGFloat = 0
+    @ScaledMetric(relativeTo: .footnote) private var limit: CGFloat = 98
+
+    var body: some View {
+        ScrollView {
+            Text(text).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicatorsFlash(onAppear: true)
+        .scrollIndicatorsFlash(trigger: text)
+        .frame(height: min(height, limit, 160))
+        .accessibilityIdentifier("answers-text")
     }
 }
 
