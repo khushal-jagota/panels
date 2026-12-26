@@ -46,7 +46,7 @@ struct MemorySetup: View {
         .resourceDemand(memory.page)
         .memorySourceSheets(sheets, isSetup: true)
         .sheet(item: $signIn) { request in
-            BackendSignInSheet(request: request, requests: .live(store.client, backend: request.backend)) { _ in await memory.refresh() }
+            BackendSignInSheet(request: request, requests: .live(store.client, row: request.row)) { _ in await memory.refresh() }
         }
         .onChange(of: memory.view?.setupState, initial: true) { old, state in
             // An open setup counts as started, so the page and the card say how to go on.
@@ -231,7 +231,7 @@ struct MemorySetup: View {
                 let home = ModelResources.homeMachineID
                 guard let card = try await store.client.backendCards(machineID: home, refresh: false).first(where: { $0.backendKey == agent.backendKey }) else { return }
                 let name = store.machines.first { $0.machineId == home }?.name ?? "The home machine"
-                signIn = .init(backend: agent.backendKey, label: agent.label, action: .signIn,
+                signIn = .init(row: BackendRow(backend: agent.backendKey, label: agent.label, checksForUpdates: false), action: .signIn,
                                machines: [.init(machineID: home, name: name, available: true, card: card)], ticked: [home])
             } catch { problem = ServerActionFailure.readMessage(error) }
         }
