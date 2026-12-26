@@ -244,6 +244,8 @@ private struct WorkerErrorCard: View {
     private func accountName(_ card: TicketBackend) -> String {
         card.account?.name ?? store.agentAccounts?.of(card.backendKey).first?.name ?? card.label(in: store.drivers)
     }
+    /// The restart uses the saved account, also while its machine's list cannot be read.
+    private var savedName: String? { removed ? nil : store.agentAccounts?.shownName(ticket.employeeAccountId, of: ticket.employeeBackend) }
     private var accountChoice: some View {
         let machine = store.machineName(ticket.machineId)
         return LabeledContent("Account") {
@@ -252,7 +254,7 @@ private struct WorkerErrorCard: View {
                 ForEach(accountCards) { card in
                     Text(accountName(card) + (card.accountDetail(machine: machine).map { ", " + $0 } ?? "")).tag(card.id).selectionDisabled(!card.selectable)
                 }
-            } label: { Text("Account") } currentValueLabel: { Text(pickedCard.map(accountName) ?? "Choose") }
+            } label: { Text("Account") } currentValueLabel: { Text(pickedCard.map(accountName) ?? savedName ?? "Choose") }
                 .pickerStyle(.menu).labelsHidden()
         }.accessibilityIdentifier("ticket-restart-account")
     }
