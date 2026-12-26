@@ -550,6 +550,8 @@ class SchemaStepFootprint {
   readonly #connection: BetterSqlite3.Database;
   readonly #before: SchemaEntry[];
   readonly #written = new Set<string>();
+  readonly #written_roots = new Set<number>();
+  #dropped = false;
 
   constructor(connection: BetterSqlite3.Database) {
     this.#connection = connection;
@@ -570,6 +572,7 @@ class SchemaStepFootprint {
       schemaEntries(this.#connection).map((entry) => [entry.rootpage, entry.tbl_name]),
     );
     for (const step of plan) {
+      if (step.opcode === 'Destroy' || step.opcode === 'VDestroy') this.#dropped = true;
       // Database 0 is main. A register root is a b-tree this statement creates, which the
       // schema comparison finds. A DELETE with no WHERE empties the b-tree with Clear.
       const root =
@@ -580,12 +583,47 @@ class SchemaStepFootprint {
           : step.opcode === 'Clear' && step.p2 === 0
             ? step.p1
             : undefined;
-      const table = root === undefined ? undefined : tables.get(root);
+      if (root === undefined) continue;
+      this.#written_roots.add(root);
+      const table = tables.get(root);
       if (table !== undefined) this.#written.add(table.toLowerCase());
     }
   }
 
-  touched(): { tables: string[]; removed: string[] } {
+  /**
+   * SQLite looks a reference up in a unique index of the parent. While each of them is the
+   * same b-tree and no statement opened it to write, every reference still finds its key.
+   * A drop can move other b-trees to new root pages, so after one nothing is proven. A key
+   * that is the rowid, or a table WITHOUT ROWID, has no index of its own to prove it by.
+   */
+  #keeps_parent_keys(table: string): boolean {
+    if (this.#dropped) return false;
+    const unique_indexes = this.#connection
+      .prepare(
+        `SELECT i.name, i.origin, m.rootpage FROM pragma_index_list(?, 'main') AS i
+         LEFT JOIN sqlite_schema AS m ON m.type = 'index' AND m.name = i.name
+         WHERE i."unique" = 1`,
+      )
+      .all(table) as { name: string; origin: string; rootpage: number | null }[];
+    return (
+      unique_indexes.some((index) => index.origin === 'pk') &&
+      unique_indexes.every(
+        (index) =>
+          index.rootpage !== null &&
+          !this.#written_roots.has(index.rootpage) &&
+          this.#before.some(
+            (entry) =>
+              entry.type === 'index' &&
+              entry.name === index.name &&
+              entry.tbl_name === table &&
+              entry.rootpage === index.rootpage,
+          ),
+      )
+    );
+  }
+
+  /** `changed_parents` are the touched tables whose keys may have changed or gone. */
+  touched(): { tables: string[]; changed_parents: string[] } {
     const key = (entry: SchemaEntry) => `${entry.type}\0${entry.name.toLowerCase()}`;
     const shape = (entry: SchemaEntry) => `${entry.tbl_name}\0${entry.rootpage}\0${entry.sql}`;
     const after = schemaEntries(this.#connection);
@@ -609,23 +647,21 @@ class SchemaStepFootprint {
         .map((entry) => [entry.name.toLowerCase(), entry.name]),
     );
     const tables: string[] = [],
-      removed: string[] = [];
+      changed_parents: string[] = [];
     for (const name of touched) {
       const table = existing.get(name);
-      if (table === undefined) removed.push(name);
-      else tables.push(table);
+      if (table !== undefined) tables.push(table);
+      if (table === undefined || !this.#keeps_parent_keys(table)) changed_parents.push(name);
     }
-    return { tables, removed };
+    return { tables, changed_parents };
   }
 }
 
 function scopedForeignKeyViolations(
   connection: BetterSqlite3.Database,
-  touched: { tables: string[]; removed: string[] },
+  touched: { tables: string[]; changed_parents: string[] },
 ): number {
-  const targets = new Set(
-    [...touched.tables, ...touched.removed].map((name) => name.toLowerCase()),
-  );
+  const targets = new Set(touched.changed_parents);
   const references = connection
     .prepare(
       `SELECT DISTINCT m.name AS child, f."table" AS parent FROM sqlite_schema AS m, pragma_foreign_key_list(m.name, 'main') AS f WHERE m.type = 'table' AND m.rootpage > 0`,
