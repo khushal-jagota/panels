@@ -173,9 +173,35 @@ test('each address of a page follows the access of the agents that wrote it', as
     };
     const same = '<p>The same</p>';
     expect(await is_closed(await show('artifacts/page.html', same))).toBe(false);
-    for (const file of [
-      pages.ticket,
+    // Each name of a file finds its writer.
+    const place = `files/tickets/${ticket}/artifacts/a%20page.html`;
+    const names = [
+      `/${place}`,
+      `/${place.replace('_', '%5F')}`,
+      `https://home.example/${place}`,
+      `file:///home/me/data/${place}`,
       `/home/me/data/files/tickets/${ticket}/artifacts/page.html`,
+      `/home/me/data/files/chief/../tickets/${ticket}/artifacts/page.html`,
+    ];
+    // Nobody knows who wrote these.
+    const unknown = [
+      '../../../page.html',
+      '/home/me/page.html',
+      'https://home.example/page.html',
+      `/files/connections/${'a'.repeat(32)}.html`,
+    ];
+    for (const own of [
+      'artifacts/a page.html',
+      'artifacts/100%.html',
+      'artifacts/more/../page.html',
+      'https://home.example/files/chief/artifacts/page.html',
+      '/home/me/data/files/chief/artifacts/page.html',
+    ])
+      expect(await is_closed(await show(own, `<p>${own}`)), own).toBe(false);
+    for (const file of [
+      ...names,
+      `artifacts/../../tickets/${ticket}/artifacts/page.html`,
+      ...unknown,
     ]) {
       const shown = await show(file, same);
       expect(await is_closed(shown), file).toBe(true);
@@ -186,7 +212,7 @@ test('each address of a page follows the access of the agents that wrote it', as
         false,
       );
     }
-    const proposals = ['page.html', pages.ticket].map((path) => {
+    const file_with = (path: string) => {
       const { id } = create(database);
       const sha = createHash('sha256').update(path).digest('hex');
       database.write((tx) => {
@@ -194,8 +220,19 @@ test('each address of a page follows the access of the agents that wrote it', as
         tx.run("INSERT INTO ticket_filed_html VALUES(?,'brief',?,?,3,'<p>')", [id, path, sha]);
       });
       return `/files/tickets/${id}/filed/${sha}/page.html`;
-    });
-    expect(await Promise.all(proposals.map(is_closed))).toEqual([false, true]);
+    };
+    for (const own of ['page.html', 'artifacts/page.html', 'artifacts/a page 100%.html'])
+      expect(await is_closed(file_with(own)), own).toBe(false);
+    for (const file of [
+      ...names,
+      `artifacts/../../${ticket}/artifacts/page.html`,
+      ...unknown,
+      // The copy that another agent filed.
+      file_with(pages.ticket),
+    ])
+      expect(await is_closed(file_with(file)), file).toBe(true);
+    expect(await is_closed(await show(file_with(pages.ticket), same))).toBe(true);
+    expect(await is_closed(await show(file_with('page.html'), `${same}2`))).toBe(false);
     choose({ claude: 'full' });
     expect(await is_closed(await show(pages.ticket, same))).toBe(false);
   } finally {

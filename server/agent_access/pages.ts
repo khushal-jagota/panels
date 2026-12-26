@@ -1,5 +1,6 @@
 /** A page has the access of the agent that wrote it. This is the one place that says which. */
 import { posix } from 'node:path';
+import { address_names, file_address } from '../files/cli/links.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { current_manager_id, previous_manager_id } from '../managers/id_replacements.ts';
 import { has_full_access } from './index.ts';
@@ -10,16 +11,41 @@ export interface PageWriter {
   readonly id: string;
 }
 
-/** An address of a file, or its path on the disk of the home or of a joined machine. */
-const IN_A_FOLDER =
-  /^(?:(?:https?:\/\/[^/]+)?\/files|(?:file:\/\/)?\/(?:.*?\/)?(?:data\/files|Panels\/[^/]+\/artifacts))\/(?:(chief)|(tickets|managers|sprint-items)\/([^/?#]+))\//;
+/** A name of a file, with the agent whose folder holds it. */
+export interface NamedPlace {
+  readonly writer: PageWriter;
+  /** Below the folder of the writer. */
+  readonly path: string;
+}
+const DATA = '/data/files/';
+const folder_of = ({ kind, id }: PageWriter) => (kind === 'chief' ? kind : `${kind}s/${id}`);
 
-/** The agent in whose folder this file stands, or null for another place. */
-export function writer_of(file: string): PageWriter | null {
-  const found = IN_A_FOLDER.exec(posix.normalize(file));
-  if (!found) return null;
-  if (found[1]) return { kind: 'chief', id: '' };
-  return { kind: found[2] === 'tickets' ? 'ticket' : 'manager', id: found[3]! };
+/**
+ * Where the file stands that `holder` names: an address, a path on a disk or a name in its own
+ * folder. Null is a place that nobody knows. The command line finds the file with the same function.
+ */
+export function place_of(name: string, holder: PageWriter): NamedPlace | null {
+  let given = name.trim();
+  if (!/^(?:[a-z][a-z0-9+.-]*:|[/#])/i.test(given)) {
+    const path = posix.normalize(given);
+    // A name that stays in its first folder is a file of the holder.
+    if (path.split('/')[0] === given.split('/')[0] && path !== '..' && !path.startsWith('../'))
+      return { writer: holder, path };
+    given = posix.normalize(`${DATA}${folder_of(holder)}/${given}`);
+    // The search for a file starts in more than one folder, so such a name can mean another one.
+    if (given.startsWith(`${DATA}${folder_of(holder)}/`)) return null;
+  } else if (/^\/(?!files\/)/.test(given)) given = posix.normalize(given);
+  const address = file_address(given);
+  if (address === null) return null;
+  const [kind, ...names] = address_names(address);
+  if (kind === 'chief') return { writer: { kind, id: '' }, path: names.join('/') };
+  // Any agent can have the file of a service.
+  if (kind !== 'tickets' && kind !== 'managers') return null;
+  const [id, ...path] = names;
+  return {
+    writer: { kind: kind === 'tickets' ? 'ticket' : 'manager', id: id! },
+    path: path.join('/'),
+  };
 }
 
 /** The programs that ask first, of all programs that ever worked on this home. */
@@ -32,7 +58,14 @@ const programs_that_ask = (sql: ReadSql): string[] =>
 /** Whether a program on this home asks first. It counts for a page whose writer nobody knows. */
 export const a_program_asks_first = (sql: ReadSql): boolean => programs_that_ask(sql).length > 0;
 
-const key_of = ({ kind, id }: PageWriter) => (kind === 'chief' ? kind : `${kind} ${id}`);
+/** It changes with each choice, and when one more agent works with a program. */
+export const page_access_version = (sql: ReadSql): string =>
+  JSON.stringify([
+    sql.all('SELECT program,access,changed_at FROM agent_access ORDER BY program'),
+    sql.all('SELECT backend_key,count(*) AS agents FROM conversations GROUP BY backend_key'),
+  ]);
+
+export const key_of = ({ kind, id }: PageWriter) => (kind === 'chief' ? kind : `${kind} ${id}`);
 
 /** For whom a conversation was made. It also names a reviewer's Ticket. */
 function keys_of(identity: string): string[] {

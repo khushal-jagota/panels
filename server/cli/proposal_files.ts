@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { ARTIFACTS_DIRECTORY } from '../files/logic/ticket_folder.ts';
 import { FILE_PART_BYTES } from '../files/contracts.ts';
-import { address_names, file_address } from '../files/cli/links.ts';
+import { address_names, file_address, is_of_another } from '../files/cli/links.ts';
 import {
   filed_reference,
   local_reference,
@@ -22,15 +22,19 @@ import { upload_message_files } from './message_attachments.ts';
 import { pack_page, read_page_file } from './pack_page.ts';
 import { write_temporary_file } from './temporary_file.ts';
 
-/** `artifacts/name` in the Worker's own folder, else in this folder or in one above it. */
-function find_artifact(inv: Invocation, path: string): string | null {
+/**
+ * `artifacts/name` in the Worker's own folder, else in this folder or in one above it, but not in
+ * the folder of another agent: that file has a link.
+ */
+function find_artifact(inv: Invocation, ticket_id: string, path: string): string | null {
   if (!path.startsWith(`${ARTIFACTS_DIRECTORY}/`)) return null;
   const own = inv.environment.PLAN_TICKET_ARTIFACTS_DIR;
   const in_own = own && join(own, path.slice(ARTIFACTS_DIRECTORY.length + 1));
   if (in_own && existsSync(in_own)) return in_own;
   for (let folder = process.cwd(); ; folder = dirname(folder)) {
     const candidate = join(folder, path);
-    if (existsSync(candidate)) return candidate;
+    if (existsSync(candidate))
+      return is_of_another(candidate, `tickets/${ticket_id}/`) ? null : candidate;
     if (dirname(folder) === folder) return null;
   }
 }
@@ -95,7 +99,7 @@ export async function send_proposal_files(
       await send_bytes(path, path, await pack_page(read_page, address, html, missing));
     }
     for (const path of named) {
-      const own = find_artifact(inv, path);
+      const own = find_artifact(inv, ticket_id, path);
       const address = file_address(whole_reference(ticket_id, path));
       const is_page = shown_kind(path) === 'HTML';
       if (own && !is_page) {

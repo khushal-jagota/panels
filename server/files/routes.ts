@@ -11,11 +11,12 @@ import { declared_client } from '../client_versions/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { sendFile } from '../core/http/static.ts';
-import { PageAccess, writer_of, type PageWriter } from '../agent_access/pages.ts';
+import { PageAccess, type PageWriter } from '../agent_access/pages.ts';
 import { ABOUT_OLD_APP } from './closed_page/configuration.ts';
 import { close_file } from './closed_page/file.ts';
 import { send_closed_page } from './closed_page/index.ts';
 import { packed_page } from './closed_page/packed.ts';
+import { copy_writers } from './page_writers.ts';
 import { send_sealed_page } from './sealed_page.ts';
 import { file_response_etag } from '../core/http/gzip.ts';
 import {
@@ -25,10 +26,10 @@ import {
   QueryIntegerError,
 } from '../list_reads/http.ts';
 import { body_str } from '../tickets/routes.ts';
-import { page_html, page_html_part, page_html_writers } from '../managers/page_html.ts';
+import { page_html, page_html_part } from '../managers/page_html.ts';
 import { CHIEF_ID } from '../managers/supervisors.ts';
 import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
-import { filed_names, read_filed_file, read_filed_html_part } from '../tickets/proposal_files.ts';
+import { read_filed_file, read_filed_html_part } from '../tickets/proposal_files.ts';
 import { read_stage_design } from '../worker_types/stage_designs.ts';
 import { CLOSED_PAGE_ADDRESS } from '../shared/closedPages.ts';
 import type { OwnerKind } from './contracts.ts';
@@ -219,9 +220,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (sha256 === null) return null;
     const part = requested_part(request);
     const closed = () =>
-      services.database.read((sql) =>
-        access.asks_first(sql, [writer, ...page_html_writers(sql, manager_id, sha256)]),
-      );
+      services.database.read((sql) => access.asks_first(sql, copy_writers(sql, writer, sha256)));
     if (part === undefined) {
       const html = services.database.read((sql) => page_html(sql, manager_id, path));
       // A reply has a then, so a database read refuses it.
@@ -260,12 +259,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           /** A proposal can show the file of another agent. */
           const closed = () =>
             services.database.read((sql) =>
-              access.asks_first(sql, [
-                writer,
-                ...(stored_id === null ? [] : filed_names(sql, owner, stored_id))
-                  .map(writer_of)
-                  .filter((other) => other !== null),
-              ]),
+              access.asks_first(
+                sql,
+                stored_id === null ? [writer] : copy_writers(sql, writer, stored_id),
+              ),
             );
           if (stored_id !== null && part !== undefined && !preview) {
             const from = part_start(part);
