@@ -2,7 +2,7 @@
   /** What a part holds, in the form of its kind. */
   import { byteSizeText } from "../../lib/byteSize";
   import { renderMarkdownToElement } from "../../lib/markdownPipeline";
-  import { openMediaViewer } from "../../lib/mediaViewer.svelte";
+  import { pictureLimitStyle } from "../../lib/pictureSize";
   import { FRAME_SEAL } from "../../lib/proposalCard/frame";
   import { itemRows, numberText, tableForm, type CardValue, type CardValues, type FileValue, type ImageValue, type ProposalPart } from "../../lib/proposalCard/layout";
   import PictureStrip from "../PictureStrip.svelte";
@@ -27,6 +27,8 @@
   }
 
   const downloadName = (address: string) => decodeURIComponent(address.split("/").at(-1) ?? "");
+
+  const viewed = (image: ImageValue) => ({ href: image.address, label: image.caption || part.label, kind: "image" as const, downloadName: downloadName(image.address) });
 
   let at = $state(0);
   /** The dots under a strip name the item that stands first. */
@@ -78,9 +80,9 @@
       </div>
     {/if}
   </div>
-{:else if part.kind === "images" && !card.still && (as === "strip" || as === "single")}
+{:else if part.kind === "images" && !card.still && as !== "cover"}
   <div class="sp-strip">
-    <PictureStrip still={card.editing} items={images.map((image) => ({ href: image.address, caption: image.caption, label: image.caption || part.label, kind: "image", downloadName: downloadName(image.address) }))}>
+    <PictureStrip still={card.editing} wraps={as === "grid"} onopen={card.openPicture && ((item, from) => card.openPicture!(item.href, from))} items={images.map((image) => ({ ...viewed(image), caption: image.caption }))}>
       {#snippet caption(words)}{@html inline(words)}{/snippet}
     </PictureStrip>
   </div>
@@ -90,10 +92,10 @@
       {#each images as image}
         <figure>
           {#if card.still}
-            <img src={source(image.address)} alt={image.caption} />
+            <img src={source(image.address)} alt={image.caption} style={as === "cover" ? undefined : pictureLimitStyle(card.still.size(image.address))} />
           {:else}
             <button type="button" class="sp-picture" tabindex={card.editing ? -1 : undefined} aria-label={`Open ${image.caption || part.label}`}
-              onclick={(event) => openMediaViewer([{ href: image.address, label: image.caption || part.label, kind: "image", downloadName: downloadName(image.address) }], 0, event.currentTarget)}>
+              onclick={(event) => card.openPicture?.(image.address, event.currentTarget)}>
               <img src={image.address} alt={image.caption} />
             </button>
           {/if}

@@ -1,11 +1,11 @@
 ---
-description: They do not work in the same files. Each Worker has its own copy of your code.
+description: No. Each Worker has its own copy of your code, so ten can work at the same time.
 ---
-Not while they work. Each [[Workers|Worker]] gets its own copy of your code from [[Projects and code|GitHub]], so neither one writes over a file that the other is changing. Ten can work on the same app at the same time.
+No. Each [[Workers|Worker]] gets its own copy of your code from [[Projects and code|GitHub]], so neither one writes over a file that the other is changing. Ten can work on the same app at the same time.
 
 ## When the changes meet
 
-The two changes meet when they are merged into your code. If both changed the same lines, the second Worker to merge solves the conflict and checks again before it merges. Two changes can merge well and still not fit together, so try the result when both are in, or ask the Manager to.
+The two changes meet when they are merged into your code. If both changed the same lines, the second Worker to merge solves the conflict and checks again before it merges. You can also ask the Manager to try the result when both are in.
 
 ## What to do
 
@@ -17,4 +17,4 @@ Only your code is copied, so a database or an account is the same one for both W
 
 The Manager that comes with Coding is already told to do this when two jobs change the same files.
 
-Keep your code on GitHub. A folder on your computer that is not there gets no copy, and two Workers in it can write over each other.
+Keep your code on GitHub, because that is where each copy comes from.

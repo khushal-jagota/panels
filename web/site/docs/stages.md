@@ -1,22 +1,22 @@
 ---
-description: The steps of a piece of work, and why it stops at the end of some of them.
+description: The steps of a piece of work. The ones that matter to you come to you, and the rest go on.
 ---
 A [[Workers|Worker]] does its job in stages, and each stage ends with a result that you can judge. One example is "What Changes". Its result is a plan: what the Worker wants to change, before it changes it.
 
-A Worker stops at the end of a stage when someone must review the result. If that is you, you find it in [[Review]].
+You choose which of these results come to you. They arrive in [[Review]] when it is your turn, and all the other stages go on without you.
 
 ## Why a job has stages
 
-Without stages, your first chance to judge is at the end. If the Worker understood you wrongly at the start, the mistake is by then in all the work. With stages, you can see it in the plan, where one sentence corrects it.
+Your attention goes to the moments where it counts. A plan takes a minute to read, and one sentence from you there shapes all the work that follows. In between, the Worker builds, tests and corrects, and you do something else.
 
 ## What happens at the end of a stage
 
-The Worker hands in the result. What comes next depends on the [[Reviewers|Reviewer]] of that stage: you, a [[Managers|Manager]], [[The Boss]], another agent or None.
+The Worker hands in the result. What comes next depends on the [[Reviewers|Reviewer]] of that stage: you, a [[Managers|Manager]], [[The Boss]], another agent, or nobody.
 
-- **With None,** the work goes on at once.
-- **With a Reviewer,** the work waits. **Approve** starts the next stage. **Send back**, with a note that says what is wrong, makes the Worker do the same stage again.
+- **With No review,** the work goes on at once.
+- **With a Reviewer,** that one looks at the result first. **Approve** starts the next stage. **Send back**, with a note that says what is wrong, makes the Worker do the same stage again. The earlier result stays, with your note, so you can compare the two.
 
-[[Choose what to review]] helps you to decide which stages need your yes.
+[[Choose what to review]] helps you to pick the stages that are worth your time.
 
 ## One job, stage by stage
 
@@ -41,7 +41,11 @@ The stages fit the job. Between Brief and Consequences, a Debugger has Problem U
 
 Some stages are **Paired**. Here the Worker talks with you before it writes the result. It asks, you answer, and you go on until you both know enough. This helps when you do not know yet what you want.
 
-A Paired stage needs your answers, also when its Reviewer is None.
+A Paired stage needs your answers, also when it is set to No review.
+
+## A step that a program does
+
+A stage can also run a command, such as your tests. If a test fails, the Worker repairs what is wrong and the test runs again, up to three times in all. You ask for it in one sentence: "Run the tests after each change, and repair what fails." Your Manager hears of it only if the test still fails. See [[Tests that run and get repaired]].
 
 ## See and change the stages
 
