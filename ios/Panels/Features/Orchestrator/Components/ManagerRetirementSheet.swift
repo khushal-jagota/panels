@@ -136,7 +136,7 @@ struct ManagerRetirementQuestion: View {
             Button { choose { model.deletesTickets = false } } label: { Text(label).frame(minHeight: 32).contentShape(Rectangle()) }
                 .buttonStyle(.borderless).foregroundStyle(.primary).accessibilityAddTraits(selected ? .isSelected : [])
             Spacer(minLength: 0)
-            Picker("Who takes the Workers", selection: Binding(get: { model.holder }, set: { holder in choose { model.move(to: holder) } })) {
+            Picker("Who takes the tasks", selection: Binding(get: { model.holder }, set: { holder in choose { model.move(to: holder) } })) {
                 Text(RoleName.boss).tag("chief")
                 ForEach(facts.others) { Text(InlineMarkdown.label($0.title)).tag($0.id) }
             }.pickerStyle(.menu).labelsHidden().tint(PanelsTheme.muted).accessibilityIdentifier("manager-retirement-holder")

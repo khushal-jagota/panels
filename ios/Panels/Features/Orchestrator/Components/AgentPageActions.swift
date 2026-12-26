@@ -6,7 +6,7 @@ struct AgentPageMenu: View {
     let refresh: () async -> Void
     @State private var open = false
     var body: some View {
-        Button { open = true } label: { Image(systemName: "ellipsis") }
+        Button { open = true } label: { BarIcon("Page actions", systemImage: "ellipsis") }.tint(PanelsTheme.text)
             .accessibilityLabel("Page actions").accessibilityIdentifier("agent-page-menu")
             .sheet(isPresented: $open) {
                 AgentActionsSheet(target: target, settled: settled, refresh: refresh)

@@ -31,8 +31,8 @@ struct WorkerDisclosure<Content: View>: View {
                 .panelsCard(PanelsTheme.raised, radius: PanelsTheme.Radius.md)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel("\(group.title), \(count) Workers, \(unreadCount) unread")
-                .accessibilityHint(expanded ? "Hides Workers" : "Shows Workers")
+                .accessibilityLabel("\(group.title), \(count) \(count == 1 ? "task" : "tasks"), \(unreadCount) unread")
+                .accessibilityHint(expanded ? "Hides tasks" : "Shows tasks")
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("worker-group-\(group.identifierTitle)")
             if expanded {
@@ -58,7 +58,7 @@ struct WorkerRows<T: GroupedWorker>: View {
         let decided = decidedTickets
         VStack(spacing: 0) {
             if tickets.isEmpty {
-                Text("No Workers").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                Text("No tasks").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.md)
             }
             ForEach(tickets) { ticket in
@@ -90,7 +90,7 @@ struct WorkerRows<T: GroupedWorker>: View {
     }
 }
 
-private struct TicketActivityMark: View {
+struct TicketActivityMark: View {
     let mark: TicketRowMark?
     let colour: Color
 

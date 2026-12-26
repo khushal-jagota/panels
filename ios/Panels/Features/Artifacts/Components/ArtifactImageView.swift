@@ -20,7 +20,7 @@ final class ZoomImageScrollView: UIScrollView, UIScrollViewDelegate {
         showsVerticalScrollIndicator = false; showsHorizontalScrollIndicator = false
         picture.contentMode = .scaleAspectFit
         picture.isAccessibilityElement = true
-        picture.accessibilityLabel = "Artifact image"
+        picture.accessibilityLabel = "Image"
         picture.accessibilityTraits = .image
         addSubview(picture)
         let tap = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
