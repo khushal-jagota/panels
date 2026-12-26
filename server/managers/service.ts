@@ -114,6 +114,16 @@ export function archive_manager(
   });
 }
 
+/** The messages that waited for this restore go out after its save. */
+export function deliver_after_restore(
+  system: ConversationSystem,
+  database: Database,
+  id: string,
+): void {
+  for (const { conversation_id } of database.read((sql) => manager_agents(sql, id)))
+    if (conversation_id !== null) system.deliver_waiting_messages(conversation_id);
+}
+
 export function delete_manager(
   system: ConversationSystem,
   database: Database,
