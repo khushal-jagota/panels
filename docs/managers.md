@@ -111,7 +111,7 @@ Owner events reach the owner through [Review](review.md) and [notifications](not
 
 ## Settlement
 
-The User and The Boss can settle a Manager. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running, and their parked approvals stay in Review until decided. Their unread messages and asks leave Review while the Manager is settled, and come back if it is reopened or the Ticket moves to a live Manager. Settled means "don't put new work here", not "stop". Each rail card carries its background with its words through movement, size changes, and fades.
+The User and The Boss can settle a Manager. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running. Their proposals, unread messages and asks leave Review while the Manager is settled. They come back if it is reopened or the Ticket moves to a live Manager or to The Boss. The pages of the Ticket and of the settled Manager still show a proposal, and the User can decide it there. Settled means "don't put new work here", not "stop". Each rail card carries its background with its words through movement, size changes, and fades.
 
 ## Archive, restore and delete
 
