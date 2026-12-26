@@ -777,10 +777,18 @@ export class ProposalFiledEventPayload {
   readonly ticket_id: string;
   readonly ticket_title: string;
   readonly field_label: string;
-  constructor(values: { ticket_id: string; ticket_title: string; field_label: string }) {
+  /** Its whole text. Null when it was not kept, and missing when nobody saved that. */
+  readonly text?: string | null;
+  constructor(values: {
+    ticket_id: string;
+    ticket_title: string;
+    field_label: string;
+    text?: string | null;
+  }) {
     this.ticket_id = values.ticket_id;
     this.ticket_title = values.ticket_title;
     this.field_label = values.field_label;
+    if (values.text !== undefined) this.text = values.text;
   }
 }
 

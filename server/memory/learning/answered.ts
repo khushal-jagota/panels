@@ -25,14 +25,19 @@ export const NAMES: Readonly<Record<Speaker, string>> = {
 const SEVERAL =
   'The User mostly answers what was written to them. Their own words show which text they mean, and they can also begin something new.';
 
-function sentence({ by, about, to_user, text }: Line, limit: number): string {
-  const how = to_user
-    ? about === QUESTION
-      ? 'asked the User'
-      : 'wrote to the User'
-    : about
-      ? `wrote this ${about}, not to the User`
-      : 'wrote in this conversation';
+function sentence({ by, about, to_user, proposal_for, text }: Line, limit: number): string {
+  if (proposal_for !== undefined && !text.trim())
+    return `${NAMES[by]} filed a proposal for ${proposal_for}. The text of that proposal is not kept.`;
+  const how =
+    proposal_for !== undefined
+      ? `filed this proposal for ${proposal_for}`
+      : to_user
+        ? about === QUESTION
+          ? 'asked the User'
+          : 'wrote to the User'
+        : about
+          ? `wrote this ${about}, not to the User`
+          : 'wrote in this conversation';
   return `${NAMES[by]} ${how}: "${cut(text, limit)}"`;
 }
 function answered(lines: readonly Line[]): Answered | null {
@@ -48,7 +53,7 @@ function answered(lines: readonly Line[]): Answered | null {
   return {
     text: `The message comes after these words, which are not the User's.${many}\n${texts.join('\n')}`,
     words: lines.map(({ text }) => text).join('\n'),
-    shown: cut(main.text, PROPOSAL_TEXT),
+    shown: main.text.trim() ? cut(main.text, PROPOSAL_TEXT) : null,
   };
 }
 /** Null is a text that was not kept. */
@@ -65,6 +70,8 @@ export const answered_question = (question: Line | undefined): Answered | null =
 
 /** Reads the lines of a talk in their order, and knows what the next message of the User answers. */
 export class OpenWords {
+  /** The stages whose proposal is decided. It stays what a message answers until an agent writes again. */
+  readonly #settled = new Set<string>();
   /** What agents sent to the User since the last message of the User. */
   #sent: Line[] = [];
   /** What the agent of this conversation wrote and sent to nobody. Older lines go when it writes again. */
@@ -76,7 +83,9 @@ export class OpenWords {
 
   /** A line of somebody else than the User. */
   heard(line: Line): void {
-    if (!line.text.trim() || line.by === 'system') return;
+    if ((!line.text.trim() && line.proposal_for === undefined) || line.by === 'system') return;
+    this.#sent = this.#sent.filter((one) => !this.#settled.has(one.proposal_for ?? ''));
+    this.#settled.clear();
     this.#last = line;
     if (line.to_user) this.#sent.push(line);
     else if (!line.about) {
@@ -88,6 +97,9 @@ export class OpenWords {
   closed(question: Line): void {
     this.#sent = this.#sent.filter((line) => line !== question);
     if (this.#last === question) this.#last = this.#sent.at(-1) ?? this.#own.at(-1) ?? null;
+  }
+  settled(proposal_for: string): void {
+    this.#settled.add(proposal_for);
   }
   /** The User wrote. A second message in a row answers the same as the first. */
   take(): Answered | null {

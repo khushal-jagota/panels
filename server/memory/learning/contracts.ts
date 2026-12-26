@@ -11,6 +11,8 @@ export interface Line {
   readonly stage_id?: string;
   /** An agent sent it to the User, or asked them. */
   readonly to_user?: true;
+  /** The label of the stage that this proposal is for. The text is empty when it was not kept. */
+  readonly proposal_for?: string;
 }
 /** What a message of the User answers. None of it is the User's words. */
 export interface Answered {
