@@ -398,6 +398,8 @@ test('a note says what each remark is about, and who gave each answer', async ()
         { by: 'agent', text: status },
         { by: 'user', text: 'The blue one.' },
         { by: 'user', text: 'On each page.' },
+        { by: 'agent', text: 'I draw each drop by hand.' },
+        { by: 'agent', text: 'Now I sort the files.' },
         { by: 'manager', text: 'Pick red.' },
         { by: 'user', text: 'Not so fast.' },
         answer('Both.', OWNER),
@@ -416,7 +418,7 @@ test('a note says what each remark is about, and who gave each answer', async ()
   expect(icon!.answered).toBe('The tests are green.');
   expect(same!.answers).toBe(icon!.answers);
   expect(chat!.answers).toMatch(
-    /The Worker wrote in this conversation: "While[^\n]+\nA Manager wrote this message to the Worker, not to the User: "Pick red\."$/,
+    /The Worker wrote in this conversation: "I draw[^\n]+\nThe Worker wrote in this conversation: "Now[^\n]+\nA Manager wrote this message to the Worker, not to the User: "Pick red\."$/,
   );
   expect(both).toMatchObject({ text: 'Both.', answered: 'Which?' });
   expect(asked.find(({ text }) => text.includes('gray cloud'))!.text).toContain(

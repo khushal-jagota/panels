@@ -182,8 +182,8 @@ const CAUSES: Readonly<Record<string, string>> = {
   guidance: 'our guidance',
 };
 /**
- * GBrain takes facts only from the part above the line, so the words of agents stand below it. What
- * the User answers is short there, and it has the name of who wrote it.
+ * GBrain takes facts only from the part above the line, so the words of agents stand below it. Only
+ * what the User answers stands above it, with the name of who wrote it.
  */
 export function note_page(
   work: Work,

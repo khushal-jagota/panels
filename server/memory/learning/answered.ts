@@ -10,7 +10,7 @@ const MAIN_TEXT = 2000;
 const SENT_TEXT = 1000;
 const OTHER_TEXT = 500;
 const PROPOSAL_TEXT = 700;
-const MAX_SENT = 3;
+const MAX_LINES = 3;
 /** What a line is that asks the User. */
 export const QUESTION = 'question';
 export const NAMES: Readonly<Record<Speaker, string>> = {
@@ -36,7 +36,10 @@ function sentence({ by, about, to_user, text }: Line, limit: number): string {
   return `${NAMES[by]} ${how}: "${cut(text, limit)}"`;
 }
 function answered(lines: readonly Line[]): Answered | null {
-  const main = lines.findLast(({ to_user }) => to_user) ?? lines[0];
+  const main =
+    lines.findLast(({ to_user }) => to_user) ??
+    lines.findLast(({ about }) => !about) ??
+    lines.at(-1);
   if (!main) return null;
   const texts = lines.map((line) =>
     sentence(line, line === main ? MAIN_TEXT : line.to_user ? SENT_TEXT : OTHER_TEXT),
@@ -64,8 +67,9 @@ export const answered_question = (question: Line | undefined): Answered | null =
 export class OpenWords {
   /** What agents sent to the User since the last message of the User. */
   #sent: Line[] = [];
-  /** The agent of this conversation wrote it, and sent it to nobody. */
-  #own: Line | null = null;
+  /** What the agent of this conversation wrote and sent to nobody. Older lines go when it writes again. */
+  #own: Line[] = [];
+  #own_is_old = false;
   /** The line directly before the message. Null when that is a message of the User. */
   #last: Line | null = null;
   #before: Answered | null = null;
@@ -75,21 +79,25 @@ export class OpenWords {
     if (!line.text.trim() || line.by === 'system') return;
     this.#last = line;
     if (line.to_user) this.#sent.push(line);
-    else if (!line.about) this.#own = line;
+    else if (!line.about) {
+      this.#own = this.#own_is_old ? [line] : [...this.#own, line].slice(-MAX_LINES);
+      this.#own_is_old = false;
+    }
   }
   /** A question that has its answer waits for no message. */
   closed(question: Line): void {
     this.#sent = this.#sent.filter((line) => line !== question);
-    if (this.#last === question) this.#last = this.#sent.at(-1) ?? this.#own;
+    if (this.#last === question) this.#last = this.#sent.at(-1) ?? this.#own.at(-1) ?? null;
   }
   /** The User wrote. A second message in a row answers the same as the first. */
   take(): Answered | null {
     if (this.#last) {
-      const lines = this.#sent.length ? this.#sent.slice(-MAX_SENT) : this.#own ? [this.#own] : [];
+      const lines = this.#sent.length ? this.#sent.slice(-MAX_LINES) : [...this.#own];
       if (!lines.includes(this.#last)) lines.push(this.#last);
       this.#before = answered(lines);
     }
     this.#sent = [];
+    this.#own_is_old = true;
     this.#last = null;
     return this.#before;
   }
