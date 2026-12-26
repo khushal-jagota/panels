@@ -148,10 +148,11 @@ extension PanelsTheme {
 }
 
 struct PanelsScreen: ViewModifier {
+    @Environment(PageFrame.self) private var frame: PageFrame?
     func body(content: Content) -> some View {
         content.scrollContentBackground(.hidden)
             .textCase(nil)
-            .background(PanelsTheme.surface)
+            .background(frame?.beside == true ? PanelsTheme.Web.surface : PanelsTheme.surface)
             .foregroundStyle(PanelsTheme.text)
     }
 }

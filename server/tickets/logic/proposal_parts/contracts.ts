@@ -79,6 +79,26 @@ export type LayoutItem =
   | { readonly fold: string; readonly parts: readonly LayoutPart[] };
 /** How the card looks. A saved stage names the HTML of its design by its SHA-256. */
 export type StageDesign = { readonly layout: readonly LayoutItem[] } | { readonly html: string };
+/**
+ * The `design` of a stage. With `by`, the Worker designs the card of each proposal, and the look
+ * beside it is the one that it filed for this round. `parts` says that the parts are its own too.
+ */
+export type StageCardDesign =
+  StageDesign | ({ readonly by: 'worker'; readonly parts?: 'worker' } & Partial<StageDesign>);
+interface DesignedStage {
+  readonly design?: object;
+}
+/** How the card looks, or null for the standard look. */
+export function design_of({ design }: DesignedStage): StageDesign | null {
+  if (!design) return null;
+  if ('html' in design) return { html: design.html as string };
+  return 'layout' in design ? { layout: design.layout as readonly LayoutItem[] } : null;
+}
+export const worker_designs = ({ design }: DesignedStage): boolean =>
+  !!design && 'by' in design && design.by === 'worker';
+/** The stage takes anything, and the Worker brought the parts of its last proposal. */
+export const has_worker_parts = ({ design }: DesignedStage): boolean =>
+  !!design && 'parts' in design && design.parts === 'worker';
 export const DESIGN_LIMIT_BYTES = 100 * 1024;
 
 /** A value on the card. Files and HTML have the address that opens them. */

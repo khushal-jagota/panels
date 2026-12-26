@@ -12,7 +12,7 @@ final class SettingsPagesTests: XCTestCase {
           {"name":"New","kind":"ticket","timing":{"zone":"UTC","times":["07:00","19:00"],"repeat":{"daily":true}},"next_at":1783148400,"last_at":null,"result":null,"reason":null}]}]
         """#
         let rows = try XCTUnwrap(APIClient.decoder().decode([ScheduleGroup].self, from: Data(json.utf8)).first).schedules
-        XCTAssertEqual(rows.map(\.line), ["Manager wake, Mondays and Fridays at 08:30, New York", "Worker, Once, London", "Worker, Daily at 07:00 and 19:00, UTC"])
+        XCTAssertEqual(rows.map(\.line), ["Manager wake, Mondays and Fridays at 08:30, New York", "Task, Once, London", "Task, Daily at 07:00 and 19:00, UTC"])
         XCTAssertEqual(rows.map(\.next), ["Next on Mon, Jul 6 at 08:30", "No further runs", "Next on Sat, Jul 4 at 07:00"])
         XCTAssertEqual(rows.map(\.last), ["Jul 2 at 08:30. Note sent", "Jul 4 at 09:00. Failed. The Manager is archived.", nil])
         XCTAssertEqual(rows.map(\.failed), [false, true, false])

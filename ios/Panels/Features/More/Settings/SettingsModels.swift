@@ -136,6 +136,9 @@ enum SettingsServerAddress {
         struct Binding: Codable, Sendable {
             let storage: URL
             let proof: HomeLocation
+            /// The move number of each address that the person left without a move of the home. An
+            /// address that announced a move is not here.
+            var left: [String: Int]?
         }
         var selected: SavedHome
         var homes: [String: Binding] = [:]
@@ -188,19 +191,25 @@ enum SettingsServerAddress {
         defaults.set(url.absoluteString, forKey: key)
     }
 
-    @MainActor static func select(_ home: SavedHome, newDeviceID: String? = nil, originalAddress: URL? = nil, in defaults: UserDefaults = .standard) throws {
+    @MainActor static func select(_ home: SavedHome, newDeviceID: String? = nil, originalAddress: URL? = nil, announced: Bool = false, in defaults: UserDefaults = .standard) throws {
         var next = book(in: defaults) ?? Book(selected: home)
         if let proof = home.location {
             let prior = next.homes[proof.id]
-            guard proof.address == home.address, proof.number >= (prior?.proof.number ?? 0) else {
+            let origin = LocalStore.origin(home.address)
+            var left = prior?.left ?? [:]
+            // The person can always go back to an address that they left themselves.
+            guard proof.address == home.address, proof.number >= (left.removeValue(forKey: origin) ?? prior?.proof.number ?? 0) else {
                 throw URLError(.badServerResponse)
+            }
+            if let prior, !announced, originalAddress == nil, LocalStore.origin(prior.proof.address) != origin {
+                left[LocalStore.origin(prior.proof.address)] = prior.proof.number
             }
             let first = originalAddress ?? home.address
             let occupied = next.homes.values.contains { LocalStore.origin($0.storage) == LocalStore.origin(first) }
             let storage = prior?.storage ?? (occupied ? URL(string: "https://\(UUID().uuidString).invalid")! : first)
             if let originalAddress { next.origins[LocalStore.origin(originalAddress)] = proof.id }
-            next.origins[LocalStore.origin(home.address)] = proof.id
-            next.homes[proof.id] = .init(storage: storage, proof: proof)
+            next.origins[origin] = proof.id
+            next.homes[proof.id] = .init(storage: storage, proof: proof, left: left.isEmpty ? nil : left)
         } else if next.homes.values.contains(where: { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }) {
             throw URLError(.badServerResponse)
         }
@@ -240,7 +249,7 @@ enum SettingsServerAddress {
             return
         }
         if saved.location != proof {
-            try select(SavedHome(address: proof.address, location: proof), in: defaults)
+            try select(SavedHome(address: proof.address, location: proof), announced: true, in: defaults)
         }
     }
 
@@ -449,4 +458,11 @@ enum LaunchModelOwner: Hashable, Sendable {
     }
 
     func resetError() { error = nil; failedChange = nil }
+}
+
+enum TaskTypeName {
+    /// Agents read the saved name "New Worker type" in the `panels` command.
+    static func shown(_ label: String) -> String {
+        label == "New Worker type" ? "New task type" : label
+    }
 }

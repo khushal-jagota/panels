@@ -43,9 +43,9 @@ enum ConversationItemPresentation {
         let fromLabel = nameFromSenderLabel(senderLabel ?? "")
         if !fromLabel.isEmpty { return fromLabel }
         switch principal?.kind {
-        case "ticket": return "Worker \(principal!.id)"
+        case "ticket": return "Task \(principal!.id)"
         case "manager": return "Manager \(principal!.id)"
-        default: return principal?.id ?? "another Manager or Worker"
+        default: return principal?.id ?? "another Manager or task"
         }
     }
 
@@ -55,7 +55,7 @@ enum ConversationItemPresentation {
         let trimmed = label.trimmingCharacters(in: .whitespaces)
         guard let expression = try? NSRegularExpression(pattern: #"^(?:Worker on|Manager) "(.+)" \((?:ticket|manager) [^)]+\)"#),
               let match = expression.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
-              let range = Range(match.range(at: 1), in: trimmed) else { return trimmed }
+              let range = Range(match.range(at: 1), in: trimmed) else { return trimmed == "User" ? "You" : trimmed }
         return String(trimmed[range])
     }
 
@@ -104,22 +104,22 @@ enum ConversationItemPresentation {
         let plain = reason.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: #"(?i)^(?:not delivered\b[\s·:.]*)+"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
-        guard !plain.isEmpty else { return "Not delivered. The Manager or Worker did not receive it." }
+        guard !plain.isEmpty else { return "Not delivered. The backend did not receive it." }
         let sentence = plain.prefix(1).uppercased() + plain.dropFirst()
         return "Not delivered. \(sentence)\(sentence.last.map { ".!?".contains($0) } == true ? "" : ".")"
     }
 
     static func stepFailure(_ body: ConversationBody) -> String {
         let reason = switch body.reason {
-        case "backend_did_not_start": "The Worker did not start"
-        case "model_resolution_failed": "The Worker's model is unavailable"
+        case "backend_did_not_start": "The task did not start"
+        case "model_resolution_failed": "The task’s model is unavailable"
         default: ConversationDelivery.refusalText(body.reason)
         }
         return undeliveredLine(Undelivered.note("Not delivered", reason)).words
     }
 
     static func stepDecision(_ decision: ConversationBody.StepDecision) -> ConversationItemLine {
-        let name = RoleName.title(decision.decidedBy.kind, fallback: "Manager or Worker")
+        let name = decision.decidedBy.kind == "owner" ? "you" : RoleName.title(decision.decidedBy.kind, fallback: "Manager or task")
         let approved = decision.decision == "approve"
         return ConversationItemLine(mark: .icon(approved ? .check : .sendBack),
             label: (approved ? "Approved " : "Sent back ") + decision.fieldLabel, preview: "by \(name)")
@@ -141,7 +141,7 @@ enum ConversationItemPresentation {
     }
 
     static func workerBrief(_ brief: String) -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.panels), label: "Worker brief", preview: oneLine(brief))
+        ConversationItemLine(mark: .icon(.panels), label: "Task brief", preview: oneLine(brief))
     }
 
     static func panelsMessage(memoryPages: Int?) -> ConversationItemLine {
@@ -162,7 +162,7 @@ enum ConversationItemPresentation {
     }
 
     static func ticketCreated(_ title: String, deleted: Bool) -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.ticket), label: deleted ? "Worker deleted" : "Worker created", preview: title)
+        ConversationItemLine(mark: .icon(.ticket), label: deleted ? "Task deleted" : "Task created", preview: title)
     }
 
     static func ask(_ body: ConversationBody, current: Bool, activityUnknown: Bool, machine: String?) -> ConversationItemLine {
@@ -268,6 +268,7 @@ enum ConversationItemPresentation {
                                next: limit.thisModelOnly ? nil : "Send a message after the limit resets. Another \(limit.tool) model does not help, but another backend can, in a new conversation.")
         }
         let causes: [(String, String, Bool)] = [
+            (#"^The [\w .-]+ account has ended\."#, "The account has ended", false),
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),
             (#"(?i)unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|sign[ -]?in"#, "The provider would not accept the sign-in", false),
             (#"(?i)disconnect|connection (?:reset|closed|refused|lost)|network|socket hang up|econnreset|timed out|timeout"#, "The connection to the model dropped", false),

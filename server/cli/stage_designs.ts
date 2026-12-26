@@ -2,6 +2,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { is_record } from '../core/records.ts';
+import { is_of_another } from '../files/cli/links.ts';
 import { json } from './http.ts';
 import type { Invocation } from './contracts.ts';
 
@@ -13,15 +14,20 @@ const PICTURES: Readonly<Record<string, string>> = {
   '.svg': 'image/svg+xml',
   '.webp': 'image/webp',
 };
-const read = (file: string) => readFile(file).catch(() => null);
+/** With a `ticket_id`, a file in the folder of another agent is not found. */
+const read = async (file: string, ticket_id?: string) =>
+  ticket_id !== undefined && is_of_another(file, `tickets/${ticket_id}/`)
+    ? null
+    : readFile(file).catch(() => null);
 
 /** A picture beside the HTML file goes into the HTML, so it cannot disappear from an old Ticket. */
-async function with_pictures(html: string, folder: string): Promise<string> {
+async function with_pictures(html: string, folder: string, ticket_id?: string): Promise<string> {
   const sources = /(\bsrc\s*=\s*["']?|url\(\s*["']?)([^"')\s>]+)/gi;
   const pictures = new Map<string, string>();
   for (const [, , name] of html.matchAll(sources)) {
     const media_type = PICTURES[extname(name!).toLowerCase()];
-    const bytes = media_type && !name!.includes(':') ? await read(join(folder, name!)) : null;
+    const bytes =
+      media_type && !name!.includes(':') ? await read(join(folder, name!), ticket_id) : null;
     if (bytes) pictures.set(name!, `data:${media_type};base64,${bytes.toString('base64')}`);
   }
   return html.replace(
@@ -31,7 +37,12 @@ async function with_pictures(html: string, folder: string): Promise<string> {
 }
 
 /** Files count from the folder of the JSON file. The home names each file that it still misses. */
-export async function read_design_files(inv: Invocation, stages: unknown): Promise<void> {
+export async function read_design_files(
+  inv: Invocation,
+  stages: unknown,
+  /** The Ticket whose Worker designs its own card. */
+  ticket_id?: string,
+): Promise<void> {
   if (!Array.isArray(stages)) return;
   const record: string = inv.values.input_json ?? '-';
   const folder = record === '-' ? process.cwd() : dirname(resolve(record));
@@ -39,8 +50,8 @@ export async function read_design_files(inv: Invocation, stages: unknown): Promi
     if (!is_record(design) || typeof design.html !== 'string') continue;
     const name = /^@(\S.*)$/.exec(design.html.trim())?.[1];
     const file = name && resolve(folder, name);
-    const html = file && (await read(file));
-    if (html) design.html = await with_pictures(html.toString('utf8'), dirname(file));
+    const html = file && (await read(file, ticket_id));
+    if (html) design.html = await with_pictures(html.toString('utf8'), dirname(file), ticket_id);
   }
 }
 

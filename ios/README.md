@@ -235,7 +235,7 @@ Both screens accept a file alone for Send back. They use the same draft and prot
 Files from a proposal keep its decision controls.
 
 Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
-Reviewer buttons and Reviewer choices in sheets show a face beside User, Manager and The Boss when the line has room, and hide faces at accessibility text sizes. "None" stays text on the button and uses a short dash in lists.
+The Reviewer key says whose review it is, in the web's words: "Your review", "Manager review", "The Boss’s review" or "No review". `ReviewWords` holds them. The face follows the words. Choices in sheets show it before the name: You, Manager or The Boss. Faces show when the line has room, and hide at accessibility text sizes. "No review" has no face on the key and a short dash in lists.
 Approve opens one sheet on both screens, with the behavior of the desktop panel. Review stage and Reviewer stand beside one list, and above it at accessibility text sizes.
 The next planned review and its Reviewer are marked. The second pick approves, and the marked pair keeps the plan. Another pair changes the next review and preserves later choices.
 The sheet closes at the second pick. The card shows the progress and a failed save.
@@ -468,7 +468,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
 | `Panels/Features/Chief` | Chief of Staff worker |
 | `Panels/Features/Artifacts` | Artifact list and viewer worker |
-| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Archived, Schedules, Connections, Usage, Devices, Machines, Backends, Diagnostics and Updates |
+| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Managers and staff, Task types, Archived, Schedules, Connections, Usage, Devices, Machines, Backends, Diagnostics and Updates |
 | `PanelsTests` | Focused contract verification; coordinate shared fixture changes |
 | `project.yml`, `Panels.xcodeproj` | Integration owner; regenerate once after combining added files |
 
@@ -492,10 +492,10 @@ screens.
 
 Orchestrator and Chief pages show expandable recaps and grouped workers, with
 one Ticket mark per row. An unread message takes priority over your approval,
-your answer, Paired, and Errored, in that order. The gray agent approval icon
+your answer, With you, and Stuck, in that order. The gray agent approval icon
 yields to active work. Working, Running command and Setting up share a
 synchronized spinner.
-VoiceOver reads the visible mark by its web name. Active groups start open; Backlogged
+VoiceOver reads the visible mark by its web name. Active groups start open; For later
 and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
@@ -561,7 +561,7 @@ Opening Limits only reads stored values. Opening Tokens or Cost asks each machin
 Settings is one list. The Regular Staff server row at its top shows what the home runs and
 its address. A tap opens the address form, and a long press copies the address. The Updates
 row opens the software update page. It says "Up to date", or names an offer or a failure.
-Below are three groups: Appearance and Notifications, then Staff, Worker types,
+Below are three groups: Appearance and Notifications, then Managers and staff, Task types,
 Archived, Schedules and Connections, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
 `AppRoute.settingsPage`, or through the route that the page already had.
 
@@ -613,9 +613,9 @@ age and "No feed". The limits and words match `web/src/lib/vpsMetrics/presentati
 `SettingsRows.swift` holds the parts that every settings page uses: the row, its icon, the
 link that copies its words, the switch that saves on the server, and a model in words. A
 failed save keeps the confirmed value. The reason takes the place of the description, with
-Try again beside it, so the row keeps its height. Staff shows The Boss, the Managers and the
-Worker skill, with the model that each one starts with, and holds the Dangerous mode switch.
-Worker types shows each type with its number of stages and its model, and a search. A model
+Try again beside it, so the row keeps its height. Managers and staff shows The Boss, the Managers and the
+Staff skill, with the model that each one starts with, and holds the Dangerous mode switch.
+Task types shows each type with its number of stages and its model, and a search. A model
 or a reasoning level that is not set has no word. The page of a Worker type changes its
 model. The pages of Staff change the model of The Boss and of new Managers, and the
 description and the instructions of a skill. `SkillEdit` sends the text that the edit
@@ -672,6 +672,18 @@ A repeated target keeps the original end time.
 Native navigation keeps its system transitions. Spinners keep their own rhythm.
 
 ## Sidebar
+
+### An opened iPhone Duo
+
+An opened iPhone Duo keeps the Sidebar beside the page. `PageFrame.fits` asks for a phone with a regular width and a regular height, so an iPad and a large iPhone held sideways keep the layout below. The closed phone has the layout of every other iPhone, and iOS moves its bar buttons to the side. `barAtSide` says that they are there. Review then shows its bar with the Sidebar button and ⋯, and the message box is as wide as the page text.
+
+- `SidebarWidth` holds the widths. A drag of the edge goes from 232 to 396 points, and to the faces alone below 158. The phone remembers the width.
+- The Workers of the open Manager stand under its card (`SidebarWorkers`). A Worker page has no Back. Its Manager's card or name opens the Manager. A Worker that Review opened has Back, which returns to the same card.
+- The chat opens inside its page, above the message field. The path of the page still holds the chat. `ChatInPage` hides it from the page stack, so both layouts, notifications and the read marks use one record.
+- `KeepsPagePlace` and `ConversationThreadPlace` keep the reader at the same words when the width changes. The message field belongs to the page, so its text stays.
+- While the phone is half open, the Sidebar ends at the fold, and the edge does not move.
+
+### Every other iPhone
 
 The Sidebar slides over the current page. It opens from the Sidebar button at the
 leading edge of a root page's bar, or a drag from the leading screen edge of a root
@@ -757,7 +769,7 @@ Manager link opens that destination at its root. `/#/review` opens Review at its
 
 ## Artifact integration
 
-Ticket and Orchestrator pages expand their artifact catalog beneath the Artifacts
+Ticket and Orchestrator pages expand their artifact catalog beneath the Files
 row. `ArtifactsRow(owner:count:)` supplies the shared 50pt entry row and count;
 it is absent at zero. Chief has no artifact catalog. Folders expand in place too.
 `AppRoute.artifact(owner:path:title:dock:)` opens a specific managed file. Catalog links
@@ -895,7 +907,7 @@ their tap targets. Labels can grow with the text size. The bottom uses the
 system safe area plus one point, matching the 35-point reference on the target
 phone. Backend names and marks come from the server's driver list. The three built-in
 backends keep their bundled marks; another backend shows its PNG icon, or its initials.
-The composer and Worker setup use the machine's catalog. Both show only installed
+The composer and Task setup use the machine's catalog. Both show only installed
 backends with access and enabled models. An active chat shows all eligible backends
 with the backend control disabled. The server supplies model names, including
 the resolved name when available. The app also looks up disabled rows for display.
@@ -1233,7 +1245,7 @@ card relies on the system bottom safe area rather than adding another 12-point g
 the latest line sits above it on the owning page.
 
 Detail pages use the native navigation bar. The system back button and left-edge swipe work.
-Paired describes stage ownership. A request for an answer has its own status.
+With you describes stage ownership. A request for an answer has its own status.
 
 Review's embedded reply field keeps the same horizontal alignment before and after
 typing. A refused reply can be edited, including its attachments, and those edits

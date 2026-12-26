@@ -433,6 +433,9 @@ home and a strictly higher number at each next HTTPS origin, up to five. The ide
 sends no device header, cookie or work. A verified 426 saves the address and holds work for
 the next build. A different identity cannot claim the original key.
 
+A person can go back to an address that they left themselves, also when the later address had a
+higher number. An address that announced a move needs a higher number again.
+
 If the old address stops answering before the phone learns the new one, type the address or
 scan the Add iPhone code again. A link alone cannot prove a rename.
 

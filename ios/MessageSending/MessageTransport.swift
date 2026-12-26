@@ -31,6 +31,24 @@ extension APIError {
     }
 }
 
+/// The port of web/src/lib/serverError.ts. Agents read these sentences too, so the server keeps
+/// its own words.
+enum ScreenSentence {
+    static func of(_ sentence: String) -> String {
+        switch sentence {
+        case "This Worker conversation was restarted": return "This task’s conversation was restarted"
+        case "Choose The Boss or another Manager for the Workers.": return "Choose The Boss or another Manager for the tasks."
+        default: break
+        }
+        let moved = "The Manager's Workers changed,"
+        if sentence.hasPrefix(moved) { return "The Manager’s tasks changed," + sentence.dropFirst(moved.count) }
+        if sentence.hasPrefix("Worker \""), sentence.contains("\" is damaged and cannot move.") {
+            return "Task" + sentence.dropFirst("Worker".count)
+        }
+        return sentence
+    }
+}
+
 extension HTTPURLResponse {
     /// Tailscale Serve stands before the home and answers 502, 503 or 504 itself while the home
     /// restarts. The home writes its own errors as JSON, and its one empty 503 has a
@@ -126,7 +144,7 @@ extension MessageTransport {
         if DeviceRemoval.isRefusal(http, data: data) { throw APIError(status: 410, message: DeviceRemoval.message) }
         guard (200..<300).contains(http.statusCode) else {
             let detail = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error
-            let message = detail?.message
+            let message = detail?.message.map(ScreenSentence.of)
             if http.statusCode == 503, detail?.code == "update_in_progress",
                http.value(forHTTPHeaderField: "X-Panels-Write-Admitted") == "false" {
                 throw APIError(status: 503, message: message ?? "Server returned HTTP 503.", beforeSend: true)

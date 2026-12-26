@@ -39,7 +39,7 @@ export function keep_stage_designs<
     }
     const sha256 = createHash('sha256').update(html).digest('hex');
     tx.run('INSERT OR IGNORE INTO stage_designs VALUES(?,?)', [sha256, html]);
-    return { ...stage, design: { html: sha256 } };
+    return { ...stage, design: { ...design, html: sha256 } };
   });
   return { ...workflow, stages };
 }
