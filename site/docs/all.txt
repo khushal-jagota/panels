@@ -126,14 +126,14 @@ An agent in a chat waits for you. You ask, you check what it made, and tomorrow 
 
 **You want to build a factory.** Take one kind of work and tune it: its steps, who checks them, when it starts and what it can use, until almost all of it runs by itself.
 
-**The first person gets there too.** You do not have to plan any of that. Your Manager writes down what you correct, works that way the next time, and asks when it needs something that only you know. It takes a little longer, because the Manager works it out for you.
+**The first person gets there too.** You do not have to plan any of that. Your Manager writes down what you tell it, works that way the next time, and asks when it needs something that only you know. It takes a little longer, because the Manager works it out for you.
 
 ## The ideas
 
 - **It runs the agents that you already use.** It is not a new AI. Claude Code, Codex and others work on your own computer, with your own account. See AI accounts.
 - **There is staff for every task.** You tell The Boss what you want. A Manager looks after a line of work, and a Worker does one piece of it. It can be code, mail, a trip or a product launch. See Who does what.
 - **You hold less in your head.** The app keeps the list of who does what. Agents are told to write to you only when you must decide or do something, and all of that is in one place. See How Regular Staff reduces cognitive load.
-- **It becomes more autonomous over time.** You do not have to teach it first. What you correct stays with your Manager, and the next piece of work begins there, so you can leave more and more to it. See How Regular Staff becomes more autonomous over time.
+- **It becomes more autonomous over time.** You do not have to teach it first. What you tell your Manager stays with it, and the next piece of work begins there, so you can leave more and more to it. See How Regular Staff becomes more autonomous over time.
 - **You choose how much you see.** Work moves in a few plain steps. You look at the plan, only at the result, or let a Manager or another agent check it. See You choose how much you see.
 - **It can do what you can do.** Connect your mail, your calendar and your other tools once, and your staff can use them, as far as you allow. See Connections.
 - **It can start without you.** Work begins at the time that you name, or when something happens, and a Manager takes it to the end. See Schedules.
@@ -143,7 +143,7 @@ An agent in a chat waits for you. You ask, you check what it made, and tomorrow 
 
 You have a small shop, and customers write to you every day. You tell The Boss: "Make a Manager for the mail from my customers. Every morning, write an answer to each one. Show me the answers before they go out."
 
-1. **You read each answer.** A cup arrived broken, and the answer offers the money back. You send it back: "Offer a new cup first, and then the money."
+1. **You read each answer.** A cup arrived broken, and the answer offers the money back. You write to the Manager: "Offer a new cup first, and then the money."
 2. **The Manager keeps that.** It writes down what you said, and tells the next Worker before it starts.
 3. **It asks when it needs you.** "Two customers want to change an order that is already packed. Is that all right?" You answer in one line.
 4. **You check less.** Soon the answers are right. You write: "Check them yourself. Show me only complaints, and questions that are new."
@@ -247,7 +247,7 @@ A good colleague needs to hear it once. After a while, you do not look at that r
 
 Say that you ask for a report for your team every Friday.
 
-1. **You correct it, in your own words.** "Too long. Put what we need from them first."
+1. **You tell the Manager what is wrong,** in its chat and in your own words: "Too long. Put what we need from them first."
 2. **The Manager writes that down** in its own files, and reads them again each time it starts.
 3. **The next report begins there.** The Manager tells the Worker that writes it, and checks the report against your words before you see it.
 4. **It asks when only you know.** "Two people are on holiday next week. Do they get the report too?" One line from you is enough, and it keeps the answer.
@@ -257,7 +257,7 @@ From then on, the report starts each Friday, is checked and goes out. You hear a
 
 ## Two ways to get there
 
-**Let your Manager get there.** That is the way above. You say what you want and correct what is wrong, and you never have to think about how the work is done. It takes a little longer, because the Manager works that out.
+**Let your Manager get there.** That is the way above. You say what you want and what is wrong, and you never have to think about how the work is done. It takes a little longer, because the Manager works that out.
 
 **Set it up today, like a factory.** If you know how you want it, say all of it at once:
 
@@ -2206,7 +2206,7 @@ Regular Staff takes much of that off you:
 
 Yes, and Codex can as well. Subagents help an agent with the task that you gave it, and then they are gone. You still give the task, and you still check the result.
 
-A Manager stays. It looks after a line of work for months, such as your app or your mail. It knows what you corrected last week, starts the next job, checks it, and sends it back if it is wrong.
+A Manager stays. It looks after a line of work for months, such as your app or your mail. It knows what you told it last week, starts the next job, checks it, and sends it back if it is wrong.
 
 ## When you do not need it
 
@@ -2495,7 +2495,7 @@ Many coding apps can make a plan first too. Some can also hold work at steps. [W
 
 Each job has a set of steps, called stages, and each step has a Reviewer: you, a Manager, another agent or None. A Manager is an agent that reads a result, and approves it or sends it back. With None, the work goes on at once.
 
-With one job that you do once, this changes little. When a job comes back every day, a Manager can start it, check it and use what you corrected before. With ten jobs, it answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
+With one job that you do once, this changes little. When a job comes back every day, a Manager can start it, check it and use what you told it before. With ten jobs, it answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
 
 The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day. It can use the accounts that you connect, and it can start the work by itself. You do not have to teach it first: the Manager learns the work with you.
 
@@ -2651,7 +2651,7 @@ It can build software too, also on your own computer if you connect it. It comes
 
 ## You choose where the work stops
 
-Regular Staff can look after your mail and your days too. You connect your accounts, ask The Boss for a Manager, and correct its first answers. How Regular Staff becomes more autonomous over time shows how it then goes on without you. The bigger the work, the more the steps help.
+Regular Staff can look after your mail and your days too. You connect your accounts, ask The Boss for a Manager, and tell it what is wrong with the first answers. How Regular Staff becomes more autonomous over time shows how it then goes on without you. The bigger the work, the more the steps help.
 
 In a project, you want to see the right things before the work goes further.
 
@@ -2700,7 +2700,7 @@ Duet watches your mail and calendar and can [start work before you ask](https://
 
 Choose it if you want help with messages, meetings and admin today, with nothing to set up.
 
-Regular Staff can look after your mail too. You connect it and ask The Boss for a Manager on the first day. The first answers come to you. What you correct, the Manager keeps, and soon it can check the answers for you. How Regular Staff becomes more autonomous over time shows it step by step.
+Regular Staff can look after your mail too. You connect it and ask The Boss for a Manager on the first day. The first answers come to you. You tell the Manager what is wrong with them, it keeps that, and soon it can check the answers for you. How Regular Staff becomes more autonomous over time shows it step by step.
 
 ## One change to your website, in both
 
@@ -3071,7 +3071,7 @@ In Regular Staff, a job comes with its steps, and each has a Reviewer: you, a Ma
 
 ## A bit of everything
 
-You do not need to write code. On the first day, you can connect your mail and tell The Boss: "Make a Manager for my mail. Every morning, write the answers and show them to me." You correct the first ones, and the Manager writes down what you say. Later you let it check them itself. How Regular Staff becomes more autonomous over time shows each step.
+You do not need to write code. On the first day, you can connect your mail and tell The Boss: "Make a Manager for my mail. Every morning, write the answers and show them to me." You tell the Manager what is wrong with the first ones, and it writes that down. Later you let it check them itself. How Regular Staff becomes more autonomous over time shows each step.
 
 Claude desktop can work with your mail and files too, and it is quicker to start: you ask in the chat. The difference is who looks after the work the next morning.
 

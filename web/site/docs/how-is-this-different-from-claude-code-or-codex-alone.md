@@ -19,7 +19,7 @@ Regular Staff takes much of that off you:
 
 Yes, and Codex can as well. Subagents help an agent with the task that you gave it, and then they are gone. You still give the task, and you still check the result.
 
-A Manager stays. It looks after a line of work for months, such as your app or your mail. It knows what you corrected last week, starts the next job, checks it, and sends it back if it is wrong.
+A Manager stays. It looks after a line of work for months, such as your app or your mail. It knows what you told it last week, starts the next job, checks it, and sends it back if it is wrong.
 
 ## When you do not need it
 

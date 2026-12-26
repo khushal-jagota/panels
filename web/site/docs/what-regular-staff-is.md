@@ -11,14 +11,14 @@ An agent in a chat waits for you. You ask, you check what it made, and tomorrow 
 
 **You want to build a factory.** Take one kind of work and tune it: its steps, who checks them, when it starts and what it can use, until almost all of it runs by itself.
 
-**The first person gets there too.** You do not have to plan any of that. Your Manager writes down what you correct, works that way the next time, and asks when it needs something that only you know. It takes a little longer, because the Manager works it out for you.
+**The first person gets there too.** You do not have to plan any of that. Your Manager writes down what you tell it, works that way the next time, and asks when it needs something that only you know. It takes a little longer, because the Manager works it out for you.
 
 ## The ideas
 
 - **It runs the agents that you already use.** It is not a new AI. Claude Code, Codex and others work on your own computer, with your own account. See [[AI accounts]].
 - **There is staff for every task.** You tell [[The Boss]] what you want. A [[Managers|Manager]] looks after a line of work, and a [[Workers|Worker]] does one piece of it. It can be code, mail, a trip or a product launch. See [[Who does what]].
 - **You hold less in your head.** The app keeps the list of who does what. Agents are told to write to you only when you must decide or do something, and all of that is in one place. See [[How Regular Staff reduces cognitive load]].
-- **It becomes more autonomous over time.** You do not have to teach it first. What you correct stays with your Manager, and the next piece of work begins there, so you can leave more and more to it. See [[How Regular Staff becomes more autonomous over time]].
+- **It becomes more autonomous over time.** You do not have to teach it first. What you tell your Manager stays with it, and the next piece of work begins there, so you can leave more and more to it. See [[How Regular Staff becomes more autonomous over time]].
 - **You choose how much you see.** Work moves in a few plain steps. You look at the plan, only at the result, or let a Manager or another agent check it. See [[You choose how much you see]].
 - **It can do what you can do.** Connect your mail, your calendar and your other tools once, and your staff can use them, as far as you allow. See [[Connections]].
 - **It can start without you.** Work begins at the time that you name, or when something happens, and a Manager takes it to the end. See [[Schedules]].
@@ -28,7 +28,7 @@ An agent in a chat waits for you. You ask, you check what it made, and tomorrow 
 
 You have a small shop, and customers write to you every day. You tell The Boss: "Make a Manager for the mail from my customers. Every morning, write an answer to each one. Show me the answers before they go out."
 
-1. **You read each answer.** A cup arrived broken, and the answer offers the money back. You send it back: "Offer a new cup first, and then the money."
+1. **You read each answer.** A cup arrived broken, and the answer offers the money back. You write to the Manager: "Offer a new cup first, and then the money."
 2. **The Manager keeps that.** It writes down what you said, and tells the next Worker before it starts.
 3. **It asks when it needs you.** "Two customers want to change an order that is already packed. Is that all right?" You answer in one line.
 4. **You check less.** Soon the answers are right. You write: "Check them yourself. Show me only complaints, and questions that are new."

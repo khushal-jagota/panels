@@ -15,7 +15,7 @@ A good colleague needs to hear it once. After a while, you do not look at that r
 
 Say that you ask for a report for your team every Friday.
 
-1. **You correct it, in your own words.** "Too long. Put what we need from them first."
+1. **You tell the Manager what is wrong,** in its chat and in your own words: "Too long. Put what we need from them first."
 2. **The Manager writes that down** in its own files, and reads them again each time it starts.
 3. **The next report begins there.** The Manager tells the [[Workers|Worker]] that writes it, and checks the report against your words before you see it.
 4. **It asks when only you know.** "Two people are on holiday next week. Do they get the report too?" One line from you is enough, and it keeps the answer.
@@ -25,7 +25,7 @@ From then on, the report starts each Friday, is checked and goes out. You hear a
 
 ## Two ways to get there
 
-**Let your Manager get there.** That is the way above. You say what you want and correct what is wrong, and you never have to think about how the work is done. It takes a little longer, because the Manager works that out.
+**Let your Manager get there.** That is the way above. You say what you want and what is wrong, and you never have to think about how the work is done. It takes a little longer, because the Manager works that out.
 
 **Set it up today, like a factory.** If you know how you want it, say all of it at once:
 
