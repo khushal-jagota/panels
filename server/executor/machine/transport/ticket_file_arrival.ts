@@ -429,7 +429,11 @@ export async function save_arrival_notice(folder: string, text: string | null): 
   try {
     if (text === null) return await rm(join(folder, ARRIVAL_NOTICE), { force: true });
     await mkdir(folder, { recursive: true });
-    await writeFile(join(folder, ARRIVAL_NOTICE), text);
+    // The new file takes the place of a link with this name.
+    const next = join(folder, `${ARRIVAL_NOTICE}.new`);
+    await rm(next, { force: true });
+    await writeFile(next, text, { flag: 'wx' });
+    await rename(next, join(folder, ARRIVAL_NOTICE));
   } catch (error) {
     console.warn(`The notice about the arrival in ${folder} was not saved`, error);
   }

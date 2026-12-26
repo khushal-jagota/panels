@@ -9,6 +9,8 @@
   // Without the app around it, nothing can open such a link.
   if (home !== null && parent === top) return;
   const base = document.baseURI;
+  // The file of an agent that asks first. The browser follows no link in it, so the app opens each one.
+  const isClosed = document.documentElement.hasAttribute("data-panels-closed");
 
   // Only a design holds frames that Panels made. HTML in a part can add frames of its own, and this
   // must not speak for them.
@@ -50,8 +52,7 @@
   const typeOf = getter(Node, "nodeType");
   const closestTo = (target, selector) => (target && target !== window && typeOf(target) === 1 ? apply(closest, target, [selector]) : null);
   const buttonOf = (event) => closestTo(apply(targetOf, event, [])[0], "[data-panels]");
-  const eventTarget = getter(Event, "target");
-  const linkOf = (event) => closestTo(eventTarget(event), "a[href]");
+  const linkOf = (event) => closestTo(apply(targetOf, event, [])[0], "a[href], area[href]");
   const wordsOn = (button) => { try { return wordsOf(button); } catch { return ""; } };
   let downOn = null;
   let downOnLink = null;
@@ -63,8 +64,9 @@
   // The frame cannot open a window or a page of Panels, so the page opens the link. Only a direct
   // press opens a page of Panels. In a file, the browser follows a link to another place itself.
   const homes = home === null ? [] : [home, base].map((address) => new URL(address));
+  const absolute = (href) => { try { return new URL(href, base).href; } catch { return href; } };
   const isForPage = (href) => {
-    if (home === null || href.startsWith("#")) return true;
+    if (home === null || isClosed || href.startsWith("#")) return true;
     try {
       const { protocol, host, pathname, hash } = new URL(href, base);
       return pathname === "/" && hash.startsWith("#/") && homes.some((one) => one.protocol === protocol && one.host === host);
@@ -73,10 +75,12 @@
   addEventListener("click", (event) => {
     const link = event.defaultPrevented ? null : linkOf(event);
     const href = link && apply(getAttribute, link, ["href"]);
-    if (!link || !isForPage(href)) return;
+    const isInside = link && /^#(?!\/)/.test(href);
+    // A closed page follows a link in itself (`stays_here.js`).
+    if (!link || !isForPage(href) || (isInside && isClosed)) return;
     event.preventDefault();
-    if (/^#(?!\/)/.test(href)) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
-    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href, direct: isDirect(event, link, downOnLink) });
+    if (isInside) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
+    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href: isClosed && home !== null && !href.startsWith("#") ? absolute(href) : href, direct: isDirect(event, link, downOnLink) });
   });
   if (home !== null) return;
 
@@ -92,12 +96,13 @@
     });
     // A link or a form in the button does nothing more.
     apply(preventDefault, event, []);
+    event.preventDefault();
   }, true);
 
   // A press on a picture of the card. The page opens it, because the frame has no room for it.
   const pictureOf = (target) => (closestTo(target, "a[href], button, label, summary") ? null : closestTo(target, "img[data-panels-picture]"));
   const openPicture = (event) => {
-    const picture = event.isTrusted && !event.defaultPrevented && pictureOf(eventTarget(event));
+    const picture = event.isTrusted && !event.defaultPrevented && pictureOf(apply(targetOf, event, [])[0]);
     if (!picture) return;
     apply(preventDefault, event, []);
     sayPressed({ age: now() - timeOf(event), picture: Number(apply(getAttribute, picture, ["data-panels-picture"])) });

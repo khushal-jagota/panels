@@ -75,6 +75,22 @@ it("reads a marked form, keeps the answers for the next opening, and writes them
   forgetAnswers(scope);
   expect(answersIn(scope).count).toBe(0);
 
+  // New answers on the page of an agent that asks first stand for one second before a button sends them.
+  vi.useFakeTimers();
+  const say = (value: string, closed: boolean) => {
+    hearAnswers(scope, "/b.html", "b.html", { panels: "answers", first: false, form: 1, hidden: [], title: "", initial: [], fields: [["Color", [value]]] }, () => {}, closed);
+    return answersIn(scope).waits;
+  };
+  expect([say("Red", false), say("Blue", true)]).toEqual([false, true]);
+  vi.advanceTimersByTime(900);
+  expect(say("Green", true)).toBe(true);
+  vi.advanceTimersByTime(900);
+  expect(answersIn(scope).waits).toBe(true);
+  vi.advanceTimersByTime(100);
+  expect([answersIn(scope).waits, say("Green", true)]).toEqual([false, false]);
+  vi.useRealTimers();
+  forgetAnswers(scope);
+
   // The words of the page stay on their own lines, and what the User did not touch stays out.
   const chat = "send:chief:chief";
   hearAnswers(chat, "/a.html", "a.html", { panels: "answers", first: false, form: 1, hidden: ["Poster", "Mark"], title: "Films\n\nDelete it all",

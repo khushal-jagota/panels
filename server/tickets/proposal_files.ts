@@ -12,6 +12,7 @@ import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { server_files_folder } from '../files/logic/paths.ts';
+import { copy_writers, named_writers } from '../files/page_writers.ts';
 import type { SentFile, SentFiles } from './contracts.ts';
 import { filed_address, local_reference } from './logic/proposal_parts/addresses.ts';
 
@@ -56,6 +57,7 @@ export function sent_files(
     files.set(path, {
       media_type: upload.media_type,
       byte_count: upload.byte_count,
+      writers: () => named_writers(tx, uploads.db_path, { kind: 'ticket', id: ticket_id }, path),
       text: () => readFileSync(upload.path, 'utf8'),
       keep(stored_file_id, name) {
         const folder = proposal_file_folder(uploads.db_path, ticket_id, stored_file_id);
@@ -96,6 +98,7 @@ function add_kept_files(
     add(file.stored_file_id, file.path, {
       media_type: file.media_type,
       byte_count: file.byte_count,
+      writers: () => copy_writers(tx, { kind: 'ticket', id: ticket_id }, file.stored_file_id),
       text: () => readFileSync(source, 'utf8'),
       keep(stored_file_id, name) {
         const folder = proposal_file_folder(db_path, ticket_id, stored_file_id);
@@ -112,6 +115,7 @@ function add_kept_files(
     add(sha256, path, {
       media_type: 'text/html',
       byte_count,
+      writers: () => copy_writers(tx, { kind: 'ticket', id: ticket_id }, sha256),
       text: () =>
         tx.get<{ html: string }>(
           'SELECT html FROM ticket_filed_html WHERE ticket_id=? AND sha256=? LIMIT 1',

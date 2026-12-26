@@ -28,7 +28,7 @@ import type { ConnectionOperations } from './service.ts';
 
 const PERMISSIONS: readonly ConnectionPermission[] = ['none', 'changes', 'custom'];
 const CHOICES: readonly ToolChoice[] = ['allow', 'ask', 'off'];
-const ANSWERS: readonly CardAnswer[] = ['once', 'always', 'everything', 'decline'];
+const ANSWERS: readonly CardAnswer[] = ['once', 'always', 'everything', 'allow_command', 'decline'];
 
 function body_of(request: FastifyRequest): Record<string, unknown> {
   if (!is_record(request.body)) throw invalid('Send a JSON object.');

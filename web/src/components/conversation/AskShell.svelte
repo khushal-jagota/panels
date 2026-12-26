@@ -153,8 +153,8 @@
   .cv-ask-stop:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 1px; }
   .cv-ask-stop:disabled { cursor: default; }
 
-  :global([data-conversation-pane] .cv-ask-rows) { display: grid; gap: var(--cv-s2); }
-  :global([data-conversation-pane] .cv-ask-row) {
+  :global(:is([data-conversation-pane], [data-ask-shell]) .cv-ask-rows) { display: grid; gap: var(--cv-s2); }
+  :global(:is([data-conversation-pane], [data-ask-shell]) .cv-ask-row) {
     display: flex;
     align-items: center;
     gap: var(--cv-s3);
@@ -172,11 +172,11 @@
     text-align: start;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), box-shadow var(--cv-dur-fast) var(--cv-ease-out);
   }
-  :global([data-conversation-pane] :is(.cv-ask-row.is-selected, .cv-ask-row:focus-visible)) { background: var(--cv-ask-row-selected); box-shadow: inset 0 0 0 1px var(--cv-ask-selected-edge); }
-  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :global([data-conversation-pane] .cv-ask-row:hover:not(:disabled)) { background: var(--cv-ask-row-selected); box-shadow: inset 0 0 0 1px var(--cv-ask-selected-edge); } }
-  :global([data-conversation-pane] .cv-ask-row:focus-visible) { outline: none; }
-  :global([data-conversation-pane] .cv-ask-row:disabled) { cursor: default; }
-  :global([data-conversation-pane] .cv-ask-key) {
+  :global(:is([data-conversation-pane], [data-ask-shell]) :is(.cv-ask-row.is-selected, .cv-ask-row:focus-visible)) { background: var(--cv-ask-row-selected); box-shadow: inset 0 0 0 1px var(--cv-ask-selected-edge); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :global(:is([data-conversation-pane], [data-ask-shell]) .cv-ask-row:hover:not(:disabled)) { background: var(--cv-ask-row-selected); box-shadow: inset 0 0 0 1px var(--cv-ask-selected-edge); } }
+  :global(:is([data-conversation-pane], [data-ask-shell]) .cv-ask-row:focus-visible) { outline: none; }
+  :global(:is([data-conversation-pane], [data-ask-shell]) .cv-ask-row:disabled) { cursor: default; }
+  :global(:is([data-conversation-pane], [data-ask-shell]) .cv-ask-key) {
     flex: none;
     display: inline-grid;
     place-items: center;
@@ -188,11 +188,11 @@
     color: var(--cv-t2);
     font: var(--cv-weight-label) var(--cv-type-control)/1 var(--cv-font);
   }
-  :global([data-conversation-pane] :is(.cv-ask-row.is-selected, .cv-ask-row:hover:not(:disabled), .cv-ask-row:focus-visible) .cv-ask-key) { background: var(--cv-accent); color: var(--cv-primary-ink); }
-  :global([data-conversation-pane] .cv-ask-key svg) { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  :global([data-conversation-pane] .cv-ask-words) { display: grid; gap: 2px; flex: 1; min-width: 0; }
-  :global([data-conversation-pane] .cv-ask-label) { overflow-wrap: anywhere; color: var(--cv-ink); }
-  :global([data-conversation-pane] .cv-ask-sub) {
+  :global(:is([data-conversation-pane], [data-ask-shell]) :is(.cv-ask-row.is-selected, .cv-ask-row:hover:not(:disabled), .cv-ask-row:focus-visible) .cv-ask-key) { background: var(--cv-accent); color: var(--cv-primary-ink); }
+  :global(:is([data-conversation-pane], [data-ask-shell]) .cv-ask-key svg) { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  :global(:is([data-conversation-pane], [data-ask-shell]) .cv-ask-words) { display: grid; gap: 2px; flex: 1; min-width: 0; }
+  :global(:is([data-conversation-pane], [data-ask-shell]) .cv-ask-label) { overflow-wrap: anywhere; color: var(--cv-ink); }
+  :global(:is([data-conversation-pane], [data-ask-shell]) .cv-ask-sub) {
     color: var(--cv-narration-ink);
     font: var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
     overflow-wrap: anywhere;
