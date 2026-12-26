@@ -11,7 +11,7 @@ You say it one time. The Manager writes it down, reads it again each time it sta
 
 A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a [[Connections|connected account]], and then it updates by itself once a day.
 
-The page can have buttons too, for what you ask again and again. Tell the Manager: "Give me a button that starts the weekly report." You press it on your computer, and the work starts, now or the next morning.
+The page can have buttons too, for what you ask again and again. [[The page of a Manager]] shows how you shape it.
 
 ## It also finds the work
 

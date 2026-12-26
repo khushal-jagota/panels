@@ -32,7 +32,7 @@ A person who works for you does not wait for you to say "look now". Your staff d
 
 An agent can write a small script that looks for one thing: a new order, a mail from the bank, a test that fails. When it happens, the script wakes the agent, or starts a [[Workers|Worker]]. The looking itself uses nothing of your AI plan. Work can also start at a set time, such as each Monday at 8.
 
-You do not have to write any of this. Say: "Tell me when a supplier has not answered for three days." [[Schedules]] has the details.
+You do not have to write any of this. Say: "Tell me when a supplier has not answered for three days." [[Scripts that watch for you]] has the details.
 
 ## With any agent that you use
 

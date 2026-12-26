@@ -22,7 +22,7 @@ A Worker takes the project of its [[Managers|Manager]]. The Manager from the [[P
 
 ## Several repositories in one project
 
-Your app and its server are often two repositories. Choose **One project together**, and a [[Workers|Worker]] can get both and change them in one job. Its page shows, under **Code**, each repository with its branch and its pull request. In **Settings**, **Projects**, you choose when a Worker takes each one.
+Your app and its server are often two repositories. Put them in one project, and one [[Workers|Worker]] changes both in one job. See [[One job across several repositories]].
 
 ## Get the change back
 

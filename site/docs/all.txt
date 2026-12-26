@@ -18,14 +18,20 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Who does what (https://regularstaff.com/docs/who-does-what): You, The Boss, Managers and Workers, and who does which part.
 - The Boss (https://regularstaff.com/docs/the-boss): Your first Manager and your main one, the Manager of the Managers.
 - Managers (https://regularstaff.com/docs/managers): An agent that looks after one line of work, so that you can work at a higher level.
+- The page of a Manager (https://regularstaff.com/docs/the-page-of-a-manager): See how the work stands, and start what you often need with one press. You shape the page by asking.
 - Workers (https://regularstaff.com/docs/workers): One agent with one job. It takes the job to the end, and brings you what needs you.
+- The look of your staff (https://regularstaff.com/docs/the-look-of-your-staff): Give each of your staff a look that you know at once, and find the right one without reading a name.
 - How work moves (https://regularstaff.com/docs/how-work-moves): The path of one job, from your message to Done, and the moments when it comes to you.
 - Tickets (https://regularstaff.com/docs/tickets): One job, written down, with what you asked and what was decided.
 - Stages (https://regularstaff.com/docs/stages): The steps of a piece of work. The ones that matter to you come to you, and the rest go on.
+- Tests that run and get repaired (https://regularstaff.com/docs/tests-that-run-and-get-repaired): Each change is tested and repaired before it reaches you.
 - Reviewers (https://regularstaff.com/docs/reviewers): Choose which results come to you, and who takes care of the rest.
 - Review (https://regularstaff.com/docs/review): What matters comes to you here, when you are needed. All else goes on without you.
 - Talk to an agent (https://regularstaff.com/docs/talk-to-an-agent): Write to any agent at any time, also while it works.
+- Speak your messages (https://regularstaff.com/docs/speak-your-messages): Talk, and your words stand in the message box as text, ready to send.
+- Answer with a press (https://regularstaff.com/docs/answer-with-a-press): You see the choices and press the one you want, and the agent goes on with it.
 - Projects and code (https://regularstaff.com/docs/projects-and-code): Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made.
+- One job across several repositories (https://regularstaff.com/docs/one-job-across-several-repositories): Ask once, and one Worker makes the whole change, in your app and in its server.
 - Ship a change to your code (https://regularstaff.com/docs/ship-a-change-to-your-code): Take one change from a sentence to merged code, with two decisions from you.
 - Find and fix a bug (https://regularstaff.com/docs/find-and-fix-a-bug): Your staff finds the bugs, puts the worst first and repairs them.
 - Start a large piece of work (https://regularstaff.com/docs/start-a-large-piece-of-work): Turn one big idea into finished parts, without splitting it yourself.
@@ -34,11 +40,13 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Give out ten jobs as easily as one. A Manager runs them, and only what needs you comes to you.
 - Packages (https://regularstaff.com/docs/packages): A way of work that is ready from the start. Coding is the first one.
 - iPhone (https://regularstaff.com/docs/iphone): Answer what waits for you and give new work, away from your desk.
+- Android phone (https://regularstaff.com/docs/android-phone): Your phone tells you when your staff need you, and you answer from there.
 - Notifications (https://regularstaff.com/docs/notifications): Be told when something needs you, and choose how often.
 - Your other devices (https://regularstaff.com/docs/your-other-devices): Open your Regular Staff from your phone or another computer.
 - More machines (https://regularstaff.com/docs/more-machines): Link your computers together, and your agents work across all of them.
 - Cloud computers (https://regularstaff.com/docs/cloud-computers): Say "run this in the cloud", and the task gets a computer of its own.
 - Schedules (https://regularstaff.com/docs/schedules): Ask one time, say when, and the job starts without you.
+- Scripts that watch for you (https://regularstaff.com/docs/scripts-that-watch-for-you): Say one time what you wait for, and the work starts soon after it happens.
 - Shortcuts (https://regularstaff.com/docs/shortcuts): The keys, so that you can work without the mouse.
 - Self-improving staff (https://regularstaff.com/docs/self-improving-staff): Say how you want work done once, and decide what your staff learns from.
 - AI accounts (https://regularstaff.com/docs/ai-accounts): The AI account that you have is enough. Sign in with it, and choose which model does which job.
@@ -240,7 +248,7 @@ A person who works for you does not wait for you to say "look now". Your staff d
 
 An agent can write a small script that looks for one thing: a new order, a mail from the bank, a test that fails. When it happens, the script wakes the agent, or starts a Worker. The looking itself uses nothing of your AI plan. Work can also start at a set time, such as each Monday at 8.
 
-You do not have to write any of this. Say: "Tell me when a supplier has not answered for three days." Schedules has the details.
+You do not have to write any of this. Say: "Tell me when a supplier has not answered for three days." Scripts that watch for you has the details.
 
 ## With any agent that you use
 
@@ -337,6 +345,8 @@ If you connected your mail inside your own Claude or ChatGPT account, your Claud
 These settings are for connected accounts. For the computer itself, see Permissions.
 
 ## Keys and voice input
+
+With one key, you can speak your messages.
 
 **Keys**, on the same screen, holds keys that agents and scripts use by name. Permissions says what that protects.
 
@@ -1014,7 +1024,7 @@ You say it one time. The Manager writes it down, reads it again each time it sta
 
 A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a connected account, and then it updates by itself once a day.
 
-The page can have buttons too, for what you ask again and again. Tell the Manager: "Give me a button that starts the weekly report." You press it on your computer, and the work starts, now or the next morning.
+The page can have buttons too, for what you ask again and again. The page of a Manager shows how you shape it.
 
 ## It also finds the work
 
@@ -1061,6 +1071,68 @@ You can restore the Manager later, with the same chat. The work that moved stays
 
 ---
 
+# The page of a Manager
+
+Address: https://regularstaff.com/docs/the-page-of-a-manager
+
+Each Manager keeps a page for you. You open it and see how the work stands, and you start what you often need with one press. What is on the page is up to you: say what you want to see, and the Manager puts it there.
+
+## See how the work stands
+
+Say you have a Manager for your shop. Click it in the sidebar. Its page shows what it works on now, with its Workers, and below that what matters for the shop: the orders, what is late, what comes next.
+
+The Manager keeps this up to date as part of its work. The chat is next to it if you want to know more.
+
+## Say what you want to see
+
+Tell the Manager in its chat, in your own words:
+
+> Show the orders by week on your page. Under that, list the suppliers that are late, the latest first.
+
+The Manager changes the page. If it is not what you meant, say so: "Put the late suppliers at the top."
+
+## Charts that stay up to date
+
+Connect your shop, and the chart takes the orders from there. It gets new numbers by itself. Connections says how that works.
+
+## A plan or a picture that works on the page
+
+Some things are easier to see in a form of their own. Describe it:
+
+> Make a plan of the spring sale. Show each week, and what must be ready. When I click a week, show me the details.
+
+The Manager makes it, and it stands on the page. You click a week right there, or open the plan on the full screen.
+
+## Start work with one press
+
+You see on the page that two suppliers are late. You want to write to them, and you will want that again next month. So ask for a button:
+
+> Give me a button "Write to the late suppliers". It starts a Worker that writes to each one and asks for a new date. Show me the mails before they go out.
+
+From now on, you press the button and a Worker starts. The mails come to you in Review, as you asked.
+
+You say what a button does:
+
+- **Start a Worker,** now or at the next time that you name, such as 9 in the morning.
+- **Send the Manager a message,** such as "Compare this week with last week." The answer comes in the chat.
+- **Ask you something first,** such as which supplier you mean.
+
+A button is for work that you start yourself. For work that starts on its own, such as every Monday, use Schedules.
+
+## The Boss has a page too
+
+The Boss keeps a page in the same way. It is a good place for what goes across all your Managers, such as the orders of the shop next to the launch in May.
+
+The Boss can also make the last page of Review, the one that you see when no card is open. Tell it:
+
+> When I am done with Review, show me the orders by week, how many cards each Manager has for me, and the button for the late suppliers.
+
+**Review new** and **Review skipped** stay on that page, and **Standard page** brings back the usual one at any time.
+
+Buttons and your own last page of Review work on your computer. You can read the page of a Manager on your iPhone too.
+
+---
+
 # Workers
 
 Address: https://regularstaff.com/docs/workers
@@ -1100,6 +1172,65 @@ The first is a **Paired** stage, which you and the Worker go through together. O
 The second is a Worker that fails. It shows **Errored**. Open it and read what went wrong. If it names something that you can fix, fix that first. Then press **Restart and retry**. The Worker starts again on the same job.
 
 You can also look at any time, just because you want to. Open the Worker to read its results and its conversation. You can write to it while it works. Talk to an agent says how.
+
+---
+
+# The look of your staff
+
+Address: https://regularstaff.com/docs/the-look-of-your-staff
+
+Each Manager has its own character and color, and so does The Boss. Give each one a look that you know at once, and you find the right one without reading a name.
+
+## Everyone starts with a look
+
+A new Manager comes with a character, eyes and a color. Regular Staff picks the ones that your staff uses least, so you can tell your Managers apart from the first day. A Manager from a package brings a look of its own.
+
+The look is there so that you have less to read and remember. How Regular Staff reduces cognitive load says more.
+
+## Change a look
+
+Say you have a Manager for your mail. It came as a kettle, but a ghost in blue says "mail" to you.
+
+1. Open the Manager and press the character next to its name.
+2. Pick a **Colour**, a **Character** and **Eyes**. You see each choice at once.
+3. Press **Done**.
+
+No idea yet? Press the shuffle button until you like what you see. The reset button brings back the first look.
+
+You can do this on your computer and in the iPhone app. On your computer, a Manager can also be **Black and white**. Then only the character loses its color. The page of the Manager keeps it.
+
+## You see it everywhere
+
+From now on, the blue ghost is your mail. It stands on the Manager's card in the sidebar and on its page. When work from your mail comes to Review, it comes in blue too. The new look is on all your devices.
+
+## The Boss has a look too
+
+You choose the look of The Boss when you set up Regular Staff. To change it later, open The Boss and press its character, in the same way.
+
+## Choose how much color you see
+
+On your computer, open Settings, Appearance. **Colour** has three choices:
+
+| Choice | What you see |
+| --- | --- |
+| **Full** | The strongest colors. |
+| **Calm** | Softer colors around the page, on the cards and on the characters. The app starts with this one. |
+| **Still** | As soft as Calm, and the frame around the page has no color. |
+
+The marks for what needs you keep their full color in all three. So even on a quiet screen, you see at once that your mail needs you. Each device keeps its own choice.
+
+## Put your staff on your laptop
+
+You can have your staff as real stickers. The app makes the pictures, and a print shop in the UK prints them. One order is ten stickers, with up to five different characters.
+
+1. On your computer, open Settings, **Order stickers**. The Boss and your first Managers are already there.
+2. Press a sticker to change it. You can take the look of anyone on your staff, or make a new one. Your Managers keep their own look.
+3. Press **Save the five pictures**. They go to your Downloads.
+4. Press **Open the shop**. The size and the number are already chosen. Matte stickers stay on for good, so choose gloss if you want to peel them off later.
+5. Add the pictures, and pay in the shop.
+6. The shop sends you a preview by email. Approve it, and your stickers are printed.
+
+Now the blue ghost is on your laptop too.
 
 ---
 
@@ -1225,13 +1356,77 @@ A Paired stage needs your answers, also when it is set to No review.
 
 ## A step that a program does
 
-A stage can also run a command, such as your tests. If a test fails, the Worker repairs what is wrong and the test runs again, up to three times in all. You ask for it in one sentence: "Run the tests after each change, and repair what fails." Your Manager hears of it only if the test still fails.
+A stage can also run a command, such as your tests. If a test fails, the Worker repairs what is wrong and the test runs again, up to three times in all. You ask for it in one sentence: "Run the tests after each change, and repair what fails." Your Manager hears of it only if the test still fails. See Tests that run and get repaired.
 
 ## See and change the stages
 
 Open a Worker to see its stages, one in each row, with the result and the Reviewer.
 
 To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Task types.
+
+---
+
+# Tests that run and get repaired
+
+Address: https://regularstaff.com/docs/tests-that-run-and-get-repaired
+
+The change that you look at has already passed your tests. They run as a step of the work, and if one fails, the Worker repairs the cause and the tests run again. You spend your time on the change itself: is it what you want?
+
+## Ask for it in one sentence
+
+Say you have a shop, and you want discount codes. Tell your Manager:
+
+> Let customers use a discount code when they pay. Run the tests before you show me the change, and repair what fails.
+
+You ask, and the agent does the rest. It finds the command that runs your tests and adds it to the work as a stage of its own.
+
+You can also ask when the work has started. The Manager adds the stage to the steps that are still ahead.
+
+## What happens then
+
+1. The Worker builds the discount codes.
+2. Regular Staff runs your tests. One fails: with two codes on the same order, the total is wrong.
+3. The Worker gets the error, finds the cause and repairs it. It is told to repair the cause, and never to make the test easier.
+4. The tests run again, and all pass.
+5. The change comes to you in Review.
+
+Regular Staff runs the command itself, so "passed" comes from your tests and not from what an agent says about them.
+
+## You are not needed for the repairs
+
+The tests can run three times, with a repair after the first and the second fail. You do nothing in between.
+
+If a test still fails after that, your Manager takes care of it. It gets the error and decides what to do next: help the Worker, try another way, or ask you if only you can decide. If you gave the work to The Boss, it does this.
+
+## See what was repaired
+
+Open the Worker to see its stages. In the example they are Tests, Repair and Tests 2. The first one is red and keeps the error. Repair says what was wrong and what the Worker changed. Tests 2 shows what the tests said when they passed.
+
+## More than tests
+
+Each check that a command can do works in the same way:
+
+- **A build.** "Build the app before you show me the change, and repair what breaks."
+- **The links of a website.** "Check that every link opens, and repair the broken ones."
+
+## Have it in all new work
+
+When it goes well, ask for it one time for all work of that type:
+
+> For every new Coder, run the tests before I see the change, and repair what fails.
+
+The agent shows you the change to the steps and asks for your yes. From then on, each new Coder has it from the start.
+
+You find the stage in Settings, Task types. Open the type and then the stage, and you see the command. Under **After a fail** you choose what a fail does:
+
+| Choice | What happens |
+| --- | --- |
+| **Repair, then run again** | The Worker repairs the cause, as in the example. |
+| **Tell the Manager** | The Manager hears of the first fail and decides. |
+
+## Where to go next
+
+Choose what to review helps you to pick what you still want to see yourself. Ship a change to your code shows one change from the first sentence to the merge.
 
 ---
 
@@ -1313,7 +1508,7 @@ A message has a reply box, and **Mark read** if it needs no reply. A question sh
 
 ## Answer in the result
 
-A result can hold a page where you pick or write. Say a Worker made three pictures for your website and asks which one to use. The three are in the result. You pick the second and press **Approve**, and your choice goes with it. It goes with **Send back** too. In a chat, you answer such a page with one press.
+A result can hold a page where you pick or write. Say a Worker made three pictures for your website and asks which one to use. The three are in the result. You pick the second and press **Approve**, and your choice goes with it. It goes with **Send back** too. Answer with a press shows more.
 
 Files such as pictures, films and pages open right there in the result.
 
@@ -1387,9 +1582,9 @@ You can add files and pictures to a message. If the reset page looks wrong on yo
 
 ## Answer with a press
 
-An agent can put choices, pictures and fields right in the chat. It shows you three logos, you press the one you like, and it goes on with that one.
+An agent can put choices, pictures and fields right in the chat. It shows you three logos, you press the one you like, and it goes on with that one. See Answer with a press.
 
-You can speak, too. The microphone in the message box turns your words into text, with a key that you add once. See Connections.
+You can speak, too: the microphone in the message box turns your words into text. See Speak your messages.
 
 ## Where the answer comes
 
@@ -1402,6 +1597,99 @@ You can also write to a Worker that is done. You find it under **Done** on its M
 ## To say yes, use the button
 
 A message tells a Worker something. It does not approve a result. If you write "looks good" in its chat, the result still waits for you. To decide, press **Approve** or **Send back** on the result, in Review or on the Worker's page.
+
+---
+
+# Speak your messages
+
+Address: https://regularstaff.com/docs/speak-your-messages
+
+Say what you want out loud, and your words stand in the message box as text, ready to send. You can explain a job as you would to a colleague, with all the details that you would not type on a phone.
+
+## Press the microphone and talk
+
+Say you are out for a walk, and you think of a change to the invoices in your app. Open your Manager on your iPhone, press the microphone in the message box, and talk:
+
+> The invoices need the customer's order number. Put it at the top, next to the date. Some customers do not have one, so leave the line out for them. Show me how it looks before you build it.
+
+Press the stop button. A moment later, the text is in the box.
+
+## Read it, then send it
+
+Nothing goes to the agent until you press send. So you can think out loud, and then keep what you want to say.
+
+Your spoken words come after what is already in the box. In the example, you can:
+
+- correct a name that the microphone heard wrong,
+- press the microphone again and add what you forgot,
+- add a photo of an invoice that a customer sent back.
+
+Then send it as any other message. The Manager gets text, and starts on the invoices while you walk on. Talk to an agent shows how your message reaches an agent that is already at work.
+
+## Speak your reviews too
+
+Later, the plan for the invoices comes to you in Review. The order number stands under the date, and you wanted it next to the date. Press the microphone in the note, say so, and press **Send back**. The Worker gets your words as text and changes the plan.
+
+## Use it on each of your devices
+
+The microphone is in the message box on the web, in the Mac app and on the iPhone. The first time, your device asks if Regular Staff can use the microphone. Say yes, and talk.
+
+Groq, a service on the internet, turns the sound into text. You save one Groq key one time, and it works on all your devices. Connections shows where the key goes, and Privacy and security says what leaves your computer.
+
+## Details
+
+- **Change your mind.** Press **Cancel** while you record, or the cross on the iPhone, and the recording is gone. What you typed before stays.
+- **No connection.** On the iPhone, you can record without a connection. The recording waits, and becomes text when the connection is back.
+- **The text does not arrive.** Your recording is kept. Press **Retry**, and you do not have to say it again.
+
+---
+
+# Answer with a press
+
+Address: https://regularstaff.com/docs/answer-with-a-press
+
+You see the choices in front of you and press the one you want, and the agent goes on with it. You do not have to find the words for what you like.
+
+Say that you have a shop, and a Worker makes the poster for your summer sale. It shows you three posters right in the chat: one with a big sun, one with a photo of your shop window, and one with only the words. You press the second, and the Worker goes on with that one.
+
+## Ask for it
+
+An agent can show you choices by itself. You can also ask for them, in your own words:
+
+> Make a poster for our summer sale. Show me three, and let me press the one I like.
+
+This works with The Boss, each Manager and each Worker. It works for all that is easier to see than to describe, such as a logo, a color or the first screen of an app.
+
+## Fill in what only you know
+
+The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, next to the three posters. You choose a poster, fill in the fields and press **Send answers**.
+
+Your answers stand next to that button before they go, so you see what the agent will get. If you close the chat halfway, they are still there when you open it again on the same device.
+
+## Try it first
+
+What an agent puts in the chat can also move and react. Ask for a slider for the size of the price, and the price on the poster grows while you move it. When it looks right, press **Send answers**, and the agent gets the size that you chose.
+
+> Let me try the size of the price on the poster myself.
+
+If the poster is too small to judge, open it on the full screen.
+
+## Answer in a result
+
+The finished poster comes to you as a result, in Review. A result can ask you something in the same way, for example which paper to print on. Choose there, and then decide:
+
+- **Approve**, and the Worker goes on with the paper that you chose.
+- **Send back**, and the Worker changes the poster and knows your choice of paper, too.
+
+Your choice goes together with your decision. Until then, you can change it.
+
+## If you change your mind
+
+On your computer, each set of choices in a chat takes one answer, and then shows what you chose. If you like the big sun better the next morning, write it in the chat: "Take the one with the sun after all." Talk to an agent says more about messages.
+
+## On your iPhone
+
+In the iPhone app, the choices in a chat stand behind a link. Press the link, choose your poster, and press **Send answers**. So you can choose it on the train, and the work goes on.
 
 ---
 
@@ -1430,7 +1718,7 @@ A Worker takes the project of its Manager. The Manager from the Coding package s
 
 ## Several repositories in one project
 
-Your app and its server are often two repositories. Choose **One project together**, and a Worker can get both and change them in one job. Its page shows, under **Code**, each repository with its branch and its pull request. In **Settings**, **Projects**, you choose when a Worker takes each one.
+Your app and its server are often two repositories. Put them in one project, and one Worker changes both in one job. See One job across several repositories.
 
 ## Get the change back
 
@@ -1443,6 +1731,61 @@ The finished change goes back to GitHub in the way that your project works, ofte
 **The copy is temporary.** After the work is done, Regular Staff removes the copy. What is on GitHub stays. What was never pushed is gone at the latest seven days after the end. If you delete a Worker, it goes without that wait.
 
 **Two Workers on the same lines.** See Can two Workers break each other's work?
+
+---
+
+# One job across several repositories
+
+Address: https://regularstaff.com/docs/one-job-across-several-repositories
+
+Your customers can add a gift note to an order. The app has a box for it, and the server saves it with the order. The app and the server are two repositories, but you asked once, and one Worker built both sides.
+
+## Ask for the whole change
+
+Say what you want, and leave the split to your staff. Write to the Manager of your shop, or to The Boss:
+
+> Let customers add a gift note to an order. They write it in the app before they pay, and we see it with the order.
+
+The Worker gets its own copy of the app and its own copy of the server, side by side. It can read both and change both, so it writes the two sides to fit each other: what the app sends is what the server saves.
+
+## Put the repositories in one project
+
+A project tells your staff which code belongs together. You can leave this to The Boss:
+
+> The app and the server of my shop belong together. Put them in one project.
+
+It looks for them in the GitHub account that you connected, and asks you if more than one fits.
+
+You can also do it yourself:
+
+1. Open **Settings**, **Projects** and press **Add repositories**.
+2. Choose the app and the server.
+3. Choose **One project together**, give it a name, such as "Shop", and press **Add**.
+
+If the project is there already, open it and press **Add repositories** on its page.
+
+## Choose what comes with every task
+
+The page of the project lists its repositories. One of them is marked **Main**, and it is always there. For each other one, you choose:
+
+- **In every task:** each new Worker gets it. This is right for the server, because most changes to the shop need it.
+- **When needed:** a Worker gets it only if the work needs it. This is right for the website with your help pages.
+
+A Worker can also get one in the middle of its work. Say the gift note needs a line in the help pages. The Worker can add that repository itself. You can do it too: on your computer, open **Code** on the page of the Worker, and press **Add** next to the name.
+
+## See it all in one place
+
+Open **Code** on the page of the Worker. It shows each repository of the job, with its pull request: the change, ready to read before it goes into your code. For each pull request you see how many lines were added and removed, and if it is open or merged. Press it to read it on GitHub.
+
+On your iPhone, the page of the Worker has **Code** too.
+
+## Bring it in
+
+Each repository that changed gets its own pull request. For the gift note there are two: one for the app and one for the server. If the order matters to you, ask the Worker:
+
+> Which one do I merge first, and why?
+
+Here the server goes first, so that it can save a note before the app sends one. You can also ask the Worker to merge both in the right order. Ship a change to your code takes a change through each step.
 
 ---
 
@@ -1869,6 +2212,52 @@ Without a connection, you can still read what the app already loaded. Your answe
 
 ---
 
+# Android phone
+
+Address: https://regularstaff.com/docs/android-phone
+
+Your Android phone tells you when your staff need you, and you answer from there. Regular Staff stands on your Home Screen and opens full screen, like your other apps.
+
+## Answer on the train
+
+Say you asked for a new sign-up page before you left. You are on the train when the Worker finishes it, and your phone tells you.
+
+Tap the notification, and the Worker's page opens with the result. Read it, look at the pictures, and choose:
+
+- **Approve**, and the work goes on.
+- **Send back**, with a note such as "Make the button larger", and the Worker does it again.
+
+It is done on your computer too, so you do not see the same card twice.
+
+If you have a few more minutes, open Review, where everything that needs you waits. To leave a card for later, swipe it to the left.
+
+## Give new work
+
+The train is also a good place for an idea. In Review, swipe to the right to open the sidebar. Choose The Boss or a Manager, and write:
+
+> People ask us how to change their password. Add a short help page about it, and show me the text first.
+
+You can add photos and files. The work starts while you travel, and the text comes to you in Review.
+
+## Put it on your phone
+
+This takes about a minute:
+
+1. Install Tailscale from Google Play, and sign in with the same account as on your Mac or server. It is a private network between your own devices.
+2. Open the address of your Regular Staff in Chrome. Your other devices shows where to find it.
+3. In Chrome's menu, choose **Add to Home screen**.
+4. Open Regular Staff from your Home Screen. In the sidebar, on the card **Know when staff need you**, press **Turn on**, and allow notifications.
+
+Notifications shows how to choose what you hear about.
+
+## In a tunnel
+
+Your staff work on your Mac or in the cloud, not on your phone. When the train goes into a tunnel, they go on.
+
+You can go on too. The app opens without a signal and shows what it loaded before. Press **Approve** or write a message, and it waits on your phone. It goes out when the app is open and connected again.
+
+---
+
 # Notifications
 
 Address: https://regularstaff.com/docs/notifications
@@ -1909,8 +2298,7 @@ Put the browser version of Regular Staff on your Home Screen, and it tells you w
 
 ### An Android phone
 
-1. Open the address of your Regular Staff in Chrome, and add it to your Home Screen. After the first day, a card in the sidebar offers it with **Install**.
-2. Open it from there, and press **Turn on** on the card **Know when staff need you**.
+Put Regular Staff on your Home Screen, open it from there, and press **Turn on** on the card **Know when staff need you**. Android phone has the steps.
 
 ### The Mac app
 
@@ -1978,7 +2366,7 @@ If your Tailscale account needs two settings for this, MagicDNS and HTTPS certif
 | --- | --- |
 | iPhone | On your computer, open Settings and choose **Add iPhone**. Scan the code with the iPhone's camera. See iPhone. |
 | Another Mac | Download the app. When it asks where Regular Staff should live, choose **I already use Regular Staff on another computer**. It finds your Regular Staff. |
-| Android phone | Open the address of your Regular Staff in Chrome, and add it to your Home Screen. It opens at once, full screen, and its icon shows how many cards wait. |
+| Android phone | Open the address of your Regular Staff in Chrome, and add it to your Home Screen. It opens at once, full screen, and tells you when something needs you. See Android phone. |
 | Any other computer | Open the address of your Regular Staff in a browser. |
 
 The address looks like `https://your-mac.your-network.ts.net`. In the Mac app that you already use, choose **Change server address** in the menu. The window shows the address next to "Connected to". Then choose **Cancel**. If you have no Mac, look up your server's full name in your Tailscale account, and put `https://` before it.
@@ -2164,7 +2552,7 @@ If the result is not what you meant, tell the agent that set the schedule. It ca
 
 Agents can set schedules too, and you see all of them in Settings, Schedules. Each one shows when it runs next and how the last run went.
 
-To change or stop a schedule, or to see the whole saved job, tell the Manager or The Boss that set it. The page itself only shows them. A script has its own switch there.
+To change or stop a schedule, or to see the whole saved job, tell the Manager or The Boss that set it. The page itself only shows them.
 
 ## Let it go on without you
 
@@ -2172,27 +2560,9 @@ In the example, the Worker fixes the broken links and shows you the changes in R
 
 A new run needs the last one to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
 
-## Let a script watch for you
+## When you do not know the time
 
-Some things you want to hear about soon after they happen. A schedule can have an agent look at set times, but each look uses tokens, also when nothing is new. A script makes that look without AI, and calls an agent only when it finds something.
-
-Say you want to act fast on fault reports from your customers. Tell The Boss or a Manager:
-
-> Watch my mail. When a customer reports a fault in the app, start a Worker that looks into it.
-
-The agent writes the script, tests it and turns it on. The script runs on a timer. When it finds something, it wakes the agent that saved it, or starts a Worker. It works with accounts that you connected in Connections, not with a key saved under **Keys**.
-
-Through the connection, a script only reads, and it follows the settings of the account. On the computer, it can do what the agent that wrote it can do. See Permissions.
-
-A look costs no tokens. The script uses them when it asks a small agent a question, for example "Is this mail about a fault?". That is always Claude, with your Claude sign-in. The agent that it wakes and the Worker that it starts use tokens as usual.
-
-## See and stop a script
-
-In Regular Staff on your computer, open Settings, Schedules. A script has the tag **Script** and stands under its Manager or The Boss. A script of a Worker shows the title of that Worker. **Reads by scripts**, below, shows the most that your scripts read from each service in a minute and in an hour.
-
-To stop a script, turn off its switch. Only you can turn it on again. To change what it looks for, tell the agent that saved it. A script also rests while its Manager is archived, or its Worker is in the backlog or done.
-
-If a script breaks, Settings says why, and its agent is told. Scripts run where your Regular Staff lives, on your Mac or in the cloud. If it was off, each one looks one time when it is back.
+A schedule starts at a time that you name. To start work when something happens, such as a fault report in your mail, let a script look for it. See Scripts that watch for you.
 
 ## At night and while you are away
 
@@ -2204,6 +2574,60 @@ Run your agents in the cloud, and each schedule starts on time, day and night. O
 - **Every month.** Ask for a weekly note, and let the Manager check the date. A schedule itself repeats by day or by weekday, and not by month.
 - **A failed run.** The Manager or The Boss that set the schedule gets a notice with the reason. Settings shows the reason too.
 - **One-time schedules.** After it runs, it leaves the list.
+
+---
+
+# Scripts that watch for you
+
+Address: https://regularstaff.com/docs/scripts-that-watch-for-you
+
+Say one time what you wait for, such as a fault report in your mail or a large order in your shop. When it happens, the work starts by itself, and you do not have to keep looking.
+
+## Say what to watch
+
+Say a customer writes to you that your app does not open any more. You want someone on it soon. Tell The Boss or a Manager:
+
+> Watch my mail. When a customer reports a fault in the app, start a Worker that finds the cause. Show me the cause before you change anything.
+
+Say two things: what to look for, and what must happen then. The agent writes a small script for it, tests it and turns it on. You write no code.
+
+A script can watch the accounts that you connected in Connections. Some other things to ask for:
+
+- **A large order.** "When an order over 500 euros comes in, write a thank-you mail and show it to me."
+- **A mail from the bank.** "When the bank writes that a payment failed, tell me at once."
+- **A bad review of your shop.** "When a review has fewer than three stars, draft an answer for me."
+
+## It looks without AI
+
+The script looks at your mail every few minutes. The look itself uses no AI, so a day without news costs you no tokens.
+
+Sometimes a new mail needs judgment. Then the script asks a small, quick AI one question: "Does this mail report a fault in the app?" This uses few tokens. The small AI is always Claude, with your Claude sign-in.
+
+The script remembers what it has seen, so the same mail does not start the work two times.
+
+## When it finds something
+
+The customer's mail arrives, and the answer is yes. A new Worker starts to look for the cause. You find the cause in Review, as you asked.
+
+If a second report comes before that Worker is done, the script starts no second one. It tells the agent that saved it, which can see if both reports have the same cause.
+
+A script can also wake the Manager each time and start nothing itself. This is good when someone must decide first: "When a customer asks for their money back, look at the order and tell me what you suggest."
+
+## See what your scripts do
+
+In Regular Staff on your computer, open **Settings**, then **Schedules**. Each script has the tag **Script** and stands under its Manager or The Boss. You see which account it watches, how often it looks, when it last looked, and when it last started or woke someone.
+
+- **Change it.** Tell the agent that saved it: "Watch for questions about prices too."
+- **Stop it.** Turn off its switch. Only you can turn it on again.
+- **Delete it.** Turn it off, then press **Delete…**.
+
+If a script stops working, for example because your mail is signed out, its agent is told, and **Schedules** shows the reason.
+
+## Script or schedule?
+
+Use a script when you do not know when something will happen. Use a schedule when you know the time, such as a summary each Friday.
+
+Scripts run where your Regular Staff lives, on your Mac or in the cloud. Does my computer have to stay on? shows how they can look day and night. After a time when it was off, each script looks when it is back, and goes on from where it stopped.
 
 ---
 
@@ -3873,18 +4297,19 @@ What you can do now, with the newest first.
 ### Your staff does more by itself
 
 - **It learns what you like.** What you liked in one piece of work reaches the next Worker. See Self-improving staff.
-- **It notices when something happens.** A small script watches your mail or your shop, uses no tokens to look, and starts the work. See Schedules.
+- **It notices when something happens.** A small script watches your mail or your shop, uses no tokens to look, and starts the work. See Scripts that watch for you.
 - **Another agent can check the work.** Let Codex review what Claude made. See Reviewers.
-- **A failed test gets repaired.** The Worker repairs it, and the test runs again. See Stages.
-- **One Worker can change several repositories.** See Projects and code.
+- **A failed test gets repaired.** The Worker repairs it, and the test runs again. See Tests that run and get repaired.
+- **One Worker can change several repositories.** See One job across several repositories.
 
 ### Less for you to do
 
-- **Answer with a press.** An agent can put choices, pictures and fields right in the chat or in Review.
-- **Give the page of a Manager its own buttons.** One press starts the work that you ask for again and again. See Managers.
+- **Answer with a press.** An agent can put choices, pictures and fields right in the chat or in a result. See Answer with a press.
+- **Give the page of a Manager its own buttons.** One press starts the work that you ask for again and again. See The page of a Manager.
 - **Hear at once what cannot wait.** Urgent messages have a switch of their own. See Notifications.
-- **Keep it on your phone.** The browser version fits a phone, and its icon shows how many cards wait. See Your other devices.
-- **Choose how much color you want,** in Settings, Appearance: Full, Calm or Still. And you can order real stickers of your staff.
+- **Keep it on your phone.** The browser version fits a phone, opens full screen from the Home Screen, and tells you when something needs you. See Android phone.
+- **Speak your messages.** Say it out loud, and it stands in the message box as text. See Speak your messages.
+- **Choose the look of your staff,** and how much color you see. You can also order real stickers of them. See The look of your staff.
 
 ## 23 December 2026
 
@@ -3974,7 +4399,7 @@ Not you, for now:
 - **Project.** Code from GitHub that Workers can copy and change. See Projects and code.
 - **Package.** How a Manager works, written down so that another one can start from it. You do not need one. See Packages.
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See Schedules.
-- **Script.** A small program of an agent that looks at a connected account on a timer. See Schedules.
+- **Script.** A small program of an agent that looks at a connected account on a timer. See Scripts that watch for you.
 - **Machine.** A computer that your agents work on. See More machines.
 - **Home.** Where your Regular Staff lives and your work is kept: your Mac, or your server in the cloud. See Does my computer have to stay on?
 - **The cloud.** A server that you rent and the app sets up, so that your agents work with your laptop closed, or a computer for one task. See Install it and Cloud computers.

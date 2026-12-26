@@ -45,7 +45,7 @@ A Paired stage needs your answers, also when it is set to No review.
 
 ## A step that a program does
 
-A stage can also run a command, such as your tests. If a test fails, the Worker repairs what is wrong and the test runs again, up to three times in all. You ask for it in one sentence: "Run the tests after each change, and repair what fails." Your Manager hears of it only if the test still fails.
+A stage can also run a command, such as your tests. If a test fails, the Worker repairs what is wrong and the test runs again, up to three times in all. You ask for it in one sentence: "Run the tests after each change, and repair what fails." Your Manager hears of it only if the test still fails. See [[Tests that run and get repaired]].
 
 ## See and change the stages
 

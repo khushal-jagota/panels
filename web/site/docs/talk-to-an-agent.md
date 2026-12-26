@@ -25,9 +25,9 @@ You can add files and pictures to a message. If the reset page looks wrong on yo
 
 ## Answer with a press
 
-An agent can put choices, pictures and fields right in the chat. It shows you three logos, you press the one you like, and it goes on with that one.
+An agent can put choices, pictures and fields right in the chat. It shows you three logos, you press the one you like, and it goes on with that one. See [[Answer with a press]].
 
-You can speak, too. The microphone in the message box turns your words into text, with a key that you add once. See [[Connections]].
+You can speak, too: the microphone in the message box turns your words into text. See [[Speak your messages]].
 
 ## Where the answer comes
 

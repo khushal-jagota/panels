@@ -17,7 +17,7 @@ You write this to [[The Boss]], and it makes the Manager.
 
 So you correct what it thinks before it writes one word in your name.
 
-**It looks for new mail by itself.** The Manager writes a small [[Schedules|script]] that looks for new mail and wakes it when something comes. For each mail that needs an answer, a [[Workers|Worker]] writes a draft.
+**It looks for new mail by itself.** The Manager writes a small [[Scripts that watch for you|script]] that looks for new mail and wakes it when something comes. For each mail that needs an answer, a [[Workers|Worker]] writes a draft.
 
 **One morning, five drafts wait in [[Review]].** Four are good, and you approve them. A card asks you one last time before each one goes out. The fifth says sorry three times to a customer who only asked for a date. You send it back with a note:
 

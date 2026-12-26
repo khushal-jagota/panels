@@ -15,18 +15,19 @@ What you can do now, with the newest first.
 ### Your staff does more by itself
 
 - **It learns what you like.** What you liked in one piece of work reaches the next Worker. See [[Self-improving staff]].
-- **It notices when something happens.** A small script watches your mail or your shop, uses no tokens to look, and starts the work. See [[Schedules]].
+- **It notices when something happens.** A small script watches your mail or your shop, uses no tokens to look, and starts the work. See [[Scripts that watch for you]].
 - **Another agent can check the work.** Let Codex review what Claude made. See [[Reviewers]].
-- **A failed test gets repaired.** The Worker repairs it, and the test runs again. See [[Stages]].
-- **One Worker can change several repositories.** See [[Projects and code]].
+- **A failed test gets repaired.** The Worker repairs it, and the test runs again. See [[Tests that run and get repaired]].
+- **One Worker can change several repositories.** See [[One job across several repositories]].
 
 ### Less for you to do
 
-- **Answer with a press.** An agent can put choices, pictures and fields right in the chat or in [[Review]].
-- **Give the page of a Manager its own buttons.** One press starts the work that you ask for again and again. See [[Managers]].
+- **Answer with a press.** An agent can put choices, pictures and fields right in the chat or in a result. See [[Answer with a press]].
+- **Give the page of a Manager its own buttons.** One press starts the work that you ask for again and again. See [[The page of a Manager]].
 - **Hear at once what cannot wait.** Urgent messages have a switch of their own. See [[Notifications]].
-- **Keep it on your phone.** The browser version fits a phone, and its icon shows how many cards wait. See [[Your other devices]].
-- **Choose how much color you want,** in Settings, Appearance: Full, Calm or Still. And you can order real stickers of your staff.
+- **Keep it on your phone.** The browser version fits a phone, opens full screen from the Home Screen, and tells you when something needs you. See [[Android phone]].
+- **Speak your messages.** Say it out loud, and it stands in the message box as text. See [[Speak your messages]].
+- **Choose the look of your staff,** and how much color you see. You can also order real stickers of them. See [[The look of your staff]].
 
 ## 23 December 2026
 

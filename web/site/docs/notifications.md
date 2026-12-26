@@ -37,8 +37,7 @@ Put the browser version of Regular Staff on your Home Screen, and it tells you w
 
 ### An Android phone
 
-1. Open the address of your Regular Staff in Chrome, and add it to your Home Screen. After the first day, a card in the sidebar offers it with **Install**.
-2. Open it from there, and press **Turn on** on the card **Know when staff need you**.
+Put Regular Staff on your Home Screen, open it from there, and press **Turn on** on the card **Know when staff need you**. [[Android phone]] has the steps.
 
 ### The Mac app
 

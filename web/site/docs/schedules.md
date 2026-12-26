@@ -31,7 +31,7 @@ If the result is not what you meant, tell the agent that set the schedule. It ca
 
 Agents can set schedules too, and you see all of them in Settings, Schedules. Each one shows when it runs next and how the last run went.
 
-To change or stop a schedule, or to see the whole saved job, tell the Manager or The Boss that set it. The page itself only shows them. A script has its own switch there.
+To change or stop a schedule, or to see the whole saved job, tell the Manager or The Boss that set it. The page itself only shows them.
 
 ## Let it go on without you
 
@@ -39,27 +39,9 @@ In the example, the Worker fixes the broken links and shows you the changes in [
 
 A new run needs the last one to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
 
-## Let a script watch for you
+## When you do not know the time
 
-Some things you want to hear about soon after they happen. A schedule can have an agent look at set times, but each look uses [[Costs and limits|tokens]], also when nothing is new. A script makes that look without AI, and calls an agent only when it finds something.
-
-Say you want to act fast on fault reports from your customers. Tell The Boss or a Manager:
-
-> Watch my mail. When a customer reports a fault in the app, start a Worker that looks into it.
-
-The agent writes the script, tests it and turns it on. The script runs on a timer. When it finds something, it wakes the agent that saved it, or starts a Worker. It works with accounts that you connected in [[Connections]], not with a key saved under **Keys**.
-
-Through the connection, a script only reads, and it follows the settings of the account. On the computer, it can do what the agent that wrote it can do. See [[Permissions]].
-
-A look costs no tokens. The script uses them when it asks a small agent a question, for example "Is this mail about a fault?". That is always Claude, with your Claude sign-in. The agent that it wakes and the Worker that it starts use tokens as usual.
-
-## See and stop a script
-
-In Regular Staff on your computer, open Settings, Schedules. A script has the tag **Script** and stands under its Manager or The Boss. A script of a Worker shows the title of that Worker. **Reads by scripts**, below, shows the most that your scripts read from each service in a minute and in an hour.
-
-To stop a script, turn off its switch. Only you can turn it on again. To change what it looks for, tell the agent that saved it. A script also rests while its Manager is archived, or its Worker is in the backlog or done.
-
-If a script breaks, Settings says why, and its agent is told. Scripts run where your Regular Staff lives, on your Mac or in the cloud. If it was off, each one looks one time when it is back.
+A schedule starts at a time that you name. To start work when something happens, such as a fault report in your mail, let a script look for it. See [[Scripts that watch for you]].
 
 ## At night and while you are away
 
