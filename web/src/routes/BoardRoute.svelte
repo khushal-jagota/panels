@@ -402,7 +402,6 @@
     if (resizing && shellElement) setWidth(event.clientX - shellElement.getBoundingClientRect().left);
   }
   function resizeKey(event: KeyboardEvent): void {
-    // The width asked for, not the column's, which may still be easing toward it.
     const currentWidth = railWidth ?? railElement?.getBoundingClientRect().width ?? measuredRailWidth;
     const next = railWidthForKey(currentWidth, event.key, event.shiftKey);
     if (next !== null) { event.preventDefault(); setWidth(next); }
@@ -619,6 +618,8 @@
 <style>
   .phone-scrim { display:none; }
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }
+  /* Every element inherits a custom property, so a drag would restyle the whole list and page. */
+  .rail-work, .board-workspace-right { --rail-width:initial; }
   /* Keep the rail's isolated wash layers above pane content without moving native controls out of DOM order. */
   .workspace-rail { position:relative; z-index:1; }
   .board-workspace-right { position:relative; z-index:0; }
@@ -700,8 +701,8 @@
   .settled-row:hover .reopen,.settled-row:focus-within .reopen { opacity:1; }
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   @media(min-width:721px) {
-    .workspace-rail { width:var(--rail-width); transition:width var(--timing-move-duration) var(--timing-ease); }
-    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--timing-move-duration) var(--timing-ease), visibility 0s linear var(--timing-move-duration); }
+    .workspace-rail { width:var(--rail-width); }
+    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:visibility 0s linear var(--timing-move-duration); }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
     .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
     .board-workspace-shell--rail-hidden .rail-status { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
