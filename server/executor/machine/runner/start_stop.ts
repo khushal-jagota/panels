@@ -308,6 +308,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         await this.bring_ticket_files(entry, workspace_ticket, move);
       if (input.home_list !== undefined) await this.bring_home(entry, input, input.home_list);
       let fresh_copy_delivered: (() => void) | undefined;
+      let manager_frame_written = false;
       const pending: { clone?: (signal: AbortSignal) => Promise<void> } = {};
       const overlap =
         ticket_id &&
@@ -331,6 +332,9 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
             ...this.options,
             on_fresh_copy: (delivered) => {
               fresh_copy_delivered = delivered;
+            },
+            on_manager_frame_written: () => {
+              manager_frame_written = true;
             },
             tell_worker: (words) =>
               add_arrival_notice(
@@ -409,6 +413,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           launch_input: input,
           localized_start,
           workspace: prepared.workspace,
+          manager_frame_written,
           lock: new FifoLock(),
           active_turn: null,
           pending_agent_turn: null,

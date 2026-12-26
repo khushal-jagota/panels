@@ -735,6 +735,37 @@ import XCTest
         }
     }
 
+    // Risk: a quiet turn that joins the shared line replaces its row, and the words the reader reads
+    // move or an opened row closes.
+    func testAQuietTurnThatJoinsTheSharedLineMovesNothing() async throws {
+        func turn(_ sequence: Int) throws -> ConversationItem {
+            try Self.item(["kind": "turn", "key": "turn:\(sequence)", "order": ["sequence": sequence, "slot": 1], "settled": true, "stopped": false,
+                           "ending": "completed", "duration_seconds": 60])
+        }
+        for lens in [ConversationLens.focus, .team] {
+            let model = try Self.chat(try (0..<20).map { try Self.message("m\($0)", "Harbor report \($0)") } + [turn(100), turn(101)], lens: lens)
+            let openedRows = ConversationOpenedRows()
+            openedRows.isOpen("m19").wrappedValue = true
+            let view = try await mount(model, openedRows: openedRows)
+            try await settle(view, frames: 30)
+            let end = try textTop("Harbor report 19", in: view)
+            model.items.append(try turn(102))
+            try await settle(view, frames: 30)
+            XCTAssertEqual(model.threadLayout.shown.last?.worked, WorkedLine(turns: 3, seconds: 180))
+            XCTAssertEqual(try textTop("Harbor report 19", in: view), end, accuracy: 0.5, "\(lens), at the end")
+
+            view.delegate?.scrollViewWillBeginDragging?(view)
+            view.contentOffset.y -= 60
+            view.delegate?.scrollViewDidEndDragging?(view, willDecelerate: false)
+            try await settle(view)
+            let higher = try textTop("Harbor report 15", in: view)
+            model.items.append(try turn(103))
+            try await settle(view, frames: 30)
+            XCTAssertEqual(try textTop("Harbor report 15", in: view), higher, accuracy: 0.5, "\(lens), higher up")
+            XCTAssertTrue(openedRows.isOpen("m19").wrappedValue)
+        }
+    }
+
     // Risk: a row that leaves the screen loses its cell. An opened row then comes back closed,
     // and a key request that the User closed comes back open.
     func testARowComesBackFromOffScreenAsTheReaderLeftIt() async throws {

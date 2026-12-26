@@ -56,6 +56,7 @@ struct ConversationDisplaySnapshot: Codable, Sendable {
     let lens: String
     let page: ConversationPage?
     let status: ConversationStatus
+    var foldedTurns: [String: FoldedTurns]? = nil
 }
 
 struct ConversationHistoryScopes {
