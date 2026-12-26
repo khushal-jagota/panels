@@ -1,13 +1,13 @@
 ---
-description: What Regular Staff is in a few sentences, and where to go first.
+description: AI agents that work for you like regular staff, and where to go first.
 ---
-Regular Staff is an app that runs many AI agents for you. You say what you want, they do the work on your computer, and you make the decisions that matter to you.
+AI agents can work for you much like regular staff, and Regular Staff is the app for that. You say what you want: code, mail or any other work. A Manager, which is an agent too, hands it out, checks it, and learns how you like things, so little of it comes back to you.
 
-All that waits for you is in one place, so you do not have to watch each agent.
+You choose how much you see: how it is done, only the result, or only what needs you. We believe that you can run about five times as many agents this way, and read less.
 
 ## Begin in three steps
 
-1. **See if it is for you.** [[What Regular Staff is]] says why it exists and what you need.
+1. **See if it is for you.** [[What Regular Staff is]] shows the idea on one example, and says what you need.
 2. **Put it on your computer.** On a Mac, it is one download. [[Install it]] takes you through it.
 3. **Give it one small real task.** [[Your first piece of work]] helps you to choose one, and to answer what comes back.
 
@@ -22,6 +22,7 @@ With these two, you can find your way in the whole app.
 
 ## If you came with a question
 
+- **Can it do more than code?** Yes. [[Let a Manager run on its own]] shows it with mail.
 - **What does it cost?** [[Is it free?]]
 - **What can an agent reach?** [[Permissions]]
 - **Where does my work go?** [[Privacy and security]]

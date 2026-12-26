@@ -1,11 +1,11 @@
 ---
-description: Both can run Claude on many jobs at once. Choose by the part that you want to play.
+description: Work with Claude yourself, or have agents work for you like staff. Choose by the part that you want to play.
 ---
-Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. Stay with Claude desktop if you want to work with Claude yourself. Choose Regular Staff if you would rather judge a plan and a result for each job, and let a Manager check the rest.
+Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. Stay with Claude desktop if you want to work with Claude yourself. Choose Regular Staff if you want agents to work for you like staff: a [[Managers|Manager]] hands out the work, checks it and learns how you like things. Both can do code, mail and other work.
 
 ## What part do you want to play?
 
-Both can tell you when a job needs you. In Claude desktop, [Projects](https://code.claude.com/docs/en/claude-projects#see-what-needs-you-in-overview) (a beta that not everyone has yet) lists what is "Waiting on you". The choice is what you do next: work in each chat and in the code, or judge what comes back.
+Both can tell you when a job needs you. In Claude desktop, [Projects](https://code.claude.com/docs/en/claude-projects#see-what-needs-you-in-overview) (a beta that not everyone has yet) lists what is "Waiting on you". The choice is what you do next: work in each chat yourself, or leave the work to a Manager and see only as much as you choose.
 
 ## What Claude desktop does better
 
@@ -33,7 +33,13 @@ For one job, the two are close. Claude desktop has a [plan mode](https://code.cl
 
 The difference grows with the number of jobs. In Claude desktop, you choose plan mode or say when Claude must stop for you, and you open a thread to read what it did. A thread can fix failed checks, and you can ask for a code review by an agent.
 
-In Regular Staff, a job comes with its [[Stages|steps]], and each has a [[Reviewers|Reviewer]]: you, a [[Managers|Manager]] or nobody. A Manager is an agent that approves a plan or a result, or sends it back. What it checks does not come to you. The steps that you kept arrive in [[Review]], ready to answer. More agents. Less to watch.
+In Regular Staff, a job comes with its [[Stages|steps]], and each has a [[Reviewers|Reviewer]]: you, a [[Managers|Manager]], another agent or nobody. A Manager is an agent that approves a plan or a result, or sends it back. What it checks does not come to you. The steps that you kept arrive in [[Review]], ready to answer. More agents. Less to watch.
+
+## A bit of everything
+
+You do not need to write code. On the first day, you can [[Connections|connect your mail]] and tell [[The Boss]]: "Make a Manager for my mail. Every morning, write the answers and show them to me." You correct the first ones, and the Manager writes down what you say. Later you let it check them itself. [[Let a Manager run on its own]] shows each step.
+
+Claude desktop can work with your mail and files too, and it is quicker to start: you ask in the chat. The difference is who looks after the work the next morning.
 
 ## Claude and Codex in one Review
 

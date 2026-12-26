@@ -1,7 +1,7 @@
 ---
-description: Claude Code and Codex do the work. Regular Staff takes over much of the job of running them.
+description: Claude Code and Codex are agents. Regular Staff makes them work for you like staff.
 ---
-Claude Code and Codex are agents. Regular Staff is not one more agent. It runs them on your computer, with your sign-in, and takes over much of the job of running them.
+Claude Code and Codex are agents. Regular Staff is not one more agent. It runs them on your computer, with your sign-in, and makes them work for you like staff: other agents hand out the work, check it, and learn how you like it.
 
 ## Why
 
@@ -11,7 +11,8 @@ Regular Staff takes much of that off you:
 
 - Each [[Workers|Worker]] has one piece of work, written down: what you asked for, what the agent made and what you decided.
 - The work stops at the [[Stages|stages]] where you want to look.
-- A [[Managers|Manager]] can check the stages that you leave to it.
+- A [[Managers|Manager]] writes down how you like things, and checks the stages that you leave to it.
+- The work can [[Let a Manager run on its own|start and go on without you]], and it does not have to be code.
 - What needs you from Claude Code and from Codex is in one place, [[Review]].
 
 ## What to do

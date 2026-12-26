@@ -1,11 +1,11 @@
 ---
-description: Coding apps help you work with your agents. Regular Staff helps you hand out jobs and judge what comes back.
+description: Coding apps help you work with your agents. In Regular Staff, agents work for you like staff, on code and on other work.
 ---
-A coding app is the better choice if you want to work on the code together with your agents. Regular Staff is for handing out jobs, and saying yes or no to the plans and results that come back.
+A coding app is the better choice if you want to work on the code together with your agents. Choose Regular Staff if you want agents to work for you like staff, on code and on any other work: a Manager hands out the jobs, checks them, and learns how you like things.
 
 ## What they have in common
 
-Coding apps and Regular Staff can both run your agents side by side, and tell you which one needs you. Some coding apps also have an agent that runs the others, or one that reviews their work. So the question is what you want your own part to be. Do you want to work in each chat and in the code, or do you want to judge what comes back?
+Coding apps and Regular Staff can both run your agents side by side, and tell you which one needs you. Some coding apps also have an agent that runs the others, or one that reviews their work. So the question is what you want your own part to be. Do you want to work in each chat and in the code, or do you want to say what you want and see only as much as you choose?
 
 ## One job in each
 
@@ -31,11 +31,11 @@ You can still open the Worker at any time, to read along or talk to it.
 
 Many coding apps can make a plan first too. Some can also hold work at steps. [Warp Factories](https://docs.warp.dev/factories/blueprints/gates/) is a cloud service where a team runs its work through steps and approvals. [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md) has Workflows, an experimental feature that you turn on, where you or an agent write the steps as a script. With the Coding package of Regular Staff, the steps are there from your first job, on your own computer, with no script to write.
 
-Each job has a set of steps, called [[Stages|stages]], and each step has a [[Reviewers|Reviewer]]: you, a Manager or None. A Manager is an agent that reads a result, and approves it or sends it back. With None, the work goes on at once.
+Each job has a set of steps, called [[Stages|stages]], and each step has a [[Reviewers|Reviewer]]: you, a Manager, another agent or None. A Manager is an agent that reads a result, and approves it or sends it back. With None, the work goes on at once.
 
 With one job, this changes little. With ten, a Manager answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
 
-The work also does not have to be code. A Worker can look into a question or write a document. Coding is the one ready package today, so for other work you start without one. Such work can use your mail, your calendar and other accounts that you [[Connections|connect]].
+The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day and without a package. It can use the accounts that you [[Connections|connect]], and it can [[Let a Manager run on its own|start the work by itself]]. Coding is only the first kind of work with a package, which gives a Manager a head start.
 
 ## When a coding app is better
 
@@ -63,7 +63,7 @@ You can also use both. Regular Staff runs Claude Code and Codex with your own ac
 | [[Regular Staff and Paradev\|Paradev]] | You want to work on many branches of your code at once. |
 | [Paseo](https://paseo.sh/) | You want to start and follow coding agents from your phone as much as from your computer. |
 | [Multica](https://multica.ai/) | Your team wants one shared board to give issues to agents. |
-| Regular Staff | You have several pieces of work at once, and want to judge plans and results, not follow chats. |
+| Regular Staff | You want agents to work for you like staff, on code and other work, and to choose how much of it you see. |
 
 For a closer look at one app, read [[Regular Staff and Claude desktop]], [[Regular Staff and ChatGPT with Codex]], [[Regular Staff and Conductor]], [[Regular Staff and T3 Code]], [[Regular Staff and Orca]], [[Regular Staff and Herdr]], [[Regular Staff and Warp]], or [[Regular Staff and Paradev]]. For an assistant that acts for you, see [[Regular Staff and AI bots]].
 

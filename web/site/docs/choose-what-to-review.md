@@ -3,7 +3,7 @@ description: Say yes in fewer places, where your answer can still change what ha
 ---
 Ask to see fewer things, and read each one. A yes that you give without reading catches nothing. Then the mistake comes back, and you approved it.
 
-So choose your places: the ones where your answer can still change what happens. Each [[Stages|stage]] of a piece of work has a [[Reviewers|Reviewer]]. That is you, a [[Managers|Manager]], [[The Boss]] or nobody.
+So choose your places: the ones where your answer can still change what happens. Each [[Stages|stage]] of a piece of work has a [[Reviewers|Reviewer]]. That is you, a [[Managers|Manager]], [[The Boss]], another agent or nobody.
 
 As an example, you ask for a new sign-up screen.
 

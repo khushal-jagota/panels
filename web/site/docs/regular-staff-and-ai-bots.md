@@ -1,13 +1,13 @@
 ---
-description: Do you want an assistant that acts for you, or a say on the plan and the result of each piece of work?
+description: Do you want one assistant, or a staff of agents that check each other's work and learn how you like it?
 ---
-Choose a bot if you want an assistant that acts for you. Choose Regular Staff if you want to agree the plan and judge the result of each piece of work.
+Choose a bot if you want one assistant that is ready at once. Choose Regular Staff if you want agents that work for you like staff: for your mail, your projects and your code, with a Manager that checks the work and learns how you like it.
 
 ## What each one is
 
 A bot is an assistant or a teammate that you send messages to. Some bots answer mail and book things. Some do large work, such as a whole website or a project for a team.
 
-Regular Staff is an app that runs AI agents, such as Claude Code and Codex, on your own computer. You give each agent one piece of work. A Manager, which is also an agent, can look after that work for you.
+Regular Staff is an app that runs AI agents, such as Claude Code and Codex, on your own computer. You say what you want. A [[Managers|Manager]], which is also an agent, hands out the work, checks it, and writes down how you like things. [[What Regular Staff is]] shows this with the mail of a small shop.
 
 ## What a bot does better
 
@@ -17,7 +17,7 @@ Choose a bot for these:
 - **Work while your computer is off.** Many bots run on a computer in the cloud. Regular Staff needs your computer or your server to be on.
 - **A quick start.** With many bots there is nothing to install on a computer.
 
-Regular Staff can use your mail, your calendar and other accounts too. You [[Connections|connect them]], and you choose what must ask you first.
+Regular Staff can use your mail, your calendar and other accounts too. You [[Connections|connect them]], and you choose what must ask you first. A Manager can also [[Let a Manager run on its own|start work by itself]], for example each morning.
 
 ## One job: a booking form
 
@@ -62,7 +62,7 @@ If you want this inside one of those products, compare it with Regular Staff bef
 - Windows works through a browser, but you cannot install Regular Staff on it.
 - On a phone you get less than many bots give you. The iPhone app is a beta and sends no notifications. A web version on your Home Screen sends them. There is no Android app.
 
-Coding is the package that you can add today. You can give agents other work, but you start without a ready-made Manager for it.
+You can start with any kind of work on the first day: write to [[The Boss]], and ask for a Manager. You tell it how you like things as you go. For coding, a [[Packages|package]] gives it a head start. Many bots come with more that is ready for daily tasks.
 
 ## Which one to pick
 
@@ -78,10 +78,10 @@ Coding is the package that you can add today. You can give agents other work, bu
 | [[Regular Staff and Grok Bot\|Grok Bot]] | Your team works in Slack or Teams and wants several bots, each with its own job. |
 | [Viktor](https://www.getviktor.com/) | You want one AI colleague in Slack, Teams or email. |
 | [[Regular Staff and Paperclip\|Paperclip]] | You want to run agents as a company, with an org chart, budgets that can stop the spending, and review steps that the app enforces, for one person or several. It is free, runs on your computer or a server, and can run agents such as Claude Code and Codex. |
-| Regular Staff | You want to hand out pieces of work, agree the plan, and judge the result, with a Manager to check what you leave to it. |
+| Regular Staff | You have a bit of everything, such as mail, projects and code, and want agents that check each other and learn how you like it, while you choose how much you see. |
 
 Some of these bots are not sold in every country, so check that before you choose. For one bot in detail, read [[Regular Staff and OpenClaw]], [[Regular Staff and Hermes Agent|Hermes Agent]], [[Regular Staff and Dots|Dots]], [[Regular Staff and Claude Duet|Claude Duet]], [[Regular Staff and Muse|Muse]], [[Regular Staff and Manus|Manus]], [[Regular Staff and Lindy|Lindy]], [[Regular Staff and Grok Bot|Grok Bot]] or [[Regular Staff and Paperclip|Paperclip]]. To work on code with your agents, see [[Regular Staff and coding apps]].
 
-You can also use both: a bot for your mail and calendar, and Regular Staff for your projects.
+You can also use both: a bot for quick help on your phone, and Regular Staff for work that somebody must check.
 
 _Checked on 25 December 2026. The links go to each maker's own pages._

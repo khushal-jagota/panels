@@ -22,7 +22,7 @@ Find your word here. The words are in groups, and the first group has the things
 
 - **Brief.** The first stage, which says what you want and why. See [[Write a good Brief]].
 - **Stage.** One step of the work, which ends with a result. See [[Stages]].
-- **Reviewer.** Who says yes at the end of a stage: you, The Boss, a Manager or **None**, so the work goes on by itself. See [[Reviewers]].
+- **Reviewer.** Who says yes at the end of a stage: you, The Boss, a Manager, another agent or **None**, so the work goes on by itself. See [[Reviewers]].
 - **Approve.** You say yes, and the work goes on. See [[Review]].
 - **Send back.** You say what is wrong, and the Worker does the stage again. See [[Review]].
 - **Done.** The work has passed its last stage. See [[Tickets]].
@@ -54,7 +54,7 @@ Not you, for now:
 
 - **Connection.** An account of yours that your agents can use. See [[Connections]].
 - **Project.** Code from GitHub that Workers can copy and change. See [[Projects and code]].
-- **Package.** A ready-made Manager for one kind of work. See [[Packages]].
+- **Package.** A head start for a Manager in one kind of work. See [[Packages]].
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See [[Schedules]].
 - **Script.** A small program of an agent that looks at a connected account on a timer. See [[Schedules]].
 - **Machine.** A computer that your agents work on. See [[More machines]].

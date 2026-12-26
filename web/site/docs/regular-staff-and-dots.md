@@ -1,13 +1,13 @@
 ---
-description: A dot looks after your day. Regular Staff runs your projects, and stops where you choose.
+description: A dot is one assistant in the cloud. Regular Staff is a staff of agents that stops where you choose.
 ---
-Choose a dot for one assistant that looks after your day. Choose Regular Staff to hand out work on your projects, and to say where each job stops for your yes.
+Choose a dot for one assistant that is always on and ready at once. Choose Regular Staff for agents that work for you like staff, on mail, projects and code: a [[Managers|Manager]] checks the work and learns how you like it, and you say where it stops for your yes.
 
-With both, you can hand over work, leave, and come back when you are needed. The difference is in the kind of work that you hand over.
+With both, you can hand over work, leave, and come back when you are needed. The difference is who looks after the work, and how much of it you want to see.
 
 ## When a dot is the better choice
 
-Your dot is an agent in ChatGPT that stays on. For the things in your day, such as mail, plans and something that you want watched, it is the better choice:
+Your dot is an agent in ChatGPT that stays on. For quick help in your day, or when your computer is often off, it is the better choice:
 
 - You install nothing. It has its own computer in OpenAI's cloud, so it works while your computer is off.
 - It can use the apps that you connect to it.
@@ -16,13 +16,15 @@ Your dot is an agent in ChatGPT that stays on. For the things in your day, such 
 
 It can build software too, also on your own computer if you connect it. It comes with [ChatGPT Plus, Pro and business plans](https://learn.chatgpt.com/docs/dots#access).
 
-## A project: you choose where it stops
+## You choose where the work stops
+
+Regular Staff can look after your mail and your days too. You [[Connections|connect your accounts]], ask [[The Boss]] for a Manager, and correct its first answers. [[Let a Manager run on its own]] shows how it then goes on without you. The bigger the work, the more the steps help.
 
 In a project, you want to see the right things before the work goes further.
 
 A dot brings you decisions that need you, and it asks before many actions that touch your accounts. You can ask it for a plan or a draft first. It can also check the results of the tasks that it starts, and send them new instructions.
 
-In Regular Staff, each job has set steps. At the end of each [[Stages|step]], you choose who says yes: you, a [[Managers|Manager]] that can send the work back, or no review.
+In Regular Staff, each job has set steps. At the end of each [[Stages|step]], you choose who says yes: you, a Manager that can send the work back, another agent, or no review.
 
 ## One change, step by step
 
@@ -47,6 +49,6 @@ The computer is a Mac with Apple silicon or a Linux server, and it [[Does my com
 
 ## Keep your dot
 
-You do not have to choose against ChatGPT. Keep the dot for your day, and let Regular Staff run Codex on your project, with [[Can I use my Claude or ChatGPT plan?|the same ChatGPT plan]]. That work counts against the limits of your plan.
+You do not have to choose against ChatGPT. Keep the dot for quick help on your phone, and let Regular Staff run Codex on the work that somebody must check, with [[Can I use my Claude or ChatGPT plan?|the same ChatGPT plan]]. That work counts against the limits of your plan.
 
 _Checked on 25 December 2026. What we say about dots comes from OpenAI's pages about [dots](https://learn.chatgpt.com/docs/dots), [how to control a dot](https://learn.chatgpt.com/docs/dots/controls) and [its tasks](https://learn.chatgpt.com/docs/dots/tasks-and-memory). It changes often, so check there for what is new._

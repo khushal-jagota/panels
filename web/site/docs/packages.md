@@ -1,13 +1,13 @@
 ---
-description: A ready-made Manager for one kind of work, which you add with one press.
+description: A head start for a Manager in one kind of work, which you add with one press.
 ---
-A package gives you a [[Managers|Manager]] that already knows one kind of work, so you do not have to teach a new one from nothing.
+A package gives a [[Managers|Manager]] a head start. It already knows one kind of work, so you have less to teach it in the first weeks.
 
-You can also start without a package. Tell [[The Boss]] what you want, and add one later.
+You do not need one. A Manager without a package works for any kind of work, and learns how you like things as you go. Tell [[The Boss]] what you want, and it makes one.
 
 ## What you can add
 
-Today you can add one package, **Coding**. The other packages on our website say "Coming soon".
+The first package is **Coding**. The others on our website say "Coming soon". For mail, research, writing and all other work, start with a Manager of your own.
 
 Coding brings a Manager that splits your idea into pieces, gives each one to a [[Workers|Worker]], and checks what comes back. It also brings six types of Worker:
 

@@ -2,15 +2,15 @@
 
 This text holds every page of the docs of Regular Staff. First comes a list of the pages. If you cannot read this whole text, open the address of the page that you need. Each page starts with its name and its address. When you answer from a page, give its address.
 
-- Start here (https://regularstaff.com/docs/): What Regular Staff is in a few sentences, and where to go first.
-- What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): An app that runs many AI agents for you, and brings you only what needs you.
+- Start here (https://regularstaff.com/docs/): AI agents that work for you like regular staff, and where to go first.
+- What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): AI agents that work for you like regular staff, for code, mail and any other work.
 - Less to keep in your head (https://regularstaff.com/docs/less-to-keep-in-your-head): How Regular Staff is designed, shown on one day with many agents.
 - Install it (https://regularstaff.com/docs/install-it): On a Mac, download the app and press Set up. You need no terminal.
 - Your first piece of work (https://regularstaff.com/docs/your-first-piece-of-work): Give your agents one small real task, ask to see the plan, and answer what comes back.
 - Connections (https://regularstaff.com/docs/connections): Connect an account once, and decide what your agents must ask you about.
 - Who does what (https://regularstaff.com/docs/who-does-what): You, The Boss, Managers and Workers: who does which part, and whom to write to.
 - The Boss (https://regularstaff.com/docs/the-boss): The agent at the top. You do not have to know where work belongs.
-- Managers (https://regularstaff.com/docs/managers): An agent that looks after one line of work, so that you do not have to carry it all yourself.
+- Managers (https://regularstaff.com/docs/managers): An agent that looks after one line of work, and learns how you like it done.
 - Workers (https://regularstaff.com/docs/workers): One agent with one job, which stops where someone must say yes.
 - How work moves (https://regularstaff.com/docs/how-work-moves): The path of one job, from your message to Done, and where it stops for you.
 - Tickets (https://regularstaff.com/docs/tickets): One job, written down, with what you asked and what was decided.
@@ -24,8 +24,9 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Start a large piece of work (https://regularstaff.com/docs/start-a-large-piece-of-work): Turn one big idea into finished parts, without splitting it yourself.
 - Write a good Brief (https://regularstaff.com/docs/write-a-good-brief): Say what must be true and why, then check that the Brief says it.
 - Choose what to review (https://regularstaff.com/docs/choose-what-to-review): Say yes in fewer places, where your answer can still change what happens.
+- Let a Manager run on its own (https://regularstaff.com/docs/let-a-manager-run-on-its-own): A Manager can start work, check it and go on without you. You decide how far, one step at a time.
 - Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Your limit is how many decisions you can make well, so make each Worker need you less.
-- Packages (https://regularstaff.com/docs/packages): A ready-made Manager for one kind of work, which you add with one press.
+- Packages (https://regularstaff.com/docs/packages): A head start for a Manager in one kind of work, which you add with one press.
 - iPhone (https://regularstaff.com/docs/iphone): Answer what waits for you and give new work, away from your desk.
 - Notifications (https://regularstaff.com/docs/notifications): Be told when something needs you, and choose how often.
 - Your other devices (https://regularstaff.com/docs/your-other-devices): Open your Regular Staff from your phone or another computer.
@@ -38,25 +39,25 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Backups (https://regularstaff.com/docs/backups): What Regular Staff saves each night, and what you must keep yourself.
 - Costs and limits (https://regularstaff.com/docs/costs-and-limits): Regular Staff is free. You pay your AI company, and you can see and control how much you use.
 - Does my computer have to stay on? (https://regularstaff.com/docs/does-my-computer-have-to-stay-on): Yes, the computer that runs your agents, but your phone and other devices can be off.
-- How is this different from Claude Code or Codex alone? (https://regularstaff.com/docs/how-is-this-different-from-claude-code-or-codex-alone): Claude Code and Codex do the work. Regular Staff takes over much of the job of running them.
+- How is this different from Claude Code or Codex alone? (https://regularstaff.com/docs/how-is-this-different-from-claude-code-or-codex-alone): Claude Code and Codex are agents. Regular Staff makes them work for you like staff.
 - Can I use my Claude or ChatGPT plan? (https://regularstaff.com/docs/can-i-use-my-claude-or-chatgpt-plan): Yes. Your agents run on your own plan, and its limits apply.
 - Can I use it on Windows? (https://regularstaff.com/docs/can-i-use-it-on-windows): Yes, in your browser. Your agents run on a Mac or a Linux server, not on Windows.
 - Can two Workers break each other's work? (https://regularstaff.com/docs/can-two-workers-break-each-others-work): Not while they work. Each Worker has its own copy of your code.
 - How do I stop an agent? (https://regularstaff.com/docs/how-do-i-stop-an-agent): Press the stop button in its chat. The work stays, and you can say what to do instead.
 - Does it release things without asking me? (https://regularstaff.com/docs/does-it-release-things-without-asking-me): No. With the Coding package, agents are told to leave each release to you.
 - Is it free? (https://regularstaff.com/docs/is-it-free): Yes. You pay only your AI company, as you do now.
-- Regular Staff and AI bots (https://regularstaff.com/docs/regular-staff-and-ai-bots): Do you want an assistant that acts for you, or a say on the plan and the result of each piece of work?
-- Regular Staff and coding apps (https://regularstaff.com/docs/regular-staff-and-coding-apps): Coding apps help you work with your agents. Regular Staff helps you hand out jobs and judge what comes back.
+- Regular Staff and AI bots (https://regularstaff.com/docs/regular-staff-and-ai-bots): Do you want one assistant, or a staff of agents that check each other's work and learn how you like it?
+- Regular Staff and coding apps (https://regularstaff.com/docs/regular-staff-and-coding-apps): Coding apps help you work with your agents. In Regular Staff, agents work for you like staff, on code and on other work.
 - Regular Staff and OpenClaw (https://regularstaff.com/docs/regular-staff-and-openclaw): One assistant that you message about anything, or separate jobs where you approve the plan and the result.
 - Regular Staff and Hermes Agent (https://regularstaff.com/docs/regular-staff-and-hermes-agent): Hermes Agent is an agent of your own that goes where you go. Regular Staff runs jobs that stop for your yes at the steps you chose.
-- Regular Staff and Dots (https://regularstaff.com/docs/regular-staff-and-dots): A dot looks after your day. Regular Staff runs your projects, and stops where you choose.
-- Regular Staff and Claude Duet (https://regularstaff.com/docs/regular-staff-and-claude-duet): Duet helps with your day. Regular Staff does jobs that you hand out, and you judge them at the steps that you choose.
+- Regular Staff and Dots (https://regularstaff.com/docs/regular-staff-and-dots): A dot is one assistant in the cloud. Regular Staff is a staff of agents that stops where you choose.
+- Regular Staff and Claude Duet (https://regularstaff.com/docs/regular-staff-and-claude-duet): Duet is one assistant that is ready at once. Regular Staff is a staff of agents, with as much control as you want.
 - Regular Staff and Muse (https://regularstaff.com/docs/regular-staff-and-muse): Muse is a personal agent for your life and goals. Regular Staff is for work where you want to judge the plan and the result.
 - Regular Staff and Manus (https://regularstaff.com/docs/regular-staff-and-manus): Manus makes the thing for you. Regular Staff runs your own agents on your project, and stops where you choose.
 - Regular Staff and Lindy (https://regularstaff.com/docs/regular-staff-and-lindy): Lindy takes office work off your plate. Regular Staff is for changes to your website or app, with your yes at the steps that you choose.
 - Regular Staff and Grok Bot (https://regularstaff.com/docs/regular-staff-and-grok-bot): Grok Bot is a teammate in your team chat. Regular Staff runs your own agents on jobs that stop at the steps you choose.
 - Regular Staff and Paperclip (https://regularstaff.com/docs/regular-staff-and-paperclip): Paperclip is for running a company of agents. Regular Staff is for handing out jobs and deciding at the steps you choose.
-- Regular Staff and Claude desktop (https://regularstaff.com/docs/regular-staff-and-claude-desktop): Both can run Claude on many jobs at once. Choose by the part that you want to play.
+- Regular Staff and Claude desktop (https://regularstaff.com/docs/regular-staff-and-claude-desktop): Work with Claude yourself, or have agents work for you like staff. Choose by the part that you want to play.
 - Regular Staff and ChatGPT with Codex (https://regularstaff.com/docs/regular-staff-and-chatgpt-with-codex): Keep Codex and your ChatGPT plan. Choose whether to work in each chat, or to judge what comes back.
 - Regular Staff and Conductor (https://regularstaff.com/docs/regular-staff-and-conductor): Choose Conductor to work close to the code, or Regular Staff to judge the plans and results that come back.
 - Regular Staff and T3 Code (https://regularstaff.com/docs/regular-staff-and-t3-code): T3 Code is for steering your agents yourself. Regular Staff is for handing them jobs that stop where you choose.
@@ -74,13 +75,13 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 
 Address: https://regularstaff.com/docs/
 
-Regular Staff is an app that runs many AI agents for you. You say what you want, they do the work on your computer, and you make the decisions that matter to you.
+AI agents can work for you much like regular staff, and Regular Staff is the app for that. You say what you want: code, mail or any other work. A Manager, which is an agent too, hands it out, checks it, and learns how you like things, so little of it comes back to you.
 
-All that waits for you is in one place, so you do not have to watch each agent.
+You choose how much you see: how it is done, only the result, or only what needs you. We believe that you can run about five times as many agents this way, and read less.
 
 ## Begin in three steps
 
-1. **See if it is for you.** What Regular Staff is says why it exists and what you need.
+1. **See if it is for you.** What Regular Staff is shows the idea on one example, and says what you need.
 2. **Put it on your computer.** On a Mac, it is one download. Install it takes you through it.
 3. **Give it one small real task.** Your first piece of work helps you to choose one, and to answer what comes back.
 
@@ -95,6 +96,7 @@ With these two, you can find your way in the whole app.
 
 ## If you came with a question
 
+- **Can it do more than code?** Yes. Let a Manager run on its own shows it with mail.
 - **What does it cost?** Is it free?
 - **What can an agent reach?** Permissions
 - **Where does my work go?** Privacy and security
@@ -108,9 +110,9 @@ With these two, you can find your way in the whole app.
 
 Address: https://regularstaff.com/docs/what-regular-staff-is
 
-Regular Staff is an app that runs AI agents for you. It is not a new AI. It runs agents that you may know already, such as Claude Code and Codex, with your own account.
+AI agents can work for you much like regular staff. You say what you want. Agents do the work and check it, and they learn how you like things. Regular Staff is the app for that, for code, mail and any other work.
 
-You give them work. They do it on your own computer, many at the same time, and come to you when they need a decision. It is for you if you want several pieces of work to move at once, without watching each one.
+It is not a new AI. It runs agents that you may know already, such as Claude Code and Codex, on your own computer and with your own account.
 
 ## Why it exists
 
@@ -118,35 +120,50 @@ One agent is easy to follow. You ask, you wait, you read the answer.
 
 Ten agents are not. One is finished and waits for you. One has a question. One went the wrong way an hour ago. To find out which, you open each chat and read. The agents do the work, and you spend your day watching them.
 
-Regular Staff gives each agent a job and follows the work. It brings a piece of work to you when it needs you.
+Good staff does not work like that. Somebody who knows what you want looks after the work, and brings you the few things that you must decide. Regular Staff is built in the same way, because we know no better way to work with many agents. You keep less in your head, and you jump less from chat to chat.
 
-## How it works
-
-Your agents work like a staff, in three roles:
+## Who does what
 
 - The Boss is at the top. Tell it what you want, and it finds the right place for the work.
-- A Manager looks after one line of work, such as your app or a product launch.
+- A Manager looks after one line of work, such as your mail, your app or a product launch. It hands out the work, checks it, and learns how you like things.
 - A Worker does one piece of work, and nothing else.
 
-Here is one change to your app, from start to finish. It uses the Coding package, and you chose to approve two things: the plan and the result.
+They are told to write to you only when you must decide or do something.
 
-You write to The Boss: "Let people reset their password from the app."
+## An example: the mail of a small shop
 
-1. The Boss gives the task to the Manager of your app.
-2. The Manager starts a Worker, and tells it what you want and why.
-3. The Worker reads your code and hands in a short plan. You read it and say yes.
-4. The Worker makes the change, checks it, and shows you the result. You say yes again.
-5. The change goes into your code, and the Worker is done.
+You have a small shop, and customers write to you every day. You connect your mail and write to The Boss: "Make a Manager for the mail from my customers. Every morning, write an answer to each one. Show me the answers before they go out."
 
-You asked once and made two decisions. In between, you did something else.
+1. **You read each answer.** A cup arrived broken, and the answer offers the money back. You send it back: "Offer a new cup first, and then the money."
+2. **The Manager keeps that.** It writes down what you said, and tells the next Worker before it starts.
+3. **You check less.** After some days, the answers are right. You tell the Manager: "Check them yourself. Show me only complaints, and questions that are new."
+4. **It runs on its own.** Each morning the work starts, the Manager checks the answers, and they go out. A morning without a complaint asks nothing of you.
 
-Your agents can also work with your mail, your calendar or your code on GitHub. You connect an account once, every agent can use it, and you decide what must wait for you.
+You did not become the person who reads ten chats. You said how you like it, and then you let go as far as you wanted.
 
-## You choose when work stops for you
+## You choose how much you see
 
-Each step that ends with a result is a stage. You choose which stages need your yes. A Manager can check the others for you, or they go on by themselves.
+| You want to | What happens |
+| --- | --- |
+| **See how it is done** | The plan comes to you before the work starts, and then the result. |
+| **See only the result** | The work comes to you when it is finished. |
+| **Let the Manager check** | It compares the work with what you told it, and sends back what is wrong. |
+| **Let another agent check** | An agent that did not do the work looks at it, for example Codex at the work of Claude. |
+| **Let it run on its own** | The Manager starts the work, checks it, and comes to you only for what you named. See Let a Manager run on its own. |
 
-Every decision that waits for you is in one place, Review. You can use Regular Staff in the Mac app, in a browser and in the iPhone app, so you can start something at your desk and approve it on the train. You can also look at any piece of work at any time.
+You choose this for each kind of work, and you can change it at any time. Reviewers shows how. What waits for you is in one place, Review, and you can open any piece of work and look.
+
+## Work that repeats needs you less
+
+A fix in your code, or the mail that needs an answer: the same kind of work comes again and again. What you correct stays with the Manager, so you do not say it each time, and you can leave more to it.
+
+That is how the number of agents can grow without your day getting longer. We believe that you can run about five times as many agents as you do now, get more done in step with that, and have less to read and to keep in your head.
+
+## Start with any work
+
+You need no special setup for a kind of work. Write to The Boss on the first day, about your mail, your code or your holiday, and ask for a Manager when the work goes on.
+
+A package gives a Manager a head start in one kind of work. The first one is for coding, and Ship a change to your code shows it at work.
 
 ## What you need
 
@@ -155,11 +172,13 @@ Regular Staff is free. You pay only your AI company, on your own plan.
 - **A computer for the agents.** Your own Mac is enough to start, with Apple silicon and macOS 15 or newer. It must be on while the agents work. Read why. A Linux server works too.
 - **An account with an AI company.** Use the one that you have, for example with Claude or ChatGPT.
 
+You can use Regular Staff in the Mac app, in a browser and in the iPhone app, so you can start something at your desk and approve it on the train.
+
 Your work stays on your computer. An agent sends its AI company what it needs to answer, as it does when you use it without Regular Staff. Privacy and security says more, and Permissions says what an agent can reach.
 
 ## Where to go next
 
-Install it, see how one change goes from an idea to finished code, or read about Review, the part that you will use most.
+Install it, choose Your first piece of work, or read how a Manager learns what you like.
 
 ---
 
@@ -489,11 +508,15 @@ Address: https://regularstaff.com/docs/managers
 
 You have given out three pieces of work on your app. Each time you explained the app again. You checked each result, and you made sure that it fitted the other two. The agents did the work, and you held it together.
 
-A Manager takes that job from you. It is an agent that looks after one line of work, such as your app, your website or a product launch.
+A Manager takes that job from you. It is an agent that looks after one line of work, such as your app, your mail or a product launch. It hands out the work, checks it, and learns how you like things.
 
-## One place for what you know
+## It learns how you like things
 
-You talk to a Manager in its own chat. Tell it what the work is for, what matters and how you like things done. It keeps a goal, a page and its own files, so the next piece of work does not start from nothing.
+You talk to a Manager in its own chat. Tell it what the work is for, what matters and how you like things done. When something is not right, say so in your own words: "Too long. Say the price first."
+
+The Manager writes down what you tell it in its own files, and reads it again each time it starts. It passes it on to the next Worker, and it checks the work against it. So you say a thing once, and the Manager gets better at judging for you. This works for any kind of work, from the first day.
+
+What you tell one Manager stays with that Manager. If all of them must know it, tell The Boss to pass it on.
 
 Its page can also show charts, such as the orders of your shop by week. A chart can read a connected account, and then it updates by itself once a day.
 
@@ -517,6 +540,8 @@ Some results should still come to you. Say which ones, as in "Show me the design
 
 A Manager is an agent, and it can be wrong. For anything that you would hate to get wrong, ask to see it.
 
+You can also go the other way, and let a Manager start the work and finish it without you. Let a Manager run on its own shows how.
+
 ## You can always look
 
 What you must decide comes to Review. For the rest, open the Manager. Its page shows where the work stands. In the sidebar, its Workers are under it, and you can open any of them and step in.
@@ -525,7 +550,7 @@ What you must decide comes to Review. For the rest, open the Manager. Its page s
 
 One task needs no Manager. When a second and a third task share one aim, make one.
 
-Ask The Boss: "Make a Manager for the launch in May." Or add a package, which is a ready Manager for one kind of work, with its own instructions.
+Ask The Boss: "Make a Manager for the launch in May." It needs nothing else to begin. For some work there is also a package: a Manager with a head start, because it brings instructions for that kind of work.
 
 ## When the work ends
 
@@ -668,7 +693,7 @@ Without stages, your first chance to judge is at the end. If the Worker understo
 
 ## What happens at the end of a stage
 
-The Worker hands in the result. What comes next depends on the Reviewer of that stage: you, a Manager, The Boss or None.
+The Worker hands in the result. What comes next depends on the Reviewer of that stage: you, a Manager, The Boss, another agent or None.
 
 - **With None,** the work goes on at once.
 - **With a Reviewer,** the work waits. **Approve** starts the next stage. **Send back**, with a note that says what is wrong, makes the Worker do the same stage again.
@@ -712,7 +737,7 @@ To add or remove a stage that the Worker has not reached, ask the Manager or The
 
 Address: https://regularstaff.com/docs/reviewers
 
-At the end of each stage, a Worker hands in a result. The Reviewer of that stage says yes to it, or sends it back. The Reviewer is you, the Manager of the Worker, or nobody, which the app calls **None**. For a Worker without a Manager, The Boss takes that place. You can change the Reviewer of each stage that is not finished.
+At the end of each stage, a Worker hands in a result. The Reviewer of that stage says yes to it, or sends it back. The Reviewer is you, the Manager of the Worker, another agent, or nobody, which the app calls **None**. For a Worker without a Manager, The Boss takes that place. You can change the Reviewer of each stage that is not finished.
 
 ## Who chose them
 
@@ -724,6 +749,7 @@ Probably not you. When a Manager or The Boss starts a Worker for you, it sets a 
 | --- | --- |
 | **You** | The result waits for you in Review. |
 | **Manager** or **The Boss** | It reads the result, and approves it or sends it back. You do not have to do anything. |
+| **Agent** | An agent that did not do the work reads the result, and approves it or sends it back. You choose which one, such as Codex for the work of Claude. If it cannot decide, the Manager gets the result. |
 | **None** | The work goes on at once. |
 
 You can still open the Worker and decide a result that waits for the Manager.
@@ -1149,7 +1175,7 @@ Address: https://regularstaff.com/docs/choose-what-to-review
 
 Ask to see fewer things, and read each one. A yes that you give without reading catches nothing. Then the mistake comes back, and you approved it.
 
-So choose your places: the ones where your answer can still change what happens. Each stage of a piece of work has a Reviewer. That is you, a Manager, The Boss or nobody.
+So choose your places: the ones where your answer can still change what happens. Each stage of a piece of work has a Reviewer. That is you, a Manager, The Boss, another agent or nobody.
 
 As an example, you ask for a new sign-up screen.
 
@@ -1206,6 +1232,68 @@ The easy way is to tell the Manager, in your own words:
 You can also change one piece of work yourself. Open its Worker and choose the **Reviewer** next to a stage that is not finished. **User** is you, and **None** is nobody.
 
 If many cards still reach you, Run many Workers at once shows what else helps.
+
+---
+
+# Let a Manager run on its own
+
+Address: https://regularstaff.com/docs/let-a-manager-run-on-its-own
+
+A Manager can run like an agent that needs nobody: it starts work, gives it to Workers, checks what they make, and goes on. How far it goes is your choice. You can check all of it at first, and let go when the work is good.
+
+Say that you have a small shop. Every morning you answer the same kind of mail, and you do not want to spend your mornings on it.
+
+## 1. Give it the job and a time
+
+Connect your mail, and then write to The Boss:
+
+> Make a Manager for the mail from my customers. Every weekday at 8, write an answer to each new email. Show me the answers before they go out.
+
+The Manager now has its own clock. On each weekday at 8 the work starts, also when you have said nothing. Schedules has more, also about a script that looks for new mail all day and calls the Manager only when there is some.
+
+## 2. Correct it in your own words
+
+The first answers come to you. One offers the money back for a cup that arrived broken. You send it back:
+
+> Offer a new cup first, and then the money. Most people want the cup.
+
+Say the reason too. The Manager writes down what you tell it in its own files, and gives it to the next Worker. With the reason, it can also judge a broken plate.
+
+## 3. Say what still comes to you
+
+After a week, you change nothing in the answers any more. So tell the Manager:
+
+> Check the answers yourself from now on. Show me complaints, refunds above 50 euros, and questions that are new.
+
+The Manager now reads each answer against what you told it, and sends back what is wrong. If you want a second look, ask for another agent: "Let Codex check each answer before it goes out." Reviewers says how that works.
+
+## 4. Let it act
+
+A mail account that you connect asks you before each email goes out. When you trust the work, press **Always allow** on that card. All your agents can then send from this account, so Connections is the place to decide what each account allows.
+
+From here, the morning mail starts, is checked and goes out without you.
+
+## Look when you want to
+
+You did not lose sight of it. The page of the Manager shows where the work stands, and you can ask it: "What did customers complain about this week?" To take the work back, write: "Show me each answer again."
+
+## The same for your code
+
+This way of work is not only for mail. If your app gets fault reports, you can write:
+
+> When a customer reports a fault, start a Worker that finds the cause and repairs it. Check the repair yourself. Show me the finished change before you merge it.
+
+You wake up to a repaired fault that waits for your yes, and not to a report that waits for your time.
+
+## What makes it better with time
+
+- **What you correct.** The Manager keeps it, so the same mistake needs you less often.
+- **Where the work stops.** Each time that you find nothing to change, you can let the Manager check one more thing.
+- **How the work is done.** If a step goes wrong again and again, ask the Manager to change the steps of that kind of work. It shows you the change first.
+
+## What to keep for yourself
+
+Keep the things that are hard to undo, and the ones that only you can judge. Choose what to review helps you to find them. And the computer with your agents must be on when the work starts: Does my computer have to stay on?
 
 ---
 
@@ -1275,13 +1363,13 @@ There is nothing wrong with five. Ten is useful only when you can still answer w
 
 Address: https://regularstaff.com/docs/packages
 
-A package gives you a Manager that already knows one kind of work, so you do not have to teach a new one from nothing.
+A package gives a Manager a head start. It already knows one kind of work, so you have less to teach it in the first weeks.
 
-You can also start without a package. Tell The Boss what you want, and add one later.
+You do not need one. A Manager without a package works for any kind of work, and learns how you like things as you go. Tell The Boss what you want, and it makes one.
 
 ## What you can add
 
-Today you can add one package, **Coding**. The other packages on our website say "Coming soon".
+The first package is **Coding**. The others on our website say "Coming soon". For mail, research, writing and all other work, start with a Manager of your own.
 
 Coding brings a Manager that splits your idea into pieces, gives each one to a Worker, and checks what comes back. It also brings six types of Worker:
 
@@ -2071,7 +2159,7 @@ Choose the computer by when you want work done. When you set up Regular Staff wi
 
 Address: https://regularstaff.com/docs/how-is-this-different-from-claude-code-or-codex-alone
 
-Claude Code and Codex are agents. Regular Staff is not one more agent. It runs them on your computer, with your sign-in, and takes over much of the job of running them.
+Claude Code and Codex are agents. Regular Staff is not one more agent. It runs them on your computer, with your sign-in, and makes them work for you like staff: other agents hand out the work, check it, and learn how you like it.
 
 ## Why
 
@@ -2081,7 +2169,8 @@ Regular Staff takes much of that off you:
 
 - Each Worker has one piece of work, written down: what you asked for, what the agent made and what you decided.
 - The work stops at the stages where you want to look.
-- A Manager can check the stages that you leave to it.
+- A Manager writes down how you like things, and checks the stages that you leave to it.
+- The work can start and go on without you, and it does not have to be code.
 - What needs you from Claude Code and from Codex is in one place, Review.
 
 ## What to do
@@ -2244,13 +2333,13 @@ To learn what the numbers there mean and how to use less, read Costs and limits.
 
 Address: https://regularstaff.com/docs/regular-staff-and-ai-bots
 
-Choose a bot if you want an assistant that acts for you. Choose Regular Staff if you want to agree the plan and judge the result of each piece of work.
+Choose a bot if you want one assistant that is ready at once. Choose Regular Staff if you want agents that work for you like staff: for your mail, your projects and your code, with a Manager that checks the work and learns how you like it.
 
 ## What each one is
 
 A bot is an assistant or a teammate that you send messages to. Some bots answer mail and book things. Some do large work, such as a whole website or a project for a team.
 
-Regular Staff is an app that runs AI agents, such as Claude Code and Codex, on your own computer. You give each agent one piece of work. A Manager, which is also an agent, can look after that work for you.
+Regular Staff is an app that runs AI agents, such as Claude Code and Codex, on your own computer. You say what you want. A Manager, which is also an agent, hands out the work, checks it, and writes down how you like things. What Regular Staff is shows this with the mail of a small shop.
 
 ## What a bot does better
 
@@ -2260,7 +2349,7 @@ Choose a bot for these:
 - **Work while your computer is off.** Many bots run on a computer in the cloud. Regular Staff needs your computer or your server to be on.
 - **A quick start.** With many bots there is nothing to install on a computer.
 
-Regular Staff can use your mail, your calendar and other accounts too. You connect them, and you choose what must ask you first.
+Regular Staff can use your mail, your calendar and other accounts too. You connect them, and you choose what must ask you first. A Manager can also start work by itself, for example each morning.
 
 ## One job: a booking form
 
@@ -2305,7 +2394,7 @@ If you want this inside one of those products, compare it with Regular Staff bef
 - Windows works through a browser, but you cannot install Regular Staff on it.
 - On a phone you get less than many bots give you. The iPhone app is a beta and sends no notifications. A web version on your Home Screen sends them. There is no Android app.
 
-Coding is the package that you can add today. You can give agents other work, but you start without a ready-made Manager for it.
+You can start with any kind of work on the first day: write to The Boss, and ask for a Manager. You tell it how you like things as you go. For coding, a package gives it a head start. Many bots come with more that is ready for daily tasks.
 
 ## Which one to pick
 
@@ -2321,11 +2410,11 @@ Coding is the package that you can add today. You can give agents other work, bu
 | Grok Bot | Your team works in Slack or Teams and wants several bots, each with its own job. |
 | [Viktor](https://www.getviktor.com/) | You want one AI colleague in Slack, Teams or email. |
 | Paperclip | You want to run agents as a company, with an org chart, budgets that can stop the spending, and review steps that the app enforces, for one person or several. It is free, runs on your computer or a server, and can run agents such as Claude Code and Codex. |
-| Regular Staff | You want to hand out pieces of work, agree the plan, and judge the result, with a Manager to check what you leave to it. |
+| Regular Staff | You have a bit of everything, such as mail, projects and code, and want agents that check each other and learn how you like it, while you choose how much you see. |
 
 Some of these bots are not sold in every country, so check that before you choose. For one bot in detail, read Regular Staff and OpenClaw, Hermes Agent, Dots, Claude Duet, Muse, Manus, Lindy, Grok Bot or Paperclip. To work on code with your agents, see Regular Staff and coding apps.
 
-You can also use both: a bot for your mail and calendar, and Regular Staff for your projects.
+You can also use both: a bot for quick help on your phone, and Regular Staff for work that somebody must check.
 
 _Checked on 25 December 2026. The links go to each maker's own pages._
 
@@ -2335,11 +2424,11 @@ _Checked on 25 December 2026. The links go to each maker's own pages._
 
 Address: https://regularstaff.com/docs/regular-staff-and-coding-apps
 
-A coding app is the better choice if you want to work on the code together with your agents. Regular Staff is for handing out jobs, and saying yes or no to the plans and results that come back.
+A coding app is the better choice if you want to work on the code together with your agents. Choose Regular Staff if you want agents to work for you like staff, on code and on any other work: a Manager hands out the jobs, checks them, and learns how you like things.
 
 ## What they have in common
 
-Coding apps and Regular Staff can both run your agents side by side, and tell you which one needs you. Some coding apps also have an agent that runs the others, or one that reviews their work. So the question is what you want your own part to be. Do you want to work in each chat and in the code, or do you want to judge what comes back?
+Coding apps and Regular Staff can both run your agents side by side, and tell you which one needs you. Some coding apps also have an agent that runs the others, or one that reviews their work. So the question is what you want your own part to be. Do you want to work in each chat and in the code, or do you want to say what you want and see only as much as you choose?
 
 ## One job in each
 
@@ -2365,11 +2454,11 @@ You can still open the Worker at any time, to read along or talk to it.
 
 Many coding apps can make a plan first too. Some can also hold work at steps. [Warp Factories](https://docs.warp.dev/factories/blueprints/gates/) is a cloud service where a team runs its work through steps and approvals. [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md) has Workflows, an experimental feature that you turn on, where you or an agent write the steps as a script. With the Coding package of Regular Staff, the steps are there from your first job, on your own computer, with no script to write.
 
-Each job has a set of steps, called stages, and each step has a Reviewer: you, a Manager or None. A Manager is an agent that reads a result, and approves it or sends it back. With None, the work goes on at once.
+Each job has a set of steps, called stages, and each step has a Reviewer: you, a Manager, another agent or None. A Manager is an agent that reads a result, and approves it or sends it back. With None, the work goes on at once.
 
 With one job, this changes little. With ten, a Manager answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
 
-The work also does not have to be code. A Worker can look into a question or write a document. Coding is the one ready package today, so for other work you start without one. Such work can use your mail, your calendar and other accounts that you connect.
+The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day and without a package. It can use the accounts that you connect, and it can start the work by itself. Coding is only the first kind of work with a package, which gives a Manager a head start.
 
 ## When a coding app is better
 
@@ -2397,7 +2486,7 @@ You can also use both. Regular Staff runs Claude Code and Codex with your own ac
 | Paradev | You want to work on many branches of your code at once. |
 | [Paseo](https://paseo.sh/) | You want to start and follow coding agents from your phone as much as from your computer. |
 | [Multica](https://multica.ai/) | Your team wants one shared board to give issues to agents. |
-| Regular Staff | You have several pieces of work at once, and want to judge plans and results, not follow chats. |
+| Regular Staff | You want agents to work for you like staff, on code and other work, and to choose how much of it you see. |
 
 For a closer look at one app, read Regular Staff and Claude desktop, Regular Staff and ChatGPT with Codex, Regular Staff and Conductor, Regular Staff and T3 Code, Regular Staff and Orca, Regular Staff and Herdr, Regular Staff and Warp, or Regular Staff and Paradev. For an assistant that acts for you, see Regular Staff and AI bots.
 
@@ -2449,7 +2538,7 @@ In Regular Staff, a Manager that reviews a step can send the work back, and the 
 
 ## Before you choose Regular Staff
 
-- **Coding is the one ready-made package.** You can give other work, but you start without one.
+- **You teach a Manager as you go.** It works for any kind of work from the first day, and learns how you like things. Only coding has a package that gives it a head start.
 - **It is not for every device.** You install it on a Mac with Apple silicon or on Linux. From Windows, you use it in a browser. There is no Android app, and the iPhone app is a beta version without notifications.
 
 _Checked on 25 December 2026. What we say about OpenClaw comes from its [website](https://openclaw.ai/) and its [docs](https://docs.openclaw.ai/). It changes often, so check there for what is new._
@@ -2506,13 +2595,13 @@ _Checked on 25 December 2026. What we say about Hermes Agent comes from its [web
 
 Address: https://regularstaff.com/docs/regular-staff-and-dots
 
-Choose a dot for one assistant that looks after your day. Choose Regular Staff to hand out work on your projects, and to say where each job stops for your yes.
+Choose a dot for one assistant that is always on and ready at once. Choose Regular Staff for agents that work for you like staff, on mail, projects and code: a Manager checks the work and learns how you like it, and you say where it stops for your yes.
 
-With both, you can hand over work, leave, and come back when you are needed. The difference is in the kind of work that you hand over.
+With both, you can hand over work, leave, and come back when you are needed. The difference is who looks after the work, and how much of it you want to see.
 
 ## When a dot is the better choice
 
-Your dot is an agent in ChatGPT that stays on. For the things in your day, such as mail, plans and something that you want watched, it is the better choice:
+Your dot is an agent in ChatGPT that stays on. For quick help in your day, or when your computer is often off, it is the better choice:
 
 - You install nothing. It has its own computer in OpenAI's cloud, so it works while your computer is off.
 - It can use the apps that you connect to it.
@@ -2521,13 +2610,15 @@ Your dot is an agent in ChatGPT that stays on. For the things in your day, such 
 
 It can build software too, also on your own computer if you connect it. It comes with [ChatGPT Plus, Pro and business plans](https://learn.chatgpt.com/docs/dots#access).
 
-## A project: you choose where it stops
+## You choose where the work stops
+
+Regular Staff can look after your mail and your days too. You connect your accounts, ask The Boss for a Manager, and correct its first answers. Let a Manager run on its own shows how it then goes on without you. The bigger the work, the more the steps help.
 
 In a project, you want to see the right things before the work goes further.
 
 A dot brings you decisions that need you, and it asks before many actions that touch your accounts. You can ask it for a plan or a draft first. It can also check the results of the tasks that it starts, and send them new instructions.
 
-In Regular Staff, each job has set steps. At the end of each step, you choose who says yes: you, a Manager that can send the work back, or no review.
+In Regular Staff, each job has set steps. At the end of each step, you choose who says yes: you, a Manager that can send the work back, another agent, or no review.
 
 ## One change, step by step
 
@@ -2552,7 +2643,7 @@ The computer is a Mac with Apple silicon or a Linux server, and it must be on wh
 
 ## Keep your dot
 
-You do not have to choose against ChatGPT. Keep the dot for your day, and let Regular Staff run Codex on your project, with the same ChatGPT plan. That work counts against the limits of your plan.
+You do not have to choose against ChatGPT. Keep the dot for quick help on your phone, and let Regular Staff run Codex on the work that somebody must check, with the same ChatGPT plan. That work counts against the limits of your plan.
 
 _Checked on 25 December 2026. What we say about dots comes from OpenAI's pages about [dots](https://learn.chatgpt.com/docs/dots), [how to control a dot](https://learn.chatgpt.com/docs/dots/controls) and [its tasks](https://learn.chatgpt.com/docs/dots/tasks-and-memory). It changes often, so check there for what is new._
 
@@ -2562,13 +2653,15 @@ _Checked on 25 December 2026. What we say about dots comes from OpenAI's pages a
 
 Address: https://regularstaff.com/docs/regular-staff-and-claude-duet
 
-Claude Duet, from Anthropic, and Regular Staff both work while you are away and come back to you. The difference is the part that you play. With Duet, you get help with your day. With Regular Staff, you hand out jobs and judge what comes back, at the steps that you choose.
+Claude Duet, from Anthropic, and Regular Staff both work while you are away and come back to you. The difference is the part that you play. Duet is one assistant that finds things to do in your day. In Regular Staff, agents work for you like staff: a Manager hands out the work, whether mail, a project or code, checks it, and learns how you like things. You choose how much you see.
 
-## For your day, Duet is the better choice
+## For a quick start with your day, Duet is the better choice
 
 Duet watches your mail and calendar and can [start work before you ask](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet). It works in the apps that you connect, and it can pay for things when you say yes. It has phone apps, and it runs on a computer in the cloud, so your own can be off.
 
-Choose it if what you need is to stay on top of messages, meetings and admin.
+Choose it if you want help with messages, meetings and admin today, with nothing to set up.
+
+Regular Staff can look after your mail too. You connect it, ask The Boss for a Manager, and tell the Manager how you like your answers. That takes a few days of corrections, and then the Manager checks the answers for you. Let a Manager run on its own shows it step by step.
 
 ## One change to your website, in both
 
@@ -2587,7 +2680,7 @@ You did not have to think of asking for a plan, or remember to look at the resul
 
 ## With ten jobs
 
-One job is easy to follow in a chat. With ten, you do not want every plan and every result. So each step has a Reviewer: you, a Manager or nobody. A Manager is an agent that reads what a Worker hands in, and approves it or sends it back.
+One job is easy to follow in a chat. With ten, you do not want every plan and every result. So each step has a Reviewer: you, a Manager, another agent or nobody. A Manager is an agent that reads what a Worker hands in, and approves it or sends it back.
 
 The Manager answers the steps that you leave to it, and you see the ones that you kept. More agents, less to watch. Choose what to review helps you to decide which to keep.
 
@@ -2599,7 +2692,7 @@ Regular Staff needs a Mac with Apple silicon or a Linux server, and it must stay
 
 ## You can use both
 
-Keep Duet for your day, and give Regular Staff the changes that you want to judge. If both run on your Claude plan, they share its limits.
+Keep Duet for quick help on your phone, and give Regular Staff the work that somebody must check. If both run on your Claude plan, they share its limits.
 
 To try it, take one small change from a sentence to your code.
 
@@ -2903,11 +2996,11 @@ _Checked on 25 December 2026. What we say about Paperclip comes from its [docs](
 
 Address: https://regularstaff.com/docs/regular-staff-and-claude-desktop
 
-Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. Stay with Claude desktop if you want to work with Claude yourself. Choose Regular Staff if you would rather judge a plan and a result for each job, and let a Manager check the rest.
+Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. Stay with Claude desktop if you want to work with Claude yourself. Choose Regular Staff if you want agents to work for you like staff: a Manager hands out the work, checks it and learns how you like things. Both can do code, mail and other work.
 
 ## What part do you want to play?
 
-Both can tell you when a job needs you. In Claude desktop, [Projects](https://code.claude.com/docs/en/claude-projects#see-what-needs-you-in-overview) (a beta that not everyone has yet) lists what is "Waiting on you". The choice is what you do next: work in each chat and in the code, or judge what comes back.
+Both can tell you when a job needs you. In Claude desktop, [Projects](https://code.claude.com/docs/en/claude-projects#see-what-needs-you-in-overview) (a beta that not everyone has yet) lists what is "Waiting on you". The choice is what you do next: work in each chat yourself, or leave the work to a Manager and see only as much as you choose.
 
 ## What Claude desktop does better
 
@@ -2935,7 +3028,13 @@ For one job, the two are close. Claude desktop has a [plan mode](https://code.cl
 
 The difference grows with the number of jobs. In Claude desktop, you choose plan mode or say when Claude must stop for you, and you open a thread to read what it did. A thread can fix failed checks, and you can ask for a code review by an agent.
 
-In Regular Staff, a job comes with its steps, and each has a Reviewer: you, a Manager or nobody. A Manager is an agent that approves a plan or a result, or sends it back. What it checks does not come to you. The steps that you kept arrive in Review, ready to answer. More agents. Less to watch.
+In Regular Staff, a job comes with its steps, and each has a Reviewer: you, a Manager, another agent or nobody. A Manager is an agent that approves a plan or a result, or sends it back. What it checks does not come to you. The steps that you kept arrive in Review, ready to answer. More agents. Less to watch.
+
+## A bit of everything
+
+You do not need to write code. On the first day, you can connect your mail and tell The Boss: "Make a Manager for my mail. Every morning, write the answers and show them to me." You correct the first ones, and the Manager writes down what you say. Later you let it check them itself. Let a Manager run on its own shows each step.
+
+Claude desktop can work with your mail and files too, and it is quicker to start: you ask in the chat. The difference is who looks after the work the next morning.
 
 ## Claude and Codex in one Review
 
@@ -3468,7 +3567,7 @@ Find your word here. The words are in groups, and the first group has the things
 
 - **Brief.** The first stage, which says what you want and why. See Write a good Brief.
 - **Stage.** One step of the work, which ends with a result. See Stages.
-- **Reviewer.** Who says yes at the end of a stage: you, The Boss, a Manager or **None**, so the work goes on by itself. See Reviewers.
+- **Reviewer.** Who says yes at the end of a stage: you, The Boss, a Manager, another agent or **None**, so the work goes on by itself. See Reviewers.
 - **Approve.** You say yes, and the work goes on. See Review.
 - **Send back.** You say what is wrong, and the Worker does the stage again. See Review.
 - **Done.** The work has passed its last stage. See Tickets.
@@ -3500,7 +3599,7 @@ Not you, for now:
 
 - **Connection.** An account of yours that your agents can use. See Connections.
 - **Project.** Code from GitHub that Workers can copy and change. See Projects and code.
-- **Package.** A ready-made Manager for one kind of work. See Packages.
+- **Package.** A head start for a Manager in one kind of work. See Packages.
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See Schedules.
 - **Script.** A small program of an agent that looks at a connected account on a timer. See Schedules.
 - **Machine.** A computer that your agents work on. See More machines.

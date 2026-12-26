@@ -1,13 +1,15 @@
 ---
-description: Duet helps with your day. Regular Staff does jobs that you hand out, and you judge them at the steps that you choose.
+description: Duet is one assistant that is ready at once. Regular Staff is a staff of agents, with as much control as you want.
 ---
-Claude Duet, from Anthropic, and Regular Staff both work while you are away and come back to you. The difference is the part that you play. With Duet, you get help with your day. With Regular Staff, you hand out jobs and judge what comes back, at the steps that you choose.
+Claude Duet, from Anthropic, and Regular Staff both work while you are away and come back to you. The difference is the part that you play. Duet is one assistant that finds things to do in your day. In Regular Staff, agents work for you like staff: a Manager hands out the work, whether mail, a project or code, checks it, and learns how you like things. You choose how much you see.
 
-## For your day, Duet is the better choice
+## For a quick start with your day, Duet is the better choice
 
 Duet watches your mail and calendar and can [start work before you ask](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet). It works in the apps that you connect, and it can pay for things when you say yes. It has phone apps, and it runs on a computer in the cloud, so your own can be off.
 
-Choose it if what you need is to stay on top of messages, meetings and admin.
+Choose it if you want help with messages, meetings and admin today, with nothing to set up.
+
+Regular Staff can look after your mail too. You [[Connections|connect it]], ask [[The Boss]] for a Manager, and tell the Manager how you like your answers. That takes a few days of corrections, and then the Manager checks the answers for you. [[Let a Manager run on its own]] shows it step by step.
 
 ## One change to your website, in both
 
@@ -26,7 +28,7 @@ You did not have to think of asking for a plan, or remember to look at the resul
 
 ## With ten jobs
 
-One job is easy to follow in a chat. With ten, you do not want every plan and every result. So each step has a [[Reviewers|Reviewer]]: you, a [[Managers|Manager]] or nobody. A Manager is an agent that reads what a Worker hands in, and approves it or sends it back.
+One job is easy to follow in a chat. With ten, you do not want every plan and every result. So each step has a [[Reviewers|Reviewer]]: you, a [[Managers|Manager]], another agent or nobody. A Manager is an agent that reads what a Worker hands in, and approves it or sends it back.
 
 The Manager answers the steps that you leave to it, and you see the ones that you kept. More agents, less to watch. [[Choose what to review]] helps you to decide which to keep.
 
@@ -38,7 +40,7 @@ Regular Staff needs [[Install it|a Mac with Apple silicon or a Linux server]], a
 
 ## You can use both
 
-Keep Duet for your day, and give Regular Staff the changes that you want to judge. If both run on your Claude plan, they share its limits.
+Keep Duet for quick help on your phone, and give Regular Staff the work that somebody must check. If both run on your Claude plan, they share its limits.
 
 To try it, [[Ship a change to your code|take one small change from a sentence to your code]].
 
