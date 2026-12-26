@@ -334,7 +334,7 @@ struct ConversationSurface: View {
         case .known:
             if activity == .working || activity == .background {
                 guard let started = status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? status?.rest.latestTurn?.startedAtUnixMilliseconds else { return "Working…" }
-                return "Working for " + ConversationItemPresentation.duration(max(0, Int(now.timeIntervalSince1970 - Double(started) / 1000)))
+                return "Working for " + WorkedLine.duration(max(0, Int(now.timeIntervalSince1970 - Double(started) / 1000)))
             }
             if let status, activity == .waitingForYou { return status.waitingWords }
             if let activity, activity.holdsWork { return activity.busyWords }
