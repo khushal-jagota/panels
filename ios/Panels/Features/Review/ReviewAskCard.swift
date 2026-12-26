@@ -283,13 +283,12 @@ struct AgentAskForm: View {
         requestText {
             InlineProse(permission.title).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
                 .fixedSize(horizontal: false, vertical: true)
-            if let detail = permission.detail, !detail.isEmpty {
-                Text(detail).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
+            if let note = CommandNote.of(permission.detail) {
+                (Text("Regular Staff: ").fontWeight(.semibold) + Text(note))
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.strong)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
-                    .accessibilityIdentifier("review.ask.detail")
             }
+            if let detail = permission.detail, !detail.isEmpty { codeBox(detail) }
         }
         if permission.options.isEmpty {
             Text("No answers are available. Stop the turn to cancel this request.")
@@ -317,6 +316,14 @@ struct AgentAskForm: View {
                 .disabled(decision.unconfirmed)
                 .overlay(alignment: .trailing) { if decision.hasSign(option) { sign(option.optionId).padding(.trailing, 7) } }
             }
+    }
+
+    private func codeBox(_ text: String) -> some View {
+        Text(text).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityIdentifier("review.ask.detail")
     }
 
     // MARK: An ask of a connection
@@ -355,6 +362,18 @@ struct AgentAskForm: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if card.type == "action" { connectionData(card, permission.connection?.words) }
+                if let text = card.text {
+                    codeBox(HiddenCharacters.visible(text))
+                    if let note = permission.connection?.words?.detail {
+                        Text(note).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            if let text = card.text, !review, !typeSize.isAccessibilitySize, textHeight > textLimit + 1 {
+                let lines = text.trimmingCharacters(in: .newlines).components(separatedBy: "\n").count
+                Text("\(lines > 1 ? "\(lines) lines." : "One long line.") Scroll to read all of it.")
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.strong)
             }
             VStack(spacing: 6) { answers(permission) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { optionsMeasured?($0) }

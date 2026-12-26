@@ -20,7 +20,7 @@ struct ConversationConnectionRow: View {
     var body: some View {
         if let card = body_.card, let words = body_.words {
             let waits = body_.state == "pending"
-            let line = ConversationItemLine(mark: body_.state == "allowed_by_dangerous_mode" ? .icon(.shield) : card.isKnown ? .service(card.service, card.serviceName) : .icon(.panels), status: waits ? .waiting : .done,
+            let line = ConversationItemLine(mark: body_.state == "allowed_by_dangerous_mode" ? .icon(.shield) : card.isCommand ? .icon(.exec) : card.isKnown ? .service(card.service, card.serviceName) : .icon(.panels), status: waits ? .waiting : .done,
                                             label: label(card, words), preview: preview(card, words), wraps: true)
             VStack(alignment: .leading, spacing: 4) {
                 if !card.isKnown {
@@ -45,6 +45,12 @@ struct ConversationConnectionRow: View {
                                         .buttonStyle(ThreadKeyButtonStyle()).accessibilityIdentifier("connection-undo")
                                 }
                             }
+                        }
+                    }
+                } else if let text = card.text {
+                    ConversationItemRow(line: line, open: $open) {
+                        ConversationItemWords {
+                            PanelsSelectableTextWrapper(text: HiddenCharacters.visible(text), monospaced: true)
                         }
                     }
                 } else {
@@ -81,14 +87,14 @@ struct ConversationConnectionRow: View {
     private func label(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String {
         switch card.type {
         case "permission_change": words.title
-        case "action", "script": words.settled ?? UserAttentionLabel.permission
+        case "action", "script", "command": words.settled ?? UserAttentionLabel.permission
         default: words.settled ?? words.title
         }
     }
     private func preview(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String? {
         switch card.type {
         case "permission_change": words.settled ?? words.line
-        case "action", "script": words.title
+        case "action", "script", "command": words.title
         default: words.settled == nil ? words.line : nil
         }
     }
