@@ -314,6 +314,7 @@ private struct ArtifactBar: View, Equatable {
     let openInSafari: () -> Void
     let copyLink: () -> Void
     let share: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     nonisolated static func == (old: Self, new: Self) -> Bool {
         old.isPage == new.isPage && old.pageName == new.pageName && old.canGoForward == new.canGoForward
@@ -328,7 +329,7 @@ private struct ArtifactBar: View, Equatable {
                 }
             }
             ToolbarItem(placement: .principal) {
-                PanelsSelectableText(InlineMarkdown.label(pageName), font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
+                PanelsSelectableText(InlineMarkdown.label(pageName), font: typeSize.uiFont(.subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -345,9 +346,10 @@ private struct ArtifactBar: View, Equatable {
 
 struct FileSourceView: View {
     let text: String
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         ScrollView {
-            PanelsSelectableText(text, font: .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular), color: UIColor(PanelsTheme.text))
+            PanelsSelectableText(text, font: .monospacedSystemFont(ofSize: typeSize.uiFont(.footnote).pointSize, weight: .regular), color: UIColor(PanelsTheme.text))
                 .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
         }
     }

@@ -688,18 +688,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  const tickets_to = (which: string) =>
-    option('tickets_to', '--tickets-to <HOLDER>', text, {
-      description: `Who takes its ${which}: chief for The Boss, or a Manager id. Their Workers keep going.`,
-    });
   command(
     'manager archive',
-    'Stop a Manager and keep its record. User and The Boss only. Restore brings it back.',
-    [MANAGER_ID(), tickets_to('open Tickets'), json_output()],
+    'Stop a Manager and all its Workers, and keep them together. No Ticket moves. User and The Boss only. Restore brings them all back.',
+    [MANAGER_ID(), json_output()],
   );
   command('manager delete', 'Delete one Manager permanently. User and The Boss only.', [
     MANAGER_ID(),
-    tickets_to('Tickets, open and done'),
+    option('tickets_to', '--tickets-to <HOLDER>', text, {
+      description:
+        'Who takes its Tickets, open and done: chief for The Boss, or a Manager id. Their Workers keep going.',
+    }),
     option('delete_tickets', '--delete-tickets', boolean, {
       default: false,
       description:

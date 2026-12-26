@@ -124,6 +124,8 @@ export interface WorkerProcessRecord {
   conversation_id?: string | null;
   source_child_id?: string | null;
   source_incarnation?: string | null;
+  /** `program/account_id` of the login that the agent has. Absent means the first account. */
+  readonly added_account?: string;
   reason?: string;
   launch_revoked?: boolean;
   boot_ended?: boolean;

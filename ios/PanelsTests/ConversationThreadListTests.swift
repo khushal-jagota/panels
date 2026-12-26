@@ -137,6 +137,34 @@ import XCTest
         XCTAssertEqual(thread.top(id), top, accuracy: 0.5)
     }
 
+    // Risk: a layout pass that waits when rows arrive or leave runs before the list has the new
+    // rows. UIKit can then ask for a row that does not exist, and the app stops.
+    func testALayoutThatWaitsPlacesOnlyTheRowsOfTheList() async throws {
+        let changes: [(String, (inout [Row]) -> Void)] = [
+            ("arrive below", { $0 += self.rows("b", 3) }),
+            ("arrive above", { $0.insert(contentsOf: self.rows("c", 20), at: 0) }),
+            ("leave", { $0.removeLast(4) }),
+        ]
+        for animates in [false, true] {
+            for (name, change) in changes {
+                let thread = try await thread(rows("a", 8)), view = thread.view, placed = thread.layout.ids
+                thread.rows.animates = animates
+                try await settle(view)
+                var wrong: [String] = []
+                thread.layout.ids = {
+                    let ids = placed(), has = view.dataSource!.collectionView(view, numberOfItemsInSection: 0)
+                    if ids.count != has { wrong.append("places \(ids.count) rows of \(has)") }
+                    return ids
+                }
+                change(&thread.rows.rows)
+                thread.layout.invalidateLayout()
+                try await settle(view)
+                XCTAssertEqual(wrong, [], "\(name), animated: \(animates)")
+                XCTAssertEqual(placed(), thread.rows.rows.map(\.id), "\(name), animated: \(animates)")
+            }
+        }
+    }
+
     // Risk: rows that change above the reader while a finger holds the thread move the row under
     // the finger, or the correction waits until the finger lifts.
     func testRowsChangingAboveAHeldRowKeepItUnderTheFinger() async throws {
