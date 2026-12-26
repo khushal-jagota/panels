@@ -2,40 +2,37 @@
  * Risk: every agent of a home needs the same sign-in after an update. Then Review shows a row and
  * sends an alert for each of them, and each row hides a later question of its chat.
  */
-import { afterEach, expect, test, vi } from 'vitest';
-import { create_connections } from '../connections/compose.ts';
-import { InventedConnector } from '../connections/testing/invented_connector.ts';
-import type { ConnectionCard } from '../shared/conversationView.ts';
-import { ConversationStartRequest, PromptDeliveryStarted } from '../conversation/contracts.ts';
-import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
-import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
-import type { PendingTurn } from '../conversation/publication/questions.ts';
-import { field_mutation } from '../conversation/runtime/save_attempt.ts';
-import { TestClock } from '../core/clock.ts';
-import { loadConfig } from '../core/config.ts';
-import { OWNER } from '../core/contracts.ts';
-import type { RequestContext } from '../core/contracts.ts';
-import { ChildProcesses } from '../lifecycle/owned_processes.ts';
-import { monotonic_seconds } from '../lifecycle/configuration.ts';
-import { set_manager_settled } from '../managers/data.ts';
-import { manager_agent_key } from '../managers/supervisors.ts';
-import { createSignalNavigationRuntime } from '../navigation/index.ts';
-import { project } from '../navigation/views/logic.ts';
-import { record } from '../navigation/views/review.ts';
-import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
-import { capture_conversation_attention } from '../notifications/attention.ts';
-import { queue_deliveries, reconcile_attention } from '../notifications/data.ts';
-import type { NavigationRecord } from '../shared/navigation.ts';
-import { saved_keys_at } from '../testing/saved_keys.ts';
-import { apply } from '../tickets/core/apply.ts';
-import { add_work_attention } from '../work_attention.ts';
-import { setup } from './conversation_core_fixture.ts';
-import { advance, create, edit, manager, now, read } from './ticket_fixture.ts';
+import { expect, vi } from 'vitest';
+import { create_connections } from '../compose.ts';
+import { InventedConnector } from './invented_connector.ts';
+import type { ConnectionCard } from '../../shared/conversationView.ts';
+import { ConversationStartRequest, PromptDeliveryStarted } from '../../conversation/contracts.ts';
+import { ConversationHttpWriteScope } from '../../conversation/http/writes.ts';
+import { SignalPublicationCoordinator } from '../../conversation/publication/coordinator.ts';
+import type { PendingTurn } from '../../conversation/publication/questions.ts';
+import { field_mutation } from '../../conversation/runtime/save_attempt.ts';
+import { TestClock } from '../../core/clock.ts';
+import { loadConfig } from '../../core/config.ts';
+import { OWNER } from '../../core/contracts.ts';
+import type { RequestContext } from '../../core/contracts.ts';
+import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
+import { monotonic_seconds } from '../../lifecycle/configuration.ts';
+import { set_manager_settled } from '../../managers/data.ts';
+import { manager_agent_key } from '../../managers/supervisors.ts';
+import { createSignalNavigationRuntime } from '../../navigation/index.ts';
+import { project } from '../../navigation/views/logic.ts';
+import { record } from '../../navigation/views/review.ts';
+import { read_review_queue, review_body } from '../../navigation/views/review_cards.ts';
+import { capture_conversation_attention } from '../../notifications/attention.ts';
+import { queue_deliveries, reconcile_attention } from '../../notifications/data.ts';
+import type { NavigationRecord } from '../../shared/navigation.ts';
+import { saved_keys_at } from '../../testing/saved_keys.ts';
+import { apply } from '../../tickets/core/apply.ts';
+import { add_work_attention } from '../../work_attention.ts';
+import { setup } from '../../tests/conversation_core_fixture.ts';
+import { advance, create, edit, manager, now, read } from '../../tests/ticket_fixture.ts';
 
 const cleanups: (() => Promise<unknown>)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
 const ADDRESS = 'https://orchard.example/mcp';
 const ORCHARD = 'mcp:orchard.example';
 const MEADOW = 'mcp:meadow.example';
@@ -175,6 +172,13 @@ async function home(chats: number, managers = 0) {
         const value = record(sql, key);
         return project({ kind: key[0], id: key[1], value } as NavigationRecord).value;
       }),
+    /** It grows for each conversation that is published again. */
+    revisions: () =>
+      database.read((sql) =>
+        sql.all(
+          'SELECT conversation_id,revision FROM signal_publication_values ORDER BY conversation_id',
+        ),
+      ),
     restart: () => {
       navigation!.close();
       start();
@@ -290,15 +294,17 @@ async function home(chats: number, managers = 0) {
   };
 }
 
-test('many chats that need one sign-in are one row, one alert and a count of one', async () => {
+/** Many chats that need one sign-in are one row, one alert and a count of one. */
+async function one_row_and_one_alert(): Promise<void> {
   const h = await home(30);
   for (let n = 1; n <= 30; n++) await h.sign_in(n);
   expect({ rows: h.rows(), alerts: h.alerts() }).toEqual({ rows: [[1, 'sign_in']], alerts: [1] });
   // Without this, the User and the Managers see 29 idle Workers and no reason.
   expect(await h.needs()).toEqual(Array(30).fill('owner_answer'));
-});
+}
 
-test('a later question of each chat shows at once, with its alert', async () => {
+/** A later question of each chat shows at once, with its alert. */
+async function later_questions_show(): Promise<void> {
   for (const [ask, shown] of [
     ['script', 'script'],
     ['turn_question', 'permission'],
@@ -328,9 +334,10 @@ test('a later question of each chat shows at once, with its alert', async () => 
   expect([h.rows(), h.alerts()]).toEqual([[[1, 'sign_in']], []]);
   h.turn_question(1);
   expect([h.rows(), h.alerts()]).toEqual([[[1, 'permission']], [1]]);
-});
+}
 
-test('the one sign-in wakes each chat that waits, one time', async () => {
+/** The one sign-in wakes each chat that waits, one time. */
+async function each_chat_hears_the_sign_in(): Promise<void> {
   const h = await home(4);
   for (const n of [1, 2, 3]) await h.sign_in(n);
   h.alerts();
@@ -344,9 +351,10 @@ test('the one sign-in wakes each chat that waits, one time', async () => {
       .sort(),
   ).toEqual(['chat-1', 'chat-2', 'chat-3']);
   expect(h.heard().every(([, words]) => words.includes('is connected'))).toBe(true);
-});
+}
 
-test('the row goes to another chat when its own chat cannot show it', async () => {
+/** The row goes to another chat when its own chat cannot show it. */
+async function the_row_is_not_lost(): Promise<void> {
   const h = await home(5, 1);
   // The Manager is the first that asks, so it has the row and the alert.
   for (const n of [6, 1, 2, 3, 4, 5]) await h.sign_in(n);
@@ -381,6 +389,15 @@ test('the row goes to another chat when its own chat cannot show it', async () =
     leave();
     expect([h.rows(), h.alerts()]).toEqual([[[next, 'sign_in']], []]);
   }
+  // A Manager whose chats neither have nor get the row publishes nothing.
+  h.settle(6, false);
+  const published = h.revisions();
+  settle(false);
+  expect(h.revisions()).toEqual(published);
+  settle(true);
+  expect(h.revisions()).toEqual(published);
+  h.settle(6, true);
+  expect([h.rows(), h.alerts()]).toEqual([[[5, 'sign_in']], []]);
   // It comes back with its Manager, and still makes no second alert.
   settle(false);
   expect([h.rows(), h.alerts()]).toEqual([[[2, 'sign_in']], []]);
@@ -394,9 +411,10 @@ test('the row goes to another chat when its own chat cannot show it', async () =
   settle(false);
   expect(h.rows()).toEqual(expect.arrayContaining([[2, 'permission']]));
   expect(h.alerts()).toEqual([]);
-});
+}
 
-test('Decline counts for every chat that waits, and no other chat shows the row', async () => {
+/** Decline counts for every chat that waits, and no other chat shows the row. */
+async function decline_counts_for_all(): Promise<void> {
   // The chat that declines can be one without the row.
   for (const pressed of [0, 2]) {
     const h = await home(3);
@@ -409,9 +427,10 @@ test('Decline counts for every chat that waits, and no other chat shows the row'
     expect(h.heard()).toHaveLength(3);
     expect(h.heard().every(([, words]) => words.includes('declined this'))).toBe(true);
   }
-});
+}
 
-test('two services and two accounts are two rows, also in one chat of a shared sign-in', async () => {
+/** Two services and two accounts are two rows, also in one chat of a shared sign-in. */
+async function two_sign_ins_are_two_rows(): Promise<void> {
   const h = await home(4);
   h.database.write((tx) => {
     for (const id of ['ada', 'ben'])
@@ -434,9 +453,10 @@ test('two services and two accounts are two rows, also in one chat of a shared s
   await h.decline(gmail);
   expect(h.states().filter((state) => state === 'declined')).toHaveLength(1);
   expect(h.rows()).toHaveLength(3);
-});
+}
 
-test('a restart of the home keeps the one row and makes no alert', async () => {
+/** A restart of the home keeps the one row and makes no alert. */
+async function a_restart_keeps_the_row(): Promise<void> {
   const h = await home(3);
   for (const n of [1, 2, 3]) await h.sign_in(n);
   h.alerts();
@@ -455,9 +475,10 @@ test('a restart of the home keeps the one row and makes no alert', async () => {
   expect([h.rows(), h.alerts()]).toEqual([[[1, 'sign_in']], []]);
   await h.script(1);
   expect(h.alerts()).toEqual([1]);
-});
+}
 
-test('the apps get the same fields as before', async () => {
+/** The apps get the same fields as before. */
+async function the_apps_read_the_same_fields(): Promise<void> {
   const h = await home(2);
   for (const n of [1, 2]) await h.sign_in(n);
   for (const n of [1, 2]) {
@@ -489,9 +510,10 @@ test('the apps get the same fields as before', async () => {
     'title',
     'waiting_since',
   ]);
-});
+}
 
-test('an older home with a row for each chat goes to one row without an alert', async () => {
+/** An older home with a row for each chat goes to one row without an alert. */
+async function an_update_leaves_one_row(): Promise<void> {
   const h = await home(3);
   for (const n of [1, 2, 3]) await h.sign_in(n);
   h.alerts();
@@ -507,9 +529,10 @@ test('an older home with a row for each chat goes to one row without an alert', 
   expect([h.rows(), h.alerts()]).toEqual([[[1, 'sign_in']], []]);
   h.turn_question(1);
   expect(h.alerts()).toEqual([1]);
-});
+}
 
-test('a new connection answers the cards of a disconnected account too', async () => {
+/** A new connection answers the cards of a disconnected account too. */
+async function a_disconnected_account_leaves_no_row(): Promise<void> {
   const h = await home(2);
   const { account_id } = await h.connect();
   h.database.write((tx) => tx.run("UPDATE connection_accounts SET state='signed_out'"));
@@ -520,4 +543,21 @@ test('a new connection answers the cards of a disconnected account too', async (
   await h.connect();
   expect(h.states()).toEqual(['connected', 'connected']);
   expect(h.rows()).toEqual([]);
-});
+}
+
+export async function check_shared_sign_in(): Promise<void> {
+  try {
+    await one_row_and_one_alert();
+    await later_questions_show();
+    await each_chat_hears_the_sign_in();
+    await the_row_is_not_lost();
+    await decline_counts_for_all();
+    await two_sign_ins_are_two_rows();
+    await a_restart_keeps_the_row();
+    await the_apps_read_the_same_fields();
+    await an_update_leaves_one_row();
+    await a_disconnected_account_leaves_no_row();
+  } finally {
+    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  }
+}
