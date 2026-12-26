@@ -224,7 +224,9 @@ test('a list shows the real question before a short answer, and why words became
   const marks = ids.map((id, index) => ({
     id,
     mark: MARKS[index]!,
-    ...(index ? {} : { only_quoted: 'always', out_of_date: 'the kickoff' }),
+    ...(index
+      ? {}
+      : { only_quoted: 'always', out_of_date: { what: 'the kickoff', extent: 'part' } as const }),
   }));
   const { html, counts, items } = three_lists(copy, join(folder, 'copy'), [checked], marks);
   expect(counts).toMatchObject({
@@ -233,6 +235,8 @@ test('a list shows the real question before a short answer, and why words became
     lost: 3,
     only_a_part: 1,
     out_of_date: 1,
+    out_of_date_part: 1,
+    out_of_date_whole: 0,
     missed: 1,
     missed_proposal: 1,
     reason_lost: 1,

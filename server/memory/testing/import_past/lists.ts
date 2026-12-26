@@ -17,6 +17,15 @@ import type { CheckedWords } from './check_words.ts';
 import type { RunItem } from './compare.ts';
 
 const SHORT_ANSWER_WORDS = 12;
+/** The text of a stage comes from its lessons and from all taste pages. */
+const who_gets = (id: string) => {
+  const [folder, type, stage] = id.split('/');
+  const worker =
+    folder === 'taste'
+      ? 'The Worker of each stage: the text of a stage can use it.'
+      : `The Worker of ${escaped(type!)}, ${escaped(stage!)}: the text of this stage can use it.`;
+  return `${worker} Also each agent that searches for it or writes one of its names.`;
+};
 /** The learning can cut a long text, so only the start must be the same. */
 const SAME_START = 100;
 
@@ -34,9 +43,17 @@ export interface Mark {
   readonly why?: string;
   /** For a right lesson: the words of the User that only its quotation has, and not its text. */
   readonly only_quoted?: string;
-  /** For a lesson about something that Panels no longer has: what that is. */
-  readonly out_of_date?: string;
+  readonly out_of_date?: OutOfDate;
 }
+/** A lesson about something that Panels no longer has. */
+interface OutOfDate {
+  readonly what: string;
+  /** `name` is for a rule that still holds as it is, under a name that is gone. */
+  readonly extent: keyof typeof EXTENTS;
+  /** The part that still holds. */
+  readonly holds?: string;
+}
+const EXTENTS = { whole: 'the whole lesson', part: 'a part', name: 'only a name' } as const;
 interface Before {
   readonly text: string;
   readonly seconds: number;
@@ -278,7 +295,10 @@ export function three_lists(
     const words = mark_of.get(one.id)?.only_quoted;
     return words ? [{ ...one, words }] : [];
   });
-  const out_of_date = lessons.filter(({ id }) => mark_of.get(id)?.out_of_date);
+  const out_of_date = lessons.flatMap((one) => {
+    const old = mark_of.get(one.id)?.out_of_date;
+    return old ? [{ ...one, old }] : [];
+  });
   const lost = losses.reduce((sum, { found }) => sum + found.length, 0);
   const short = lessons.filter(({ said }) => said.some(is_short_answer));
   const counts = {
@@ -290,12 +310,18 @@ export function three_lists(
     lost,
     only_a_part: in_part.length,
     out_of_date: out_of_date.length,
+    ...Object.fromEntries(
+      Object.keys(EXTENTS).map((extent) => [
+        `out_of_date_${extent}`,
+        out_of_date.filter(({ old }) => old.extent === extent).length,
+      ]),
+    ),
     ...Object.fromEntries(losses.map(({ kind, found }) => [kind, found.length])),
     not_read_yet: [...lessons, ...words].filter(({ id }) => !mark_of.has(id)).length,
   };
   const mark = ({ id }: { id: string }) => {
     const one = mark_of.get(id);
-    return `<b class="${one?.mark ?? ''}">${one?.mark.replace('_', ' ') ?? 'not read yet'}</b><br>${escaped(one?.why ?? '')}${one?.out_of_date ? `<br><b>out of date</b><br>${escaped(one.out_of_date)}` : ''}`;
+    return `<b class="${one?.mark ?? ''}">${one?.mark.replace('_', ' ') ?? 'not read yet'}</b><br>${escaped(one?.why ?? '')}${one?.out_of_date ? `<br><b>out of date</b><br>${escaped(one.out_of_date.what)}` : ''}`;
   };
   const lesson = ({ id, title, text }: Lesson) =>
     `<b>${escaped(title)}</b><br>${escaped(text)}<br><small>${escaped(id)}</small>`;
@@ -372,7 +398,23 @@ ${table(
     mark(one),
   ]),
 )}
-<h2>3. All lessons (${lessons.length})</h2>
+<h2>3. Lessons that are out of date (${out_of_date.length})</h2>
+${table(
+  ['The lesson', 'What is old', 'How much', 'What still holds', 'Who gets it', 'My mark'],
+  Object.entries(EXTENTS).flatMap(([extent, how_much]) =>
+    out_of_date
+      .filter(({ old }) => old.extent === extent)
+      .map((one) => [
+        lesson(one),
+        escaped(one.old.what),
+        how_much,
+        escaped(one.old.holds ?? ''),
+        who_gets(one.id),
+        mark(one),
+      ]),
+  ),
+)}
+<h2>4. All lessons (${lessons.length})</h2>
 ${table(
   ['The lesson', 'The exact words', 'My mark'],
   lessons.map((one) => [
