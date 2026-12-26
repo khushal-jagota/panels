@@ -1,30 +1,21 @@
 import type { AvatarCharacter } from "../../../server/managers/logic/avatar";
 import scene from "./storybook/scene.js";
-
-/** The width rests when it did not change for this long. */
-const WIDTH_REST_MS = 120;
+import { RAIL_MAX_WIDTH } from "./workspaceRailInteraction";
 
 export function printScene(art: HTMLElement, character: AvatarCharacter | undefined) {
-  let w = 0, h = 0;
-  let rest: ReturnType<typeof setTimeout> | undefined;
+  let h = 0;
   function draw() {
-    clearTimeout(rest);
-    art.innerHTML = character && w && h ? scene(w, h, character, !!art.closest("[data-stacked]")) : "";
-    // A held picture keeps its right end in place and fills a card that grows.
+    // One picture serves each width, because the scene moves its stars and hills with the width it gets.
+    art.innerHTML = character && h ? scene(RAIL_MAX_WIDTH, h, character, !!art.closest("[data-stacked]")) : "";
+    // The card shows the right end at full size, and cuts the rest.
     art.firstElementChild?.setAttribute("preserveAspectRatio", "xMaxYMax slice");
   }
 
-  // Each width has its own picture, and drawing them all on each step of a drag is too slow.
   const size = new ResizeObserver(([entry]) => {
-    const { width, height } = entry.contentRect;
-    const nextWidth = Math.round(width), nextHeight = Math.round(height);
-    if (nextWidth === w && nextHeight === h) return;
-    const hold = art.firstChild !== null && w > 0 && nextWidth > 0 && nextHeight === h;
-    w = nextWidth;
-    h = nextHeight;
-    clearTimeout(rest);
-    if (hold) rest = setTimeout(draw, WIDTH_REST_MS);
-    else draw();
+    const height = Math.round(entry.contentRect.height);
+    if (height === h) return;
+    h = height;
+    draw();
   });
   size.observe(art);
   return {
@@ -33,7 +24,6 @@ export function printScene(art: HTMLElement, character: AvatarCharacter | undefi
       draw();
     },
     destroy() {
-      clearTimeout(rest);
       size.disconnect();
     },
   };
