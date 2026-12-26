@@ -11,6 +11,7 @@ export type DriverPresentation = {
   label: string;
   machine_named?: boolean;
   account_name?: string;
+  first_in_setup?: true;
   installed_by_person?: { how: string; page: string };
   icon: DriverIconPresentation;
   accent_color: string;
@@ -23,3 +24,5 @@ export type DriversResponse = {
   drivers: DriverPresentation[];
   default_backend_instance_id: string;
 };
+/** The detail of a login that is only the key in the machine's environment. No sign-out ends it. */
+export const MACHINE_KEY_LOGIN = 'API key';

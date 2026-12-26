@@ -1,21 +1,13 @@
 ---
 description: Give your agents a second computer to work on, for example a Mac for an iPhone app.
 ---
-A machine is a computer that your agents work on. You start with one, your home, which also keeps your work. You can add more.
+A machine is a computer that your agents work on. You start with one, your home, which also keeps your work. Each machine that you add gives your agents something more:
 
-Add a machine when your home is missing something:
+- **Room.** More work runs at the same time than one computer can carry.
+- **Another system.** Your home is a Linux server, and you want to build an iPhone app. A Mac can do that.
+- **Distance.** Agents work [[Permissions|away from your own files]].
 
-- **Another system.** Your home is a Linux server, and you want to build an iPhone app. That needs a Mac.
-- **Room.** You want to run more work than one computer can carry.
-- **Distance.** You want agents to work [[Permissions|away from your own files]].
-
-This page follows the first case: the home is a Linux server, and you add your Mac for the iPhone app.
-
-## The home must still be on
-
-A second machine does not replace the home. The home starts each step of the work, so when it sleeps, nothing new starts on the other machine either.
-
-So a second machine does not keep work going after you close the laptop that is your home. For that, move the home to a server that is always on. [[Does my computer have to stay on?]] says more.
+This page follows one case: the home is a Linux server, and you add your Mac for the iPhone app.
 
 ## What stays the same
 
@@ -44,10 +36,10 @@ If your home is a Mac that other devices cannot reach yet, start on the home: op
 
 ## Set it up
 
-The new machine does not get your sign-ins or your tools from the home. Set them up once:
+The new machine does not get your AI sign-ins or your tools from the home. It does use your [[Connections]], GitHub too. Set up the rest once:
 
 1. **AI account.** Open Settings, Backends, choose the machine, and sign in. See [[AI accounts]].
-2. **Code.** Open Settings, GitHub, and connect the machine. See [[Projects and code]].
+2. **Code.** Install Git and the GitHub tool `gh`, if they are missing. You do not sign in to GitHub again. See [[Projects and code]].
 3. **Tools.** Install what the job needs on the machine. For the iPhone app, that is Xcode.
 
 ## Send work to it
@@ -58,6 +50,18 @@ New work still goes to the home. To use the other machine:
 2. **For work that already started,** open the menu of the [[Workers|Worker]] and choose **Move machine…**. Its code changes must be on GitHub first. If they are not, ask the Worker to push them.
 
 A moved Worker starts a new conversation. It reads its Brief, results and decisions from the record, but what it only had in mind does not come along.
+
+## When the home is away
+
+The home starts each step of the work, so keep it on, also when you have a second machine. If your home is a laptop that you close, move the home to a server that is always on. [[Does my computer have to stay on?]] says more.
+
+Say the home is off, or your Mac cannot reach it. An agent on the Mac that already works goes on, and it can still use your connected accounts. It can, for example, push code to GitHub. You see it and answer it in the app when the home is back, and then the next step starts.
+
+The account settings still apply. What must ask you first waits for the home, and so does a file that an agent gives to a service. Keys saved under **Keys** stay on the home.
+
+This works because each machine that you add keeps a copy of your connection logins. The copy works for seven days at most after the machine last reached the home. Some logins end sooner, and then that account waits for the home. In Regular Staff on your computer, Settings, Machines says since when a machine is away and until when its copy can work.
+
+Your logins are on that machine too, so if you lose a machine, remove it. A removed machine deletes its copy when it next reaches the home. A lost one may never do that. Settings, Machines then lists the logins that it has. End each one on the website of its service, then press **Done**. **Done** only takes the list away. It does not end a login.
 
 ## When the machine is away
 

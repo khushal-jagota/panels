@@ -29,30 +29,30 @@ export function conversations_that_wait(sql: ReadSql, ids: Set<string>): Set<str
   );
   return new Set(rows.map((row) => row.conversation_id));
 }
-export function waiting_key_request(
-  sql: ReadSql,
-  conversation_id: string,
-): { request: CredentialRequestRowBody; created_at: number } | null {
+export type WaitingAsk = { readonly created_at: number } & (
+  { readonly request: CredentialRequestRowBody } | { readonly card: ConnectionCardRowBody }
+);
+/** The one that a list shows for this chat. */
+export function first_waiting(sql: ReadSql, conversation_id: string): WaitingAsk | null {
   if (!has_tables(sql)) return null;
-  const row = sql.get<{ body: string; created_at: number }>(
-    "SELECT body,created_at FROM connection_key_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,request_id LIMIT 1",
-    [conversation_id],
-  );
-  return row
-    ? {
-        request: connection_key_requests.tables.decode(JSON.parse(row.body)),
-        created_at: row.created_at,
-      }
-    : null;
-}
-export function waiting_card(
-  sql: ReadSql,
-  conversation_id: string,
-): { card: ConnectionCardRowBody; created_at: number } | null {
-  const row = pending_cards(sql, conversation_id)[0];
-  return row
-    ? { card: connection_cards.tables.decode(JSON.parse(row.body)), created_at: row.created_at }
-    : null;
+  const requests = sql
+    .all<{ body: string; created_at: number }>(
+      "SELECT body,created_at FROM connection_key_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,request_id LIMIT 1",
+      [conversation_id],
+    )
+    .map(({ body, created_at }) => ({
+      request: connection_key_requests.tables.decode(JSON.parse(body)),
+      created_at,
+    }));
+  const cards = pending_cards(sql, conversation_id).map(({ body, created_at }) => ({
+    card: connection_cards.tables.decode(JSON.parse(body)),
+    created_at,
+  }));
+  // The agent goes on while a setup waits, so a later question must not stay behind it.
+  const goes_last = (ask: WaitingAsk) =>
+    Number('card' in ask && ask.card.card.type === 'cloud_setup');
+  const asks: WaitingAsk[] = [...requests, ...cards];
+  return asks.sort((a, b) => goes_last(a) - goes_last(b) || a.created_at - b.created_at)[0] ?? null;
 }
 /** An action that waits for a person. It alerts like the permission ask of an agent program. */
 export function has_connection_permission_ask(sql: ReadSql, conversation_id: string): boolean {

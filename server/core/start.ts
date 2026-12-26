@@ -1,5 +1,9 @@
+import type { CloudHome } from '../cloud/compose.ts';
+import type { CloudComputers } from '../cloud/index.ts';
+import type { AskSmallAgent } from '../small_agent/index.ts';
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
+import type { Memory } from '../memory/memory.ts';
 import type { AreaLoopOptions } from '../areas.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { loadConfig, SHUTDOWN_GRACE_SECONDS } from './config.ts';
@@ -64,6 +68,8 @@ export interface ConversationCompositionContext extends Omit<
   child_processes: OwnedChildProcesses;
   executor?: HomeExecutorRegistry | null;
   write_admission: WriteAdmission;
+  /** The memory starts after the conversations, so this asks for it at each message. */
+  memory(): Memory | undefined;
 }
 export interface TestCompositionContext extends ConversationCompositionContext {
   /** Existing original stop only. Test close hooks must never create another budget. */
@@ -73,6 +79,10 @@ export interface TestCompositionContext extends ConversationCompositionContext {
   conversationSystem?: ConversationSystem;
   connections?: ConnectionOperations;
 }
+export interface MemoryCompositionContext extends ConversationCompositionContext {
+  readonly core: SqliteProcessConversationSystem | undefined;
+  readonly backends: BackendHttpRuntime;
+}
 export interface ServerOptions {
   config?: Config;
   httpExposure?: HttpExposure;
@@ -81,7 +91,11 @@ export interface ServerOptions {
   /** Actual process entries supply this. Embedded servers never terminate their host. */
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
+  createMemory?: (context: MemoryCompositionContext) => Memory;
+  /** Null: this home has no cloud computers. */
+  createCloudComputers?: (home: CloudHome) => CloudComputers | null;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
+  createSmallAgent?: (context: ConversationCompositionContext) => AskSmallAgent;
   /** The test server runs no machine code, so it answers for the usage of its home itself. */
   createUsageControls?: (
     context: ConversationCompositionContext,
@@ -224,7 +238,15 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       stages.own('publication', services.revokeSignal);
       stages.own('record admission and subscriptions', () => areas.sealRecord());
       // Stop order is explicit; every independent stop starts before a drain waits.
-      for (const resource of [services.background, services.environments])
+      for (const resource of [
+        services.background,
+        services.memory,
+        services.memory_sources,
+        services.cloud,
+        services.cloud_setup,
+        services.agent_sign_ins,
+        services.environments,
+      ])
         resource.begin(stages, stop);
       stages.own('environment setup', () =>
         services.environmentsStarting?.catch((error: unknown) =>

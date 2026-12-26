@@ -181,7 +181,7 @@ export async function install_moved_home(
       join(root_path, 'data/planner.db'),
       deps.execution,
     );
-    await write_service_files(service, files, deps);
+    await write_service_files(service.files, files, deps);
     await write_start_links(service, files);
     // The machine's join may have written the command already. It is never replaced.
     if (!(await exists(command_link)))

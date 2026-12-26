@@ -56,6 +56,8 @@ export interface HomeInstallHost {
   readonly uid: number;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly command: HomeCommand;
+  /** Take away the crontab line that the machine code of this unit file wrote. */
+  readonly remove_comeback?: (unit: string) => void;
 }
 export interface HomeInstallDependencies extends HomeInstallHost {
   readonly execution: ReleaseExecution;

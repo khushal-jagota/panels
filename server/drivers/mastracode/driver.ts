@@ -1,5 +1,6 @@
 import { NO_DRIVER_CONFIG, type AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
+import { openai_key } from '../core/openai_key.ts';
 
 export const mastracode_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('mastracode'),
@@ -27,6 +28,7 @@ export const mastracode_driver: AgentDriver<null> = {
       version_pattern: /^(\d+\.\d+\.\d+)$/,
     },
     account_install: { kind: 'npm', package: 'mastracode' },
+    home_sign_in: openai_key,
     status_recipe: {
       executable_name: 'mastracode',
       missing_binary_diagnosis:

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { SETTINGS_GROUPS, settingsHref, settingsSectionLabel, type SettingsSection } from "../../lib/settings/address";
   import { openAddIPhone } from "../../lib/iphone/addIPhone.svelte";
+  import { selfImprovingStaffIsShown } from "../../lib/memory/shown";
   import PageLine from "../pageHeader/PageLine.svelte";
   import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
 
@@ -14,7 +15,7 @@
   {#if page}<PageLine facts={["Settings"]} /><h1 class="settings-sections-title">Settings</h1>{/if}
   {#each SETTINGS_GROUPS as group (group[0].key)}
     <div class="settings-sections-group">
-      {#each group as item (item.key)}
+      {#each group.filter(({ key }) => key !== "self-improving" || $selfImprovingStaffIsShown) as item (item.key)}
         <a class="settings-sections-item" href={settingsHref(item.key)} aria-current={section === item.key ? "page" : undefined} data-settings-section={item.key}>
           <SettingsSectionIcon section={item.key} />{item.label}
           {#if page}{@render end()}{/if}

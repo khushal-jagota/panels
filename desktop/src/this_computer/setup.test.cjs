@@ -456,3 +456,73 @@ test('the app removes the folders of stopped installs at its start, and none tha
   assert.equal(readFileSync(join(mac.folder, 'folder-names-installer'), 'utf8'), 'true');
   assert(!existsSync(join(archive, '..')), 'the folder goes with the run');
 });
+
+// Risk: silence, a refusal that passes or a sleep of the Mac throws the download away.
+test('a download waits through silence, refusals that pass and a sleep, and gives up after 5 minutes awake', async (t) => {
+  const mac = fixture(t);
+  const bytes = Buffer.from(await mac.zip().arrayBuffer());
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const realNow = Date.now;
+  let asleep = 0;
+  t.mock.method(Date, 'now', () => realNow() + asleep);
+  const turn = () => new Promise((done) => setImmediate(done));
+  // The false clock runs only while the setup waits for GitHub. A slow disk then costs no false time.
+  let waits = false;
+  const run = async () => {
+    let ended = null;
+    waits = false;
+    mac.setup.start().then((view) => { ended = view; });
+    while (!ended) {
+      for (let turns = 0; turns < 5; turns++) await turn();
+      if (waits && !ended) t.mock.timers.tick(500);
+    }
+    return ended;
+  };
+  const rest = (body) => new Response(body, { status: 206, headers: { 'content-range': `bytes 100-${bytes.length - 1}/${bytes.length}` } });
+  const silent = () => rest(new ReadableStream({}));
+  mac.fixedAnswers['installation-files/newest.json'] = () => Response.json(mac.publication);
+  const file = `server-${mac.sha}-123-1/mac-home.zip`;
+  const start = () => {
+    let sent = false;
+    return new Response(new ReadableStream({ pull: (stream) => {
+      // The setup asks for more only after it wrote the first part.
+      if (sent) { waits = true; return new Promise(() => {}); }
+      sent = true;
+      stream.enqueue(bytes.subarray(0, 100));
+    } }, { highWaterMark: 0 }));
+  };
+
+  let ranges = [];
+  let answers = [
+    start,
+    () => new Response('', { status: 503 }),
+    // The Mac sleeps for an hour: the clock goes on, and no timer does.
+    () => { asleep += 3_600_000; return new Response('', { status: 429 }); },
+    () => { throw new TypeError('fetch failed'); },
+    () => { waits = false; return rest(bytes.subarray(100)); },
+  ];
+  mac.fixedAnswers[file] = (init) => { ranges.push(init.headers.Range); return answers.shift()(); };
+  const view = await run();
+  assert.equal(view.phase, 'done', view.problem);
+  assert.equal(view.downloaded, bytes.length);
+  assert.deepEqual(ranges, [undefined, ...Array(4).fill('bytes=100-')]);
+  assert.ok(mac.views.some((shown) => shown.no_connection), 'the page says that there is no connection');
+  assert.equal(view.no_connection, undefined);
+
+  // A silent request ends after 15 seconds, and the next one starts 3 seconds later.
+  for (const [answer, most, problem] of [
+    [silent, 300 / 18, /^The download stopped before its end\. Check the internet connection/],
+    [() => new Response('', { status: 503 }), 300 / 3, /^GitHub refused the download \(503\)/],
+  ]) {
+    let asked = 0;
+    mac.fixedAnswers[file] = () => {
+      asked += 1;
+      if (asked > 200) return new Response('', { status: 404 });
+      return asked === 1 ? start() : answer();
+    };
+    const failed = await run();
+    assert.equal(failed.phase, 'failed');
+    assert.match(failed.problem, problem);
+    assert.ok(asked > most / 2 && asked < most + 5, `${asked} requests`);
+  }
+});

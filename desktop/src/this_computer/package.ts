@@ -24,6 +24,7 @@ const SAY_NO_CONNECTION_MS = 8_000;
 const ASK_AGAIN_MS = 15_000;
 const BETWEEN_REQUESTS_MS = 3_000;
 const GIVE_UP_MS = 5 * 60_000;
+const SILENCE_STEP_MS = 500;
 /** What the release's installer keeps free: ARCHIVE_SPACE_RESERVE_BYTES in server/environments/release/configuration.ts. */
 const KEPT_FREE_BYTES = 1024 ** 3;
 /** An install holds the archive and three unpacked copies at its highest point, each about 3.3 times the download. */
@@ -31,6 +32,8 @@ const INSTALL_SPACE_PER_DOWNLOADED_BYTE = 11;
 
 /** GitHub gave no answer or refused. It did not give wrong content. */
 export class NotGiven extends Error {}
+/** GitHub refused, but the same request can work a moment later. */
+class RefusedForNow extends NotGiven {}
 /** The line went away in the middle of the download. The cause is for the person. */
 class LineLost extends Error {}
 
@@ -104,8 +107,11 @@ export class ReleasePackage {
       if (response.status < 300 || response.status >= 400 || !location) {
         // GitHub answers 403 or 429 when one internet address asks too often in an hour.
         if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0'))
-          throw new NotGiven('GitHub stopped the download, because this network asked too often. Try again in an hour.');
-        if (!response.ok) throw new NotGiven(`GitHub refused the download (${response.status}). Try again later.`);
+          throw new RefusedForNow('GitHub stopped the download, because this network asked too often. Try again in an hour.');
+        if (!response.ok) {
+          const Refusal = response.status >= 500 ? RefusedForNow : NotGiven;
+          throw new Refusal(`GitHub refused the download (${response.status}). Try again later.`);
+        }
         return response;
       }
       url = new URL(location, url).href;
@@ -143,8 +149,12 @@ export class ReleasePackage {
     this.host.changed({ size, downloaded: 0 });
     let downloaded = 0;
     let shown = 0;
-    let heard = Date.now();
-    const quiet = setInterval(() => this.host.noConnection(Date.now() - heard >= SAY_NO_CONNECTION_MS), 500);
+    // Timers stand still while the computer sleeps, and a clock does not. So this counts the time awake.
+    let silence = 0;
+    const quiet = setInterval(() => {
+      silence += SILENCE_STEP_MS;
+      this.host.noConnection(silence >= SAY_NO_CONNECTION_MS);
+    }, SILENCE_STEP_MS);
     const file = await open(destination, 'wx');
     try {
       for (let response: Response | null = first; ; response = null) {
@@ -158,7 +168,7 @@ export class ReleasePackage {
             this.host.changed({ downloaded });
           }
           for await (const chunk of chunks(response.body, signal)) {
-            heard = Date.now();
+            silence = 0;
             if (downloaded + chunk.length > limit) throw new Error('The download is larger than Regular Staff can be, so it stopped.');
             await file.write(chunk, 0, chunk.length, downloaded);
             downloaded += chunk.length;
@@ -173,7 +183,7 @@ export class ReleasePackage {
           signal.throwIfAborted();
           if (!(error instanceof LineLost)) throw error;
           if (downloaded === size) break;
-          if (Date.now() - heard >= GIVE_UP_MS) throw error.cause;
+          if (silence >= GIVE_UP_MS) throw error.cause;
           await wait(BETWEEN_REQUESTS_MS, undefined, { signal });
         }
       }
@@ -194,6 +204,7 @@ export class ReleasePackage {
       await response.body?.cancel().catch(() => undefined);
       throw new Error('GitHub sent another part of the download. Try again.');
     } catch (error) {
+      if (error instanceof RefusedForNow) throw new LineLost('refused for now', { cause: error });
       if (error instanceof NotGiven && error.cause !== undefined) throw new LineLost('no answer', { cause: error.cause });
       throw error;
     } finally {

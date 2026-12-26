@@ -191,6 +191,8 @@ export async function create_linux_home_service(
         if (!['inactive', 'failed'].includes(result.stdout.trim()))
           throw new Error(`Cannot confirm that the new service stopped: ${name}`);
       }
+      if (attempted.includes(machine_name))
+        host.remove_comeback?.(files[names.indexOf(machine_name)]!.path);
     },
   };
 }
@@ -419,7 +421,9 @@ export function linux_home_control(
       const { name, started, path } = unit_of(part);
       // The unit of an update leaves systemd when its link goes.
       if (path !== undefined && !(await units.loaded(name, path))) return;
-      await units.stop(name);
+      const stopped = await units.stop(name);
+      // Machine code that runs writes its line again.
+      if (part.role === 'machine' && stopped) host.remove_comeback?.(join(units.directory, name));
       if (started !== null) await units.stop(started);
     },
     enter_login: (part) => units.change(['enable', part.name]),

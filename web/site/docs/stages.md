@@ -11,7 +11,7 @@ Without stages, your first chance to judge is at the end. If the Worker understo
 
 ## What happens at the end of a stage
 
-The Worker hands in the result. What comes next depends on the [[Reviewers|Reviewer]] of that stage: you, a [[Managers|Manager]], [[The Boss]] or None.
+The Worker hands in the result. What comes next depends on the [[Reviewers|Reviewer]] of that stage: you, a [[Managers|Manager]], [[The Boss]], another agent or None.
 
 - **With None,** the work goes on at once.
 - **With a Reviewer,** the work waits. **Approve** starts the next stage. **Send back**, with a note that says what is wrong, makes the Worker do the same stage again.
@@ -47,4 +47,4 @@ A Paired stage needs your answers, also when its Reviewer is None.
 
 Open a Worker to see its stages, one in each row, with the result and the Reviewer.
 
-To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Worker types.
+To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Task types.

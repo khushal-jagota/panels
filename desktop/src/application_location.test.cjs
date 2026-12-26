@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
-const { mkdirSync, mkdtempSync, rmSync, symlinkSync } = require('node:fs');
+const { lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, symlinkSync } = require('node:fs');
 const { hostname, tmpdir } = require('node:os');
 const Module = require('node:module');
 
@@ -163,7 +163,8 @@ test('a second Linux start opens a window again only when the system leaves it b
   assert.deepEqual(calls, ['focus']);
 });
 
-// A kept lock names the computer, so a new name of the computer must not stop the app for good.
+// The lock names the computer. Real Electron 45 takes the lock of a dead app under any name, and
+// refuses only when the app answers, so a start must never delete a lock.
 function claim(t, { link, answers }) {
   const folder = mkdtempSync(join(tmpdir(), 'panels-lock-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
@@ -175,13 +176,15 @@ function claim(t, { link, answers }) {
   Module._load = (request, ...rest) => request === 'electron' ? electron : originalLoad(request, ...rest);
   try {
     delete require.cache[path];
-    return { claimed: require(path).claimLinuxDataFolder(), answers };
+    const claimed = require(path).claimLinuxDataFolder();
+    return { claimed, answers, link: lstatSync(lock, { throwIfNoEntry: false }) && readlinkSync(lock) };
   } finally { Module._load = originalLoad; }
 }
 
 test('a Linux data folder has one app, and only a real one stops the next start', t => {
   assert.equal(claim(t, { answers: [true] }).claimed, true);
   assert.equal(claim(t, { link: `${hostname()}-4242`, answers: [false] }).claimed, false);
-  assert.deepEqual(claim(t, { link: 'old-name-4242', answers: [false, true] }), { claimed: true, answers: [] });
+  // The app runs, and the computer has a new name since.
+  assert.deepEqual(claim(t, { link: 'old-name-4242', answers: [false, false] }), { claimed: false, answers: [false], link: 'old-name-4242' });
   assert.throws(() => claim(t, { answers: [false] }), /cannot use its data folder/);
 });

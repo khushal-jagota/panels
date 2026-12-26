@@ -2,8 +2,8 @@
  * The mark of an installation that has not finished, and the removal of what a power loss left.
  *
  * The mark is in the installation root from its first moment until just before the installer
- * enables the home. So a marked home never started, and a home that ever started has no mark. On
- * a Mac, nothing outside the folder names a marked home. The mark is outside `data/`, so no move,
+ * enables the home. So a marked home never started, and a home that ever started has no mark.
+ * Nothing outside the folder names a marked home. The mark is outside `data/`, so no move,
  * backup or restore carries it. An empty folder, or one with only the half-written mark, comes from
  * a power loss before the mark.
  */

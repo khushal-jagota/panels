@@ -486,7 +486,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await expect(message.locator('[data-review-mark-read]')).toBeEnabled();
   await proposeAsWorker(server, form, '<form data-answers><button name="Layout" value="Tabs">Tabs</button> <button name="Layout" value="Cards">Cards</button></form>');
   await front.frameLocator('iframe.sp-frame').getByRole('button', { name: 'Cards' }).click();
-  await expect(front.locator('[data-answers-go]')).toHaveText('1 answer goes with your decision');
+  await expect(front.locator('[data-answers-go]')).toContainText('- Layout: Cards');
   await expect(message).toBeVisible();
   expect((await accept.boundingBox())!.y).toBeGreaterThan((await message.boundingBox())!.y);
   await captureSuccess(page, 'late-parts-5-form.png');

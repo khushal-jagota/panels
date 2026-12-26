@@ -1,13 +1,11 @@
 ---
-description: A ready-made Manager for one kind of work, which you add with one press.
+description: How a Manager works, ready from the start. You do not need one.
 ---
-A package gives you a [[Managers|Manager]] that already knows one kind of work, so you do not have to teach a new one from nothing.
+A package is a way of work for a [[Managers|Manager]], ready from the start. You do not need one: tell [[The Boss]] what you want, and your Manager works out its own way with you. [[You set it up by talking]] shows how.
 
-You can also start without a package. Tell [[The Boss]] what you want, and add one later.
+There is one for code, because good work on code follows much the same steps for everybody. It is only a start. The Manager is yours, and what you tell it changes how it works. A newer version of the package never changes your Manager.
 
-## What you can add
-
-Today you can add one package, **Coding**. The other packages on our website say "Coming soon".
+## What Coding brings
 
 Coding brings a Manager that splits your idea into pieces, gives each one to a [[Workers|Worker]], and checks what comes back. It also brings six types of Worker:
 
@@ -22,7 +20,7 @@ Coding brings a Manager that splits your idea into pieces, gives each one to a [
 
 And it brings rules for what the Manager must ask you about. You decide what the work is for and how it looks, and the Manager decides how it works. Before a release, or another step that is hard to take back, it asks you.
 
-## Add it
+## Add Coding
 
 Press **Add** on the Coding card. You find it in the setup, and later under **Settings**, **Packages**.
 
@@ -34,16 +32,10 @@ The new Manager writes to you first. It says how it works, and asks you three th
 
 Answer in your own words. To let it work on your code, connect the code as [[Projects and code]] shows. Then you can [[Ship a change to your code]].
 
-## After you add it
+## Share how your Manager works
 
-The Manager is yours, like any other. To change how it works, tell it what you want. A newer version of the package never changes it.
-
-## Read before you add
-
-A package is only text, but agents that [[Permissions|can do a lot on your computer]] follow that text. Other people can publish packages too, so read all of such a package on its page before you add it.
-
-## Make your own
-
-When one of your Managers works the way you like, tell it: "Turn yourself into a package." It writes a draft and puts a card in the chat. Open the card to read the draft. Only you can publish it.
+You never have to do this. But when one of your Managers works well, other people can start from it. Tell it: "Turn yourself into a package." It writes a draft and puts a card in the chat. Open the card to read the draft. Only you can publish it.
 
 Check it well before you press **Publish**. Everyone can read a published package, and you cannot take it back in the app.
+
+You can also add a package from another person. It is text that your agents follow, so read all of it on its page before you add it.

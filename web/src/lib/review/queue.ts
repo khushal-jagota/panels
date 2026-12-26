@@ -22,7 +22,8 @@ export interface WebReviewCard {
   item: NavigationReviewItem;
   manager_id: string | null;
   skipped: boolean;
-  skipTarget: { kind: 'ticket' | 'conversation'; id: string; marks: ReviewSkipMarks };
+  /** Null for the claims, which have one skip of their own on the server. */
+  skipTarget: { kind: 'ticket' | 'conversation'; id: string; marks: ReviewSkipMarks } | null;
 }
 
 export interface ReviewOutbox {
@@ -39,6 +40,7 @@ export function askKey(ask: ReviewQueueAsk | ReviewAskItem): string {
 }
 
 export function itemKey(item: NavigationReviewItem): string {
+  if (item.review_item_type === 'claims') return 'claims';
   return item.review_item_type === 'ticket'
     ? `ticket:${item.ticket_id}`
     : item.review_item_type === 'ask'
@@ -53,9 +55,9 @@ export function itemKey(item: NavigationReviewItem): string {
  * message the owner never saw stays new.
  */
 export function skipTargetShown(
-  target: WebReviewCard['skipTarget'],
+  target: NonNullable<WebReviewCard['skipTarget']>,
   shownThrough: Readonly<Record<string, number>>,
-): WebReviewCard['skipTarget'] {
+): NonNullable<WebReviewCard['skipTarget']> {
   const messages = Object.fromEntries(
     Object.entries(target.marks.messages).map(([conversation, sequence]) => {
       const shown = shownThrough[conversation] ?? 0;
@@ -241,6 +243,12 @@ export function projectWebReviewQueue(
     };
   }
   const cards = visibleCards(response.entries, outbox);
+  const { claims } = response;
+  if (claims) {
+    const { newest, waiting_since, skipped } = claims;
+    const title = `${claims.claims} ${claims.claims === 1 ? 'claim' : 'claims'} from the night`;
+    cards.push({ key: 'claims', item: { review_item_type: 'claims', title, waiting_since, newest }, manager_id: null, skipped, skipTarget: null });
+  }
   const skippedCount = cards.filter((card) => card.skipped).length;
   return {
     available: true,

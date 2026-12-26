@@ -21,6 +21,7 @@ export type ComposerRunControlsInput = Readonly<{
   readError?: string | null;
   backendKey: ConversationBackendKey | null;
   accountId?: string | null;
+  runsOnFirstAccount?: boolean;
   removedAccounts?: readonly RemovedAgentAccount[];
   conversationExists: boolean;
   running: boolean;

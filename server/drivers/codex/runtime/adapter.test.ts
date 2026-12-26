@@ -25,6 +25,8 @@ import { codex_selection_transition } from '../models.ts';
 import { codex_driver } from '../driver.ts';
 import type { CodexClient } from './adapter.ts';
 import { Deferred } from '../../../core/deferred.ts';
+import { error_summary } from './events.ts';
+import { name_chatgpt_limit } from '../../core/chatgpt_limit.ts';
 import { codex_account_limit } from './account_limit.ts';
 
 async function setup(
@@ -956,6 +958,22 @@ function check_account_limits(): void {
   ).toEqual({ ...every(new Date(2026, 10, 22, 14, 26)), this_model_only: true });
   expect(read('Your workspace is out of credits. Add credits to continue.')).toBeNull();
   expect(read(`${reached} try again later.`, 'rateLimitExceeded')).toBeNull();
+
+  // The last words of Codex 0.177.1 and Pi 1.11.0, from a trial with a stand-in for OpenAI.
+  const said =
+    'The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead.';
+  const summary = error_summary({
+    message: `stream disconnected before completion: ${said}`,
+    codexErrorInfo: 'other',
+    additionalDetails: null,
+  });
+  expect(summary).toMatch(/^ChatGPT's usage limit is reached\. See Settings > Usage in ChatGPT /);
+  for (const words of [
+    `subscription_sharing_usage_limit_exceeded: ${said}\nCheck your ChatGPT usage: https://chatgpt.com/settings/usage`,
+    `OpenAI API error (429): {"message":"${said}","type":"rate_limit_error"}`,
+  ])
+    expect(name_chatgpt_limit(words)).toBe(summary);
+  expect(name_chatgpt_limit('429 Too Many Requests')).toBe('429 Too Many Requests');
 }
 
 // Risk: a root turn ends before its direct agent, so the completion never reaches Panels.

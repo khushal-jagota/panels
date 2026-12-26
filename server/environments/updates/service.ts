@@ -1,5 +1,11 @@
+import { is_cloud_computer } from '../../cloud/data.ts';
 import { has_home_credential } from '../../machines/executor_credentials.ts';
-import { require_snapshot_space, SnapshotSpaceShortage } from './installer/snapshot_space.ts';
+import { memory_backup } from '../../memory/backup.ts';
+import {
+  memory_copy_fits,
+  require_snapshot_space,
+  SnapshotSpaceShortage,
+} from './installer/snapshot_space.ts';
 import { is_staged_copy, remove_staged_copies } from '../backup/capture.ts';
 import { with_installer_lock } from '../write_admission.ts';
 import { selected_release } from './installer/selection.ts';
@@ -354,6 +360,15 @@ export class UpdateService {
     }
     validate_release(release);
     if (JSON.stringify(release) === JSON.stringify(this.ready)) return;
+    // A press during the check needs the files that staging deletes.
+    const pressed = this.attempts.read();
+    if (pressed !== null && !SETTLED_ATTEMPT_STATES.has(pressed.state)) return;
+    // Staging deletes the files of the release that waits, also when the new download then fails.
+    if (this.ready !== null) {
+      this.ready = null;
+      this.prepare_snapshot(null);
+      this.options.changes.emit();
+    }
     const staged = await this.options.staging.stage(provider, release, this.options.current_root);
     if (!this.active(incarnation)) return;
     const steps = await this.options.installer.node_schema_steps_pending(
@@ -398,7 +413,7 @@ export class UpdateService {
         )
           return null;
         await remove_staged_copies(backup_directory);
-        await require_snapshot_space(database, backup_directory, undefined, true);
+        await require_snapshot_space(database, backup_directory, { reserve_for_install: true });
         return installer.stage_snapshot(database, backup_directory);
       })
       .catch((error: unknown) => {
@@ -434,8 +449,8 @@ export class UpdateService {
     return {
       writes_admitted: this.options.write_admission?.writes_admitted ?? true,
       write_pause_reason: this.options.write_admission?.reason ?? null,
-      machines,
-      available_machines,
+      machines: this.shown(machines),
+      available_machines: this.shown(available_machines),
       interruption,
       state: state === 'up_to_date' ? this.discovery : state,
       allowed_actions,
@@ -445,6 +460,14 @@ export class UpdateService {
       detail,
       deadline_at,
     };
+  }
+  /** A cloud computer updates when it wakes. A person sees it only when that failed. */
+  private shown(machines: readonly MachineUpdateState[]): MachineUpdateState[] {
+    return this.options.runtime.database.read((sql) =>
+      machines.filter(
+        ({ machine_id, state }) => state === 'failed' || !is_cloud_computer(sql, machine_id),
+      ),
+    );
   }
   private interruption(machines: readonly MachineUpdateState[]): UpdateInterruption {
     // Until the server and its machine run separately, a server restart stops home work.
@@ -682,6 +705,17 @@ export class UpdateService {
         staged,
       );
       if (!this.active(incarnation)) return;
+      const beside = memory_backup(this.options.database).copied_by_update(staged);
+      const memory_fits = await memory_copy_fits(this.options.database, beside);
+      if (!this.active(incarnation)) return;
+      if (!memory_fits) {
+        this.fail(
+          attempt_id,
+          states('preparing'),
+          'The disk has no room for the copy of the memory that this update makes first, so nothing changed. Free some space, then try again.',
+        );
+        return;
+      }
       const snapshot_required = this.database_change(steps_pending);
       // Take the staged snapshot before awaiting, because a superseding offer removes it.
       const started = performance.now();
@@ -704,12 +738,16 @@ export class UpdateService {
         if (!staged_snapshot) await remove_staged_copies(this.options.backup_directory);
         try {
           try {
-            await require_snapshot_space(this.options.database, this.options.backup_directory);
+            await require_snapshot_space(this.options.database, this.options.backup_directory, {
+              beside,
+            });
           } catch (error) {
             if (!(error instanceof SnapshotSpaceShortage) || !staged_snapshot) throw error;
             await rm(staged_snapshot, { recursive: true, force: true });
             staged_snapshot = null;
-            await require_snapshot_space(this.options.database, this.options.backup_directory);
+            await require_snapshot_space(this.options.database, this.options.backup_directory, {
+              beside,
+            });
           }
         } catch (error) {
           if (!this.active(incarnation)) return;

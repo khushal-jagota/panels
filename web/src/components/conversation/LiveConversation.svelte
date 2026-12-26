@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { CloudView } from "../../../../server/shared/cloud";
+  import { cloudStatusLine } from "../../lib/cloud/words";
   import { unreadMessage } from "../../../../server/shared/conversation";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import type { ConversationViewStatus } from "../../lib/conversation/view/contracts";
@@ -8,6 +10,7 @@
   import { accountName, accountWasRemoved, removedAccount } from "../../lib/agentAccounts";
   import type { EmployeeConfigurationSnapshot } from "../../lib/types";
   import { machineName, machineActivityKnown, EXTERNAL_LOCALE, type TicketLocale } from "../../lib/ticketMachines";
+  import { readKnownMachines } from "../../lib/machines/knownMachines.svelte";
   import { executorAnswerAvailable, executorAnswerSentence, executorAskUncertain } from "../../lib/conversation/executorEvidence";
   import { answeredOnItsPage, readOnItsPage, repliedOnItsPage } from "../../lib/review/returnPlace";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
@@ -37,6 +40,7 @@
   import {rowForBody} from "../../lib/conversation/view/presentation";
   import { fateSentence, sendBodyFor, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import { dropUploads, editableUploadsFromRecorded, RESEND_RECORDED_MESSAGE, uploadsFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
+  import { chatAnswersOwner, type ChatAnswersOwner } from "../../lib/chatPages/chatPage";
   import { readOwnerSend, type SendOwner } from "../../lib/conversation/ownerSend";
   import { MACHINE_WAITING_REASON, type MachineWaitingReason } from "../../lib/conversation/heldPrompts";
   import {
@@ -59,7 +63,7 @@
   import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
-  import { hasNoConversation, isInEarlierHistory, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
+  import { hasNoConversation, isInEarlierHistory, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessage } from "../../lib/conversation/sentMessages/fate";
   import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
   import { ASK_FIRST_WAIT_MILLISECONDS, sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
@@ -118,6 +122,7 @@
     selectedPastConversationId = $bindable(null),
     workerSetup = null,
     runningCommand = false,
+    cloud = null,
     title = null,
     subtitle = null
   }: {
@@ -183,22 +188,27 @@
     workerSetup?: import("../../lib/navigation/contracts").WorkerSetup | null;
     /** The owning Ticket's stage runs its command; the status line says so while no turn runs. */
     runningCommand?: boolean;
+    /** The cloud computer of the owner, or null. */
+    cloud?: CloudView | null;
   } = $props();
 
   let view = $state<ConversationView | null>(null);
   // Ticket suggestions use the same resolved workspace as ordinary creation.
   let pickerTicketId = $derived(uploadOwner?.kind === "ticket" ? uploadOwner.id : null);
   const destinationMachineId = $derived(view?.machine_id ?? machineId ?? startValues?.machine_id);
-  const machines = createQuery(() => ({...queries.machines(), enabled: !!destinationMachineId}), () => queryClient);
-  const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines, savedMachineName));
+  const machines = readKnownMachines(() => !!destinationMachineId, () => queryClient);
+  const destinationName = $derived(machineName(locale, destinationMachineId, machines.list, savedMachineName));
   let remote = $derived(locale === EXTERNAL_LOCALE);
   const healthQuery = createQuery(() => ({...queries.executorHealth(destinationMachineId ?? ""), enabled:remote && !!destinationMachineId}), () => queryClient);
-  let activityUncertain = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
+  const machineSilent = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
+  const cloudLine = $derived(cloudStatusLine(cloud));
+  // A cloud computer that does not run is no fault: its own line says why nobody hears from it.
+  let activityUncertain = $derived(machineSilent && cloudLine === null);
   const pickerQuery = createQuery(() => ({
     ...queries.ticketBackends(pickerTicketId ?? "", machineId, locale, startValues),
     // A Mac Panels cannot reach cannot list its models: the read would only be refused (409)
     // again on every change. It reads when the Mac is back.
-    enabled: pickerTicketId !== null && !readOnly && startValues?.workspace_folder !== undefined && !activityUncertain
+    enabled: pickerTicketId !== null && !readOnly && startValues?.workspace_folder !== undefined && !machineSilent
   }), () => queryClient);
   let pickerReadError = $derived.by(() => {
     const problem = pickerTicketId === null ? null : shownReadError(pickerQuery.error, pickerQuery.data !== undefined);
@@ -325,6 +335,7 @@
     ? sentMessageLedger(sentMessageLedgerKey(sendOwner), sendOwner) : sentMessageLedger(persistenceKey));
   // Resend on a message the conversation turned away: the same words and kept files, read
   // back from the conversation, as a new message with the choice it was first sent with.
+  setContext<ChatAnswersOwner>(chatAnswersOwner, () => readOnly ? null : sendOwner);
   setContext<MachineWaitingReason>(MACHINE_WAITING_REASON, () => view?.machine_waiting_reason ?? null);
   setContext<ResendRecordedMessage>(RESEND_RECORDED_MESSAGE, {
     available: () => !readOnly,
@@ -834,10 +845,11 @@
     if (!target.ready) await target.load();
     const sentAtUnixMilliseconds = sendContext?.sentAtUnixMilliseconds ?? Date.now();
     const messageId = sendContext?.messageId ?? mintSentMessageId(sentAtUnixMilliseconds);
-    const { content: _sentContent, ...request } = sendBodyFor({
+    const { content: _sentContent, ...body } = sendBodyFor({
       message: { content, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
       runsNow, selection: runSelection, conversationId: conversationTarget
     });
+    const request = { ...body, ...(sendContext?.answersPage && { answers_page: sendContext.answersPage }) };
     // A send behind one still in the destination's line waits its turn, so the order holds.
     const waits = fromComposer || target.lineIsBusy;
     const refusal = await target.submit({
@@ -864,6 +876,16 @@
     return fate?.kind === "uncertain" || fate?.kind === "no_answer" ? "uncertain" : "accepted";
   }
 
+  /** A refused first message takes the choice in the box. A choice that names no account keeps the
+   *  account of the message: another one can mean another bill. A cloud computer has only one. */
+  function selectionToSendAgain(message: SentMessage, pinned: string | null): RunSelection | null {
+    const sent = message.runSelection ?? null;
+    if (message.fate.kind !== "refused" || pinned !== null || composerSelection === null) return sent;
+    if (composerSelection.accountId !== undefined || sent?.accountId === undefined
+      || sent.backendKey !== composerSelection.backendKey || startValues?.runs_on_first_account) return composerSelection;
+    return { ...composerSelection, accountId: sent.accountId };
+  }
+
   /** Try again on a message that has no settled answer, or one the server refused. Home is
    *  asked first. A refusal sends the words again as a new message from the same bubble; a
    *  send that never got an answer goes again under its own id, which home does not repeat. */
@@ -888,8 +910,8 @@
         // Keep the original until the replacement has a saved copy.
         const pieces = requestContent(message);
         const away = (await send(pieces, message.mode,
-          message.runSelection ?? null, message.displayMessageId ?? message.messageId,
-          { messageId: mintSentMessageId(), expectedConversationId: pinned, uploads: messageUploads(message) })) !== "refused";
+          selectionToSendAgain(message, pinned), message.displayMessageId ?? message.messageId,
+          { messageId: mintSentMessageId(), expectedConversationId: pinned, uploads: messageUploads(message), answersPage: message.request?.answers_page })) !== "refused";
         if (away) await target.apply({kind: "remove", messageId});
         return;
       }
@@ -1165,6 +1187,7 @@
   conversationId={openedId ?? ""}
   {backendKey}
   {accountId}
+  runsOnFirstAccount={startValues?.runs_on_first_account === true}
   {accountLine}
   onSaveAccount={onSaveAccount ? (next) => void chooseNextAccount(next) : undefined}
   machineId={destinationMachineId ?? null}
@@ -1192,6 +1215,7 @@
   {permissionAvailable}
   {userInputAvailable}
   {activityUncertain}
+  {cloudLine}
   {destinationName}
   {current}
   readError={pickerReadError}

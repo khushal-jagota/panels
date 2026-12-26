@@ -54,6 +54,7 @@ import {
 } from './configuration.ts';
 import type {
   HomeInstallDependencies,
+  HomeInstallationFile,
   HomeInstallRequest,
   HomeInstallSubmission,
   HomeServicePlan,
@@ -499,11 +500,11 @@ export function home_settings(root_path: string, extra: Readonly<Record<string, 
   );
 }
 export async function write_service_files(
-  service: HomeServicePlan,
+  service_files: readonly HomeInstallationFile[],
   files: InstallationFiles,
   deps: Pick<HomeInstallDependencies, 'execution' | 'command'>,
 ): Promise<void> {
-  for (const file of service.files) {
+  for (const file of service_files) {
     assert_release_execution(deps.execution);
     await files.file(file.path, file.content, file.mode);
     if (file.format === 'plist-json') {
@@ -523,8 +524,9 @@ export async function write_start_links(
   files: InstallationFiles,
 ): Promise<void> {
   for (const link of service.links) await files.link(link.path, link.target);
+  // On Linux nothing is linked here, and the unit files start the home.
   // The first link can also have made its folder, so force the volume, not only the folder.
-  const last = service.links.at(-1);
+  const last = service.links.at(-1) ?? service.files.at(-1);
   if (last) sync_volume((await files.ensure_directory(dirname(last.path))).fd);
 }
 export async function install_home(
@@ -579,7 +581,8 @@ export async function install_home(
             join(root_path, 'machine/providers', manifest.home.isolated_directory_name),
           );
     await files.file(join(root_path, 'data/config.yaml'), home_settings(root_path), 0o600);
-    await write_service_files(service, files, deps);
+    const inside_home = (file: HomeInstallationFile) => path_is_within(root_path, file.path);
+    await write_service_files(service.files.filter(inside_home), files, deps);
     current_directory(root);
     const data = files.directory(join(root_path, 'data'));
     deps.report_step?.('Making a place for your work.');
@@ -602,9 +605,12 @@ export async function install_home(
     assert_release_execution(deps.execution);
     deps.report_step?.('Starting Regular Staff.');
     // The mark is the only sign that a power loss left a home that cannot start. So the whole home
-    // is on the disk before the mark goes, and the links that start it follow at once.
+    // is on the disk before the mark goes, and what starts it follows at once: on Linux the unit
+    // files, on a Mac the links. A start file next to a mark blocks the removal of the home.
     sync_volume(root.fd);
     remove_unfinished_mark(root);
+    const outside_home = service.files.filter((file) => !inside_home(file));
+    await write_service_files(outside_home, files, deps);
     await write_start_links(service, files);
     if (!request.skip_command_link)
       await files.file(command_link, home_command_wrapper(root_path), 0o755);

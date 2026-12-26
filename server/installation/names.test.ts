@@ -25,6 +25,15 @@ test('each copy of the installed names is equal to the names file', async () => 
     /^HOME_SERVICE=(.*)\.service$/m.exec(setup)?.[1],
     INSTALLED_NAMES.home_service.newest,
   );
+  const keep_running = script('panels_keep_running.sh');
+  assert.equal(
+    /^ *file="\$folder\/(.*)"$/m.exec(keep_running)?.[1],
+    INSTALLED_NAMES.linux_protection_file.newest,
+  );
+  assert.equal(
+    /^ *comeback="\/etc\/cron\.d\/(.*)\$uid"$/m.exec(keep_running)?.[1],
+    INSTALLED_NAMES.linux_comeback_file_prefix.newest,
+  );
   const folders = [...setup.matchAll(/"\$(?:home_dir|folder)\/(\.local\/share\/[^"]*)"/g)];
   assert.equal(folders.length, 2);
   for (const [, folder] of folders) assert.equal(folder, INSTALLED_NAMES.linux_home_folder.newest);

@@ -624,6 +624,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     assert.deepEqual(suffixes('HOME_LAUNCH_AGENTS'), home_service_names(f.request.service).sort());
     const machine_unit = units['com.panels.test.machine.service']!;
     assert.match(units['com.panels.test.service']!, /^OOMScoreAdjust=-500$/m);
+    assert.match(units['com.panels.test.service']!, /^KillMode=mixed$/m);
     assert(!Object.values(units).some((unit) => unit.includes('PrivateTmp')));
     // systemd reads one dollar sign as the start of a variable, and two as a plain dollar sign.
     assert(machine_unit.includes('exec \\"$$@\\""'));
@@ -669,6 +670,36 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     );
     assert(!existsSync(second.root));
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
+    // The first machine writes a crontab line when it starts, so an install that stops after that
+    // takes the line away, and only after the machine stopped.
+    commands.length = 0;
+    const removed: string[] = [];
+    await assert.rejects(
+      install_home(
+        { ...second, skip_command_link: true },
+        {
+          ...deps,
+          admit: async () => {},
+          initialize_database: async (_app, path) => writeFileSync(path, 'new database'),
+          machine_healthy: async () => {
+            throw new Error('stopped while the machine connects');
+          },
+          async command(argv, ...rest) {
+            if (argv.includes('is-active')) return { code: 3, stdout: 'inactive\n', stderr: '' };
+            if (argv.includes('--property=FragmentPath'))
+              return { code: 0, stdout: join(unit_directory, argv[3]!) + '\n', stderr: '' };
+            return deps.command(argv, ...rest);
+          },
+          remove_comeback(unit) {
+            assert(commands.includes('systemctl --user stop com.panels.other.machine.service'));
+            removed.push(unit);
+          },
+        },
+      ),
+      /stopped while the machine connects/,
+    );
+    assert.deepEqual(removed, [join(unit_directory, 'com.panels.other.machine.service')]);
+    assert(!existsSync(second.root));
   } finally {
     await f.close();
   }
@@ -774,7 +805,7 @@ test('setup after a power loss removes only an untouched unfinished folder that 
     start_file = join(f.account, 'home.plist');
   const deps: HomeInstallDependencies = {
     ...f.deps,
-    service: async () => ({ ...f.service, files: [], async start_home() {} }),
+    service: async () => ({ ...f.service, async start_home() {} }),
     initialize_database: async (_app, path) => {
       writeFileSync(path, 'new database');
       begin_home_setup(path);
@@ -803,7 +834,10 @@ test('setup after a power loss removes only an untouched unfinished folder that 
       install_home(request, {
         ...deps,
         prepare_machine: async () => {
-          assert(!existsSync(command) && !existsSync(start_file), 'nothing outside the folder yet');
+          assert(
+            ![command, start_file, f.unit].some((path) => existsSync(path)),
+            'nothing outside the folder yet',
+          );
           cpSync(request.root, lost, { recursive: true, verbatimSymlinks: true });
           throw new Error('power lost');
         },
@@ -879,7 +913,7 @@ test('setup after a power loss removes only an untouched unfinished folder that 
       for (const name of names) writeFileSync(join(request.root, name), '');
       await assert.rejects(install_home(request, deps), /already exists/);
       await install_home(again, deps);
-      for (const path of [command, start_file]) rmSync(path);
+      for (const path of [command, start_file, f.unit]) rmSync(path);
     }
     // A link in place of the folder is not followed.
     restore();

@@ -5,6 +5,8 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { now_ms } from '../executor/clock.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
+import { works_alone } from '../connections/copies.ts';
 import { validate_server_address } from '../server_link/logic.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { machine_is_present } from '../tickets/locale_configuration.ts';
@@ -15,6 +17,7 @@ import type { MachineView, RemovedMachineWithWork } from './contracts.ts';
 import {
   MachineRemovals,
   machine_joined,
+  logins_ended,
   removal_problems,
   removed_machines_with_work,
 } from './removal.ts';
@@ -31,7 +34,7 @@ import { register_machine, replace_credential } from './executor_credentials.ts'
 async function machine_views(
   services: AreaServices,
 ): Promise<{ machines: MachineView[]; removed_with_work: RemovedMachineWithWork[] }> {
-  const { problems, records, present, joined, tickets, platforms, removed_with_work } =
+  const { problems, records, present, joined, alone, tickets, platforms, removed_with_work } =
     services.database.read((sql) => {
       const records = list_machines(sql);
       const present = new Set(
@@ -56,11 +59,25 @@ async function machine_views(
       const joined = new Set(
         records.map(({ machine_id }) => machine_id).filter((id) => machine_joined(sql, id)),
       );
+      const alone = new Map(
+        records
+          .filter(({ machine_id }) => !present.has(machine_id))
+          .map(({ machine_id }) => [
+            machine_id,
+            works_alone(
+              sql,
+              machine_id,
+              read_presence(sql, machine_id)?.last_contact_at_ms ?? null,
+              now_ms(),
+            ),
+          ]),
+      );
       return {
         problems: removal_problems(sql),
         records,
         present,
         joined,
+        alone,
         tickets,
         platforms,
         removed_with_work: removed_machines_with_work(sql),
@@ -100,6 +117,7 @@ async function machine_views(
           home_address
             ? server_address_command(platform, home_address)
             : null,
+        works_alone: alone.get(machine.machine_id) ?? null,
       };
     }),
   };
@@ -115,7 +133,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       database: services.database,
       system: services.conversationSystem,
       registry: app.executor_registry,
-      github: services.github,
       now: () => services.clock.nowUnix(),
     }));
   };
@@ -162,6 +179,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         operation,
       );
     return { operation };
+  });
+  app.post<MachineParams>('/machines/:machine_id/logins-ended', (request) => {
+    require_person(request);
+    services.database.write((tx) => logins_ended(tx, request.params.machine_id));
+    return { ended: true };
   });
   /* The address other devices use to reach this home: its Tailscale Serve origin, or null when
      the home has none. "Add iPhone" puts it in the code that the iPhone scans. */

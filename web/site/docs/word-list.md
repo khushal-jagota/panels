@@ -14,7 +14,7 @@ Find your word here. The words are in groups, and the first group has the things
 
 ## Who does the work
 
-- **The Boss.** The agent at the top, which finds the right place for your work. See [[The Boss]].
+- **The Boss.** Your first Manager and your main one, the Manager of the Managers. It finds the right place for your work. See [[The Boss]].
 - **Manager.** An agent that looks after one line of work. See [[Managers]].
 - **Worker.** An agent that does one piece of work. See [[Workers]].
 
@@ -22,7 +22,7 @@ Find your word here. The words are in groups, and the first group has the things
 
 - **Brief.** The first stage, which says what you want and why. See [[Write a good Brief]].
 - **Stage.** One step of the work, which ends with a result. See [[Stages]].
-- **Reviewer.** Who says yes at the end of a stage: you, The Boss, a Manager or **None**, so the work goes on by itself. See [[Reviewers]].
+- **Reviewer.** Who says yes at the end of a stage: you, The Boss, a Manager, another agent or **None**, so the work goes on by itself. See [[Reviewers]].
 - **Approve.** You say yes, and the work goes on. See [[Review]].
 - **Send back.** You say what is wrong, and the Worker does the stage again. See [[Review]].
 - **Done.** The work has passed its last stage. See [[Tickets]].
@@ -52,8 +52,10 @@ Not you, for now:
 
 ## What you set up
 
+- **Connection.** An account of yours that your agents can use. See [[Connections]] and [[What you can connect]].
 - **Project.** Code from GitHub that Workers can copy and change. See [[Projects and code]].
-- **Package.** A ready-made Manager for one kind of work. See [[Packages]].
+- **Package.** How a Manager works, written down so that another one can start from it. You do not need one. See [[Packages]].
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See [[Schedules]].
+- **Script.** A small program of an agent that looks at a connected account on a timer. See [[Schedules]].
 - **Machine.** A computer that your agents work on. See [[More machines]].
 - **Home.** The machine that also keeps your work, so it must be on. See [[Does my computer have to stay on?]]

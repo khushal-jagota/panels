@@ -16,13 +16,14 @@ The test home does not create, replace, or remove the account command.
 
 ## Set up on a Mac with the app
 
-On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 800 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
+On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 90 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
 
 ## Install with one command
 
 The server release carries its own Node. The command needs only Python 3.11.8 or newer, which Ubuntu 24.04 and Debian 13 have. The Mac requires macOS 15 or newer.
-Linux requires x86_64, an active systemd user manager, and 2.5 GB of free disk.
-Setup checks the system, the processor and the disk before the download. It turns on lingering just before the installation. If the system does not allow that, setup gives the command for it.
+Linux requires x86_64, an active systemd user manager, and 5 GB of free disk.
+An install needs the 1 GiB that the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
+On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. It turns on lingering just before the installation. If the system does not allow that, setup gives the command for it.
 
 Mac release jobs use bundled tools, resolved provider CLI directories, common user bins, and standard system directories.
 The bundled Node directory precedes provider directories.
@@ -125,7 +126,9 @@ The script looks at the server before its first change. It changes nothing if a 
 there, also under another user, if port 8767 is in use, if Tailscale Serve already shares
 something at the same address, or if the server is too small. It needs 9 GB of free disk and
 2 GB of memory. If a setup did not finish, run the command again. It continues also after a lost
-connection or a stop during the install. A note in `/var/lib/regular-staff-setup` names the home
+connection or a stop during the install. After a restart of the server during the install, the installer
+first removes what the broken install left. It refuses if an install still runs or if the folder holds
+work. A note in `/var/lib/regular-staff-setup` names the home
 that the setup made and its settings.
 
 In some cases the note does not fit the home. The script then says that a home is already there,
@@ -139,6 +142,22 @@ the password. It remembers the server's host key at the first connection, and se
 if the key changed. The server must join the same Tailscale account as the Mac.
 
 Make the first project with the Chief, because a terminal on the server is not the owner.
+
+## Keep Linux services running
+
+On Linux, the home and the machine code run under the service manager of their user (`systemd --user`). If a program ends that manager, everything under it ends. Two parts help:
+
+- **Comeback.** The machine code keeps one line in the user's crontab. Each minute, cron looks if the manager ended and starts it again. This needs no password, but it needs cron. Without the protection below, it can wait until you log out of that computer, for example from an SSH connection. If you stop the manager on purpose, it comes back too, unless you first run `loginctl disable-linger`. A normal stop of one service stays a stop.
+- **Protection.** After one administrator command, the manager ignores a plain `kill` and `systemctl --user exit`. The command restarts nothing, and installs cron if it is missing. It also gives the comeback to root (`/etc/cron.d/`), which then works while you are logged in to that computer too:
+
+```sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh | sudo sh -s -- USER
+```
+
+`USER` is the user that runs Regular Staff on that computer. The server setup above and the setup of a cloud computer run it for you. The installer prints it on other Linux computers. A home from before this change gets the comeback with its next update, and you run the command once.
+A forced kill (`kill -9`) still ends everything, and then the comeback helps. The removal of a machine takes its crontab line away. An install that stops before its end and [turn off](#turn-the-home-off-and-on) do that too. After turn on, the machine code writes the line again. The protection stays, because other services of the user can need it. `--remove` before `USER` undoes it.
+
+A Mac needs neither part. There the manager is launchd, which belongs to the system.
 
 ## After the install
 
