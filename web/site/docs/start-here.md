@@ -1,33 +1,31 @@
 ---
-description: AI agents that work for you like regular staff, and where to go first.
+description: More gets done, and you have to do less. AI agents that work for you like regular staff.
 ---
-AI agents can work for you much like regular staff, and Regular Staff is the app for that. You say what you want: code, mail or any other work. A Manager, which is an agent too, hands it out, checks it, and learns how you like things, so little of it comes back to you.
+More gets done, and you have to do less. Regular Staff is an app in which AI agents work for you much like regular staff: you say what you want, and they do it, check it and bring you what needs you.
 
-It can also start the work without you, such as the answers to your mail each morning. You choose how much you see: how it is done, only the result, or only what needs you. We believe that you can run about five times as many agents this way, and read less.
+They can do almost anything that you expect from a person who works for you, from code and mail to research and a trip. We believe that you can run about five times as many agents this way, and read less.
 
-## The idea, in five lines
+## Why it works
 
-- **Agents can work for you like staff.** One gives out the work, others do it, and you say what you want. [[What Regular Staff is]]
-- **You hold less in your head.** The app keeps the list of who does what and what waits for you. [[How Regular Staff reduces cognitive load]]
-- **It needs you less over time.** It learns how you like things, from a little help to a whole line of work that runs without you. [[How Regular Staff becomes more autonomous over time]]
-- **You choose how much you see.** Each plan, only the result, or only what needs you. [[You choose how much you see]]
-- **It can do what you can do.** Connect your mail, your calendar and your other tools, and decide how much your staff can do there. [[Connections]]
+- **Your staff can do almost anything.** Finished work, ideas, and dashboards that update by themselves. [[What your staff can do]]
+- **They can get to it.** Your accounts and your computers: all of them, or only what you allow. [[Connections]]
+- **You set it up by talking.** Tell them exactly how, or let them work it out over time. [[You set it up by talking]]
+- **Your attention goes to the right place.** You solve the one problem that needs you, with the agent that works on it, and forget the rest. [[How Regular Staff reduces cognitive load]]
+- **The work gets good before you see it.** Somebody who did not do the work checks it, and it goes back until it is right. [[How the work gets good]]
+- **They need you less over time.** You choose what you see and what waits for you. [[How Regular Staff becomes more autonomous without you losing control]]
+
+[[What Regular Staff is]] has the whole idea on one page.
 
 ## Begin
 
 1. **Put it on your computer.** On a Mac, it is one download, and it runs on a Linux server too. [[Install it]] takes you through it.
 2. **Give it one small real task.** [[Your first piece of work]] helps you to choose one, and to answer what comes back.
 
-## Then learn two things
-
-- [[Who does what]] shows which agent to talk to.
-- [[How work moves]] shows what happens after you ask, and where it stops for you.
-
-With these two, you can find your way in the whole app.
+To see how the app is arranged, read [[Who does what]] and [[How work moves]].
 
 ## If you came with a question
 
-- **Do I have to set up a package?** No. [[Packages]]
+- **Do I have to set up a package?** No. [[You set it up by talking]]
 - **What does it cost?** [[Is it free?]]
 - **What can an agent reach?** [[Permissions]]
 - **Where does my work go?** [[Privacy and security]]

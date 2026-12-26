@@ -1,11 +1,23 @@
 ---
-description: How Regular Staff is designed, shown on one day with many agents.
+description: Your attention goes to the right place, at the right level, for the right problem.
 ---
-Cognitive load is what you have to hold in your head while you work. Regular Staff is designed to hold it for you.
+Cognitive load is what you have to hold in your head while you work. Regular Staff holds it for you, so your attention goes to the right place, at the right level, for the right problem.
 
 One agent is easy to follow. With twenty, you start to carry a list in your head: who does what, what waits for you, what you already read. Regular Staff carries that list.
 
-Here is one day with many agents, and what we decided for each moment.
+## You go straight to the problem
+
+You do not have to find out who to talk to. If a design needs you, you are with the agent that made the design, and the design is in front of you. You say what is wrong, press a button, and do not think about anything else. The next card can be a question about a contract, with the agent that wrote the contract.
+
+So you are not at the top, waiting for reports from below. You are at the actual problem for as long as it needs you, and then you are out of it again.
+
+## The tenth agent does not wait for you
+
+With ten chats, the tenth agent often stands still, because you are still reading the other nine. So each new agent gives you less.
+
+Here most of the work does not pass through you. Agents [[How the work gets good|check each other's work]], and they [[How Regular Staff becomes more autonomous without you losing control|need you less over time]]. Only what needs you takes your time, so you can add an agent without following one more chat.
+
+The rest of this page is one day with many agents, and what we decided for each moment.
 
 ## You look up
 

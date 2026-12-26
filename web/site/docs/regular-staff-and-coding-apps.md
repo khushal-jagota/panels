@@ -35,7 +35,7 @@ Each job has a set of steps, called [[Stages|stages]], and each step has a [[Rev
 
 With one job that you do once, this changes little. When a job comes back every day, a Manager can start it, check it and use what you told it before. With ten jobs, it answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
 
-The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day. It can use the accounts that you [[Connections|connect]], and it can [[How Regular Staff becomes more autonomous over time|start the work by itself]]. You do not have to teach it first: the Manager learns the work with you.
+The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day. It can use the accounts that you [[Connections|connect]], and it can [[How Regular Staff becomes more autonomous without you losing control|start the work by itself]]. You do not have to teach it first: the Manager learns the work with you.
 
 ## When a coding app is better
 

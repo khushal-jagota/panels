@@ -1,52 +1,55 @@
 ---
-description: AI agents that work for you like regular staff, for code, mail and any other work.
+description: More gets done, and you have to do less, because AI agents work for you like regular staff.
 ---
-AI agents can work for you much like regular staff. You say what you want. Agents do the work, check it, learn how you like things, and can start by themselves the next time. Regular Staff is the app for that, for code, mail and any other work.
+Regular Staff is an app in which AI agents work for you much like regular staff. More gets done, and you have to do less.
 
-An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day reading ten chats. Good staff does not need that from you: somebody who knows what you want looks after the work, and brings you the few things that you must decide.
+An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day in ten chats, and each new agent can give you less than the one before. Good staff is different. They know what you want, check each other's work, and come to you with the few things that only you can decide.
 
-## Is it for you?
+## Your staff can do almost anything, almost anywhere
 
-**You want something that just works.** You say what you want, think about less, and check only what you care about.
+Expect what you expect from a person who works for you: a finished change in your code, an answered customer, a plan for a trip, an idea, a dashboard that updates by itself. They work with the AI agents that you already use, such as Claude Code or Codex, with your own account. They can start at a set time, or when something happens. See [[What your staff can do]].
 
-**You want to build a factory.** Take one kind of work and tune it: its steps, who checks them, when it starts and what it can use, until almost all of it runs by itself.
+They reach your work through your computers and through the accounts that you connect, such as your mail and your calendar. You allow all of it, or only a part. See [[Connections]].
 
-**The first person gets there too.** You do not have to plan any of that. Your Manager writes down what you tell it, works that way the next time, and asks when it needs something that only you know. It takes a little longer, because the Manager works it out for you.
+## You set it up by talking
 
-## The ideas
+It is as simple as talking to a person in your team. Say what you want, and they work out the rest over time. Or tell them exactly how you want it done. You do not have to teach them first, and you do not need a package. See [[You set it up by talking]].
 
-- **It runs the agents that you already use.** It is not a new AI. Claude Code, Codex and others work on your own computer, with your own account. See [[AI accounts]].
-- **There is staff for every task.** You tell [[The Boss]] what you want. A [[Managers|Manager]] looks after a line of work, and a [[Workers|Worker]] does one piece of it. It can be code, mail, a trip or a product launch. See [[Who does what]].
-- **You hold less in your head.** The app keeps the list of who does what. Agents are told to write to you only when you must decide or do something, and all of that is in one place. See [[How Regular Staff reduces cognitive load]].
-- **It becomes more autonomous over time.** You do not have to teach it first. What you tell your Manager stays with it, and the next piece of work begins there, so you can leave more and more to it. See [[How Regular Staff becomes more autonomous over time]].
-- **You choose how much you see.** Work moves in a few plain steps. You look at the plan, only at the result, or let a Manager or another agent check it. See [[You choose how much you see]].
-- **It can do what you can do.** Connect your mail, your calendar and your other tools once, and your staff can use them, as far as you allow. See [[Connections]].
-- **It can start without you.** Work begins at the time that you name, or when something happens, and a Manager takes it to the end. See [[Schedules]].
-- **You can be anywhere.** Your staff can work on more than one computer, and you can answer from a browser or your [[iPhone]]. See [[More machines]].
+You begin with [[The Boss]]. It is your first Manager and your main one, the Manager of the Managers. Each [[Managers|Manager]] looks after one line of work, and a [[Workers|Worker]] does one piece of it.
 
-## How it goes, on one example
+## Your attention goes to the right place
 
-You have a small shop, and customers write to you every day. You tell The Boss: "Make a Manager for the mail from my customers. Every morning, write an answer to each one. Show me the answers before they go out."
+If a design needs you, you are with the designer, and the design is in front of you. You fix it, and then you do not think about it any more. The app holds the list of everything else. So one more agent does not have to mean one more thing to follow. See [[How Regular Staff reduces cognitive load]].
 
-1. **You read each answer.** A cup arrived broken, and the answer offers the money back. You write to the Manager: "Offer a new cup first, and then the money."
-2. **The Manager keeps that.** It writes down what you said, and tells the next Worker before it starts.
-3. **It asks when it needs you.** "Two customers want to change an order that is already packed. Is that all right?" You answer in one line.
-4. **You check less.** Soon the answers are right. You write: "Check them yourself. Show me only complaints, and questions that are new."
-5. **It runs on its own.** Each morning the work starts, the Manager checks the answers, and they go out. A morning without a complaint asks nothing of you.
+## The work gets good before you see it
+
+Each kind of work has its own steps. A Manager, or another agent that did not do the work, checks the result and sends it back until it is right. See [[How the work gets good]].
+
+## They need you less over time, and you keep control
+
+A Manager writes down what you tell it in its chat, and the next piece of work begins there. So you can leave more and more to it, until a whole line of work runs without you. You choose what you see and what waits for you, and you can change it any day. See [[How Regular Staff becomes more autonomous without you losing control]].
 
 ## What we believe
 
-This is the best way that we know to work with many agents, because their number can grow without your day getting longer. We believe that you can run about five times as many agents as you do now, get more done in step with that, get better work back than from most other ways, and have less to read and to keep in your head.
+This is the best way that we know to work with many agents. We believe that you can run about five times as many agents as you do now, without getting less from each one, that the work comes back at a very high quality, and that you read less and keep less in your head.
+
+## Is it for you?
+
+**You want something that just works.** Say what you want, and check only what you care about. Your staff finds the way.
+
+**You want to build a factory.** Tune one kind of work: its steps, who checks them, when it starts and what it can use, until almost all of it runs by itself.
+
+The first person gets there too. It takes a little longer, because the Manager works it out for you.
 
 ## What you need
 
 Regular Staff is free. You pay only your AI company, on your own plan.
 
 - **A computer for the agents.** Your own Mac is enough to start, with Apple silicon and macOS 15 or newer. It must be on while the agents work. [[Does my computer have to stay on?|Read why]]. A Linux server works too.
-- **An account with an AI company.** Use the one that you have, for example with Claude or ChatGPT.
+- **An account with an AI company.** Use the one that you have, for example with Claude or ChatGPT. [[AI accounts]] shows which ones work.
 
-Your work stays on your computer. An agent sends its AI company what it needs to answer, as it does when you use it without Regular Staff. [[Privacy and security]] says more, and [[Permissions]] says what an agent can reach.
+You can give work and answer from a browser or your [[iPhone]]. Your work stays on your computer. An agent sends its AI company what it needs to answer, as it does when you use it without Regular Staff. [[Privacy and security]] says more, and [[Permissions]] says what an agent can reach.
 
 ## Where to go next
 
-[[Install it]], and then choose [[Your first piece of work]]. For code, a [[Packages|package]] has the steps ready from the start, and [[Ship a change to your code]] shows it at work.
+[[Install it]], and then choose [[Your first piece of work]].

@@ -3,7 +3,7 @@ description: Write to any agent at any time, also while it works.
 ---
 You can write to an agent at any time. You do not have to wait until it finishes, and you do not have to stop it.
 
-[[The Boss]], each [[Managers|Manager]] and each [[Workers|Worker]] has its own chat. Write to the one whose work it is. If a Worker is building the password reset for your app, tell that Worker. If you do not know whom to tell, tell The Boss.
+[[The Boss]], each [[Managers|Manager]] and each [[Workers|Worker]] has its own chat. For something new, The Boss is your default. When something needs you, [[Review]] brings you to the agent that works on it, and you answer there. If a Worker is building the password reset for your app, tell that Worker. If you do not know whom to tell, tell The Boss.
 
 ## A yes to a Worker approves nothing
 

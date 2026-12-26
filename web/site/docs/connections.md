@@ -1,7 +1,7 @@
 ---
 description: Your staff can do what you do on your computer and in your accounts, or only the part that you allow.
 ---
-Your staff can do what you do on your computer and in your accounts, or only the part that you allow. You connect an account once, such as your mail, your calendar or your code on GitHub, and every agent can use it. Regular Staff uses the login for the agent and does not give it to the agent.
+Your staff can do what you do on your computer and in your accounts, or only the part that you allow. You connect an account once, such as your mail, your calendar or your code on GitHub, and every agent can use it. This is the door to almost all of [[What your staff can do|what your staff can do]]. Regular Staff uses the login for the agent and does not give it to the agent.
 
 How much you allow is your choice:
 

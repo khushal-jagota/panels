@@ -1,19 +1,9 @@
 ---
-description: You do not need a package. You tell The Boss what you want, and your Manager works out the rest.
+description: How a Manager works, ready from the start. You do not need one.
 ---
-You do not set up a package, and you do not need one. You tell [[The Boss]] what you want, and for work that goes on, you get a [[Managers|Manager]]. How that Manager works is all that a package is, and your Manager works it out itself, over time.
+A package is a way of work for a [[Managers|Manager]], ready from the start. You do not need one: tell [[The Boss]] what you want, and your Manager works out its own way with you. [[You set it up by talking]] shows how.
 
-If you want to think only about ideas, tell the Manager the idea, and it finds the way. If you want to steer how the work is done, you can do that at any time. [[How Regular Staff becomes more autonomous over time]] shows both.
-
-## Why there is one for coding
-
-Good work on code follows much the same steps for everybody: read the code, make a plan, build, check. So these steps can be ready from the start, and that is the **Coding** package.
-
-Most other work depends on you. How you answer a customer, plan a trip or write to your team is not how your neighbor does it. A fixed way of work would fit nobody well, so your Manager learns yours with you.
-
-## A package is only the start
-
-A Manager from a package does not stay as it came. It is yours, and it changes how it works as it learns how you like things. Tell it what you want in another way, and it writes that down, like any other Manager. A newer version of the package never changes it.
+There is one for code, because good work on code follows much the same steps for everybody. It is only a start. The Manager is yours, and what you tell it changes how it works. A newer version of the package never changes your Manager.
 
 ## What Coding brings
 

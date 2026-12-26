@@ -12,7 +12,7 @@ Regular Staff takes much of that off you:
 - Each [[Workers|Worker]] has one piece of work, written down: what you asked for, what the agent made and what you decided.
 - The work stops at the [[Stages|stages]] where you want to look.
 - A [[Managers|Manager]] writes down how you like things, and checks the stages that you leave to it.
-- The work can [[How Regular Staff becomes more autonomous over time|start and go on without you]], and it does not have to be code.
+- The work can [[How Regular Staff becomes more autonomous without you losing control|start and go on without you]], and it does not have to be code.
 - What needs you from Claude Code and from Codex is in one place, [[Review]].
 
 ## But Claude Code can start subagents too

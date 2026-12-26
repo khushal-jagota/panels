@@ -11,7 +11,7 @@ With many agents, those points come all day, in many different chats. Without Re
 
 ## How it works
 
-Each thing that waits is a card. The oldest card comes first. A card shows what the agent made or asks, so you can usually decide without opening anything else.
+Each thing that waits is a card. The cards that [[The Boss]] put first come first, and then the oldest. A card shows what the agent made or asks, so you can usually decide without opening anything else.
 
 For a result, you have three answers:
 
