@@ -211,7 +211,11 @@ test('the setup starts nothing before the last step, and a failed one names the 
     expect(await change(on)).toMatchObject({
       activity: 'off',
       choices: { enabled: false, setup_step: 'on' },
-      problem: { kind: 'too_little_ram', free_bytes: 1, needed_bytes: 2 },
+      problem: {
+        kind: 'too_little_ram',
+        setup_text:
+          'The home machine is too full now. It has 0.0 GB of free memory (RAM), and this needs 0.1 GB. Nothing was started.',
+      },
     });
     expect(run).not.toHaveBeenCalled();
     ram_refusal = null;
@@ -341,26 +345,35 @@ test('the page names the day of a copy that is old or does not load, also when t
     await memory.change(choices);
     expect(await problem()).toBeNull();
     writeFileSync(folder.copy_failed_mark, '');
-    expect(await problem()).toEqual({ kind: 'old_copy', copied_at: null });
+    expect(await problem()).toMatchObject({ kind: 'old_copy', copied_at: null });
     mkdirSync(folder.copy);
     writeFileSync(
       join(folder.copy, 'version.json'),
       JSON.stringify({ gbrain_version: '1', copied_at }),
     );
-    expect(await problem()).toEqual({ kind: 'old_copy', copied_at });
+    expect(await problem()).toMatchObject({
+      kind: 'old_copy',
+      copied_at,
+      title: 'The backup has an older copy of the memory, from 1 March.',
+      text: 'A new copy needs the memory on.',
+    });
     writeFileSync(folder.load_copy_mark, '');
     await memory.change({ ...choices, enabled: true });
     await memory.settled();
-    expect(await problem()).toEqual({ kind: 'did_not_start', copied_at });
+    expect(await problem()).toMatchObject({ kind: 'did_not_start', copied_at });
     refusal = new DiskIsFull();
     model_problem = { kind: 'no_model' };
     await memory.change({ ...choices, enabled: true });
     await memory.settled();
-    expect(await problem()).toEqual({ kind: 'disk_is_full' });
+    expect(await problem()).toMatchObject({ kind: 'disk_is_full' });
     refusal = new TooLittleRam(1, 2);
     await memory.change({ ...choices, enabled: true });
     await memory.settled();
-    expect(await problem()).toEqual({ kind: 'too_little_ram', free_bytes: 1, needed_bytes: 2 });
+    expect(await problem()).toMatchObject({
+      kind: 'too_little_ram',
+      free_bytes: 1,
+      needed_bytes: 2,
+    });
     expect(folder.read_choices()).toMatchObject({ enabled: true });
   } finally {
     await memory.close({ deadline: 0 });
