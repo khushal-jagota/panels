@@ -17,6 +17,14 @@ Some things only you know. Then it asks: "A cup arrived broken. Do you send a ne
 
 So you do not sit down to teach it. You answer a short question now and then, as you do with a person who is new in your team. You can stay out of how the work is done, or have a say in all of it.
 
+## What the first week is like
+
+- **The first evening.** You connect your mail and say what you want. The Manager reads how you answered before, and writes answers to the mails that wait. You read them and send them.
+- **The next days.** New mail comes with an answer beside it. Now and then there is a question, and each one that you answer is settled. If you want something else, say it in one sentence.
+- **When you like what you see.** Tell the Manager which answers it can send itself. You look at a few, or only at what is new.
+
+If you have an app, ask on the first evening for the bugs behind those mails too. [[What your staff can do]] shows how.
+
 ## Or tell them exactly how
 
 > Every Friday at 3, collect what each project finished and what is late. Write one page, with what we need from the team first. Let Codex check the numbers. Show it to me only if a project is more than a week late.

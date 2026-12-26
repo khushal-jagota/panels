@@ -1,7 +1,7 @@
 ---
 description: A dot is one assistant in the cloud. Regular Staff is a staff of agents that check each other and learn how you like it.
 ---
-A dot is one assistant that is always on. In Regular Staff, many agents work for you like staff, on mail, projects and code: a [[Managers|Manager]] checks the work and learns how you like it, and you say where it stops for your yes.
+A dot is one assistant that is always on. In Regular Staff, many agents work for you like staff, on mail, projects and code: a [[Managers|Manager]] checks the work and learns how you like it, and you say where it stops for your yes. And the app is [[How Regular Staff reduces cognitive load|designed for a clear head]]: one thing comes to you at a time, with the work itself in front of you, and the rest stays quiet.
 
 With both, you can hand over work, leave, and come back when you are needed. The difference is who looks after the work, and how much of it you want to see.
 

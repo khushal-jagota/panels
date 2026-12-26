@@ -1,7 +1,7 @@
 ---
 description: Work with Claude yourself, or have agents work for you like staff. Choose by the part that you want to play.
 ---
-Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. In Claude desktop, you work with Claude yourself. In Regular Staff, agents work for you like staff: a [[Managers|Manager]] hands out the work, checks it and learns how you like things. Both can do code, mail and other work.
+Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. In Claude desktop, you work with Claude yourself. In Regular Staff, agents work for you like staff: a [[Managers|Manager]] hands out the work, checks it and learns how you like things. You work one level higher, and go into the detail where you want to. Both can do code, mail and other work.
 
 ## What part do you want to play?
 
@@ -22,7 +22,7 @@ For one job, the two are close. Claude desktop has a [plan mode](https://code.cl
 
 The difference grows with the number of jobs. In Claude desktop, you choose plan mode or say when Claude must stop for you, and you open a thread to read what it did. A thread can fix failed checks, and you can ask for a code review by an agent.
 
-In Regular Staff, a job comes with its [[Stages|steps]], and each has a [[Reviewers|Reviewer]]: you, a [[Managers|Manager]], another agent or nobody. A Manager is an agent that approves a plan or a result, or sends it back. What it checks does not come to you. The steps that you kept arrive in [[Review]], ready to answer. More agents. Less to watch.
+In Regular Staff, a job comes with its [[Stages|steps]], and each has a [[Reviewers|Reviewer]]: you, a [[Managers|Manager]], another agent or nobody. A Manager is an agent that approves a plan or a result, or sends it back. What it checks does not come to you. The steps that you kept arrive in [[Review]], ready to answer. And the app is [[How Regular Staff reduces cognitive load|designed for a clear head]]: one thing comes to you at a time, with the work itself in front of you, and the rest stays quiet. More agents. Less to watch.
 
 ## A bit of everything
 

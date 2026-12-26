@@ -1,7 +1,7 @@
 ---
 description: T3 Code is for steering your agents yourself. Regular Staff is a staff that runs the jobs for you, checks them and learns how you like it.
 ---
-T3 Code is a very good app for steering your agents yourself. In Regular Staff, a Manager runs them for you: it hands out the jobs, checks them and learns how you like things, and you look only at the steps that you chose.
+T3 Code is a very good app for steering your agents yourself. In Regular Staff, a Manager runs them for you: it hands out the jobs, checks them and learns how you like things, and you look only at the steps that you chose. So you work one level higher, and go into the detail where you want to.
 
 Both are free apps that run agents such as Claude Code and Codex on your own computer, with your own sign-in. So the choice is about how you want to work.
 
@@ -33,7 +33,7 @@ So take the same button. You add the [[Packages|Coding package]], which gives yo
 
 You chose two places where the work needs your yes: the plan and the finished change. The Manager can check the other steps and send work back. What waits for you, from all your jobs, is in one list, [[Review]].
 
-That is what we mean by **More agents. Less to watch.** A sixth job does not give you a sixth chat to steer. It brings you a plan or a result when it is your turn to decide.
+That is what we mean by **More agents. Less to watch.** A sixth job does not give you a sixth chat to steer. It brings you a plan or a result when it is your turn to decide. And the app is [[How Regular Staff reduces cognitive load|designed for a clear head]]: one thing comes to you at a time, with the work itself in front of you, and the rest stays quiet.
 
 The work does not have to be code. A Manager can also look after your mail or your next event. It can [[Schedules|start by itself]], and it writes down what you tell it, so you say a thing one time.
 

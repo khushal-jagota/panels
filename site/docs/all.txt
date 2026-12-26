@@ -79,16 +79,16 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 
 Address: https://regularstaff.com/docs/
 
-More gets done, and you have to do less. Regular Staff is an app in which AI agents work for you much like regular staff, on code, mail, research or a trip.
+Regular Staff is an app that lets you work at a higher level: AI agents do the work for you, much like regular staff, and you go into the detail only where you are needed or want to be. More gets done, and you have to do less.
 
-So you work at a higher level. You say what you want and why, and your staff finds the work, does it and checks it. When a design or a decision needs you, you are right there with it, and you can go deeper wherever you like. Then you let go again. We believe that you can run about five times as many agents this way, and read less.
+You say what you want and why, for your code, your mail, your research or a trip. Your staff finds the work, does it and checks it. When a design or a decision needs you, you are right there with it. Then you let go again. We believe that you can run about five times as many agents this way, and read less.
 
 ## Why it works
 
 - **Your staff can do almost anything.** They also find what there is to do, such as the bugs that your users write about. What your staff can do
 - **They can get to it.** Your accounts and your computers: all of them, or only what you allow. You can connect more than 1,700 services. Connections
 - **You set it up by talking.** Tell them exactly how, or let them work it out. They ask when something is new, and remember the answer. You set it up by talking
-- **Your attention goes to the right place.** The whole app is designed so that you hold less in your head: one thing at a time, the point first, and quiet when nothing needs you. How Regular Staff reduces cognitive load
+- **It is calm, by design.** Your attention goes to the right place. The whole app is designed so that you hold less in your head: one thing at a time, the point first, and quiet when nothing needs you. How Regular Staff reduces cognitive load
 - **The work gets good before you see it.** Somebody who did not do the work checks it, and it goes back until it is right. How the work gets good
 - **They need you less over time.** First you approve each answer to a customer. Later they can answer at night without you, and you look at a few if you want to. How Regular Staff becomes more autonomous without you losing control
 
@@ -117,7 +117,7 @@ To see how the app is arranged, read Who does what and How work moves.
 
 Address: https://regularstaff.com/docs/what-regular-staff-is
 
-Regular Staff is an app in which AI agents work for you much like regular staff. You work at a higher level, and go into the detail where you are needed or want to be. So more gets done, and you have to do less.
+Regular Staff is an app that lets you work at a higher level: AI agents do the work for you, much like regular staff, and you go into the detail only where you are needed or want to be. More gets done, and you have to do less.
 
 An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day in ten chats, and each new agent can give you less than the one before. Good staff is different. They know what you want, see what has to be done, check each other's work, and come to you with the few things that only you can decide.
 
@@ -178,7 +178,7 @@ The first person gets there too. The Manager only needs a little longer, because
 
 Regular Staff is free. You pay only your AI company, on your own plan.
 
-- **A computer for the agents.** A Mac with an Apple chip is enough, so nearly every model since the end of 2020, with macOS 15 or newer. Or rent a Linux server for work that goes on day and night: the app sets it up for you from your Mac. The computer must be on while the agents work. Read why.
+- **A computer for the agents.** Any Mac with an Apple chip (M1 or later) is enough. That is nearly every model since the end of 2020. It needs macOS 15 or newer, which is a free update. Or rent a Linux server for work that goes on day and night: the app sets it up for you from your Mac. The computer must be on while the agents work. Read why.
 - **An account with an AI company.** Use the one that you have, for example with Claude or ChatGPT. AI accounts shows which ones work.
 
 You can give work and answer from a browser or your iPhone. Your work stays on your computer. An agent sends its AI company what it needs to answer, as it does when you use it without Regular Staff. Privacy and security says more, and Permissions says what an agent can reach.
@@ -463,6 +463,14 @@ Some things only you know. Then it asks: "A cup arrived broken. Do you send a ne
 
 So you do not sit down to teach it. You answer a short question now and then, as you do with a person who is new in your team. You can stay out of how the work is done, or have a say in all of it.
 
+## What the first week is like
+
+- **The first evening.** You connect your mail and say what you want. The Manager reads how you answered before, and writes answers to the mails that wait. You read them and send them.
+- **The next days.** New mail comes with an answer beside it. Now and then there is a question, and each one that you answer is settled. If you want something else, say it in one sentence.
+- **When you like what you see.** Tell the Manager which answers it can send itself. You look at a few, or only at what is new.
+
+If you have an app, ask on the first evening for the bugs behind those mails too. What your staff can do shows how.
+
 ## Or tell them exactly how
 
 > Every Friday at 3, collect what each project finished and what is late. Write one page, with what we need from the team first. Let Codex check the numbers. Show it to me only if a project is more than a week late.
@@ -659,7 +667,7 @@ On a Mac, you install Regular Staff with one download. You need no terminal.
 
 [Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
 
-You need a Mac with an Apple chip, so nearly every model since the end of 2020. All of them can run macOS 15, the version from 2024, or a newer one. If yours is older than that, the update is free. You also need an account with an AI company, such as Claude or ChatGPT. See AI accounts. Regular Staff is free. You pay your AI company.
+You need a Mac with an Apple chip (M1 or later). That is nearly every model since the end of 2020. All of them can run macOS 15, the version from 2024, or a newer one. If yours is older than that, the update is free. You also need an account with an AI company, such as Claude or ChatGPT. See AI accounts. Regular Staff is free. You pay your AI company.
 
 Open the file and start Regular Staff. The file name still has the older name, Panels. Press **Set up**.
 
@@ -2421,6 +2429,8 @@ Regular Staff takes much of that off you:
 - The work can start and go on without you, and it does not have to be code.
 - What needs you from Claude Code and from Codex is in one place, Review.
 
+And it is designed for many agents. One thing comes to you at a time, with the point first and the work itself in front of you. The rest stays quiet, and you can open it whenever you like. How Regular Staff reduces cognitive load shows what we did for that.
+
 ## But Claude Code can start subagents too
 
 Yes, and Codex can as well. Subagents help an agent with the task that you gave it, and then they are gone. You still give the task, and you still check the result.
@@ -2429,7 +2439,7 @@ A Manager stays. It looks after a line of work for months, such as your app or y
 
 ## If you use only one or two agents
 
-You gain from the first job that comes back. Say that you check the mail from your customers each morning with an agent. Now you start it, explain it and check it each time. A Manager starts it by itself, knows what you said yesterday, and shows you only the answers that need you.
+You gain from the first job that comes back. Say that you check the mail from your customers each morning with an agent. Now you start it, explain it and check it each time. A Manager begins with how you answered before, so the first evening already gives you more than a new chat. After that it starts by itself, knows what you said yesterday, and shows you only the answers that need you.
 
 You can still work side by side with one agent. Open any Worker, read each step, and write to it while it works. Your Claude Code and Codex also stay as they are, for the work that you want to do by hand.
 
@@ -2599,7 +2609,7 @@ To sign in, read Can I use my Claude or ChatGPT plan?.
 
 Address: https://regularstaff.com/docs/regular-staff-and-ai-bots
 
-A bot is one assistant. Regular Staff is a whole staff: agents do your mail, your projects and your code at the same time, and a Manager checks the work and learns how you like it. So more gets done, and you read less.
+A bot is one assistant. Regular Staff is a whole staff: agents do your mail, your projects and your code at the same time, and a Manager checks the work and learns how you like it. So you work at a higher level, more gets done, and you read less.
 
 ## What each one is
 
@@ -2631,6 +2641,8 @@ Now say that you also want new prices on the website, a fix for a broken link an
 
 Each piece of work gets its own agent. The four do not mix in one long chat. When one needs you, it shows in one list, Review, and you do not have to open each chat to look.
 
+The app is designed so that you hold less in your head: what needs you comes one at a time, with the work itself in front of you, and the rest stays quiet. We think that this is one of the best reasons to choose Regular Staff. How Regular Staff reduces cognitive load shows it.
+
 You also do not have to check all of it. Each step of a job is a stage, and you choose who checks it:
 
 - **You,** where your taste or your aim matters, such as how the booking form looks.
@@ -2655,7 +2667,7 @@ In Regular Staff, the check is there from the first job, for any kind of work. Y
 
 ## What you need for Regular Staff
 
-With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. You use your own account with an AI company. Regular Staff is free, and you pay that company.
+With Regular Staff, your agents run on your Mac with Apple silicon or on a Linux server, and that computer must be on while they work. A server can do that day and night. On a Mac, it is one download, and the app installs the rest in about a minute. You use your own account with an AI company. Regular Staff is free, and you pay that company.
 
 On Windows, you open it in a browser. From your phone, use the iPhone app, which is a beta, or the browser version, also on Android. On your Home Screen, the browser version can notify you.
 
@@ -2665,7 +2677,7 @@ You can start with any kind of work on the first day: tell The Boss what you wan
 
 | Pick | When |
 | --- | --- |
-| **Regular Staff** | You want more done than one assistant can do: mail, projects, code or a bit of everything. You want agents that check each other and learn how you like it, while you choose how much you see. |
+| **Regular Staff** | You want more done than one assistant can do: mail, projects, code or a bit of everything. You want agents that find work, check each other and learn how you like it, while you stay at a higher level and go into the detail where you choose. |
 | OpenClaw | You want one assistant on your own computer, also Windows, that you message from your chat apps. |
 | Hermes Agent | You want an agent that remembers you and can run all the time in the cloud. |
 | Dots | You use ChatGPT and want an agent that keeps work moving across your tools. |
@@ -2689,7 +2701,7 @@ _Checked on 25 December 2026. The links go to each maker's own pages._
 
 Address: https://regularstaff.com/docs/regular-staff-and-coding-apps
 
-In a coding app, you work with your agents. In Regular Staff, agents work for you: a Manager hands out the jobs, checks them, and learns how you like things, on code and on any other work. So you can have ten jobs done without following ten chats.
+In a coding app, you work with your agents. In Regular Staff, agents work for you: a Manager hands out the jobs, checks them, and learns how you like things, on code and on any other work. So you work at a higher level, go into the detail where you want to, and can have ten jobs done without following ten chats.
 
 ## What they have in common
 
@@ -2721,7 +2733,11 @@ Many coding apps can make a plan first too. Some can also hold work at steps. [W
 
 Each job has a set of steps, called stages, and each step has a Reviewer: you, a Manager, another agent or None. A Manager is an agent that reads a result, and approves it or sends it back. With None, the work goes on at once.
 
-When a job comes back every day, a Manager can start it, check it and use what you told it before. With ten jobs, it answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
+When a job comes back every day, a Manager can start it, check it and use what you told it before. With ten jobs, it answers the small steps, and you see the ones that you kept. A Worker can still ask you a question.
+
+The app is designed so that you hold less in your head: what needs you comes one at a time, with the work itself in front of you, and the rest stays quiet. We think that this is one of the best reasons to choose Regular Staff. How Regular Staff reduces cognitive load shows it. More agents. Less to watch.
+
+You also do not have to bring every job yourself. A Manager can find the bugs in the mail from your users and in your error reports, and put the worst first.
 
 The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day. It can use the accounts that you connect, and it can start the work by itself. You do not have to teach it first: the Manager learns the work with you.
 
@@ -2742,7 +2758,7 @@ You can also use both. Regular Staff runs Claude Code and Codex with your own ac
 
 | App | Pick it if |
 | --- | --- |
-| **Regular Staff** | You want agents to work for you like staff, on code and other work, with a Manager that checks them and learns how you like it. You choose how much of it you see. |
+| **Regular Staff** | You want agents to work for you like staff, on code and other work, with a Manager that finds the work, checks it and learns how you like it. You want to work at a higher level, in an app that keeps your head clear, and go into the detail where you choose. |
 | Claude desktop | You use Claude, and want chat, office work and code from one company. |
 | ChatGPT with Codex | You use ChatGPT for most things, and want your code work in the same app. |
 | Conductor | All your work is code, and you want to read each change, alone or with teammates. |
@@ -2866,7 +2882,7 @@ _Checked on 25 December 2026. What we say about Hermes Agent comes from its [web
 
 Address: https://regularstaff.com/docs/regular-staff-and-dots
 
-A dot is one assistant that is always on. In Regular Staff, many agents work for you like staff, on mail, projects and code: a Manager checks the work and learns how you like it, and you say where it stops for your yes.
+A dot is one assistant that is always on. In Regular Staff, many agents work for you like staff, on mail, projects and code: a Manager checks the work and learns how you like it, and you say where it stops for your yes. And the app is designed for a clear head: one thing comes to you at a time, with the work itself in front of you, and the rest stays quiet.
 
 With both, you can hand over work, leave, and come back when you are needed. The difference is who looks after the work, and how much of it you want to see.
 
@@ -2922,7 +2938,7 @@ _Checked on 25 December 2026. What we say about dots comes from OpenAI's pages a
 
 Address: https://regularstaff.com/docs/regular-staff-and-claude-duet
 
-Claude Duet, from Anthropic, and Regular Staff both work while you are away and come back to you. The difference is the part that you play. Duet is one assistant that finds things to do in your day. In Regular Staff, agents work for you like staff: a Manager hands out the work, whether mail, a project or code, checks it, and learns how you like things. You choose how much you see.
+Claude Duet, from Anthropic, and Regular Staff both work while you are away and come back to you. The difference is the part that you play. Duet is one assistant that finds things to do in your day. In Regular Staff, agents work for you like staff: a Manager hands out the work, whether mail, a project or code, checks it, and learns how you like things. You work one level higher, and go into the detail where you want to. And the app is designed for a clear head: one thing comes to you at a time, with the work itself in front of you, and the rest stays quiet.
 
 ## Your mail, looked after
 
@@ -3286,7 +3302,7 @@ _Checked on 25 December 2026. What we say about Paperclip comes from its [docs](
 
 Address: https://regularstaff.com/docs/regular-staff-and-claude-desktop
 
-Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. In Claude desktop, you work with Claude yourself. In Regular Staff, agents work for you like staff: a Manager hands out the work, checks it and learns how you like things. Both can do code, mail and other work.
+Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. In Claude desktop, you work with Claude yourself. In Regular Staff, agents work for you like staff: a Manager hands out the work, checks it and learns how you like things. You work one level higher, and go into the detail where you want to. Both can do code, mail and other work.
 
 ## What part do you want to play?
 
@@ -3307,7 +3323,7 @@ For one job, the two are close. Claude desktop has a [plan mode](https://code.cl
 
 The difference grows with the number of jobs. In Claude desktop, you choose plan mode or say when Claude must stop for you, and you open a thread to read what it did. A thread can fix failed checks, and you can ask for a code review by an agent.
 
-In Regular Staff, a job comes with its steps, and each has a Reviewer: you, a Manager, another agent or nobody. A Manager is an agent that approves a plan or a result, or sends it back. What it checks does not come to you. The steps that you kept arrive in Review, ready to answer. More agents. Less to watch.
+In Regular Staff, a job comes with its steps, and each has a Reviewer: you, a Manager, another agent or nobody. A Manager is an agent that approves a plan or a result, or sends it back. What it checks does not come to you. The steps that you kept arrive in Review, ready to answer. And the app is designed for a clear head: one thing comes to you at a time, with the work itself in front of you, and the rest stays quiet. More agents. Less to watch.
 
 ## A bit of everything
 
@@ -3451,7 +3467,7 @@ _Checked on 25 December 2026. What we say about Conductor comes from its [websit
 
 Address: https://regularstaff.com/docs/regular-staff-and-t3-code
 
-T3 Code is a very good app for steering your agents yourself. In Regular Staff, a Manager runs them for you: it hands out the jobs, checks them and learns how you like things, and you look only at the steps that you chose.
+T3 Code is a very good app for steering your agents yourself. In Regular Staff, a Manager runs them for you: it hands out the jobs, checks them and learns how you like things, and you look only at the steps that you chose. So you work one level higher, and go into the detail where you want to.
 
 Both are free apps that run agents such as Claude Code and Codex on your own computer, with your own sign-in. So the choice is about how you want to work.
 
@@ -3483,7 +3499,7 @@ So take the same button. You add the Coding package, which gives you a Manager: 
 
 You chose two places where the work needs your yes: the plan and the finished change. The Manager can check the other steps and send work back. What waits for you, from all your jobs, is in one list, Review.
 
-That is what we mean by **More agents. Less to watch.** A sixth job does not give you a sixth chat to steer. It brings you a plan or a result when it is your turn to decide.
+That is what we mean by **More agents. Less to watch.** A sixth job does not give you a sixth chat to steer. It brings you a plan or a result when it is your turn to decide. And the app is designed for a clear head: one thing comes to you at a time, with the work itself in front of you, and the rest stays quiet.
 
 The work does not have to be code. A Manager can also look after your mail or your next event. It can start by itself, and it writes down what you tell it, so you say a thing one time.
 

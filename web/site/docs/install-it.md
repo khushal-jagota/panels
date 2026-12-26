@@ -5,7 +5,7 @@ On a Mac, you install Regular Staff with one download. You need no terminal.
 
 [Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
 
-You need a Mac with an Apple chip, so nearly every model since the end of 2020. All of them can run macOS 15, the version from 2024, or a newer one. If yours is older than that, the update is free. You also need an account with an AI company, such as Claude or ChatGPT. See [[AI accounts]]. Regular Staff is free. You pay your AI company.
+You need a Mac with an Apple chip (M1 or later). That is nearly every model since the end of 2020. All of them can run macOS 15, the version from 2024, or a newer one. If yours is older than that, the update is free. You also need an account with an AI company, such as Claude or ChatGPT. See [[AI accounts]]. Regular Staff is free. You pay your AI company.
 
 Open the file and start Regular Staff. The file name still has the older name, Panels. Press **Set up**.
 

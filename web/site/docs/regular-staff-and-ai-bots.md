@@ -1,7 +1,7 @@
 ---
 description: A bot is one assistant. Regular Staff is a staff of agents that do the work, check each other and learn how you like it.
 ---
-A bot is one assistant. Regular Staff is a whole staff: agents do your mail, your projects and your code at the same time, and a Manager checks the work and learns how you like it. So more gets done, and you read less.
+A bot is one assistant. Regular Staff is a whole staff: agents do your mail, your projects and your code at the same time, and a Manager checks the work and learns how you like it. So you work at a higher level, more gets done, and you read less.
 
 ## What each one is
 
@@ -33,6 +33,8 @@ Now say that you also want new prices on the website, a fix for a broken link an
 
 Each piece of work gets its own agent. The four do not mix in one long chat. When one needs you, it shows in one list, [[Review]], and you do not have to open each chat to look.
 
+The app is designed so that you hold less in your head: what needs you comes one at a time, with the work itself in front of you, and the rest stays quiet. We think that this is one of the best reasons to choose Regular Staff. [[How Regular Staff reduces cognitive load]] shows it.
+
 You also do not have to check all of it. Each step of a job is a [[Stages|stage]], and you choose who checks it:
 
 - **You,** where your taste or your aim matters, such as how the booking form looks.
@@ -57,7 +59,7 @@ In Regular Staff, the check is there from the first job, for any kind of work. Y
 
 ## What you need for Regular Staff
 
-With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. You use your own account with an AI company. Regular Staff is free, and you pay that company.
+With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. On a Mac, it is one download, and the app installs the rest in about a minute. You use your own account with an AI company. Regular Staff is free, and you pay that company.
 
 On Windows, you open it in a browser. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
@@ -67,7 +69,7 @@ You can start with any kind of work on the first day: tell [[The Boss]] what you
 
 | Pick | When |
 | --- | --- |
-| **Regular Staff** | You want more done than one assistant can do: mail, projects, code or a bit of everything. You want agents that check each other and learn how you like it, while you choose how much you see. |
+| **Regular Staff** | You want more done than one assistant can do: mail, projects, code or a bit of everything. You want agents that find work, check each other and learn how you like it, while you stay at a higher level and go into the detail where you choose. |
 | [[Regular Staff and OpenClaw\|OpenClaw]] | You want one assistant on your own computer, also Windows, that you message from your chat apps. |
 | [[Regular Staff and Hermes Agent\|Hermes Agent]] | You want an agent that remembers you and can run all the time in the cloud. |
 | [[Regular Staff and Dots\|Dots]] | You use ChatGPT and want an agent that keeps work moving across your tools. |

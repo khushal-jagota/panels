@@ -1,7 +1,7 @@
 ---
 description: Coding apps help you work with your agents. In Regular Staff, agents work for you like staff, on code and on other work.
 ---
-In a coding app, you work with your agents. In Regular Staff, agents work for you: a Manager hands out the jobs, checks them, and learns how you like things, on code and on any other work. So you can have ten jobs done without following ten chats.
+In a coding app, you work with your agents. In Regular Staff, agents work for you: a Manager hands out the jobs, checks them, and learns how you like things, on code and on any other work. So you work at a higher level, go into the detail where you want to, and can have ten jobs done without following ten chats.
 
 ## What they have in common
 
@@ -33,7 +33,11 @@ Many coding apps can make a plan first too. Some can also hold work at steps. [W
 
 Each job has a set of steps, called [[Stages|stages]], and each step has a [[Reviewers|Reviewer]]: you, a Manager, another agent or None. A Manager is an agent that reads a result, and approves it or sends it back. With None, the work goes on at once.
 
-When a job comes back every day, a Manager can start it, check it and use what you told it before. With ten jobs, it answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
+When a job comes back every day, a Manager can start it, check it and use what you told it before. With ten jobs, it answers the small steps, and you see the ones that you kept. A Worker can still ask you a question.
+
+The app is designed so that you hold less in your head: what needs you comes one at a time, with the work itself in front of you, and the rest stays quiet. We think that this is one of the best reasons to choose Regular Staff. [[How Regular Staff reduces cognitive load]] shows it. More agents. Less to watch.
+
+You also do not have to bring every job yourself. A Manager can [[What your staff can do|find the bugs]] in the mail from your users and in your error reports, and put the worst first.
 
 The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day. It can use the accounts that you [[Connections|connect]], and it can [[How Regular Staff becomes more autonomous without you losing control|start the work by itself]]. You do not have to teach it first: the Manager learns the work with you.
 
@@ -54,7 +58,7 @@ You can also use both. Regular Staff runs Claude Code and Codex with your own ac
 
 | App | Pick it if |
 | --- | --- |
-| **Regular Staff** | You want agents to work for you like staff, on code and other work, with a Manager that checks them and learns how you like it. You choose how much of it you see. |
+| **Regular Staff** | You want agents to work for you like staff, on code and other work, with a Manager that finds the work, checks it and learns how you like it. You want to work at a higher level, in an app that keeps your head clear, and go into the detail where you choose. |
 | [[Regular Staff and Claude desktop\|Claude desktop]] | You use Claude, and want chat, office work and code from one company. |
 | [[Regular Staff and ChatGPT with Codex\|ChatGPT with Codex]] | You use ChatGPT for most things, and want your code work in the same app. |
 | [[Regular Staff and Conductor\|Conductor]] | All your work is code, and you want to read each change, alone or with teammates. |

@@ -1,7 +1,7 @@
 ---
 description: You work at a higher level, because AI agents work for you like regular staff.
 ---
-Regular Staff is an app in which AI agents work for you much like regular staff. You work at a higher level, and go into the detail where you are needed or want to be. So more gets done, and you have to do less.
+Regular Staff is an app that lets you work at a higher level: AI agents do the work for you, much like regular staff, and you go into the detail only where you are needed or want to be. More gets done, and you have to do less.
 
 An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day in ten chats, and each new agent can give you less than the one before. Good staff is different. They know what you want, see what has to be done, check each other's work, and come to you with the few things that only you can decide.
 
@@ -62,7 +62,7 @@ The first person gets there too. The Manager only needs a little longer, because
 
 Regular Staff is free. You pay only your AI company, on your own plan.
 
-- **A computer for the agents.** A Mac with an Apple chip is enough, so nearly every model since the end of 2020, with macOS 15 or newer. Or rent a Linux server for work that goes on day and night: the app sets it up for you from your Mac. The computer must be on while the agents work. [[Does my computer have to stay on?|Read why]].
+- **A computer for the agents.** Any Mac with an Apple chip (M1 or later) is enough. That is nearly every model since the end of 2020. It needs macOS 15 or newer, which is a free update. Or rent a Linux server for work that goes on day and night: the app sets it up for you from your Mac. The computer must be on while the agents work. [[Does my computer have to stay on?|Read why]].
 - **An account with an AI company.** Use the one that you have, for example with Claude or ChatGPT. [[AI accounts]] shows which ones work.
 
 You can give work and answer from a browser or your [[iPhone]]. Your work stays on your computer. An agent sends its AI company what it needs to answer, as it does when you use it without Regular Staff. [[Privacy and security]] says more, and [[Permissions]] says what an agent can reach.

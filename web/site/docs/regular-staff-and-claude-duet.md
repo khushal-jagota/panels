@@ -1,7 +1,7 @@
 ---
 description: Duet is one assistant that is ready at once. Regular Staff is a staff of agents that check each other and learn how you like it.
 ---
-Claude Duet, from Anthropic, and Regular Staff both work while you are away and come back to you. The difference is the part that you play. Duet is one assistant that finds things to do in your day. In Regular Staff, agents work for you like staff: a Manager hands out the work, whether mail, a project or code, checks it, and learns how you like things. You choose how much you see.
+Claude Duet, from Anthropic, and Regular Staff both work while you are away and come back to you. The difference is the part that you play. Duet is one assistant that finds things to do in your day. In Regular Staff, agents work for you like staff: a Manager hands out the work, whether mail, a project or code, checks it, and learns how you like things. You work one level higher, and go into the detail where you want to. And the app is [[How Regular Staff reduces cognitive load|designed for a clear head]]: one thing comes to you at a time, with the work itself in front of you, and the rest stays quiet.
 
 ## Your mail, looked after
 
