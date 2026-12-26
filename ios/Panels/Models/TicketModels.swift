@@ -25,6 +25,8 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     }
     var unresolvedDecisionFeedback: [DecisionFeedback]? = nil
     var workerErrorReason: String? = nil
+    /// Why the Worker waits for GitHub before it starts.
+    var githubWait: String? = nil
     let isBacklogged: Bool
     let blocked: Bool
     let blockerSummary: BlockerSummary?
