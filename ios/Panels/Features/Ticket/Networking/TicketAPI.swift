@@ -73,6 +73,8 @@ extension APIClient {
     }
 }
 
+struct TicketCommandApproval: Decodable, Sendable { let card: ConversationBody? }
+
 /// Document reads use bounded server resources. Command preflights keep APIClient.ticket.
 enum TicketResources {
     static func detail(_ id: String) -> ResourceRegistration<TicketRead> {
@@ -80,6 +82,10 @@ enum TicketResources {
             let message = ($0 as? APIError)?.message
             return message?.hasPrefix("Broken Worker:") == true || message?.hasPrefix("Broken Ticket:") == true
         })
+    }
+    /// The question for a command of this Ticket, or none.
+    static func commandApproval(_ id: String) -> ResourceRegistration<TicketCommandApproval> {
+        ResourceRegistration(key: "/api/command-approvals/tickets/\(id)", versioned: false)
     }
     /// A home that does not know this read, or that loses it, shows no row.
     static func code(_ id: String) -> ResourceRegistration<TicketCode> {

@@ -9,11 +9,13 @@ struct StaffView: View {
     @Environment(AppStore.self) private var store
     @State private var dangerousModeEditor = DangerousModeEditor()
     @State private var connectionsEditor = DangerousModeEditor.connections()
+    @State private var programsEditor = AgentProgramsEditor()
     private var workersResource: ResourceHandle<SettingsWorkers> { store.resources.handle(SettingsResources.workers) }
     private var skillsResource: ResourceHandle<SettingsSkills> { store.resources.handle(SettingsResources.skills) }
     private var managerResource: ResourceHandle<EmployeeConfiguration> { store.resources.handle(SettingsResources.managerDefaults) }
     private var dangerousModeResource: ResourceHandle<SettingsDangerousMode> { store.resources.handle(SettingsResources.dangerousMode) }
     private var connectionsResource: ResourceHandle<SettingsDangerousMode> { store.resources.handle(ConnectionResources.dangerousMode) }
+    private var programsResource: ResourceHandle<AgentPrograms> { store.resources.handle(SettingsResources.agentPrograms) }
     private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(machineID: nil) }
 
     var body: some View {
@@ -43,12 +45,13 @@ struct StaffView: View {
                     ConnectionsDangerousModeRow(editor: connectionsEditor)
                 } header: { SettingsHeading("Permissions") }.listRowBackground(PanelsTheme.raised)
             }
+            AgentProgramsSection(editor: programsEditor)
         }
         .panelsNavigationTitle("Managers and Workers").panelsScreen()
         .resourceDemand(workersResource).resourceDemand(skillsResource).resourceDemand(managerResource)
-        .resourceDemand(dangerousModeResource).resourceDemand(connectionsResource).resourceDemand(catalog)
+        .resourceDemand(dangerousModeResource).resourceDemand(connectionsResource).resourceDemand(programsResource).resourceDemand(catalog)
         .panelsRefreshable { await load() }
-        .onChange(of: store.baseURL) { _, _ in dangerousModeEditor.resetError(); connectionsEditor.resetError() }
+        .onChange(of: store.baseURL) { _, _ in dangerousModeEditor.resetError(); connectionsEditor.resetError(); programsEditor.reset() }
     }
 
     private func has(_ skill: String) -> Bool { skillsResource.value?.skills.contains { $0.name == skill } == true }
@@ -66,7 +69,8 @@ struct StaffView: View {
         async let manager: Void = managerResource.refreshNow()
         async let dangerousMode: Void = dangerousModeResource.refreshNow()
         async let connections: Void = connectionsResource.refreshNow()
-        _ = await (workers, skills, manager, dangerousMode, connections)
+        async let programs: Void = programsResource.refreshNow()
+        _ = await (workers, skills, manager, dangerousMode, connections, programs)
     }
 
     private static let dangerousModeWarning = "The Boss, all Managers and all Workers get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message. Connected services have their own switch."

@@ -59,6 +59,7 @@ struct TicketStepRow: View {
                                 .accessibilityIdentifier("ticket-running-command")
                         }
                         WorkerSetupLine(ticket: ticket, refresh: refresh)
+                        CommandApprovalStep(ticket: ticket)
                     } else {
                         StageResult(ticket: ticket, field: field, editable: complete && !sentBack && !failed, refresh: refresh).padding(.leading, 20)
                     }
