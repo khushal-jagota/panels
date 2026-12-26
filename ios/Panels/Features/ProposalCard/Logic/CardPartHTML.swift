@@ -6,6 +6,7 @@ struct CardPartHTML {
     let edited: Bool
     let picture: (String) -> String
     let page: (String) -> String
+    let size: (String) -> CGSize?
     static let editedNote = "This part is from before the edit."
 
     func standard(_ part: ProposalPart, _ value: PageJSON) -> String {
@@ -22,7 +23,7 @@ struct CardPartHTML {
         case .table: return table(part.columns ?? [], value.cardRows)
         case .images:
             let figures = value.cardImages.map { image in
-                "<figure><img src=\"\(escapedHTML(picture(image.address)))\" alt=\"\(escapedHTML(image.caption))\">"
+                "<figure><img src=\"\(escapedHTML(picture(image.address)))\" alt=\"\(escapedHTML(image.caption))\"\(form == .cover ? "" : " style=\"\(PictureBox.limitStyle(size(image.address)))\"")>"
                     + (image.caption.isEmpty ? "" : "<figcaption>\(CardMarkdownHTML.inline(image.caption))</figcaption>") + "</figure>"
             }
             return "<div class=\"sp-images\" data-as=\"\(form.rawValue)\"><div class=\"sp-track\">\(figures.joined())</div></div>"

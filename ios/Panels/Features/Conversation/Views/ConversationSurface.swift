@@ -354,7 +354,7 @@ private struct PreparesFocusReplies: View {
 
     var body: some View {
         let current = model.threadLayout
-        let request = FocusReplyLayouts.Request(sources: current.replySources, baseURL: store.baseURL,
+        let request = FocusReplyLayouts.Request(sources: current.replySources(model.conversationID, baseURL: store.baseURL), baseURL: store.baseURL,
                                                 conversationID: model.conversationID, width: width, scale: scale)
         Color.clear
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

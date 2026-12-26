@@ -706,18 +706,11 @@ struct ConversationAttachmentTile: View {
     let piece: ConversationSend.Piece
     var preparing = false
     var conversationText = true
-    var focusPicture = false
     var remove: (() -> Void)? = nil
     @State private var thumbnail: UIImage?
     @ScaledMetric(relativeTo: .body) private var side = 64.0
     private var name: String { piece.fileName ?? (piece.piece == "image" ? "Image" : "File") }
     private var kind: String { let ext = (name as NSString).pathExtension.uppercased(); return ext.isEmpty ? "FILE" : String(ext.prefix(4)) }
-    private var pictureHeight: CGFloat {
-        guard focusPicture else { return side }
-        let image = ConversationBody.Piece(piece: "image", text: nil, fileName: piece.fileName,
-                                           width: piece.width, height: piece.height)
-        return image.mediaBoxHeight(width: PanelsTheme.Focus.pictureWidth)
-    }
     var body: some View {
         Group {
             if piece.piece == "image" {
@@ -725,8 +718,8 @@ struct ConversationAttachmentTile: View {
                     PanelsTheme.chip
                     if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFill() } else { RingSpinner(size: .compact) }
                 }
-                .frame(width: focusPicture ? PanelsTheme.Focus.pictureWidth : side, height: pictureHeight)
-                .clipShape(RoundedRectangle(cornerRadius: focusPicture ? PanelsTheme.Focus.radius : 10))
+                .frame(width: side, height: side)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             } else {
                 HStack(spacing: 8) {
                     Text(kind).textSelection(.enabled)
@@ -747,7 +740,7 @@ struct ConversationAttachmentTile: View {
                 .frame(minHeight: side).background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
             }
         }
-        .overlay { if !focusPicture { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) } }
+        .overlay { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) }
         .overlay(alignment: .bottom) {
             if preparing {
                 Text("Preparing photo…").textSelection(.enabled).font(PanelsTheme.TypeScale.small)

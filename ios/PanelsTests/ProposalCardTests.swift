@@ -1,5 +1,6 @@
 import os
 import WebKit
+import ImageIO
 import XCTest
 @testable import Panels
 
@@ -53,6 +54,35 @@ final class ProposalCardTests: XCTestCase {
         XCTAssertEqual(filled, "No risk 1,200 98% (call)[1 &lt;b&gt;A&lt;/b&gt;: {{call}}][2 B]")
         XCTAssertEqual(CardMarkdownHTML.blocks("<i>x</i> **b** [f](/files/a b.html)\n- [it](/files/tickets/t_1/filed/s/a%20b.html)"),
                        "<p>&lt;i&gt;x&lt;/i&gt; <strong>b</strong> [f](/files/a b.html)</p><ul><li><a href=\"/files/tickets/t_1/filed/s/a%20b.html\">it</a></li></ul>")
+    }
+
+    /// Risk: a press on a picture of a drawn card opens another picture or none, or an upright picture is too small.
+    func testADrawnCardNumbersItsPictures() async throws {
+        let json = #"""
+        {"structure":[{"id":"shots","kind":"images","label":"Shots"}],"design":"/files/d.html","edited_at":null,
+         "values":{"shots":[{"address":"/files/a.png","caption":""},{"address":"/files/b.png","caption":"B"},{"address":"/files/a.png","caption":""}]}}
+        """#
+        let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let card = try decoder.decode(ProposalCard.self, from: Data(json.utf8))
+        XCTAssertEqual(card.pictures.map(\.name), ["Shots", "B", "Shots"])
+        func png(_ width: Int, _ height: Int) throws -> Data {
+            let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let data = NSMutableData()
+            let file = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+            CGImageDestinationAddImage(file, try XCTUnwrap(context.makeImage()), nil)
+            XCTAssertTrue(CGImageDestinationFinalize(file))
+            return data as Data
+        }
+        let wide = try png(40, 20), upright = try png(20, 40)
+        let files = CardFiles(html: { _ in #"{{#shots}}<img src="{{file}}"><i style="background:url({{file}})"></i>{{/shots}}<part name="shots"></part>"# },
+                              picture: { $0 == "/files/a.png" ? wide : upright })
+        let html = try await CardDesignSource(card: card, page: SealedPage(baseCSS: "", script: ""), cardCSS: "").read("/files/d.html", theme: .init(isDark: false, colors: [:]), files: files)
+        let numbers = html.matches(of: /<img data-panels-picture="(\d)" src="data:image\/png;base64,([^"]+)"/).map { ($0.output.1, String($0.output.2)) }
+        XCTAssertEqual(numbers.map(\.0), ["0", "1", "0", "0", "1", "0"])
+        XCTAssertEqual(numbers.map(\.1), numbers.map { ($0.0 == "0" ? wide : upright).base64EncodedString() })
+        XCTAssertEqual(html.matches(of: /max-height: (\d+)px/).map(\.output.1), ["160", "240", "160"])
+        XCTAssertFalse(html.contains("panels-picture-"))
+        XCTAssertEqual(SealedPage.Message(["kind": "picture", "at": 1]), .picture(1))
     }
 
     func testOpensOnlyTheLinksThatItMay() {

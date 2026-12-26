@@ -3,14 +3,19 @@ import UIKit
 
 struct ArtifactImageView: UIViewRepresentable {
     let image: UIImage
-    func makeUIView(context: Context) -> ZoomImageScrollView { ZoomImageScrollView(image: image) }
+    /// A tall picture fills the width and scrolls.
+    var opensWide = false
+    func makeUIView(context: Context) -> ZoomImageScrollView { ZoomImageScrollView(image: image, opensWide: opensWide) }
     func updateUIView(_ view: ZoomImageScrollView, context: Context) {}
 }
 
 final class ZoomImageScrollView: UIScrollView, UIScrollViewDelegate {
     private let picture: UIImageView
     private var previousSize = CGSize.zero
-    init(image: UIImage) {
+    private static let longShape: CGFloat = 1.6
+    private let opensWide: Bool
+    init(image: UIImage, opensWide: Bool = false) {
+        self.opensWide = opensWide
         picture = UIImageView(image: image)
         super.init(frame: .zero)
         backgroundColor = UIColor(white: 0.043, alpha: 1)
@@ -33,8 +38,11 @@ final class ZoomImageScrollView: UIScrollView, UIScrollViewDelegate {
         if bounds.size != previousSize {
             previousSize = bounds.size
             setZoomScale(1, animated: false)
-            picture.frame = CGRect(origin: .zero, size: bounds.size)
-            contentSize = bounds.size
+            var size = bounds.size
+            if opensWide, let own = picture.image?.size, own.height > own.width * Self.longShape { size.height = max(size.height, size.width * own.height / own.width) }
+            picture.frame = CGRect(origin: .zero, size: size)
+            contentSize = size
+            contentOffset = .zero
         }
     }
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }

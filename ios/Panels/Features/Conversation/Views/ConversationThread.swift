@@ -150,7 +150,7 @@ struct ConversationThread: View {
 
     var body: some View {
         let current = model.threadLayout
-        let request = FocusReplyLayouts.Request(sources: current.replySources, baseURL: store.baseURL,
+        let request = FocusReplyLayouts.Request(sources: current.replySources(model.conversationID, baseURL: store.baseURL), baseURL: store.baseURL,
                                                 conversationID: model.conversationID,
                                                 width: threadWidth > 0 ? threadWidth : pageWidth, scale: replyScale)
         // The model keeps them, so a chat that opens again has them at once.

@@ -51,6 +51,8 @@ struct SealedPage: Sendable {
         case height(Double)
         case link(Pressed)
         case close
+        /// Its place in the pictures of the card.
+        case picture(Int)
         case answers(PageAnswers.Message)
 
         /// The writer of the HTML can send any height.
@@ -59,6 +61,9 @@ struct SealedPage: Sendable {
             switch body["kind"] as? String {
             case "ready": self = .ready
             case "close": self = .close
+            case "picture":
+                guard let at = body["at"] as? Int else { return nil }
+                self = .picture(at)
             case "answers":
                 guard let answers = PageAnswers.Message(body) else { return nil }
                 self = .answers(answers)
@@ -151,6 +156,7 @@ struct SealedPage: Sendable {
             presses.onmessage = ({ data: press }) => {
               if (press.close) return say({ kind: "close" });
               if (navigator.userActivation?.isActive === false) return;
+              if (Number.isInteger(press.picture)) return say({ kind: "picture", at: press.picture });
               if (typeof press.href !== "string") return;
               try { say({ kind: "link", written: press.href, whole: new URL(press.href, \(base)).href, inPart: press.inPart === true }); } catch {}
             };

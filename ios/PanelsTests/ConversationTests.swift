@@ -1053,17 +1053,6 @@ struct StubUploads {
         XCTAssertEqual(prepared.first?.height, 40)
     }
 
-    func testMediaBoxHasItsFinalHeightBeforeThePictureLoads() {
-        let sized = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 1200, height: 800)
-        XCTAssertEqual(sized.mediaBoxHeight(width: 300), 200)
-        let tall = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 800, height: 1600)
-        XCTAssertEqual(tall.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMaximumHeight)
-        let unsized = ConversationBody.Piece(piece: "image", text: nil, fileName: nil)
-        XCTAssertEqual(unsized.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMaximumHeight)
-        let strip = ConversationBody.Piece(piece: "image", text: nil, fileName: nil, width: 100_000, height: 1)
-        XCTAssertEqual(strip.mediaBoxHeight(width: 300), ConversationBody.Piece.mediaBoxMinimumHeight)
-    }
-
     func testHEICPhotoBecomesReadableJPEGBeforeItJoinsTheMessage() async throws {
         let source = try Self.heicPhoto()
         let model = ConversationModel()

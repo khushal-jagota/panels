@@ -57,6 +57,13 @@ struct ConversationTranscriptRow: View {
     @State private var loadingFullDetail = false
     @State private var toolLine = ConversationToolLineMemo()
     @State private var runLine = ConversationRunLineMemo()
+    @State private var pictureSet = PictureSet()
+    @State private var pictureMemo = PictureMemo<PictureSource, MessagePictures>()
+    private struct PictureSource: Equatable { let row: ConversationRow; let conversationID: String?; let baseURL: URL }
+    /// The words, the files and the pictures of this message.
+    private var held: MessagePictures {
+        pictureMemo.read(.init(row: row, conversationID: model.conversationID, baseURL: store.baseURL)) { $0.row.pictures($0.conversationID, baseURL: $0.baseURL) }
+    }
 
     private var body_: ConversationBody? { row.body }
     private var wholeDetail: String? { row.body?.cappedDetailSequence.flatMap { openedRows?.fullOutputs[$0] } }
@@ -78,11 +85,13 @@ struct ConversationTranscriptRow: View {
                     message
                         .environment(\.wholeMessageCopy, copyMessage)
                         .contentShape(Rectangle())
-                        .gesture(CardHold(excludingLinks: true, present: held))
+                        .gesture(CardHold(excludingLinks: true, present: pressed))
                 } else { message }
             }
         }
         .font(ConversationTypography.body)
+        // A link in the words opens the picture of the strip.
+        .environment(\.pictureSet, pictureSet)
     }
 
     private func isOpen(_ step: ConversationRow) -> Binding<Bool> { openedRows?.isOpen(step) ?? .constant(false) }
@@ -90,7 +99,7 @@ struct ConversationTranscriptRow: View {
         UIPasteboard.general.string = row.text
         Haptics.play(.success)
     }
-    private func held() {
+    private func pressed() {
         guard undelivered != nil else { copyMessage(); return }
         Haptics.play(.press)
         undeliveredOpen = true
@@ -427,7 +436,7 @@ struct ConversationTranscriptRow: View {
                          failure: ConversationItemPresentation.sentFailureSentence(body.deliveryFailure), principal: body.recipient)
         } else if let body = row.body, body.isPrompt, !row.own, body.isFromPanels {
             ConversationItemRow(line: ConversationItemPresentation.panelsMessage(memoryPages: body.memoryPages), open: $open) {
-                ConversationItemWords { pieces }
+                ConversationItemWords { piecesWithStrip }
             }
             .accessibilityIdentifier("conversation-panels-message")
         } else if let body = row.body, body.isPrompt, !row.own {
@@ -464,11 +473,9 @@ struct ConversationTranscriptRow: View {
 
     private func stepWords(_ text: String, attachments: [ConversationBody.Piece]) -> some View {
         ConversationItemWords {
-            VStack(alignment: .leading, spacing: 8) {
-                if !text.isEmpty { PanelsMarkdown(source: text, baseURL: store.baseURL, textSize: .compact, chatMedia: true) }
-                ForEach(Array(attachments.enumerated()), id: \.offset) { _, piece in
-                    ConversationMediaTile(.attached(piece, conversationID: model.conversationID))
-                }
+            PicturedMessage(source: .init(pieces: [.init(piece: "text", text: text, fileName: nil)] + attachments, conversationID: model.conversationID, baseURL: store.baseURL),
+                            textSize: .compact, inChat: true) { index in
+                ConversationFileTile(piece: attachments[index - 1], conversationID: model.conversationID)
             }
         }
     }
@@ -490,7 +497,7 @@ struct ConversationTranscriptRow: View {
 
     private func agentMessage(_ line: ConversationItemLine, body: ConversationBody, failure: String?, principal: ConversationBody.Principal?) -> some View {
         let content = VStack(alignment: .leading, spacing: 8) {
-            pieces
+            piecesWithStrip
             if let failure { Text(failure).foregroundStyle(PanelsTheme.Item.system) }
         }
         return VStack(alignment: .leading, spacing: 0) {
@@ -511,55 +518,70 @@ struct ConversationTranscriptRow: View {
         }
     }
 
+    private var piecesWithStrip: some View {
+        VStack(alignment: .leading, spacing: 8) { pieces; strip }
+    }
     @ViewBuilder private var pieces: some View {
         if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil {
             Button("Read message") { Task { await model.loadBody(item, using: store.client) } }
                 .foregroundStyle(PanelsTheme.Item.action)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(row.pieces.enumerated()), id: \.offset) { index, piece in
-                    if piece.piece == "text" {
-                        markdown(piece.text ?? "")
-                    } else {
-                        media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count)
-                    }
-                }
-                if row.pieces.isEmpty, !row.text.isEmpty { markdown(row.text) }
+            VStack(alignment: .leading, spacing: 8) { parts(held.parts) }
+        }
+    }
+
+    private func parts(_ parts: [MessagePictures.Part]) -> some View {
+        ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+            switch part {
+            case .words(let text): markdown(text)
+            case .file(let index): file(index)
             }
+        }
+    }
+
+    /// In a chat the strip runs to the edge of the screen.
+    @ViewBuilder private var strip: some View {
+        let pictures = held.pictures
+        if !pictures.isEmpty {
+            let focus = model.lens == .focus
+            PictureStrip(pictures, in: pictureSet, place: .init(bleed: focus ? PanelsTheme.Focus.threadInset : 0, trailing: row.own,
+                                                                radius: focus ? PanelsTheme.Focus.radius : 10),
+                         refused: refused, preparing: row.messageID != nil && row.messageID == model.preparingOutgoingID)
+                .modifier(OpensPictures(set: pictureSet, pictures: pictures))
         }
     }
 
     @ViewBuilder private var focusMessage: some View {
         let deferred = row.item.map { $0.body?.reference != nil && model.expandedBodies[$0.key] == nil } ?? false
-        let words = !row.own || !row.text.isEmpty || deferred
-        let sentMedia = row.own ? row.pieces.filter { $0.piece != "text" } : []
+        let held = held
+        let files = held.parts.compactMap { if case .file(let index) = $0 { index } else { nil } }
+        let words = deferred || (row.own ? !held.words.isEmpty : !held.parts.isEmpty || held.pictures.isEmpty)
         VStack(alignment: row.own ? .trailing : .leading, spacing: 3) {
             if row.own {
-                ForEach(Array(sentMedia.enumerated()), id: \.offset) { index, piece in
+                strip.modifier(mark(signed: !words && files.isEmpty && !held.pictures.isEmpty))
+                ForEach(files, id: \.self) { index in
                     FocusWidth {
-                        media(piece, index: index)
-                            .frame(maxWidth: piece.isImage ? PanelsTheme.Focus.pictureWidth : .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular))
-                            .modifier(RefusedMedia(refused: refused, picture: piece.isImage, radius: PanelsTheme.Focus.radius))
+                        file(index).clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular))
+                            .modifier(RefusedMedia(refused: refused, picture: false, radius: PanelsTheme.Focus.radius))
                     }
-                    .modifier(mark(signed: !words && index == sentMedia.count - 1))
+                    .modifier(mark(signed: !words && index == files.last))
                 }
                 if row.pieces.isEmpty {
-                    ForEach(Array(row.attachments.enumerated()), id: \.offset) { index, piece in
-                        ConversationAttachmentTile(piece: piece, preparing: row.messageID != nil && row.messageID == model.preparingOutgoingID,
-                                                   focusPicture: true)
-                            .modifier(RefusedMedia(refused: refused, picture: piece.piece == "image", radius: piece.piece == "image" ? PanelsTheme.Focus.radius : 10))
+                    ForEach(Array(row.attachments.enumerated()).filter { $0.element.piece != "image" }, id: \.offset) { index, piece in
+                        ConversationAttachmentTile(piece: piece)
+                            .modifier(RefusedMedia(refused: refused, picture: false, radius: 10))
                             .modifier(mark(signed: !words && index == row.attachments.count - 1))
                     }
                 }
             }
             if words {
                 FocusBubble(own: row.own, refused: refused) {
-                    if row.own && !deferred { markdown(row.text) }
+                    if row.own && !deferred { markdown(held.words) }
                     else { pieces }
                 }
                 .modifier(mark(signed: true))
             }
+            if !row.own, !deferred { strip }
             if let key = row.item?.key, let failure = model.bodyErrors[key] {
                 Text(failure.text).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.failure)
             }
@@ -575,25 +597,12 @@ struct ConversationTranscriptRow: View {
             if row.item?.body?.reference != nil, let item = row.item, model.expandedBodies[item.key] == nil {
                 Button("Read message") { Task { await model.loadBody(item, using: store.client) } }
                 if let failure = model.bodyErrors[item.key] { Text(failure.text).foregroundStyle(PanelsTheme.error).conversationMetadata() }
-            } else if !row.pieces.isEmpty {
-                if row.own {
-                    ForEach(Array(row.pieces.enumerated()).filter { $0.element.piece != "text" }, id: \.offset) { index, piece in
-                        media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count)
-                    }
-                    ForEach(Array(row.pieces.enumerated()).filter { $0.element.piece == "text" }, id: \.offset) { _, piece in
-                        markdown(piece.text ?? "")
-                    }
-                } else {
-                    ForEach(Array(row.pieces.enumerated()), id: \.offset) { index, piece in
-                        if piece.piece == "text" { markdown(piece.text ?? "") }
-                        else { media(piece, index: row.pieces[..<index].filter { $0.piece != "text" }.count) }
-                    }
-                }
             } else {
-                if !row.attachments.isEmpty {
-                    ConversationAttachmentTray(pieces: row.attachments, preparing: row.messageID != nil && row.messageID == model.preparingOutgoingID)
-                }
-                if !row.text.isEmpty { markdown(row.text) }
+                let held = held, files = row.pieces.isEmpty ? row.attachments.filter { $0.piece != "image" } : []
+                if row.own { strip }
+                if !files.isEmpty { ConversationAttachmentTray(pieces: files) }
+                parts(held.parts)
+                if !row.own { strip }
             }
             if !row.own, let note = answerNote ?? row.drawnNote {
                 PanelsSelectableText(note, font: ConversationTypography.metadataFont, color: UIColor(PanelsTheme.faint)).frame(minHeight: 28)
@@ -609,17 +618,15 @@ struct ConversationTranscriptRow: View {
     }
 
     private func markdown(_ source: String) -> some View {
-        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, chatMedia: true, linkedMedia: row.item?.linkedMedia)
+        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, inChat: true, linkedMedia: row.item?.linkedMedia)
     }
-    private func media(_ piece: ConversationBody.Piece, index: Int) -> some View {
-        ConversationMediaTile(.attached(piece, conversationID: model.conversationID,
-                                        sent: row.attachments.indices.contains(index) ? row.attachments[index] : nil),
-                              nearbyOnly: model.lens == .focus && !row.own)
+    @ViewBuilder private func file(_ index: Int) -> some View {
+        if row.pieces.indices.contains(index) { ConversationFileTile(piece: row.pieces[index], conversationID: model.conversationID) }
     }
 }
 
 /// A refused picture is at half strength. It and a refused file have the outline of the bubble.
-private struct RefusedMedia: ViewModifier {
+struct RefusedMedia: ViewModifier {
     let refused: Bool
     let picture: Bool
     let radius: CGFloat

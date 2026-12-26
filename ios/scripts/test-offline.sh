@@ -16,7 +16,7 @@ cp ios/Panels/Features/More/Connections/ConnectionsModels.swift ios/Panels/Featu
 cp ios/Panels/Features/Chief/ChiefAPI.swift ios/Panels/Features/Ticket/Networking/TicketAPI.swift ios/Panels/Features/Ticket/Models/TicketLifecycle.swift ios/Panels/Features/Ticket/Logic/TicketPresentation.swift ios/Panels/Features/Ticket/Logic/TicketDecisionState.swift "$build/Sources/Panels/"
 cp ios/Panels/Features/Orchestrator/RecapAPI.swift ios/Panels/Features/Orchestrator/Logic/WorkerGroups.swift ios/Panels/Features/Orchestrator/Logic/ManagerRetirement.swift ios/Panels/Features/Artifacts/Logic/ArtifactMarkdown.swift "$build/Sources/Panels/"
 cp ios/Panels/App/AppRoute.swift ios/Panels/App/AppEntry.swift ios/Panels/App/FirstConnection/FirstConnection.swift ios/Panels/App/FirstConnection/ConnectLink.swift ios/Panels/Features/Avatars/AvatarCatalog.swift ios/Panels/Features/Machines/WorkMove.swift "$build/Sources/Panels/"
-cp ios/Panels/Models/ProposalCardModels.swift ios/Panels/Features/ProposalCard/SealedFrame.swift ios/Panels/Features/ProposalCard/Logic/*.swift "$build/Sources/Panels/"
+cp ios/Panels/Models/ProposalCardModels.swift ios/Panels/Features/ProposalCard/SealedFrame.swift ios/Panels/Features/ProposalCard/Logic/*.swift ios/Panels/Features/Pictures/Logic/*.swift "$build/Sources/Panels/"
 # The model keeps the measured replies. Their real type needs UIKit.
 echo 'struct FocusReplyLayouts {}' > "$build/Sources/Panels/FocusReplyLayouts.swift"
 cp ios/PanelsTests/CurrentHomeStub.swift ios/PanelsTests/ProposalCardTests.swift ios/PanelsTests/WorkingCrewsTests.swift "$build/Tests/PanelsTests/"

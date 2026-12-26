@@ -42,6 +42,7 @@ import WebKit
     @ObservationIgnored private var isWholePage = false
     @ObservationIgnored private let page: SealedPage
     @ObservationIgnored fileprivate let home: URL
+    @ObservationIgnored private let pictures: PictureSet?
     @ObservationIgnored private let door = Door()
     @ObservationIgnored private var files: Set<String> = []
     @ObservationIgnored private var theme: SealedPage.Theme?
@@ -57,8 +58,9 @@ import WebKit
     private static let pageDoor = "sealedPage"
     fileprivate static let touchDoor = "sealedTouch"
 
-    /// A part gives its address, and then it loads in its turn.
-    init(page: SealedPage, home: URL, address: String? = nil, windowHeight: Double? = nil) {
+    /// A part gives its address, and then it loads in its turn. A design gives the pictures that a press in it opens.
+    init(page: SealedPage, home: URL, address: String? = nil, windowHeight: Double? = nil, pictures: PictureSet? = nil) {
+        self.pictures = pictures
         self.page = page; self.home = home; self.address = address; self.windowHeight = windowHeight
         expected = address.flatMap(LiveHTMLHeights.last) ?? Self.partHeight
         isShown = address == nil
@@ -173,6 +175,7 @@ import WebKit
     fileprivate func hear(_ message: SealedPage.Message) {
         switch message {
         case .ready: answered = true; settle()
+        case .picture(let at): if let pictures, pictures.pictures.indices.contains(at) { pictures.opened = at }
         case .close: isFull?.wrappedValue = false
         case .answers(let answers):
             guard let answersScope else { return }
