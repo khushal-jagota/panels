@@ -66,7 +66,6 @@ struct GoogleSetupDraft: Codable, Equatable {
     static let notApproved = "You did not approve. Nothing changed."
     static let outOfTime = "The sign-in ran out of time."
     static let notFinished = "The service did not finish the sign-in."
-    static let googleSteps = 4
     /// The same words as on the web.
     static let otherAccountTitle = "A different account is connected"
     static func otherAccountLine(connected: String?, stopped: String?) -> String {
@@ -82,7 +81,7 @@ struct GoogleSetupDraft: Codable, Equatable {
     private(set) var problem: String?
     private(set) var setup: ConnectionSetup?
     private(set) var setupFailure: String?
-    private(set) var step = 0
+    private var savedStep = 0
     /// The person types this code on the page of GitHub.
     private(set) var code: (text: String, page: URL)?
     /// Each new code starts the wait again.
@@ -106,7 +105,7 @@ struct GoogleSetupDraft: Codable, Equatable {
     private func choose() {
         way = Self.ways(request).first ?? .key
         if needsWays || [.key, .google, .ownSetup, .github].contains(way) { phase = .loading }
-        if way == .google, let draft = GoogleSetupDraft.read(draftKey, in: defaults) { step = draft.step; client = draft.values }
+        if way == .google, let draft = GoogleSetupDraft.read(draftKey, in: defaults) { savedStep = draft.step; client = draft.values }
     }
 
     /// The ways that the sheet can offer, the best one first. A stopped account keeps its own way.
@@ -191,8 +190,16 @@ struct GoogleSetupDraft: Codable, Equatable {
     }
     func makeNewSetup() { makesNewSetup = true; problem = nil }
     var showsGoogleSteps: Bool { way == .google && setup != nil && savedSetups.isEmpty }
+    var steps: [ConnectionSetup.Step] { setup?.steps ?? [] }
+    /// The home can have fewer steps than the draft on the phone knew.
+    var step: Int { min(savedStep, max(0, steps.count - 1)) }
+    /// Why nobody can make a setup here. Then there are no steps.
+    var setupProblem: String? {
+        guard let setup, steps.isEmpty else { return nil }
+        return setup.setupProblem ?? "Update Regular Staff on your home first. Then connect \(request.name) here."
+    }
     func move(to next: Int) {
-        step = min(max(0, next), Self.googleSteps - 1); problem = nil
+        savedStep = min(max(0, next), max(0, steps.count - 1)); problem = nil
         saveDraft()
     }
     private func saveDraft() {

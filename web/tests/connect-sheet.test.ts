@@ -16,7 +16,7 @@ it("says which account came back", async () => {
 
 async function comesBack(account_id: string, title: string, line: string): Promise<void> {
   const answers: Record<string, unknown> = {
-    "/api/connections/services/slack/setup": { service: "slack", key_ways: [], client_fields: [], return_address: "", saved_setups: [] },
+    "/api/connections/services/slack/setup": { service: "slack", key_ways: [], client_fields: [], return_address: "", steps: [], setup_problem: null, saved_setups: [] },
     "/api/connections/sign-ins": { attempt_id: "a1", sign_in_url: "https://service.example", expires_at: 1e12 },
     "/api/connections/sign-ins/a1": { attempt_id: "a1", state: "connected", account_id },
     "/api/connections": { accounts: [{ account_id: "own", name: "sam@example.com" }, { account_id: "new", name: "eve@example.com" }], cloud_accounts: [] }
@@ -33,3 +33,37 @@ async function comesBack(account_id: string, title: string, line: string): Promi
   await expect.poll(() => document.querySelector("[data-connect-sheet] .hero > span:last-child")?.textContent).toBe(line);
   await unmount(sheet);
 }
+
+// Risk: the person cannot follow the steps to the end, or the sheet shows a step without its address or its boxes.
+it("leads through the steps of the home to the sign-in", async () => {
+  const step = { page: null, copy: null, after_copy: null, fields: false, help: null };
+  const field = { key: "clientId", label: "Client ID", input_type: "text", required: true, secret: false, placeholder: null, description: null };
+  const setup = { service: "gmail", key_ways: [], client_fields: [field], return_address: "https://home.example/back", saved_setups: [], setup_problem: null, steps: [
+    { ...step, text: "Press **Open**.", page: { label: "Open Google", address: "https://service.example/" }, help: "Wrong account?" },
+    { ...step, text: "Paste this:", copy: "https://home.example/back", after_copy: "Leave **that** empty." },
+    { ...step, text: "Copy to here.", fields: true },
+    { ...step, text: "Sign in." }
+  ] };
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(setup), { status: 200, headers: { "content-type": "application/json" } })));
+  const sheet = mount(ConnectSheetWithQueryClient, { target: document.body });
+  flushSync();
+  connectService({ service: "gmail", name: "Gmail" });
+  const shown = () => document.querySelector("[data-connect-sheet] .step");
+  const last = () => [...document.querySelectorAll<HTMLButtonElement>("[data-connect-sheet] .between button")].at(-1)!;
+  await expect.poll(() => shown()?.querySelector("p")?.textContent).toBe("Press Open.");
+  expect(shown()!.querySelector("b")!.textContent).toBe("Open");
+  expect(shown()!.querySelector("a")!.href).toBe("https://service.example/");
+  expect(shown()!.textContent).toContain("Wrong account?");
+  last().click();
+  await expect.poll(() => shown()?.textContent).toContain("https://home.example/back");
+  expect(shown()!.textContent).toContain("Leave that empty.");
+  last().click();
+  await expect.poll(() => shown()?.querySelector("input")).toBeTruthy();
+  const input = shown()!.querySelector("input")!;
+  input.value = "invented-id";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  last().click();
+  await expect.poll(() => last().textContent).toBe("Sign in with Google");
+  expect(last().disabled).toBe(false);
+  await unmount(sheet);
+}, 15_000);
