@@ -68,6 +68,8 @@ import {
   createServiceFileRoute,
   createSignInReturnRoute,
 } from '../connections/routes.ts';
+import { DraftProposals } from '../draft_proposals/index.ts';
+import { draft_proposal_routes } from '../draft_proposals/routes.ts';
 import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
 import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
 import { refresh_route } from '../agent_accounts/routes.ts';
@@ -130,6 +132,7 @@ export class ServerServices {
     (value, stop) => value.close(stop),
     (value) => value.settled(),
   );
+  private draft_proposals?: DraftProposals;
   readonly recorded_usage_windows = new RecordedUsageWindows();
   readonly areas = createAreasRuntime(() => [
     new RecordedUsageResources(this.recorded_usage_windows),
@@ -406,9 +409,12 @@ export class ServerServices {
                   database.read((sql) => cloud_is_on(sql) || fly_accounts(sql).length > 0),
               }),
             },
+            options.createConnector,
           )
         : undefined;
     this.connections.own(connections);
+    this.draft_proposals =
+      connections && new DraftProposals(database, connections, () => clock.nowUnix());
     if (connections && options.createMemory)
       this.memory_sources.own(
         new MemorySources({ database, connections, now: () => clock.nowUnix() }),
@@ -615,6 +621,12 @@ export class ServerServices {
           ? [{ prefix: '/api', routes: create_command_approval_routes(command_approvals) }]
           : []),
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
+        {
+          prefix: '/api',
+          routes: draft_proposal_routes(
+            connections ? { proposals: this.draft_proposals!, drafts: connections.drafts } : null,
+          ),
+        },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {
@@ -723,6 +735,7 @@ export class ServerServices {
         if (!admitted) return;
         uploads.recover_and_cleanup();
         await clean_proposal_files();
+        this.draft_proposals?.catch_up();
       });
       void this.attachment_cleanup_work
         .catch((error) => {
@@ -843,6 +856,7 @@ export class ServerServices {
         await background.start();
         background_ready();
         this.connections.value?.start_checks();
+        this.draft_proposals?.catch_up();
         this.cloud_setup.value?.start();
         this.command_approvals.value?.start();
         if (this.runs_the_agents()) {

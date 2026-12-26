@@ -20,10 +20,10 @@ On an Apple Silicon Mac, the Regular Staff app can set up the home with no termi
 
 ## Install with one command
 
-The server release carries its own Node. The command needs only Python 3.11.8 or newer, which Ubuntu 24.04 and Debian 13 have. The Mac requires macOS 15 or newer.
-Linux requires x86_64, an active systemd user manager, and 5 GB of free disk.
-An install needs the 1 GiB that the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
-On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. It turns on lingering just before the installation. If the system does not allow that, setup gives the command for it.
+The server release carries its own Node. The command needs only Python 3.11.8 or newer. The Mac requires macOS 15 or newer.
+Linux requires x86_64, glibc 2.39 or newer, and an active systemd user manager. The name of the system stops nobody. We test Ubuntu 24.04 and 26.04, Debian 13, Fedora 44 and 45, and Mint 22. On a system that is not one of these and is not built on one of these Ubuntu or Debian versions, setup says that we did not test it, and goes on.
+An install needs free disk of 1 GiB, which the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
+On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. The installer turns on lingering before it writes anything. If the system does not allow that, setup gives the command for it.
 
 Mac release jobs use bundled tools, resolved provider CLI directories, common user bins, and standard system directories.
 The bundled Node directory precedes provider directories.
@@ -111,8 +111,8 @@ step 4 below for you. Run it as root, or with sudo:
 curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
 ```
 
-The server must run a Linux distribution that the release supports, today Debian 13 or
-Ubuntu 24.04. The script makes a `panels` user with lingering and installs the home as that
+The server must have glibc 2.39 and Python 3.11.8 or newer, for example Debian 13 or Ubuntu 24.04.
+A server without `apt-get`, such as Fedora, must also have `git` and cron already. The script makes a `panels` user with lingering and installs the home as that
 user. If that user cannot run `git`, the script installs it from the distribution's own packages.
 It installs Tailscale with Tailscale's own script and runs `tailscale up`. Open the sign-in
 address that it prints, and sign in as the owner.
@@ -275,7 +275,7 @@ echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/serve
 
 | Answer | Meaning |
 |---|---|
-| `homes` | Each home of this account: folder, service, address and state. The state is `on`, `off`, `partly` or `moved`. A damaged home is left out, with its reason on stderr. |
+| `homes` | Each home of this account: folder, service, address and state. The state is `on`, `off`, `partly` or `moved`. A damaged home is left out, with its reason on stderr. `removals` names each removal beside the usual folders that is not at its end. `finish_removal` ends it. |
 | `off` | The home is off. |
 | `on` | The home answers at `address`. |
 | `refused` | Nothing changed. `reason` says why and what to do. |
@@ -287,6 +287,44 @@ echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/serve
 - Turn off refuses a home in a folder that a person chose. Both refuse a home that moved to another computer.
 - Turn off stops only the machine code that works for this home. A second home and a machine that works for a home elsewhere go on.
 - The install command turns on a home that is off.
+
+## Look at the work, and remove the home
+
+The same program looks at the work on this computer, and removes a home. There is no button yet.
+
+```sh
+echo "{\"command\":\"look_at_work\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"remove\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"finish_removal\",\"root\":\"$HOME/.local/share/panels-home\"}" | <program of the home, or of a newer package>
+```
+
+**Look** changes nothing. It prints one line `work_part` as soon as each count is ready, and then one line `work` with all of them. The counts are `open_tickets`, `running_agents`, `other_machines` and `folders`. A part has a `count`, or `failed` with the reason. Never read `failed` as zero. With many folders this can take minutes. Ctrl-C stops it. `folders` counts code that is not on its remote and files in folders without Git. It does not count the notes of Managers and The Boss.
+
+**Remove** has these steps:
+
+1. It checks all that can refuse. A refusal changes nothing.
+2. It turns the home off, with proof.
+3. It writes `home-removal.json` in the home's folder: all that belongs to this home outside that folder, each with its proof.
+4. It signs out the agent accounts that a person added to this home.
+5. It renames the folder to `<folder>.removing`. **This is the point of no return.** Before it, the home is whole and can start again, and a new try is `remove`. After it, a new try is `finish_removal`, and it goes on to the end.
+6. It deletes what the list names and what still has its proof, and then all in the folder but the program and the list.
+7. It renames the folder to `<folder>.removed` and answers `removed`. The caller then deletes that folder.
+
+| Answer | Meaning |
+|---|---|
+| `removed` | Delete `folder`. `left` names each thing that stays, with its reason. |
+| `refused` | Nothing changed. |
+| `not_finished` | `reason` says if the home still can start. `try_again` names the request that goes on: `remove` before the rename, `finish_removal` after it. |
+
+- **`remove` means the home that is there now.** `finish_removal` only ends a removal that passed the rename. A person can install or restore a home in the same folder while an old removal is not at its end. `finish_removal` never touches that home, and leaves and names each thing outside that this home can use. `remove` refuses there until the old removal is at its end. For a removal that `list` names in `removals`, always send `finish_removal`.
+- It refuses while a disk or another folder is mounted inside the home, and names it, because the deletion would go into it.
+- If it stops after the sign-out and before the rename, the home can start, but the added agent accounts can need a new sign-in.
+- A home with a broken program, or one without this command: send the request to the program of a newer unpacked package. `root` names the home.
+- It refuses while an update or a move runs, and for a home that moved. It also refuses a home whose machine code is in another folder, as after a move back.
+- It never follows a link out of the folder. A file without proof stays, and `left` names it.
+- The agents, their own sign-ins, Git, Tailscale and "stay on after logout" stay. So do backups in another folder.
+- On Linux, the files of an administrator in `/etc` stay. `panels_keep_running.sh --remove <account>` deletes them.
+- In Tailscale, only the entries for the port of this home go.
 
 ## Stop, restart, and backup
 

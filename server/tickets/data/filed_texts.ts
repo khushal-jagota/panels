@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
+import { draft_words, take_draft } from '../../draft_proposals/filing.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { agent_of, keep_writers } from '../../files/page_writers.ts';
 import type { SentFiles, Ticket } from '../contracts.ts';
@@ -16,14 +17,16 @@ import { move_links } from '../logic/proposal_parts/linked_files.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
 import { is_html, LONG_TEXT, shown_kind } from '../logic/proposal_parts/content.ts';
 import {
+  is_draft,
+  design_of,
   is_one_text,
   shape_of,
+  worker_designs,
   type FiledFile,
   type FiledHtml,
   type FiledParts,
   type ProposalCard,
   type ProposalStructure,
-  type StageDesign,
 } from '../logic/proposal_parts/contracts.ts';
 import {
   agent_text,
@@ -32,8 +35,10 @@ import {
   named_files,
   read_filing,
 } from '../logic/proposal_parts/filing.ts';
+import { parts_not_drawn } from '../logic/proposal_parts/settings.ts';
 import { gating_field } from '../logic/rules/stages.ts';
 import { plain_text } from '../logic/proposal_parts/plain_text.ts';
+import { read_stage_design } from '../../worker_types/stage_designs.ts';
 import type { StageDefinition, WorkflowDefinition } from '../../worker_types/contracts.ts';
 
 export interface FiledText {
@@ -152,7 +157,11 @@ export function filed_texts_for_agents(
       },
     });
     result[field] = {
-      text: text_links(ticket, field, text),
+      text: text_links(
+        ticket,
+        field,
+        is_draft(stage) ? text.slice(0, -36) + draft_words(sql, ticket.id, field) : text,
+      ),
       edited_at: filed.edited_at,
       html,
     };
@@ -170,23 +179,30 @@ export function filed_card(
   field: string,
 ): { readonly card: ProposalCard; readonly editable_text: string } | null {
   const stage = stage_of_field(ticket.workflow, field);
-  if (!stage || (!stage.structure && !stage.design)) return null;
+  const design = stage ? design_of(stage) : null;
+  if (!stage || (!stage.structure && !design)) return null;
   const structure = shape_of(stage);
-  const design = (stage.design as StageDesign | undefined) ?? null;
   if (is_one_text(structure) && !design) return null;
   const filed = read_filed_texts(sql, ticket.id).get(field);
   if (!filed || !is_current(ticket, field, filed)) return null;
   const links = addresses(ticket.id, filed);
   const sizes = new Map(filed.files.map((f) => [f.path, f.byte_count]));
+  const values = filed_values(structure, filed.text);
+  const message = is_draft(stage) ? structure.at(-1)! : null;
   return {
     card: {
-      structure,
+      // The web draws the message itself. The phone shows its words.
+      structure: message ? [...structure.slice(0, -1), { ...message, kind: 'text' }] : structure,
       design: design && 'html' in design ? { html: design_address(design.html) } : design,
-      values: card_values(structure, filed_values(structure, filed.text), {
-        text: (value) => text_links(ticket, field, value),
-        address: (path) => links.get(path) ?? '',
-        byte_count: (path) => sizes.get(path) ?? 0,
-      }),
+      values: card_values(
+        structure,
+        message ? { ...values, [message.id]: draft_words(sql, ticket.id, field) } : values,
+        {
+          text: (value) => text_links(ticket, field, value),
+          address: (path) => links.get(path) ?? '',
+          byte_count: (path) => sizes.get(path) ?? 0,
+        },
+      ),
       edited_at: filed.edited_at,
     },
     editable_text: editable_text(structure, filed.text),
@@ -319,8 +335,23 @@ export function keep_filed_text(
     },
   });
   if (filing.refusal !== null) throw new PlannerError('validation', filing.refusal);
+  const design = worker_designs(o.stage) ? design_of(o.stage) : null;
+  const html = design && 'html' in design ? read_stage_design(tx, design.html) : null;
+  const not_drawn = html === null ? [] : parts_not_drawn(html, structure, filing.values);
+  if (not_drawn.length)
+    throw new PlannerError(
+      'validation',
+      `Not filed. Your design does not show ${not_drawn.join(', ')}, so the Reviewer would not see it. A mark in a comment, or in a section that this proposal does not show, does not count. Correct the HTML, or leave the part out of the text.`,
+    );
   const key = [o.ticket_id, field];
-  if (is_one_text(structure) && !o.stage.design && !named.size) {
+  const message = is_draft(o.stage) ? structure.at(-1)! : null;
+  const words =
+    message &&
+    take_draft(tx, {
+      ...{ ticket_id: o.ticket_id, field },
+      text: filing.values[message.id] as string,
+    });
+  if (is_one_text(structure) && !message && !design_of(o.stage) && !named.size) {
     if (last) tx.run('DELETE FROM ticket_filed_texts WHERE ticket_id=? AND field=?', key);
     return { plain: open_text_links(o.ticket_id, filing.text), parts: null };
   }
@@ -329,7 +360,7 @@ export function keep_filed_text(
   tx.run(
     `INSERT INTO ticket_filed_texts(ticket_id,field,filed_text,plain_sha256,edited_at) VALUES(?,?,?,'',?)
      ON CONFLICT DO UPDATE SET filed_text=excluded.filed_text,edited_at=excluded.edited_at`,
-    [...key, filing.text, o.edited_at ?? null],
+    [...key, message ? filing.text.trimEnd() : filing.text, o.edited_at ?? null],
   );
   const stays = new Set(filing.parts?.kept);
   for (const path of named_files(
@@ -377,7 +408,11 @@ export function keep_filed_text(
   const links = addresses(o.ticket_id, read_filed_texts(tx, o.ticket_id).get(field)!);
   const plain = open_text_links(
     o.ticket_id,
-    plain_text(structure, filing.values, (path) => links.get(path)!),
+    plain_text(
+      structure,
+      message ? { ...filing.values, [message.id]: words! } : filing.values,
+      (path) => links.get(path)!,
+    ),
   );
   tx.run('UPDATE ticket_filed_texts SET plain_sha256=? WHERE ticket_id=? AND field=?', [
     sha256(plain),

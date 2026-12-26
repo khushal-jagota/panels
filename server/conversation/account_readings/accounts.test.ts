@@ -332,4 +332,53 @@ test('a backend without figures shows only when it reports usage and is signed i
     windows: [{ used_percent: 40 }],
     failure: { reason: 'not signed in' },
   });
+
+  // An answer without figures keeps the last ones of this login, and it is no failure.
+  const none = { ...figures(0, '2026-12-02T10:00:00Z'), windows: [] };
+  state.keep_vps_model_list(signed_in);
+  state.keep_usage_result(none, HOME_MACHINE_ID, claude, account);
+  expect(accounts()).toMatchObject([{ windows: [{ used_percent: 40 }], failure: null }]);
+
+  // Risk: a machine without a login for an added account shows the account a second time.
+  const id = database.write((tx) => {
+    forget(tx, { account_id: claude });
+    add_first_accounts(tx, 0);
+    for (const machine_id of [HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID]) {
+      seed_machine_lease(tx, machine_id);
+      const key = { machine_id, backend_key: claude, account_id: claude };
+      const abilities = { can_sign_in: true, reports_allowance_usage: true };
+      keep_abilities(tx, key, abilities, read_account(tx, key).source);
+    }
+    return add_account(tx, { program: claude, name: 'Work', now: 1 }).account_id;
+  });
+  const answer = (machine_id: string, result: Parameters<typeof keep_allowance>[2]) =>
+    database.write((tx) =>
+      keep_allowance(tx, { machine_id, backend_key: claude, account_id: id }, result),
+    );
+  const nobody = { account_label: null, account_detail: null };
+  const no_login = { ...failed, outcome: 'unauthenticated' as const, account: nobody };
+  answer(HOME_MACHINE_ID, no_login);
+  answer(ORIGINAL_MAC_MACHINE_ID, no_login);
+  expect(accounts()).toMatchObject([
+    { account_names: ['Work'], windows: [], failure: { reason: 'not signed in' } },
+  ]);
+  database.write((tx) =>
+    keep_card(
+      tx,
+      { machine_id: HOME_MACHINE_ID, backend_key: claude, account_id: id },
+      { snapshot: signed_in },
+    ),
+  );
+  answer(HOME_MACHINE_ID, { ...none, account });
+  for (const other of [no_login, { ...failed, outcome: 'unavailable' as const, account: nobody }]) {
+    answer(ORIGINAL_MAC_MACHINE_ID, other);
+    expect(accounts()).toMatchObject([
+      { account_label: account.account_label, windows: [], failure: null },
+    ]);
+  }
+  // A real failure still shows, and it names no age of figures that are not there.
+  answer(HOME_MACHINE_ID, { ...failed, account });
+  expect(accounts()).toMatchObject([
+    { observed_at: null, failure: { reason: 'the provider did not answer' } },
+  ]);
 });

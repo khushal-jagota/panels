@@ -14,7 +14,7 @@ export type VoiceCaptureState =
   | { phase: "idle"; startError?: "denied" | "unavailable" }
   | { phase: "recording"; elapsedMs: number; levels?: readonly number[] }
   | { phase: "transcribing"; keptMs: number }
-  | { phase: "failed"; keptMs: number; reason: string; canRetry: boolean };
+  | { phase: "failed"; keptMs: number; reason: string };
 
 export type VoiceTranscriptionBody = { audio: string; media_type: string };
 
@@ -22,18 +22,14 @@ export type VoiceTranscriptionResult = {
   transcript: string;
 };
 
-/** The server refuses the same recording again: too large, an unknown sound format, or no key. */
-const FINAL_REFUSAL_STATUSES = [413, 422, 501];
 /** After an error the recorder can still hand over its sound and stop. Wait this long for that. */
 const RECORDER_ERROR_WAIT_MS = 1_000;
 /** A recorder that is asked to stop hands over its sound first, and a long recording can need a moment. */
 const RECORDER_STOP_WAIT_MS = 5_000;
 
 export class VoiceTranscriptionError extends Error {
-  readonly canRetry: boolean;
-  constructor(message: string, canRetry = true) {
+  constructor(message: string) {
     super(message);
-    this.canRetry = canRetry;
     this.name = "VoiceTranscriptionError";
   }
 }
@@ -82,13 +78,13 @@ export async function postVoiceTranscription(
 
 function failureFrom(raw: string, status: number): VoiceTranscriptionError {
   const message = serverError(raw).message ?? `The server answered ${status}.`;
-  return new VoiceTranscriptionError(message, !FINAL_REFUSAL_STATUSES.includes(status));
+  return new VoiceTranscriptionError(message);
 }
 
-export function voiceFailureText(failure: { reason: string; canRetry: boolean }): string {
+export function voiceFailureText(failure: { reason: string }): string {
   const reason = failure.reason.charAt(0).toUpperCase() + failure.reason.slice(1);
   const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`;
-  return `Transcription failed. ${sentence}${failure.canRetry ? " The recording is kept." : ""}`;
+  return `Transcription failed. ${sentence} The recording is kept.`;
 }
 
 /** One space joins them. After a closed code block a space would open the block again. */
@@ -415,18 +411,19 @@ export function createVoiceCapture(
       };
       const answer = await deps.transcribe(body, controller.signal);
       if (controller.signal.aborted) return;
+      const words = answer.transcript.trim();
+      if (words === "") throw new VoiceTranscriptionError("No speech heard.");
       abort = null;
       kept = null;
       setState({ phase: "idle" });
-      options.onTranscript(answer.transcript.trim());
+      options.onTranscript(words);
     } catch (error) {
       if (controller.signal.aborted) return;
       abort = null;
       setState({
         phase: "failed",
         keptMs: holding.keptMs,
-        reason: errorMessage(error),
-        canRetry: !(error instanceof VoiceTranscriptionError) || error.canRetry
+        reason: errorMessage(error)
       });
     }
   }
@@ -462,7 +459,7 @@ export function createVoiceCapture(
   }
 
   function retry(): void {
-    if (state.phase !== "failed" || !state.canRetry || kept === null) return;
+    if (state.phase !== "failed" || kept === null) return;
     setState({ phase: "transcribing", keptMs: kept.keptMs });
     void transcribeKept();
   }
@@ -483,7 +480,7 @@ export function createVoiceCapture(
     restore: (recording, reason) => {
       if (state.phase !== "idle") return;
       kept = recording;
-      setState({ phase: "failed", keptMs: recording.keptMs, reason, canRetry: true });
+      setState({ phase: "failed", keptMs: recording.keptMs, reason });
     }
   };
 }

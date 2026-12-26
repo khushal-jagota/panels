@@ -14,12 +14,14 @@ struct ModelListStatus: View {
     let backend: String
     let selected: TicketBackend?
     @Environment(AppStore.self) private var store
+    private var removed: String? { store.agentAccounts?.removedName(PickerRow.account(backend)) }
 
     var body: some View {
         switch ModelListNote.of(loaded: read.loaded && catalog.value != nil, failed: read.error(catalog) != nil, selected: selected) {
         case .loading: RingSpinner("Loading models…")
         case .unavailable:
-            if !backend.isEmpty { Text("\(store.backendLabel(backend)) is unavailable on this machine.") }
+            if let removed { Text("The account \"\(removed)\" was removed.") }
+            else if !backend.isEmpty { Text("\(store.backendLabel(PickerRow.program(backend))) is unavailable on this machine.") }
             else if catalog.value?.pickerChoices().isEmpty != false { Text("No backends available on this machine.") }
         case nil: EmptyView()
         }
@@ -44,20 +46,59 @@ struct ModelChoiceSections: View {
     @Binding var picks: ModelChoice
     /// The agent that is saved now, which shows even when it is not installed.
     let saved: String?
+    /// The name of the machine that the list is for.
+    var machine = "this machine"
     var locked = false
+    /// The rows that a locked conversation can still take: the other accounts of its program.
+    var unlockedProgram: String?
+    /// The conversation lost its account, so the rows show also with one account left.
+    var needsAccount = false
+    /// Said below the list, when the pick is only for the next conversation.
+    var note: String?
+    var useTitle: String?
+    /// A Worker type has no account of its own.
+    var byAccount = true
     var canUse = true
     var saveError: String?
     let use: (TicketBackend) -> Void
     @Environment(AppStore.self) private var store
-    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved) ?? [] }
+    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, byAccount: byAccount) ?? [] }
+    private var listsAccounts: Bool { needsAccount || backends.contains { $0.account != nil } }
+
+    private func pick(_ row: String) { picks.selectBackend(row, in: backends); Haptics.play(.selection) }
+
+    private func accountRow(_ entry: TicketBackend) -> some View {
+        let refused = entry.account.flatMap { _ in entry.accountRefusal(machine: machine) }
+        let off = !entry.selectable || (locked && entry.backendKey != unlockedProgram && entry.id != picks.backend)
+        return Button { pick(entry.id) } label: {
+            HStack(spacing: PanelsTheme.Space.md) {
+                ConversationBackendMark(backend: entry.backendKey).accessibilityLabel(entry.label(in: store.drivers))
+                let name = Text(entry.account?.name ?? entry.label(in: store.drivers))
+                let detail = (refused ?? entry.account?.cachedUsage?.leftText()).map {
+                    Text($0).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                }
+                // A long name or reason, or a large text size, puts the detail below the name.
+                ViewThatFits(in: .horizontal) {
+                    HStack { name.lineLimit(1); Spacer(); detail?.lineLimit(1) }
+                    VStack(alignment: .leading, spacing: 2) { name; detail }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent).opacity(entry.id == picks.backend ? 1 : 0).accessibilityHidden(true)
+            }.contentShape(Rectangle())
+        }
+        .foregroundStyle(off ? PanelsTheme.faint : PanelsTheme.text).disabled(off)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(entry.id == picks.backend ? .isSelected : [])
+        .accessibilityIdentifier("model-account.\(entry.id)")
+    }
 
     var body: some View {
         let selected = backends.first { $0.id == picks.backend }, efforts = picks.efforts(in: selected)
         let choice = picks.picked(in: selected), error = read.error(catalog)
         Section {
             ModelListStatus(catalog: catalog, read: read, backend: picks.backend, selected: selected)
-            if read.loaded && !backends.isEmpty {
-                Picker("Backend", selection: Binding(get: { picks.backend }, set: { picks.selectBackend($0, in: backends); Haptics.play(.selection) })) {
+            if read.loaded && listsAccounts {
+                ForEach(backends, content: accountRow)
+            } else if read.loaded && !backends.isEmpty {
+                Picker("Backend", selection: Binding(get: { picks.backend }, set: { pick($0) })) {
                     if selected == nil { Text("Choose a backend").tag(picks.backend) }
                     ForEach(backends) { entry in
                         let name = entry.label(in: store.drivers)
@@ -77,6 +118,11 @@ struct ModelChoiceSections: View {
                     .foregroundStyle(PanelsTheme.text)
             } else { Text("Backend") }
         }
+        if let note {
+            Text(note).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                .accessibilityIdentifier("model-account-note")
+        }
         Section(quiet: "Model") {
             if selected?.selectable == false, let reason = selected?.readiness?.reason {
                 Text(reason).foregroundStyle(PanelsTheme.faint)
@@ -91,7 +137,7 @@ struct ModelChoiceSections: View {
         if let error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
         if let saveError { Text(saveError).textSelection(.enabled).foregroundStyle(PanelsTheme.error).accessibilityIdentifier("sheet-error") }
         Button { if let selected { use(selected) } } label: {
-            Text("Use \(choice?.name ?? "model")\(picks.effort.isEmpty ? "" : ", " + picks.effort)").frame(maxWidth: .infinity, minHeight: 44)
+            Text(useTitle ?? "Use \(choice?.name ?? "model")\(picks.effort.isEmpty ? "" : ", " + picks.effort)").frame(maxWidth: .infinity, minHeight: 44)
         }.listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(!picks.usable(in: selected) || !canUse)
             .accessibilityIdentifier("model-use")
     }
@@ -103,8 +149,9 @@ struct ModelListLoading: ViewModifier {
     @Binding var read: ModelListRead
     @Binding var picks: ModelChoice
     let saved: String?
+    var byAccount = true
     let start: ([TicketBackend]) -> ModelChoice
-    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved) ?? [] }
+    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, byAccount: byAccount) ?? [] }
 
     private func seed() {
         guard read.loaded, catalog.value != nil else { return }

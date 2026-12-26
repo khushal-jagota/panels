@@ -37,6 +37,17 @@ struct ConnectionButtonStyle: ButtonStyle {
     }
 }
 
+struct SheetCloseButton: View {
+    let close: () -> Void
+    var body: some View {
+        Button(action: close) {
+            Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(PanelsTheme.muted)
+                .frame(width: 30, height: 30).background(PanelsTheme.Item.control, in: Circle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("Close")
+    }
+}
+
 struct SignInAgainKey: View {
     let name: String
     let action: () -> Void

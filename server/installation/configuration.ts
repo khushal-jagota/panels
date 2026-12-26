@@ -22,3 +22,5 @@ export const HOME_LOCK_WAIT_SECONDS = 5;
 export const UPDATE_START_SECONDS = 60;
 /** After its machine code stopped, an agent that hangs in the system gets this long. */
 export const AGENT_STOP_TIMEOUT_SECONDS = 60;
+/** Tailscale answers from its own service on this computer. */
+export const TAILSCALE_COMMAND_SECONDS = 20;

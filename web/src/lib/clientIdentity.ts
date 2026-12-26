@@ -124,9 +124,11 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
   const updateWrite = local && !["GET", "HEAD", "OPTIONS"].includes(method)
     && !is_body_read(method, path.split("?")[0])
     && !path.startsWith("/api/updates") && !path.startsWith("/api/executor/");
-  // A destructive confirmation belongs to this interaction only. Never hold
-  // a Ticket deletion for later or replay it after an update refusal.
+  // A destructive confirmation or a press on Send belongs to this interaction only. Never hold
+  // one for later or replay it after an update refusal.
   const ticketDelete = updateWrite && method === "DELETE" && /^\/api\/tickets\/[^/?]+$/.test(path.split("?")[0]);
+  const messageSend = updateWrite && /^\/api\/tickets\/[^/?]+\/drafts\//.test(path);
+  const thisPressOnly = ticketDelete || messageSend;
   const signInWrite = updateWrite && isSignInWrite(method, path);
   const refuseSignIn = () => Response.json({ error: {
     code: "update_in_progress", message: "Wait for the update to finish, then try again."
@@ -139,8 +141,8 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
   try {
     for (;;) {
       if (updateWrite && (get(updatePause).blocked || isUpdateScreenReplacement())) {
-        if (ticketDelete) return Response.json({ error: {
-          code: "update_in_progress", message: "Wait for the update to finish before you delete a task."
+        if (thisPressOnly) return Response.json({ error: {
+          code: "update_in_progress", message: ticketDelete ? "Wait for the update to finish before you delete a task." : "Wait for the update to finish, then press again. Nothing was sent."
         } }, { status: 503 });
         if (signInWrite) return refuseSignIn();
         if (keepable) retained ??= await retainRefusedWrite(input, init);
@@ -152,7 +154,7 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
       const refusal = updateWrite ? await updateRefusal(response) : null;
       if (refusal === null) return response;
       noteUpdateRefusal(refusal);
-      if (ticketDelete) return response;
+      if (thisPressOnly) return response;
       if (signInWrite) return refuseSignIn();
       if (keepable) retained = await retainRefusedWrite(input, init);
       await waitForUpdateWrites(init.signal);

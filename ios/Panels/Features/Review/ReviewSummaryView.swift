@@ -22,9 +22,11 @@ struct ReviewSummaryView: View {
                     Text(unavailable ? "Unavailable." : summary.headline).textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .bold)
                         .foregroundStyle(PanelsTheme.Web.strong)
                         .accessibilityIdentifier("review.summary.headline")
-                    Text(unavailable ? "Review can’t load right now." : summary.detail).textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .semibold)
-                        .foregroundStyle(PanelsTheme.Web.heroMuted).padding(.top, 2)
-                        .accessibilityIdentifier("review.summary.detail")
+                    if let detail = unavailable ? "Review can’t load right now." : summary.detail {
+                        Text(detail).textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .semibold)
+                            .foregroundStyle(PanelsTheme.Web.heroMuted).padding(.top, 2)
+                            .accessibilityIdentifier("review.summary.detail")
+                    }
                     if !unavailable && !summary.passes.isEmpty {
                         HStack(spacing: 12) {
                             ForEach(summary.passes, id: \.self) { pass in

@@ -147,6 +147,17 @@ export function createConnectionRoutes(
       );
       return { told: true };
     });
+    app.post('/connections/drafts', async (request) => {
+      const body = body_of(request);
+      if (!is_record(body.input)) throw invalid('input must be a JSON object.');
+      const { account_id } = active().accounts.find(text(body, 'account'));
+      const { input } = body;
+      return await active().drafts.draft(services.identity(request), {
+        account_id,
+        tool: text(body, 'tool'),
+        input,
+      });
+    });
     app.post('/connections/files', async (request) => {
       const body = body_of(request);
       if (typeof body.base64 !== 'string') throw invalid('base64 is required.');

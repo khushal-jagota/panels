@@ -4,7 +4,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { connection_paths, CONNECTIONS_KEY_FILE, saved_logins_open } from './vault.ts';
 
-export { mark_restored } from './restored.ts';
+export { mark_before_restore, mark_restored } from './restored.ts';
 
 /** True if a restore can keep the logins of this home, because its own key opens them. */
 export function live_logins_work(database_path: string): boolean {

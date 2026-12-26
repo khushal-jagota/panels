@@ -11,8 +11,9 @@ import {
   stage_before,
 } from '../../tickets/logic/rules/rounds.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
-import { shape_of } from '../../tickets/logic/proposal_parts/contracts.ts';
+import { shape_of, worker_designs } from '../../tickets/logic/proposal_parts/contracts.ts';
 import {
+  card_instructions,
   change_instructions,
   filing_instructions,
 } from '../../tickets/logic/proposal_parts/filing.ts';
@@ -69,6 +70,7 @@ function proposal_help(ticket: Ticket, has_last_text: boolean): string | null {
   return [
     ...(has_last_text ? [change_instructions(structure, stage.gating_field)] : []),
     filing_instructions(structure),
+    ...(worker_designs(stage) ? [card_instructions(!!stage.structure)] : []),
   ].join('\n\n');
 }
 export interface WorkerStepInput {

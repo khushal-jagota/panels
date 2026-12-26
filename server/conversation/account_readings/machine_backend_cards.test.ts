@@ -46,6 +46,7 @@ import { createUsageRoutes } from '../usage/routes.ts';
 import { RecordedUsageWindows } from '../usage/recorded_windows.ts';
 import { RecordedUsageResources } from '../usage/resource_versions.ts';
 import { AntigravityUsageAdapter } from '../../drivers/antigravity/runtime/allowance_usage.ts';
+import { CodexUsageAdapter } from '../../drivers/codex/runtime/allowance_usage.ts';
 import { ClaudeUsageAdapter } from '../../drivers/claude/runtime/allowance_usage.ts';
 const key = parse_backend_instance_id('codex');
 const snapshot: BackendSnapshot = {
@@ -524,6 +525,34 @@ test('machine allowance outcomes stay distinct and an unsupported backend never 
       windows: [],
     }).outcome,
   ).toBe('unsupported');
+  // An account that nobody used has no reset time. Only a readable answer counts as "no figures".
+  const claude_answers = (rate_limits: unknown) =>
+    new ClaudeUsageAdapter({
+      read_usage: async () => ({ rate_limits_available: true, rate_limits }),
+      now: () => new Date(),
+    }).refresh();
+  const codex_answers = (primary: unknown) =>
+    new CodexUsageAdapter({
+      executable_path: () => '/fake/codex',
+      read_codex_rate_limits: async () => JSON.stringify({ rateLimits: { primary } }),
+      now: () => new Date(),
+    }).refresh();
+  const unused = { usedPercent: 0, windowDurationMins: 300 };
+  for (const answer of [
+    claude_answers({ five_hour: { utilization: 0, resets_at: null }, seven_day: null }),
+    claude_answers({ limits: [{ group: 'session', percent: 0 }] }),
+    codex_answers({ ...unused, resetsAt: null }),
+    codex_answers(null),
+  ])
+    expect(await answer).toMatchObject({ outcome: 'succeeded', windows: [] });
+  for (const answer of [
+    claude_answers({}),
+    claude_answers({ five_hour: { utilization: 0, resets_at: 'soon' } }),
+    claude_answers({ five_hour: { resets_at: null } }),
+    codex_answers({ ...unused, windowDurationMins: 1, resetsAt: 1_800_000_000 }),
+    codex_answers('soon'),
+  ])
+    expect(await answer).toMatchObject({ outcome: 'failed' });
   const database = fixture();
   const state = new BackendStateStore(database);
   state.keep_successful_usage(usage(17), ORIGINAL_MAC_MACHINE_ID, no_account, key);
@@ -1249,24 +1278,27 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         ready: true,
         owns_conversation: () => false,
       }),
-      machine_backends: () => ({
-        available: true,
-        async request(request) {
-          if (request.operation === 'capabilities')
-            return {
-              can_sign_in: false,
-              reports_allowance_usage: request.backend_key !== silent_key,
-            };
-          if (request.operation !== 'refresh_usage') return {};
-          usage_asked.push(request.account_id ?? request.backend_key);
-          if (request.backend_key === key) {
-            await codex_answer;
-            throw new Error('Codex did not answer');
-          }
-          const allowance_usage = sources.get(request.backend_key)!;
-          return run_backend_request(request, { allowance_usage, status: {} as never });
-        },
-      }),
+      machine_backends: (id) =>
+        id !== machine_id
+          ? null
+          : {
+              available: true,
+              async request(request) {
+                if (request.operation === 'capabilities')
+                  return {
+                    can_sign_in: false,
+                    reports_allowance_usage: request.backend_key !== silent_key,
+                  };
+                if (request.operation !== 'refresh_usage') return {};
+                usage_asked.push(request.account_id ?? request.backend_key);
+                if (request.backend_key === key) {
+                  await codex_answer;
+                  throw new Error('Codex did not answer');
+                }
+                const allowance_usage = sources.get(request.backend_key)!;
+                return run_backend_request(request, { allowance_usage, status: {} as never });
+              },
+            },
     };
     const usage_runtime: UsageHttpRuntime = {
       conversation_runtime_available: true,
@@ -1295,6 +1327,11 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       },
     );
     try {
+      // Risk: on a new installation, Refresh finds no program until a page reads the programs.
+      await app.inject({ method: 'POST', url: '/api/conversation/usage/refresh' });
+      await vi.waitFor(() => expect(state.usage_refresh.view().members).toEqual([]));
+      expect(usage_asked).toEqual([key, claude_key, antigravity_key]);
+      usage_asked.length = 0;
       const refreshed = await app.inject({
         method: 'POST',
         url: `/api/conversation/backends/refresh?machine_id=${machine_id}`,

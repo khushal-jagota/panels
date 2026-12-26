@@ -82,6 +82,8 @@ export type PendingTicketProposal = {
   body: string;
   /** Present when the proposal has parts. `body` is then the same proposal as plain text. */
   card?: import("../../../server/tickets/logic/proposal_parts/contracts.ts").ProposalCard;
+  /** The ID of the message that the User sends from the card. `queries.draftProposal` holds it. */
+  draft?: string;
   proposed_by: string;
   created_at: number;
   proposal_id: number;
@@ -176,6 +178,8 @@ export type TicketFieldApproval = {
   method: "explicit_accept" | "auto_accept" | "sent_back" | "failed" | "unknown";
   principal: Principal | null;
   display_label: string;
+  /** The approval of a message. With `said_sent`, only the User said that it went out. */
+  outcome?: "sent" | "said_sent";
   sent_back?: { copies_due?: true; files_without_copy?: string[] };
 };
 

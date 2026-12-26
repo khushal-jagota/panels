@@ -35,6 +35,9 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'keys/requests/service.ts': /^server\/core\/server_services\.ts$/,
   'keys/routes.ts': /^server\/areas\.ts$/,
   'keys/requests/data.ts': /^server\/areas\.ts$/,
+  'drafts/index.ts': null,
+  'drafts/data.ts': /^server\/areas\.ts$/,
+  'testing/stand_in_door.ts': /^server\/draft_proposals\/testing\//,
   'cards/data.ts': /^server\/areas\.ts$/,
   'copies.ts': /^server\/(?:app\.ts$|cloud\/data\.ts$|executor\/app_transport\.ts$|machines\/)/,
   'request.ts': /^server\/executor\/machine\/ipc\//,
@@ -117,7 +120,7 @@ export function native_style_findings(diff: string): Finding[] {
       add('Keep Python path, integer and whitespace compatibility at the executor wire boundary.');
     if (goes_around_connections(path, text, imported))
       add(
-        'Go through Connections: run or use in service.ts, SavedKeys in keys/index.ts, waiting.ts, connected.ts or home_files.ts.',
+        'Go through Connections: run or use in service.ts, drafts/index.ts, SavedKeys in keys/index.ts, waiting.ts, connected.ts or home_files.ts.',
       );
     if (fake_python_error_name.test(text))
       add('Use native error classes instead of Python error-name assignments or branches.');

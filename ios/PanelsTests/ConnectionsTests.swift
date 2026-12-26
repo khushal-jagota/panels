@@ -246,6 +246,38 @@ final class ConnectionsTests: XCTestCase {
         XCTAssertEqual(shown(#"{"\u00e9":"1","e\u0301":"2"}"#).count, 2)
     }
 
+    // Risk: the card hides a character of the command, or its answer is one that the home does not take.
+    func testACommandCardShowsItsTextAndAllowsOnlyThatCommand() throws {
+        func card(_ runs: String, _ state: String) throws -> ConversationBody {
+            let json = #"{"kind":"connection_card","card_id":"cc2","state":"\#(state)","words":{"title":"Let Regular Staff run the command “Check”","line":"If the command changes, it asks again.","detail":"It runs with full access.","settled":null},"delivery":null,"card":{"type":"command","approval_id":"a1","runs":"\#(runs)","name":"Check","text":"echo \u202Ehi","secret_names":[],"place":null,"counts_later":false,"accounts":[]}}"#
+            return try APIClient.decoder().decode(ConversationBody.self, from: Data(json.utf8))
+        }
+        let waiting = try card("command", "pending")
+        XCTAssertTrue(waiting.isConnectionAsk)
+        XCTAssertEqual(waiting.card?.text, "echo \u{202E}hi")
+        XCTAssertEqual(waiting.connectionPermission?.options.map(\.label), ["Allow this command", "No"])
+        XCTAssertEqual(waiting.connectionPermission?.options.map(\.optionId), ["allow_command", "decline"])
+        XCTAssertEqual(try card("watch_script", "pending").connectionPermission?.options.first?.label, "Allow this script")
+        XCTAssertTrue(try card("command", "allowed_once").took("allow_command"))
+        XCTAssertFalse(try card("command", "canceled").took("allow_command"))
+        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
+        XCTAssertEqual(try APIClient.decoder().decode(ConversationBody.self, from: encoder.encode(waiting)), waiting)
+    }
+
+    // Risk: a command that opens a preview shows without the line of Regular Staff.
+    func testACommandThatOpensAPreviewSaysWhatThePreviewCanDo() {
+        for command in ["panels preview register --ticket t_one --port 4000", "panels --output json preview --json register --port 4000",
+                        #""/home/me/Regular Staff/panels" "preview" register --port 4000"#, "cd app && PORT=1 panels preview \\\n  register --port 4000",
+                        "port=`panels preview prepare`", #"echo "$(panels preview prepare)""#, #"["bash","-lc","cd app && panels preview prepare"]"#,
+                        #"bash -lc "panels --name 'a b' preview prepare""#, #"pan""els preview pre\pare"#] {
+            XCTAssertNotNil(CommandNote.of(command), command)
+        }
+        for command in ["npm run preview", "panels preview show --ticket t_one", "panels preview show; npm run prepare",
+                        #"panels ticket propose --message "The preview is ready to register""#, "[ -f preview ] && npm run prepare"] {
+            XCTAssertNil(CommandNote.of(command), command)
+        }
+    }
+
     func testACardOfAnUnknownTypeShowsTheWordsOfTheHomeAndTakesNoAnswer() throws {
         let card = #"{"kind":"connection_card","card_id":"cc1","state":"pending","words":{"title":"Needs a new thing","line":"Later","detail":null,"settled":null},"delivery":null,"card":{"type":"not_yet_made","reason":{"deep":1}}}"#
         let ask = try APIClient.decoder().decode(ViewPendingAsk.self, from: Data(#"{"kind":"connection_card","card":\#(card)}"#.utf8))

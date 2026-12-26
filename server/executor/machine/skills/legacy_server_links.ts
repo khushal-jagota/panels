@@ -47,6 +47,18 @@ export function account_skill_homes(
       : [],
   );
 }
+/** The folders that our drivers made in the homes of the agents. */
+export function account_driver_folders(environment: Readonly<NodeJS.ProcessEnv>): string[] {
+  const account_home = environment.HOME || homedir();
+  return BUILT_IN_MANIFESTS.flatMap(({ manifest: { home } }) =>
+    (home?.driver_folders ?? []).map((name) =>
+      join(
+        home_path(home!, environment, account_home, { unset: '||', expand_configured: true }),
+        name,
+      ),
+    ),
+  );
+}
 function stat(path: string) {
   try {
     return lstatSync(native_path_bytes(path));

@@ -9,7 +9,7 @@ extension APIClient {
 
     func setReviewer(_ ticket: TicketDetail, stage: String, reviewer: Principal?, note: String? = nil) async throws {
         guard let plan = ticket.stageReviewers, plan.keys.contains(stage) else {
-            throw APIError(status: 0, message: "Refresh the Worker to load its review plan.")
+            throw APIError(status: 0, message: "Refresh the task to load its review plan.")
         }
         struct Body: Encodable {
             let stage_reviewers: [String: Principal?]
@@ -26,16 +26,26 @@ extension APIClient {
         _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: change)
     }
 
-    func setTicketWorkerConfiguration(_ id: String, backend: String, model: String?, effort: String?) async throws {
+    func setTicketWorkerConfiguration(_ id: String, backend: String, model: String?, effort: String?, account: String? = nil) async throws {
         // An explicit null resets a previous override to the backend default.
         var body: [String: String?] = ["employee_backend": backend]
         body["employee_launch_model"] = .some(model)
         body["employee_launch_reasoning_effort"] = .some(effort)
+        // The home keeps the saved account when the body names none.
+        if let account { body["employee_account_id"] = .some(account) }
         _ = try await ticketWrite("/api/tickets/\(id)/employee-configuration", method: "PUT", body: body)
     }
 
     /// `rerun` names a command, so a late press cannot restart the Worker of the next stage.
-    func restartWorker(_ id: String, rerun: Bool = false) async throws {
+    /// `choice` is the whole choice for the new conversation, when a person took another account.
+    func restartWorker(_ id: String, rerun: Bool = false, choice: EmployeeConfiguration? = nil) async throws {
+        if let choice {
+            var body: [String: String?] = ["employee_backend": choice.employeeBackend, "employee_launch_model": choice.employeeLaunchModel]
+            body["employee_launch_reasoning_effort"] = .some(choice.employeeLaunchReasoningEffort)
+            if let account = choice.employeeAccountId { body["employee_account_id"] = .some(account) }
+            _ = try await ticketWrite("/api/tickets/\(id)/restart-worker", method: "POST", body: body)
+            return
+        }
         _ = try await ticketWrite("/api/tickets/\(id)/restart-worker", method: "POST", body: rerun ? ["rerun_command": true] : [:])
     }
 
@@ -73,13 +83,19 @@ extension APIClient {
     }
 }
 
+struct TicketCommandApproval: Decodable, Sendable { let card: ConversationBody? }
+
 /// Document reads use bounded server resources. Command preflights keep APIClient.ticket.
 enum TicketResources {
     static func detail(_ id: String) -> ResourceRegistration<TicketRead> {
         ResourceRegistration(key: "/api/tickets/\(id)/workspace", discardOnFailure: {
             let message = ($0 as? APIError)?.message
-            return message?.hasPrefix("Broken Worker:") == true || message?.hasPrefix("Broken Ticket:") == true
+            return ["Broken task:", "Broken Worker:", "Broken Ticket:"].contains { message?.hasPrefix($0) == true }
         })
+    }
+    /// The question for a command of this Ticket, or none.
+    static func commandApproval(_ id: String) -> ResourceRegistration<TicketCommandApproval> {
+        ResourceRegistration(key: "/api/command-approvals/tickets/\(id)", versioned: false)
     }
     /// A home that does not know this read, or that loses it, shows no row.
     static func code(_ id: String) -> ResourceRegistration<TicketCode> {
@@ -103,7 +119,7 @@ extension APIClient {
             let data = try await deletionResponse(request)
             let preview = try Self.decoder().decode(TicketDeletionPreview.self, from: data)
             if reason == .check {
-                return .refused("The Worker still exists. No second delete request was sent.")
+                return .refused("The task still exists. No second request was sent.")
             }
             return .confirm(preview, changed: reason == .changed)
         } catch {
@@ -112,7 +128,7 @@ extension APIClient {
             if let failure = error as? DeletionFailure { return .refused(failure.message) }
             if let error = error as? APIError, !error.homeDidNotAnswer { return .refused(error.message) }
             if reason == .changed {
-                return .refused("Regular Staff could not check the changed Worker. No second delete request was sent.")
+                return .refused("Regular Staff could not check the changed task. No second request was sent.")
             }
             return .refused("Check your connection and try again. No delete request was sent.")
         }

@@ -26,6 +26,8 @@ export interface DriverManifest {
      * the real program: an agent that skips our skills can stay silent.
      */
     readonly skills: { readonly directory: string; readonly form: SkillForm };
+    /** Folders in it that only our driver makes. They stay after a home is removed, and it names them. */
+    readonly driver_folders?: readonly string[];
     /** The provider behaves differently when the variable names the default path than when unset. */
     readonly leave_default_unset?: boolean;
     /** Each other folder setting that the login needs, with its folder below the home. */

@@ -68,26 +68,72 @@ struct ConversationModelSheet: View {
     private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(owner, machineID: model.presentedMachineId) }
     @State private var read = ModelListRead()
     @State private var picks = ModelChoice()
+    @State private var action = SheetAction()
     private var locked: Bool { model.conversationID != nil }
+    private var saved: EmployeeConfiguration? { store.savedChoice(owner) }
+    /// The row of the open conversation.
+    private var presentRow: String {
+        guard let program = model.backendKey else { return "" }
+        return catalog.value?.row(program, account: model.accountID, in: store.agentAccounts) ?? program
+    }
+    /// Another account of the same program waits for the next conversation. Without the account of
+    /// the open one, an older home cannot tell them apart.
+    private var canSaveNext: Bool { locked && owner.savesNextAccount && model.accountID != nil }
+    /// The account of the open conversation is gone, perhaps with one account left. Then the rows
+    /// still show, because a person must choose one.
+    private var lostAccount: Bool {
+        guard canSaveNext, let program = model.backendKey, let list = catalog.value else { return false }
+        return list.card(program, account: model.accountID, in: store.agentAccounts) == nil
+    }
+    private var savesNext: Bool { canSaveNext && !picks.backend.isEmpty && picks.backend != presentRow }
+    private var nextNote: String? {
+        guard savesNext, let accounts = store.agentAccounts, let program = model.backendKey,
+              let next = catalog.value?.pickerChoices(saved: program).first(where: { $0.id == picks.backend })?.account?.name ?? accounts.of(program).first?.name else { return nil }
+        let stays = accounts.removedName(model.accountID) == nil ? accounts.shownName(model.accountID, of: program) : nil
+        return (stays.map { "This conversation stays on \($0). " } ?? "") + "The next one uses \(next)."
+    }
 
     private func start(_ backends: [TicketBackend]) -> ModelChoice {
-        let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
-        // A chosen agent stays. Without one, the sheet starts on an agent that can be picked.
-        let card = locked ? nil : backends.first { $0.id == current && (model.backendKey != nil || $0.selectable) }
-            ?? backends.first(where: \.selectable)
-        let backend = locked ? model.backendKey ?? "" : card?.id ?? ""
-        let sameBackend = backend == model.backendKey
-        return ModelChoice(backend: backend, model: (sameBackend ? model.selectedModel : nil) ?? "",
-                           effort: (sameBackend ? model.reasoningEffort : nil) ?? card?.defaultReasoningEffort ?? "")
+        if locked {
+            guard let program = model.backendKey else { return ModelChoice() }
+            // The sheet opens on the account that waits, as the line above the message box says.
+            if canSaveNext, let saved, saved.employeeBackend == program, let next = saved.employeeAccountId, next != model.accountID,
+               let row = catalog.value?.row(program, account: next, in: store.agentAccounts), backends.contains(where: { $0.id == row }) {
+                return ModelChoice(backend: row, model: saved.employeeLaunchModel ?? "", effort: saved.employeeLaunchReasoningEffort ?? "")
+            }
+            return ModelChoice(backend: presentRow, model: model.selectedModel ?? "", effort: model.reasoningEffort ?? "")
+        }
+        let chosen = model.backendKey.map {
+            EmployeeConfiguration(employeeBackend: $0, employeeLaunchModel: model.selectedModel, employeeLaunchReasoningEffort: model.reasoningEffort, employeeAccountId: model.accountID)
+        }
+        return catalog.value?.newConversationStart(chosen: chosen, saved: saved, standard: DriverCatalog.composerBackend(nil, in: store.drivers),
+                                                   known: store.agentAccounts, cards: backends) ?? ModelChoice()
     }
+
+    private func use(_ card: TicketBackend) {
+        guard savesNext, let id = owner.launchDefaultsID else {
+            let replaced = model.accountID ?? saved?.employeeAccountId
+            let program = (model.accountID == nil ? saved?.employeeBackend : model.backendKey) ?? card.backendKey
+            model.choose(picks, on: card, account: card.accountToSend(replacing: replaced, of: program, in: store.agentAccounts))
+            Haptics.play(.success); return dismiss()
+        }
+        let client = store.client
+        let next = EmployeeConfiguration(employeeBackend: card.backendKey, employeeLaunchModel: picks.model,
+                                         employeeLaunchReasoningEffort: picks.effort.isEmpty ? nil : picks.effort,
+                                         employeeAccountId: card.account?.accountId ?? card.backendKey)
+        action.start({
+            try await client.saveNextConversation(next, for: id)
+            await store.refreshSavedChoice(owner)
+        }, onSuccess: { dismiss() })
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: model.backendKey, locked: locked,
-                                    canUse: !locked || picks.backend == model.backendKey) { card in
-                    model.choose(picks, on: card)
-                    Haptics.play(.success); dismiss()
-                }
+                ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: model.backendKey, machine: store.machineName(model.presentedMachineId),
+                                    locked: locked, unlockedProgram: canSaveNext ? model.backendKey : nil, needsAccount: lostAccount, note: nextNote,
+                                    useTitle: savesNext ? "Save for the next conversation" : nil,
+                                    canUse: !action.busy && (!locked || savesNext || picks.backend == presentRow), saveError: action.error, use: use)
             }.panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
                 .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, saved: model.backendKey, start: start))

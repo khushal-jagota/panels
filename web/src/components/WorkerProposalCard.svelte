@@ -31,6 +31,10 @@
   import CeilingPicker from "./CeilingPicker.svelte";
   import { card_of_text } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
+  import DraftMessage from "./drafts/DraftMessage.svelte";
+  import DraftSending from "./drafts/DraftSending.svelte";
+  import { afterSend } from "../lib/drafts/afterSend";
+  import { draftSending } from "../lib/drafts/draftSending.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import { noteWithAnswers } from "../lib/htmlAnswers";
   import { answersIn, forgetAnswers, proposalAnswers } from "../lib/htmlAnswersKept.svelte";
@@ -154,7 +158,10 @@
   let approvesDirectly = $derived(finalApproval || nextCeiling === "done");
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
-  const locked = $derived(disabled || busy || resolved || !!waitingDecision);
+  /** Send and its result, for a message that the User sends from here. */
+  const sending = $derived(proposal.draft ? draftSending(ticketId, proposal, proposal.draft) : null);
+  const goesOut = $derived(sending?.goesOut ?? false);
+  const locked = $derived(disabled || busy || resolved || !!waitingDecision || goesOut);
   let visibleError = $derived(error ?? decisionFailures.get(decisionKey));
   async function decide(decision: ReviewDecision, submitted: string, moveOn: (waits: boolean) => Promise<unknown>): Promise<void> {
     const key = decisionKey;
@@ -197,6 +204,33 @@
       attachments: attachmentPieces
     }), message, onReturn);
   }
+  let pressedHere = $state(false);
+  async function press(answer: "send" | "went_out" | "not_sent"): Promise<void> {
+    if (!sending || locked || holdDecisions || attachmentReadBusy) return;
+    if (hasAttachments && answer !== "not_sent") {
+      error = { code: "validation", message: "A file in your note goes only with Send back. Remove it first." };
+      return;
+    }
+    error = null;
+    const submitted = note, text = note.text;
+    pressedHere = answer !== "not_sent";
+    if (await sending.press(answer, text) && answer === "went_out") submitted.clearSubmitted(text);
+  }
+  // A press that did not end the proposal gives its note back, also on another device.
+  $effect(() => {
+    const view = sending?.view;
+    if (view?.note && view.state === "sent") { const sent = view.note; untrack(() => note.clearSubmitted(sent)); }
+    if (!view?.note || !["failed", "unknown", "waits"].includes(view.state)) return;
+    const { card_id, note: words } = view;
+    if (firstTime(`panels:draft-note-back:${card_id}:${view.state}`)) untrack(() => { if (!note.text) note.text = words; });
+  });
+  // Review goes on to its next card. What went out from another device stays, as each ended card does.
+  let movedOn = false;
+  $effect(() => {
+    if (!pressedHere || movedOn || !(ended || sending?.view?.state === "sent")) return;
+    movedOn = true;
+    void untrack(() => onAccept(false));
+  });
   // An empty box keeps its height, so the text above it does not move. One with words stays to be read.
   const noteStays = $derived(ended ? untrack(() => Boolean(note.text.trim() || hasAttachments)) : true);
   let revisionSlot = $state<HTMLElement | null>(null);
@@ -247,9 +281,9 @@
   {#if visibleError && !ended}<ErrorLine error={visibleError} />{/if}
 {/snippet}
 
-{#snippet content()}
+{#snippet textPart()}
   {#if !composerOnly && !step}
-  <div class="proposal-prose"><ProposalCard card={proposal.card ?? card_of_text(proposal.body)} /></div>
+  <div class="proposal-prose">{#if proposal.draft}<DraftMessage {ticketId} draftId={proposal.draft} card={proposal.card} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}</div>
   {/if}
   {#if !composerOnly && proposal.command_run}
     <p class="command-run" data-command-run>
@@ -259,9 +293,13 @@
     </p>
   {/if}
   {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context" inert={!!ended}><BriefConfiguration detail={briefDetail} /></div>{/if}
+{/snippet}
+
+{#snippet decisionPart()}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
   {#if answers.count && !made}<div class="answers-go" data-answers-go><p role="status">{answers.count === 1 ? "This answer goes" : `These ${answers.count} answers go`} with your decision:</p><AnswersText text={answers.text} /></div>{/if}
-  <div class="revision" hidden={!!made} style:visibility={noteStays ? undefined : "hidden"} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
+  {#if sending && !made}<DraftSending {sending} />{#if !goesOut && !ended}<p class="after-send" data-after-send>{afterSend(lifecycle, stage, plan, sending.held)}</p>{/if}{/if}
+  <div class="revision" hidden={!!made || goesOut} style:visibility={noteStays ? undefined : "hidden"} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:intakeBusy={attachmentReadBusy}
         attachmentsHidden={commandStage}
@@ -269,7 +307,7 @@
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}
   </div>
-  <div class="actions" data-made={made ? "" : undefined}>
+  <div class="actions" hidden={goesOut && !ended} data-made={made ? "" : undefined}>
     {#if utilityActions}<div class="utilities">{@render utilityActions()}</div>{/if}
     <div class="decision" bind:this={decisionRow} onanimationend={() => decisionRow?.classList.remove("flash")}>
       {#if ended}
@@ -282,10 +320,17 @@
         <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={locked || !canReturn || holds || attachmentReadBusy}
           {...seen.press} onclick={sendItBack}>{@render mark("send_back")}Send back</Button>
       {/if}
+      {#if sending}
+        <!-- No key sends: only a press on this button does. -->
+        {#each sending.choices as choice (choice.answer)}
+          <Button variant={choice.answer === "send" ? "primary" : "secondary"} data-draft={choice.answer} disabled={locked || choice.disabled || holdDecisions || attachmentReadBusy} onclick={() => void press(choice.answer)}>{#if choice.answer === "send"}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M14 2 7.2 8.8M14 2 9.7 14l-2.5-5.2L2 6.3z" /></svg>{/if}{choice.label}</Button>
+        {/each}
+      {:else}
       <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
       <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
         {...seen.press} onkeydown={(event: KeyboardEvent) => { seen.press.onkeydown(event); if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); approved = seen.take(event); openApproval(event.currentTarget as HTMLElement); } }} disabled={locked || holds || attachmentReadBusy || (!finalApproval && !nextCeiling)}
         onclick={approve}>{@render mark("approve")}{approvalWords(finalApproval).action}</Button>
+      {/if}
       {/if}
     </div>
   </div>
@@ -308,11 +353,10 @@
   </div>
   {/if}
   {#if step}
-    <div class="step-content">{@render content()}{@render notices()}</div>
+    <div class="step-content">{@render textPart()}{@render decisionPart()}{@render notices()}</div>
   {:else}
-    {@render content()}
-  {/if}
-  {#if !step}
+    {@render textPart()}
+    {@render decisionPart()}
     {@render picker()}
     {@render notices()}
   {/if}
@@ -333,13 +377,15 @@
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
   .return-unavailable { color:var(--tone-tertiary); font-size:var(--type-small); margin:var(--space-2) 0 0; }
   .revision { margin-top:var(--space-5); min-width:0; }
+  .after-send { margin:var(--space-5) 0 0; font-size:var(--type-small); line-height:18px; color:var(--tone-secondary); }
+  .after-send + .revision { margin-top:var(--space-2); }
   .answers-go { margin:var(--space-5) 0 0; font-size:var(--type-small); line-height:18px; color:var(--tone-tertiary); }
   .answers-go > p { margin:0; }
   .answers-go + .revision { margin-top:var(--space-2); }
   .composer-only > .answers-go { margin-top:0; }
   .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
-  .decision :global(.button:is([data-accept], [data-send-back]) svg) { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .decision :global(.button:is([data-accept], [data-send-back], [data-draft]) svg) { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   .decision :global(.button:is([data-accept], [data-send-back]):hover:not(:disabled)) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); }
   .decision-earlier { grid-column:1 / -1; margin-top:var(--space-5); }
   .decision-line { grid-column:1 / -1; margin:var(--space-3) 0 0; text-align:right; font-size:var(--type-small); line-height:18px; color:var(--tone-secondary); }
@@ -376,9 +422,10 @@
   :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:2; margin-top:0; }
   :is(.worker-proposal, .step-content):has(> .revision) > .actions[data-made] { grid-column:1 / -1; margin-top:var(--space-3); }
   .step-content:has(> .revision) > .actions[data-made] { padding-left:calc(var(--list-inset) - var(--page-card-pad) - var(--border-hairline)); }
-  .revision[hidden] { display:none; }
+  .revision[hidden], .actions[hidden] { display:none; }
   :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
   @media (max-width:720px) {
+    .decision { flex-wrap:wrap; justify-content:flex-end; }
     :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
   }
   /* The picker's own trigger is hidden here, so its empty line must not add height. */

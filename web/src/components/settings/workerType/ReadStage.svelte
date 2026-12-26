@@ -4,6 +4,7 @@
   import PackageSection from "../../packages/PackageSection.svelte";
   import { proposalText } from "../../../lib/packages/proposal";
   import { sampleValues } from "../../../lib/proposalCard/exampleValues";
+  import { design_of } from "../../../../../server/tickets/logic/proposal_parts/contracts.ts";
   import ProposalCard from "../../proposalCard/ProposalCard.svelte";
   import PackageText from "../../packages/PackageText.svelte";
   import StageParts from "./StageParts.svelte";
@@ -17,7 +18,8 @@
   const id = $props.id();
   let open = $state(false);
   /** A package holds the HTML of a card itself, and a card reads its HTML from an address. */
-  const design = $derived(stage?.design && "html" in stage.design ? { html: `data:text/html,${encodeURIComponent(stage.design.html)}` } : stage?.design ?? null);
+  const own = $derived(stage ? design_of(stage) : null);
+  const design = $derived(own && "html" in own ? { html: `data:text/html,${encodeURIComponent(own.html)}` } : own);
   const asked = $derived(stage?.review_questions ?? []);
 </script>
 

@@ -61,13 +61,13 @@ it("keeps a failed note through a reload until Retry or Cancel, and never past t
   await before.note.capture.startRecording();
   before.note.capture.stopRecording();
   await answered();
-  answers[0].reject(new Error("The home is away."));
-  await vi.waitFor(() => expect(before.note.state.phase).toBe("failed"));
+  answers[0].resolve("  ");
+  await vi.waitFor(() => expect(before.note.state).toMatchObject({ phase: "failed", reason: "No speech heard." }));
   await before.keepVoiceNotesForReload();
 
   const after = await page();
   await after.note.start();
-  expect(after.note.state, "a new recording does not replace it").toMatchObject({ phase: "failed", canRetry: true });
+  expect(after.note.state, "a new recording does not replace it").toMatchObject({ phase: "failed" });
   after.note.capture.retry();
   await answered();
   answers[0].resolve("Spoken.");

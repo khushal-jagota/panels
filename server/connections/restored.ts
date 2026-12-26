@@ -1,5 +1,5 @@
-import { rmSync, statSync } from 'node:fs';
-import { chmod, writeFile } from 'node:fs/promises';
+import { existsSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** A restore leaves this file for the next start, because the home does not run during a restore. */
@@ -8,6 +8,20 @@ const RESTORED_MARK = 'restored';
 export async function mark_restored(directory: string): Promise<void> {
   await chmod(directory, 0o700);
   await writeFile(join(directory, RESTORED_MARK), '');
+}
+/**
+ * Before the database is replaced, so a stop right after that leaves the mark. A new computer has no
+ * folder yet, and its database can still hold a draft that went out. Returns the undo.
+ */
+export async function mark_before_restore(directory: string): Promise<() => void> {
+  const had_folder = existsSync(directory);
+  if (!had_folder) await mkdir(directory, { recursive: true, mode: 0o700 });
+  const had_mark = unsettled_restore(directory) !== null;
+  await mark_restored(directory);
+  return () => {
+    if (!had_mark) restore_is_settled(directory);
+    if (!had_folder) rmdirSync(directory);
+  };
 }
 /** The time of a restore whose work is not done, in seconds. */
 export function unsettled_restore(directory: string): number | null {

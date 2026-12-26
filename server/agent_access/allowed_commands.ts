@@ -70,7 +70,7 @@ export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
     'set-schedule',
     'request-run',
   ].map((name) => `measure-source ${name}`),
-  ...['list', 'tools', 'run', 'direct', 'file', 'request', 'result'].map(
+  ...['list', 'tools', 'run', 'direct', 'file', 'draft', 'request', 'result'].map(
     (name) => `service ${name}`,
   ),
   'credential list',

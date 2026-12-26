@@ -10,6 +10,7 @@ const picture = (at: number) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="750"><rect width="600" height="750" fill="hsl(${200 + at * 40} 26% 50%)"/><text x="300" y="390" font-family="sans-serif" font-size="48" fill="#fff" text-anchor="middle">Picture ${at}</text></svg>`;
 const HTML =
   '<small>Sample HTML</small><h1>128</h1><p>The Worker draws this part.</p><input type="range">';
+const SAMPLE_EMAIL = 'To: ann@example.com  \nSubject: Sample email\n\n' + SENTENCES;
 const LONGEST_TEXT = 320;
 
 /** The filed text, and its files by path. */
@@ -30,6 +31,8 @@ export function sample_filing(structure: ProposalStructure): {
       }
       case 'anything':
         return ANYTHING_TEXT;
+      case 'draft':
+        return SAMPLE_EMAIL;
       case 'number':
         return '128';
       case 'choice':

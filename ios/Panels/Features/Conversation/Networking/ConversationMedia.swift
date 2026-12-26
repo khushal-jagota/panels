@@ -6,8 +6,10 @@ final class ConversationMediaFile: Sendable {
     let owned: Bool
     let text: String?
     let fullDownload: URL?
-    init(url: URL, owned: Bool = true, text: String? = nil, fullDownload: URL? = nil) {
-        self.url = url; self.owned = owned; self.text = text; self.fullDownload = fullDownload
+    /// The owner of a file that this one only borrows.
+    private let owner: (any AnyObject & Sendable)?
+    init(url: URL, owned: Bool = true, text: String? = nil, fullDownload: URL? = nil, owner: (any AnyObject & Sendable)? = nil) {
+        self.url = url; self.owned = owned; self.text = text; self.fullDownload = fullDownload; self.owner = owner
     }
     deinit { if owned { try? FileManager.default.removeItem(at: url) } }
 }

@@ -3,17 +3,27 @@ import SwiftUI
 import WebKit
 
 @MainActor @Observable final class SealedFrame {
-    enum Phase { case loading, running, stopped(String) }
+    /// `standard`: a closed design cannot run, and the standard look stands in its place.
+    enum Phase { case loading, running, standard, stopped(String) }
 
     private(set) var phase = Phase.loading
     private(set) var webView: WKWebView?
     private(set) var height: Double?
     /// False while a part has no height yet.
-    private(set) var isShown: Bool
+    private(set) var isShown: Bool { didSet { if isShown, !oldValue { onShown?() } } }
+    @ObservationIgnored var onShown: (() -> Void)?
     /// It stays true at the height of the cut, because a page can measure its own window.
     private var isTall = false
     var isWhole = false
+    /// A person pressed a link to a page that only the web has.
+    var missesPage = false
     private(set) var takesDrag: Bool?
+    private(set) var isClosed = false
+    private(set) var leftOut: SealedPage.LeftOut?
+    /// A closed page asks before it opens another site.
+    var asksToOpen: URL?
+    /// The modes that the page was last read for.
+    @ObservationIgnored private var access: AgentsAskFirst?
     private(set) var attempt = 0
     /// Values and not closures, because a closure of a view holds this frame, and then its HTML never ends.
     @ObservationIgnored var isFull: Binding<Bool>?
@@ -21,6 +31,29 @@ import WebKit
     /// Only a proposal that waits for a decision has somewhere to send answers.
     @ObservationIgnored var answersScope: AnswersScope?
     @ObservationIgnored var answersName = ""
+    /// The buttons that this HTML draws.
+    @ObservationIgnored var presses: ActionPresses?
+    @ObservationIgnored var loadsAtOnce = 1
+
+    /// A live page in a chat: a press on its button can send, or it needs a button that sends.
+    enum AnswersKind: String { case press, form }
+    private(set) var answersKind: AnswersKind?
+    /// What was sent from the page. Its forms show it and take no other answer.
+    var lockedAnswers: [PageAnswers.Field]? {
+        didSet {
+            guard oldValue != lockedAnswers else { return }
+            if lockedAnswers != nil { lock() }
+            else { webView?.callAsyncJavaScript("panelsLock(null, false)", in: nil, in: Self.world) }
+        }
+    }
+    /// A direct press on a button of a question. It and the new answer of the page come on two ways, in any order.
+    @ObservationIgnored private var pressed: (answer: PageAnswers.Press, at: ContinuousClock.Instant)?
+    @ObservationIgnored private var changed: ContinuousClock.Instant?
+    @ObservationIgnored var onAnswers: (() -> Void)?
+
+    /// Off the screen. The page is out of the window, where WebKit stops it, and it keeps its state.
+    private(set) var isAsleep = false
+    private(set) var wakes = 0
 
     /// HTML in a part or a text has a limit to its height. A design is the whole card.
     static let partHeight = 640.0
@@ -35,18 +68,20 @@ import WebKit
     }
 
     @ObservationIgnored private let address: String?
-    @ObservationIgnored private let expected: Double
+    private var expected: Double
     @ObservationIgnored private var turn: LiveHTMLQueue.Turn?
     @ObservationIgnored private var settling: Task<Void, Never>?
     @ObservationIgnored private var grown = (over: 0.0, at: ContinuousClock.now - .seconds(1))
     @ObservationIgnored private var isWholePage = false
     @ObservationIgnored private let page: SealedPage
-    @ObservationIgnored fileprivate let home: URL
+    @ObservationIgnored let home: URL
+    @ObservationIgnored private let pictures: PictureSet?
     @ObservationIgnored private let door = Door()
     @ObservationIgnored private var files: Set<String> = []
     @ObservationIgnored private var theme: SealedPage.Theme?
     @ObservationIgnored private var answered = false
     @ObservationIgnored private var didRestart = false
+    @ObservationIgnored private var asksAnswersKind = false
     @ObservationIgnored private var touched = ContinuousClock.now
     @ObservationIgnored private var shrink: Task<Void, Never>?
 
@@ -57,42 +92,50 @@ import WebKit
     private static let pageDoor = "sealedPage"
     fileprivate static let touchDoor = "sealedTouch"
 
-    /// A part gives its address, and then it loads in its turn.
-    init(page: SealedPage, home: URL, address: String? = nil, windowHeight: Double? = nil) {
+    /// A part gives its address, and then it loads in its turn. A design gives the pictures that a press in it opens.
+    init(page: SealedPage, home: URL, address: String? = nil, windowHeight: Double? = nil, firstHeight: Double = partHeight, pictures: PictureSet? = nil) {
+        self.pictures = pictures
         self.page = page; self.home = home; self.address = address; self.windowHeight = windowHeight
-        expected = address.flatMap(LiveHTMLHeights.last) ?? Self.partHeight
+        expected = address.flatMap(LiveHTMLHeights.last) ?? firstHeight
         isShown = address == nil
         door.frame = self
     }
 
     /// HTML that does not answer would run on, so it leaves the card.
-    func run(title: String, holds: SealedPage.Holds, theme: SealedPage.Theme, files: Set<String> = [], size: Int = 0, read: () async throws -> String) async throws {
+    func run(title: String, holds: SealedPage.Holds, theme: SealedPage.Theme, files: Set<String> = [], size: Int = 0, read: () async throws -> FiledHTML) async throws {
         var limit = Self.answerSeconds
         if webView == nil {
-            guard case .loading = phase else { return }
+            guard !isAsleep, case .loading = phase else { return }
+            access = PageAccess.shared.heard(LocalStore.server(home))
             defer { if webView == nil { turn = nil } }
-            if isPart { turn = try await LiveHTMLQueue.shared.turn(size: size) }
-            let html = try await read()
+            // A page of unknown size can wait for its file, and then the others must not wait for it.
+            let known = isPart && size == 0 ? try await read() : nil
+            if isPart { turn = try await LiveHTMLQueue.shared.turn(size: known?.text.utf8.count ?? size, atOnce: loadsAtOnce) }
+            let filed = if let known { known } else { try await read() }
+            let html = filed.text, isClosed = filed.isClosed
+            self.isClosed = isClosed; leftOut = nil
+            asksAnswersKind = !isClosed && onAnswers != nil && html.contains("data-answers")
             // A long page needs more time before it can answer.
             limit += html.utf8.count / 1_000_000
             isWholePage = holds == .page && SealedPage.isWholePage(html)
-            let document = await page.document(html, title: title, theme: theme, holds: holds == .page && !isWholePage ? .part : holds)
+            let document = await page.document(html, title: title, theme: theme, holds: holds == .page && !isWholePage ? .part : holds, isClosed: isClosed)
             if isPart { try await LiveHTMLQueue.scrollEnds() }
-            let view = try await makeView()
+            let view = try await makeView(isClosed: isClosed)
             try Task.checkCancellation()
+            guard !isAsleep else { return }
             self.files = files; self.theme = theme
             answered = false
             webView = view; phase = .running
             view.loadHTMLString(document, baseURL: nil)
         }
-        while let view = webView {
+        while let view = webView, !isAsleep {
             guard try await hearsAnswer(within: limit) else {
-                if webView === view { stop("did not answer") }
+                if webView === view, !isAsleep { stop("did not answer") }
                 return
             }
             limit = Self.answerSeconds
             try await Task.sleep(for: .seconds(Self.askSeconds))
-            guard webView === view else { return }
+            guard webView === view, !isAsleep else { return }
             // The HTML and the relay share one thread, so the relay is silent when the HTML hangs.
             answered = false
             view.callAsyncJavaScript("return true", in: nil, in: Self.world) { [weak self, weak view] _ in
@@ -105,7 +148,7 @@ import WebKit
     private func hearsAnswer(within limit: Int) async throws -> Bool {
         var seconds = 0
         while !answered {
-            if seconds == limit { return false }
+            if seconds == limit || isAsleep { return false }
             try await Task.sleep(for: .seconds(1))
             #if os(iOS)
             if UIApplication.shared.applicationState != .active { continue }
@@ -115,8 +158,53 @@ import WebKit
         return true
     }
 
+    func sleep() {
+        guard !isAsleep, isFull?.wrappedValue != true else { return }
+        isAsleep = true
+        // A page that still loads keeps the turn from the others.
+        if isShown { webView?.removeFromSuperview() } else { close() }
+    }
+    func wake() {
+        guard isAsleep else { return }
+        isAsleep = false; answered = true; wakes += 1
+    }
+    /// Frees the memory of the page. It loads again at the same height.
+    func close() {
+        guard let webView else { return }
+        let height = placeHeight
+        webView.removeFromSuperview()
+        stop("closed")
+        expected = height; pressed = nil; phase = .loading
+    }
+
+    private func lock() {
+        guard let lockedAnswers else { return }
+        webView?.callAsyncJavaScript("panelsLock(fields, true)", arguments: ["fields": Optional(lockedAnswers).forPage], in: nil, in: Self.world)
+    }
+    /// The last press, once the page has a new answer too.
+    var press: PageAnswers.Press? {
+        guard let pressed, let changed, max(pressed.at.duration(to: .now), changed.duration(to: .now)) < .seconds(1) else { return nil }
+        return pressed.answer
+    }
+
     func runAgain() { didRestart = false; restart() }
     private func restart() { phase = .loading; attempt += 1 }
+    func showStandard() { phase = .standard }
+
+    /// After a change of the modes. The page starts again only when it opens or closes with it.
+    func follow(_ now: AgentsAskFirst?, read: () async throws -> FiledHTML) async {
+        guard let now, now != access else { return }
+        switch phase {
+        case .loading, .stopped: return
+        case .standard: access = now; restart()
+        case .running:
+            let shown = webView
+            guard let html = try? await read(), !Task.isCancelled, webView === shown else { return }
+            access = now
+            guard html.isClosed != isClosed else { return }
+            stop("closed"); answersKind = nil; restart()
+        }
+    }
 
     func show(_ theme: SealedPage.Theme) {
         guard let webView, theme != self.theme else { return }
@@ -131,9 +219,9 @@ import WebKit
 
     func touchBegan() { takesDrag = nil; touched = .now }
 
-    private func makeView() async throws -> WKWebView {
+    private func makeView(isClosed: Bool) async throws -> WKWebView {
         guard let store = WKContentRuleListStore.default(),
-              let blocks = try await store.compileContentRuleList(forIdentifier: "proposal-card-home", encodedContentRuleList: SealedPage.blockList(home: home))
+              let blocks = try await store.compileContentRuleList(forIdentifier: isClosed ? "closed-page" : "proposal-card-home", encodedContentRuleList: SealedPage.blockList(home: home, isClosed: isClosed))
         else { throw CocoaError(.featureUnsupported) }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -172,12 +260,24 @@ import WebKit
 
     fileprivate func hear(_ message: SealedPage.Message) {
         switch message {
-        case .ready: answered = true; settle()
+        case .picture(let at): if let pictures, pictures.pictures.indices.contains(at) { pictures.opened = at }
+        case .ready:
+            answered = true; settle()
+            guard asksAnswersKind else { return }
+            webView?.callAsyncJavaScript("return panelsAnswersKind()", in: nil, in: Self.world) { [weak self] result in
+                guard let self, case .success(let kind) = result else { return }
+                answersKind = (kind as? String).flatMap(AnswersKind.init)
+            }
+        case .press(let answer, let age): pressed = (answer, .now - .milliseconds(age)); onAnswers?()
         case .close: isFull?.wrappedValue = false
+        case .leftOut(let part): if isClosed, leftOut != .scripts { leftOut = part }
         case .answers(let answers):
+            // Nothing goes to the agent from a press alone, so the person reads the words first.
+            if isClosed, onAnswers != nil { answersKind = .form }
+            if lockedAnswers != nil { return lock() }
             guard let answersScope else { return }
             let kept = KeptAnswers.shared.hear(answers, in: answersScope, page: address ?? "design", name: answersName)
-            guard answers.first else { return }
+            guard answers.first else { changed = .now; onAnswers?(); return }
             webView?.callAsyncJavaScript("panelsFill(fields, part)", arguments: ["fields": kept.forPage, "part": answers.part.map { $0 as Any } ?? NSNull()], in: nil, in: Self.world)
         case .height(let height):
             guard isPart else { return fit(height) }
@@ -191,8 +291,16 @@ import WebKit
             if let address { LiveHTMLHeights.keep(address, isTall ? Self.partHeight : height) }
             if isShown { fit(height) } else { self.height = height }
             settle()
+        case .act(var act):
+            // A press on a closed page asks before it does anything.
+            if isClosed { act.isDirect = false; act.isClosed = true }
+            presses?.press(act)
         case .link(let link):
-            if let url = SealedPage.target(of: link, home: home, files: files) {
+            let page = SealedPage.panelsPage(of: link, home: home)
+            if page == .onlyOnTheWeb { missesPage = true; return }
+            let own: URL? = if case .opens(let url) = page { url } else { nil }
+            if let url = own ?? SealedPage.target(of: link, home: home, files: files) {
+                if isClosed, SealedPage.host(url) != SealedPage.host(home) { asksToOpen = url; return }
                 isFull?.wrappedValue = false
                 openURL?(url)
             }
@@ -242,7 +350,7 @@ import WebKit
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         // A new window has no target.
         guard let frame, let target = action.targetFrame, !action.shouldPerformDownload else { return .cancel }
-        return SealedPage.mayLoad(action.request.url, inMainFrame: target.isMainFrame, home: frame.home) ? .allow : .cancel
+        return SealedPage.mayLoad(action.request.url, inMainFrame: target.isMainFrame, home: frame.home, isClosed: frame.isClosed) ? .allow : .cancel
     }
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         response.canShowMIMEType ? .allow : .cancel

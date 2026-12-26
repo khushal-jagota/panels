@@ -9,7 +9,7 @@ enum PageAction: String, Identifiable, Sendable {
         switch self {
         case .copy: "Copy"
         case .copyLink: "Copy link"
-        case .backlog: "Move to backlog"
+        case .backlog: "Save for later"
         case .resume: "Resume"
         case .settle: "Settle"
         case .reopen: "Reopen"
@@ -19,7 +19,7 @@ enum PageAction: String, Identifiable, Sendable {
         case .startingBranch: "Starting branch"
         case .recheckCleanup: "Recheck cleanup"
         case .removeBlocker: "Remove blocker"
-        case .delete: "Delete Worker…"
+        case .delete: "Delete task…"
         case .deleteManager: "Delete…"
         }
     }

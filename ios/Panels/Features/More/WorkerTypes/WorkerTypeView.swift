@@ -22,14 +22,14 @@ struct WorkerTypeView: View {
                     SettingsLink(route: .settingsPage(.skill(record.skillName)), copies: record.skillName) { Text("Generated specialist skill") }
                 }.listRowBackground(PanelsTheme.raised)
             } else {
-                ReadPlaceholder(label: "Reading the Worker type…", error: resource.error) { await load() }
+                ReadPlaceholder(label: "Reading the task type…", error: resource.error) { await load() }
             }
         }
         .listSectionSpacing(.compact)
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: record?.stages.map(\.id))
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: editor.notices)
         .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: editor.removed)
-        .panelsNavigationTitle(InlineMarkdown.label(worker?.label ?? record?.label ?? "Worker type")).panelsScreen()
+        .panelsNavigationTitle(InlineMarkdown.label(TaskTypeName.shown(worker?.label ?? record?.label ?? "Task type"))).panelsScreen()
         .modifier(WorkerTypeReading(workerType: workerType))
         .resourceDemand(workers).resourceDemand(catalog)
         .panelsRefreshable { await load() }
@@ -43,7 +43,7 @@ struct WorkerTypeView: View {
             SettingsModelValue(words: words, backend: configuration.employeeBackend)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }
-        .buttonStyle(.borderless).accessibilityLabel((["Model for new Workers"] + said).joined(separator: ", "))
+        .buttonStyle(.borderless).accessibilityLabel((["Model for new tasks"] + said).joined(separator: ", "))
         .systemCopyText((["Model"] + said).joined(separator: "\n")).accessibilityIdentifier("worker-type-model")
         .sheet(isPresented: $choosingModel) { LaunchModelSheet(.workerType(workerType), saved: configuration) }
     }

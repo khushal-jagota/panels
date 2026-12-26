@@ -9,6 +9,7 @@ import { occurrences, timing } from '../../schedules/logic/timing.ts';
 import { save_ticket } from '../../schedules/tickets.ts';
 import { discover_ticket_model, write_create_ticket } from '../../tickets/routes.ts';
 import type { ActionKind, Holder, Step } from '../contracts.ts';
+import { missing_in_ticket } from '../missing.ts';
 import { day_in, day_word } from '../logic/days.ts';
 
 const ticket_of = (step: Step): Record<string, unknown> => {
@@ -58,6 +59,7 @@ function plan(
 export const create_ticket: ActionKind = {
   fields: ['ticket', 'at', 'zone'],
   texts: (step) => (is_record(step.ticket) ? [step.ticket.title, step.ticket.brief] : []),
+  missing: (sql, step) => missing_in_ticket(sql, ticket_of(step)),
   check(tx, holder, step, now) {
     save_ticket(tx, holder, ticket_of(step), now);
     if ('at' in step || 'zone' in step) daily_at(step);

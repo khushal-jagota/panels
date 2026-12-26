@@ -66,7 +66,7 @@ final class ReviewMessagesTests: XCTestCase {
         let artifact = app.links.matching(NSPredicate(format: "label CONTAINS %@", "proof.html")).firstMatch
         XCTAssertTrue(artifact.waitForExistence(timeout: 5))
         artifact.tap()
-        XCTAssertTrue(app.buttons["Artifact actions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["File actions"].waitForExistence(timeout: 8))
         let viewerReply = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(viewerReply.waitForExistence(timeout: 5))
         XCTAssertEqual(viewerReply.value as? String, "Keep this Review reply", "The viewer's reply is the card's draft")

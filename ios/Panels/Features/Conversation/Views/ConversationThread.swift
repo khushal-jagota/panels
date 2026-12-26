@@ -134,6 +134,8 @@ struct ConversationThread: View {
     }
     private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
     @Environment(AppStore.self) private var store
+    @Environment(PageFrame.self) private var frame: PageFrame?
+    @Environment(\.conversationModels) private var conversationModels
     @Environment(\.screenTextEntry) private var textEntry
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func note(_ row: ConversationRow) -> String? {
@@ -151,7 +153,7 @@ struct ConversationThread: View {
 
     var body: some View {
         let current = model.threadLayout
-        let request = FocusReplyLayouts.Request(sources: current.replySources, baseURL: store.baseURL,
+        let request = FocusReplyLayouts.Request(sources: current.replySources(model.conversationID, baseURL: store.baseURL), baseURL: store.baseURL,
                                                 conversationID: model.conversationID,
                                                 width: threadWidth > 0 ? threadWidth : pageWidth, scale: replyScale)
         // The model keeps them, so a chat that opens again has them at once.
@@ -292,6 +294,7 @@ struct ConversationThread: View {
             scrolledFromTop: { scrolledFromTop = $0 },
             endEditing: { textEntry?.endEditing() },
             drawing: [AnyHashable(model.lens), AnyHashable(model.focusReplies.measuredFor)],
+            place: conversationModels?.place(for: owner), takesOver: frame?.turning == true,
             cell: cell)
             // Messages scroll under the bar and fade into the page there.
             .ignoresSafeArea(.container, edges: .top)
@@ -304,6 +307,7 @@ struct ConversationThread: View {
                 scroll.visibleRowIDs = []
                 model.setVisibleRows([])
                 model.setThreadMoving(false)
+                model.pages.close()
                 model.credentialDrafts.clearSecrets()
                 Task { await model.leaveOpenChat() }
             }

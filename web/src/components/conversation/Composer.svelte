@@ -502,7 +502,7 @@
             title="Stop recording and transcribe"
             onclick={voice.stop}
           ><span class="chat-send-fill" aria-hidden="true"></span></button>
-        {:else if voice.state.phase === "failed" && voice.state.canRetry}
+        {:else if voice.state.phase === "failed"}
           <button
             type="button"
             class="cv-btn cv-btn--primary chat-voice-again"
