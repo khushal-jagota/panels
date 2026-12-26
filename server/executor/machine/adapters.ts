@@ -88,6 +88,8 @@ export interface MachineAdapterHost {
   readonly login_folders: Pick<LoginFolders, 'leave' | 'stay' | 'usage_folders'>;
   /** The program with an account that leaves. Null: its folder goes without a sign-out. */
   account_to_sign_out(account: AddedAccount): MachineDriver | null;
+  /** Ends what the program left running with an account that leaves. It throws if that did not end. */
+  stop_leftover(account: AddedAccount): Promise<void>;
   factory(start: ResolvedConversationStart, launch?: LaunchLease): BackendChildFactory;
   native_skill_home(backend: string, account_id?: string): AccountSkillHome;
 }
@@ -196,6 +198,12 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
       if (can_share_a_login && others.some((other) => can_share_a_login(folder.home!, other)))
         return null;
       return in_folder(driver, folder, false);
+    },
+    async stop_leftover(account) {
+      const folder = login_folders.open_leaving(account);
+      if (folder === null) return;
+      const { executor, host } = in_folder(driver_of(account.program)!, folder, false);
+      await executor.stop_leftover?.(host);
     },
     factory(start, launch) {
       const driver = account(start.backend_key, start.account_id);

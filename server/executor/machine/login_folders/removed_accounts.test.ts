@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -12,6 +12,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { text } from 'node:stream/consumers';
@@ -35,6 +36,7 @@ const LOGIN_FILES: Record<string, readonly string[]> = {
   maki: ['.local/state/maki/auth/openai.json', '.local/state'],
   kimi_code: ['credentials/kimi-code.json', 'credentials'],
   grok_build: ['auth.json'],
+  hermes_agent: ['auth.json', 'shared/nous_auth.json', 'shared'],
 };
 const claude_login = (token: string) =>
   JSON.stringify({ claudeAiOauth: { refreshToken: `invented-${token}` } });
@@ -88,6 +90,7 @@ echo 'Not logged in' >&2; exit 1
     ['maki', 'HOME'],
     ['kimi', 'KIMI_CODE_HOME'],
     ['grok', 'GROK_HOME'],
+    ['hermes', 'HERMES_HOME'],
   ] as const)
     writeFileSync(
       join(bin, name),
@@ -301,7 +304,43 @@ test('a removed account signs out and its login goes, or home hears why not', as
   await links_to_a_login();
   await copies_of_a_login();
   await a_home_that_leaves();
+  await a_process_that_holds_the_login();
 }, 180_000);
+
+async function a_process_that_holds_the_login() {
+  // Only Linux shows the login folder of a process.
+  if (process.platform !== 'linux') return;
+  // Hermes leaves a process with the login after its last chat, also when no sign-out can run.
+  const m = machine();
+  const ids = ['acc_own', 'acc_linked', 'acc_old_number'];
+  const at = ids.map((id) => m.login('hermes_agent', id, false));
+  writeFileSync(join(m.root, 'of-the-person'), OF_THE_PERSON);
+  symlinkSync(join(m.root, 'of-the-person'), join(at[1]!, 'auth.json'));
+  const processes: ChildProcess[] = [];
+  for (const [index, folder] of at.entries()) {
+    const script = `${index === 0 ? 'trap "" TERM; ' : ''}echo ready; exec /bin/sleep 600`;
+    // The last number belongs to the Hermes of the person now.
+    const HERMES_HOME = index === 2 ? join(m.root, '.hermes') : folder;
+    const child = spawn('/bin/sh', ['-c', script], {
+      env: { HERMES_HOME },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    onTestFinished(() => void child.kill('SIGKILL'));
+    await once(child.stdout, 'data');
+    writeFileSync(join(folder, 'gateway.pid'), JSON.stringify({ pid: child.pid }));
+    processes.push(child);
+  }
+  for (const id of ids) m.removed.add(`hermes_agent/${id}`);
+  const ended = () => processes.map(({ signalCode }) => signalCode);
+  await m.minute();
+  expect(ended()).toEqual([null, 'SIGTERM', null]);
+  expect(at.map((folder) => existsSync(folder))).toEqual([true, false, false]);
+  processes[0]!.kill('SIGKILL');
+  await m.minute();
+  expect(at.map((folder) => existsSync(folder))).toEqual([false, false, false]);
+  expect(ended()).toEqual(['SIGKILL', 'SIGTERM', null]);
+  expect(m.signed_out()).toEqual([at[2], at[0]]);
+}
 
 async function a_sign_out_that_fails() {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
