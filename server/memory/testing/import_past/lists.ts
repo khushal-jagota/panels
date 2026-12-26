@@ -20,10 +20,17 @@ const SHORT_ANSWER_WORDS = 12;
 /** The learning can cut a long text, so only the start must be the same. */
 const SAME_START = 100;
 
+/** Each kind of loss has its own part in the second list. */
+const LOSSES = {
+  missed: 'A remark is lost for another reason',
+  missed_proposal:
+    'A remark about a proposal is lost, because the learning did not see the proposal',
+  reason_lost: 'The lesson is right, but its reason is lost',
+} as const;
 export interface Mark {
   readonly id: string;
   /** `nothing` is for words that I read and that are no clear remark. */
-  readonly mark: 'right' | 'wrong' | 'missed' | 'nothing';
+  readonly mark: 'right' | 'wrong' | keyof typeof LOSSES | 'nothing';
   readonly why?: string;
 }
 interface Before {
@@ -235,7 +242,7 @@ const table = (heads: readonly string[], rows: readonly (readonly string[])[]) =
     : '<p>None.</p>';
 const STYLE = `body{font:16px/1.5 system-ui;margin:2rem auto;max-width:76rem;padding:0 1rem;color:#1d1d1f;background:#fff}
 table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:1px solid #ccc;padding:.6rem;text-align:left;vertical-align:top;overflow-wrap:anywhere}
-th{background:#f3f3f5}small{color:#666}q{font-weight:600}.wrong,.missed{color:#b00020}.taken{background:#fff3b0}`;
+th{background:#f3f3f5}small{color:#666}q{font-weight:600}.wrong,.missed,.missed_proposal,.reason_lost{color:#b00020}.taken{background:#fff3b0}`;
 
 export function three_lists(
   database: Database,
@@ -256,7 +263,12 @@ export function three_lists(
   const mark_of = new Map(marks.map((one) => [one.id, one]));
   const marked = (all: readonly { id: string }[], mark: Mark['mark']) =>
     all.filter(({ id }) => mark_of.get(id)?.mark === mark).length;
-  const missed = words.filter(({ id }) => mark_of.get(id)?.mark === 'missed');
+  const losses = Object.entries(LOSSES).map(([kind, title]) => ({
+    kind,
+    title,
+    found: words.filter(({ id }) => mark_of.get(id)?.mark === kind),
+  }));
+  const lost = losses.reduce((sum, { found }) => sum + found.length, 0);
   const short = lessons.filter(({ said }) => said.some(is_short_answer));
   const counts = {
     lessons: lessons.length,
@@ -264,12 +276,13 @@ export function three_lists(
     words_in_no_lesson: words.length,
     right: marked(lessons, 'right'),
     wrong: marked(lessons, 'wrong'),
-    missed: missed.length,
+    lost,
+    ...Object.fromEntries(losses.map(({ kind, found }) => [kind, found.length])),
     not_read_yet: [...lessons, ...words].filter(({ id }) => !mark_of.has(id)).length,
   };
   const mark = ({ id }: { id: string }) => {
     const one = mark_of.get(id);
-    return `<b class="${one?.mark ?? ''}">${one?.mark ?? 'not read yet'}</b><br>${escaped(one?.why ?? '')}`;
+    return `<b class="${one?.mark ?? ''}">${one?.mark.replace('_', ' ') ?? 'not read yet'}</b><br>${escaped(one?.why ?? '')}`;
   };
   const lesson = ({ id, title, text }: Lesson) =>
     `<b>${escaped(title)}</b><br>${escaped(text)}<br><small>${escaped(id)}</small>`;
@@ -301,7 +314,7 @@ export function three_lists(
     `<q>${escaped(words)}</q>${message ? '' : '<br><b class="wrong">not found in the note</b>'}<br><small>${escaped(note)}</small>`;
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Check of the lessons</title><style>${STYLE}</style>
 <h1>Check of the lessons</h1>
-<p>${checked.length} pieces of work, ${lessons.length} lessons and taste pages. My reading: <b>${counts.right} right, ${counts.wrong} wrong, ${counts.missed} missed</b>${counts.not_read_yet ? `, ${counts.not_read_yet} not read yet` : ''}.</p>
+<p>${checked.length} pieces of work, ${lessons.length} lessons and taste pages. My reading: <b>${counts.right} right, ${counts.wrong} wrong, ${lost} missed</b> (${losses.map(({ title, found }) => `${title}: ${found.length}`).join('. ')})${counts.not_read_yet ? `, ${counts.not_read_yet} not read yet` : ''}.</p>
 <h2>1. Lessons from a short answer (${short.length})</h2>
 ${table(
   ['What the User got since their last answer', 'The exact answer', 'The lesson', 'My mark'],
@@ -316,21 +329,26 @@ ${table(
       ]),
   ),
 )}
-<h2>2. Clear remarks that became no lesson (${missed.length})</h2>
-${table(
-  [
-    'What the User got since their last answer',
-    'The exact words',
-    'Why there is no lesson',
-    'My mark',
-  ],
-  missed.map((one) => [
-    before(one.talk),
-    `<q>${escaped(one.words)}</q><br><small>${escaped(one.work)}</small>`,
-    escaped(one.why),
-    mark(one),
-  ]),
-)}
+<h2>2. Clear remarks that became no lesson (${lost})</h2>
+${losses
+  .map(
+    ({ title, found }) =>
+      `<h3>${title} (${found.length})</h3>${table(
+        [
+          'What the User got since their last answer',
+          'The exact words',
+          'Why there is no lesson',
+          'My mark',
+        ],
+        found.map((one) => [
+          before(one.talk),
+          `<q>${escaped(one.words)}</q><br><small>${escaped(one.work)}</small>`,
+          escaped(one.why),
+          mark(one),
+        ]),
+      )}`,
+  )
+  .join('\n')}
 <h2>3. All lessons (${lessons.length})</h2>
 ${table(
   ['The lesson', 'The exact words', 'My mark'],
@@ -359,7 +377,15 @@ ${table(
       ),
     ...words
       .filter(open)
-      .map(({ id, words, why, work }) => `WORDS ${id} (${work})\n${why}\n  ${one_line(words)}`),
+      .map(({ id, words, why, work, talk }) =>
+        [
+          `WORDS ${id} (${work})`,
+          why,
+          `  ${one_line(words)}`,
+          ...talk.before.map(({ what, text }) => `    ${what} before it: ${one_line(text)}`),
+          `    taken: ${one_line(talk.message?.answered ?? '-')}`,
+        ].join('\n'),
+      ),
   ];
   return { html, to_mark: `${to_mark.join('\n\n')}\n`, counts };
 }

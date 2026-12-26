@@ -176,9 +176,18 @@ test('a list shows the real question before a short answer, and why words became
   expect(first.html).toMatch(/The learning took this<\/b><br><small>To the User, 120 s before:/);
   expect(first.counts).toMatchObject({ lessons_from_a_short_answer: 1, not_read_yet: 4 });
   const ids = [...first.to_mark.matchAll(/^(?:LESSON|WORDS) (\S+)/gm)].map((one) => one[1]!);
-  const marks = ids.map((id, index) => ({ id, mark: index ? 'missed' : 'right' }) as const);
+  const MARKS = ['right', 'missed', 'missed_proposal', 'reason_lost'] as const;
+  const marks = ids.map((id, index) => ({ id, mark: MARKS[index]! }));
   const { html, counts } = three_lists(copy, join(folder, 'copy'), [checked], marks);
-  expect(counts).toMatchObject({ right: 1, wrong: 0, missed: 3, not_read_yet: 0 });
+  expect(counts).toMatchObject({
+    right: 1,
+    wrong: 0,
+    lost: 3,
+    missed: 1,
+    missed_proposal: 1,
+    reason_lost: 1,
+    not_read_yet: 0,
+  });
   for (const why of ['stopped by the second reader', 'no lesson written', 'unsure who wrote it'])
     expect(html).toContain(why);
 });
