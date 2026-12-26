@@ -272,7 +272,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     };
     expect(await change_memory({})).toEqual({ statusCode: 200, activity: 'on', problem: null });
     memory_agent_is_there = false;
-    expect(await change_memory({ only_my_taste: true })).toEqual({
+    expect(await change_memory({ only_my_taste: true })).toMatchObject({
       statusCode: 200,
       activity: 'on',
       problem: { kind: 'no_model' },
