@@ -158,6 +158,19 @@ const own_words_of = (pieces: readonly Piece[]): string =>
     .filter(({ by }) => by === 'person')
     .map(({ text }) => text.trim())
     .join(NOT_IN_ONE_PIECE);
+const OTHER_GAP = 'Here the User pasted a text of somebody else. Panels left it out.';
+const ALL_ELSE_IS_OWN = "All the other words of this message are the User's own.";
+const UNSURE_GAP = '[Here is a text that somebody else possibly wrote. Panels left it out.]';
+/** Null when nothing was left out. With an uncertain part, nobody can speak for all the other words. */
+function with_gaps(pieces: readonly Piece[]): string | null {
+  const parts = joined(pieces);
+  if (parts.every(({ by }) => by === 'person')) return null;
+  const is_sure = parts.every(({ by }) => by !== 'unsure');
+  const other = `[${is_sure ? `${OTHER_GAP} ${ALL_ELSE_IS_OWN}` : OTHER_GAP}]`;
+  return parts
+    .map(({ text, by }) => (by === 'person' ? text.trim() : by === 'other' ? other : UNSURE_GAP))
+    .join('\n');
+}
 /** The words stay exact. A part that is not surely the User's gets a mark before it. */
 const with_marks = (pieces: readonly Piece[]): PagePart[] =>
   joined(pieces).flatMap(({ text, by }) =>
@@ -255,8 +268,10 @@ export function note_page(
     own_words: said_pieces
       .map((pieces, index) => {
         const { answers, at } = work.said[index]!;
+        const gaps = with_gaps(pieces);
         return {
           text: own_words_of(pieces),
+          ...(gaps === null ? {} : { with_gaps: gaps }),
           at,
           answers: answers ? answered_words(answers) : '',
           answered: answers?.text ? cut(answers.text, ANSWERED_TEXT) : null,

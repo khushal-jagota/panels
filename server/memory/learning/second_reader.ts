@@ -41,7 +41,7 @@ export async function means_the_same(
         `### ${index + 1}`,
         `The words of the User: ${JSON.stringify(words)}`,
         message
-          ? `The whole message: ${JSON.stringify(around(plain(message.text), words))}`
+          ? `The whole message: ${JSON.stringify(around(plain(message.with_gaps ?? message.text), words))}`
           : 'The whole message is not kept.',
         message?.answers || 'Panels knows nothing that the message answers.',
       ].join('\n'),

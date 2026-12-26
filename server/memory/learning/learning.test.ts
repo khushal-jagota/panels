@@ -285,6 +285,16 @@ test('a note has only the words of the User, and work that failed is done later'
   ).toEqual([
     {
       text: ['Only a message at night.', 'Too long.', 'Show them.'].join(' \0 '),
+      // With an uncertain part, no line says that all the other words are the User's own.
+      with_gaps: [
+        'Only a message at night.',
+        '[Here the User pasted a text of somebody else. Panels left it out.]',
+        'Too long.',
+        '[Here the User pasted a text of somebody else. Panels left it out.]',
+        'Show them.',
+        '[Here the User pasted a text of somebody else. Panels left it out.]',
+        '[Here is a text that somebody else possibly wrote. Panels left it out.]',
+      ].join('\n'),
       at: expect.any(Number),
       answers: `It answers these words of the Worker, which are not the User's: "${plan_cut}"`,
       answered: plan_cut,
@@ -485,6 +495,10 @@ test('a lesson changes only with words of the User, and any other change goes ba
     'Talk like a next-door neighbor: \\"Frost tonight.\\" I like it warm.',
   );
   expect(compared[0]).not.toMatch(/aunt|liked, disliked/);
+  expect(compared[0]).toMatch(
+    /"\[Here the User pasted [^\]]+ All the other words of this message are the User's own\.\] Talk like/,
+  );
+  expect(compared[0]).not.toMatch(/use red/i);
   // All three are from the same day. The last words of the last message count most.
   expect(compared[0]).toMatch(
     /### 1\n.*I like it warm\."\n[\s\S]*### 2\n.*Never shout[\s\S]*### 3\n.*Say what to do/,
