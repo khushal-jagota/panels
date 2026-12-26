@@ -81,6 +81,7 @@ function mailbox_admission(command: MailboxCommand): boolean {
       command.work_move_request,
       command.preview_request,
       command.ticket_code_request,
+      command.mac_sources_request,
       command.command_run_request,
       command.command_run_stop_request,
     ].filter((value) => value != null).length !== 1

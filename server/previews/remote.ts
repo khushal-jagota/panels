@@ -1,16 +1,19 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { WebSocketServer } from 'ws';
+import type { WebSocketServer } from 'ws';
 import type { Database } from '../core/database/contracts.ts';
 import { eligibility } from './data.ts';
 import { PreviewError, type PreviewRecord } from './contracts.ts';
 import { base_path } from './contracts.ts';
-import { PreviewRelay, preview_end_reason } from './relay.ts';
-import { CHUNK_BYTES, RESERVED_PANELS_PORT } from './config.ts';
+import {
+  MachineRelay,
+  RelayUnavailable,
+  relay_end_reason,
+  relay_server,
+} from '../executor/relay.ts';
+import { CHANNEL_RETURN_SECONDS, RESERVED_PANELS_PORT } from './config.ts';
 import { require_port } from './logic/eligibility.ts';
-import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
-import { read_server_location } from '../server_link/data.ts';
 export interface PreviewMachine {
   readonly machine_id: string;
   readonly incarnation: string;
@@ -21,15 +24,13 @@ export interface PreviewMachine {
 interface Entry {
   record: PreviewRecord;
   machine: PreviewMachine;
-  relay?: PreviewRelay;
+  relay?: MachineRelay;
+  /** The channel was cut, and the machine can connect it again until then. */
+  cut?: { return_deadline: number; reason: string };
 }
 export class RemotePreviews {
   private readonly entries = new Map<string, Entry>();
-  private readonly server = new WebSocketServer({
-    noServer: true,
-    maxPayload: CHUNK_BYTES + 4,
-    perMessageDeflate: false,
-  });
+  private readonly server: WebSocketServer;
   private readonly epoch = randomBytes(16).toString('hex');
   private closed = false;
   readonly database: Database;
@@ -37,12 +38,7 @@ export class RemotePreviews {
   constructor(database: Database, origin: string) {
     this.database = database;
     this.origin = origin.replace(/\/+$/, '');
-    this.server.on('headers', (headers) => {
-      const location = database.read((sql) => read_server_location(sql)!);
-      headers.push(
-        `${SERVER_LOCATION_HEADER}: ${Buffer.from(JSON.stringify(location)).toString('base64url')}`,
-      );
-    });
+    this.server = relay_server(database);
   }
   private eligible(ticket_id: string, machine: PreviewMachine): void {
     if (this.closed) throw new PreviewError('Previews are stopped.', 503);
@@ -62,6 +58,7 @@ export class RemotePreviews {
     entry.record.ended_reason = reason;
     const relay = entry.relay;
     entry.relay = undefined;
+    entry.cut = undefined;
     console.info('Preview ended on home', entry.record.ticket_id, entry.record.generation, reason);
     relay?.close(reason);
   }
@@ -135,9 +132,11 @@ export class RemotePreviews {
     if (entry.record.state === 'ended') throw new PreviewError(entry.record.ended_reason!, 410);
     try {
       this.eligible(ticket_id, entry.machine);
+      if (entry.cut) throw new PreviewError('The preview connects again.', 503);
       if (entry.record.state !== 'active' || !entry.relay)
         throw new PreviewError('The preview application is not registered.', 410);
     } catch (error) {
+      if (entry.cut && error instanceof PreviewError && error.status_code === 503) throw error;
       const reason =
         error instanceof PreviewError ? error.message : 'The Ticket or machine is unavailable.';
       this.end(entry, reason);
@@ -147,7 +146,15 @@ export class RemotePreviews {
   }
   async connect(record: PreviewRecord): Promise<Duplex> {
     this.check(record.ticket_id, record.generation);
-    return this.entries.get(record.generation)!.relay!.connect();
+    try {
+      return await this.entries.get(record.generation)!.relay!.connect();
+    } catch (error) {
+      if (!(error instanceof RelayUnavailable)) throw error;
+      throw new PreviewError('Preview connection is unavailable.', 503);
+    }
+  }
+  private awaits_channel(entry: Entry): boolean {
+    return entry.record.state === 'prepared' || entry.cut !== undefined;
   }
   upgrade(
     machine: PreviewMachine,
@@ -159,7 +166,7 @@ export class RemotePreviews {
     const entry = this.entries.get(generation);
     if (
       !entry ||
-      entry.record.state !== 'prepared' ||
+      !this.awaits_channel(entry) ||
       entry.machine.machine_id !== machine.machine_id ||
       entry.machine.incarnation !== machine.incarnation
     )
@@ -167,18 +174,21 @@ export class RemotePreviews {
     this.eligible(entry.record.ticket_id, machine);
     const port = Number(new URL(request.url!, 'http://executor').searchParams.get('port'));
     require_port(port, RESERVED_PANELS_PORT);
+    if (entry.cut && port !== entry.record.target_port)
+      throw new PreviewError('A preview keeps its port when it connects again.', 409);
     if (!Number.isInteger(port)) throw new PreviewError('Preview port is invalid.');
     this.server.handleUpgrade(request, socket, head, (ws) => {
-      if (this.entries.get(generation) !== entry || entry.record.state !== 'prepared') {
+      if (this.entries.get(generation) !== entry || !this.awaits_channel(entry)) {
         ws.terminate();
         return;
       }
       entry.record.target_port = port;
       entry.record.state = 'active';
-      const relay = new PreviewRelay(ws);
+      entry.cut = undefined;
+      const relay = new MachineRelay(ws);
       entry.relay = relay;
       ws.once('close', (code, reason) => {
-        const stated = preview_end_reason(code, reason) ?? relay.local_reason;
+        const stated = relay_end_reason(code, reason);
         if (stated) return this.end(entry, stated);
         let present: boolean;
         try {
@@ -193,13 +203,17 @@ export class RemotePreviews {
           entry.record.generation,
           { code, machine_present: present },
         );
-        this.end(
-          entry,
+        if (entry.record.state === 'ended') return;
+        entry.relay = undefined;
+        entry.cut = {
+          return_deadline: performance.now() + CHANNEL_RETURN_SECONDS * 1000,
           // A crashed machine can still look present until its lease expires, so claim only the code.
-          present
-            ? `The preview channel closed without a reason (code ${code}).`
-            : 'The preview machine disconnected.',
-        );
+          reason:
+            relay.local_reason ??
+            (present
+              ? `The preview channel closed without a reason (code ${code}).`
+              : 'The preview machine disconnected.'),
+        };
       });
     });
   }
@@ -209,6 +223,8 @@ export class RemotePreviews {
       if (entry.record.state === 'ended') continue;
       try {
         this.eligible(entry.record.ticket_id, entry.machine);
+        if (entry.cut && performance.now() >= entry.cut.return_deadline)
+          throw new PreviewError(entry.cut.reason);
       } catch (error) {
         this.end(
           entry,

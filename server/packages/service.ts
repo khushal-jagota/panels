@@ -23,6 +23,7 @@ import { write_first_message } from '../needs/data.ts';
 import { read_skill_source_rows } from '../skills/data.ts';
 import { save_worker_type_definition } from '../worker_settings/service.ts';
 import { RETIRED_WORKER_TYPES, type WorkerTypeDefinition } from '../worker_types/contracts.ts';
+import { read_stage_design } from '../worker_types/stage_designs.ts';
 import {
   definition_from_json,
   definition_to_json,
@@ -74,7 +75,7 @@ export async function read_package(services: AreaServices, id: string): Promise<
   const found = shipped
     ? { official: true, package: shipped.package }
     : await read_listed(services.config.package_list_url, id);
-  const value = parse_package(found.package);
+  const value = parse_package(found.package, shipped !== undefined);
   return {
     id,
     official: found.official,
@@ -87,9 +88,13 @@ export async function read_package(services: AreaServices, id: string): Promise<
 const as_definition = (record: PackageWorkerType): WorkerTypeDefinition =>
   definition_from_json(JSON.stringify(record));
 function home_names(sql: ReadSql): HomeNames {
-  const types = read_definitions(sql).map(
-    (type) => JSON.parse(definition_to_json(type)) as PackageWorkerType,
-  );
+  const types = read_definitions(sql).map((type) => {
+    const record = JSON.parse(definition_to_json(type)) as PackageWorkerType;
+    // A saved stage names its HTML by hash, and a package holds the HTML itself.
+    for (const { design } of record.stages as { design?: { html?: string } }[])
+      if (design?.html) design.html = read_stage_design(sql, design.html) ?? design.html;
+    return record;
+  });
   return {
     types: new Map(types.map((type) => [type.worker_type, type])),
     taken_types: new Set([...types.map((type) => type.worker_type), ...RETIRED_WORKER_TYPES]),
@@ -103,9 +108,9 @@ async function with_usable_model(
   const profile = definition.worker_profile;
   try {
     const backend = require_conversation_backend_key(profile.default_backend);
-    await discover_model(database, HOME_MACHINE_ID, backend, profile.default_model);
+    await discover_model(database, HOME_MACHINE_ID, backend, profile.default_model, null);
     const usable = database.read((sql) => {
-      require_usable_model(sql, backend, profile.default_model, HOME_MACHINE_ID);
+      require_usable_model(sql, backend, profile.default_model, HOME_MACHINE_ID, null);
       return backend_is_ready(sql, HOME_MACHINE_ID, backend);
     });
     if (usable) return definition;
@@ -116,7 +121,13 @@ async function with_usable_model(
     const own = read_launch_defaults(sql);
     // The save refuses these too, but then other types can be saved already.
     require_conversation_backend_key(own.employee_backend);
-    require_usable_model(sql, own.employee_backend, own.employee_launch_model, HOME_MACHINE_ID);
+    require_usable_model(
+      sql,
+      own.employee_backend,
+      own.employee_launch_model,
+      HOME_MACHINE_ID,
+      null,
+    );
     return {
       ...definition,
       worker_profile: {
@@ -141,7 +152,12 @@ async function add_one(
   read_hash?: unknown,
 ): Promise<{ manager: Manager; worker_types: string[] }> {
   const { database, clock, config } = services;
-  const { package: source, content_hash, added_manager_id } = await read_package(services, id);
+  const {
+    package: source,
+    official,
+    content_hash,
+    added_manager_id,
+  } = await read_package(services, id);
   if (added_manager_id !== null)
     throw new PlannerError('validation', 'You already have the Manager of this package.', {
       manager_id: added_manager_id,
@@ -153,7 +169,7 @@ async function add_one(
     );
   const { fitted: renamed, reused } = database.read((sql) => fit_names(source, home_names(sql)));
   // Renaming a reference can make two choices or column names identical.
-  const fitted = parse_package(renamed);
+  const fitted = parse_package(renamed, official);
   validate_manager_title(fitted.title);
   const definitions = await Promise.all(
     fitted.ticket_types

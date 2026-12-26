@@ -6,19 +6,25 @@
   import { appearance } from "../../lib/appearance.svelte";
   import { panelsOrigin } from "../../lib/appPreview";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
+  import type { AnswerPress } from "../../lib/htmlAnswers";
   import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, isWholePage, readFrameMessage, type FrameAct, type FramePress } from "../../lib/proposalCard/frame";
+  import { guessedHeight } from "../../lib/proposalCard/guessedHeight";
   import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
   import { queueHtml } from "../../lib/proposalCard/htmlQueue";
+  import { readAnswersMessage, type AnswerFields } from "../../lib/htmlAnswers";
   import { hearAnswers } from "../../lib/htmlAnswersKept.svelte";
   import { markRunning, stoppedThePage } from "../../lib/proposalCard/runMark";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, inside, scale = 1, onsay, onstop }: {
+  let { id, address = id, html, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, onpicture, inside, scale = 1, onsay, onstop, answers = null }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     title: string;
-    /** The source of a design. Other HTML loads from its address, in its turn. */
+    address?: string;
+    /** HTML that is here already. It still waits for its turn. */
+    html?: string;
+    /** The source of a design, or of HTML that can come later. Other HTML loads from its address. */
     read?: () => Promise<string>;
     /** The files that a link in a design can open. */
     files?: ReadonlySet<string>;
@@ -34,6 +40,8 @@
     instead?: Snippet;
     /** A person pressed a button that names an action. `trigger` is its place on the page. */
     onact?: (press: FrameAct, trigger: VirtualElement) => void;
+    /** A person pressed a picture of the card in a design. The number is its place in `cardPictures`. */
+    onpicture?: (at: number) => void;
     /** HTML of ours that goes before the HTML of the writer. The page then fills its place and never scrolls. */
     inside?: string;
     /** A page that fills its place gets a larger window at this scale. */
@@ -42,6 +50,8 @@
     onsay?: (event: MessageEvent, answer: (message: object) => void) => void;
     /** Why the HTML does not run. */
     onstop?: (why: string) => void;
+    /** What was sent from the page. Its forms show it and take no other answer. */
+    answers?: AnswerFields | null;
   } = $props();
   const title = $derived(name || "HTML");
 
@@ -71,8 +81,11 @@
   /** It stays true at the height of the cut, because a page can measure its own window. */
   let tall = $state(false);
   const cut = $derived(part && !scrolls && !whole && tall);
+  const themeCss = (theme: "light" | "dark") => frameThemeCss(theme, wholePage)
+    // Cut HTML would take the wheel from the text around it.
+    + (cut && !full ? "@layer panels{html{overflow:hidden!important}}" : "");
   /** The place before the page has its height. */
-  const expected = untrack(() => (part ? lastHeight(id) ?? firstHeight ?? PART_HEIGHT : 0));
+  const expected = untrack(() => (part ? lastHeight(id) ?? firstHeight ?? (html === undefined ? PART_HEIGHT : Math.min(PART_HEIGHT, guessedHeight(html, Math.min(760, innerWidth - 32)))) : 0));
   /** False while the skeleton stands over the page. */
   let shown = $state(untrack(() => !part));
   const frameHeight = $derived(!shown ? expected : height === null ? (part ? expected : null) : cut ? PART_HEIGHT : Math.min(height, scrolls ? PART_HEIGHT : FRAME_HEIGHT_LIMIT));
@@ -86,6 +99,7 @@
   let freeing: ReturnType<typeof setTimeout> | undefined;
   /** When a person last pressed in the HTML. */
   let heardAt = -Infinity;
+  let answerPress = $state.raw<(AnswerPress & { at: number }) | null>(null);
   const column = () => place?.closest("[data-page-scroll]") ?? place;
   // A touch screen has no pointer that rests, and its :hover can come late.
   const pointed = () => matchMedia("(hover: hover)").matches && (column()?.matches(":hover") ?? false);
@@ -139,11 +153,12 @@
     keepPlace();
     stopped = "";
     failure = null;
-    if (read) void read().then((html) => { if (!gone) return put(html); }).catch(fail);
-    else {
-      turn = queueHtml({ address: id, element: () => place, show: put, fail });
-      if (full) turn.first();
-    }
+    if (read) void read().then((html) => { if (!gone) return part ? queue(html) : put(html); }).catch(fail);
+    else queue(html);
+  }
+  function queue(html: string | undefined): void {
+    turn = queueHtml({ address: html === undefined ? address : `data:text/html,${encodeURIComponent(html)}`, element: () => place, show: put, fail });
+    if (full) turn.first();
   }
   function fail(error: unknown): void { failure = error; }
   async function put(html: string | null): Promise<void> {
@@ -151,10 +166,10 @@
     await new Promise((resolve) => setTimeout(resolve, MARK_MS));
     if (gone) return;
     const answer = new Promise<void>((resolve) => { settle = resolve; });
-    if (html === null) source = new URL(id, panelsOrigin()).href;
+    if (html === null) source = new URL(address, panelsOrigin()).href;
     else {
       wholePage = inText && isWholePage(html);
-      page = frameDocument((inside ?? "") + html, frameThemeCss(appearance.theme, wholePage), wholePage ? "page" : part || inside !== undefined ? "part" : "design");
+      page = frameDocument((inside ?? "") + html, themeCss(appearance.theme), wholePage ? "page" : part || inside !== undefined ? "part" : "design");
     }
     // Without this, HTML that does not answer would run on.
     const wait = setTimeout(() => { if (!answered) { stop(); stopped = "did not answer"; } },
@@ -196,12 +211,21 @@
   $effect(() => { if (stopped || failure) onstop?.(stopped || "did not load"); });
   const say = (message: object) => frame?.contentWindow?.postMessage(message, "*");
   $effect(() => {
-    const css = frameThemeCss(appearance.theme, wholePage);
+    const css = themeCss(appearance.theme);
     untrack(() => say({ panels: "theme", css }));
+  });
+
+  let locked = false;
+  const lock = () => say({ panels: "fill", fields: answers, lock: true });
+  $effect(() => {
+    if (answers) lock();
+    else if (locked) say({ panels: "fill", lock: false });
+    locked = answers !== null;
   });
 
   function hear(event: MessageEvent): void {
     if (!frame || event.source !== frame.contentWindow) return;
+    if (answers && readAnswersMessage(event.data)) return lock();
     // Only a proposal that waits for a decision has somewhere to send answers.
     const scope = place?.closest<HTMLElement>("[data-answers-scope]")?.dataset.answersScope;
     if (scope && hearAnswers(scope, id, name, event.data, say)) return;
@@ -221,8 +245,10 @@
         // A press counts only if it is newer than the last focus in the page.
         const at = performance.now() - data.age;
         heardAt = at;
+        if (data.answer) answerPress = { ...data.answer, at };
         if (at > backAt) pressedAt = at;
-        if (data.href !== undefined) follow(data.href, data.inPart ? new Set() : files);
+        if (data.picture !== undefined) onpicture?.(data.picture);
+        if (data.href !== undefined) follow(data.href, data.inPart ? new Set() : files, data.direct === true);
       };
     } else if (message.kind === "ready") {
       answered = true;
@@ -255,9 +281,10 @@
   }
   let lastOver = 0;
   let grownAt = -Infinity;
-  function follow(href: string, files: ReadonlySet<string>): void {
+  function follow(href: string, files: ReadonlySet<string>, direct: boolean): void {
     const target = frameLink(href, { origins: [location.origin, panelsOrigin()], files });
-    if (!target || !link) return;
+    if (!target || !link || (target.kind === "page" && !direct)) return;
+    if (target.kind === "page") closeFull();
     link.href = target.href;
     if (target.kind === "outside") link.target = "_blank";
     else link.removeAttribute("target");
@@ -289,6 +316,9 @@
       if (++taken === 5) { taken = 0; stop(); stopped = "took the keyboard"; }
     }, 50);
   }
+
+  /** The answer that a person pressed in the HTML a moment ago. The writer of the HTML cannot say it. */
+  export const pressedAnswer = (): AnswerPress | null => (answerPress && within(1000, answerPress.at) ? answerPress : null);
 
   let stopEscape = () => {};
   export async function openFull(): Promise<void> {

@@ -57,11 +57,18 @@ export class Reads {
   constructor(invocation: Invocation) {
     this.invocation = invocation;
   }
-  async get(path: string): Promise<{ value: unknown } | { failure: string }> {
+  get(path: string): Promise<{ value: unknown } | { failure: string }> {
+    return this.read('GET', path);
+  }
+  async read(
+    method: 'GET' | 'POST',
+    path: string,
+    json_body?: unknown,
+  ): Promise<{ value: unknown } | { failure: string }> {
     this.open++;
     try {
       const quiet = { ...this.invocation, values: { ...this.invocation.values, as_json: true } };
-      return { value: await send(quiet, 'GET', path) };
+      return { value: await send(quiet, method, path, json_body ? { json_body } : {}) };
     } catch (error) {
       const message = failure_message(error),
         route = path.split('?')[0]!;

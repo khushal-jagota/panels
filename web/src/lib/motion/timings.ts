@@ -17,6 +17,8 @@ export const MAKE_ROOM_MS = Math.round(TIMINGS.move.duration * 450);
 export const FOCUS_EXIT_MS = 110;
 /** A desktop popover or tooltip goes this fast (`--motion-fast`), so it is gone before the next thing. */
 export const POPOVER_EXIT_MS = 90;
+/** The lamps on the last picture of the memory setup come on this slowly. */
+export const LAMPS_MS = 700;
 
 export function ease(t: number): number {
   if (t <= 0) return 0;
@@ -44,6 +46,7 @@ export function timingTokens(): string {
   const lines = Object.keys(TIMINGS).map((name) => `  --timing-${name}-duration: ${cssTiming(name as TimingName).milliseconds}ms;`);
   lines.push(`  --timing-make-room: ${MAKE_ROOM_MS}ms;`);
   lines.push(`  --motion-focus-exit: ${FOCUS_EXIT_MS}ms;`);
+  lines.push(`  --motion-lamps: ${LAMPS_MS}ms;`);
   lines.push(`  --timing-ease: ${EASE};`);
   return lines.join("\n");
 }

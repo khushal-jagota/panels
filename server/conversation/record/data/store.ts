@@ -2,6 +2,7 @@ import { TURN_STARTS } from '../../../shared/conversation.ts';
 import { ORDINARY_MANAGERS } from '../../../managers/supervisors.ts';
 import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
+import { save_message_pages } from '../../message_pages/data.ts';
 import { settle_message } from '../../../message_delivery/data/messages.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
@@ -85,12 +86,14 @@ import {
   PromptDiscardedEventPayload,
 } from '../../events.ts';
 import { PromptDeliveryRefusedEventPayload, type ConversationEventPayload } from '../../events.ts';
+import { conversation_account } from './run_choice.ts';
 import { isDeepStrictEqual } from 'node:util';
 
 interface ConversationRow extends Omit<
   ConversationRecordValues,
-  'identity_environment_variables' | 'composer_catalog'
+  'account_id' | 'identity_environment_variables' | 'composer_catalog'
 > {
+  account_id: string | null;
   identity_environment_variables: string;
   composer_catalog: string;
 }
@@ -101,6 +104,7 @@ const EVENT_COLUMNS = 'conversation_id,sequence,kind,payload,created_at';
 function record(row: ConversationRow): ConversationRecord {
   return new ConversationRecord({
     ...row,
+    account_id: conversation_account(row),
     identity_environment_variables: JSON.parse(row.identity_environment_variables) as [
       string,
       string,
@@ -120,6 +124,7 @@ function record_from_start(
   return new ConversationRecord({
     conversation_id: start.conversation_id,
     backend_key: start.backend_key,
+    account_id: start.account_id ?? start.backend_key,
     model: start.model,
     reasoning_effort: start.reasoning_effort,
     workspace_folder: start.workspace_folder,
@@ -200,14 +205,15 @@ export class ConversationStorePrimitives {
     try {
       this.database.write((tx) => {
         tx.run(
-          'INSERT INTO conversations (conversation_id,backend_key,model,reasoning_effort,workspace_folder,' +
+          'INSERT INTO conversations (conversation_id,backend_key,account_id,model,reasoning_effort,workspace_folder,' +
             'workspace_path_policy,role_text,identity_environment_variables,access,vendor_session_cursor,' +
             'composer_catalog,latest_sequence,latest_agent_activity_at,latest_agent_activity_sequence,' +
             'automatically_compacted_through_sequence,automatic_compaction_attempted_through_sequence,' +
-            'owner_read_through_sequence,created_at,machine_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            'owner_read_through_sequence,created_at,machine_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
           [
             value.conversation_id,
             value.backend_key,
+            value.account_id,
             value.model,
             value.reasoning_effort,
             value.workspace_folder,
@@ -691,6 +697,7 @@ export class ConversationStore
           created_at,
         ],
       );
+      save_message_pages(tx, conversation_id, sequence, payload);
       settle_message(tx, conversation_id, payload);
       for (const operation of operations) {
         if (
@@ -1441,6 +1448,7 @@ export function ensure_started_conversation_record(
   );
   const expected = [
     start.backend_key,
+    start.account_id ?? start.backend_key,
     start.workspace_folder,
     start.workspace_path_policy,
     start.role_materials?.role_text ?? null,
@@ -1449,12 +1457,13 @@ export function ensure_started_conversation_record(
     options.machine_id,
   ];
   tx.run(
-    'INSERT OR IGNORE INTO conversations (conversation_id,backend_key,model,reasoning_effort,' +
+    'INSERT OR IGNORE INTO conversations (conversation_id,backend_key,account_id,model,reasoning_effort,' +
       'workspace_folder,workspace_path_policy,role_text,identity_environment_variables,access,created_at,machine_id) ' +
-      'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
     [
       start.conversation_id,
       start.backend_key,
+      start.account_id ?? start.backend_key,
       start.model,
       start.reasoning_effort,
       start.workspace_folder,
@@ -1470,6 +1479,7 @@ export function ensure_started_conversation_record(
     Pick<
       ConversationRow,
       | 'backend_key'
+      | 'account_id'
       | 'workspace_folder'
       | 'workspace_path_policy'
       | 'role_text'
@@ -1477,7 +1487,7 @@ export function ensure_started_conversation_record(
       | 'access'
     > & { machine_id: string }
   >(
-    'SELECT backend_key,workspace_folder,workspace_path_policy,role_text,identity_environment_variables,access,machine_id ' +
+    'SELECT backend_key,account_id,workspace_folder,workspace_path_policy,role_text,identity_environment_variables,access,machine_id ' +
       'FROM conversations WHERE conversation_id=?',
     [start.conversation_id],
   );
@@ -1486,6 +1496,7 @@ export function ensure_started_conversation_record(
       ? null
       : [
           row.backend_key,
+          conversation_account(row),
           row.workspace_folder,
           row.workspace_path_policy,
           row.role_text,

@@ -23,6 +23,7 @@ import type {
   ViewPageCursor,
   ViewRowBody,
 } from '../contracts.ts';
+import { message_page_places } from '../../message_pages/data.ts';
 import { linked_files } from '../linked_media.ts';
 import { Selection } from './selection.ts';
 import type {
@@ -236,6 +237,10 @@ export function read_row(
   };
   const links = linked_files(value);
   if (links) result.linked_media = links;
+  if (value.kind === 'agent_message') {
+    const pages = message_page_places(sql, conversation_id, sequence);
+    if (pages.length) result.pages = pages;
+  }
   if (encoded.byteLength > HISTORY_PAGE_BODY_BYTES) {
     result.body = { kind: 'deferred', reference: _body_reference(row, encoded) };
     return [result, 0];

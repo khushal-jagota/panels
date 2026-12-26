@@ -20,6 +20,7 @@ struct AppShell: View {
     @State private var savingTime = UIBackgroundTaskIdentifier.invalid
     @State private var arrivals = 0
     @State private var cardClose: SidebarCardClose?
+    @State private var connecting: ConnectRequest?
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
     private var reviewQueue: ResourceHandle<ReviewQueueResponse> { store.reviewQueueResource }
@@ -32,10 +33,43 @@ struct AppShell: View {
                 cards.append(receipt)
             }
         }
+        if let accounts = connections.value?.accounts,
+           let stopped = SidebarCard.stopped(accounts, hidden: store.sidebarCards.hiddenStops) { cards.append(stopped) }
         return cards
     }
+    private var connections: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
 
     var body: some View {
+        followingPlaces
+        .onChange(of: store.serverConnection.banner) { _, banner in
+            if banner == .homeBack { tellHomeIsBack() }
+        }
+        .onChange(of: store.serverConnection.networkAvailable, initial: true) { _, available in
+            Outbox.shared.networkAvailable = available
+            if available, scenePhase == .active {
+                store.resources.resumeActiveReads()
+                Task { await store.refresh(afterWrite: false) }
+            }
+        }
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active { await store.serverConnection.watchNetwork() }
+        }
+        .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
+            guard scenePhase == .active else { return }
+            await Outbox.shared.takeFailedShares()
+            await Outbox.shared.run(api: store.client)
+        }
+        // The Sidebar's cards join the scope first and stay in it, so opening the Sidebar never
+        // changes the stream.
+        .task(id: "\(store.baseURL.absoluteString):\(AppStore.follows(scenePhase))") {
+            store.setNavigationDemand("sidebar", [ViewWindowRequest(section: "rail_parents", limit: NavigationScope.maximumWindowRows)])
+            if AppStore.follows(scenePhase) { await store.run() }
+        }
+    }
+
+    // One chain of modifiers in five parts, from the inside to the outside. As one expression it is
+    // too long for the compiler.
+    private var pages: some View {
         GeometryReader { geometry in
             let width = min(geometry.size.width * 0.85, 400)
             ZStack(alignment: .leading) {
@@ -46,7 +80,7 @@ struct AppShell: View {
                                             ended: { edgeDragEnded(velocity: $0, width: width) }))
                 if sidebar.shown {
                     SidebarOverlay(presentation: sidebar, width: width, current: destination, reviewBadge: reviewBadge,
-                                   select: select, openSettings: openSettings, close: closeSidebar,
+                                   select: select, openSettings: openSettings, openConnections: openConnections, close: closeSidebar,
                                    beginDrag: sidebar.beginDrag,
                                    drag: { sidebar.drag($0, width: width) },
                                    endDrag: { sidebar.endDrag(velocity: $0, width: width, reduceMotion: reduceMotion) })
@@ -59,6 +93,10 @@ struct AppShell: View {
                 sidebar.fit(width: width)
             }
         }
+    }
+
+    private var watchingUpdates: some View {
+        pages
         .task {
             while !Task.isCancelled {
                 updateRequired = NativeBuildGate.requiresUpdate(store.baseURL)
@@ -90,12 +128,18 @@ struct AppShell: View {
             do { try await Task.sleep(for: .seconds(max(0, hold))) } catch { return }
             store.sidebarCards.expire(id)
         }
+    }
+
+    private var takingNotifications: some View {
+        watchingUpdates
         .allowsHitTesting(!store.contentCovered)
         .accessibilityHidden(store.contentCovered)
         .environment(savedReviewWork)
         .environment(reviewSession)
         .environment(rowActions)
         .resourceDemand(store.healthResources)
+        .resourceDemand(connections)
+        .sheet(item: $connecting) { ConnectSheet($0, store: store) }
         .onChange(of: notifications.verifiedMove, initial: true) { _, _ in store.adoptSavedMove() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { store.adoptSavedMove() } }
         .task(id: notifications.pendingOpen?.id) { openNotification() }
@@ -105,6 +149,10 @@ struct AppShell: View {
         .alert("Notification", isPresented: Binding(get: { notifications.routingError != nil }, set: { if !$0 { notifications.routingError = nil } })) {
             Button("OK") { notifications.routingError = nil }
         } message: { Text(notifications.routingError ?? "") }
+    }
+
+    private var followingReview: some View {
+        takingNotifications
         .onChange(of: ReviewSavedWork.Key(server: LocalStore.server(store.baseURL), revision: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))), initial: true) { _, key in
             savedReviewWork.refresh(key.server)
             let url = store.baseURL
@@ -127,6 +175,10 @@ struct AppShell: View {
                 saveWorkerTypes()
             }
         }
+    }
+
+    private var followingPlaces: some View {
+        followingReview
         // Khushal chose that a destination change gives a selection haptic, and that pushes and
         // back navigation give a light impact. One observer, because Settings and a notification
         // change both at once.
@@ -155,30 +207,6 @@ struct AppShell: View {
         .modifier(SharePortraits())
         .modifier(SidebarPictures())
         .modifier(RowActionSheets(actions: rowActions, store: store))
-        .onChange(of: store.serverConnection.banner) { _, banner in
-            if banner == .homeBack { tellHomeIsBack() }
-        }
-        .onChange(of: store.serverConnection.networkAvailable, initial: true) { _, available in
-            Outbox.shared.networkAvailable = available
-            if available, scenePhase == .active {
-                store.resources.resumeActiveReads()
-                Task { await store.refresh(afterWrite: false) }
-            }
-        }
-        .task(id: scenePhase == .active) {
-            if scenePhase == .active { await store.serverConnection.watchNetwork() }
-        }
-        .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
-            guard scenePhase == .active else { return }
-            await Outbox.shared.takeFailedShares()
-            await Outbox.shared.run(api: store.client)
-        }
-        // The Sidebar's cards join the scope first and stay in it, so opening the Sidebar never
-        // changes the stream.
-        .task(id: "\(store.baseURL.absoluteString):\(AppStore.follows(scenePhase))") {
-            store.setNavigationDemand("sidebar", [ViewWindowRequest(section: "rail_parents", limit: NavigationScope.maximumWindowRows)])
-            if AppStore.follows(scenePhase) { await store.run() }
-        }
     }
 
     private func tellHomeIsBack() {
@@ -265,6 +293,18 @@ struct AppShell: View {
 
     private func openSettings() {
         select(.settings, arrive: { paths[.settings] = [] })
+    }
+
+    private func openConnections(_ stopped: ConnectionAccount?) {
+        Haptics.play(.press)
+        if let stopped {
+            connecting = .again(stopped, in: store.connectionCatalog.index?.byID[stopped.service])
+        } else {
+            select(.settings, arrive: {
+                store.connectionCatalog.showsStopped = true
+                paths[.settings] = [.settingsPage(.connections)]
+            })
+        }
     }
 
     private func select(_ next: AppDestination) { select(next, arrive: {}) }

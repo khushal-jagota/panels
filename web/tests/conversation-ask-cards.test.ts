@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 import { tabStorage } from "./support/tabStorage";
 import PermissionAskCard from "../src/components/conversation/PermissionAskCard.svelte";
 import UserInputQuestionPanel from "../src/components/conversation/UserInputQuestionPanel.svelte";
-import ConversationCredentialRequestCard from "../src/components/conversation/ConversationCredentialRequestCard.svelte";
+import KeyRequestCard from "../src/components/connections/KeyRequestCard.svelte";
 import AskItem from "../src/components/conversation/items/AskItem.svelte";
 import { userInputOptionForKey } from "../src/lib/conversation/userInput";
+import { requestLines } from "../src/lib/conversation/connectionCard";
 import { pastedKeyNote } from "../src/lib/conversation/credentialRequest.svelte";
 import type { CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
 
@@ -59,6 +60,13 @@ describe("the permission ask", () => {
   });
 
   it("never substitutes a broader grant or invents an answer when one-time approval is absent", () => {
+    // Risk: a character that no screen shows makes one address read as another, and the person allows it.
+    const [to, text] = requestLines(JSON.stringify({ to: "ada@\u202Egro.live\u200B", body: "Hi\r\n\t\u{1F469}\u200D\u{1F4BB} \u2764\uFE0F" }));
+    expect(to!.value).toBe("ada@[U+202E]gro.live[U+200B]");
+    expect(text!.value).toBe("Hi\r\n\t\u{1F469}\u200D\u{1F4BB} \u2764\uFE0F");
+    expect(requestLines(JSON.stringify({ "send\u202ETo": "x" }))[0]!.name).toBe("Send[U+202E]To");
+    expect(requestLines("a\uFE0Fb\u200Dc")[0]!.value).toBe("a[U+FE0F]b[U+200D]c");
+
     const options = [
       { option_id: "plan_bypass", option_kind: "allow_plan_bypass", label: "Bypass plan once" },
       ...ask.options.slice(0, 2)
@@ -190,21 +198,20 @@ describe("the credential request", () => {
   });
 
   it("has a title saying what the key is for, labelled fields, a worded help toggle, and Save held until there is a key", () => {
-    const { body } = render(ConversationCredentialRequestCard, { props: { request } });
-    expect(body).toContain("Sentry API key");
+    const { body } = render(KeyRequestCard, { props: { request } });
+    expect(body).toContain("Key from Sentry");
     expect(body).toContain(request.use);
     expect(body.indexOf(request.use)).toBeLessThan(body.indexOf("<form"));
     expect(body).toContain("Key name");
     expect(body).toContain("How to get a key");
     expect(body).not.toMatch(/>\?<\/button>/);
-    expect(body).toMatch(/class="key-request[^"]*is-open[^"]*is-waiting/);
-    expect(body).toMatch(/aria-expanded="true"[^>]*>[^]*data-conversation-live-mark[^]*>Needs a key<\/span>/);
-    expect(body).toMatch(/<button[^>]*class="k-btn prim[^"]*"[^>]*data-credential-save[^>]*disabled[^>]*>Save key</);
+    expect(body).toMatch(/aria-expanded="true"[^>]*>[^]*>Needs a key<\/span>/);
+    expect(body).toMatch(/<button type="submit"[^>]*disabled[^>]*data-need-action[^>]*>Save key</);
   });
 
   // Risk: a fields request renders the single API key input, so the owner cannot enter a .p8.
   it("asks a fields request for each named value, with a file picker for a file field", () => {
-    const { body } = render(ConversationCredentialRequestCard, {
+    const { body } = render(KeyRequestCard, {
       props: {
         request: {
           ...request,
@@ -217,19 +224,18 @@ describe("the credential request", () => {
     expect(body).toMatch(/<input[^>]*type="password"[^>]*data-credential-field="key_id"/);
     expect(body).toMatch(/<input[^>]*type="file"[^>]*hidden[^>]*data-credential-field-file="private_key"/);
     expect(body).toMatch(/data-credential-field="private_key"[^>]*>Choose file</);
-    expect(body).not.toContain('aria-label="API key"');
-    expect(body).toMatch(/<button[^>]*data-credential-save[^>]*disabled[^>]*>Save key</);
+    expect(body).not.toContain("data-credential-secret");
+    expect(body).toMatch(/<button type="submit"[^>]*disabled[^>]*data-need-action[^>]*>Save key</);
   });
 
   it("keeps a settled request one still row, without the ask label or the form", () => {
-    const { body } = render(ConversationCredentialRequestCard, {
+    const { body } = render(KeyRequestCard, {
       props: { request: { ...request, state: "rejected" } }
     });
-    expect(body).not.toContain("Needs a key");
-    expect(body).not.toMatch(/class="key-request[^"]*is-(open|waiting)/);
+    expect(body).not.toContain(">Needs a key<");
     expect(body).not.toContain("<input");
     expect(body).not.toContain("<button");
-    expect(body.replace(/<!--[^]*?-->/g, "")).toMatch(/<div class="k-row is-still[^"]*"[^>]*data-credential-record[^>]*><span class="k-icon-slot[^]*>API key declined<\/span> <span class="k-row-preview[^"]*"[^>]*>Sentry<\/span>/);
+    expect(body).toMatch(new RegExp(`role="status"[^>]*>[^]*>${request.name} declined</span>`));
     expect(body).not.toContain("Rejected");
   });
 });

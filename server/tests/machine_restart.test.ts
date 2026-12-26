@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:https';
 import { request as http_request } from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, stat, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -238,6 +238,21 @@ test.each(['socket', 'https'] as const)(
       );
       const original_child = (before.children as JsonObject[])[0]!.reference;
       const original_turn = before.turn;
+      const copy_size = () =>
+        stat(join(state_root, 'connections-copy', 'copy')).then(
+          ({ size }) => size,
+          () => 0,
+        );
+      const without_accounts = await until(copy_size, (size) => size > 0);
+      // This account signs in on the home only, so its actions wait for the home.
+      server.context.database.write((tx) =>
+        tx.run(
+          "INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at) VALUES('garden','garden','Garden','garden','api_key','changes','active',1,1)",
+        ),
+      );
+      const list = () =>
+        command('ipc', { kind: 'read', payload: { path: '/api/connections', params: {} } });
+      await until(copy_size, (size) => size > without_accounts);
       await server.stop();
       server = undefined;
       target = '';
@@ -278,6 +293,29 @@ test.each(['socket', 'https'] as const)(
       // On the local socket, observe the first failed replay attempt before reopening.
       if (transport === 'https') await pause(35_000);
       else await vi.waitFor(() => expect(peer_error).toContain('Outbox delivery failed'));
+      // Risk: a service action that waits like another write runs again after a broken link.
+      const service_call = (account = 'nobody') =>
+        command('ipc', {
+          kind: 'write',
+          payload: {
+            operation: 'service.call',
+            arguments: {
+              path: '/api/connections/run',
+              body: { account, tool: null, input: {} },
+            },
+          },
+        });
+      const nobody = {
+        error: { message: expect.stringContaining('Nothing is connected as nobody') },
+      };
+      expect((await service_call()).result).toMatchObject(nobody);
+      expect((await list()).result).toMatchObject({ accounts: [{ account_id: 'garden' }] });
+      // Risk: an agent that waits is not told, or is told once for each try.
+      for (const _try of [1, 2])
+        expect((await service_call('garden')).result).toMatchObject({
+          state: 'failed',
+          code: 'waits_for_home',
+        });
       const offline_seconds = (performance.now() - stopped_at) / 1000;
       expect(read_finished).toBe(false);
       expect(write_finished).toBe(false);
@@ -294,6 +332,10 @@ test.each(['socket', 'https'] as const)(
         'agent_message_completed',
       ]);
 
+      // Risk: an agent sleeps for ever, because the User disconnected the account that it waits for.
+      const stopped_home = new BetterSqlite3(database);
+      stopped_home.prepare("DELETE FROM connection_accounts WHERE account_id='garden'").run();
+      stopped_home.close();
       server = await start_native_server(credential);
       target = server.address;
       const [read_result, write_result] = await Promise.all([read, write]);
@@ -301,6 +343,21 @@ test.each(['socket', 'https'] as const)(
       expect((read_result.result as JsonObject).id).toBe(turn.ticket_id);
       expect(write_result.error).toBeNull();
       expect(write_result.unconfirmed ?? null).toBeNull();
+      expect((await service_call()).result).toMatchObject(nobody);
+      const wakes = async () =>
+        server!.context.database.read((sql) =>
+          sql.all<{ payload: string }>(
+            "SELECT payload FROM conversation_events WHERE payload LIKE '%The home of Regular Staff is back%'",
+          ),
+        );
+      const told = await until(wakes, (told) => told.length > 0);
+      expect(told).toHaveLength(1);
+      expect(told[0]!.payload).toContain('waited for it with a service');
+      // Risk: a paused home reads as an action that can have happened. The copy answers in its place.
+      const pause_admission = server.context.write_admission;
+      const generation = pause_admission.close('update', 'writes_closed');
+      expect((await service_call()).result).toMatchObject(nobody);
+      pause_admission.reopen_if_current(generation);
       const revision = () =>
         server!.context.database.read(
           (sql) =>

@@ -1,10 +1,12 @@
 import type { OwnedOneShotChildren, StopOptions } from '../../../lifecycle/contracts.ts';
 import { driver_environment } from '../../core/environment.ts';
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
+import { claude_key_settings } from './home_sign_in.ts';
 import { claude_manifest } from '../manifest.ts';
 import { stop_one_shot_child } from '../../../lifecycle/one_shot_children.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { load_claude_sdk, CLAUDE_AGENT_SDK_VERSION, PANELS_CLAUDE_CODE_ENTRYPOINT } from './sdk.ts';
-import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { ensure_cli_compatible } from '../../../conversation/backends/cli_compatibility.ts';
 import { ModelCatalogCleanupFailed } from '../../../conversation/backends/catalog_cleanup.ts';
 import { OwnedProcess } from '../../../lifecycle/owned_processes.ts';
@@ -15,6 +17,7 @@ export interface ClaudeProbeSessionOptions {
   readonly signal?: AbortSignal;
   readonly stop_options?: () => StopOptions | undefined;
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
+  readonly home_sign_in?: HomeSignInOnMachine;
 }
 
 export async function run_claude_probe_session<T>(
@@ -26,6 +29,12 @@ export async function run_claude_probe_session<T>(
     readonly timed_out_message: string;
     readonly unavailable: new (message: string, options?: ErrorOptions) => Error;
     readonly read: (cli: Query) => Promise<T>;
+    /** The one message of this session. Without it the session only answers control requests. */
+    readonly message?: string;
+    readonly options?: Omit<
+      Options,
+      'pathToClaudeCodeExecutable' | 'maxTurns' | 'env' | 'spawnClaudeCodeProcess'
+    >;
   },
 ): Promise<T> {
   const signal = options.signal
@@ -45,6 +54,12 @@ export async function run_claude_probe_session<T>(
     release_input = resolve;
   });
   const prompt = async function* (): AsyncGenerator<SDKUserMessage> {
+    if (session.message !== undefined)
+      yield {
+        type: 'user',
+        message: { role: 'user', content: session.message },
+        parent_tool_use_id: null,
+      };
     await input_closed;
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -132,9 +147,11 @@ export async function run_claude_probe_session<T>(
       state.cli = query({
         prompt: prompt(),
         options: {
+          ...session.options,
           pathToClaudeCodeExecutable: claude_executable,
           maxTurns: 1,
           env: child_environment,
+          ...claude_key_settings(options.home_sign_in),
           spawnClaudeCodeProcess(options) {
             const started = children.spawn(options.command, options.args, {
               cwd: options.cwd,

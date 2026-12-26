@@ -40,6 +40,7 @@ try {
     },
     undefined,
     { account_label: 'Probe allowance', account_detail: null },
+    'claude',
   );
 } finally {
   db.close();

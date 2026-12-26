@@ -1,4 +1,5 @@
 /** Backend news from the machine, serialized behind accepted prompt and steer receipts. */
+import { account_name_to_show } from '../../agent_accounts/index.ts';
 import { doubt_unproven_steers } from './interrupted_steers.ts';
 import {
   AgentTurnStarted,
@@ -37,6 +38,8 @@ import type { JsonObject } from '../../executor/wire.generated.ts';
 import type { Message, RuntimeMutation } from './contracts.ts';
 import { field_mutation, RemoteEventPrediction } from './save_attempt.ts';
 import { acquire_after_steers } from './synchronization.ts';
+import { conversation_machine_id } from '../../machines/conversation_machine.ts';
+import { home_machine_id } from '../../machines/home.ts';
 import {
   cancel_no_turn_fallback,
   turn_is_maintenance,
@@ -257,6 +260,14 @@ export async function take_backend_event_with_receipt(
       event instanceof TurnEnded && event.ending === 'failed' && event.account_limit
         ? account_limit_message(
             built_in_driver_of(state.record.backend_key)?.client.label ?? state.record.backend_key,
+            host.options.store.start_admission_database.read((sql) =>
+              account_name_to_show(
+                sql,
+                state.record.backend_key,
+                state.record.account_id,
+                conversation_machine_id(sql, state.record.conversation_id) ?? home_machine_id(sql),
+              ),
+            ),
             event.account_limit,
             new Date(),
           )

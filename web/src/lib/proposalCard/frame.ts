@@ -2,7 +2,10 @@
  *  view of Panels. All that it says is a message, which the page reads with care. */
 import baseCss from "./insideFrame.css?raw";
 import script from "./insideFrame.js?raw";
+import type { AnswerPress } from "../htmlAnswers";
+import { parseShellDestination } from "../shellDestination";
 import answersScript from "../../../../assets/htmlAnswers.js?raw";
+import staysStillScript from "../../../../assets/htmlStaysStill.js?raw";
 
 export const FRAME_SEAL = "allow-scripts allow-forms";
 /** HTML on a card loads only from https, and it sends no form. */
@@ -33,7 +36,7 @@ const WHOLE_PAGE_CSS = "body{display:flow-root}";
 
 export function frameDocument(html: string, themeCss: string, holds: "part" | "design" | "page"): string {
   return `<!doctype html><html${holds === "part" ? "" : ` data-panels-${holds}`}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="viewport" content="width=device-width">` +
-    `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss}}</style><script>${script}\n${answersScript}</script>${html}`;
+    `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss}}</style><script>${script}\n${staysStillScript}\n${answersScript}</script>${html}`;
 }
 
 export type FrameMessage =
@@ -56,10 +59,14 @@ export type FramePress = {
   close?: true;
   /** How long ago the press was, in milliseconds. */
   age: number;
-  /** The link under the press. */
+  /** The link under the press. `direct` then says that a pointer went down and up on that link. */
   href?: string;
+  /** In a design: the picture of the card under the press. */
+  picture?: number;
   /** In a design: the press was in HTML of an agent, inside a part. */
   inPart?: boolean;
+  /** A pointer went down and up on this button of a question. */
+  answer?: AnswerPress;
 } & Partial<FrameAct>;
 
 /** A press on a button that names an action, `<button data-panels="name">`. The HTML wrote all but
@@ -85,17 +92,28 @@ export function pressedAction<Action extends { name: string; label: string }>(sa
   return action && plainWords(press.words).includes(plainWords(action.label)) ? action : null;
 }
 
-/** What a press on a link in a frame opens. HTML of an agent leads only to other sites. An author's
- *  design stands in place of the whole card, so it also opens the files that the card names. */
+/** What a press on a link in a frame opens. HTML of an agent leads to other sites and to pages of
+ *  Panels. Only a direct press may open a page. An author's design stands in place of the whole card,
+ *  so it also opens the files that the card names. */
 export function frameLink(href: string, own: { origins: readonly string[]; files: ReadonlySet<string> }):
-  { kind: "outside" | "file"; href: string } | null {
+  { kind: "outside" | "file" | "page"; href: string } | null {
   let url: URL;
   try { url = new URL(href, own.origins[0]); } catch { return null; }
   // The same name on another port or scheme is still the home.
   const host = ({ hostname }: URL) => hostname.replace(/\.$/, "");
-  if (own.origins.some((origin) => host(new URL(origin)) === host(url)))
+  const homes = own.origins.map((origin) => new URL(origin));
+  // The address of the Mac app's own window has no path.
+  if (["", "/"].includes(url.pathname) && homes.some((home) => home.protocol === url.protocol && home.host === url.host)) return pageLink(url.hash);
+  if (homes.some((home) => host(home) === host(url)))
     return url.pathname.startsWith("/files/") && own.files.has(href) ? { kind: "file", href: url.pathname + url.search + url.hash } : null;
   return ["http:", "https:"].includes(url.protocol) ? { kind: "outside", href: url.href } : null;
+}
+
+/** A page that only shows itself. The setup changes the home, and a file has its own rule. */
+function pageLink(hash: string): { kind: "page"; href: string } | null {
+  if (!hash.startsWith("#/") || /^#\/+setup(?![^/?])/.test(hash)) return null;
+  const { name, workspace, hash: href } = parseShellDestination(hash);
+  return ["workspace", "review", "settings"].includes(name) && !workspace?.openFile ? { kind: "page", href } : null;
 }
 
 let interFont: Promise<ArrayBuffer | null> | null = null;

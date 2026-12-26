@@ -228,6 +228,7 @@ export function interpret_backend_event(
         error_summary:
           event.ending === 'failed' ? normalized_failure_summary(event.error_summary) : null,
         automatic_compaction_result: compaction_result,
+        sign_in_needed: event.sign_in_needed,
       }),
     ];
     lifecycle = [

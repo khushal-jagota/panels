@@ -10,11 +10,15 @@ import type { Database } from '../core/database/contracts.ts';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
+import { move_voice_key, voice_key } from '../conversation/voice_transcription/key.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
 
 // Reuse the ordinary app and Ticket fixture. No listener, host, or media process is needed.
+import { prove_silence_step } from './voice_silence_step.ts';
+
 test('shutdown waits for upload settlement and a disconnect records Python interruption text', async () => {
   const original = fixture();
   const controller = new AbortController();
@@ -70,15 +74,21 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     PLAN_DB_PATH: fixture_path(original),
   });
   const voice_calls: unknown[] = [];
+  // Each test database is a file in one shared folder, so its saved keys get their own.
+  const saved_keys = saved_keys_at(database, `${config.db_path}.home/db.sqlite`);
+  let voice_readable = true;
   const app = await createApp(config, {
     database,
+    saved_keys,
     areas: [
       {
         prefix: '/api/conversation',
         routes: createVoiceRoutes({
           writes: new ConversationHttpWriteScope(),
           adapters: {
-            trim_surrounding_silence: async (audio) => [audio, false] as const,
+            trim_surrounding_silence: async () => ({
+              outcome: voice_readable ? ('original' as const) : ('unreadable' as const),
+            }),
             http_post: async (request) => {
               voice_calls.push(request);
               return { status_code: 200, json: () => ({ text: 'Recorded words.' }) };
@@ -121,10 +131,15 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     });
     expect(voice.statusCode).toBe(501);
     expect(voice.json()).toEqual({
-      detail: 'voice transcription needs PLAN_GROQ_API_KEY, which is not set',
+      detail:
+        'voice needs a key. Add a key with the name "Voice transcription" in Settings, Connections',
     });
     expect(voice_calls).toEqual([]);
+    // The key of the old setting becomes a saved key one time.
     config.voice_transcription_api_key = 'synthetic-voice-key';
+    move_voice_key(saved_keys, config);
+    config.voice_transcription_api_key = 'an-old-setting';
+    move_voice_key(saved_keys, config);
     const transcribed = await app.inject({
       method: 'POST',
       url: '/api/conversation/voice-transcriptions',
@@ -135,9 +150,34 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     expect(voice_calls).toMatchObject([
       {
         headers: { Authorization: 'Bearer synthetic-voice-key' },
-        file: { contents: Buffer.from('hello'), media_type: 'audio/ogg' },
+        file: { contents: Buffer.from('hello'), media_type: 'audio/webm' },
       },
     ]);
+    voice_readable = false;
+    const unreadable = await app.inject({
+      method: 'POST',
+      url: '/api/conversation/voice-transcriptions',
+      payload: { audio: 'aGVsbG8=', media_type: 'audio/mp4' },
+    });
+    // The apps offer Retry for this status.
+    expect(unreadable.statusCode).toBe(400);
+    expect(unreadable.json()).toEqual({ detail: 'The recording could not be read.' });
+    expect(voice_calls).toHaveLength(1);
+    // The real silence step behind that route. It is here to stay inside the server test limit.
+    await prove_silence_step();
+    expect(voice_key(saved_keys, config)).toBe('synthetic-voice-key');
+    // Under another name it is not the voice key, and the old setting does not come back.
+    const { metadata } = saved_keys.resolve({ scheme: 'local', name: 'Voice transcription' });
+    saved_keys.rename(metadata.id, 'Another name', metadata.revision);
+    move_voice_key(saved_keys, config);
+    expect(voice_key(saved_keys, config)).toBeNull();
+    const renamed = await app.inject({
+      method: 'POST',
+      url: '/api/conversation/voice-transcriptions',
+      payload: { audio: 'aGVsbG8=', media_type: 'audio/webm' },
+    });
+    expect(renamed.statusCode).toBe(501);
+    expect(renamed.json()).toEqual(voice.json());
     expect(
       original.read((sql) =>
         sql.get<{ count: number }>('SELECT count(*) AS count FROM conversations'),
@@ -188,4 +228,4 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     await service.drain({ deadline: performance.now() / 1000 + 1 });
     await app.close();
   }
-});
+}, 60_000);

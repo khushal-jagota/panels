@@ -358,6 +358,8 @@ export class TurnEnded {
   /** The tool itself said that it cannot use the model. No model ran. */
   readonly model_not_found: boolean;
   readonly account_limit: AccountLimit | null;
+  /** The service refused the sign-in of the agent. Leaving a machine, it means the one of the home. */
+  readonly sign_in_needed: boolean;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
@@ -365,6 +367,7 @@ export class TurnEnded {
     child_disposition?: ChildDisposition;
     model_not_found?: boolean;
     account_limit?: AccountLimit | null;
+    sign_in_needed?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
@@ -373,6 +376,7 @@ export class TurnEnded {
     this.child_disposition = values.child_disposition === 'broken' ? 'broken' : 'reusable';
     this.model_not_found = values.model_not_found === true;
     this.account_limit = values.account_limit ?? null;
+    this.sign_in_needed = values.sign_in_needed === true;
   }
 }
 export class VendorSessionCursorRebound {

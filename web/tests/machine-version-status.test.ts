@@ -162,4 +162,13 @@ it("resolves only the recorded machine and follows its current stored name", () 
   expect(unknownActivityText()).toBe("Current activity is unknown.");
   expect(machineUpdateStatusLabel({request_id: "update", target_revision: "next", phase: "waiting", detail: null}, "Studio")).toBe("Studio waits to update");
   expect(unknownActivityText("Machine")).toBe("Current activity on Machine is unknown.");
+  // While the cloud is off, nothing offers it, and a computer that exists keeps its name and its row.
+  const withCloud = (on: boolean, computers: object[]) => render(MachineIdentityWithQueryClient, {
+    props: { machines, locale: "external", machineId: "box", cloud: { on, computers } }
+  }).body;
+  const box = { machine_id: "box", state: "asleep", since_ms: 1, problem: null, owner: null };
+  expect(withCloud(true, [])).toContain("Not set up");
+  expect(withCloud(false, [])).not.toContain("machines:cloud");
+  expect(withCloud(false, [box])).toContain('aria-label="Runs on Cloud"');
+  expect(withCloud(false, [box])).toContain("1 asleep");
 });

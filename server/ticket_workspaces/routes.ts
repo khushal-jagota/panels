@@ -9,6 +9,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     services.database,
     services.clock,
     app.executor_registry ?? null,
+    services.github ?? null,
   );
   app.addHook('onClose', async () => code.close());
   app.get<{ Params: { ticket_id: string } }>('/tickets/:ticket_id/code', async (request) =>

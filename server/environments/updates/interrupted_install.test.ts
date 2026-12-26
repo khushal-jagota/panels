@@ -36,6 +36,7 @@ import {
   KILLED_TO as TO,
   installed_unit,
   unit_of,
+  write_memory,
 } from './installer/testing/killed_install_main.ts';
 import { recover_interrupted_install } from './interrupted_install.ts';
 import { UpdateService } from './service.ts';
@@ -69,6 +70,7 @@ async function killed_install(point: string): Promise<string> {
   mkdirSync(dirname(installed_unit(root)), { recursive: true });
   writeFileSync(installed_unit(root), unit_of(root));
   createDatabaseFromSeed(database(root), BASELINE_SEED, () => {}).close();
+  write_memory(data, 'live');
   const now = new Date().toISOString();
   writeFileSync(
     attempt_path(data),
@@ -185,7 +187,10 @@ async function repair_by_installer(root: string, point: string, events: string[]
       async restore(snapshot) {
         events.push('restore');
         restore_served_folders(database(root), KILLED_ATTEMPT);
-        await restore_database_snapshot(snapshot, database(root), { live_stopped: true });
+        await restore_database_snapshot(snapshot, database(root), {
+          live_stopped: true,
+          failed_update: true,
+        });
       },
       async healthy(sha) {
         return sha === selected_sha(root);
@@ -232,6 +237,10 @@ it('a kill at any step ends with an app that fits its database and with open wri
         assert.equal(selected_sha(root), kept ? TO : FROM, point);
         assert_app_fits_database(root, point);
         assert(!existsSync(marker(root)), point);
+        // Loss of power at any step leaves the live memory alone.
+        const memory = join(root, 'data/memory');
+        assert.equal(readFileSync(join(memory, 'copy/note.md'), 'utf8'), 'live', point);
+        assert(!existsSync(join(memory, 'load-copy')), point);
         // A client reads the end of the update from its attempt.
         assert.equal(record(root).state, kept ? 'done' : 'failed', point);
         if (kept) assert.match(readFileSync(installed_unit(root), 'utf8'), /^Restart=always$/m);

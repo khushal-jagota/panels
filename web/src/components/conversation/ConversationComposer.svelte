@@ -49,6 +49,7 @@
   } from "./composer/draftTransaction";
   import { untrack } from "svelte";
   import { textDraft } from "../../lib/conversation/composerDraft";
+  import { startedFromSaved } from "../../lib/phone/savedStart";
   import {
     applyComposerRunSelectionIntent,
     composerPlaceholderFor,
@@ -85,6 +86,9 @@
     sentMessages = null,
     preparePlacement,
     backendKey = null,
+    accountId = null,
+    runsOnFirstAccount = false,
+    onSaveAccount,
     conversationExists = false,
     running = false,
     animateAskEntrance = false,
@@ -134,6 +138,9 @@
     /** A valid message left the draft. Opens a closed conversation before any upload settles. */
     preparePlacement?: (messageId: string) => () => void;
     backendKey?: ConversationBackendKey | null;
+    accountId?: string | null;
+    runsOnFirstAccount?: boolean;
+    onSaveAccount?: (accountId: string) => void;
     /** Whether there is a conversation yet. It is what fixes the backend: one that exists
      *  has a live process behind it and cannot be moved to another. */
     conversationExists?: boolean;
@@ -374,10 +381,14 @@
     try { return await onDeclineUserInput?.() === true; } finally { declining = false; }
   }
   const drivers = createQuery(() => queries.drivers());
+  const accounts = createQuery(() => queries.agentAccounts());
   let runControlsInput = $derived<ComposerRunControlsInput>({
     selection: runSelection,
     readError,
     backendKey,
+    accountId,
+    runsOnFirstAccount,
+    removedAccounts: accounts.data?.removed_accounts,
     conversationExists,
     running,
     current,
@@ -462,6 +473,7 @@
     if (one === null || other === null) return one === other;
     return (
       one.backendKey === other.backendKey
+      && one.accountId === other.accountId
       && one.model === other.model
       && one.reasoningEffort === other.reasoningEffort
     );
@@ -587,8 +599,8 @@
   });
 
   const runControlIntents: ComposerRunControlIntents = {
-    chooseBackend: (backendKey) => {
-      applyRunSelectionIntent({ intent: "choose_backend", backendKey });
+    chooseBackend: (row) => {
+      applyRunSelectionIntent({ intent: "choose_backend", row });
     },
     chooseModel: (model, reasoningEffort) =>
       applyRunSelectionIntent({ intent: "choose_model", model, reasoningEffort }),
@@ -951,7 +963,9 @@
       bind:input={inputElement}
       placeholder={shownPlaceholder}
       inputAttributes={{ "data-conversation-input": "" }}
-      boxAttributes={{ "data-conversation-box": "", "aria-label": "Conversation composer" }}
+      boxAttributes={{ "data-conversation-box": "", "aria-label": "Conversation composer",
+        // These words come back by themselves. A saved start reloads without a press, so a second copy must not cover them.
+        ...(startedFromSaved ? { "data-composer-draft": "" } : {}) }}
       disabled={inputDisabled}
       {attachments}
       attachmentProgress={uploadProgress}
@@ -1030,6 +1044,7 @@
           <ComposerRunControls
             view={runControlsView}
             onRetry={onRetryModelChoices}
+            {onSaveAccount}
             intents={runControlIntents}
             bind:snapshots={backends}
             beforeSubmit={microphone}

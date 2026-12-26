@@ -36,6 +36,8 @@ const STAGE_PARTS: readonly string[] = [
   'is_terminal',
   'ownership_mode',
   'instructions',
+  'learned',
+  'version',
   'review_questions',
   'structure',
   'design',
@@ -75,7 +77,7 @@ function list(value: unknown, place: string): unknown[] {
 }
 
 /** Bound the work before the Worker type reader lists all valid IDs for each layout error. */
-function check_proposal(stage: Record<string, unknown>, place: string): void {
+function check_proposal(stage: Record<string, unknown>, place: string, official: boolean): void {
   const name = typeof stage.label === 'string' ? stage.label : 'without a label';
   const where = `In ${place}, stage "${name}"`;
   function line(value: unknown, key: string) {
@@ -108,7 +110,7 @@ function check_proposal(stage: Record<string, unknown>, place: string): void {
   }
   group(stage.structure);
   if (!is_record(stage.design)) return;
-  if ('html' in stage.design)
+  if ('html' in stage.design && !official)
     fail(
       `In the package copy of ${place}, remove the custom HTML design from the stage "${name}" to keep its proposal parts and use the standard card.`,
     );
@@ -139,7 +141,7 @@ function check_proposal(stage: Record<string, unknown>, place: string): void {
   }
 }
 
-function worker_type(raw: unknown): PackageWorkerType {
+function worker_type(raw: unknown, official: boolean): PackageWorkerType {
   const label = is_record(raw) && typeof raw.label === 'string' ? raw.label : 'without a label';
   const place = `the Worker type "${label}"`;
   if (is_record(raw) && Array.isArray(raw.stages))
@@ -147,7 +149,7 @@ function worker_type(raw: unknown): PackageWorkerType {
       if (!is_record(stage)) continue;
       for (const part of Object.keys(stage))
         if (!STAGE_PARTS.includes(part)) unknown_part(part, place);
-      check_proposal(stage, place);
+      check_proposal(stage, place, official);
     }
   let definition: WorkerTypeDefinition;
   try {
@@ -184,19 +186,19 @@ function worker_type(raw: unknown): PackageWorkerType {
   }
   return JSON.parse(definition_to_json(definition));
 }
-function ticket_type(raw: unknown, index: number): PackageTicketType {
+function ticket_type(raw: unknown, index: number, official: boolean): PackageTicketType {
   const place = `Worker type ${index + 1}`;
   const value = parts(raw, ['line', 'definition'], place);
   return {
     line: text(value.line, `The line of ${place}`, TEXT_LIMITS.ticket_type_line),
-    definition: worker_type(value.definition),
+    definition: worker_type(value.definition, official),
   };
 }
 function unique(names: string[], what: string): void {
   const twice = names.find((name, index) => names.indexOf(name) !== index);
   if (twice !== undefined) fail(`The package has two ${what} with the name "${twice}".`);
 }
-function text_parts(value: Record<string, unknown>): PackageText {
+function text_parts(value: Record<string, unknown>, official: boolean): PackageText {
   const instructions = list(value.instructions, 'instructions').map((raw, index) => {
     const place = `Instruction ${index + 1}`;
     const part = parts(raw, ['title', 'path', 'text'], place);
@@ -215,7 +217,7 @@ function text_parts(value: Record<string, unknown>): PackageText {
   const types = list(value.ticket_types, 'ticket_types');
   if (types.length > PACKAGE_MAX_TICKET_TYPES)
     fail(`The package has ${types.length} Worker types. The limit is ${PACKAGE_MAX_TICKET_TYPES}.`);
-  const ticket_types = types.map(ticket_type);
+  const ticket_types = types.map((type, index) => ticket_type(type, index, official));
   if (instructions.some((part) => part.path === SETUP_FILE))
     fail(`The path "${SETUP_FILE}" is for the questions. Use another name.`);
   unique(
@@ -264,14 +266,15 @@ function require_size(value: unknown): void {
 export function parse_package_text(raw: unknown): PackageText {
   require_size(raw);
   require_seen_characters(raw);
-  return text_parts(parts(raw, TEXT_KEYS, 'the package'));
+  return text_parts(parts(raw, TEXT_KEYS, 'the package'), false);
 }
-export function parse_package(raw: unknown): Package {
+/** Only an official package can hold a card with its own HTML. */
+export function parse_package(raw: unknown, official = false): Package {
   require_size(raw);
   require_seen_characters(raw);
   const value = parts(raw, [...TEXT_KEYS, 'avatar', 'colour'], 'the package');
   const avatar = parse_avatar_choice(value.avatar);
   const colour = parse_colour(value.colour);
   if (!avatar || !colour) return fail('The package needs an avatar and a colour.');
-  return { ...text_parts(value), avatar, colour };
+  return { ...text_parts(value, official), avatar, colour };
 }

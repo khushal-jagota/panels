@@ -43,8 +43,9 @@ import {
   prepare_workspace,
 } from './filesystem.ts';
 import { flock } from '../core/locks/flock.ts';
-import { clean_mirrors, warm_mirror } from './filesystem/mirror.ts';
+import { clean_mirrors, fill_missing_mirror, warm_mirror } from './filesystem/mirror.ts';
 import { git, ticket_match } from './filesystem/shared.ts';
+import { github_not_connected } from './start_failures.ts';
 import { RETENTION_SECONDS } from './contracts.ts';
 import type { WorkspaceOptions, WorkspaceCleanupOptions } from './contracts.ts';
 
@@ -543,8 +544,8 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
         options,
       ),
     ).toBe(checkout);
-    expect(readFileSync(join(path, 'AGENTS.md'), 'utf8')).toContain('## logs/');
-    expect(readFileSync(join(path, 'CLAUDE.md'), 'utf8')).toContain('## logs/');
+    expect(readFileSync(join(path, 'AGENTS.md'), 'utf8')).toContain('## Build output');
+    expect(readFileSync(join(path, 'CLAUDE.md'), 'utf8')).toContain('## Build output');
     const marker = read_workspace_identity(path);
     const branch = await command(checkout, ['branch', '--show-current']);
     writeFileSync(join(path, 'artifacts', 'keep.txt'), 'review evidence');
@@ -888,6 +889,21 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       timeout.mockRestore();
     }
     expect(readdirSync(mirror_root).filter((name) => name.endsWith('.git'))).toHaveLength(1);
+    // A start that ends during the fetch must not keep the lock from the next one.
+    const ended = new AbortController();
+    const locked = { ...options, mirror_root: join(root, 'locked') };
+    const cut = vi.spyOn(child_git, 'git').mockImplementation(async (...args) => {
+      if (args[1].includes('fetch')) ended.abort();
+      return original_git(...args);
+    });
+    try {
+      await expect(fill_missing_mirror(url, { ...locked, signal: ended.signal })).rejects.toThrow(
+        'aborted',
+      );
+    } finally {
+      cut.mockRestore();
+    }
+    await fill_missing_mirror(url, { ...locked, signal: AbortSignal.timeout(5_000) });
     await publish('second');
     await warm_mirror(url, early);
     expect(await command(cached, ['rev-parse', 'main'])).toBe(original_tip);
@@ -992,32 +1008,17 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   'a failed clone stops with a clear error and never leaves an empty worktree',
   async () => {
+    const repository = { repository_url: join(root, 'missing.git'), default_branch: 'main' };
     const path = folder();
     workspace_identity(admit(path));
+    await expect(prepare_workspace(path, ticket, repository, options)).rejects.toThrow(
+      'Cannot clone the Project repository',
+    );
+    // Git repeats this address in its error, as it repeats the answer of the home.
+    const signed_out = github_not_connected('acorn-books/shop');
     await expect(
-      prepare_workspace(
-        path,
-        ticket,
-        { repository_url: join(root, 'missing.git'), default_branch: 'main' },
-        options,
-      ),
-    ).rejects.toThrow('Cannot clone the Project repository');
-    const explain_refused_clone = vi
-      .fn()
-      .mockResolvedValueOnce('retry')
-      .mockResolvedValueOnce({ sentence: 'GitHub is not connected on this machine.' });
-    const repository = { repository_url: join(root, 'missing.git') };
-    await expect(
-      prepare_workspace(path, ticket, repository, {
-        ...options,
-        git_execution: {
-          children: new OneShotChildren(),
-          environment: process.env,
-          explain_refused_clone,
-        },
-      }),
-    ).rejects.toThrow(/^GitHub is not connected on this machine\.$/);
-    expect(explain_refused_clone).toHaveBeenCalledTimes(2);
+      prepare_workspace(path, ticket, { repository_url: join(root, signed_out) }, options),
+    ).rejects.toThrow(new RegExp(`^${signed_out}$`));
     vi.stubEnv('PATH', join(root, 'no-programs'));
     try {
       await expect(prepare_workspace(path, ticket, repository, options)).rejects.toThrow(

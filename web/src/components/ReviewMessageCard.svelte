@@ -2,7 +2,8 @@
   import { isPastUnreachable, shownConnection } from "../lib/connectionSign";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
-  import { onMount, untrack, type Snippet } from 'svelte';
+  import { onMount, setContext, untrack, type Snippet } from 'svelte';
+  import { chatAnswersOwner, type ChatAnswersOwner } from '../lib/chatPages/chatPage';
   import type { ReviewMessageItem } from '../lib/types';
   import { queryClient } from '../lib/queryClient';
   import { queries } from '../lib/queryCatalogue';
@@ -18,8 +19,11 @@
   import MessagePieces from './conversation/MessagePieces.svelte';
   import SkeletonRegion from './SkeletonRegion.svelte';
   import ErrorLine from './ErrorLine.svelte';
+  import ReviewEndedLine from './ReviewEndedLine.svelte';
+  import type { EndedPart } from '../lib/review/endedPart';
 
-  let { item, partId, run, replyReadsThrough, onResolved, onBusy, onShown, keptFrom, decisionActions, embedded=false, replyOnly=false }: {
+  let { item, partId, run, replyReadsThrough, onResolved, onBusy, onShown, keptFrom, decisionActions, embedded=false, replyOnly=false, ended }: {
+    ended?:EndedPart;
     decisionActions?:Snippet;
     embedded?:boolean;
     replyOnly?:boolean;
@@ -43,6 +47,7 @@
   const { after } = untrack(() => run);
   const busyId = untrack(() => partId);
   const owner = untrack(() => ({ kind: item.owner_kind, id: item.owner_kind === 'chief' ? 'chief' : item.owner_id }));
+  setContext<ChatAnswersOwner>(chatAnswersOwner, () => owner);
   const draftId = after ? `${conversationId}:${after}` : conversationId;
   const composer = reviewReplyComposer({
     draftKey: draftStorageKey(draftId),
@@ -81,6 +86,9 @@
     if (settled === null || !composer.ready || busy || intakeBusy || voiceActive || composer.hasDraft || composer.hasUnsettled) return;
     resolve(settled);
   });
+
+  // An empty box keeps its height, so nothing above it moves. One with words can still be sent.
+  const replyStays = $derived(ended ? untrack(() => composer.hasDraft) : true);
 
   const inRun = ({ sequence }: OwnerMessage) => sequence > after && sequence <= (run.through ?? Infinity);
 
@@ -140,15 +148,17 @@
     {#if loaded}
       <div class="review-message-card" class:review-message-card--reply-only={replyOnly}>
         {#if !replyOnly}{#if run.late}<h2 data-review-new-message>New message</h2>{/if}<div class="review-message-run">
-          {#each messages as message (message.sequence)}<div class="review-message-said" data-review-message-sequence={message.sequence}><MessagePieces content={messageContentOf(message)} {conversationId}/></div>{/each}
+          {#each messages as message (message.sequence)}<div class="review-message-said" data-review-message-sequence={message.sequence}><MessagePieces content={messageContentOf(message)} {conversationId} pages={{ sequence: message.sequence, places: message.pages ?? [], answered: place => message.answered_pages?.includes(place) ?? false }}/></div>{/each}
         </div>{/if}
         <ReviewSentLine {composer} />
+        <div style:visibility={replyStays ? undefined : 'hidden'}>
         <ReviewReplyInput bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
           bind:text={composer.text}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady}
           sendDisabled={!composer.ready || !through}
-          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(replyReadsThrough)} onError={problem => composer.error = problem}/>
-        <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={markRead}>Mark read</Button></div>
+          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(replyReadsThrough)} onError={problem => composer.error = problem}/></div>
+        {#if ended}<ReviewEndedLine words="You read this on another device." {ended} />{:else}
+        <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={markRead}>Mark read</Button></div>{/if}
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
       </div>
     {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}

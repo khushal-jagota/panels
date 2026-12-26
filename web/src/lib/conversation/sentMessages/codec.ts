@@ -59,7 +59,8 @@ function fateFrom(value: unknown): SentMessageFate | null {
     ...(fate.local === true ? { local: true } : {}), ...(fate.rowOnly === true ? { rowOnly: true } : {}),
     ...(fate.code === "agent_not_installed" || fate.code === "no_agent_installed" ? { code: fate.code } : {}),
     ...(fate.savedSessionMissing === true ? { savedSessionMissing: true } : {}),
-    ...(fate.attachmentNotSupported === true ? { attachmentNotSupported: true } : {}) };
+    ...(fate.attachmentNotSupported === true ? { attachmentNotSupported: true } : {}),
+    ...(fate.pageAnswered === true ? { pageAnswered: true } : {}) };
   if (fate.kind === "held") return { kind: "held", heldPromptId: typeof fate.heldPromptId === "string" ? fate.heldPromptId : null,
     position: typeof fate.position === "number" ? fate.position : 0, count: typeof fate.count === "number" ? fate.count : 0,
     queueReason: typeof fate.queueReason === "string" ? fate.queueReason as never : null };
@@ -114,10 +115,10 @@ function storedRunSelection(held: Record<string, unknown>): RunSelection | null 
     model: picks.model ?? held.pickedModel,
     reasoningEffort: picks.reasoningEffort ?? held.pickedReasoningEffort ?? null
   }) as Record<string, unknown>;
-  const { backendKey, model, reasoningEffort } = stored;
+  const { backendKey, accountId, model, reasoningEffort } = stored;
   if (typeof backendKey !== "string" || backendKey === "" || typeof model !== "string") return null;
   if (reasoningEffort !== null && typeof reasoningEffort !== "string") return null;
-  return { backendKey, model, reasoningEffort };
+  return { backendKey, ...(typeof accountId === "string" ? { accountId } : {}), model, reasoningEffort };
 }
 export function runSelectionEntry(held: Record<string, unknown>): { runSelection?: RunSelection } {
   const runSelection = storedRunSelection(held);

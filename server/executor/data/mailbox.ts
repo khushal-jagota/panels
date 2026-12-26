@@ -371,6 +371,28 @@ export function insert_ticket_code_request(
     machine_id,
   );
 }
+export function insert_mac_sources_request(
+  tx: TransactionSql,
+  request: WireValue<'MacSourcesRequest'>,
+  now: number,
+  machine_id: string,
+): WireValue<'MailboxCommand'> {
+  const incarnation = current_incarnation(tx, machine_id);
+  if (incarnation === null) throw new ExecutorValidationError('No machine process is known.');
+  return insert(
+    tx,
+    {
+      command_sequence: 0,
+      command_id: randomUUID(),
+      created_at_vps_ms: now,
+      child_command: null,
+      model_list_request: null,
+      mac_sources_request: request,
+    },
+    incarnation,
+    machine_id,
+  );
+}
 /** A run's result travels through the outbox. The mailbox only carries the run there. */
 export function insert_command_run_request(
   tx: TransactionSql,
@@ -457,6 +479,8 @@ interface FetchPresence {
   refusal_json: string | null;
 }
 export interface FetchRows {
+  /** Work that was never sent has a number that the machine already passed. */
+  passed: boolean;
   replaced: readonly FetchRow[];
   candidates: readonly FetchRow[];
   presence: FetchPresence | null;
@@ -843,7 +867,37 @@ export function read_fetch_rows(
       "WHERE machine_id=? AND executor_incarnation=? AND command_sequence>? AND state IN ('waiting','delivered') ORDER BY command_sequence LIMIT ?",
     [machine_id, incarnation, after, MAX_MAILBOX_POLL_COMMANDS],
   );
-  return { replaced, candidates, presence };
+  const passed =
+    sql.get(
+      "SELECT 1 FROM executor_commands WHERE machine_id=? AND executor_incarnation=? AND command_sequence<=? AND state IN ('waiting','delivered') AND state='waiting' LIMIT 1",
+      [machine_id, incarnation, after],
+    ) !== undefined;
+  return { passed, replaced, candidates, presence };
+}
+/**
+ * A restored home counts on from the backup, so it can give new work a number that the machine
+ * already passed. All waiting work moves past that number, because its order must stay.
+ */
+export function renumber_waiting_commands(
+  tx: TransactionSql,
+  incarnation: string,
+  after: number,
+  machine_id: string,
+): void {
+  const rows = tx.all<{ sequence: string }>(
+    "SELECT CAST(command_sequence AS TEXT) AS sequence FROM executor_commands WHERE machine_id=? AND executor_incarnation=? AND state IN ('waiting','delivered') AND state='waiting' ORDER BY command_sequence",
+    [machine_id, incarnation],
+  );
+  const last = tx.get<{ value: string }>(
+    "SELECT CAST(seq AS TEXT) AS value FROM sqlite_sequence WHERE name='executor_commands'",
+  )!.value;
+  let sequence = Math.max(counter(last), after);
+  for (const row of rows)
+    tx.run(
+      "UPDATE executor_commands SET command_sequence=?,command_json=json_set(command_json,'$.command_sequence',?) WHERE command_sequence=?",
+      [counter(++sequence), sequence, counter(row.sequence)],
+    );
+  tx.run("UPDATE sqlite_sequence SET seq=? WHERE name='executor_commands'", [sequence]);
 }
 /** The machine sent no lease while this poll was held, so its answer can reach nobody. */
 function held_poll_is_dead(
@@ -1189,9 +1243,20 @@ function result_refusal(
       value.backend_result != null ||
       value.work_move_result != null ||
       value.preview_result != null ||
+      value.ticket_code_result != null ||
+      value.mac_sources_result != null
+      ? 'malformed_result'
+      : null;
+  if (row.command.mac_sources_request != null)
+    return value.child_outcome != null ||
+      value.model_list != null ||
+      value.backend_result != null ||
+      value.work_move_result != null ||
+      value.preview_result != null ||
       value.ticket_code_result != null
       ? 'malformed_result'
       : null;
+  if (value.mac_sources_result != null) return 'malformed_result';
   if (row.command.ticket_code_request != null)
     return value.child_outcome != null ||
       value.model_list != null ||
@@ -1455,6 +1520,15 @@ export function tracked_waits(
         conversation_id: row.conversation_id,
         machine_id: null,
         detail: `The machine has not fetched a ${row.operation} command`,
+        started_at_ms: row.tried_at_ms ?? row.created_at_ms,
+      });
+    if (row.operation === 'start' && row.state === 'delivered')
+      waits.push({
+        kind: 'machine_start_unanswered',
+        wait_key: row.command_id,
+        conversation_id: row.conversation_id,
+        machine_id: null,
+        detail: 'The machine took the start of the agent and did not answer',
         started_at_ms: row.tried_at_ms ?? row.created_at_ms,
       });
     if (row.operation === 'stop')

@@ -1,3 +1,4 @@
+import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Sqlite from 'better-sqlite3';
@@ -59,16 +60,12 @@ test('a Manager becomes a package, and another person gets it beside their own t
   const db_path = fixture_path(database);
   database.write((tx) => {
     tx.run(
-      "INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','sample-primary','medium')",
+      "INSERT OR REPLACE INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary','medium')",
     );
-    tx.run(
-      'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
-      [
-        HOME_MACHINE_ID,
-        'codex',
-        JSON.stringify({ installed: true, available_models: [{ model_id: 'sample-primary' }] }),
-      ],
-    );
+    seed_card(tx, HOME_MACHINE_ID, 'codex', {
+      installed: true,
+      available_models: [{ model_id: 'sample-primary' }],
+    });
   });
   const look = {
     avatar: { character: 'orbit', eyes: 'joy' },
@@ -499,11 +496,15 @@ test('a Manager becomes a package, and another person gets it beside their own t
       'planner',
       'initiative_reviewer',
     ];
-    expect((await call('POST', '/packages/coding/add', {})).body.worker_types).toEqual(
-      coding_types,
-    );
+    const add_coding = async () => (await call('POST', '/packages/coding/add', {})).body;
+    const first_coding = await add_coding();
+    expect(first_coding.worker_types).toEqual(coding_types);
     initialize_worker_settings(database, config);
     expect(type_names()).toEqual(coding_types.map((worker_type) => ({ worker_type })));
+    // The home names the HTML of a card by hash. The package holds the HTML, and both are one card.
+    remove(first_coding.manager.id);
+    expect((await add_coding()).worker_types).toEqual(coding_types);
+    expect(type_names()).toHaveLength(coding_types.length);
   } finally {
     await app.close();
     service.sqlite.close();

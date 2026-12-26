@@ -10,6 +10,8 @@ enum ConversationItemIconName: String, CaseIterable, Sendable {
 enum ConversationItemMark: Equatable, Sendable {
     case icon(ConversationItemIconName)
     case glyph(ConversationToolKind)
+    /// The own icon of a connected service.
+    case service(String, String)
 }
 
 /// The words are the web's (web/src/components/conversation/ConversationTranscript.svelte and
@@ -24,6 +26,8 @@ struct ConversationItemLine: Equatable {
     var displayLabel: String { InlineMarkdown.label(label) }
     var displayPreview: String? { previewLiteral ? preview : preview.map(InlineMarkdown.label) }
     var ended: String? = nil
+    /// Goes to more lines instead of losing words.
+    var wraps = false
 }
 
 struct ConversationStatusLine: Equatable {
@@ -145,8 +149,9 @@ enum ConversationItemPresentation {
         ConversationItemLine(mark: .icon(.panels), label: "Worker brief", preview: oneLine(brief))
     }
 
-    static func panelsMessage() -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.panels), label: "Regular Staff system")
+    static func panelsMessage(memoryPages: Int?) -> ConversationItemLine {
+        let label = memoryPages.map { "The memory added \($0) \($0 == 1 ? "page" : "pages")" } ?? "Regular Staff system"
+        return ConversationItemLine(mark: .icon(.panels), label: label)
     }
 
     static func safetyCheck(_ body: ConversationBody) -> ConversationItemLine {

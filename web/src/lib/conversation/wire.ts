@@ -66,6 +66,7 @@ export type PromptDeliveryRefusalReason =
   | "recipient_unavailable"
   | "machine_unavailable"
   | "conversation_save_failed"
+  | "page_answered"
   | "home_restarted_before_acceptance"
   | "recipient_conversation_replaced";
 
@@ -225,6 +226,7 @@ export type ConversationView = {
   machine_id?: string;
   conversation_id: string;
   backend_key: ConversationBackendKey;
+  account_id?: string;
   supports_steer: boolean;
   model: string | null;
   reasoning_effort: string | null;
@@ -453,7 +455,14 @@ export type BackendUpdateAdvisory = {
 
 type BackendRead = { last_good_at: string | null; stale: boolean; reason: string | null };
 
+/** One account of a program that has several, with its own part of the card. */
+export type BackendAccount = { account_id: string; name: string; is_default: boolean } & Pick<BackendSnapshot,
+  "readiness" | "identity" | "available_models" | "reasoning_effort_options" | "default_model_id" | "default_reasoning_effort"
+  | "model_read" | "read_at" | "refresh_failure" | "cached_usage">;
+
 export type BackendSnapshot = {
+  /** Present only while the program has several accounts. The first one is the card's own login. */
+  accounts?: BackendAccount[];
   used_in_conversation?: boolean;
   readiness: {
     selectable: boolean;
@@ -498,10 +507,13 @@ export type BackendSnapshot = {
   reports_allowance_usage?: boolean;
 };
 
+export type InstallProgress = { installed_bytes: number; total_bytes: number };
 export type BackendUpdateResult = {
   outcome: "succeeded" | "unchanged" | "failed" | "queued" | "cancelled";
   update_id?: string;
   workers?: number;
+  /** Bytes on the disk. Absent: this install, or an older machine, cannot tell. */
+  progress?: InstallProgress;
   detail: string;
   output_tail: string;
 };
@@ -511,7 +523,8 @@ export type BackendUsageWindow = {
   used_percent: number;
   /** Whole percentage left for display. */
   remaining_percent: number;
-  resets_at: string;
+  /** Null in an entry of `accounts`, for a limit that nobody has used yet. */
+  resets_at: string | null;
   /** The model or family the provider names for this window. Null: the whole account. */
   model_id: string | null;
   /** The catalog models this window covers. */
@@ -561,6 +574,7 @@ export type OwnerSendBody = {
   conversation_id: string | null;
   /** The owner's pick: backend_key, model and reasoning_effort come together or not at all.
    *  A null effort is the model's default. With none, nothing changes. */
+  account_id?: string;
   backend_key?: string;
   model?: string;
   reasoning_effort?: string | null;
@@ -573,6 +587,8 @@ export type OwnerSendBody = {
   reconciles_sequence?: number;
   /** The stage whose proposal the person was editing. */
   proposal_stage?: import("../../../../server/proposal_editor/contracts").ProposalStage;
+  /** The live page that this message answers. The home takes one answer for each page. */
+  answers_page?: { sequence: number; place: number; fields: import("../htmlAnswers").AnswerFields };
 } & SenderMintedPromptFields;
 
 /** What a conversation started for an owner right now would run on.
@@ -596,6 +612,10 @@ export type ConversationStartValues = {
   backend_key: ConversationBackendKey;
   model: string | null;
   reasoning_effort: string | null;
+  /** Null: nobody chose an account, so the default runs. */
+  account_id?: string | null;
+  /** On a cloud computer. Its cards show no account, and only the first one can run. */
+  runs_on_first_account?: boolean;
 };
 
 /** What happened to a message, and which conversation it happened in.
@@ -752,7 +772,12 @@ export async function advanceOwnerRead(
   return answer.owner_read_through_sequence;
 }
 
-export type OwnerMessage = StoredMessageContent & { sequence: number };
+export type OwnerMessage = StoredMessageContent & {
+  sequence: number;
+  /** The places of its live pages, and of those that have their answer. */
+  pages?: number[];
+  answered_pages?: number[];
+};
 
 export function readUnreadMessages(conversationId: string) {
   return request<{ owner_read_through_sequence: number; messages: OwnerMessage[] }>(
@@ -852,8 +877,10 @@ export function promoteHeldPrompt(
   );
 }
 
-export function backendMachinePath(path: string, machineId?: string): string {
-  return machineId === undefined ? path : `${path}${path.includes("?") ? "&" : "?"}machine_id=${encodeURIComponent(machineId)}`;
+export function backendMachinePath(path: string, machineId?: string, accountId?: string): string {
+  const named = [["machine_id", machineId], ["account_id", accountId]].flatMap(([key, value]) =>
+    value === undefined ? [] : [`${key}=${encodeURIComponent(value)}`]).join("&");
+  return named ? `${path}${path.includes("?") ? "&" : "?"}${named}` : path;
 }
 
 export async function readBackends(refresh = false, machineId?: string): Promise<BackendSnapshot[]> {
@@ -912,20 +939,22 @@ export type BackendSignIn = {
 
 export function startBackendSignIn(
   backendKey: ConversationBackendKey,
-  machineId?: string
+  machineId?: string,
+  accountId?: string
 ): Promise<{ sign_in: BackendSignIn }> {
   return request<{ sign_in: BackendSignIn }>(
-    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId),
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId, accountId),
     { method: "POST" }, BACKEND_SIGN_IN_LIMIT_MS
   );
 }
 
 export function readBackendSignIn(
   backendKey: ConversationBackendKey,
-  machineId?: string
+  machineId?: string,
+  accountId?: string
 ): Promise<{ sign_in: BackendSignIn | null }> {
   return request<{ sign_in: BackendSignIn | null }>(
-    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId)
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId, accountId)
   );
 }
 
@@ -933,10 +962,11 @@ export function readBackendSignIn(
 export function cancelBackendSignIn(
   backendKey: ConversationBackendKey,
   sessionId: string,
-  machineId?: string
+  machineId?: string,
+  accountId?: string
 ): Promise<{ sign_in: BackendSignIn }> {
   return request<{ sign_in: BackendSignIn }>(
-    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}`, machineId),
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}`, machineId, accountId),
     { method: "DELETE", keepalive: true }
   );
 }
@@ -947,18 +977,19 @@ export function submitBackendSignInReturnUrl(
   backendKey: ConversationBackendKey,
   sessionId: string,
   returnUrl: string,
-  machineId?: string
+  machineId?: string,
+  accountId?: string
 ): Promise<{ sign_in: BackendSignIn }> {
   return request<{ sign_in: BackendSignIn }>(
-    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}/return-url`, machineId),
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}/return-url`, machineId, accountId),
     postJson({ return_url: returnUrl }), BACKEND_SIGN_IN_LIMIT_MS
   );
 }
 
 /** Sign the backend out on one machine. */
-export function signOutBackend(backendKey: ConversationBackendKey, machineId?: string): Promise<{ sign_in: null }> {
+export function signOutBackend(backendKey: ConversationBackendKey, machineId?: string, accountId?: string): Promise<{ sign_in: null }> {
   return request<{ sign_in: null }>(
-    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId),
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId, accountId),
     { method: "DELETE" }, BACKEND_SIGN_IN_LIMIT_MS
   );
 }
