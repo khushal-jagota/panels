@@ -117,7 +117,9 @@ export async function git(
   input?: string,
 ) {
   const timeout = AbortSignal.timeout(
-    (args[0] === 'worktree' && args[1] === 'add') || ['clone', 'fetch', 'clean'].includes(args[0]!)
+    // A switch in a partial clone downloads the files.
+    (args[0] === 'worktree' && args[1] === 'add') ||
+      ['clone', 'fetch', 'clean', 'switch'].includes(args[0]!)
       ? 30 * 60 * 1000
       : 60 * 1000,
   );
@@ -230,6 +232,9 @@ export function workspace_identity(
 const BUILD_CACHE_DIRECTORIES = ['.venv', 'node_modules', '.build'];
 const build_cache = (name: string) =>
   BUILD_CACHE_DIRECTORIES.includes(name) || name.startsWith('DerivedData');
+/** It has no work of anyone until it gets its real name. */
+export const unfinished_clone = (root: string) => join(root, `.clone-${token()}`);
+const is_unfinished_clone = (name: string) => /^\.clone-[0-9a-f]{32}$/.test(name);
 export async function checkouts(root: string): Promise<string[]> {
   const found: string[] = [];
   async function visit(path: string): Promise<void> {
@@ -237,7 +242,12 @@ export async function checkouts(root: string): Promise<string[]> {
     const entries = await readdir(path, { withFileTypes: true });
     if (entries.some((entry) => entry.name === '.git')) found.push(path);
     for (const entry of entries)
-      if (entry.isDirectory() && entry.name !== '.git' && !build_cache(entry.name))
+      if (
+        entry.isDirectory() &&
+        entry.name !== '.git' &&
+        !build_cache(entry.name) &&
+        !is_unfinished_clone(entry.name)
+      )
         await visit(join(path, entry.name));
   }
   await visit(root);
