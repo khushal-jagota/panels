@@ -28,6 +28,7 @@ function part_text(part: SimplePart, value: PartValue, link: (path: string) => s
   switch (part.kind) {
     case 'text':
     case 'choice':
+    case 'draft':
       return value as string;
     case 'anything':
       return with_addresses(value as string, link);

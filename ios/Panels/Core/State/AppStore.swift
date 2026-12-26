@@ -63,6 +63,7 @@ import SwiftUI
     var workspaceHidden: [String: Int] = [:]
     private var chiefResource: ResourceHandle<ChiefDetail> { resources.handle(ChiefResources.settings) }
     var updateResource: ResourceHandle<PanelsUpdateStatus> { resources.handle(UpdateResources.status) }
+    var agentsAskFirst: ResourceHandle<AgentsAskFirst> { resources.handle(AgentsAskFirst.resource) }
     var joinedMachines: [MachineCatalog.Machine] { machines.filter { $0.isHome != true } }
     var healthResources: [ResourceHandle<ExecutorHealth>] {
         joinedMachines.map { resources.handle(ChiefResources.executorHealth($0.machineId)) }

@@ -1,3 +1,4 @@
+import type { Connector, ConnectorSettings } from '../connections/service.ts';
 import type { CloudHome } from '../cloud/compose.ts';
 import type { CloudComputers } from '../cloud/index.ts';
 import type { AskSmallAgent } from '../small_agent/index.ts';
@@ -95,6 +96,8 @@ export interface ServerOptions {
   /** Null: this home has no cloud computers. */
   createCloudComputers?: (home: CloudHome) => CloudComputers | null;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
+  /** A test home puts a stand-in here, so no action reaches a service. */
+  createConnector?: (settings: () => ConnectorSettings) => Connector;
   createSmallAgent?: (context: ConversationCompositionContext) => AskSmallAgent;
   /** The test server runs no machine code, so it answers for the usage of its home itself. */
   createUsageControls?: (

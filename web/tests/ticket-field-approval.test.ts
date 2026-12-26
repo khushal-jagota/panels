@@ -40,6 +40,10 @@ describe('Ticket field approval presentation', () => {
     const failed = field({method: 'failed', principal: null, display_label: 'Failed'});
     expect(failed).toContain('>Failed<');
     expect(failed).toContain('stage-mark--errored');
+    // Risk: the list says that the User sent an email when nobody knows that it went out.
+    const message = {method: 'explicit_accept', principal: {kind: 'owner', id: 'owner'}, display_label: 'Approved by User'} as const;
+    expect(field({...message, outcome: 'sent'})).toContain('>You sent it<');
+    expect(field({...message, outcome: 'said_sent'})).toContain('>You said it went out<');
     expect(field()).not.toContain('page-meta');
     expect(field()).not.toContain('Approval unknown');
   });
