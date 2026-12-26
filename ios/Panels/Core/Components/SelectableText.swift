@@ -8,6 +8,13 @@ extension EnvironmentValues {
     @Entry var wholeMessageCopy: (() -> Void)? = nil
 }
 
+extension DynamicTypeSize {
+    /// `UIFont.preferredFont(forTextStyle:)` alone does not make a view draw again when the text size changes.
+    func uiFont(_ style: UIFont.TextStyle) -> UIFont {
+        .preferredFont(forTextStyle: style, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(self)))
+    }
+}
+
 /// The builder hands the main thread an immutable copy; TextKit's layout manager, storage and
 /// mutable attributes never leave the measurement task.
 struct PreparedSelectableText: @unchecked Sendable {

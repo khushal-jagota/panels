@@ -1,9 +1,9 @@
 <script lang="ts">
   import FileWait from "../FileWait.svelte";
-  import { revealWhenLoaded } from "../../lib/mediaFrame";
+  import { mediaSizeOf, revealWhenLoaded, type MediaSize } from "../../lib/mediaFrame";
   import { chatMediaPreviewHref, readChatMediaPreview } from "../../lib/chatMediaPreview";
 
-  let { href, kind, alt, preview = false, inView, outgoing, hasBackdrop = false, onerror, onDuration }: {
+  let { href, kind, alt, preview = false, inView, outgoing, hasBackdrop = false, onerror, onDuration, onSize }: {
     href: string;
     kind: "image" | "video";
     alt: string;
@@ -15,6 +15,7 @@
     /** The picture or video did not load. Without it, the box says so here. */
     onerror?: () => void;
     onDuration?: (seconds: number) => void;
+    onSize?: (size: MediaSize) => void;
   } = $props();
 
   let attempt = $state(0);
@@ -57,7 +58,13 @@
     };
   });
 
-  const shown = () => { shownHref = href; };
+  const shown = (element: HTMLImageElement | HTMLVideoElement) => {
+    shownHref = href;
+    const size = element instanceof HTMLImageElement
+      ? mediaSizeOf({ width: element.naturalWidth, height: element.naturalHeight })
+      : mediaSizeOf({ width: element.videoWidth, height: element.videoHeight });
+    if (size) onSize?.(size);
+  };
   function failed() {
     if (poster) {
       rendition = { href, url: null };

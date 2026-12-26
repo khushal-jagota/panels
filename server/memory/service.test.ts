@@ -12,6 +12,7 @@ import type {
 } from './contracts.ts';
 import { SilentModel, type BrainSettings } from './brain/brain.ts';
 import { DiskIsFull } from './brain/programs.ts';
+import { TooLittleRam } from './brain/ram.ts';
 import { MemoryFolder } from './folder.ts';
 import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
 
@@ -50,6 +51,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       get activity() {
         return activity;
       },
+      check_ram: async () => {},
       run,
       stop: async () => void (activity = 'off'),
       night,
@@ -132,6 +134,7 @@ test('the setup starts nothing before the last step, and a failed one names the 
   let activity: MemoryActivity = 'off';
   let problem: MemoryProblem | null = { kind: 'did_not_answer', agent_label: 'First' };
   let refusal: Error | null = null;
+  let ram_refusal: Error | null = null;
   const run = vi.fn(async ({ asks_models }: BrainSettings) => {
     if (asks_models && refusal) throw refusal;
     activity = 'on';
@@ -144,6 +147,9 @@ test('the setup starts nothing before the last step, and a failed one names the 
       available: true,
       get activity() {
         return activity;
+      },
+      check_ram: async () => {
+        if (ram_refusal) throw ram_refusal;
       },
       run,
       stop: async () => void (activity = 'off'),
@@ -199,6 +205,16 @@ test('the setup starts nothing before the last step, and a failed one names the 
     expect((await change(half)).problem).toBe(null);
     expect(run).not.toHaveBeenCalled();
     expect(agents_start).not.toHaveBeenCalled();
+    // The room is looked at before an agent is asked.
+    ram_refusal = new TooLittleRam(1, 2);
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    expect(await change(on)).toMatchObject({
+      activity: 'off',
+      choices: { enabled: false, setup_step: 'on' },
+      problem: { kind: 'too_little_ram', free_bytes: 1, needed_bytes: 2 },
+    });
+    expect(run).not.toHaveBeenCalled();
+    ram_refusal = null;
     // The agent answers us, and does not answer GBrain. Each new try names its own problem.
     problem = null;
     for (const [error, named] of [
@@ -341,6 +357,11 @@ test('the page names the day of a copy that is old or does not load, also when t
     await memory.change({ ...choices, enabled: true });
     await memory.settled();
     expect(await problem()).toEqual({ kind: 'disk_is_full' });
+    refusal = new TooLittleRam(1, 2);
+    await memory.change({ ...choices, enabled: true });
+    await memory.settled();
+    expect(await problem()).toEqual({ kind: 'too_little_ram', free_bytes: 1, needed_bytes: 2 });
+    expect(folder.read_choices()).toMatchObject({ enabled: true });
   } finally {
     await memory.close({ deadline: 0 });
     rmSync(root, { recursive: true, force: true });
@@ -368,6 +389,7 @@ async function with_mac(
       get activity() {
         return activity;
       },
+      check_ram: async () => {},
       run: async () => void (activity = 'on'),
       stop: async () => void (activity = 'off'),
       read_mac: read,
