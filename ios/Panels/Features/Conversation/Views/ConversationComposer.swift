@@ -629,6 +629,7 @@ struct ConversationAttachmentTray: View {
     var conversationText = true
     var removeInPreparation: ((UUID) -> Void)? = nil
     var remove: ((Int) -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
     private func removal(_ file: LocalStore.FilePreparation) -> AttachmentRemoval {
         AttachmentRemoval(name: file.fileName, remove: removeInPreparation.map { action in { action(file.id) } })
     }
@@ -642,7 +643,7 @@ struct ConversationAttachmentTray: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(video.fileName).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                         ProgressView(value: video.progress).frame(width: 150)
-                        PanelsSelectableText(video.progress > 0 ? "Compressing video… \(Int(video.progress * 100))%" : "Preparing video…", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                        PanelsSelectableText(video.progress > 0 ? "Compressing video… \(Int(video.progress * 100))%" : "Preparing video…", font: typeSize.uiFont(.footnote), color: UIColor(PanelsTheme.muted))
                     }.font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).padding(10)
                         .padding(.trailing, removeInPreparation == nil ? 0 : 20)
                         .background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
@@ -709,6 +710,7 @@ struct ConversationAttachmentTile: View {
     var conversationText = true
     var focusPicture = false
     var remove: (() -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var thumbnail: UIImage?
     @ScaledMetric(relativeTo: .body) private var side = 64.0
     private var name: String { piece.fileName ?? (piece.piece == "image" ? "Image" : "File") }
@@ -738,7 +740,7 @@ struct ConversationAttachmentTile: View {
                         Text(ByteCountFormatter.string(fromByteCount: piece.byteCount, countStyle: .file)).textSelection(.enabled)
                             .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                         if let error = piece.preparationError ?? piece.savedFile?.preparationError {
-                            PanelsSelectableText(error, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                            PanelsSelectableText(error, font: typeSize.uiFont(.footnote), color: UIColor(PanelsTheme.muted))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("conversation-video-error")
                         }

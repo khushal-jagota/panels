@@ -18,6 +18,8 @@ const seeds = {
   press: 58,
   flare: 59,
   racer: 71,
+  sage: 45,
+  owl: 46,
 };
 /** @param {number} w @param {number} h @param {keyof typeof seeds} character */
 export default function scene(w, h, character, stacked = w < 240) {
@@ -231,6 +233,8 @@ export default function scene(w, h, character, stacked = w < 240) {
       49: 0.76,
       51: 0.68,
       52: 0.69,
+      38: 0.72,
+      39: 0.74,
     };
     const amount = scales[j];
     /** @param {string} body */
@@ -349,6 +353,73 @@ export default function scene(w, h, character, stacked = w < 240) {
     }
 
     switch (character) {
+      case "sage": { // Ruin with an olive tree
+        /** @param {number} x @param {number} height @param {boolean} whole */
+        const column = (x, height, whole) =>
+          T(
+            x,
+            0,
+            1,
+            R(-7, -4, 14, 4, b) +
+              P(whole ? "M-5 -4V-" + height + "H5V-4Z" : "M-5 -4V-" + height + "L-1 -" + (height + 4) + "L2 -" + (height - 1) + "L5 -" + (height + 2) + "V-4Z", l) +
+              L("M-2 -5V-" + (height - 2) + "M2 -5V-" + (height - 2), d, 1, 0.8) +
+              (whole ? R(-8, -height - 4, 16, 4, b) : ""),
+          );
+        sky +=
+          D(X - 74, 20, 8, m, 0.75) +
+          D(X - 74, 20, 12.5, m, 0.14) +
+          cloud(T(n ? 118 : 128, 14, 0.62, birds));
+        underneath = place(
+          P("M-214 11Q-120 -6 -76 -5L-70 -9H36L46 -5L104 -8V11Z", z) +
+            P("M-68 -9H16V-5H-68ZM-76 -4H24V1H-76Z", k, 0.8),
+        );
+        motif = T(
+          -24,
+          -9,
+          1,
+          column(-34, 44, true) +
+            column(-14, 44, true) +
+            P("M-45 -48H-3L-6 -57H-43Z", d) +
+            L("M-45 -48H-3M-43 -57H-6", b, 1.5) +
+            column(8, 27, false) +
+            T(26, -4, 1, R(-9, -8, 18, 9, l) + L("M-4 -7V0M1 -7V0M6 -7V0", d, 1), -9) +
+            T(
+              44,
+              6,
+              1,
+              L("M-2 2Q-6 -10 0 -18Q4 -25 -2 -33M0 -18Q9 -23 10 -32", z, 4.2) +
+                E(-6, -37, 14, 9, k, -10) +
+                E(11, -36, 12, 8, d, 8) +
+                E(1, -45, 13, 8, k, 4) +
+                F(9, (t) => E(-15 + t * 4, -39 - ((t * 5) % 9), 2.4, 1, b, -30 + t * 13, 0.75)),
+            ),
+        );
+        over = place(F(6, (t) => grass(58 - t * 23, 5, 0.6 + r() * 0.4)));
+        break;
+      }
+      case "owl": // Old oak at full moon
+        sky += cloud(mist(n ? 108 : 122, 16, 0.55));
+        underneath = place(
+          D(2, -44, 31, b, 0.13) +
+            D(2, -44, 25, l, 0.86) +
+            D(-9, -51, 4, k, 0.2) +
+            D(12, -36, 6, k, 0.2) +
+            D(9, -56, 3, k, 0.2) +
+            P("M-170 11Q-70 -8 -20 -4Q30 -9 104 -5V11Z", z),
+        );
+        motif =
+          P(
+            "M-13 4Q-6 -6 -8 -20Q-10 -30 -24 -36L-22 -39Q-10 -35 -6 -30Q-8 -44 -16 -54L-13 -56Q-3 -47 -1 -34Q3 -46 1 -62L5 -62Q9 -48 6 -33Q14 -39 20 -50L23 -48Q19 -36 9 -27Q7 -21 9 -14Q11 -4 18 4Z",
+            z,
+          ) +
+          L("M-22 -37Q-32 -38 -38 -45M-24 -37Q-33 -34 -41 -36M-14 -54Q-20 -60 -20 -67M-14 -54Q-22 -56 -28 -55M3 -61Q0 -68 3 -74M4 -58Q11 -63 12 -70M21 -48Q29 -54 30 -62M22 -46Q32 -47 38 -52M14 -34Q26 -33 34 -38", z, 2.4) +
+          E(0, -17, 4, 6, m, 4) +
+          E(0, -17, 6.5, 9, m, 4, 0.16) +
+          L("M-8 -4Q-6 -10 -6 -18M7 -4Q5 -9 5 -13", k, 1.2) +
+          F(3, (t) => T(48 + t * 13, 3, 0.75 + (t % 2) * 0.25, pine(0, 0, 1, d, 1))) +
+          T(-62, 2, 0.8, pine(0, 0, 1, d, 1));
+        over = place(F(6, (t) => grass(40 - t * 19, 5, 0.5 + r() * 0.4)));
+        break;
       case "officer": // Lighthouse
         sky +=
           moon(n ? 107 : 103, 22, 0.86) + cloud(T(X - 32, 21, 0.78, birds));
