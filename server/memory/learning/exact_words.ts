@@ -38,13 +38,17 @@ function ways_to_read(quoted: string): string[][] {
     .filter((pieces) => pieces.length > 0);
 }
 
-/** The marks between the words count too, as an agent writes them in the memory. */
-export function are_words_of(said: readonly string[], quoted: string): boolean {
-  const messages = said.map(plain);
-  return ways_to_read(plain(quoted)).some((pieces) =>
-    messages.some((message) => in_order(message, pieces) !== null),
-  );
+/** Where the words begin in a message. The marks between them count too. Null when they are not in it. */
+export function place_of(message: string, quoted: string): number | null {
+  const text = plain(message);
+  for (const pieces of ways_to_read(plain(quoted))) {
+    const found = in_order(text, pieces);
+    if (found) return found[0]!.from;
+  }
+  return null;
 }
+export const are_words_of = (said: readonly string[], quoted: string): boolean =>
+  said.some((message) => place_of(message, quoted) !== null);
 
 /** Small letters with one space between the words, and where each of them stands in the text. */
 function only_words(text: string): { words: string; places: number[] } {

@@ -252,9 +252,10 @@ export function note_page(
     page,
     own_words: said_pieces
       .map((pieces, index) => {
-        const { answers } = work.said[index]!;
+        const { answers, at } = work.said[index]!;
         return {
           text: own_words_of(pieces),
+          at,
           answers: answers ? answered_words(answers) : '',
           answered: answers?.text ? cut(answers.text, ANSWERED_TEXT) : null,
         };
@@ -266,6 +267,7 @@ export function note_page(
 /** What the person changed by hand counts as their words. It needs no model. */
 export function edit_page(edit: {
   readonly date: string;
+  readonly at: number;
   readonly worker_type: string;
   readonly type_label: string;
   readonly stage: WorkStage;
@@ -306,7 +308,9 @@ export function edit_page(edit: {
   ];
   return {
     page,
-    own_words: own_words.filter(({ text }) => text).map((one) => ({ ...one, answered: null })),
+    own_words: own_words
+      .filter(({ text }) => text)
+      .map((one) => ({ ...one, at: edit.at, answered: null })),
   };
 }
 

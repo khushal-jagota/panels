@@ -68,6 +68,8 @@ export type Writer = 'person' | 'other' | 'unsure';
 /** What the User wrote in one message, without the parts from somebody else and the uncertain ones. */
 export interface OwnWords {
   readonly text: string;
+  /** When the User sent it, in seconds. */
+  readonly at: number;
   /** What the message answers, in one sentence of Panels. Empty when it answers nothing. */
   readonly answers: string;
   /** Only the text that it answers. */

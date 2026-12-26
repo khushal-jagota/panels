@@ -99,6 +99,7 @@ export class Learning {
       pages: this.#pages,
       database_parent: dirname(options.db_path),
       now: () => this.#now,
+      own_words: (note) => this.#queue.own_words(note),
     });
   }
   start(): void {
@@ -345,6 +346,7 @@ export class Learning {
     const slug = `sources/notes/${date}-guidance-${type_folder(worker_type)}-${stage_folder(stage_id)}-v${after.version}`;
     const { page, own_words } = edit_page({
       date,
+      at: after.saved_at,
       worker_type,
       type_label: definition.label,
       stage: {

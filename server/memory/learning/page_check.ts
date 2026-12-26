@@ -6,7 +6,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
 import type { OwnWords } from './contracts.ts';
-import { are_words_of, plain } from './exact_words.ts';
+import { are_words_of, place_of, plain } from './exact_words.ts';
 import { one_line, TIMELINE } from './page_parts.ts';
 import { above_timeline, IS_JOINED, type LearnedPages } from './pages.ts';
 import { means_the_same } from './second_reader.ts';
@@ -52,14 +52,51 @@ function read_remark(entry: string): { note: string; words: string } | null {
   const [, note, words] = REMARK.exec(entry) ?? [];
   return note && words ? { note, words: plain(words) } : null;
 }
+/** What the User wrote in the messages of a note. */
+export type OwnWordsOf = (note: string) => readonly OwnWords[];
+interface Remark {
+  readonly line: string;
+  readonly words: string;
+  /** The message that the words stand in. Null when nobody kept it. */
+  readonly message: OwnWords | null;
+}
+/** A line has only its day. The time of the message and the place in it say which remark is newer. */
+function newest_first(lines: readonly string[], own_words: OwnWordsOf): Remark[] {
+  return lines
+    .flatMap((line) => {
+      const read = read_remark(line);
+      if (!read) return [];
+      const { note, words } = read;
+      const [said] = own_words(note)
+        .flatMap((message) => {
+          const place = place_of(message.text, words);
+          return place === null ? [] : [{ message, place }];
+        })
+        .sort((a, b) => b.message.at - a.message.at);
+      const day = /\d{4}-\d\d-\d\d/.exec(line)?.[0] ?? '';
+      const [message, place] = [said?.message ?? null, said?.place ?? 0];
+      return [{ line, words, message, place, day }];
+    })
+    .sort(
+      (a, b) =>
+        b.day.localeCompare(a.day) ||
+        (b.message?.at ?? 0) - (a.message?.at ?? 0) ||
+        b.place - a.place,
+    );
+}
 /** The remarks with the User's words, the newest first, and all that an agent wrote around them. */
-export function remarks_and_summary(content: string): { remarks: string; summary: string } {
+export function remarks_and_summary(
+  content: string,
+  own_words: OwnWordsOf,
+): { remarks: string; summary: string } {
   const page = without_blocks(content);
   const below = entries(page);
   const remarks = below.filter((one) => read_remark(one));
   const others = below.filter((one) => !remarks.includes(one));
   return {
-    remarks: remarks.sort().reverse().join('\n'),
+    remarks: newest_first(remarks, own_words)
+      .map(({ line }) => line)
+      .join('\n'),
     summary: [page.split(TIMELINE)[0]!.trim(), ...others].join('\n'),
   };
 }
@@ -197,8 +234,7 @@ export interface PageCheckOptions {
   readonly pages: LearnedPages;
   /** The file keeps the pages from before the agent, so a stop in the middle loses nothing. */
   readonly file: string;
-  /** What the User wrote in the messages of a note. */
-  own_words(note: string): readonly OwnWords[];
+  readonly own_words: OwnWordsOf;
   /** Asks the second model. */
   ask(text: string): Promise<string>;
 }
@@ -248,24 +284,10 @@ export class PageCheck {
       const title = title_of(page);
       const text = above_timeline(page).replace(CITATION, '');
       const old = remarks_of(before.get(slug));
-      // A remark has only its day. On the same day, the one that came with this work is the newer one.
-      const is_new = (one: string) => !old.includes(one);
-      const day_of = (one: string) => /\d{4}-\d\d-\d\d/.exec(one)?.[0] ?? '';
-      const remarks = remarks_of(page).sort(
-        (a, b) =>
-          day_of(b).localeCompare(day_of(a)) ||
-          Number(is_new(b)) - Number(is_new(a)) ||
-          b.localeCompare(a),
-      );
-      const read = remarks.flatMap((one) => read_remark(one) ?? []);
-      const quoted = read.map(({ note, words }) => ({
-        words,
-        message: own_words(note).find((said) => are_words_of([said.text], words)) ?? null,
-      }));
+      const quoted = newest_first(remarks_of(page), own_words);
       if (await means_the_same({ title, text, quoted }, ask)) continue;
-      const new_words = remarks.filter(is_new).flatMap((one) => read_remark(one)?.words ?? []);
       const said = quoted
-        .filter(({ words }) => new_words.includes(words))
+        .filter(({ line }) => !old.includes(line))
         .map(({ words, message }) => ({ words, answered: message?.answered ?? null }));
       stopped.push({ slug, title, text, said });
     }
