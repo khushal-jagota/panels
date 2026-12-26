@@ -1,6 +1,7 @@
 import { CHIEF, OWNER } from '../contracts.ts';
 import type { Principal } from '../contracts.ts';
 import { reviewedStage } from '../../shared/agentReviewer.ts';
+import { page_of_file_id } from '../../shared/message_pages.ts';
 import { is_record } from '../records.ts';
 import { ARTIFACTS_DIRECTORY } from '../../files/logic/ticket_folder.ts';
 
@@ -213,6 +214,9 @@ export function commandTarget(
       return upload ? [target, { kind: 'author', author: upload.uploader }] : target;
     }
     if (section === 'owner-sends' || route.endsWith('/owner-read')) return panels;
+    // The copy of a page holds files that its agent can read, and another agent possibly cannot.
+    if (params.conversation_id && params.stored_file_id && page_of_file_id(params.stored_file_id))
+      return owned(facts.conversation(params.conversation_id) as Principal);
     if (
       params.conversation_id &&
       (!read || route.endsWith('/cancellations') || route.includes('/answer-receipts/'))

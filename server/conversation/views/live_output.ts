@@ -120,8 +120,17 @@ export class ConversationViewLiveOutput {
   #temporary = false;
   readonly #conversations = new Map<string, LiveConversation>();
   readonly #subscriptions = new Map<string, Set<ViewSubscription>>();
-  constructor(directory?: string) {
+  readonly #on_event: (
+    event: Pick<StoredConversationEvent, 'conversation_id' | 'sequence' | 'payload'>,
+  ) => void;
+  constructor(
+    directory?: string,
+    on_event: (
+      event: Pick<StoredConversationEvent, 'conversation_id' | 'sequence' | 'payload'>,
+    ) => void = () => {},
+  ) {
     this.#directory = directory;
+    this.#on_event = on_event;
   }
   cleanup_stale_epochs(): void {
     if (this.#directory === undefined) {
@@ -231,6 +240,7 @@ export class ConversationViewLiveOutput {
     sequence,
     payload,
   }: Pick<StoredConversationEvent, 'conversation_id' | 'sequence' | 'payload'>): void {
+    this.#on_event({ conversation_id, sequence, payload });
     if (this.dock?.id === conversation_id) this.dock = undefined;
     const state = this.#conversations.get(conversation_id);
     if (state !== undefined) {

@@ -1,7 +1,7 @@
 ---
-description: Yes, the computer that runs your agents, but your phone and other devices can be off.
+description: Yes, the computer that runs your agents. On a server, they work day and night while your laptop is closed.
 ---
-Yes, the computer that runs your agents must be on and awake while you want work done. You can close the Mac app, and your phone and [[Your other devices|other devices]] can be off.
+Yes, the computer that runs your agents must be on and awake while you want work done. On a Linux server, your staff works day and night, also when your laptop is closed. You can close the Mac app, and your phone and [[Your other devices|other devices]] can be off.
 
 ## Why
 
@@ -13,4 +13,4 @@ Choose the computer by when you want work done. When you set up Regular Staff wi
 
 **This Mac:** "It works while this Mac is awake." Choose it if that is enough. Stay logged in. After a restart, log in again, and a Worker that was cut off goes on with its stage. A laptop normally sleeps when you close it. A Mac at a desk can go on working while you are away: in System Settings, search for "sleep" and stop it from sleeping by itself. The screen can be off.
 
-**My server + this Mac:** "It works day and night." Choose it if work must go on at night or while you travel. It uses a Linux server that stays on, and [[Install it]] says what the server needs. You can move from your Mac to a server later, but that takes some setup. If you have [[More machines|other machines]], keep the old server on until none of them is away. If you already know that work must go on at night, start with the server.
+**My server + this Mac:** "It works day and night." Choose it if work must go on at night or while you travel. It uses a Linux server that you rent. You give the app its address and password, and the app sets it up from your Mac, with no commands to type. [[Install it]] says what the server needs. You can move from your Mac to a server later, but that takes some setup. If you have [[More machines|other machines]], keep the old server on until none of them is away. If you already know that work must go on at night, start with the server.

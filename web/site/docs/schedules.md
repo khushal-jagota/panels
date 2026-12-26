@@ -17,14 +17,6 @@ A new [[Workers|Worker]] starts the job. In the example, a new Worker looks for 
 
 Sometimes there is a check to make first: "On Fridays, if there are new bug reports, start on the worst one." For this, the schedule can send the Manager or The Boss a note instead. It reads the note, checks, and decides what to do. The app calls this a **Manager wake**.
 
-## An unfinished Worker stops the next run
-
-A scheduled Worker waits for you like each other Worker. In the example, it finds the broken links, fixes them and shows you the changes. The card waits in [[Review]].
-
-If you have not answered it by next Monday, no new Worker starts. The schedule says **Skipped. The last Worker is not finished.** This also applies when the Worker waits for something else, or is in the backlog.
-
-So answer the card, or ask to review less. You can tell the Manager: "Check the link fixes yourself, and tell me only if something is strange."
-
 ## Each run starts from what you asked
 
 The job is saved when the agent sets the schedule. Next Monday's Worker does not remember your chat about it, so say at the start:
@@ -39,7 +31,13 @@ If the result is not what you meant, tell the agent that set the schedule. It ca
 
 Agents can set schedules too, and you see all of them in Settings, Schedules. Each one shows when it runs next and how the last run went.
 
-You cannot change a schedule on that page. To change or stop one, tell the Manager or The Boss that set it. To see the whole saved job, ask it to show you. A script has its own switch there.
+To change or stop a schedule, or to see the whole saved job, tell the Manager or The Boss that set it. The page itself only shows them. A script has its own switch there.
+
+## Let it go on without you
+
+In the example, the Worker fixes the broken links and shows you the changes in [[Review]]. When you trust the work, tell the Manager: "Check the link fixes yourself, and tell me only if something is strange." Then the job runs each Monday, and you do nothing.
+
+A new run needs the last one to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
 
 ## Let a script watch for you
 
@@ -70,6 +68,6 @@ The computer with your agents must be awake at the time of the run. If it was as
 ## Details
 
 - **Time zone.** Each schedule follows the clock of one time zone, also when the clocks change for summer. Say yours if you travel.
-- **Other repeats.** There is no repeat by month. For a monthly job, ask for a weekly note, and let the Manager check the date.
+- **Every month.** Ask for a weekly note, and let the Manager check the date. A schedule itself repeats by day or by weekday, and not by month.
 - **A failed run.** The Manager or The Boss that set the schedule gets a notice with the reason. Settings shows the reason too.
 - **One-time schedules.** After it runs, it leaves the list.

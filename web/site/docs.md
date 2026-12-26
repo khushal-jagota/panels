@@ -27,6 +27,14 @@ In a guide, start the heading of a step with its number: `## 1. Ask for the chan
 
 Write the title of the page in the text: `[[Review]]`. To use other words, write `[[Workers|Worker]]`. In a table, write `[[Workers\|Worker]]`. The link shows the description of the page when a reader points at it. The build fails if the page does not exist. To link to the rest of the website, write `[privacy page](/privacy)`.
 
+## The list of services
+
+The page "What you can connect" gets its numbers and its lists from the catalog of the app, `server/connections/catalog/services.json`. A mark such as `{{all}}` shows where a part goes, and `services.mjs` fills it. After a change to the catalog or to `shown.ts` beside it, build the website again.
+
+## Rename a page
+
+Change the title in `docs/list.mjs`, the name of the file and each link. Then add the old address to `MOVED` in `docs/list.mjs`. The build writes it to `site/_redirects`, and the website sends the old address to the new one.
+
 ## Hold a page until its feature is out
 
 Put the title in `HELD` in `docs/list.mjs`. The website then has no trace of the page, and a link to it is plain text. When a person with the newest `staging` can use the feature, take the title out and build again. Each page can go live alone.
