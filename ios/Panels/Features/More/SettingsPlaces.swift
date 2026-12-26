@@ -22,6 +22,7 @@ struct SettingsPlaces: View {
             place("Archived", symbol: "archivebox", route: .settingsPage(.archived))
         }.listRowBackground(PanelsTheme.raised)
         Section {
+            place("Connections", symbol: "powerplug", route: .settingsPage(.connections))
             place("Usage", symbol: "chart.bar", route: .usage)
             place("Devices", symbol: "iphone", route: .devices)
             place("Machines", symbol: "desktopcomputer", route: .settingsPage(.machines))

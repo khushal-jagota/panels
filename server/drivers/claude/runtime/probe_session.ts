@@ -1,5 +1,7 @@
 import type { OwnedOneShotChildren, StopOptions } from '../../../lifecycle/contracts.ts';
 import { driver_environment } from '../../core/environment.ts';
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
+import { claude_key_settings } from './home_sign_in.ts';
 import { claude_manifest } from '../manifest.ts';
 import { stop_one_shot_child } from '../../../lifecycle/one_shot_children.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -15,6 +17,7 @@ export interface ClaudeProbeSessionOptions {
   readonly signal?: AbortSignal;
   readonly stop_options?: () => StopOptions | undefined;
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
+  readonly home_sign_in?: HomeSignInOnMachine;
 }
 
 export async function run_claude_probe_session<T>(
@@ -148,6 +151,7 @@ export async function run_claude_probe_session<T>(
           pathToClaudeCodeExecutable: claude_executable,
           maxTurns: 1,
           env: child_environment,
+          ...claude_key_settings(options.home_sign_in),
           spawnClaudeCodeProcess(options) {
             const started = children.spawn(options.command, options.args, {
               cwd: options.cwd,

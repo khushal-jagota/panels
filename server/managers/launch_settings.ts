@@ -60,6 +60,7 @@ export function parse_launch_configuration(
   sql: ReadSql,
   raw: Record<string, unknown>,
   saved: AccountLaunchConfiguration | null,
+  runs_on: string,
 ): ManagerLaunchConfiguration {
   const { employee_account_id, ...rest } = raw;
   const defaults = validate_launch_defaults(rest);
@@ -67,7 +68,7 @@ export function parse_launch_configuration(
   return {
     ...defaults,
     employee_backend,
-    employee_account_id: account_choice(sql, employee_account_id, employee_backend, saved),
+    employee_account_id: account_choice(sql, employee_account_id, employee_backend, saved, runs_on),
   };
 }
 export function launch_configuration_json(

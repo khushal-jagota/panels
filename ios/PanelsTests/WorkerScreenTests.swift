@@ -15,7 +15,7 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertTrue(lost.uncertain)
         let limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC."
         XCTAssertEqual(WorkerErrorPresentation(reason: "the turn failed: " + limit, feedback: [], machine: "Home").explanation,
-                       limit + " Press Restart and retry after the limit resets. Another Codex model does not help, but another backend can, in a new conversation.")
+                       limit + " Press Restart and retry after the limit resets. Another Codex model does not help, but a backend that does not use this account can, in a new conversation.")
         let turn = ConversationItemPresentation.turnFailure(limit)
         XCTAssertEqual(turn.reason + ".", limit)
         XCTAssertFalse(turn.offersAnotherModel)

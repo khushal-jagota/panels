@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { verifyDatabaseIntegrity } from '../../core/database/index.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import { live_logins_work, mark_restored } from '../../connections/home_files.ts';
+import { memory_backup } from '../../memory/backup.ts';
 import type { ManagedFilesEvidence, ManagedRootName, RestoreOptions } from './contracts.ts';
 import { copy_managed_tree, managed_file_roots } from './capture.ts';
 import {
@@ -45,10 +46,13 @@ async function make_owner_writable_tree(root: string): Promise<void> {
 }
 async function restore_managed_files(
   source: string,
-  names: readonly string[],
+  recorded: readonly string[],
   destination: string,
+  failed_update: boolean,
 ): Promise<void> {
   const roots = await managed_file_roots(destination);
+  // The live memory is newer than the snapshot, and it returns to an older version by itself.
+  const names = recorded.filter((name) => !(failed_update && name === 'memory'));
   const replaced: { target: string; old?: string }[] = [];
   try {
     for (const name of names) {
@@ -75,6 +79,7 @@ async function restore_managed_files(
       }
       replaced.push({ target, old });
     }
+    if (names.includes('memory')) await memory_backup(destination).restored();
     for (const { old } of replaced)
       if (old !== undefined)
         await fs.rm(old, { recursive: true, force: true }).catch((cleanup: unknown) => {
@@ -151,6 +156,7 @@ export async function restore_database_snapshot(
         (name) => !(keep_logins && name === 'connections'),
       ),
       destination,
+      options.failed_update ?? false,
     );
   if (keep_logins) await mark_restored((await managed_file_roots(destination)).connections);
 }

@@ -54,6 +54,8 @@ import {
   read_safe_backend_failure,
 } from '../../../conversation/backends/safe_failures.ts';
 import { child_environment } from './environment.ts';
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
+import { HOME_SIGN_IN_NEEDED, app_server_arguments } from './home_sign_in.ts';
 import { BackendCliIncompatible } from '../../../conversation/backends/cli_compatibility.ts';
 import { codex_home, read_stored_codex_login, RememberedCodexLoginRejection } from './login.ts';
 import { CatalogCoordinator, catalog_snapshot, EMPTY_CATALOG_SNAPSHOT } from './catalog.ts';
@@ -93,14 +95,17 @@ import {
 export interface CodexChildLaunch {
   argv: readonly string[];
   environment_overrides?: readonly (readonly [string, string])[];
+  home_sign_in?: HomeSignInOnMachine;
 }
 export function codex_app_server_child_launch(options: {
   environment?: Readonly<NodeJS.ProcessEnv>;
   codex_executable: string;
   panels_server_url: string;
+  home_sign_in?: HomeSignInOnMachine;
 }): CodexChildLaunch {
   return {
-    argv: [options.codex_executable, 'app-server'],
+    argv: [options.codex_executable, ...app_server_arguments(options.home_sign_in)],
+    home_sign_in: options.home_sign_in,
     environment_overrides: [
       ...conversation_settings(options.environment ?? process.env, codex_manifest),
       ['PLAN_SERVER_URL', options.panels_server_url],
@@ -1018,6 +1023,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         child_disposition: this.client.is_alive ? 'reusable' : 'broken',
         model_not_found: error?.codexErrorInfo === 'modelNotFound',
         account_limit: codex_account_limit(error, new Date()),
+        sign_in_needed: error?.codexErrorInfo === 'unauthorized',
       }),
     );
     turn.ended.resolve();
@@ -1026,6 +1032,9 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     return read_stored_codex_login(this.home).generation;
   }
   private read_login_failure(turn: TurnInFlight, summary: string | null): string | null {
+    const { home_sign_in } = this.launch;
+    if (home_sign_in !== undefined)
+      return home_sign_in.state === 'signed_out' ? HOME_SIGN_IN_NEEDED : summary;
     const reading = read_a_failed_turn({
       error_summary: summary,
       standard_error_this_turn: this.client.standard_error_since(turn.standard_error_from_byte),

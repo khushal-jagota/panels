@@ -13,6 +13,7 @@
   import AskOptionContent from "../conversation/AskOptionContent.svelte";
   import AskShell from "../conversation/AskShell.svelte";
   import CardDelivery from "./CardDelivery.svelte";
+  import CloudSetupCard from "../cloud/CloudSetupCard.svelte";
   import CardRow from "./CardRow.svelte";
   import ConnectionRequest from "./ConnectionRequest.svelte";
   import NeedCard from "./NeedCard.svelte";
@@ -87,12 +88,15 @@
 
 <svelte:window onkeydown={keydown} />
 
-{#snippet icon()}<ServiceIcon service={card.service} name={card.service_name} />{/snippet}
+{#snippet icon()}{#if card.type !== "cloud_setup"}<ServiceIcon service={card.service} name={card.service_name} />{/if}{/snippet}
 
 <div class="connection-card" data-conversation-row="connection_card" data-connection-card={body.card_id} data-connection-card-state={body.state}>
   {#if card.type === "sign_in"}
     <NeedCard {icon} label={words.title} name={words.line ?? ""} reason={card.reason} {requester} settled={words.settled} delivery={body.delivery} {readOnly} {busy} {error}
       action={{ label: "Connect", press: connect }} onDecline={() => answer("decline")} onRetry={retry} />
+  {:else if card.type === "cloud_setup"}
+    <CloudSetupCard task={card.ticket_title} agent={card.backend_key} {requester} settled={words.settled} delivery={body.delivery} {readOnly} {busy} {error}
+      {onanswer} onDecline={() => answer("decline")} onRetry={retry} />
   {:else if card.type === "permission_change"}
     <CardRow {icon} label={words.title} preview={words.settled ?? words.line}>
       <span>{words.detail}</span>

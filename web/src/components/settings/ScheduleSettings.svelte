@@ -1,16 +1,14 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
   import { automationGroups } from "../../lib/settings/automation";
   import { cadence, outcome, when } from "../../../../server/schedules/logic/display";
-  import { describe, describe_fault, describe_reads } from "../../../../server/watches/logic/display";
-  import type { WatchSummary } from "../../../../server/watches/contracts";
+  import { describe_reads } from "../../../../server/watches/logic/display";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
-  import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
+  import ScriptRow from "./ScriptRow.svelte";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
 
@@ -18,9 +16,6 @@
   const watches = createQuery(() => queries.watches());
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const groups = $derived(automationGroups(schedules.data ?? [], watches.data?.groups ?? []));
-
-  const turn = (script: WatchSummary, on: boolean) =>
-    mutateJson(`/api/watches/${encodeURIComponent(script.id)}/switch`, { method: "POST", body: { on } });
 </script>
 
 <SettingsPage title="Schedules">
@@ -32,10 +27,7 @@
           <FeltAvatar owner={group.manager_id === "chief" ? { kind: "chief" } : { kind: "manager", id: group.manager_id }} size={28} role="still" />
         {/snippet}
         {#each group.scripts as script (script.id)}
-          {@const now = Date.now() / 1000}
-          <SettingsSwitchRow label={script.name} tag="Script" rowId={`script:${script.id}`} checked={script.on} save={on => turn(script, on)}
-            description={(script.ticket ? script.ticket.title + ". " : "") + describe(script, now, zone)}
-            problem={describe_fault(script, now, zone)} failureText="Could not save. Regular Staff did not change this script." />
+          <ScriptRow {script} {zone} />
         {/each}
         {#each group.schedules as row (row.name)}
           {@const zone = row.timing.zone}

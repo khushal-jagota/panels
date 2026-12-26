@@ -9,6 +9,8 @@ A Manager takes that job from you. It is an agent that looks after one line of w
 
 You talk to a Manager in its own chat. Tell it what the work is for, what matters and how you like things done. It keeps a goal, a page and its own files, so the next piece of work does not start from nothing.
 
+Its page can also show charts, such as the orders of your shop by week. A chart can read a [[Connections|connected account]], and then it updates by itself once a day.
+
 ## From a wish to finished work
 
 Say you tell the Manager of your app: "Sharing a page is too hard. Fix it. Show me the design before anyone builds it."

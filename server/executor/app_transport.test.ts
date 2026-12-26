@@ -25,8 +25,12 @@ import { write_credential } from './credential_file.ts';
 import { FileHasher } from './file_hasher.ts';
 import { FilesService } from './machine/files.ts';
 import { MachineFileTransport } from './machine/transport/files.ts';
-import { request } from 'node:http';
+import { request, type IncomingMessage } from 'node:http';
+import { duplexPair } from 'node:stream';
+import { accept_machine_link } from '../machine_link/home.ts';
+import { MachineLink } from '../machine_link/multiplexer.ts';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { fileURLToPath } from 'node:url';
@@ -950,25 +954,26 @@ test('machine code on the home account reaches executor routes, and only those, 
     expect(registered).not.toHaveProperty('process');
     const browser_port = (app.server.address() as AddressInfo).port;
     const browser_headers = { Host: 'localhost', 'Tailscale-User-Login': 'owner@example.com' };
-    const page = await new Promise<string>((resolve, reject) => {
-      const call = request(
-        {
-          host: '127.0.0.1',
-          port: browser_port,
-          path: String(registered.base_path),
-          headers: browser_headers,
-        },
-        (response) => {
-          const chunks: Buffer[] = [];
-          response.on('data', (chunk) => chunks.push(chunk));
-          response.once('end', () => resolve(Buffer.concat(chunks).toString()));
-          response.once('error', reject);
-        },
-      );
-      call.once('error', reject);
-      call.end();
-    });
-    expect(page).toBe('machine preview');
+    const open_page = () =>
+      new Promise<string>((resolve, reject) => {
+        const call = request(
+          {
+            host: '127.0.0.1',
+            port: browser_port,
+            path: String(registered.base_path),
+            headers: browser_headers,
+          },
+          (response) => {
+            const chunks: Buffer[] = [];
+            response.on('data', (chunk) => chunks.push(chunk));
+            response.once('end', () => resolve(Buffer.concat(chunks).toString()));
+            response.once('error', reject);
+          },
+        );
+        call.once('error', reject);
+        call.end();
+      });
+    expect(await open_page()).toBe('machine preview');
     const browser = new WebSocket(`ws://127.0.0.1:${browser_port}${registered.base_path}`, {
       headers: browser_headers,
     });
@@ -980,6 +985,12 @@ test('machine code on the home account reaches executor routes, and only those, 
     } finally {
       browser.terminate();
     }
+    // Nobody asked for this cut, so the machine brings the same address back.
+    const { entries } = previews.remote as unknown as {
+      entries: Map<string, { relay?: { socket: WebSocket } }>;
+    };
+    entries.get(String(registered.generation))!.relay!.socket.terminate();
+    await expect.poll(open_page, { timeout: 5000 }).toBe('machine preview');
     await client.sessions.reset();
     await expect(
       previews.remote.connect({
@@ -1008,7 +1019,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     expect(server_link.current()).toMatchObject({ server_url: socket_path });
     expect(server_link.current().server_id).not.toBeNull();
     expect(await refusal('/api/tickets', client.headers)).toBe(
-      '403 the local executor link serves executor routes only',
+      '403 a machine link serves executor routes only',
     );
     // A raw path keeps its `..` segments: the router matches the files route, not the executor one.
     const raw_status = await new Promise<number | undefined>((resolve, reject) => {
@@ -1033,13 +1044,48 @@ test('machine code on the home account reaches executor routes, and only those, 
         ...client.headers,
         'Tailscale-User-Login': 'owner@example.com',
       }),
-    ).toBe('403 the local executor link does not accept a Tailscale login');
+    ).toBe('403 a machine link does not accept a Tailscale login');
     expect(
       await refusal('/api/executor/lease', {
         ...client.headers,
         'X-Panels-Executor-Credential': 'x'.repeat(43),
       }),
     ).toBe('403 Executor credential is required or invalid');
+    // Over the link of a computer, a correct credential works only for the machine of that link.
+    const linked = async (machine_id: string, path: string, leaves = false) => {
+      const [home_end, box_end] = duplexPair();
+      const accepted = accept_machine_link(app.server, home_end, machine_id);
+      const box = new MachineLink(box_end);
+      try {
+        const sent = request({ path, headers: client.headers, createConnection: () => box.open() });
+        if (leaves) sent.on('error', () => {});
+        sent.end();
+        if (leaves) return void (await delay(200));
+        const [response] = (await once(sent, 'response')) as [IncomingMessage];
+        const body = JSON.parse(String(await read_bounded(response, 64 * 1024)));
+        return `${response.statusCode} ${body.error?.message ?? ''}`;
+      } finally {
+        accepted.close();
+        box.close('The test ended.');
+      }
+    };
+    const own = ORIGINAL_MAC_MACHINE_ID;
+    expect(await linked(own, '/api/executor/commands?after=0')).toBe('200 ');
+    expect(await linked('another-machine', '/api/executor/commands?after=0')).toBe(
+      '403 this link belongs to another machine',
+    );
+    // A computer that goes to sleep closes its link while it waits for commands.
+    const logged = vi.spyOn(console, 'error');
+    const { newest } = database.read((sql) =>
+      sql.get<{ newest: number }>('SELECT MAX(command_sequence) AS newest FROM executor_commands'),
+    )!;
+    await linked(own, `/api/executor/commands?after=${newest}&wait=5`, true);
+    await delay(200);
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
+    expect(await linked(own, '/api/tickets')).toBe(
+      '403 a machine link serves executor routes only',
+    );
     // The lease loop opens a fresh connection for each request, so each one checks again.
     chmodSync(dirname(socket_path), 0o750);
     await expect(client.lease(lease)).rejects.toThrow('no group or other access');

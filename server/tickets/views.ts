@@ -1,3 +1,4 @@
+import { cloud_view } from '../cloud/view.ts';
 import { reviewerLabel, NO_FURTHER_REVIEW } from '../shared/identity.ts';
 import {
   CHIEF_ID,
@@ -122,6 +123,8 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     stage: ticket.stage,
     deadline: ticket.deadline,
     starting_branch: ticket.starting_branch,
+    without_memory: ticket.without_memory,
+    slowed_down: ticket.slowed_down,
     project_id: ticket.project_id,
     project: ticket.project_name,
     manager_id: ticket_manager_fields(ticket.manager_id).manager_id,
@@ -271,6 +274,7 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
   const result = {
     ...detail,
     machine_name: ticket_machine_name(sql, ticket),
+    cloud: cloud_view(sql, ticket.machine_id),
     ...github_wait(sql, ticket),
     ...((card || pages.length) && {
       pending_proposal: {

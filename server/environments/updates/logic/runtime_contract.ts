@@ -7,6 +7,7 @@ import type { DarwinNodeRuntimeContract, RuntimeContract, RuntimePlatform } from
 export const SUPPORTED_PLATFORMS: readonly RuntimePlatform[] = [
   { distribution: 'debian', version: '13', minimum_glibc: '2.41' },
   { distribution: 'ubuntu', version: '24.04', minimum_glibc: '2.39' },
+  { distribution: 'ubuntu', version: '26.04', minimum_glibc: '2.43' },
 ];
 export const SUPPORTED_CPU_FEATURES = [
   'avx',

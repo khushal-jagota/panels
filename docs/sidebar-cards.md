@@ -31,11 +31,15 @@ Keep the × visible on setup and cleanup steps, even on touch screens. Dismissal
 
 ## A stopped connection
 
-A connected service that signed out shows a problem card. One account: “Gmail stopped”, and a press opens its sign-in. Two or more: “2 services stopped”, and a press opens Settings, Connections and lights the rows. The × hides the card on this device for those accounts. If one of them works again and stops later, the card shows again. `web/src/lib/connections/stopped.ts` holds the rule.
+A connected service that signed out shows a problem card. One account: “Gmail stopped”, and a press opens its sign-in. Two or more: “2 services stopped”, and a press opens Settings, Connections and lights the rows. The × hides the card on this device for those accounts. If one of them works again and stops later, the card shows again. `web/src/lib/connections/stopped.ts` holds the rule, and `SidebarCard.stopped` holds it on iPhone.
 
 ## The sticker offer
 
 “Your staff, on real stickers” opens Order stickers in Settings. It shows in the wide layout when the oldest Manager is two weeks old and the home has at least two Managers beside The Boss. It stays for one day from the moment it is on screen. Ignored, it returns after two months. A press or the × hides it on this device for good. `web/src/lib/stickers/offer.ts` holds the rule. It is the one card that is not about setup, and its picture shows real characters as stickers in place of the felt room.
+
+## Self-improving staff
+
+This card offers [the memory](memory.md) and opens its page in Settings. It shows on the web and in the Mac app after the steps for this device and the iPhone, while nobody has set the memory up. The iPhone app does not show it. [It is hidden for now](memory.md), and so is this card.
 
 ## On a phone
 

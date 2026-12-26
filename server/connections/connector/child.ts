@@ -10,6 +10,8 @@ import type { Socket } from 'node:net';
 import { createConnectorRuntime, type ConnectorRuntime } from '@oomol-lab/open-connector';
 import { LoginTurns } from '../login_turns.ts';
 import { EarlyClock } from './early_clock.ts';
+import { circleback } from './circleback.ts';
+import { google_contacts } from './google_contacts.ts';
 import { LOGIN_HEADER } from './messages.ts';
 import {
   AddressRefused,
@@ -146,6 +148,7 @@ process.on('message', (message: ConnectorMessage) => {
             message.renews_only.includes(context.service!)),
       }),
     },
+    customProviders: [google_contacts, circleback],
     customMcpOAuthClient: { clientName: 'Regular Staff' },
   }).then(
     (created) => {

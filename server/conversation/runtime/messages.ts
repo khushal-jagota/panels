@@ -17,6 +17,7 @@ import {
 } from '../events.ts';
 import type { ConversationEventPayload } from '../events.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
+import { text_message_content } from '../message_content.ts';
 import type { Message } from './contracts.ts';
 import type { ConversationState } from './state.ts';
 
@@ -37,6 +38,32 @@ export function same_message(message: Message, other: object, held = false): boo
     ) &&
     fields.every((key) => isDeepStrictEqual(message[key], prior[key] ?? null))
   );
+}
+/** Text that Panels adds beside a message as it goes out. Nobody said it. */
+export function dispatch_note(
+  message: Message,
+  note: Pick<Message, 'sender_message_id' | 'told_stages' | 'memory_pages'> & {
+    readonly text: string;
+  },
+): Message {
+  return {
+    ...message,
+    content: text_message_content(note.text),
+    sender_label: 'Regular Staff',
+    sender_message_id: note.sender_message_id,
+    sent_at_unix_milliseconds: null,
+    sender: null,
+    recipient: null,
+    owner_read_through_sequence: null,
+    recording_receipt: null,
+    recovery_references: [],
+    selection_change: null,
+    system_generated: true,
+    dispatch_note: true,
+    told_stages: note.told_stages,
+    memory_pages: note.memory_pages,
+    step_decisions: [],
+  };
 }
 export function prompt_row(message: Message, mode: PromptDeliveryMode): PromptEventPayload {
   return new PromptEventPayload({ ...message, mode });

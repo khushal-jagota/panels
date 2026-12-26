@@ -17,6 +17,7 @@ import {
   keep_allowance,
 } from './account_readings/index.ts';
 import { account_for_start } from '../agent_accounts/index.ts';
+import { decode_machine_snapshot } from '../executor/backend_snapshot.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
 import type { BackendCardRead, BackendSnapshot } from './snapshot/contracts.ts';
 import type {
@@ -42,7 +43,7 @@ function key_of(machine_id: string, backend_key: string, account_id: string): Ac
 }
 /** The card that a choice of a model reads: of the named account, or of the default one. */
 function chosen_card(sql: ReadSql, machine: string, program: string, account_id: string | null) {
-  const answer = account_for_start(sql, { program, account_id });
+  const answer = account_for_start(sql, { program, account_id, runs_on: machine });
   return read_account(
     sql,
     key_of(machine, program, 'account_id' in answer ? answer.account_id : account_id!),
@@ -405,6 +406,18 @@ export function models_of_account(
     }
   }
   return models;
+}
+/** The models that an agent listed on the machines of the person. */
+export function models_seen(sql: ReadSql, backend_key: string): readonly BackendModel[] {
+  const models = new Map<string, BackendModel>();
+  for (const { snapshot_json } of sql.all<{ snapshot_json: string }>(
+    'SELECT card.snapshot_json FROM machine_backend_snapshots card JOIN machines USING(machine_id) ' +
+      'WHERE card.backend_key=? ORDER BY card.machine_id',
+    [backend_key],
+  ))
+    for (const model of decode_machine_snapshot(snapshot_json).available_models)
+      if (!models.has(model.model_id)) models.set(model.model_id, model);
+  return [...models.values()];
 }
 const signed_in_account = (snapshot: BackendSnapshot): string | null =>
   snapshot.identity?.status === 'authenticated' ? snapshot.identity.account_label : null;

@@ -10,8 +10,6 @@ final class ReviewFinalPageTests: XCTestCase {
         app.launchArguments = ["--conversation-stub", base, "--approval-fixture"]
         defer { app.terminate() }
         let approve = app.buttons["review.approve"]
-        let confirm = app.buttons["sheet-confirm"]
-        let progress = app.descendants(matching: .any)["sheet-progress"].firstMatch
         let note = app.descendants(matching: .any)["review.revision"].firstMatch
 
         func command(_ name: String) async throws { try await proof(base, "approval/" + name) }
@@ -100,42 +98,45 @@ final class ReviewFinalPageTests: XCTestCase {
         try await deliveryCount(1)
 
         let sheetProposalID = try await openCard("sheet")
-        let approvalNote = "Note shown in the sheet"
+        let approvalNote = "Note kept on the card"
         note.tap()
         note.typeText(approvalNote)
         XCTAssertEqual(note.value as? String, approvalNote)
         for point in ["draft", "commit", "dismissal", "receipt"] { try await command("arm/" + point) }
         approve.tap()
-        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
-        let draftHeldBeforeConfirmation = try await held("draft")
-        XCTAssertFalse(draftHeldBeforeConfirmation)
+        let stagePart = app.buttons["decision.part.stage"], reviewerPart = app.buttons["decision.part.reviewer"]
+        let planned = app.buttons["decision.stage.needs_consequences"]
         let nextStage = app.buttons["decision.stage.needs_implementation"]
-        XCTAssertTrue(waitForDecisionStage(nextStage))
+        let you = app.buttons["decision.holder.owner"]
+        XCTAssertTrue(waitForDecisionRow(nextStage))
+        XCTAssertTrue(stagePart.isSelected)
+        XCTAssertTrue(planned.isSelected, "The next planned review is marked")
+        XCTAssertEqual(stagePart.value as? String, "Consequences")
+        let plannedReviewer = try XCTUnwrap(reviewerPart.value as? String)
+        XCTAssertNotEqual(plannedReviewer, "You")
+        capture(app, "first-tap-sheet-stages")
         nextStage.tap()
-        // The toolbar can appear while the medium sheet still clips the note row.
-        let form = app.collectionViews.containing(.button, identifier: "decision.stage.needs_implementation").element
-        form.swipeUp()
-        let sheetNote = form.descendants(matching: .any)["decision.note"]
-        XCTAssertTrue(sheetNote.waitForExistence(timeout: 5))
-        XCTAssertTrue(sheetNote.isHittable)
-        XCTAssertEqual(sheetNote.readableContent, approvalNote)
-        capture(app, "first-tap-sheet-open")
-        // Scrolling the form can tuck the toolbar away on compact displays.
-        if !confirm.isHittable { form.swipeDown() }
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        confirm.tap()
+        XCTAssertTrue(waitForDecisionRow(you))
+        XCTAssertTrue(reviewerPart.isSelected)
+        XCTAssertEqual(stagePart.value as? String, "Implementation")
+        XCTAssertTrue(you.isSelected, "No Reviewer is planned for this stage, so the present one is marked")
+        capture(app, "first-tap-sheet-reviewers")
+        let heldBeforeSecondPick = try await held("draft")
+        XCTAssertFalse(heldBeforeSecondPick)
+        you.tap()
         try await waitForHold("draft")
-        XCTAssertTrue(progress.exists)
-        XCTAssertFalse(confirm.exists)
+        try await waitForHold("dismissal")
+        XCTAssertFalse(you.exists)
+        XCTAssertEqual(approve.label, "Saving approval")
+        XCTAssertFalse(approve.isEnabled)
         try await command("release/draft")
         try await waitForHold("commit")
-        XCTAssertTrue(progress.exists)
+        XCTAssertEqual(approve.label, "Saving approval")
         capture(app, "first-tap-sheet-commit-held")
         try await deliveryCount(1)
         try await command("release/commit")
-        try await waitForHold("dismissal")
-        XCTAssertTrue(app.readableText("Displayed proposal sheet.").exists)
         try await waitForHold("receipt")
+        XCTAssertTrue(app.readableText("Displayed proposal sheet.").exists)
         try await command("release/dismissal")
         XCTAssertTrue(approve.waitForNonExistence(timeout: 8))
         let sheetReceiptHeld = try await held("receipt")
@@ -149,6 +150,8 @@ final class ReviewFinalPageTests: XCTestCase {
         let sheetRequest = try XCTUnwrap(sheetRequests.first)
         XCTAssertEqual(sheetRequest["decision"] as? String, "approve")
         XCTAssertEqual(sheetRequest["message"] as? String, approvalNote)
+        XCTAssertEqual(sheetRequest["next_ceiling"] as? String, "needs_implementation")
+        XCTAssertEqual((sheetRequest["next_holder"] as? [String: String])?["kind"], "owner")
     }
 
     @MainActor func testArtifactLinksOpenOnlyAfterTap() async throws {
@@ -304,15 +307,15 @@ final class ReviewFinalPageTests: XCTestCase {
         capture(app, "design-review-largest-text-keyboard")
     }
 
-    @MainActor private func waitForDecisionStage(_ stage: XCUIElement) -> Bool {
+    @MainActor private func waitForDecisionRow(_ row: XCUIElement) -> Bool {
         // Existence alone admitted an infinite/zero frame in the earlier review run.
         let ready = NSPredicate { _, _ in
             MainActor.assumeIsolated {
-                guard stage.exists else { return false }
-                let frame = stage.frame
+                guard row.exists else { return false }
+                let frame = row.frame
                 guard frame.minX.isFinite && frame.minY.isFinite && frame.width.isFinite && frame.height.isFinite,
                       frame.width > 0 && frame.height > 0 else { return false }
-                return stage.isHittable
+                return row.isHittable
             }
         }
         return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 5) == .completed

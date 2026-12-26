@@ -158,6 +158,14 @@ export function conversations_with_queues(sql: ReadSql): string[] {
     )
     .map((row) => row.conversation_id);
 }
+/** Without the messages that wait for a person, because a Stop before them has no proof. */
+export function conversations_with_messages_to_deliver(sql: ReadSql): string[] {
+  return sql
+    .all<{ conversation_id: string }>(
+      "SELECT DISTINCT conversation_id FROM messages WHERE conversation_id IS NOT NULL AND state='waiting' AND queue_order IS NOT NULL AND json_extract(payload,'$.stop_unconfirmed') IS NULL",
+    )
+    .map((row) => row.conversation_id);
+}
 /** Accepted messages that are in no queue: they wait for their first try, or go out now. */
 export function accepted_unplaced_messages(
   sql: ReadSql,

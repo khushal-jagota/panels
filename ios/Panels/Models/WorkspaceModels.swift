@@ -28,6 +28,7 @@ enum UserAttentionLabel {
     /// The server still sends this label, because released apps match it.
     static let permissionFromServer = "Needs User permission"
     static let input = "Needs your input"
+    static let key = "Needs a key"
 }
 
 enum ConversationActivity: String, Codable, Sendable {

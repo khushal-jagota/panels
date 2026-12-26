@@ -1,7 +1,8 @@
 /** Bounded local ffprobe adapter. A valid stream is not a full decode proof. */
+import { linux_install_command } from '../../core/install_command.ts';
 import { is_record as object } from '../../core/records.ts';
 import { ChildProcesses, signal_child } from '../../lifecycle/owned_processes.ts';
-import { accessSync, constants, statSync } from 'node:fs';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { delimiter, extname, isAbsolute, join, resolve } from 'node:path';
 import { media_size_from, type MediaSize } from '../message_content.ts';
@@ -11,7 +12,7 @@ import {
   PROBE_OUTPUT_BYTES,
   PROBE_TIMEOUT_SECONDS,
 } from './configuration.ts';
-export function require_probe(): string {
+function find_probe(): string | null {
   for (const folder of (process.env.PATH ?? '').split(delimiter)) {
     const candidate = join(folder || '.', 'ffprobe');
     try {
@@ -22,7 +23,29 @@ export function require_probe(): string {
       /* Continue through PATH. */
     }
   }
-  throw new AttachmentUploadError('Video uploads are unavailable: ffprobe is not installed.', 503);
+  return null;
+}
+/** What the person must install before Regular Staff can read a video, or null when it can. */
+export function missing_probe_notice(): string | null {
+  if (find_probe() !== null) return null;
+  let command: string | undefined = 'brew install ffmpeg';
+  if (process.platform !== 'darwin') {
+    let os_release = '';
+    try {
+      os_release = readFileSync('/etc/os-release', 'utf8');
+    } catch {
+      /* A system without this file gets the words without a command. */
+    }
+    command = linux_install_command(os_release, 'ffmpeg');
+  }
+  const repair =
+    command === undefined
+      ? 'Install ffmpeg there, then attach the video again.'
+      : `Run this command there, then attach the video again: ${command}`;
+  return (
+    'Regular Staff cannot read this video, because ffmpeg is missing on the computer that runs Regular Staff. ' +
+    `You can still send it, but some screens show it only as a file. ${repair}`
+  );
 }
 async function read_with_probe(
   path: string,
@@ -30,9 +53,11 @@ async function read_with_probe(
   options: { signal?: AbortSignal },
 ): Promise<Record<string, unknown>> {
   options.signal?.throwIfAborted();
+  const probe = find_probe();
+  if (probe === null) throw new AttachmentUploadError('ffprobe is not installed.', 503);
   const children = new ChildProcesses();
   const child = children.spawn(
-    require_probe(),
+    probe,
     ['-v', 'error', '-protocol_whitelist', 'file', ...entries, '-of', 'json', path],
     { stdio: ['ignore', 'pipe', 'ignore'], detached: true },
   );

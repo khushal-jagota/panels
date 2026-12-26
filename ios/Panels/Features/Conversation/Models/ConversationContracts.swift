@@ -51,7 +51,7 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     let senderMessageId: String?
     let turnKey: String?
     let sourceSequence: Int?
-    let body: ConversationDeliveredBody?
+    var body: ConversationDeliveredBody?
     var linkedMedia: [String: LinkedMedia?]? = nil
     struct LinkedMedia: Codable, Equatable, Sendable {
         let kind: String
@@ -147,6 +147,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var sender: Principal? = nil
     var recipient: Principal? = nil
     var workerStep: WorkerStep? = nil
+    /// Panels added this text from the memory, with so many pages.
+    var memoryPages: Int? = nil
     var answerFate: String? = nil
     var toOwner: Bool? = nil
     var deliveryFailure: String? = nil
@@ -189,6 +191,9 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var fields: [RequestField]? = nil
     var replacement: RequestReplacement? = nil
     var credential: RequestCredential? = nil
+    var cardId: String? = nil
+    var card: ConnectionCard? = nil
+    var words: ConnectionCardWords? = nil
     struct Answer: Equatable, Codable, Sendable { let questionId: String; let answers: [String] }
     struct WorkerStep: Equatable, Codable, Sendable {
         let decisions: [StepDecision]
@@ -266,6 +271,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
             if ending == "failed" { return errorSummary ?? "The turn failed." }
             if ending == "interrupted" { return "Stopped" }
             return automaticCompactionResult == "not_compacted" ? "Automatic compaction did not complete." : ""
+        case "connection_card": return [words?.settled, words?.title, words?.line, card?.serviceName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
         case "credential_request": return [name, provider, use, help].compactMap { $0 }.joined(separator: "\n")
         default: break
         }
@@ -280,6 +286,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     }
     var isFromPanels: Bool {
         guard isPrompt, !isOwnerPrompt else { return false }
+        if memoryPages != nil { return true }
         if let sender { return sender.kind == "system" }
         return (senderLabel ?? "").trimmingCharacters(in: .whitespaces).range(of: #"^Panels\b"#, options: .regularExpression) != nil
     }

@@ -376,6 +376,21 @@ private extension ReviewItem {
                 ?? (item.waitingSince != ReviewItem.unknownAskTime && work.reviewAskWaitingSince == item.waitingSince)
             if matches { asks.append(ReviewRefusal(item: item, note: latest.note, refusalID: latest.refusalAttempt)) }
         }
+        let openAsks = Set(window.compactMap(\.pendingAsk?.askIdentity) + window.compactMap(\.keyRequest?.cardId))
+        for saved in decided where saved.kind == "askAnswer" && saved.refused {
+            guard let work = Outbox.shared.work(server, id: saved.id), case .connection(let card, _) = work.askAnswer?.request,
+                  !openAsks.contains(card), let owner = work.owner else { continue }
+            let (kind, id) = switch owner {
+            case .ticket(let id): ("ticket", id)
+            case .manager(let id): ("manager", id)
+            case .chief: ("chief", "chief")
+            }
+            let item = ReviewItem(reviewItemType: ReviewItem.lateAnswerType, field: saved.id,
+                                  title: presentation?.ticketsById[id]?.title ?? "Connection request",
+                                  waitingSince: work.reviewAskWaitingSince ?? 0, conversationId: saved.conversationID,
+                                  ownerKind: kind, ownerId: id)
+            asks.append(ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt))
+        }
         readRefusals = { [window, live, weak self] in
             ReviewSavedWork.refusals(decided, live: window.filter { item in !item.isProposal || live.contains(item) }, title: { summary in
                 presentation?.ticketsById[summary.ticketID ?? ""]?.title ?? Outbox.shared.work(server, id: summary.id)?.ticketTitle

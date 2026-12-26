@@ -1,5 +1,6 @@
 import type { StaffOwner } from '../avatars/avatars.svelte';
 import type { ShortcutId } from '../keyboard/shortcuts';
+import { MEMORY_NAME } from '../memory/memory';
 import type { NavigationReviewItem } from '../types';
 
 export const REVIEW_PASS_CONTEXT = Symbol('review-pass');
@@ -17,7 +18,7 @@ export type ReviewPlaceContext = { facts: () => string[]; owner: () => StaffOwne
  *  or Chief whose conversation it is. That card's title is already the owner's name. Without a
  *  card, or before the Ticket's Manager is known, the place is "Review". */
 export function reviewPlaceOwner(item: NavigationReviewItem | null, mastheads: ReadonlyMap<string, { managerOwner: StaffOwner }> | undefined): StaffOwner | null {
-  if (!item) return null;
+  if (!item || item.review_item_type === 'claims') return null;
   if (item.review_item_type !== 'ticket' && item.owner_kind !== 'ticket') {
     if (item.owner_kind === 'chief') return { kind: 'chief' };
     return 'owner_id' in item && item.owner_kind === 'manager' ? { kind: 'manager', id: item.owner_id } : null;
@@ -26,6 +27,7 @@ export function reviewPlaceOwner(item: NavigationReviewItem | null, mastheads: R
 }
 export function reviewPlaceFacts(item: NavigationReviewItem | null, mastheads: ReadonlyMap<string, { manager: string }> | undefined): string[] {
   if (!item) return ['Review'];
+  if (item.review_item_type === 'claims') return [MEMORY_NAME];
   if (item.review_item_type !== 'ticket' && item.owner_kind !== 'ticket') return [item.title];
   const manager = mastheads?.get(item.review_item_type === 'ticket' ? item.ticket_id : item.owner_id)?.manager;
   return manager ? [manager] : ['Review'];

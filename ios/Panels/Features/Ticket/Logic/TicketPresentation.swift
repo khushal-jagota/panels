@@ -153,7 +153,7 @@ struct WorkerErrorPresentation {
                 let why = ConversationItemPresentation.turnFailure(reason, focus: true).reason
                 let next = ConversationItemPresentation.UsageLimit(reason).map {
                     $0.thisModelOnly ? " Choose another model in the conversation, or press Restart and retry after the limit resets."
-                        : " Press Restart and retry after the limit resets. Another \($0.tool) model does not help, but another backend can, in a new conversation."
+                        : " Press Restart and retry after the limit resets. Another \($0.tool) model does not help, but a backend that does not use this account can, in a new conversation."
                 } ?? ""
                 cause = why == "An error" ? "The turn stopped because of an error." : why + "." + next
             }

@@ -306,10 +306,7 @@ test('a script runs only while the User and the state of its owner allow it', as
   expect(h.show()).toMatchObject({ on: false, off_by: 'owner', memory: '{}' });
   expect(() => h.turn(true)).toThrow('Only the User can turn it on again');
   h.service.answer = async () => NEWS([]);
-  // Its agent cannot delete it, and the same name with other capitals or spaces is the same script.
-  expect(() => h.database.write((tx) => watches.remove(tx, h.manager, 'news'))).toThrow(
-    'only the User can turn it on again',
-  );
+  // The same name with other capitals or spaces is the same script.
   for (const name of ['news', 'News', 'ne ws', 'ne\u200bws']) {
     h.save(script, name);
     expect(await h.try_it(name)).toMatchObject({ state: 'passed' });
@@ -366,9 +363,35 @@ test('a script runs only while the User and the state of its owner allow it', as
   h.database.write((tx) => {
     delete_ticket_records(tx, ticket.id, { now: START });
   });
-  expect(h.database.read((sql) => sql.all('SELECT name FROM watch_scripts'))).toEqual([
-    { name: 'news' },
-  ]);
+  const names = () => h.database.read((sql) => sql.all('SELECT name FROM watch_scripts'));
+  expect(names()).toEqual([{ name: 'news' }]);
+
+  // Its agent can delete a script that the User turned off. A Delete during a look leaves nothing.
+  const remove = (actor: Principal, named: string) =>
+    h.database.write((tx) => {
+      watches.remove(tx, actor, named);
+    });
+  await h.start(script, 'second');
+  h.turn(false, OWNER_CALLER, 'second');
+  remove(h.manager, 'second');
+  h.database.write((tx) => {
+    set_manager_settled(tx, h.manager.id, {
+      settled: false,
+      principal: OWNER_CALLER,
+      clock: h.clock,
+    });
+  });
+  const notes = h.notes().length;
+  const { id } = h.show();
+  const looks = h.service.calls.length;
+  h.service.answer = async () => {
+    remove(OWNER_CALLER, id);
+    return NEWS([]);
+  };
+  await h.run(START + 1200);
+  expect(h.service.calls).toHaveLength(looks + 1);
+  expect(h.notes()).toHaveLength(notes);
+  expect(names()).toEqual([]);
 });
 
 test('the reads of a service add up over its scripts', () => {

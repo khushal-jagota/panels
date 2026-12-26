@@ -48,7 +48,7 @@ Look at three things:
 1. Remove it from your Tailscale account, on Tailscale's website. This shuts it out.
 2. In Regular Staff, open Settings, **Devices**, choose the device, and remove it.
 
-Do both. Removing it in Regular Staff alone is not a lock: while the device is in your Tailscale account, the person who has it can add it again. What the device already saved can still be on it.
+Do both, because while the device is in your Tailscale account, the person who has it can add it again. What the device already saved can still be on it.
 
 ## More
 

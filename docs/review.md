@@ -7,12 +7,13 @@ Review shows everything waiting on the owner, oldest first. The Boss can [put ca
 - **Needs your review.** Only the current proposal and its Reviewer determine where it appears. The User, The Boss and the current Manager can decide it. A proposal that waits for [an agent](tickets.md#an-agent-as-reviewer) is not here. See [Ticket lifecycle](tickets.md).
 - **Unread messages to the owner** from a Ticket’s current conversation, a Manager, or Chief.
 - **Asks for the owner.** Anyone above the work can answer a question or permission request. Both end with the turn. A [key request](connections.md#saved-keys) can outlast it.
+- **The claims of the night**, if the owner turned them on. See [below](#the-claims-of-the-night).
 
 Review uses the same current conversation as replies. After a Worker restart, reset or machine move, old messages and asks stay in **Earlier conversations**, read-only. Only the original conversation can receive a key request’s outcome. The new Worker must ask again if needed. Proposals stay with the Ticket.
 
 The browser, desktop app and `panels review` count one card per Ticket, dated by its oldest item. Each Manager or Chief conversation gets one card for unread messages and one for an open ask. The first unread message dates the message card. The ask takes the time the agent raised it. The badge and command line count both new and skipped cards. The iPhone and Live Activity count each proposal, group of unread messages and ask separately.
 
-The [Ticket rules](tickets.md) decide what qualifies. Done and backlogged Tickets contribute nothing. A block holds proposals and unread messages out of Review and its count. Open questions, permission requests and key requests stay. When the last blocker clears, only undecided proposals and still-unread messages return. A [settled Manager](managers.md) hides its own and its Tickets' messages and requests. Eligible child proposals stay.
+The [Ticket rules](tickets.md) decide what qualifies. Done and backlogged Tickets contribute nothing. A block holds proposals and unread messages out of Review and its count. Open questions, permission requests and key requests stay. When the last blocker clears, only undecided proposals and still-unread messages return. A [settled Manager](managers.md) hides its own messages and requests, and the proposals, messages and requests of its Tickets. Nothing is decided. What still waits returns when the Manager is reopened or the Ticket moves to a live Manager or to The Boss.
 
 ## How it works
 
@@ -109,6 +110,12 @@ A skip also remembers whether it covered every card of its Ticket. The browser s
 
 The queue comes whole, with no windows and no tail reads, so the counts are exact however many cards are skipped. A skipped card that changed is new again on the next read, and the count moves with it.
 
+## The claims of the night
+
+All claims that [the memory](memory.md#the-claims-of-the-night) suggests wait on one card. It counts as one card in the browser, the desktop app and `panels review`, and it is always the last one, also after the cards that The Boss placed. Accept and Reject take a claim away at once. "Reject the rest" rejects only the claims that the page showed. A skip holds until a night finds a newer claim.
+
+The queue read gives the card in its own part, `claims`, and not among the entries, because an installed iPhone app cannot read an entry of a kind that it does not know. The iPhone and the Live Activity do not show or count claims.
+
 ## The order that The Boss sets
 
 The Boss puts cards first with `panels order-review-cards <ID>...`, in the order that he names them. An ID is a Ticket ID, a Manager ID or `chief`. New and skipped cards each go first in their own pile. Cards that already have a place follow the named cards, and all other cards follow oldest first, so a new card goes behind the placed cards. The command changes nothing if one card is not in Review. `--oldest-first` removes every place. `panels review` marks the placed cards.
@@ -148,7 +155,7 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 
 ## Decisions that shape it
 
-- **Review is derived, not stored.** It cannot drift from the proposals and messages it shows.
+- **Review is derived, not stored.** It cannot drift from the proposals and messages it shows. The one exception is the count of claims, because the claims are in GBrain. The server writes it again each time it reads them.
 - **Only what is addressed to the owner.** Supervisors handle what is addressed to them, so the owner's queue stays short. An ask is addressed to the owner because no agent can answer it.
 - **Fail closed.** An unknown queue is shown as unknown, never as empty.
 
@@ -156,6 +163,7 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 
 - `server/navigation/`: the index, Review membership (`views/review.ts`) and card order (`logic/review_cards.ts`). `views/review_cards.ts` builds the one Review queue read, with skips, marks and counts.
 - `web/src/routes/ReviewRoute.svelte` and `web/src/components/Review*.svelte`: the pass and its cards. `web/src/lib/review/shown.ts` owns what is shown, a card or the final page. `ReviewAskCard.svelte` draws and answers an ask.
+- `server/review_skips/claims.ts`: the row of the claims card. `web/src/components/ReviewClaimsCard.svelte` draws it, and `web/src/lib/review/claimsCards.ts` adds it to the counts.
 - `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, `messages.ts` keeps the shared message queue, and `sender.ts` schedules sends. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`).
 - `web/src/components/reviewPage/` and `web/src/lib/reviewPage/`: the final page of The Boss. `insidePage.js` runs in the frame. `ReviewPageCharts.svelte` draws the charts, and `web/src/lib/pageKit/pageReadings.svelte.ts` reads the numbers for this page and for Manager pages. `server/managers/review_final_page.ts` saves the page, and `server/managers/review_page_cli/` holds its commands, its guide and the standard page to start from.
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
