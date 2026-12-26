@@ -168,7 +168,9 @@ move backwards when an older configuration arrives.
 Overlapping refresh requests share a following read instead of being dropped.
 The transcript projection is retained until its message, expanded body, outgoing
 receipt, live text or ordering changes. An unchanged live-output reference reuses
-its text; a changed byte count, version or body identity reads it again. Image
+its text. When only the byte count grew, the phone reads the new part. A changed
+version reads the text from its start. The thread compares rows only when the layout
+changed, and a paragraph that did not change is not measured again. Image
 artifacts load their image once per successful document load, outside the view
 body. A failed reload retains the previous document and image.
 
