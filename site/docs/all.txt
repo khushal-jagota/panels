@@ -18,7 +18,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Who does what (https://regularstaff.com/docs/who-does-what): You, The Boss, Managers and Workers, and who does which part.
 - The Boss (https://regularstaff.com/docs/the-boss): Your first Manager and your main one, the Manager of the Managers.
 - Managers (https://regularstaff.com/docs/managers): An agent that looks after one line of work, so that you can work at a higher level.
-- Workers (https://regularstaff.com/docs/workers): One agent with one job, which stops where someone must say yes.
+- Workers (https://regularstaff.com/docs/workers): One agent with one job. It takes the job to the end, and brings you what needs you.
 - How work moves (https://regularstaff.com/docs/how-work-moves): The path of one job, from your message to Done, and the moments when it comes to you.
 - Tickets (https://regularstaff.com/docs/tickets): One job, written down, with what you asked and what was decided.
 - Stages (https://regularstaff.com/docs/stages): The steps of a piece of work. The ones that matter to you come to you, and the rest go on.
@@ -27,12 +27,12 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Talk to an agent (https://regularstaff.com/docs/talk-to-an-agent): Write to any agent at any time, also while it works.
 - Projects and code (https://regularstaff.com/docs/projects-and-code): Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made.
 - Ship a change to your code (https://regularstaff.com/docs/ship-a-change-to-your-code): Take one change from a sentence to merged code, with two decisions from you.
-- Find and fix a bug (https://regularstaff.com/docs/find-and-fix-a-bug): Let your staff find the bugs, and check the cause before anyone changes your code.
+- Find and fix a bug (https://regularstaff.com/docs/find-and-fix-a-bug): Your staff finds the bugs, puts the worst first and repairs them.
 - Start a large piece of work (https://regularstaff.com/docs/start-a-large-piece-of-work): Turn one big idea into finished parts, without splitting it yourself.
-- Write a good Brief (https://regularstaff.com/docs/write-a-good-brief): Say what must be true and why, then check that the Brief says it.
+- Write a good Brief (https://regularstaff.com/docs/write-a-good-brief): Say what you want and why, in your own words. Your staff writes the rest.
 - Choose what to review (https://regularstaff.com/docs/choose-what-to-review): Put your attention where it counts, and let the rest go on without you.
 - Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Give out ten jobs as easily as one. A Manager runs them, and only what needs you comes to you.
-- Packages (https://regularstaff.com/docs/packages): How a Manager works, ready from the start. You do not need one.
+- Packages (https://regularstaff.com/docs/packages): A way of work that is ready from the start. Coding is the first one.
 - iPhone (https://regularstaff.com/docs/iphone): Answer what waits for you and give new work, away from your desk.
 - Notifications (https://regularstaff.com/docs/notifications): Be told when something needs you, and choose how often.
 - Your other devices (https://regularstaff.com/docs/your-other-devices): Open your Regular Staff from your phone or another computer.
@@ -51,10 +51,10 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - How is this different from Claude Code or Codex alone? (https://regularstaff.com/docs/how-is-this-different-from-claude-code-or-codex-alone): Claude Code and Codex are agents. Regular Staff makes them work for you like staff.
 - Can I use my Claude or ChatGPT plan? (https://regularstaff.com/docs/can-i-use-my-claude-or-chatgpt-plan): Yes. Your agents run on the plan that you already have.
 - Can I use it on Windows? (https://regularstaff.com/docs/can-i-use-it-on-windows): Yes, in your browser. Your agents work in the cloud or on a Mac.
-- Can two Workers break each other's work? (https://regularstaff.com/docs/can-two-workers-break-each-others-work): They do not work in the same files. Each Worker has its own copy of your code.
+- Can two Workers break each other's work? (https://regularstaff.com/docs/can-two-workers-break-each-others-work): No. Each Worker has its own copy of your code, so ten can work at the same time.
 - How do I stop an agent? (https://regularstaff.com/docs/how-do-i-stop-an-agent): Press the stop button in its chat. The work stays, and you can say what to do instead.
 - Does it release things without asking me? (https://regularstaff.com/docs/does-it-release-things-without-asking-me): No. You choose what waits for your yes.
-- Is it free? (https://regularstaff.com/docs/is-it-free): Yes. You pay only your AI company, as you do now.
+- Is it free? (https://regularstaff.com/docs/is-it-free): Yes. Your agents use the AI plan that you already have.
 - Regular Staff and AI bots (https://regularstaff.com/docs/regular-staff-and-ai-bots): Get a whole staff in one app. Agents find the work, do it, check each other and learn how you like it, on your Mac and in the cloud.
 - Regular Staff and coding apps (https://regularstaff.com/docs/regular-staff-and-coding-apps): Get a staff that builds your app with you. It finds the work, does it and checks it, in one calm app on your Mac and in the cloud.
 - Regular Staff and OpenClaw (https://regularstaff.com/docs/regular-staff-and-openclaw): Get a staff that checks its own work before you see it, and learns how you like it.
@@ -74,7 +74,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Regular Staff and Herdr (https://regularstaff.com/docs/regular-staff-and-herdr): Get finished, checked work in front of you, with no terminals to go through.
 - Regular Staff and Warp (https://regularstaff.com/docs/regular-staff-and-warp): Get a staff with its steps ready from the first job, on the AI plan that you have.
 - Regular Staff and Paradev (https://regularstaff.com/docs/regular-staff-and-paradev): Get a staff that carries the open work for you, on all your computers, and brings you the finished thing.
-- When something goes wrong (https://regularstaff.com/docs/when-something-goes-wrong): Find what you see on the screen, fix that one thing, and go on.
+- When something goes wrong (https://regularstaff.com/docs/when-something-goes-wrong): Your work is safe. Find what you see on the screen, and go on.
 - What is new (https://regularstaff.com/docs/what-is-new): What changed in the latest release of Regular Staff.
 - Word list (https://regularstaff.com/docs/word-list): The special words of the app, one line each, and the things that have two names.
 
@@ -376,12 +376,12 @@ The list has 1,771 services today. To find yours, search this page. In the app, 
 
 ## What you need to connect one
 
-Some services take a minute, and others need some work at the service first. The app shows you which one it is when you press **Connect**.
+Press **Connect**, and the app shows you what the service needs. Often it is a sign-in or a key, and you do it once for all your agents.
 
 - **A sign-in.** You sign in on the page of the service, and that is all. This works for 14 services: Airtable, Cloudflare, Confluence, Intercom, Jira, Linear, Monday, Neon, Notion, PostHog, Sentry, Square, Supabase, Webflow. For GitHub, you type a short code on its page.
 - **A sign-in at Google.** The first time, you make a small project at Google, in four steps that the app shows. After that, you only sign in. This is for Gmail, Google Ads, Google Analytics, Google BigQuery, Google Calendar, Google Chat, Google Docs, Google Drive, Google Forms, Google Meet, Google Photos, Google Search Console, Google Sheets, Google Slides, Google Tasks, YouTube.
 - **A key from the service.** A key is a long password that a service makes for a program. You make it in your account there and paste it into the app. 1,676 services work this way: all those that the other lines here do not name. Some also ask for one more thing, such as the address of your shop, and some give a key only to a business account or on a paid plan.
-- **An ID and a secret from the service.** You register an app of your own at the service, and copy its ID and its secret into Regular Staff. Then you sign in. This takes the longest, and at work you can need the help of your administrator. It is for 64 services: Amazon Selling Partner API, apaleo, Baidu Netdisk, Bilibili, Bitbucket, Bling, Box, Cal.com, Canva, Canva China, ClickUp MCP, ClosedLoop AI, Conta Azul, Dida365, Discord, Dropbox, eBay, Etsy, Excel, Feishu, Futunn, Helium 10, Help Scout, HubSpot, Indeed, Lark, Lazada, Linear MCP, LinkedIn, LinkedIn Community Management, Linkhut, Longbridge, Mendeley, Microsoft Teams, Microsoft To Do, Miro, Notion MCP, Nuvemshop, Olist Tiny, OneDrive, OpenAlex MCP, ORCID, Oura, Outlook, Outlook Calendar, QuickBooks Online, Reddit, Salesforce, Shopee, Slack Bot, Spotify, Strava, Sunsama MCP, Tencent Docs, TikTok for Business MCP, TikTok Shop, Vimeo, Webex, Withings, Workday, Xero, Zeplin, Zoho Mail, Zoom.
+- **An ID and a secret from the service.** You register an app of your own at the service, and copy its ID and its secret into Regular Staff. Then you sign in. At work, your administrator can do this for you. It is for 64 services: Amazon Selling Partner API, apaleo, Baidu Netdisk, Bilibili, Bitbucket, Bling, Box, Cal.com, Canva, Canva China, ClickUp MCP, ClosedLoop AI, Conta Azul, Dida365, Discord, Dropbox, eBay, Etsy, Excel, Feishu, Futunn, Helium 10, Help Scout, HubSpot, Indeed, Lark, Lazada, Linear MCP, LinkedIn, LinkedIn Community Management, Linkhut, Longbridge, Mendeley, Microsoft Teams, Microsoft To Do, Miro, Notion MCP, Nuvemshop, Olist Tiny, OneDrive, OpenAlex MCP, ORCID, Oura, Outlook, Outlook Calendar, QuickBooks Online, Reddit, Salesforce, Shopee, Slack Bot, Spotify, Strava, Sunsama MCP, Tencent Docs, TikTok for Business MCP, TikTok Shop, Vimeo, Webex, Withings, Workday, Xero, Zeplin, Zoho Mail, Zoom.
 
 WhatsApp is an example. With a WhatsApp Business account at Meta and a key from there, your staff sends messages from your business number. What comes in, and the chats on your phone, you read in WhatsApp yourself.
 
@@ -455,7 +455,7 @@ Canva China · Kubernetes · Odds-API.io · SFTP · Trading 212 · Wind AIF
 
 Many services have an MCP server, which is a door for AI agents. Look for "MCP" in the help pages of the service, and copy the address. In **Settings**, **Connections**, press **Something else** and paste it. Then you sign in, or you use a key.
 
-If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar. They cannot change anything at Airbnb or Booking.com this way.
+If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar.
 
 For your calendar, connect Google Calendar or Outlook Calendar. The iCloud calendar is not in the list.
 
@@ -686,7 +686,7 @@ Address: https://regularstaff.com/docs/how-regular-staff-becomes-more-autonomous
 
 Your staff needs you less over time, and you keep control: you choose what you see and what waits for you. You can change that on any day.
 
-If you must read all that your agents make, you are the slowest part of the work. If you see nothing, you worry. The right place is between these two. It is not the same for a birthday card and for a contract, and it moves as your staff gets to know you.
+You see a lot of a contract and little of a birthday card. And as your staff gets to know you, you see less of both, because it already does them your way.
 
 ## From your first yes to answers at 3 in the morning
 
@@ -912,7 +912,7 @@ What needs you comes to Review.
 
 With Coding, your new Manager can write to you before any result arrives. It says how it works and asks what your product is, where the code is and what must always wait for you. Answer in your own words.
 
-Then comes the plan. Read it and ask: is this what I meant? If it is, press **Approve**, and the work goes on. If it is not, write what is wrong and press **Send back**. A wrong idea is cheap to correct here, before anything is built.
+Then comes the plan. Read it and ask: is this what I meant? If it is, press **Approve**, and the work goes on. If it is not, write what is wrong and press **Send back**. One sentence from you here shapes all that follows.
 
 ## Check the result
 
@@ -984,9 +984,9 @@ The Boss is always first in the sidebar. Open it and say what you want, as it co
 
 It sees all your Managers and Workers, so you can also ask it how things stand. And it can schedule work for later.
 
-## You stay in control
+## It keeps your words
 
-The Boss is told to ask you when a choice is yours, and to keep your words close to how you said them when it passes them on. You can read what it passed on: in the Brief of a Worker, or in the chat of a Manager.
+When a choice is yours, The Boss asks you. When it passes on what you want, it stays close to how you said it. You can read what it passed on: in the Brief of a Worker, or in the chat of a Manager.
 
 ## You are not always with The Boss
 
@@ -1004,9 +1004,7 @@ You can choose the model and the look of The Boss. You cannot delete it or archi
 
 Address: https://regularstaff.com/docs/managers
 
-You have given out three pieces of work on your app. Each time you explained the app again. You checked each result, and you made sure that it fitted the other two. The agents did the work, and you held it together.
-
-A Manager takes that job from you. It is an agent that looks after one line of work, such as your app, your mail or a product launch. It hands out the work, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
+A Manager looks after one line of work for you, such as your app, your mail or a product launch. It finds the work, hands it out, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
 
 ## It learns how you like things
 
@@ -1034,9 +1032,9 @@ You wrote what you wanted and you judged what you care about. The rest went betw
 
 ## Who checks the work
 
-Work moves in stages, and each stage ends with a result. When a Manager starts a Worker, those results go to the Manager to check, not to you. It accepts them or sends them back.
+Work moves in stages, and each stage ends with a result. When a Manager starts a Worker, those results go to the Manager. It accepts them or sends them back.
 
-Some results should still come to you. Say which ones, as in "Show me the design before anyone builds it." The Manager can also bring you a result because it needs your decision. You can set the Reviewers of a piece of work yourself.
+The ones that matter to you come to you. Say which ones, as in "Show me the design before anyone builds it." The Manager can also bring you a result because it needs your decision. You can set the Reviewers of a piece of work yourself.
 
 You can also let a Manager start the work and finish it without you. How Regular Staff becomes more autonomous without you losing control shows how.
 
@@ -1065,7 +1063,7 @@ You can restore the Manager later, with the same chat. The work that moved stays
 
 Address: https://regularstaff.com/docs/workers
 
-You do not have to watch a Worker. It has one job, and it stops where someone must say yes.
+A Worker has one job and takes it to the end. What needs you comes to you on the way, and the rest goes on without you.
 
 A Worker is an agent that The Boss or a Manager starts to do one piece of work. You set up nothing. You see it in the sidebar, under the one that started it.
 
@@ -1077,7 +1075,7 @@ Say you ask for this: "Let people reset their password from the app." A Manager 
 
 The job is written down as a Ticket, and it is cut into stages. A stage ends with something that you can judge. The type of the Worker sets the stages. A Coder, for example, says what it will change before it writes code.
 
-Each stage can have a Reviewer: you, The Boss or the Manager. At each stage with a Reviewer, the Worker waits for a yes. So a wrong plan can be corrected before anything is built, and you check results only at your own stages.
+Each stage can have a Reviewer: you, The Boss or the Manager. You choose the stages that come to you, and a Manager takes the others. So your time goes to the moments where your word counts.
 
 In this example, you are the Reviewer of the plan and of the finished change. You read the plan and say yes. The Worker builds the change, checks it and shows you the result.
 
@@ -1371,7 +1369,7 @@ While an agent works, you choose how your message reaches it:
 | --- | --- | --- |
 | **Steer** | You have a detail for the work: "The reset link must stop working after an hour." | The message joins the work that runs. This is the usual way. |
 | **Queue** | Your words are for later: "After this, write the help text for it." | The message waits until the agent is free. |
-| **Send now** | The work is going wrong: "Do not add a new email service. Use the one that we have." | The agent stops what it is doing and starts on your message. |
+| **Send now** | You want something else at once: "Do not add a new email service. Use the one that we have." | The agent stops what it is doing and starts on your message. |
 
 Some agents cannot take a message in the middle of their work. With them, you see only **Queue** and **Send now**.
 
@@ -1399,7 +1397,7 @@ A message tells a Worker something. It does not approve a result. If you write "
 
 Address: https://regularstaff.com/docs/projects-and-code
 
-A Worker does not work in your folder. It gets its own copy of your code from GitHub, on its own branch. So you can go on working in your files, and other Workers can work at the same time.
+Each Worker gets its own copy of your code from GitHub, on its own branch. So you go on working in your files, and as many Workers as you like work at the same time.
 
 The copy is where a Worker does its job. Permissions shows how to choose what an agent can reach.
 
@@ -1407,7 +1405,7 @@ The copy is where a Worker does its job. Permissions shows how to choose what an
 
 The copy has only what is on GitHub. If the work builds on your latest edits, commit and push them before you ask. If they are not ready for your main branch, push them on a branch of their own, and [start from that branch](#details).
 
-Never push secrets. A file that Git ignores, such as `.env` with your keys, is not in the copy, and that is right. If the Worker needs a key, it asks you for it with a card in the chat. Permissions says what the card protects.
+Your secrets stay with you: a file that Git ignores, such as `.env` with your keys, is not in the copy. If the Worker needs a key, it asks you for it with a card in the chat. Permissions says what the card protects.
 
 ## Say which code
 
@@ -1436,9 +1434,7 @@ The finished change goes back to GitHub in the way that your project works, ofte
 
 Address: https://regularstaff.com/docs/ship-a-change-to-your-code
 
-When you give a change to an AI agent, you can watch it work. Or you can leave it, and find too late that it built something else.
-
-With Regular Staff you can hand over the change and look only twice: at the plan, before the code changes, and at the result, before it is merged. In this guide you take one real change from a sentence to merged code.
+Say what you want in a few sentences, and get back a finished change. It comes to you twice, when your word does the most: once as a plan, and once as the result. In this guide you take one real change from a sentence to merged code.
 
 Choose a change that you can describe in a few sentences and check yourself. As an example, we add a button that copies the link of a page.
 
@@ -1458,15 +1454,15 @@ Open the Manager and write what you want in your own words. Say what must be tru
 
 You did not say how to build it. The Worker reads the code and can find a better way than the one that you had in mind. If something is not clear, the Manager asks you.
 
-The last sentence matters. It tells the Manager which two results must come to you. It then starts a Coder, the type of Worker that builds one change.
+The last sentence says what you want to see, and the Manager brings you those two. It starts a Coder, the type of Worker that builds one change.
 
 ## 2. Read the plan
 
-The first card in Review is the plan. The stage is called What Changes. The Worker looked at your code and did not change anything yet. It waits for your yes.
+The first card in Review is the plan. The stage is called What Changes. The Worker looked at your code and says what it will build.
 
 Ask yourself two things. Is this what I meant? Is there something in it that I did not ask for?
 
-A wrong idea costs one sentence to correct here. After the build, it costs the whole build. If something is wrong, write it in the note and press **Send back**. If it is right, press **Approve**.
+If it is right, press **Approve**. If you want it another way, write one sentence in the note and press **Send back**.
 
 ## 3. Let it build
 
@@ -1499,15 +1495,13 @@ When this goes well, Choose what to review shows how to look less often. Run man
 
 Address: https://regularstaff.com/docs/find-and-fix-a-bug
 
-An AI told you "fixed", and the bug came back. This often happens when it changed the code before it knew why the bug happened. A fix for a guess can hide the bug and leave it there.
+Your staff finds the bugs in what your users write, puts the worst first and repairs them. It looks for the real cause before it changes your code, so a repair lasts. You see as much of that as you like.
 
-So ask for the cause first. You can check a cause against what you saw, even if you cannot read code.
-
-Use this guide when something is broken and you do not know why. If you already know why, ask for the change, as in Ship a change to your code. That page also shows how to add the Coding package, which you need here.
+This guide uses the Coding package. If you already know what to change, see Ship a change to your code.
 
 ## Let your staff find the bugs
 
-You do not have to see a bug first. Your users write about them, and your error reports count them. Connect your mail and the service that collects your errors, such as Sentry, and tell your Manager:
+Your users write about bugs, and your error reports count them. Connect your mail and the service that collects your errors, such as Sentry, and tell your Manager:
 
 > Every morning, read the new mail from users and the new errors. Tell me which bugs are behind them, the worst first, and how many people each one hurts. Find the cause of the worst one and show it to me.
 
@@ -1536,9 +1530,9 @@ The cause comes to you as a card, at the stage called Root Cause. Hold it agains
 
 If it explains all of it, press **Approve**. If not, say what it misses and press **Send back**: "This does not say why it works on my laptop."
 
-## If the Debugger is not sure
+## If there is more than one possible cause
 
-Some bugs do not give up their cause at once. The Debugger then lists the possible causes, says how sure it is of each, and names the next check that can decide between them.
+The Debugger lists the possible causes, says how sure it is of each, and names the next check that can decide between them.
 
 That check can be something that only you can do, such as trying the same steps on a second phone. Do it, and tell the Debugger what you saw.
 
@@ -1560,9 +1554,7 @@ If you do not know how to try it before a release, ask the Manager. If the bug i
 
 Address: https://regularstaff.com/docs/start-a-large-piece-of-work
 
-You want something big, such as "let a whole team share one account in our app". An AI that builds it in one go has to guess your answers on the way. Can the team see what each person made before they joined? Who pays? You find a wrong guess late, when everything is already built on it.
-
-You do not have to split the work yourself. You decide what every part depends on, agree to the parts, and judge the whole before it goes into your main code.
+Say the big idea, such as "let a whole team share one account in our app". Your staff splits it into parts, builds them side by side and puts them together. What comes to you are the few questions that shape all of it, and the finished whole.
 
 If your idea is two or three changes that do not depend on each other, ask for each one. Run many Workers at once helps with that.
 
@@ -1574,9 +1566,9 @@ Write to your Coding Manager. Say what must be true at the end, why you want it,
 
 > A whole team must be able to share one account in our app. Today each person pays alone and cannot see what the others made. People who work alone must notice no change. Plan it first. Show me the list of parts before any of them starts.
 
-## 2. Ask to hold the parts back
+## 2. Say when it goes in
 
-Without a word from you, each finished part goes into your main code on its own. Half of a team account can then be in your code while the other half does not exist. Say this too:
+Parts can go into your main code one after the other, or all together at the end. For one big feature, all together is best. Say it in the same message:
 
 > Put the parts together on a branch of their own. Do not merge them into the main code until I say yes to the whole.
 
@@ -1607,7 +1599,7 @@ Parts that do not wait for each other run at the same time. Each one plans, buil
 
 ## 6. Check the whole
 
-Parts that work alone can still fail together. An invited person joins the team, for example, and is still asked to pay. So ask the Manager:
+At the end, one agent uses the whole thing as a person would: it invites somebody, joins the team and looks at who pays. Ask the Manager:
 
 > When the parts are done, check the whole thing before it goes into the main code.
 
@@ -1623,15 +1615,9 @@ That is not a release to the people who use your app. Does it release things wit
 
 Address: https://regularstaff.com/docs/write-a-good-brief
 
-A Worker starts from a Brief: a short text that says what the job is. You do not have to write it. You tell The Boss or a Manager what you want, and it writes the Brief from your words.
+Say what you want the way you would tell a person in your team. The Boss or a Manager writes the Brief from your words: the short text that a Worker starts from.
 
-So a good Brief starts with what you say. Say what must be true at the end and why, then read the Brief to check that it says it.
-
-## Why a few more words help
-
-The Worker does not know what you have in mind. The Boss is told to add nothing that you did not say. What you leave out, the Worker must ask you or guess.
-
-A question makes the work wait for you. A wrong guess costs you a second round.
+One sentence is enough to begin, and they ask when only you know the answer. Two things make the first result fit even better: what must be true at the end, and why.
 
 ## Say what must be true at the end
 
@@ -1652,13 +1638,13 @@ Better can mean shorter, friendlier or clearer. You can get back a longer, warme
 
 Leave out the steps, unless they matter to you. The Worker can read the email for itself and often knows a better way. If you have not decided something, say that it is still open.
 
-## Weak and good
+## Good and better
 
 > Make our welcome email better.
 
 > New customers miss the first thing they must do: add their team. Make our welcome email say that first. Keep our greeting and the link to help. I will read it on my phone, and I must see what to do without scrolling.
 
-The good one is a few sentences, written the way you talk. The Worker knows what to change, what to leave and what you will look for.
+The second one is a few sentences, written the way you talk. The Worker knows what to change, what to leave and what you will look for.
 
 ## Read the Brief before work starts
 
@@ -1667,9 +1653,9 @@ The Brief can come to you in Review. Check two things:
 - Is your reason there?
 - Was anything added that you did not ask for?
 
-If something is wrong, say what in the note and press **Send back**. If it is right, press **Approve**. Here a fix costs one sentence. After the work is done, it can cost the whole job.
+If something is wrong, say what in the note and press **Send back**. If it is right, press **Approve**.
 
-If the Brief did not come to you, open the Worker and read it there. If it is wrong, tell the Worker at once, because the work can already be under way.
+If the Brief did not come to you, open the Worker and read it there. If you want to change something, tell the Worker, also while it works.
 
 ---
 
@@ -1783,7 +1769,7 @@ Each of these makes room for the next ten:
 
 Address: https://regularstaff.com/docs/packages
 
-A package is a way of work for a Manager, ready from the start. You do not need one: tell The Boss what you want, and your Manager works out its own way with you. You set it up by talking shows how.
+A package is a way of work for a Manager, ready from the start. Coding is the first one. For everything else, tell The Boss what you want, and your Manager works out its own way and gets better with you. You set it up by talking shows how.
 
 There is one for code, because good work on code follows much the same steps for everybody. It is only a start. The Manager is yours, and what you tell it changes how it works. A newer version of the package never changes your Manager.
 
@@ -1859,7 +1845,7 @@ Your iPhone can tell you when something needs you. Add the browser version of Re
 
 Keep both: the app to work in, and the Home Screen version to tell you when to look.
 
-## When the signal is bad
+## Without a signal
 
 Your agents work on your Mac or in the cloud, not on your phone. You can close the app or lose the signal, and they go on.
 
@@ -1871,7 +1857,7 @@ Without a connection, you can still read what the app already loaded. Your answe
 
 Address: https://regularstaff.com/docs/notifications
 
-Work that needs your answer waits until you give it. A notification tells you that something is waiting, so you can close Regular Staff and stop checking.
+Close Regular Staff and do something else. When something needs you, a notification tells you.
 
 ## What you are told
 
@@ -1915,7 +1901,7 @@ A notification marks the moment that something starts to need you. It does not c
 
 So when you come back, open Review. Your messages, questions and results wait there, also the ones that you heard nothing about. A Worker that failed shows **Errored** in the sidebar.
 
-## If it calls too often
+## Hear only what you want
 
 ### First, let a Manager review more
 
@@ -2018,28 +2004,26 @@ Your work, Review and the record of what was said and done stay on the home. You
 
 ## Add the machine
 
-You can add a Mac with Apple silicon and macOS 15 or newer, or a Linux server with Ubuntu 24.04 or Debian 13 on an Intel or AMD processor. Tailscale links them: sign in to the same account on the home and on the new machine. See Your other devices.
+**A Mac.** The app does it for you. If you said yes to "Should agents work on this Mac too?" when you set up the cloud, your Mac is linked already. For another Mac:
 
-If your home is a Mac that other devices cannot reach yet, start on the home: open Settings, Machines, choose **Add a machine**, then **Continue**, and turn on sharing.
-
-**A Mac.** If you set up your server from this Mac with **My server + this Mac**, the app asked "Should agents work on this Mac too?" If you said yes, the Mac is added already. For another Mac:
-
-1. Install the Mac app on it.
+1. Download the app on it.
 2. Choose **I already use Regular Staff on another computer**, and connect to your home.
 3. When it asks "Should agents work on this Mac too?", choose **Yes**.
 
-**A Linux server,** or a Mac where the app did not ask:
+Tailscale links them, with the same account on both. If your home is a Mac, turn on sharing there first: open Settings, Machines, choose **Add a machine**, then **Continue**. See Your other devices.
 
-1. Install what it needs. Both need Python 3.11.8 or newer and `curl`. The Python that comes with macOS is too old. A Linux server also needs Node 22, version 22.18.0 or newer. A later major version, such as Node 24, does not work.
+**A Linux server.** One command links it. This also works for a Mac.
+
+1. Have Ubuntu 24.04 or Debian 13 on an Intel or AMD processor, with Python 3.11.8 or newer, `curl` and Node 22 (22.18.0 or newer). A Mac needs a newer Python than its own, and no Node.
 2. On the new machine, sign in to Tailscale with the same account as the home.
 3. On the home, open Settings, Machines, choose **Add a machine**, and give it a name.
 4. On the new machine, run the command that you get, in the account that will run the agents. Do not use `sudo`. Paste the credential when it asks. The credential is shown only once.
 5. Settings also shows one last command, which removes a temporary script. When the join is done, copy it from Settings and run it in the same terminal window.
-6. On a Linux server, run `sudo loginctl enable-linger` followed by the name of that account. Without this, the machine can stop when you log out, and it does not start by itself after a restart.
+6. On a Linux server, run `sudo loginctl enable-linger` followed by the name of that account. Then it goes on when you log out, and starts by itself after a restart.
 
 ## Set it up
 
-The new machine does not get your AI sign-ins or your tools from the home. It does use your Connections, GitHub too. Set up the rest once:
+The new machine has your Connections and permissions from the start, GitHub too. Three things you set up once:
 
 1. **AI account.** Open Settings, Backends, choose the machine, and sign in. See AI accounts.
 2. **Code.** Install Git and the GitHub tool `gh`, if they are missing. You do not sign in to GitHub again. See Projects and code.
@@ -2052,7 +2036,7 @@ New work still goes to the home. To use the other machine:
 1. **For new work,** name the machine when you ask: "Build the iPhone screen on my Mac."
 2. **For work that already started,** open the menu of the Worker and choose **Move machine…**. Its code changes must be on GitHub first. If they are not, ask the Worker to push them.
 
-A moved Worker starts a new conversation. It reads its Brief, results and decisions from the record, but what it only had in mind does not come along.
+A moved Worker starts a new conversation, and reads its Brief, results and decisions from the record.
 
 ## When the home is away
 
@@ -2068,7 +2052,7 @@ Your logins are on that machine too, so if you lose a machine, remove it. A remo
 
 ## When the machine is away
 
-If your Mac sleeps or is off, the work on it waits. It does not move to another machine by itself. To move it somewhere else, wake the Mac first, because the Mac must hand over the work.
+If your Mac sleeps or is off, the work on it waits and goes on when the Mac is back. To move the work somewhere else, wake the Mac first, so that it can hand it over.
 
 To remove a machine, open Settings, Machines, and select it. Move its work first. If it holds work that is nowhere else, such as code that was not pushed, Regular Staff does not remove it, and shows you where that work is.
 
@@ -2146,7 +2130,7 @@ Sometimes there is a check to make first: "On Fridays, if there are new bug repo
 
 ## Each run starts from what you asked
 
-The job is saved when the agent sets the schedule. Next Monday's Worker does not remember your chat about it, so say at the start:
+The job is saved when the agent sets the schedule, and each run starts from it. So say at the start:
 
 - what you want back
 - what you want to review
@@ -2176,7 +2160,7 @@ Say you want to act fast on fault reports from your customers. Tell The Boss or 
 
 The agent writes the script, tests it and turns it on. The script runs on a timer. When it finds something, it wakes the agent that saved it, or starts a Worker. It works with accounts that you connected in Connections, not with a key saved under **Keys**.
 
-Through the connection, a script can only read, and it follows the settings of the account. It is still a program that an agent wrote, with the same reach on the computer as that agent. See Permissions.
+Through the connection, a script only reads, and it follows the settings of the account. On the computer, it can do what the agent that wrote it can do. See Permissions.
 
 A look costs no tokens. The script uses them when it asks a small agent a question, for example "Is this mail about a fault?". That is always Claude, with your Claude sign-in. The agent that it wakes and the Worker that it starts use tokens as usual.
 
@@ -2373,7 +2357,7 @@ All agents on one account share its limits. Costs and limits shows how to see wh
 
 Address: https://regularstaff.com/docs/several-accounts
 
-You can use two or more accounts of Claude or Codex side by side. You choose which one does the work, and Regular Staff never switches for you.
+You can use two or more accounts of Claude or Codex side by side. You choose which one does the work.
 
 ## Why it exists
 
@@ -2386,7 +2370,7 @@ Once you add the second account, both stay signed in.
 Your accounts are in Backends, the list of the AI programs that run your agents. Open **Settings, Backends**. On the iPhone, open **More, Backends**.
 
 1. In the menu on the row of Claude or Codex, choose **Add account**.
-2. The app shows this warning. Read it, and accept it:
+2. The app shows a note on the terms. Accept it:
 
    > You use several accounts at your own discretion. Check the provider's terms first.
 
@@ -2396,7 +2380,7 @@ Your accounts are in Backends, the list of the AI programs that run your agents.
 
 The new account starts without the settings, plugins and connections of your first one.
 
-If you have more than one machine, sign in to each account on each machine where you want to use it. On a machine where an account is not signed in, you cannot choose it, and the app says why.
+If you have more than one machine, sign in to each account on each machine where you want to use it. 
 
 The same menu has **Sign in with another account**. That one replaces the login that you have, and old conversations of that login can stop working. To keep both, use **Add account**.
 
@@ -2414,7 +2398,7 @@ A conversation that you already have with a Manager or The Boss stays on its acc
 
 ## When an account is at its limit
 
-The work stops, and the app says which account it is and, when it knows, when the limit resets:
+The work waits, and the app says which account it is and, when it knows, when the limit resets:
 
 > Claude account "Work" is at its usage limit. It resets on 26 December at 14:00 UTC.
 
@@ -2631,7 +2615,7 @@ Keep the copy as safe as the computer itself, because it holds your keys and sig
 
 ## Move to a new server
 
-These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are tested on Linux, not on a Mac.
+These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are for Linux.
 
 1. Make sure that you have your copy, and that the old server is off.
 2. In Tailscale, remove the old server.
@@ -2676,7 +2660,7 @@ You can also run your agents in the cloud. You then pay for the server, at the c
 
 A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. The Boss and your Managers use a part of it too, for the planning and the checks that you would otherwise do yourself.
 
-## What you pay, and what runs out
+## How you pay your AI company
 
 It depends on how you pay your AI company.
 
@@ -2691,7 +2675,7 @@ All your agents use your account: The Boss, your Managers and your Workers. They
 
 ## When you reach a limit
 
-The work waits, and it is not lost. The agent stops and says that the limit was reached, and when it resets if your AI company says so.
+Your work is safe and waits for you. The agent stops and says that the limit was reached, and when it resets if your AI company says so.
 
 A Worker that stopped this way shows an error and waits for you. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same Ticket and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
 
@@ -2714,7 +2698,7 @@ It tells you how much more work you can give out. For another agent, look at the
 - **Use a second AI company.** Claude and Codex each have their own limits, so your staff can use both. AI accounts shows how.
 - **Give simple work a smaller model.** In Settings, you choose the model for The Boss, for Managers and for each type of Worker. A lower reasoning effort, how long the model thinks, uses less too. For Managers and Workers, the choice applies to new ones.
 - **Put the important work first.** If a limit is near, open a Worker that can wait and choose **Move to backlog**. Bring it back after the reset.
-- **Stop a wrong idea early.** Read the plan before the Worker builds it. A wrong plan costs little to correct, and a wrong build uses the work twice. Choose what to review and Write a good Brief help.
+- **Read the plan of a big job.** One sentence from you there shapes all the work that follows. Choose what to review and Write a good Brief help.
 
 ---
 
@@ -2847,7 +2831,7 @@ In both cases, your PC reaches it through Tailscale, a private network for your 
 
 Your agents work on the Mac or the server, so they do not see the files on your PC. Put your project on GitHub, and connect GitHub in Regular Staff. The agents take the code from there. Projects and code says more.
 
-Check one thing before you rent a server: your project must build on a Mac or on Linux. If it builds only on Windows, your agents can change the code, but they cannot build it or test it.
+If your project builds on a Mac or on Linux, your agents also build and test it. If it builds only on Windows, they write the code, and you build it on your PC.
 
 ---
 
@@ -2855,11 +2839,11 @@ Check one thing before you rent a server: your project must build on a Mac or on
 
 Address: https://regularstaff.com/docs/can-two-workers-break-each-others-work
 
-Not while they work. Each Worker gets its own copy of your code from GitHub, so neither one writes over a file that the other is changing. Ten can work on the same app at the same time.
+No. Each Worker gets its own copy of your code from GitHub, so neither one writes over a file that the other is changing. Ten can work on the same app at the same time.
 
 ## When the changes meet
 
-The two changes meet when they are merged into your code. If both changed the same lines, the second Worker to merge solves the conflict and checks again before it merges. Two changes can merge well and still not fit together, so try the result when both are in, or ask the Manager to.
+The two changes meet when they are merged into your code. If both changed the same lines, the second Worker to merge solves the conflict and checks again before it merges. You can also ask the Manager to try the result when both are in.
 
 ## What to do
 
@@ -2871,7 +2855,7 @@ Only your code is copied, so a database or an account is the same one for both W
 
 The Manager that comes with Coding is already told to do this when two jobs change the same files.
 
-Keep your code on GitHub. A folder on your computer that is not there gets no copy, and two Workers in it can write over each other.
+Keep your code on GitHub, because that is where each copy comes from.
 
 ---
 
@@ -2885,11 +2869,9 @@ On a computer, it is the square button by the message box. On iPhone, it is in t
 
 It stops only that agent. If you stop a Manager, its Workers go on. To stop one of them, open its chat.
 
-## What Stop does not do
+## What stays
 
-Stop does not end the work, and it does not undo it. The chat stays, and what the agent already changed stays changed.
-
-The agent now waits. A new message starts it again, from you or from another agent.
+Everything that the agent already did stays, and so does the chat. The agent now waits. A new message starts it again, from you or from another agent.
 
 **If a message of yours waits in the queue,** it goes out after Stop and starts the agent again. If you do not want that, remove it from the queue first.
 
@@ -2929,11 +2911,9 @@ When you add the Coding package, the Manager asks what must always wait for you.
 
 Address: https://regularstaff.com/docs/is-it-free
 
-Yes, Regular Staff is free, and it sends you no bill.
+Yes, Regular Staff is free. Your agents use the AI plan that you already have.
 
-The AI that does the work is not free. You pay your AI company for it, as you do now.
-
-## Why you pay your AI company
+## Why it is free
 
 Regular Staff works with the AI that you already pay for. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
 
@@ -3788,7 +3768,7 @@ _Checked on 25 December 2026. What we say about Paradev comes from its [website]
 
 Address: https://regularstaff.com/docs/when-something-goes-wrong
 
-A stop costs you time, not your work. The request, the results and your decisions stay saved on the computer that runs your agents.
+Your work is safe. The request, the results and your decisions stay saved on the computer that runs your agents.
 
 Find what you see below. If an agent finished and the result is wrong, send it back in Review.
 
@@ -3857,11 +3837,19 @@ If The Boss cannot answer either, [write to us on GitHub](https://github.com/khu
 
 Address: https://regularstaff.com/docs/what-is-new
 
-This page is for you after an update. It says first what you must do, and then what you can do now.
+What you can do now, release by release.
 
 ## 23 December 2026
 
-### What you must do
+### What you can do now
+
+- **Your messages wait.** A message that cannot go yet stays saved and goes later, also if you close the page or Regular Staff restarts. See Talk to an agent.
+- **Start work later, or again and again.** Ask The Boss or a Manager to schedule it: once, every day, or on chosen days of the week. **Schedules** in Settings shows each one. See Schedules.
+- **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a stage that the Ticket has not reached. See Stages.
+- **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it. See Managers.
+- **Set up more in the app.** Settings now shows your devices, GitHub and Packages. If an agent is missing, **Sign in** can install it. See AI accounts.
+
+### After this update
 
 **If you have the iPhone app**, update it in TestFlight. The new Regular Staff does not accept the old app.
 
@@ -3877,14 +3865,6 @@ The file is on the computer where Regular Staff runs:
 - On a Mac: `~/Library/Application Support/PanelsHome/data/config.yaml`
 
 Then restart that computer.
-
-### What you can do now
-
-- **Your messages wait.** A message that cannot go yet stays saved and goes later, also if you close the page or Regular Staff restarts. See Talk to an agent.
-- **Start work later, or again and again.** Ask The Boss or a Manager to schedule it: once, every day, or on chosen days of the week. **Schedules** in Settings shows each one. See Schedules.
-- **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a stage that the Ticket has not reached. See Stages.
-- **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it. See Managers.
-- **Set up more in the app.** Settings now shows your devices, GitHub and Packages. If an agent is missing, **Sign in** can install it. See AI accounts.
 
 ---
 

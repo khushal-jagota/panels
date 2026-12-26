@@ -1,7 +1,7 @@
 ---
-description: Find what you see on the screen, fix that one thing, and go on.
+description: Your work is safe. Find what you see on the screen, and go on.
 ---
-A stop costs you time, not your work. The request, the results and your decisions stay saved on the computer that runs your agents.
+Your work is safe. The request, the results and your decisions stay saved on the computer that runs your agents.
 
 Find what you see below. If an agent finished and the result is wrong, send it back in [[Review]].
 

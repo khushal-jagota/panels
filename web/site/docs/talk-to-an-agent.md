@@ -13,7 +13,7 @@ While an agent works, you choose how your message reaches it:
 | --- | --- | --- |
 | **Steer** | You have a detail for the work: "The reset link must stop working after an hour." | The message joins the work that runs. This is the usual way. |
 | **Queue** | Your words are for later: "After this, write the help text for it." | The message waits until the agent is free. |
-| **Send now** | The work is going wrong: "Do not add a new email service. Use the one that we have." | The agent stops what it is doing and starts on your message. |
+| **Send now** | You want something else at once: "Do not add a new email service. Use the one that we have." | The agent stops what it is doing and starts on your message. |
 
 Some agents cannot take a message in the middle of their work. With them, you see only **Queue** and **Send now**.
 

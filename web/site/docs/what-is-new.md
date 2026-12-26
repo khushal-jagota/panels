@@ -1,11 +1,19 @@
 ---
 description: What changed in the latest release of Regular Staff.
 ---
-This page is for you after an update. It says first what you must do, and then what you can do now.
+What you can do now, release by release.
 
 ## 23 December 2026
 
-### What you must do
+### What you can do now
+
+- **Your messages wait.** A message that cannot go yet stays saved and goes later, also if you close the page or Regular Staff restarts. See [[Talk to an agent]].
+- **Start work later, or again and again.** Ask [[The Boss]] or a [[Managers|Manager]] to schedule it: once, every day, or on chosen days of the week. **Schedules** in Settings shows each one. See [[Schedules]].
+- **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a stage that the [[Tickets|Ticket]] has not reached. See [[Stages]].
+- **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it. See [[Managers]].
+- **Set up more in the app.** Settings now shows [[Your other devices|your devices]], [[Projects and code|GitHub]] and [[Packages]]. If an agent is missing, **Sign in** can install it. See [[AI accounts]].
+
+### After this update
 
 **If you have the [[iPhone|iPhone app]]**, update it in TestFlight. The new Regular Staff does not accept the old app.
 
@@ -21,11 +29,3 @@ The file is on the computer where Regular Staff runs:
 - On a Mac: `~/Library/Application Support/PanelsHome/data/config.yaml`
 
 Then restart that computer.
-
-### What you can do now
-
-- **Your messages wait.** A message that cannot go yet stays saved and goes later, also if you close the page or Regular Staff restarts. See [[Talk to an agent]].
-- **Start work later, or again and again.** Ask [[The Boss]] or a [[Managers|Manager]] to schedule it: once, every day, or on chosen days of the week. **Schedules** in Settings shows each one. See [[Schedules]].
-- **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a stage that the [[Tickets|Ticket]] has not reached. See [[Stages]].
-- **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it. See [[Managers]].
-- **Set up more in the app.** Settings now shows [[Your other devices|your devices]], [[Projects and code|GitHub]] and [[Packages]]. If an agent is missing, **Sign in** can install it. See [[AI accounts]].

@@ -3,7 +3,7 @@ description: They need you less over time, and you choose what you see and what 
 ---
 Your staff needs you less over time, and you keep control: you choose what you see and what waits for you. You can change that on any day.
 
-If you must read all that your agents make, you are the slowest part of the work. If you see nothing, you worry. The right place is between these two. It is not the same for a birthday card and for a contract, and it moves as your staff gets to know you.
+You see a lot of a contract and little of a birthday card. And as your staff gets to know you, you see less of both, because it already does them your way.
 
 ## From your first yes to answers at 3 in the morning
 

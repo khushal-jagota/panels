@@ -1,7 +1,7 @@
 ---
 description: Be told when something needs you, and choose how often.
 ---
-Work that needs your answer waits until you give it. A notification tells you that something is waiting, so you can close Regular Staff and stop checking.
+Close Regular Staff and do something else. When something needs you, a notification tells you.
 
 ## What you are told
 
@@ -45,7 +45,7 @@ A notification marks the moment that something starts to need you. It does not c
 
 So when you come back, open [[Review]]. Your messages, questions and results wait there, also the ones that you heard nothing about. A Worker that failed shows **Errored** in the sidebar.
 
-## If it calls too often
+## Hear only what you want
 
 ### First, let a Manager review more
 

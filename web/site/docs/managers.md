@@ -1,9 +1,7 @@
 ---
 description: An agent that looks after one line of work, so that you can work at a higher level.
 ---
-You have given out three pieces of work on your app. Each time you explained the app again. You checked each result, and you made sure that it fitted the other two. The agents did the work, and you held it together.
-
-A Manager takes that job from you. It is an agent that looks after one line of work, such as your app, your mail or a product launch. It hands out the work, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
+A Manager looks after one line of work for you, such as your app, your mail or a product launch. It finds the work, hands it out, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
 
 ## It learns how you like things
 
@@ -31,9 +29,9 @@ You wrote what you wanted and you judged what you care about. The rest went betw
 
 ## Who checks the work
 
-Work moves in [[Stages|stages]], and each stage ends with a result. When a Manager starts a Worker, those results go to the Manager to check, not to you. It accepts them or sends them back.
+Work moves in [[Stages|stages]], and each stage ends with a result. When a Manager starts a Worker, those results go to the Manager. It accepts them or sends them back.
 
-Some results should still come to you. Say which ones, as in "Show me the design before anyone builds it." The Manager can also bring you a result because it needs your decision. You can set the [[Reviewers]] of a piece of work yourself.
+The ones that matter to you come to you. Say which ones, as in "Show me the design before anyone builds it." The Manager can also bring you a result because it needs your decision. You can set the [[Reviewers]] of a piece of work yourself.
 
 You can also let a Manager start the work and finish it without you. [[How Regular Staff becomes more autonomous without you losing control]] shows how.
 

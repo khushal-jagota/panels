@@ -19,7 +19,7 @@ Sometimes there is a check to make first: "On Fridays, if there are new bug repo
 
 ## Each run starts from what you asked
 
-The job is saved when the agent sets the schedule. Next Monday's Worker does not remember your chat about it, so say at the start:
+The job is saved when the agent sets the schedule, and each run starts from it. So say at the start:
 
 - what you want back
 - what you want to [[Reviewers|review]]
@@ -49,7 +49,7 @@ Say you want to act fast on fault reports from your customers. Tell The Boss or 
 
 The agent writes the script, tests it and turns it on. The script runs on a timer. When it finds something, it wakes the agent that saved it, or starts a Worker. It works with accounts that you connected in [[Connections]], not with a key saved under **Keys**.
 
-Through the connection, a script can only read, and it follows the settings of the account. It is still a program that an agent wrote, with the same reach on the computer as that agent. See [[Permissions]].
+Through the connection, a script only reads, and it follows the settings of the account. On the computer, it can do what the agent that wrote it can do. See [[Permissions]].
 
 A look costs no tokens. The script uses them when it asks a small agent a question, for example "Is this mail about a fault?". That is always Claude, with your Claude sign-in. The agent that it wakes and the Worker that it starts use tokens as usual.
 
