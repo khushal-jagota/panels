@@ -37,7 +37,7 @@ import {
   text_parts,
 } from './note.ts';
 import { PageCheck, type AllowedChange, type StoppedPage } from './page_check.ts';
-import { LearnedPages } from './pages.ts';
+import { LearnedPages, PAGES_OF_MANAGERS } from './pages.ts';
 import { LearningQueue, type QueuedWork } from './queue.ts';
 import {
   read_day_work,
@@ -46,6 +46,8 @@ import {
   tickets_with_later_words,
 } from './records.ts';
 import { who_wrote } from './who_wrote.ts';
+import type { WorkingTexts } from '../working_text/store.ts';
+import { taste_folder_of, whose_text, WorkingTextWriter } from '../working_text/writer.ts';
 
 const CHECK_SECONDS = 60;
 /** The agent has no use left, or somebody must sign in. The work itself did not fail. */
@@ -62,6 +64,7 @@ export interface LearningOptions {
   readonly server_url: string;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly memory: MemoryService;
+  readonly working_texts: WorkingTexts;
   now(): Date;
   announce(): void;
 }
@@ -77,6 +80,7 @@ export class Learning {
   readonly #pages: LearnedPages;
   readonly #check_of_pages: PageCheck;
   readonly #writer: GuidanceWriter;
+  readonly #working_text: WorkingTextWriter;
   /** Missing links that an agent tried to repair already. */
   readonly #tried_links = new Set<string>();
   #wait_until = 0;
@@ -100,6 +104,13 @@ export class Learning {
       database_parent: dirname(options.db_path),
       now: () => this.#now,
       own_words: (note) => this.#queue.own_words(note),
+    });
+    this.#working_text = new WorkingTextWriter({
+      database: options.database,
+      texts: options.working_texts,
+      pages: this.#pages,
+      own_words: (note) => this.#queue.own_words(note),
+      ask: (text) => this.#ask('middle', text),
     });
   }
   start(): void {
@@ -238,6 +249,10 @@ export class Learning {
         break;
       case 'advice':
         if (!ready.only_my_taste) await this.#writer.rewrite_advice(worker_type);
+        break;
+      case 'working_text':
+        if (!(await this.#working_text.rewrite(subject_id)))
+          this.#plan_rewrite('working_text', subject_id, ready);
         break;
       case 'join':
         await this.#work_in_pages({ kind: 'join' }, () => JOIN_INSTRUCTION);
@@ -394,6 +409,7 @@ export class Learning {
     const { stopped } = await this.#work_in_pages({ kind: 'filing', note }, (pages) =>
       filing_instruction(note, this.#read(read_definitions), {
         only_my_taste: ready.only_my_taste,
+        own_folder: work.kind === 'day' ? taste_folder_of(work.subject_id) : null,
         filed_before: [...pages.values()].some((page) => page.includes(`[[${note}]]`)),
       }),
     );
@@ -405,7 +421,11 @@ export class Learning {
     this.#queue.done(work, this.#now);
   }
   /** One rewrite when the day is over, however often this asks. */
-  #plan_rewrite(kind: 'guidance' | 'advice', subject_id: string, { time_zone }: Ready): void {
+  #plan_rewrite(
+    kind: 'guidance' | 'advice' | 'working_text',
+    subject_id: string,
+    { time_zone }: Ready,
+  ): void {
     const { date } = local_time(this.#options.now(), time_zone);
     const { until } = day_bounds(date, time_zone);
     this.#queue.add({ kind, subject_id, moment: date }, this.#now, until);
@@ -419,8 +439,14 @@ export class Learning {
     if (stage && !learning.waiting && (!stage.learned || learning.guidance_locked))
       this.#plan_rewrite('guidance', `${worker_type}/${stage_id}`, ready);
   }
-  /** Each stage whose lessons changed gets one rewrite. */
+  /** Each stage whose lessons changed gets one rewrite, and so does each text for Managers. */
   async #plan_guidance(changed_after: number, ready: Ready): Promise<void> {
+    const { working_texts } = this.#options;
+    for (const folder of ['taste/', PAGES_OF_MANAGERS])
+      for (const slug of await this.#pages.list('taste', folder, changed_after - 1)) {
+        const whose = whose_text(slug, working_texts);
+        if (whose !== null) this.#plan_rewrite('working_text', whose, ready);
+      }
     const definitions = this.#read(read_definitions);
     for (const slug of await this.#pages.list('lesson', 'lessons/', changed_after - 1)) {
       const [, type, folder] = slug.split('/');

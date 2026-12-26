@@ -276,9 +276,12 @@ export interface Talk {
   readonly turns: readonly { readonly by: 'user' | 'assistant'; readonly text: string }[];
   /** What the memory already brought and the agent still has. */
   readonly brought: readonly string[];
+  /** The part of it from the last day, for an agent that does not say when it forgets. */
+  readonly brought_today: readonly string[];
 }
 /** The text that the agent gets beside a message. */
 export interface BroughtPages {
+  /** Zero when only the text about how to work with the User comes. */
   readonly pages: number;
   readonly text: string;
 }
@@ -315,3 +318,39 @@ export interface ChosenModels {
   readonly middle: AgentModel;
   readonly small_model_takes_facts: boolean;
 }
+
+/** One saved text about how the User wants an agent to work with them. */
+export interface WorkingTextVersion {
+  readonly version: number;
+  readonly saved_at: number;
+  readonly saved_by: 'owner' | 'memory';
+  readonly reason: string | null;
+  readonly text: string;
+  readonly went_back_to?: number;
+}
+export interface WaitingWorkingText {
+  readonly text: string;
+  /** Why the memory wrote it, or why it did not go into use. */
+  readonly reason: string;
+}
+/** The text for The Boss and all Managers, or the part for one of them. */
+export interface WorkingText {
+  /** The ID of a Manager or of The Boss, or `everyone`. */
+  readonly whose: string;
+  /** Null for everyone. */
+  readonly name: string | null;
+  /** In use now. Empty when there is none. */
+  readonly text: string;
+  readonly locked: boolean;
+  /** Not in use before the User says yes. */
+  readonly waiting: WaitingWorkingText | null;
+  /** The newest first. */
+  readonly versions: readonly WorkingTextVersion[];
+}
+export type WorkingTextChange =
+  /** `replaces` is the text that the User changed. */
+  | { readonly text: string; readonly replaces: string }
+  | { readonly locked: boolean }
+  /** The waiting text that the User read. */
+  | { readonly use: WaitingWorkingText }
+  | { readonly back_to: number };

@@ -31,7 +31,16 @@ const REMARK =
 export function filing_instruction(
   note: string,
   definitions: readonly WorkerTypeDefinition[],
-  { only_my_taste, filed_before }: { only_my_taste: boolean; filed_before: boolean },
+  {
+    only_my_taste,
+    filed_before,
+    own_folder,
+  }: {
+    only_my_taste: boolean;
+    filed_before: boolean;
+    /** For the taste of the agent that the User talked to, in the note of a day. */
+    own_folder: string | null;
+  },
 ): string {
   const kinds = [
     ...(only_my_taste
@@ -39,7 +48,7 @@ export function filing_instruction(
       : [
           '- **Lesson**: type `lesson`, in the folder of the stage that caused the problem, from the list at the end. One thing that matters for later work in this one stage of this one Worker type. If the note is about a Ticket with its own workflow, take the stage that does the same work. If none does, make no lesson. A remark about which model or effort fits a Worker type is a lesson in the `model` folder of that type.',
         ]),
-    '- **Taste**: `taste/{short name}`, type `taste`. True about the User anywhere.',
+    `- **Taste**: \`taste/{short name}\`, type \`taste\`. True about the User anywhere.${own_folder ? ` A remark that has a sense only for the subject of the agent of this note, and that names this subject, is in \`${own_folder}{short name}\`. A remark about messages, reports, questions or choices in general is not such a remark, also if the User said it to one agent only.` : ''}`,
   ];
   return `You file one saved note into the memory: \`${note}\`.
 

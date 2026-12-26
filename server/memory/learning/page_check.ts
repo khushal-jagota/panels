@@ -100,6 +100,12 @@ export function remarks_and_summary(
     summary: [page.split(TIMELINE)[0]!.trim(), ...others].join('\n'),
   };
 }
+/** The words of the User in a page, the newest first, with the message that each one stands in. */
+export const quoted_words = (content: string, own_words: OwnWordsOf) =>
+  newest_first(remarks_of(without_blocks(content)), own_words).map(({ words, message }) => ({
+    words,
+    message,
+  }));
 /** What an agent reads first. GBrain writes the other fields at the top itself. */
 const point_of = (page: string) =>
   [/^type:.*$/m.exec(page)?.[0], title_of(page), one_line(above_timeline(page))].join('\n');
@@ -109,6 +115,11 @@ const title_of = (page: string) =>
     .replace(/^[>|][-+]? /, '')
     .replace(/^(['"])(.*)\1$/, '$2');
 
+/** The taste for one Manager comes only from what the User said to that Manager. */
+function is_from_its_manager(slug: string, note: string): boolean {
+  const [, manager] = /^taste\/managers\/([^/]+)/.exec(slug) ?? [];
+  return manager === undefined || note.endsWith(`-${manager}`);
+}
 const guides = (slug: string) => /^(lessons|taste)\//.test(slug);
 const folder_of = (slug: string) => slug.slice(0, slug.lastIndexOf('/'));
 /** What is wrong with the changes. Empty when each one is allowed. */
@@ -155,6 +166,7 @@ export function wrong_changes(
       return (
         allowed.kind === 'filing' &&
         guides(slug) &&
+        is_from_its_manager(slug, allowed.note) &&
         remark?.note === allowed.note &&
         are_words_of(messages, remark.words) &&
         !old_remarks.some((other) => {

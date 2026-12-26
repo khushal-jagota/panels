@@ -248,19 +248,17 @@ export function add_invented_ticket(database: Database, ticket: InventedTicket):
     return id;
   });
 }
-/** A talk of the User with the invented Manager. */
-export function add_invented_day(database: Database, lines: readonly InventedLine[], from: number) {
+/** A talk of the User with the invented Manager, or with this Manager. */
+export function add_invented_day(
+  database: Database,
+  lines: readonly InventedLine[],
+  from: number,
+  whose = INVENTED_MANAGER,
+) {
   database.write((tx) => {
-    const id = add_talk(
-      tx,
-      'claude-opus-5-6',
-      [['PLAN_ACTOR', 'manager']],
-      INVENTED_MANAGER,
-      lines,
-      from,
-    );
+    const id = add_talk(tx, 'claude-opus-5-6', [['PLAN_ACTOR', 'manager']], whose, lines, from);
     tx.run('INSERT OR REPLACE INTO agents(agent_key,conversation_id) VALUES(?,?)', [
-      `manager_${INVENTED_MANAGER.id}`,
+      `manager_${whose.id}`,
       id,
     ]);
   });

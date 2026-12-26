@@ -18,6 +18,7 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
     moment: 'message',
     turns: ['1', '2', '3', '4', '5'].map((text) => ({ by: 'user', text })),
     brought: ['an old page'],
+    brought_today: [],
   };
   expect((await bring_pages(ask, talk, true))!.text).toMatch(/^\[From the memory\].*THE CARDS/s);
   expect(asked[1]).toEqual(['context_pack', { entities: ['lessons/red'], session_id: 'c' }]);

@@ -252,6 +252,7 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
   let activity: MemoryActivity = 'on';
   let hangs = false;
   let ticket_works_without = false;
+  let working_text: string | null = null;
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const memory = new MemoryService({
     folder,
@@ -266,13 +267,15 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
           : Promise.resolve({ pages: 1, text: with_cards ? 'cards' : 'pages' }),
     },
     works_without: () => ticket_works_without,
+    working_text: () => working_text,
   } as unknown as MemoryServiceOptions);
   let reads = 0;
   const brings = (moment: Talk['moment']) =>
     memory
       .bring(() => {
         reads++;
-        return { caller: CHIEF, talk: { conversation_id: 'c', moment, turns: [], brought: [] } };
+        const talk = { conversation_id: 'c', moment, turns: [], brought: [], brought_today: [] };
+        return { caller: CHIEF, talk, still_has: [] };
       })
       .then((brought) => brought?.text ?? null);
   const all = () => Promise.all([brings('start'), brings('after_compaction'), brings('message')]);
@@ -302,8 +305,17 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     const began = performance.now();
     expect(await brings('message')).toBeNull();
     expect(performance.now() - began).toBeLessThan(1400);
-    reads = 0;
+    // How to work with the User is not in GBrain, so it comes also when GBrain is slow or away.
+    working_text = 'how';
+    expect(await brings('message')).toBe('how');
+    hangs = false;
+    expect(await all()).toEqual(['how\n\ncards', 'how\n\ncards', 'how\n\npages']);
     activity = 'off';
+    expect(await all()).toEqual(['how', 'how', 'how']);
+    choose({ brings_at_start: false });
+    expect(await all()).toEqual([null, null, null]);
+    reads = 0;
+    choose({ enabled: false });
     expect(await all()).toEqual([null, null, null]);
     expect(reads).toBe(0);
   } finally {

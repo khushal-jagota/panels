@@ -66,6 +66,8 @@ export interface DriverManifest {
     /** Release-root paths that no package holds, because the app never loads them. */
     readonly pruned_paths?: readonly string[];
   };
+  /** It says when it shortened a conversation. Without this, nobody knows what it still has. */
+  readonly reports_compaction?: true;
   /** What the memory of Panels knows about this agent. Absent: the person chooses the models. */
   readonly memory?: {
     /** Words in the names of the models. The newest model with the word is the default. */
