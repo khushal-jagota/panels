@@ -93,11 +93,12 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   let failVerification = false;
   let feedAddress = null;
   let handoff = null;
+  let windows = 1;
   Module._load = function(request, parent, ...rest) {
     if (parent?.filename === indexPath) {
       if (request === 'electron') return {
         app: { quit: () => { quits.push(updater.interceptQuit()); }, getPath: () => '' },
-        BrowserWindow: { getAllWindows: () => [{}] },
+        BrowserWindow: { getAllWindows: () => Array(windows).fill({}) },
         autoUpdater: { quitAndInstall: () => restartCount++ },
         dialog: { showMessageBox: () => new Promise(resolve => prompts.push(resolve)) },
       };
@@ -144,6 +145,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
     feedFails: (fails) => { failFeed = fails; },
     withdraw: () => { release = null; },
     feedAt: (address) => { feedAddress = address; },
+    windows: (count) => { windows = count; updater.windowChanged(); },
     handoffWaits: (promise) => { handoff = promise; },
     openConfirmation: () => { confirming = true; },
     setUp: (running) => { settingUp = running; },
@@ -235,6 +237,103 @@ test('a quit waits 15 seconds for a server that never answers, and never cuts a 
   staged();
   await settle();
   assert.deepEqual(staging.quits, [false]);
+});
+
+// An update is ready, no window is open, and the ten minutes pass while `held` keeps one step waiting.
+async function backgroundInstall(t, held) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const harness = nativeHarness();
+  t.after(() => harness.updater.stop());
+  await settle();
+  const gate = Promise.withResolvers();
+  const step = Promise.withResolvers();
+  if (held === 'check') {
+    const feed = require('node:http').createServer((_request, response) => { step.resolve(); void gate.promise.then(() => response.end()); });
+    await new Promise(resolve => feed.listen(0, '127.0.0.1', resolve));
+    t.after(() => { feed.closeAllConnections(); feed.close(); });
+    harness.feedAt(`http://127.0.0.1:${feed.address().port}/`);
+  } else {
+    harness.handoffWaits(gate.promise);
+    step.resolve();
+  }
+  harness.windows(0);
+  t.mock.timers.tick(10 * 60 * 1000);
+  await step.promise;
+  await settle();
+  harness.windows(1);
+  gate.resolve();
+  if (held === 'check') harness.feedAt(null);
+  // The HTTP answer needs real turns of the event loop.
+  for (let turn = 0; turn < 200; turn++) await new Promise(setImmediate);
+  assert.deepEqual(harness.quits, [], 'the open window stays');
+  return { harness, wait: async minutes => { t.mock.timers.tick(minutes * 60 * 1000); await settle(); } };
+}
+
+test('a window that opens during the background check stays, and the update waits for ten new minutes without one', async t => {
+  const { harness, wait } = await backgroundInstall(t, 'check');
+  assert.deepEqual(harness.requests, []);
+  await wait(30);
+  assert.deepEqual(harness.quits, []);
+  harness.windows(0);
+  await wait(9);
+  assert.deepEqual(harness.quits, []);
+  await wait(1);
+  assert.equal(harness.requests.length, 1);
+  assert.deepEqual(harness.quits, [false]);
+});
+
+test('a window that opens while macOS prepares the file stays, and every later install still works', async t => {
+  await t.test('a later quit', async t => {
+    const { harness } = await backgroundInstall(t, 'handoff');
+    assert.equal(harness.updater.interceptQuit(), true);
+    await settle();
+    assert.equal(harness.requests.length, 1, 'macOS keeps the copy that it holds');
+    assert.deepEqual(harness.quits, [false]);
+  });
+  await t.test('a later background install', async t => {
+    const { harness, wait } = await backgroundInstall(t, 'handoff');
+    harness.windows(0);
+    await wait(9);
+    assert.deepEqual(harness.quits, []);
+    await wait(1);
+    assert.equal(harness.requests.length, 1);
+    assert.deepEqual(harness.quits, [false]);
+  });
+  await t.test('an update that a person asks for', async t => {
+    const { harness } = await backgroundInstall(t, 'handoff');
+    harness.activate();
+    const versions = [];
+    assert.equal(await harness.updater.installForUpdate(1, version => versions.push(version)), true);
+    assert.deepEqual(versions, ['0.0.2']);
+    assert.equal(harness.requests.length, 1);
+    assert.equal(harness.restarts(), 1);
+  });
+  await t.test('a newer release replaces the copy that macOS holds', async t => {
+    const { harness } = await backgroundInstall(t, 'handoff');
+    harness.releases('0.0.3', 1);
+    assert.equal(harness.updater.interceptQuit(), true);
+    await settle();
+    assert.deepEqual(harness.requests.map(({ version }) => version), ['0.0.2', '0.0.3']);
+    assert.deepEqual(harness.quits, [false]);
+  });
+});
+
+test('a quit while a background install runs still installs with a window open', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const harness = nativeHarness();
+  t.after(() => harness.updater.stop());
+  await settle();
+  const gate = Promise.withResolvers();
+  harness.handoffWaits(gate.promise);
+  harness.windows(0);
+  t.mock.timers.tick(10 * 60 * 1000);
+  await settle();
+  harness.windows(1);
+  assert.equal(harness.updater.interceptQuit(), true);
+  gate.resolve();
+  await settle();
+  assert.deepEqual(harness.quits, [false]);
+  assert.equal(harness.requests.length, 1);
 });
 
 test('the start deletes only the download folders that an earlier run left', async () => {
@@ -611,17 +710,21 @@ function firstLaunch(t, record) {
   window.show = () => events.push('show');
   const workspace = Promise.withResolvers();
   let ready;
+  const page = { waiting: false };
   const launch = openFirstWindow(run, (url, resume) => {
     events.push(url);
     ready = showWhenReady(window, false, resume, 'darwin');
   }, () => {
     events.push('connect');
     return workspace.promise;
-  });
-  return {
+  }, {
+    open: () => { events.push('opening'); page.waiting = true; },
+    waiting: () => page.waiting,
+  }, 'darwin');
+  return Object.assign(page, {
     events, window, run, ready: () => ready(),
     connected: () => { workspace.resolve('panels://app/'); return launch; },
-  };
+  });
 }
 
 test('a restored step opens before the workspace connects and appears before recovery', async t => {
@@ -644,14 +747,27 @@ test('a silent update page cannot hide the window or stall recovery', t => {
   assert.equal(page.events.length, 4);
 });
 
-test('ordinary startup waits for both the workspace and ready-to-show', async t => {
+test('a home that is ready within one second opens with no other page', async t => {
   const page = firstLaunch(t, null);
+  t.mock.timers.tick(999);
   assert.deepEqual(page.events, ['connect']);
   await page.connected();
   t.mock.timers.runAll();
   assert.deepEqual(page.events, ['connect', 'panels://app/']);
   page.window.emit('ready-to-show');
   assert.deepEqual(page.events, ['connect', 'panels://app/', 'show']);
+});
+
+test('a slow home gets the opening page after one second, and a closed or replaced one stays so', async t => {
+  for (const stays of [true, false]) await t.test(stays ? 'the page waits' : 'the person closed or left it', async t => {
+    const page = firstLaunch(t, null);
+    t.mock.timers.tick(1_000);
+    assert.deepEqual(page.events, ['connect', 'opening']);
+    page.waiting = stays;
+    await page.connected();
+    t.mock.timers.runAll();
+    assert.deepEqual(page.events, ['connect', 'opening', ...(stays ? ['panels://app/'] : [])]);
+  });
 });
 
 // On Wayland `ready-to-show` often never comes, and a home can take long to answer.
@@ -663,7 +779,7 @@ function linuxLaunch() {
   page.launch = openFirstWindow({ current: () => null }, url => events.push(url), () => workspace.promise, {
     open: () => showWhenReady({ show: () => events.push('show'), once: () => {} }, false, undefined, 'linux'),
     waiting: () => page.waiting,
-  });
+  }, 'linux');
   return page;
 }
 
@@ -825,6 +941,123 @@ test('a missing reply cannot trap the user and a previous attempt cannot satisfy
   assert.match(run.view().detail, /different update attempt/);
   assert.equal(run.dismiss(), true);
   assert.equal(store.load(home), null);
+});
+
+// A home that counts the updates that it starts. As the real one, it answers a repeated request with the running update.
+function askedHome(t) {
+  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const offer = { app_sha: 'old', available: { app_sha: 'next' }, allowed_actions: ['update'], available_machines: [],
+    writes_admitted: true, attempt: null };
+  const server = { status: offer, silent: false, requests: 0, started: 0, lose: 'nothing', polls: [], store: diskStore(t) };
+  server.arrive = () => {
+    if (server.status.attempt?.state !== 'preparing') {
+      server.started++;
+      server.status = { ...offer, attempt: { attempt_id: `attempt-${server.started}`, from_sha: 'old', to_sha: 'next', state: 'preparing', deadline_at: null } };
+    }
+    return server.status.attempt;
+  };
+  server.launch = () => testRun({
+    address: () => home, store: server.store, changed: () => {}, checkMac: async () => false, installMac: async () => false,
+    delay: () => new Promise(resolve => server.polls.push(resolve)),
+    server: () => ({
+      status: async () => {
+        if (server.silent) throw new UpdateConnectionError('Regular Staff cannot reach its server.');
+        return server.status;
+      },
+      install: async status => {
+        server.requests++;
+        assert.equal(status.available.app_sha, 'next');
+        const receipt = server.lose === 'request' ? null : server.arrive();
+        if (server.lose !== 'nothing') throw new UpdateConnectionError('lost');
+        return receipt;
+      },
+    }),
+  });
+  return server;
+}
+
+test('Try again sends a lost request again, and starts one update', async t => {
+  const server = askedHome(t);
+  let run = server.launch();
+  await run.loadOffer();
+  server.lose = 'request';
+  run.confirm();
+  await settle();
+  assert.match(run.view().detail, /did not reach Regular Staff/);
+  await run.retry();
+  await settle();
+  assert.equal(server.requests, 2);
+  assert.match(run.view().detail, /did not reach Regular Staff/, 'a second loss says the same and stops');
+  // A silent home gets a clear message at once, and each press asks it again.
+  server.silent = true;
+  for (let press = 0; press < 2; press++) {
+    await run.retry();
+    await settle();
+    assert.equal(run.view().phase, 'failed');
+    assert.equal(run.view().detail, 'Regular Staff cannot reach its server.');
+    assert.equal(run.view().retry, true);
+  }
+  assert.equal(server.requests, 2);
+  assert.deepEqual(server.polls, []);
+  // The app can start again before the next press.
+  run.stop();
+  server.silent = false;
+  server.lose = 'nothing';
+  run = server.launch();
+  run.restore('0.0.1');
+  run.resume();
+  await settle();
+  assert.equal(server.requests, 2, 'only a press sends');
+  await run.retry();
+  await settle();
+  assert.equal(run.view().phase, 'running');
+  assert.deepEqual([server.requests, server.started], [3, 1]);
+  run.stop();
+});
+
+test('Try again follows a request that arrived, and never asks for another version', async t => {
+  await t.test('only the answer was lost', async t => {
+    const server = askedHome(t);
+    const run = server.launch();
+    await run.loadOffer();
+    server.lose = 'answer';
+    run.confirm();
+    await settle();
+    assert.equal(run.view().phase, 'running');
+    assert.deepEqual([server.requests, server.started], [1, 1]);
+    run.stop();
+  });
+  for (const late of ['before the press', 'before the second request']) await t.test(`the request arrives late, ${late}`, async t => {
+    const server = askedHome(t);
+    const run = server.launch();
+    await run.loadOffer();
+    server.lose = 'request';
+    run.confirm();
+    await settle();
+    server.lose = 'nothing';
+    if (late === 'before the press') server.arrive();
+    await run.retry();
+    if (late !== 'before the press') server.arrive();
+    await settle();
+    assert.equal(run.view().phase, 'running');
+    assert.equal(server.requests, late === 'before the press' ? 1 : 2);
+    assert.equal(server.started, 1);
+    run.stop();
+  });
+  await t.test('the home offers a newer version', async t => {
+    const server = askedHome(t);
+    const run = server.launch();
+    await run.loadOffer();
+    server.lose = 'request';
+    run.confirm();
+    await settle();
+    server.status = { ...server.status, available: { app_sha: 'newer' } };
+    await run.retry();
+    await settle();
+    assert.match(run.view().detail, /no longer available/);
+    assert.equal(server.requests, 1);
+    assert.equal(run.dismiss(), true);
+  });
 });
 
 test('ten minutes without contact inside the server limit is not a failure, and the limit is', async t => {
