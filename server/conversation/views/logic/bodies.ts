@@ -364,9 +364,8 @@ export function row_body(
         body.answer_fate =
           answer.fate === 'saved' ? (dead_reason !== null ? 'unconfirmed' : 'saved') : 'applied';
       }
-      if (answer?.answered_by === 'full_access') body.answered_by_full_access = true;
-      if (answer?.answered_by === 'time_limit') body.answered_by_time_limit = true;
       if (answer?.answered_by === 'dangerous_mode') body.answered_by_dangerous_mode = true;
+      if (answer?.answered_by === 'time_limit') body.answered_by_time_limit = true;
       return body;
     }
     case 'user_input_requested':

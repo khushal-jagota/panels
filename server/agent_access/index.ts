@@ -1,6 +1,7 @@
 /** The one answer to "what can this agent program do without a question". Each driver translates it. */
 import { has_a_choice } from '../shared/agentAccess.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { read_dangerous_mode } from '../dangerous_mode/data.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { BUILT_IN_MANIFESTS, built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import type { AgentProgramAccess, DriverAccess, ProgramAccess } from './contracts.ts';
@@ -20,15 +21,20 @@ export function read_program_access(sql: ReadSql, program: string): AgentProgram
   const { choice, starts_with } = declared(program);
   return { program, choice, access: read_choice(sql, program) ?? starts_with };
 }
-/** An agent without a program has none. */
+/** The program itself does not ask. An agent without a program has no such access. */
 export const has_full_access = (sql: ReadSql, program: string | null): boolean =>
   program !== null && read_program_access(sql, program).access === 'full';
 /**
- * A program can start with full access before anybody chose. A question that it still asks then
- * waits for a person.
+ * Can an agent of this program act now without a yes? Dangerous mode says yes to whatever a program
+ * still asks. So this can change back, and nothing may save it as a lasting yes.
  */
-export const chose_full_access = (sql: ReadSql, program: string): boolean =>
-  read_choice(sql, program) === 'full';
+export const acts_without_a_yes = (sql: ReadSql, program: string): boolean =>
+  read_dangerous_mode(sql).enabled || has_full_access(sql, program);
+/** Dangerous mode does not change it, except for a program that cannot ask: nothing can say yes there. */
+export const access_at_start = (sql: ReadSql, program: string): ProgramAccess =>
+  declared(program).choice === 'skip' && read_dangerous_mode(sql).enabled
+    ? 'full'
+    : read_program_access(sql, program).access;
 export const read_agent_access = (sql: ReadSql): AgentProgramAccess[] =>
   BUILT_IN_MANIFESTS.map(({ driver_kind }) => read_program_access(sql, driver_kind));
 

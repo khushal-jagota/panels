@@ -2,8 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { AgentAccessResponse, ProgramAccess } from './contracts.ts';
-import { has_a_choice } from '../shared/agentAccess.ts';
-import { choose_program_access, read_agent_access } from './index.ts';
+import { choose_program_access } from './index.ts';
 import { a_program_asks_first, page_access_version } from './pages.ts';
 import { read_program_settings } from './settings.ts';
 
@@ -55,25 +54,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         waits_for_next_message =
           (await services.conversationSystem?.apply_program_access?.()) ?? {};
       } catch (error) {
-        console.error('full access settle failed', error);
+        console.error('permission ask settle failed', error);
       }
       return { ...read(), waits_for_next_message };
     },
   );
-
-  // An iPhone app from before the list of programs has one switch for all of them.
-  app.get('/dangerous-mode', () => ({
-    enabled: database
-      .read(read_agent_access)
-      .filter(has_a_choice)
-      .every(({ access }) => access === 'full'),
-    changed_at: null,
-  }));
-  app.put('/dangerous-mode', (request) => {
-    only_the_user(request);
-    throw new PlannerError(
-      'validation',
-      'Update the app to change this. Each agent program now has its own choice.',
-    );
-  });
 };

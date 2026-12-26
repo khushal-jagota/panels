@@ -57,7 +57,7 @@ import {
   STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
 } from '../acp/configuration.ts';
 import { is_record } from '../../core/records.ts';
-import { manual_permission } from '../core/manual_permission.ts';
+import { one_time_permission } from '../core/one_time_permission.ts';
 
 type Options = Parameters<BackendChildFactory>[0];
 type Host = Omit<ExecutorDriverHost, 'home'>;
@@ -81,7 +81,7 @@ type Turn = {
   token: TurnToken;
   accepted: Deferred<void>;
   ended: boolean;
-  permissions: Map<string, { id: string; allow: boolean } | null>;
+  permissions: Map<string, { id: string } | null>;
 };
 function cursor_for(start: ResolvedConversationStart, msg: Record<string, unknown>) {
   return JSON.stringify({
@@ -353,8 +353,8 @@ export class LettaChild implements BackendChild {
         )
           detail = `Command: ${input.command}`;
       }
-      const event = manual_permission('Letta Code', detail);
-      turn.permissions.set(request_id, { id: event.ask.ask_id, allow: !!detail });
+      const event = one_time_permission('Letta Code', detail);
+      turn.permissions.set(request_id, { id: event.ask.ask_id });
       await sink.report(turn.token, event);
       return;
     }
@@ -541,7 +541,7 @@ export class LettaChild implements BackendChild {
       !pending ||
       this.stopped ||
       this.interrupted ||
-      (option !== 'deny' && !(option === 'allow' && pending[1]?.allow))
+      (option !== 'deny' && option !== 'allow')
     )
       throw new PermissionAnswerWriteFailed(id);
     const [request_id] = pending;

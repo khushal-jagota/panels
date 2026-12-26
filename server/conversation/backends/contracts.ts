@@ -149,7 +149,7 @@ export class BackendPermissionAsk {
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
   /** Allow choices the agent offered that Panels does not show, because the agent did not say
-   * what the tool will touch. Only full access can choose one. */
+   * what the tool will touch. Only Dangerous mode can choose one. */
   readonly withheld_options: readonly PermissionAskOption[];
   constructor(values: {
     ask_id: string;

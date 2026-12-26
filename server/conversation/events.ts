@@ -524,11 +524,11 @@ export class PermissionAskedEventPayload {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
-  /** Allow choices that Panels does not show. Only full access can choose one. */
+  /** Allow choices that Panels does not show. Only Dangerous mode can choose one. */
   readonly withheld_options: readonly PermissionAskOption[];
-  /** The choice that full access made when this ask was recorded. Panels answers with it at once,
+  /** The choice that Dangerous mode made when this ask was recorded. Panels answers with it at once,
    * so the ask waits for no one and raises no alert. */
-  readonly full_access_option_id: string | null;
+  readonly dangerous_mode_option_id: string | null;
   constructor(values: {
     ask_id: string;
     title: string;
@@ -536,7 +536,7 @@ export class PermissionAskedEventPayload {
     reason?: string | null;
     options: readonly PermissionAskOption[];
     withheld_options?: readonly PermissionAskOption[];
-    full_access_option_id?: string | null;
+    dangerous_mode_option_id?: string | null;
   }) {
     this.ask_id = values.ask_id;
     this.title = values.title;
@@ -544,12 +544,12 @@ export class PermissionAskedEventPayload {
     this.reason = values.reason ?? null;
     this.options = values.options;
     this.withheld_options = values.withheld_options ?? [];
-    this.full_access_option_id = values.full_access_option_id ?? null;
+    this.dangerous_mode_option_id = values.dangerous_mode_option_id ?? null;
   }
 }
 
 /** `time_limit`: the agent counts silence as a no, so Regular Staff said it just before. */
-export type AutomaticAnswer = 'full_access' | 'time_limit';
+export type AutomaticAnswer = 'dangerous_mode' | 'time_limit';
 
 export class PermissionAnsweredEventPayload {
   readonly kind = ConversationEventKind.permission_answered;
@@ -559,15 +559,15 @@ export class PermissionAnsweredEventPayload {
   readonly answer_id: string | null;
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
-  /** Null: a person answered. The older name is on answers from before each program had its choice. */
-  readonly answered_by: AutomaticAnswer | 'dangerous_mode' | null;
+  /** Null: a person answered. */
+  readonly answered_by: AutomaticAnswer | null;
   constructor(values: {
     ask_id: string;
     option_id: string;
     fate?: AnswerFate;
     answer_id?: string | null;
     operation_id?: string | null;
-    answered_by?: AutomaticAnswer | 'dangerous_mode' | null;
+    answered_by?: AutomaticAnswer | null;
   }) {
     this.ask_id = values.ask_id;
     this.option_id = values.option_id;
@@ -587,10 +587,10 @@ export class AnswerAppliedEventPayload {
 }
 
 /**
- * Full access did not answer an ask that it claimed: the choice changed first, or the answer
+ * Dangerous mode did not answer an ask that it claimed: the switch went off first, or the answer
  * failed. From here the ask waits for a person, with its alert and Review card.
  */
-export class FullAccessReleasedEventPayload {
+export class DangerousModeReleasedEventPayload {
   readonly kind = ConversationEventKind.dangerous_mode_released;
   readonly ask_id: string;
   constructor(values: { ask_id: string }) {
@@ -860,7 +860,7 @@ export type ConversationEventPayload =
   | ToolCallFinishedEventPayload
   | PermissionAskedEventPayload
   | AnswerAppliedEventPayload
-  | FullAccessReleasedEventPayload
+  | DangerousModeReleasedEventPayload
   | PermissionAnsweredEventPayload
   | UserInputRequestedEventPayload
   | UserInputAnsweredEventPayload

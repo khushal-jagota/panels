@@ -7,15 +7,15 @@ import type { ConversationState } from './state.ts';
 
 export const child_full_access = new WeakMap<BackendChild, boolean>();
 
-export const agent_has_full_access = (
-  host: { readonly options: Pick<ConversationCoreOptions, 'has_full_access'> },
+/** What the program itself starts with. Dangerous mode answers its questions, and does not change it. */
+export const starts_with_full_access = (
+  host: { readonly options: Pick<ConversationCoreOptions, 'access_at_start'> },
   state: ConversationState,
-): boolean => host.options.has_full_access?.(state.record.backend_key) === true;
+): boolean => host.options.access_at_start?.(state.record.backend_key) === 'full';
 
-export const answers_by_full_access = (
-  host: { readonly options: Pick<ConversationCoreOptions, 'chose_full_access'> },
-  state: ConversationState,
-): boolean => host.options.chose_full_access?.(state.record.backend_key) === true;
+export const dangerous_mode_is_on = (host: {
+  readonly options: Pick<ConversationCoreOptions, 'dangerous_mode'>;
+}): boolean => host.options.dangerous_mode?.() === true;
 
 /** Both say the same. An older machine reads the first one only. */
 export const access_at_start = (
@@ -35,7 +35,7 @@ export async function take_current_access(
   const { fixesAccessAtStart, changesAccessWhileRunning, startsWithFullAccessUnlessTold } =
     host.options.backend_registry.require_live(state.record.backend_key).capabilities.sessions;
   if (!fixesAccessAtStart) return true;
-  const full_access = agent_has_full_access(host, state);
+  const full_access = starts_with_full_access(host, state);
   let known = child_full_access.get(child);
   // The home restarted and kept this child. A program that takes changes can have a newer access
   // than its start says.

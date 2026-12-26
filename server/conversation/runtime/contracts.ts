@@ -120,10 +120,12 @@ export interface ConversationCoreOptions {
   readonly publish_event?: (event: StoredConversationEvent) => void;
   readonly publish_frame?: (conversation_id: string, frame: ConversationLiveTailFrame) => void;
   readonly publish_status_changed?: (conversation_id: string) => void;
-  /** What the User lets this agent program do now. Absent means a question first. */
-  readonly has_full_access?: (program: string) => boolean;
-  /** The User chose full access, so Regular Staff answers the questions of this program. */
-  readonly chose_full_access?: (program: string) => boolean;
+  /** The own access that this agent program starts with now. Absent means a question first. */
+  readonly access_at_start?: (program: string) => ProgramAccess;
+  /** Can an agent of this program act now without a yes? Absent means no. */
+  readonly acts_without_a_yes?: (program: string) => boolean;
+  /** Whether the owner's Dangerous mode is on now. Absent means off. */
+  readonly dangerous_mode?: () => boolean;
   /** What the memory brings for the message that goes now. It reads the talk only if it can. */
   readonly bring_memories?: (read_talk: () => Talk | null) => Promise<BroughtPages | null>;
   readonly emit_change?: () => void;

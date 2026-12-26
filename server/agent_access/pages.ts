@@ -4,7 +4,8 @@ import { address_names, file_address } from '../files/cli/links.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { current_manager_id, previous_manager_id } from '../managers/id_replacements.ts';
 import type { PageWriter, Writers } from './contracts.ts';
-import { has_full_access } from './index.ts';
+import { acts_without_a_yes } from './index.ts';
+import { read_dangerous_mode } from '../dangerous_mode/data.ts';
 
 /** A name of a file, with the agent whose folder holds it. */
 export interface NamedPlace {
@@ -48,15 +49,17 @@ const programs_that_ask = (sql: ReadSql): string[] =>
   sql
     .all<{ program: string }>('SELECT DISTINCT backend_key AS program FROM conversations')
     .map(({ program }) => program)
-    .filter((program) => !has_full_access(sql, program));
+    .filter((program) => !acts_without_a_yes(sql, program));
 
 /** Whether a program on this home asks first. It counts for a page whose writer nobody knows. */
 export const a_program_asks_first = (sql: ReadSql): boolean => programs_that_ask(sql).length > 0;
 
-/** It changes with each choice, and while a program asks first, when one more agent works. */
+/** It changes with each choice and with Dangerous mode, and while a program asks first, when one more
+ * agent works. */
 export const page_access_version = (sql: ReadSql): string =>
   JSON.stringify([
     sql.all('SELECT program,access,changed_at FROM agent_access ORDER BY program'),
+    read_dangerous_mode(sql),
     a_program_asks_first(sql) &&
       sql.all('SELECT backend_key,count(*) AS agents FROM conversations GROUP BY backend_key'),
   ]);

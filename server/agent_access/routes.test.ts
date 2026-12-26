@@ -30,6 +30,7 @@ async function host() {
   const setup = new BetterSqlite3(path);
   setup.exec(
     `CREATE TABLE recipient_lifecycles(recipient_kind TEXT,recipient_id TEXT,generation INTEGER,retiring INTEGER); CREATE TABLE managers(id TEXT PRIMARY KEY); CREATE TABLE tickets(id TEXT PRIMARY KEY,manager_id TEXT,conversation_id TEXT); CREATE TABLE ticket_conversations(conversation_id TEXT PRIMARY KEY,ticket_id TEXT); CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT); CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE); INSERT INTO managers VALUES ('m'),('chief'); INSERT INTO tickets VALUES ('t','m','c_worker'); INSERT INTO agents VALUES ('manager_chief','c_chief'),('manager_m','c_manager');
+     CREATE TABLE dangerous_mode (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, changed_at INTEGER NOT NULL);
      CREATE TABLE agent_access (program TEXT PRIMARY KEY, access TEXT NOT NULL, changed_at INTEGER NOT NULL);
      CREATE TABLE machines(machine_id TEXT PRIMARY KEY,name TEXT,removed_at_ms INTEGER);
      CREATE TABLE machine_backend_snapshots(machine_id TEXT,backend_key TEXT,account_id TEXT,snapshot_json TEXT,read_at TEXT,refresh_failure_json TEXT,PRIMARY KEY(machine_id,backend_key,account_id));
@@ -132,26 +133,6 @@ test('only the User changes the access of a program, and each change settles the
   database.write((tx) => tx.run("INSERT INTO conversations VALUES('c','codex')"));
   expect(await pages()).toEqual(none);
   expect(settle).toHaveBeenCalledTimes(3);
-
-  // An older iPhone app reads its one switch and cannot change it.
-  const old = (enabled?: boolean) =>
-    app.inject({
-      method: enabled === undefined ? 'GET' : 'PUT',
-      url: '/api/dangerous-mode',
-      headers: OWNER_LOGIN,
-      ...(enabled === undefined ? {} : { payload: { enabled } }),
-    });
-  expect((await old()).json().enabled).toBe(false);
-  const chosen = await access();
-  expect((await old(true)).json().error.message).toMatch(/^Update the app to change this/);
-  expect(await access()).toEqual(chosen);
-  const all = Object.fromEntries(
-    Object.keys(chosen)
-      .filter((program) => !['pi_coding_agent', 'muse_code'].includes(program))
-      .map((program) => [program, 'full']),
-  );
-  await choose(OWNER_LOGIN, all);
-  expect((await old()).json().enabled).toBe(true);
 });
 
 // Risk: Settings names a computer that a person removed, or counts agents that do not work.

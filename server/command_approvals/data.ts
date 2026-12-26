@@ -1,6 +1,7 @@
 /** The one record of what Regular Staff may run, and which script may use a connected account. */
 import { createHash, randomUUID } from 'node:crypto';
 import { has_full_access } from '../agent_access/index.ts';
+import { read_dangerous_mode } from '../dangerous_mode/data.ts';
 import type { BuiltInScript, ConnectionScript, ScriptApproval } from '../connections/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -161,6 +162,9 @@ export function record_commands(
       );
   }
 }
+/** Dangerous mode allows what waits, for as long as it is on. The record still says that it waits. */
+const state_now = <State extends ApprovalState>(sql: ReadSql, state: State): State | 'allowed' =>
+  state === 'waiting' && read_dangerous_mode(sql).enabled ? 'allowed' : state;
 /** Null if nobody wrote this command down. */
 export function state_of(
   sql: ReadSql,
@@ -174,11 +178,10 @@ export function state_of(
         [kind, owner_id, sha256],
       )?.state,
   );
-  return (
-    (['allowed', 'waiting', 'declined', 'refused'] as const).find((state) =>
-      states.includes(state),
-    ) ?? null
+  const saved = (['allowed', 'waiting', 'declined', 'refused'] as const).find((state) =>
+    states.includes(state),
   );
+  return saved === undefined ? null : state_now(sql, saved);
 }
 const change_state = (
   tx: TransactionSql,
@@ -207,7 +210,7 @@ export function state_before_run(
   if (state !== null && state !== 'refused') return state;
   if (!change_state(tx, owners, command.sha256, ['refused', 'waiting'], now))
     insert(tx, owners[0], command, { state: 'waiting', author: null, program: null, now });
-  return 'waiting';
+  return state_now(tx, 'waiting');
 }
 /** The "No" of a person ended this run. The next try asks again. */
 export const use_refusal = (
