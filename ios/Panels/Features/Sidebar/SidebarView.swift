@@ -172,8 +172,7 @@ struct SidebarView: View {
             .opacity(busy ? 0.45 : 1).disabled(busy)
             .modifier(SidebarOpenManager(shows: beside, first: owner == .chief) {
                 if selected, !faces, current != .review || ticket != nil {
-                    SidebarWorkers(holder: owner == .chief ? .chief : .manager(target.id), selected: ticket,
-                                   colour: look.map { PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex($0.colour)].fill } ?? PanelsTheme.accent) {
+                    SidebarWorkers(holder: owner == .chief ? .chief : .manager(target.id), selected: ticket) {
                         openTicket($0, destination)
                     }
                 }

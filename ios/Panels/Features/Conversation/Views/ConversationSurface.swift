@@ -59,6 +59,7 @@ struct ConversationSurface: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.barAtSide) private var barAtSide
     @Bindable var model: ConversationModel
     let speech: VoiceRecorder
     var refreshError: String?
@@ -226,7 +227,7 @@ struct ConversationSurface: View {
 
     private func conversation(in page: CGSize) -> some View {
         VStack(spacing: 0) {
-            if !isPage, !beside { PanelsTheme.border.frame(height: 1) }
+            if !isPage, !beside { PanelsTheme.border.frame(height: 1).ignoresSafeArea(.container, edges: barAtSide ? .trailing : []) }
             header
             if showsMachineLines {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
@@ -274,7 +275,7 @@ struct ConversationSurface: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .besideWidth(beside)
-        .background((beside ? PanelsTheme.Web.surface : isPage ? PanelsTheme.surface : PanelsTheme.dock).ignoresSafeArea(edges: isPage ? .all : .bottom))
+        .background((beside ? PanelsTheme.Web.surface : isPage ? PanelsTheme.surface : PanelsTheme.dock).ignoresSafeArea(edges: isPage ? .all : barAtSide ? [.bottom, .trailing] : .bottom))
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
     }

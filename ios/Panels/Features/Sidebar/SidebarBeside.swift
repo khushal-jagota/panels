@@ -4,7 +4,6 @@ import SwiftUI
 struct SidebarWorkers: View {
     let holder: PageHolder
     let selected: String?
-    let colour: Color
     let open: (String) -> Void
     @Environment(AppStore.self) private var store
     @Environment(ReviewSavedWork.self) private var savedWork: ReviewSavedWork?
@@ -34,7 +33,7 @@ struct SidebarWorkers: View {
                 Text(title).panelsScaledFont(size: 14).multilineTextAlignment(.leading)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                TicketActivityMark(mark: mark, colour: colour)
+                TicketActivityMark(mark: mark, colour: PanelsTheme.Web.accent)
             }
             .foregroundStyle(on ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow)
             .padding(.leading, 10).padding(.trailing, 8).padding(.vertical, 4)
