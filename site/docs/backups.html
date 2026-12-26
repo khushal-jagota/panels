@@ -41,7 +41,7 @@
 <header class="head"><div class="cols"><div><div class="crumb">Your setup</div><h1>Backups</h1></div></div><a class="get" href="./install-it">Get Regular Staff</a></header>
 <div class="cols body"><article><div class="intro"><p>Regular Staff saves a copy of its record each night, by itself. Put its folder in your usual backup too, and you can go on with your work on a new computer.</p></div>
 <section id="what-happens-by-itself"><h2>What happens by itself</h2><div class="in"><p>Regular Staff makes the copy at night, checks it and keeps the newest three. You do nothing.</p>
-<p>An <a href="./install-it" aria-description="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." data-name="Install it" data-line="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." class="w">update</a> can also make a copy, and that copy counts in the three. So the oldest copy can be less than three days old.</p>
+<p>An <a href="./install-it" aria-description="Download the app, press Set up, and say what you want done. It takes about a minute." data-name="Install it" data-line="Download the app, press Set up, and say what you want done. It takes about a minute." class="w">update</a> can also make a copy, and that copy counts in the three. So the oldest copy can be less than three days old.</p>
 <p>If a new copy fails its check, Regular Staff does not keep it, and sends you a <strong>Backup failed</strong> <a href="./notifications" aria-description="Be told when something needs you, and choose how often." data-name="Notifications" data-line="Be told when something needs you, and choose how often." class="w">notification</a>.</p></div></section>
 <section id="what-the-nightly-copy-holds"><h2>What the nightly copy holds</h2><div class="in"><ul>
 <li>your <a href="./tickets" aria-description="One job, written down, with what you asked and what was decided." data-name="Tickets" data-line="One job, written down, with what you asked and what was decided." class="w">Tickets</a>, their <a href="./stages" aria-description="The steps of a piece of work, and why it stops at the end of some of them." data-name="Stages" data-line="The steps of a piece of work, and why it stops at the end of some of them." class="w">stages</a> and the text of each result</li>
@@ -64,7 +64,7 @@
 <section id="keep-a-copy-for-a-new-computer"><h2>Keep a copy for a new computer</h2><div class="in"><p>The nightly copies are next to your work, on the same computer. A copy of the whole Regular Staff folder, somewhere else, lets you go on if that computer is lost.</p>
 <ul>
 <li>On a Mac, the folder is <code>~/Library/Application Support/PanelsHome</code>. Include it in your usual backup, for example Time Machine.</li>
-<li>In the cloud, on a server that you set up as in <a href="./install-it" aria-description="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." data-name="Install it" data-line="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." class="w">Install it</a>, the folder is <code>/home/panels/.local/share/panels-home</code>. These commands stop Regular Staff, put the folder into one file, and start it again. Your agents do not work while it is stopped.</li>
+<li>In the cloud, on a server that you set up as in <a href="./install-it" aria-description="Download the app, press Set up, and say what you want done. It takes about a minute." data-name="Install it" data-line="Download the app, press Set up, and say what you want done. It takes about a minute." class="w">Install it</a>, the folder is <code>/home/panels/.local/share/panels-home</code>. These commands stop Regular Staff, put the folder into one file, and start it again. Your agents do not work while it is stopped.</li>
 </ul>
 <pre><code class="language-sh">sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
 sudo tar -C /home/panels/.local/share/panels-home -cf regular-staff.tar .
@@ -75,7 +75,7 @@ sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.m
 <ol>
 <li>Make sure that you have your copy, and that the old server is off.</li>
 <li>In Tailscale, remove the old server.</li>
-<li>Give the new server the same name as the old one, and <a href="./install-it" aria-description="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." data-name="Install it" data-line="Download the app on your Mac and press Set up. Run your agents on your Mac, in the cloud, or both." class="w">install Regular Staff</a>. The address then stays the same.</li>
+<li>Give the new server the same name as the old one, and <a href="./install-it" aria-description="Download the app, press Set up, and say what you want done. It takes about a minute." data-name="Install it" data-line="Download the app, press Set up, and say what you want done. It takes about a minute." class="w">install Regular Staff</a>. The address then stays the same.</li>
 <li>Copy <code>regular-staff.tar</code> to the new server.</li>
 <li>Put your folder in the place of the new one:</li>
 </ol>

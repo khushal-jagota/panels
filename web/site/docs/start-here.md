@@ -20,8 +20,9 @@ You say what you want and why, for your code, your mail, your research or a trip
 
 ## Begin
 
-1. **Download the app.** On your Mac, it is ready in about a minute. It can also set up the cloud for you, so that your agents work with your laptop closed. [[Install it]]
-2. **Give it one small real task.** [[Your first piece of work]] helps you to choose one, and to answer what comes back.
+Download the app, press **Set up**, and say what you want done. That takes about a minute, and your agents start working. [[Install it]]
+
+If you want an idea for the first job, see [[Your first piece of work]].
 
 To see how the app is arranged, read [[Who does what]] and [[How work moves]].
 
