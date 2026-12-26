@@ -123,7 +123,11 @@ export function make_invented_home(folder: string): InventedHome {
         'SELECT conversation_id FROM ticket_conversations WHERE ticket_id=?',
         [id],
       )!;
-      add_events(tx, conversation_id, events, done_at - 3000);
+      const of_this_ticket = events.map(([kind, payload]): Event => [
+        kind,
+        kind === 'proposal_filed' ? { ...payload, ticket_id: id } : payload,
+      ]);
+      add_events(tx, conversation_id, of_this_ticket, done_at - 3000);
     });
     return id;
   };
@@ -246,10 +250,7 @@ export function make_invented_home(folder: string): InventedHome {
   // From here on Panels writes the event itself, while the step runs.
   const with_event = ([started, finished]: Event[]): Event[] => [
     started!,
-    [
-      'proposal_filed',
-      { ticket_id: 't_invented', ticket_title: 'Invented', field_label: 'Implementation' },
-    ],
+    ['proposal_filed', { ticket_title: 'Invented', field_label: 'Implementation' }],
     finished!,
   ];
   add('Sun page', 'The sun is yellow.', NOVEMBER + 8 * 86_400, [

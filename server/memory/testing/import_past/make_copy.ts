@@ -222,7 +222,10 @@ const [first_filed] = all<{ at: number | null }>(
 );
 /**
  * Writes an event for each filed proposal. It has no text if no step shows the exact one. Old work
- * has no event of its own. `label_of` gives the label of the round in which a field was filed.
+ * has no event of its own.
+ *
+ * Without a text, the learning takes the one that the Ticket keeps, for the last filing of a round. Null
+ * stops that, where a later filing is not certain and the kept text can belong to it.
  */
 function add_proposals(
   tx: TransactionSql,
@@ -231,7 +234,8 @@ function add_proposals(
   steps: readonly Step[],
   filings: readonly Filing[],
   decisions: readonly Decision[],
-  label_of: (field: string, at: number) => string | undefined,
+  /** The round in which a field was filed, with the text that the Ticket keeps for it. */
+  round_at: (field: string, at: number) => { label?: string; kept?: string },
 ): void {
   const [row] = all('SELECT * FROM tickets WHERE id=?', id);
   const workflow = workflow_from_row({ workflow_json: String(row!.workflow_json) });
@@ -239,21 +243,26 @@ function add_proposals(
     'SELECT stage,opened_at FROM ticket_step_attempts WHERE ticket_id=? ORDER BY opened_at',
     id,
   );
-  const label_at = (at: number, stage_id: string | undefined) => {
+  const round_of_step = (at: number, stage_id: string | undefined) => {
     const stage = stage_id ?? attempts.findLast(({ opened_at }) => opened_at <= at)?.stage;
     const field =
       workflow.stages.find((one) => one.id === stage)?.gating_field ??
       decisions.toSorted((a, b) => a.at - b.at).find((one) => one.at >= at)?.field;
-    return (field && label_of(field, at)) || 'Proposal';
+    return field ? round_at(field, at) : {};
   };
   const add = (
     conversation_id: string,
     at: { readonly sequence: number; readonly created_at: number },
     payload: Row,
-    text: string | null,
+    { label = 'Proposal', kept }: { label?: string; kept?: string },
+    text: string | null | undefined,
   ) => {
     // A long or a failed step keeps its number, and the next numbers belonged to its other events.
     let { sequence } = at;
+    // The step has the same words, but the kept text also has its spaces and lines as they were filed.
+    const same = (one: string) => one.replace(/\s+/g, ' ').trim();
+    const cleaned = text && clean(text);
+    const exact = cleaned && kept && same(cleaned) === same(kept) ? kept : cleaned;
     const kind_at = () =>
       tx.get<{ kind: string }>(
         'SELECT kind FROM conversation_events WHERE conversation_id=? AND sequence=?',
@@ -267,10 +276,10 @@ function add_proposals(
       conversation_id,
       sequence,
       'proposal_filed',
-      JSON.stringify({ ...payload, ...(text === null ? {} : { text: clean(text) }) }),
+      JSON.stringify({ ...payload, field_label: label, text: exact }),
       at.created_at,
     ]);
-    count(text === null ? 'proposals without their text' : 'proposals with their text');
+    count(text ? 'proposals with their text' : 'proposals without their text');
   };
   const near = (event: EventRow, conversation_id: string) =>
     filings.filter(({ step }) => {
@@ -288,19 +297,30 @@ function add_proposals(
       for (const one of found) have_an_event.add(one);
       // Two filings at the same time: nobody knows which text is of this one.
       const text = found.length === 1 ? found[0]!.text : null;
-      const payload = JSON.parse(clean_json(event.payload)) as Row;
-      const field = workflow.fields.find(({ label }) => label === payload.field_label)?.id;
-      const field_label = (field && label_of(field, event.created_at)) || payload.field_label!;
-      add(conversation_id, event, { ...payload, field_label }, text);
+      const payload = JSON.parse(event.payload) as Row;
+      const { text: saved, ...rest } = payload;
+      const label = String(payload.field_label);
+      const field = workflow.fields.find((one) => one.label === label)?.id;
+      add(
+        conversation_id,
+        event,
+        { ...rest, ticket_title: clean(String(payload.ticket_title)) },
+        { label, ...(field ? round_at(field, event.created_at) : {}) },
+        typeof saved === 'string' ? saved : (text ?? undefined),
+      );
     }
-  for (const filing of filings) {
+  const proposed_at = ({ step }: Filing) => {
+    const { finish } = steps[step]!;
+    const output = String((JSON.parse(finish?.payload ?? '{}') as Row).detail ?? '');
+    return PROPOSED.exec(output)?.[1];
+  };
+  const is_uncertain = (one: Filing) => steps[one.step]!.failed && !proposed_at(one);
+  for (const [index, filing] of filings.entries()) {
     const { step, stage, text } = filing;
     if (have_an_event.has(filing)) continue;
-    const { conversation_id, sequence, created_at, finish, failed } = steps[step]!;
+    const { conversation_id, sequence, created_at } = steps[step]!;
     if (first_filed?.at && created_at >= first_filed.at - EVENT_SECONDS) continue;
-    const output = String((JSON.parse(finish?.payload ?? '{}') as Row).detail ?? '');
-    const proposed = PROPOSED.exec(output)?.[1];
-    if (failed && !proposed) {
+    if (is_uncertain(filing)) {
       count('proposals in a failed step, left out');
       continue;
     }
@@ -310,9 +330,9 @@ function add_proposals(
       {
         ticket_id: id,
         ticket_title: clean(String(row!.title)),
-        field_label: label_at(created_at, proposed ?? stage ?? undefined),
       },
-      text,
+      round_of_step(created_at, proposed_at(filing) ?? stage ?? undefined),
+      text ?? (filings.slice(index + 1).some(is_uncertain) ? null : undefined),
     );
   }
 }
@@ -482,7 +502,8 @@ function copy_ticket(tx: TransactionSql, id: string, columns: readonly string[])
   }
   add_proposals(tx, id, conversations, steps, filings, decisions, (field, at) => {
     const round = rounds_with_end.get(field)?.find(({ until }) => at < until)?.field ?? field;
-    return workflow.fields.find((one) => one.id === round)?.label;
+    const label = workflow.fields.find((one) => one.id === round)?.label;
+    return { ...(label ? { label } : {}), ...(values[round] ? { kept: values[round] } : {}) };
   });
   for (const attempt of all(
     'SELECT ticket_id,stage,state,opened_at,updated_at FROM ticket_step_attempts WHERE ticket_id=?',
