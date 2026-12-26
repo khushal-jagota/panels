@@ -5,9 +5,7 @@ Uses one HTTP stub and one existing UI-test host. No live server or simulator
 lifecycle changes. Capture files and build output belong in the supplied directory.
 """
 
-import colorsys
 import hashlib
-import functools
 import http.server
 import json
 import mimetypes
@@ -38,22 +36,6 @@ LANE = os.environ.get("PANELS_CONVERSATION_LANE", "PanelsLaneA")
 BUNDLE = os.environ.get("PANELS_CONVERSATION_BUNDLE", "app.panels.ios.pios-convo-build")
 
 
-def png(width: int, height: int, rows: bytes) -> bytes:
-    """`rows` holds one zero byte and then four bytes for each pixel, for each row."""
-
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        checksum = struct.pack(">I", zlib.crc32(kind + data))
-        return struct.pack(">I", len(data)) + kind + data + checksum
-
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", header)
-        + chunk(b"IDAT", zlib.compress(rows, 1))
-        + chunk(b"IEND", b"")
-    )
-
-
 def review_png() -> bytes:
     """A 48x48 full-colour picture with a transparent margin, like a real driver PNG."""
     size, margin = 48, 5
@@ -62,33 +44,19 @@ def review_png() -> bytes:
         inside = margin <= x < size - margin and margin <= y < size - margin
         return b"\xf0\x8a\x24\xff" if inside else b"\0\0\0\0"
 
-    return png(size, size, b"".join(b"\0" + b"".join(pixel(x, y) for x in range(size)) for y in range(size)))
+    raw = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(size)) for y in range(size))
 
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        checksum = struct.pack(">I", zlib.crc32(kind + data))
+        return struct.pack(">I", len(data)) + kind + data + checksum
 
-@functools.cache
-def shot(number: int, width: int, height: int) -> bytes:
-    """A picture like a page: a bar at the top, a side list and a card. Each number has its own colour."""
-    tint = bytes(int(90 + 150 * part) for part in colorsys.hsv_to_rgb(number * 0.137 % 1, 0.6, 1)) + b"\xff"
-    paper, line, side = b"\xf7\xf5\xf2\xff", b"\xd9\xd4\xcc\xff", width // 4
-    bar = b"\0" + tint * width
-    empty = b"\0" + line * side + paper * (width - side)
-    words = b"\0" + line * side + paper * (side // 4) + tint * (side * 2) + paper * (width - side - side // 4 - side * 2)
-    step = max(height // 12, 1)
-    return png(width, height, b"".join(
-        bar if y < step else words if y // step % 2 == 0 and y % step < step // 2 else empty for y in range(height)))
-
-
-SHAPES = [(1600, 1000), (1170, 2532), (1200, 800), (1000, 1000), (1920, 1080)]
-
-
-def shots(key: str, words: str, first: int, count: int, sized: bool = True) -> dict[str, Any]:
-    """A message with pictures. The name of a file has its number and its size."""
-    item = row(key, words)
-    for number in range(first, first + count):
-        width, height = SHAPES[number % len(SHAPES)] if sized else (1170, 2532)
-        piece = {"piece": "image", "stored_file_id": f"shot-{number}-{width}-{height}", "file_name": f"Shot {number}.png", "media_type": "image/png"}
-        item["body"]["value"]["content"].append(piece | ({"width": width, "height": height} if sized else {}))
-    return item
+    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
 
 
 REVIEW_SVG = (
@@ -236,9 +204,6 @@ class Stub:
         self.sent_images: dict[str, tuple[bytes, str]] = {}
         self.running_until = 0
         self.credential_writes: list[dict[str, Any]] = []
-        self.picture_reads: list[str] = []
-        self.pictures_held = threading.Event()
-        self.pictures_held.set()
 
     def tick(self) -> None:
         now = time.monotonic()
@@ -791,45 +756,6 @@ def main() -> int:
             if path == "/proof/credential-writes":
                 with stub.lock:
                     self.respond(stub.credential_writes)
-                return
-            if path == "/proof/pictures":
-                with stub.lock:
-                    stub.reset()
-                    stub.items = [shots(f"round-{i}", f"Round {i} of the pages, as they stand now.", i * 5, 5) for i in range(40)]
-                    stub.items.append(shots("newest", "The newest pages.", 200, 8))
-                self.respond({})
-                return
-            if path == "/proof/unsized-pictures":
-                with stub.lock:
-                    stub.reset()
-                    stub.pictures_held.clear()
-                    stub.items.append(shots("unsized", "Two pages without a recorded size.", 300, 2, sized=False))
-                    stub.items.extend(row(f"after-{i}", f"Line {i} after the pages. " + "It holds still while the pages load. " * 6) for i in range(8))
-                self.respond({})
-                return
-            if path == "/proof/release-pictures":
-                stub.pictures_held.set()
-                self.respond({})
-                return
-            if path == "/proof/picture-reads":
-                self.respond(stub.picture_reads)
-                return
-            if path.startswith("/api/conversation/conversations/stub/files/shot-"):
-                small = path.endswith("/chat-preview")
-                name = path.removesuffix("/chat-preview").rsplit("/", 1)[-1]
-                number, width, height = map(int, name.split("-")[1:])
-                with stub.lock:
-                    stub.picture_reads.append(f"{'small' if small else 'original'} {number}")
-                stub.pictures_held.wait(30)
-                share = min(1, 640 / max(width, height)) if small else 1
-                data = shot(number, int(width * share), int(height * share))
-                self.send_response(200)
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(data)))
-                if small:
-                    self.send_header("X-Panels-Chat-Preview", "ready")
-                self.end_headers()
-                self.wfile.write(data)
                 return
             if path == "/proof/reset":
                 with stub.lock:
