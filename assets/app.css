@@ -529,11 +529,10 @@ strong {
 .file-preview-media {
   position: relative;
   display: block;
-  width: fit-content;
-  max-width: var(--media-max-width);
+  max-width: 100%;
   padding: 0;
   border: 0;
-  background: transparent;
+  background: var(--surface-2);
   border-radius: var(--radius-lg);
   overflow: hidden;
   line-height: 0;
@@ -551,15 +550,15 @@ strong {
 .file-preview-media:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
 .file-preview-media > .file-preview-image,
 .file-preview-media > .file-preview-video-poster {
-  display: block;
-  max-width: 100%;
-  max-height: var(--media-max-height);
-  width: auto;
-  height: auto;
-  object-fit: contain;
-  border-radius: var(--radius-lg);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  min-width: 0;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 0;
 }
-.file-preview-media > .file-preview-video-poster { background: var(--surface-2); }
 .file-preview-media-play {
   position: absolute;
   left: 50%;
@@ -589,78 +588,22 @@ strong {
   line-height: var(--media-duration-line-height);
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 600px) {
-  .file-preview-media { max-width: 100%; }
-  .file-preview-media > .file-preview-image,
-  .file-preview-media > .file-preview-video-poster { max-height: var(--media-max-height-phone); }
-}
-
-/* A picture or video takes its final box before it loads, so nothing around it moves.
-   With a recorded size the box has the media's own shape, never upscaled, within the
-   largest box its place allows. A conversation fits media without a size into one fixed
-   frame (below). The media fades in inside its box. */
-.chat-image-frame { display: block; overflow: auto; object-fit: scale-down; }
-.file-preview-media, .chat-image-frame { --media-box-width: 28rem; --media-box-height: var(--media-max-height); }
-@media (max-width: 600px) { .file-preview-media, .chat-image-frame { --media-box-height: var(--media-max-height-phone); } }
-:is(.file-preview-media, .chat-image-frame)[data-media-frame="sized"] {
-  width: min(var(--media-w), var(--media-box-width), calc(var(--media-box-height) * var(--media-ratio)));
-  aspect-ratio: var(--media-ratio);
-  background: var(--surface-2);
-}
-.file-preview-media[data-media-frame="sized"] > :is(.file-preview-image, .file-preview-video-poster) {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  min-width: 0;
-  object-fit: cover;
-}
-/* Outside a conversation a picture without a size has no box until it loads. Its ring, and its message if it
-   fails, stand in the height that the reader already keeps for it (lib/visibleContent). */
-.file-preview-media[data-media-frame="fixed"]:has(> [data-file-wait]) {
-  width: min(100%, var(--media-box-width));
-  height: 100%;
-  min-height: 10rem;
-}
-:is([data-conversation-pane], .message-parts, .review-outgoing-reply) :is(.file-preview-media, .chat-image-frame)[data-media-frame="fixed"] {
-  width: var(--media-box-width);
-  height: var(--media-box-height);
-  background: var(--surface-2);
-}
-:is([data-conversation-pane], .message-parts, .review-outgoing-reply) .file-preview-media[data-media-frame="fixed"] > :is(.file-preview-image, .file-preview-video-poster) {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  object-fit: scale-down;
-}
-.file-preview-media[data-media-frame] > :is(.file-preview-image, .file-preview-video-poster) { position: relative; }
-/* The box is the placeholder. A video's own fill would cover the local copy under it. */
-.file-preview-media[data-media-frame] > .file-preview-video-poster { background: transparent; }
+/* A picture or film takes its box from lib/pictureSize.ts before it loads, and it fades in there. */
+.text-picture { object-fit: cover; object-position: top; }
+.text-picture.opens { cursor: zoom-in; }
 .file-preview-media > [data-media-reveal] { transition: opacity var(--motion-base) var(--motion-ease); }
 .file-preview-media > [data-media-reveal]:not([data-media-loaded]) { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .file-preview-media > [data-media-reveal] { transition: none; } }
 
-.file-preview-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-1);
-  width: var(--media-grid-width);
+.file-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
   margin-block: var(--space-2) var(--space-3);
 }
-.file-preview-grid > br { display: none; }
-.file-preview-grid > *, .file-preview-grid .file-preview { min-width: 0; margin: 0; }
-.file-preview-grid .file-preview-media,
-.file-preview-grid :is(.file-preview-media, .chat-image-frame)[data-media-frame] { width: 100%; height: auto; max-width: none; aspect-ratio: 1; border-radius: var(--radius-md); }
-.file-preview-grid .file-preview-media > .file-preview-image,
-.file-preview-grid .file-preview-media > .file-preview-video-poster,
-.file-preview-grid .file-preview-media[data-media-frame] > :is(.file-preview-image, .file-preview-video-poster) {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  min-width: 0;
-  object-fit: cover;
-  border-radius: 0;
-}
-.file-preview-grid .file-preview-media-play { width: var(--media-play-size-grid); height: var(--media-play-size-grid); }
+.file-preview-row > br { display: none; }
+.file-preview-row > *, .file-preview-row .file-preview { min-width: 0; margin: 0; }
 
 .file-preview-audio {
   display: block;

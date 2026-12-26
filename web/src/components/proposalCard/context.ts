@@ -1,4 +1,5 @@
 import { getContext, setContext } from "svelte";
+import type { MediaSize } from "../../lib/mediaFrame";
 import type { ProposalPart } from "../../lib/proposalCard/layout";
 
 /** What each part of one card shares. */
@@ -9,7 +10,7 @@ export type CardContext = {
    *  path, and takes the focus. Pictures and files do not open. */
   editing?: boolean;
   /** Set for a part inside an author's design. It becomes HTML once, with these pictures and pages. */
-  still?: { picture: (address: string) => string; page: (address: string) => string };
+  still?: { picture: (address: string) => string; page: (address: string) => string; size: (address: string) => MediaSize | null };
 };
 const KEY = Symbol("proposal card");
 export const cardContext = (): CardContext => getContext(KEY);

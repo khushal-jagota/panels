@@ -3,6 +3,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import cardCss from "../../components/proposalCard/card.css?raw";
 import StillPart from "../../components/proposalCard/StillPart.svelte";
+import { measureLocalMedia, type MediaSize } from "../mediaFrame";
 import { appearance } from "../appearance.svelte";
 import { fillDesign } from "./design";
 import { filedHtml, pictureData } from "./filedHtml";
@@ -30,8 +31,10 @@ export async function designSource(card: ProposalCard, design: string): Promise<
     readAll(addresses(structure, values, "images"), pictureData),
     readAll(addresses(structure, values, "html"), filedHtml),
   ]);
+  const sizes = new Map<string, MediaSize | null>(await Promise.all(addresses(structure, values, "images")
+    .map(async (address) => [address, await measureLocalMedia(picture(address), "image")] as const)));
   const page = (address: string) => frameDocument(html(address), frameThemeCss(appearance.theme), "part");
-  const context = { edited: card.edited_at !== null, still: { picture, page } };
+  const context = { edited: card.edited_at !== null, still: { picture, page, size: (address: string) => sizes.get(address) ?? null } };
   const filled = fillDesign(template, card, {
     picture,
     part(part, value) {
