@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import type { Locator } from '@playwright/test';
 import { api, expect, openPage, test, withDatabase } from './support/fixtures.ts';
 
 // Risk: a page can do more than the agent that wrote it, or it stops working for no reason. Gap: only
@@ -37,7 +38,14 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   const goes = `<meta http-equiv="refresh" content="1;url=${other}/refresh"><form id="form" method="post" action="${server.base}/api/agent-access"></form>
     <script>document.getElementById('form').submit(); setTimeout(() => { location.href = '${other}/move'; }, 500);</script>`;
   const own = `<!doctype html><title>Ferns</title><link rel="stylesheet" href="look.css"><h1 id="title">Ferns</h1><img id="own" src="fern.png">
-    <p id="ran">Not run</p><script src="own.js"></script><a id="next" href="next.html">Next</a> <a id="site" href="${other}/link?all=words">Site</a>`;
+    <p id="ran">Not run</p><script src="own.js"></script><a id="next" href="next.html">Next</a> <a id="site" href="${other}/link?all=words">Site</a>
+    <a id="tab" href="#second">Second</a> <a id="kept" href="${other}/kept" onclick="return false">Kept</a> <a id="late" href="#">Late</a><p id="second">Second</p>
+    <style>#second:target { color: rgb(4, 5, 6); }</style><div id="open"></div><div id="shut"></div>
+    <script>
+      for (const mode of ['open', 'closed']) document.getElementById(mode === 'open' ? 'open' : 'shut').attachShadow({ mode })
+        .innerHTML = '<a href="${other}/shadow" style="display:block;width:200px;height:30px">Shadow</a>';
+      document.getElementById('late').addEventListener('click', (event) => { event.target.href = '${other}/late'; });
+    </script>`;
   const card = `<p id="ran">Not run</p><script>document.getElementById('ran').textContent = 'Run';</script>
     <label><input type="checkbox" name="fern" data-answers>Fern</label> <button id="go" data-panels="tell">Tell all</button> <a id="usage" href="#/settings/usage">Usage</a> <a id="site" href="${other}/link">Site</a>${asks}`;
 
@@ -48,7 +56,8 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   for (const [name, content] of Object.entries({
     'own.html': own, 'next.html': `<h1>Next</h1>${asks}${goes}`, 'look.css': 'h1 { color: rgb(1, 2, 3); }', 'fern.png': PIXEL,
     'own.js': "document.getElementById('ran').textContent = 'Run';",
-    'drawing.svg': `<svg xmlns="http://www.w3.org/2000/svg"><script>fetch('${other}/drawing');fetch('/api/agent-access')</script><text id="title" y="20">Ferns</text></svg>`,
+    'drawing.svg': `<svg xmlns="http://www.w3.org/2000/svg"><script>fetch('${other}/drawing');fetch('/api/agent-access')</script><a href="${other}/svg"><text id="title" y="20">Ferns</text></a></svg>`,
+    'paper.pdf': '%PDF-1.4\n%%EOF',
   })) writeFileSync(join(folder, name), content);
   const address = (name: string) => `/files/managers/${id}/artifacts/${name}`;
   const sha = createHash('sha256').update(card).digest('hex');
@@ -63,8 +72,8 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     page: {
       kind: 'headroom.page', version: 1, title: 'Ferns', summary: '',
       blocks: [
-        { type: 'buttons', id: 'tell', file: `/files/managers/${id}/filed/${sha}/card.html`, actions: [{ name: 'tell', label: 'Tell all', do: { kind: 'send_message', text: 'Tell.' } }] },
-        { type: 'text', id: 'files', text: `[Own page](${address('own.html')})` },
+        { type: 'buttons', id: 'tell', file: `/files/managers/${id}/filed/${sha}/card.html`, actions: [{ name: 'tell', label: 'Tell all', do: { kind: 'send_message', text: 'Tell.\u200b' } }] },
+        { type: 'text', id: 'files', text: `[Own page](${address('own.html')}) [Paper](${address('paper.pdf')})` },
       ],
     },
   });
@@ -83,10 +92,10 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
       if (url.origin === other || /\/answer$/.test(url.pathname) || (url.pathname === '/api/agent-access' && response.request().method() !== 'GET')) answered.push(url.href);
     });
     const lone = await context.newPage();
-    for (const name of ['own.html', 'next.html', 'drawing.svg']) {
+    for (const name of ['own.html', 'next.html']) {
       await lone.goto(server.base + address(name));
-      const body = name.endsWith('svg') ? lone : lone.frameLocator('iframe');
-      await expect(body.locator(name === 'drawing.svg' ? '#title' : 'h1')).toContainText(name === 'next.html' ? 'Next' : 'Ferns');
+      const body = lone.frameLocator('iframe');
+      await expect(body.locator('h1')).toContainText(name === 'next.html' ? 'Next' : 'Ferns');
       if (name === 'own.html') {
         await expect(body.locator('h1')).toHaveCSS('color', 'rgb(1, 2, 3)');
         expect(await body.locator('#own').evaluate((one: HTMLImageElement) => one.naturalWidth)).toBe(1);
@@ -94,13 +103,27 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
         if (runs) await expect(lone.locator('[role=note]')).toBeHidden();
         else await expect(lone.locator('[role=note]')).toHaveText(NOT_RUN);
         await expect(lone).toHaveTitle('Ferns');
+        // Each press stays in the page, with each button and key. A link in the page works.
+        await body.locator('#tab').click();
+        await expect(body.locator('#second')).toHaveCSS('color', 'rgb(4, 5, 6)');
+        const presses: Parameters<Locator['click']>[0][] = [{ button: 'middle' }, { modifiers: ['Alt'] }, { modifiers: ['Control'] }, {}];
+        for (const press of presses)
+          for (const link of !runs ? ['#site'] : press?.button || press?.modifiers?.includes('Alt') ? ['#site', '#late', '#open', '#shut'] : ['#site', '#late', '#open'])
+            await body.locator(link).click({ ...press, position: { x: 5, y: 5 } });
+        await expect(body.locator('h1')).toBeVisible();
       }
       if (name === 'next.html') await expect(lone.locator('[role=note]')).toHaveText(runs ? LEFT_OUT : NOT_RUN);
       // A closed page makes no calls.
-      if (runs) expect(await body.locator('body, svg').first().evaluate(() => typeof RTCPeerConnection)).toBe(name === 'drawing.svg' ? 'function' : 'undefined');
+      if (runs) expect(await body.locator('body').evaluate(() => typeof RTCPeerConnection)).toBe('undefined');
       await lone.waitForTimeout(name === 'next.html' ? 1500 : 300);
       expect(lone.url()).toBe(server.base + address(name));
     }
+
+    // Another file that can hold a link opens as text, or it is a download.
+    await lone.goto(server.base + address('drawing.svg'));
+    await expect(lone.locator('body')).toContainText('<svg');
+    const paper = await context.request.get(server.base + address('paper.pdf'));
+    expect(paper.headers()['content-disposition']).toMatch(/^attachment/);
 
     const page = await openPage(context, server, `#/workspace/manager/${id}`, '[data-manager-workspace]');
     const block = page.locator('[data-own-buttons]').first();
@@ -113,6 +136,8 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     const box = page.locator('[data-action-box]');
     await inside.locator('#go').click();
     await expect(box).toContainText('Tell all?');
+    // The box shows all that goes to the agent, with a code for each character that nobody sees.
+    await expect(box.locator('dd')).toHaveText('Tell.[U+200B]\n\n(Button: Tell all)');
     await page.keyboard.press('Escape');
     await expect(box).toHaveCount(0);
     const link = page.locator('dialog[data-outside-link]');
@@ -129,9 +154,21 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await file.locator('#site').click();
     await expect(link).toContainText(`${other}/link?all=words`);
     await link.getByRole('button', { name: 'Cancel' }).click();
+    await expect(link).toBeHidden();
+    // A link that the page keeps for itself opens nothing. The second press of a double press does nothing.
+    if (runs) await file.locator('#kept').click();
+    await file.locator('#site').click();
+    await link.locator('form').evaluate((form: HTMLFormElement) => form.requestSubmit());
+    await expect(link).toContainText(`${other}/link?all=words`);
+    await expect(link.getByRole('button', { name: 'Open' })).toBeDisabled();
+    await expect(link.getByRole('button', { name: 'Open' })).toBeEnabled();
+    await link.getByRole('button', { name: 'Cancel' }).click();
+    await expect(link).toBeHidden();
     await file.locator('#next').click();
     await expect(page.frameLocator('iframe[data-file-preview-html]').last().frameLocator('iframe').locator('h1')).toHaveText('Next');
     await page.waitForTimeout(1500);
+    await page.goto(`${server.base}/#/preview?source=manager&manager=${id}&path=artifacts%2Fpaper.pdf`);
+    await expect(page.getByRole('link', { name: 'Download paper.pdf' })).toBeVisible();
 
     expect(answered).toEqual([]);
     expect(heard).toEqual([]);

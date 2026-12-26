@@ -3,13 +3,8 @@ import { posix } from 'node:path';
 import { address_names, file_address } from '../files/cli/links.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { current_manager_id, previous_manager_id } from '../managers/id_replacements.ts';
+import type { PageWriter, Writers } from './contracts.ts';
 import { has_full_access } from './index.ts';
-
-/** The agent whose folder holds a page. */
-export interface PageWriter {
-  readonly kind: 'ticket' | 'manager' | 'chief';
-  readonly id: string;
-}
 
 /** A name of a file, with the agent whose folder holds it. */
 export interface NamedPlace {
@@ -81,6 +76,13 @@ function keys_of(identity: string): string[] {
   ];
 }
 
+/** Whether this home has the agent. */
+const is_known = (sql: ReadSql, { kind, id }: PageWriter): boolean =>
+  kind === 'chief' ||
+  (kind === 'ticket'
+    ? sql.get('SELECT 1 FROM tickets WHERE id=?', [id])
+    : sql.get('SELECT 1 FROM managers WHERE id=?', [current_manager_id(sql, id)])) !== undefined;
+
 export class PageAccess {
   /**
    * For whom each conversation was made. That never changes, so each one is read one time: the
@@ -92,12 +94,12 @@ export class PageAccess {
    * Whether a page is closed: a program that worked for one of its writers asks first now. `null` is
    * a writer that nobody knows.
    */
-  asks_first(sql: ReadSql, writers: readonly (PageWriter | null)[]): boolean {
+  asks_first(sql: ReadSql, writers_of: () => Writers): boolean {
     const programs = programs_that_ask(sql);
     if (!programs.length) return false;
     const wanted = new Set<string>();
-    for (const writer of writers) {
-      if (writer === null) return true;
+    for (const writer of writers_of()) {
+      if (writer === null || !is_known(sql, writer)) return true;
       wanted.add(key_of(writer));
       if (writer.kind !== 'manager') continue;
       // An old conversation can hold the earlier ID of its Manager.

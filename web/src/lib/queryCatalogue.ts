@@ -287,5 +287,9 @@ export const queries = {
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["connection-dangerous-mode"], "/api/connections/dangerous-mode"),
   agentAccess: () =>
     jsonQuery<import("../../../server/agent_access/contracts").AgentAccessResponse>(["agent-access"], "/api/agent-access"),
-  agentAsksFirst: () => jsonQuery<{ asks_first: boolean; version: string }>(["agent-asks-first"], "/api/agent-access/asks-first")
+  // Each start asks again, because the answer can change while the app is closed.
+  agentAsksFirst: () => ({
+    ...jsonQuery<{ asks_first: boolean; version: string }>(["agent-asks-first"], "/api/agent-access/asks-first"),
+    meta: { resourceBody: true, savedForNextLaunch: false }
+  })
 };

@@ -16,6 +16,7 @@ const WITHOUT_SCRIPTS = read('./without_scripts.js');
 /** Our scripts in the frame, before the HTML of the writer. */
 const OURS = [
   './says_left_out.js',
+  './stays_here.js',
   '../../../web/src/lib/proposalCard/insideFrame.js',
   '../../../assets/htmlStaysStill.js',
   '../../../assets/htmlAnswers.js',

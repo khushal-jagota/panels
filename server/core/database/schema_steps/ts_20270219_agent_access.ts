@@ -34,7 +34,11 @@ export const agent_access_step: SchemaStepBody = {
         `INSERT INTO agent_access(program,access,changed_at) SELECT '${program}','full',changed_at FROM dangerous_mode WHERE enabled=1`,
       );
     tx.run('DROP TABLE dangerous_mode');
-    // The other agents whose file a page of a Manager shows, as JSON.
-    tx.run('ALTER TABLE manager_page_html ADD COLUMN writers TEXT');
+    // The agent that wrote a content into the folder of another agent, as JSON.
+    tx.run(
+      'CREATE TABLE file_writers (folder TEXT NOT NULL, content_id TEXT NOT NULL, byte_count INTEGER NOT NULL, writer TEXT NOT NULL, PRIMARY KEY(folder,content_id,writer)) WITHOUT ROWID',
+    );
+    // Each open of a file asks which programs worked here.
+    tx.run('CREATE INDEX idx_conversations_backend_key ON conversations(backend_key)');
   },
 };

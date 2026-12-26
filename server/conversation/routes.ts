@@ -16,7 +16,7 @@ import type { Database } from '../core/database/contracts.ts';
 import { sendFile } from '../core/http/static.ts';
 import { preview_missing } from '../files/chat_previews.ts';
 import { a_program_asks_first } from '../agent_access/pages.ts';
-import { close_file } from '../files/closed_page/file.ts';
+import { close_file, is_text } from '../files/closed_page/file.ts';
 import { send_closed_page } from '../files/closed_page/index.ts';
 import { send_sealed_page } from '../files/sealed_page.ts';
 import { SEALED_PAGE_QUERY } from './logic/file_address.ts';
@@ -495,7 +495,7 @@ export function createConversationRoutes(
               : send_sealed_page(reply, createReadStream(path, { encoding: 'utf8' }));
           const may_load = !closed || close_file(request, reply, path, media_type);
           if (!may_load) throw new HttpError(404, 'this playlist opens as text only');
-          if (closed && /mpegurl/i.test(media_type)) media_type = 'text/plain';
+          if (closed && is_text(request, media_type)) media_type = 'text/plain';
           // The plain address is the download. The sender names the type, and HTML, XML and SVG can run
           // scripts, so none may run with the login of the User there.
           if (/html|xml/i.test(media_type) && !closed)

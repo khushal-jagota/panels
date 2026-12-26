@@ -52,8 +52,7 @@
   const typeOf = getter(Node, "nodeType");
   const closestTo = (target, selector) => (target && target !== window && typeOf(target) === 1 ? apply(closest, target, [selector]) : null);
   const buttonOf = (event) => closestTo(apply(targetOf, event, [])[0], "[data-panels]");
-  const eventTarget = getter(Event, "target");
-  const linkOf = (event) => closestTo(eventTarget(event), "a[href]");
+  const linkOf = (event) => closestTo(apply(targetOf, event, [])[0], "a[href], area[href]");
   const wordsOn = (button) => { try { return wordsOf(button); } catch { return ""; } };
   let downOn = null;
   let downOnLink = null;
@@ -76,10 +75,12 @@
   addEventListener("click", (event) => {
     const link = event.defaultPrevented ? null : linkOf(event);
     const href = link && apply(getAttribute, link, ["href"]);
-    if (!link || !isForPage(href)) return;
+    const isInside = link && /^#(?!\/)/.test(href);
+    // A closed page follows a link in itself (`stays_here.js`).
+    if (!link || !isForPage(href) || (isInside && isClosed)) return;
     event.preventDefault();
-    if (/^#(?!\/)/.test(href)) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
-    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href: isClosed && !href.startsWith("#") ? absolute(href) : href, direct: isDirect(event, link, downOnLink) });
+    if (isInside) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
+    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href: isClosed && home !== null && !href.startsWith("#") ? absolute(href) : href, direct: isDirect(event, link, downOnLink) });
   });
   if (home !== null) return;
 
@@ -95,6 +96,7 @@
     });
     // A link or a form in the button does nothing more.
     apply(preventDefault, event, []);
+    event.preventDefault();
   }, true);
 
   // The height, so that the card has no second scroll. HTML that measures its own window can grow

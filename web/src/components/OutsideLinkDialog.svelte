@@ -11,16 +11,22 @@
   let address = $state("");
   const site = $derived(address && new URL(address).host);
   const left = $derived(address.length - SHOWN_CHARACTERS);
+  /** A person has time to read the address first. */
+  let isReady = $state(false);
   $effect(() => {
     const asked = outsideLink.address;
     if (asked === null) return;
+    isReady = false;
+    const wait = setTimeout(() => { isReady = true; }, 1000);
     untrack(() => { address = asked; openDialog(dialog, { away: POP_AWAY }); });
+    return () => clearTimeout(wait);
   });
   function close(): void {
     outsideLink.close();
     void closeDialog(dialog, { away: POP_AWAY });
   }
   function open(): void {
+    if (!isReady) return;
     window.open(address, "_blank", "noopener,noreferrer");
     close();
   }
@@ -30,7 +36,7 @@
   <form method="dialog" onsubmit={(event) => { event.preventDefault(); open(); }}>
     <h2 id={heading}>Open {site}?</h2>
     <p class="address">{address.slice(0, SHOWN_CHARACTERS)}{#if left > 0}<span> and {left} more {left === 1 ? "character" : "characters"}</span>{/if}</p>
-    <footer><Button variant="ghost" onclick={close}>Cancel</Button><Button type="submit" variant="primary">Open</Button></footer>
+    <footer><Button variant="ghost" onclick={close}>Cancel</Button><Button type="submit" variant="primary" disabled={!isReady}>Open</Button></footer>
   </form>
 </dialog>
 

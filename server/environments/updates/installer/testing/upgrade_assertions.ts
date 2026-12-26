@@ -2062,6 +2062,9 @@ const assertions: Record<string, UpgradeAssertion> = {
         ),
         changed: sql.all('SELECT DISTINCT changed_at FROM agent_access'),
         old: sql.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'"),
+        writers: sql.get(
+          "SELECT group_concat(name) AS columns FROM pragma_table_info('file_writers')",
+        ),
       }),
       expected: {
         access: BUILT_IN_MANIFESTS.map(({ driver_kind, manifest: { access } }) => {
@@ -2074,6 +2077,7 @@ const assertions: Record<string, UpgradeAssertion> = {
         ).map(({ driver_kind }) => driver_kind),
         changed: on ? [{ changed_at: 7 }] : [],
         old: undefined,
+        writers: { columns: 'folder,content_id,byte_count,writer' },
       },
     };
   },

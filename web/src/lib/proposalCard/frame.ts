@@ -83,6 +83,8 @@ export type FrameAct = {
   /** True only if a pointer went down and up on this button. Enter, Space and a label can come from
    *  a focus that the HTML moved, so an action that creates or sends something asks first. */
   direct: boolean;
+  /** The page of an agent that asks first. The page around the frame says it. */
+  closed?: boolean;
   /** The place of the button in the frame. */
   at: { left: number; top: number; width: number; height: number };
 };

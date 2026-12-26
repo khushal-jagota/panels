@@ -14,6 +14,13 @@ test('a command that opens a preview says what the preview can do', () => {
     '/home/me/.local/bin/panels preview register --port 4000',
     '"/home/me/Regular Staff/panels" "preview" register --port 4000',
     'cd app && PORT=1 panels preview \\\n  register --port 4000',
+    'port=`panels preview prepare`',
+    'echo "$(panels preview prepare)"',
+    '["panels","preview","prepare"]',
+    '["bash","-lc","cd app && panels preview prepare"]',
+    'panels --name "a b" preview prepare',
+    `bash -lc "panels --name 'a b' preview prepare"`,
+    'pan""els preview pre\\pare',
     plain_command(`/bin/zsh -lc '${register}'`),
     plain_command(`/bin/bash -lc "cd app && '/opt/panels' preview register"`),
   ])
@@ -26,6 +33,8 @@ test('a command that opens a preview says what the preview can do', () => {
     'panels page preview',
     'panels preview show; npm run prepare',
     'panels ticket list --json',
+    'panels ticket propose --message "The preview is ready to register"',
+    '[ -f preview ] && npm run prepare',
   ])
     expect(command_note(command), String(command)).toBeNull();
 });
