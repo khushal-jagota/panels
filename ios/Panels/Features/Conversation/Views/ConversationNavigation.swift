@@ -54,6 +54,15 @@ struct MeasuresHomeBar: ViewModifier {
         entries = entries.filter { $0.value.model != nil }
         entries[owner] = Entry(model, speech)
     }
+    /// The reader's place in each owner's chat. The page and the full conversation can have different
+    /// models when the iPhone Duo opens or closes.
+    @ObservationIgnored private var places: [ConversationOwner: ConversationThreadPlace] = [:]
+    func place(for owner: ConversationOwner) -> ConversationThreadPlace {
+        if let place = places[owner] { return place }
+        let place = ConversationThreadPlace()
+        places[owner] = place
+        return place
+    }
     func model(for owner: ConversationOwner) -> ConversationModel? { entries[owner]?.model }
     func speech(for owner: ConversationOwner) -> VoiceRecorder? { entries[owner]?.speech }
 }
@@ -86,6 +95,10 @@ struct ConversationNavigation: ViewModifier {
     @State private var speech = VoiceRecorder()
     /// The chat is open inside this page, on an opened iPhone Duo.
     private var chatOpen: Bool { pageVisible && frame?.openChat == owner }
+    /// The place of this page's chat in the path. The chat stays under a file that covers it, so Back
+    /// returns to the same messages.
+    @State private var chatAt: Int?
+    private var chatShown: Bool { chatOpen || chatAt.map { frame?.chats[$0] == owner } == true }
 
     @ViewBuilder func body(content: Content) -> some View {
         if let textEntry { navigation(content: content, textEntry: textEntry) }
@@ -94,14 +107,15 @@ struct ConversationNavigation: ViewModifier {
 
     private func navigation(content: Content, textEntry: ScreenTextEntryContext) -> some View {
         content
-            .accessibilityHidden(chatOpen)
+            .accessibilityHidden(chatShown)
             .overlay {
-                if chatOpen {
-                    ConversationInPage(owner: owner, model: model)
+                if chatShown {
+                    ConversationInPage(owner: owner, model: model, visible: pageVisible)
                         .transition(reduceMotion ? .identity : .modifier(active: OpensUp(shown: 0), identity: OpensUp(shown: 1)))
                 }
             }
-            .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: chatOpen)
+            .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: chatShown)
+            .onChange(of: chatOpen, initial: true) { _, open in if open { chatAt = frame?.openChatAt } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if pageVisible {
                     AfterSidebarClose {
@@ -147,6 +161,8 @@ private struct OpensUp: ViewModifier, @preconcurrency Animatable {
 private struct ConversationInPage: View {
     let owner: ConversationOwner
     let model: ConversationModel
+    /// False while another page covers this one.
+    let visible: Bool
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var scrolledFromTop: CGFloat = 0
@@ -160,7 +176,7 @@ private struct ConversationInPage: View {
                     .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter).besideWidth(true)
             }
-            ConversationThread(model: model, owner: owner, readOnly: archived, active: scenePhase == .active && !store.contentCovered,
+            ConversationThread(model: model, owner: owner, readOnly: archived, active: visible && scenePhase == .active && !store.contentCovered,
                                scrolledFromTop: $scrolledFromTop)
                 .besideWidth(true)
                 .overlay(alignment: .top) { ConversationTopFade(underBar: false, scrolledFromTop: scrolledFromTop, ground: PanelsTheme.Web.surface) }

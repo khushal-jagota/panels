@@ -169,6 +169,7 @@ struct SidebarGrip: View {
     let resize: (CGFloat) -> Void
     let ended: () -> Void
     @State private var start: CGFloat?
+    @GestureState private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -178,12 +179,14 @@ struct SidebarGrip: View {
             .frame(width: 24).frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .updating($dragging) { _, dragging, _ in dragging = true }
                 .onChanged { drag in
                     let from = start ?? width
                     if start == nil { start = from; Haptics.prepare(.snap) }
                     resize(SidebarWidth.dragged(to: from + drag.translation.width))
-                }
-                .onEnded { _ in start = nil; ended() })
+                })
+            // A cancelled gesture never calls onEnded.
+            .onChange(of: dragging) { _, dragging in if !dragging { start = nil; ended() } }
             .accessibilityElement()
             .accessibilityLabel("Sidebar width")
             .accessibilityValue(width == SidebarWidth.faces ? "Only faces" : "\(Int(width)) points")

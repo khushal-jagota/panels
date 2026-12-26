@@ -27,7 +27,6 @@ struct ConversationTailWaits {
     let composer: ComposerDraft
     /// Credential card values are held in memory only and never saved with the conversation.
     @ObservationIgnored let credentialDrafts = CredentialRequestDrafts()
-    @ObservationIgnored let threadPlace = ConversationThreadPlace()
     init(outbox: Outbox = .shared, imageWorkStarted: @escaping @Sendable () -> Void = {}) {
         self.outbox = outbox
         composer = ComposerDraft(store: outbox.store, imageWorkStarted: imageWorkStarted)

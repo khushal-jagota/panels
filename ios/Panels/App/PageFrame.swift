@@ -5,8 +5,12 @@ import UIKit
 @MainActor @Observable final class PageFrame {
     /// The Sidebar stays beside the page.
     private(set) var beside = false
+    /// The chats that are open inside their pages, by their place in the path.
+    var chats: [Int: ConversationOwner] = [:]
+    /// The place of the chat on the top page.
+    var openChatAt: Int?
     /// The owner of the chat that is open inside the top page.
-    var openChat: ConversationOwner?
+    var openChat: ConversationOwner? { openChatAt.flatMap { chats[$0] } }
     @ObservationIgnored var closeChat: () -> Void = {}
     /// Opens a Manager or The Boss as the Sidebar does.
     @ObservationIgnored var select: (AppDestination) -> Void = { _ in }

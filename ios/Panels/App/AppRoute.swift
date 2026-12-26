@@ -99,6 +99,15 @@ struct ChatInPage {
         return !linked || current(owner) == .some(id)
     }
 
+    /// Every open chat, by its place in the path. A page can cover its owner's page and that chat.
+    func all(_ path: [AppRoute]) -> [Int: ConversationOwner] {
+        var chats: [Int: ConversationOwner] = [:]
+        for index in path.indices where sits(at: index, in: path) {
+            if case .conversation(let owner, _, _) = path[index] { chats[index] = owner }
+        }
+        return chats
+    }
+
     /// The owner of the open chat on the top page.
     func open(_ path: [AppRoute]) -> ConversationOwner? {
         guard let last = path.indices.last, sits(at: last, in: path), case .conversation(let owner, _, _) = path[last] else { return nil }
@@ -133,6 +142,11 @@ extension AppDestination {
 }
 
 extension AppRoute {
+    /// A chat that its owner's page opened, and not a link.
+    var asOwnChat: AppRoute {
+        if case .conversation(let owner, let id, true) = self { .conversation(owner: owner, id: id, linked: false) } else { self }
+    }
+
     /// The owner of the message field on this page.
     var conversationOwner: ConversationOwner? {
         switch self {

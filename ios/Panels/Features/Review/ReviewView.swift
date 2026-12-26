@@ -141,7 +141,7 @@ struct ReviewView: View {
                 .accessibilityIdentifier(route.identifier)
             }
             if let skip { skipButton(textEntry, skip: skip, locked: locked) }
-            if !barAtSide { actionsButton(textEntry).labelStyle(.iconOnly).frame(width: 44, height: 44) }
+            if !barAtSide { actionsButton(textEntry) }
         }
     }
     @ViewBuilder private func actionsButton(_ textEntry: ScreenTextEntryContext) -> some View {
@@ -150,7 +150,10 @@ struct ReviewView: View {
             Button {
                 textEntry.endEditing()
                 actionItem = item
-            } label: { Label(title, systemImage: "ellipsis") }
+            } label: {
+                if barAtSide { Label(title, systemImage: "ellipsis") }
+                else { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+            }
             .foregroundStyle(PanelsTheme.Web.text)
             .accessibilityLabel(title)
             .accessibilityIdentifier("review.actions")

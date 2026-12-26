@@ -32,7 +32,7 @@ struct AppShell: View {
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
     private var beside: Bool { PageFrame.fits(idiom: UIDevice.current.userInterfaceIdiom, width: widthClass, height: heightClass) }
     private var chats: ChatInPage { ChatInPage(root: destination, current: { [store] in store.currentConversationID($0) }) }
-    private var openChat: ConversationOwner? { beside ? chats.open(currentPath) : nil }
+    private var openChats: [Int: ConversationOwner] { beside ? chats.all(currentPath) : [:] }
     private var reviewQueue: ResourceHandle<ReviewQueueResponse> { store.reviewQueueResource }
 
     private var cardRequests: [SidebarCard] {
@@ -111,7 +111,7 @@ struct AppShell: View {
                 frame.setBeside(beside)
                 if beside { sidebar.reset() }
             }
-            .onChange(of: openChat, initial: true) { _, owner in frame.openChat = owner }
+            .onChange(of: OpenChats(all: openChats, last: currentPath.indices.last), initial: true) { _, open in show(open) }
             .onChange(of: width, initial: true) { _, width in
                 sidebarWidth = width
                 sidebar.fit(width: width)
@@ -207,7 +207,7 @@ struct AppShell: View {
         // Khushal chose that a destination change gives a selection haptic, and that pushes and
         // back navigation give a light impact. One observer, because Settings and a notification
         // change both at once.
-        .onChange(of: ShownPage(destination: destination, path: currentPath)) { old, new in
+        .onChange(of: ShownPage(destination: destination, path: currentPath.map(\.asOwnChat))) { old, new in
             Haptics.play(old.destination != new.destination ? .selection : .tap)
         }
         .onChange(of: LocalStore.server(store.baseURL)) { _, _ in
@@ -297,6 +297,18 @@ struct AppShell: View {
     }
 
     // MARK: Beside the page
+
+    private func show(_ open: OpenChats) {
+        frame.chats = open.all
+        if let last = open.last, open.all[last] != nil {
+            frame.openChatAt = last
+            // A chat from a link is now the page's own chat, and it stays that when a new conversation starts.
+            let own = currentPath[last].asOwnChat
+            if currentPath[last] != own { paths[destination]?[last] = own }
+        } else {
+            frame.openChatAt = nil
+        }
+    }
 
     /// The Ticket of the page on screen.
     private var openTicketID: String? {
@@ -417,7 +429,7 @@ struct AppShell: View {
         if next == .review {
             reviewSession.showSummary()
             paths[.review] = []
-        } else if beside {
+        } else if frame.beside {
             // A Worker has no Back beside the Sidebar, so its Manager's card opens the Manager's page.
             paths[next] = []
         }
@@ -448,6 +460,11 @@ struct AppShell: View {
         [store.baseURL.absoluteString, String(reviewQueue.entry.publication), String(reviewQueue.isStale),
          store.view?.contentVersion ?? "", savedReviewWork.key.map { "\($0.server):\($0.revision)" } ?? "",
          String(store.followsChanges), String(store.connectionSession), store.archives.leaving.sorted().joined()]
+    }
+
+    private struct OpenChats: Equatable {
+        let all: [Int: ConversationOwner]
+        let last: Int?
     }
 
     private struct ShownPage: Equatable {

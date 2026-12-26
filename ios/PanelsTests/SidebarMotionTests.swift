@@ -79,6 +79,7 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(review.pages([.ticket("a"), chat]), [.ticket("a")])
         XCTAssertEqual(review.open([.ticket("a"), chat]), .ticket("a"))
         XCTAssertNil(review.open([.ticket("a"), chat, file]), "The file covers the chat")
+        XCTAssertEqual(review.all([.ticket("a"), chat, file]), [1: .ticket("a")], "The chat stays under the file")
         XCTAssertEqual(ChatInPage(root: .chief, current: { _ in .some("now") }).pages([boss]), [], "The chat of the destination itself")
         XCTAssertEqual(ChatInPage(root: .chief, current: { _ in .some("new") }).pages([boss]), [boss], "An older conversation is a page")
         XCTAssertEqual(review.pages([boss]), [boss], "A chat away from its page is a page")
