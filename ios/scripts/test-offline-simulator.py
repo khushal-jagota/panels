@@ -405,7 +405,7 @@ def main() -> int:
             "Read [Migration verification]"
             "(/files/tickets/t_8rmd1ebk/artifacts/migration-verification.txt) before approval."
             "\n\n[HTML preview](/files/tickets/t_8rmd1ebk/artifacts/merge-preview.html)"
-            "\n\n[Review photo](/files/tickets/t_8rmd1ebk/artifacts/review-photo.png)"
+            "\n\n![Review photo](/files/tickets/t_8rmd1ebk/artifacts/review-photo.png)"
             "\n\n[Ticket notes](/files/tickets/t_8rmd1ebk/artifacts/ticket-notes.md)"
         )
     lock = threading.RLock()

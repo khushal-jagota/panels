@@ -144,10 +144,7 @@ final class TextSelectionTests: XCTestCase {
         notes.tap()
         closeAttachment("notes.json")
 
-        // The square photo follows the file link. Tap its visible part above the reply box.
-        let photoY = notes.frame.maxY + card.frame.width / 4 - card.frame.minY
-        card.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: card.frame.width / 2, dy: photoY)).tap()
+        app.descendants(matching: .any).matching(identifier: "picture").matching(NSPredicate(format: "label == %@", "Open photo.png")).firstMatch.tap()
         closeAttachment("photo.png")
 
         // Open this same Ticket from the message card before the conversation visit.
