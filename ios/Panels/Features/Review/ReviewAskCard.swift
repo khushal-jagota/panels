@@ -255,8 +255,8 @@ struct AgentAskForm: View {
         }
     }
 
-    @ViewBuilder private func requestText<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        if review { content() }
+    @ViewBuilder private func requestText<Content: View>(whole: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        if review || whole { content() }
         else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4, content: content)
@@ -346,7 +346,8 @@ struct AgentAskForm: View {
                 ConnectSheet($0, store: store, onConnected: { connected = true }).environment(\.isEnabled, true)
             }
         } else {
-            requestText {
+            // The card itself scrolls at these sizes. A second scroll in it would hide who gets the request.
+            requestText(whole: typeSize.isAccessibilitySize) {
                 Text(permission.title).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
                     .fixedSize(horizontal: false, vertical: true)
                 if let line = permission.detail {
