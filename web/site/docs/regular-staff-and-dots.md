@@ -18,7 +18,7 @@ It can build software too, also on your own computer if you connect it. It comes
 
 ## You choose where the work stops
 
-Regular Staff can look after your mail and your days too. You [[Connections|connect your accounts]], ask [[The Boss]] for a Manager, and correct its first answers. [[Let a Manager run on its own]] shows how it then goes on without you. The bigger the work, the more the steps help.
+Regular Staff can look after your mail and your days too. You [[Connections|connect your accounts]], ask [[The Boss]] for a Manager, and correct its first answers. [[How Regular Staff becomes more autonomous over time]] shows how it then goes on without you. The bigger the work, the more the steps help.
 
 In a project, you want to see the right things before the work goes further.
 

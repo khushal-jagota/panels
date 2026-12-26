@@ -4,11 +4,10 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 
 - Start here (https://regularstaff.com/docs/): AI agents that work for you like regular staff, and where to go first.
 - What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): AI agents that work for you like regular staff, for code, mail and any other work.
-- Less to keep in your head (https://regularstaff.com/docs/less-to-keep-in-your-head): How Regular Staff is designed, shown on one day with many agents.
-- It learns how you work (https://regularstaff.com/docs/it-learns-how-you-work): You do not have to teach it first. Your Manager works out how you like things, and keeps it.
+- How Regular Staff reduces cognitive load (https://regularstaff.com/docs/how-regular-staff-reduces-cognitive-load): How Regular Staff is designed, shown on one day with many agents.
+- How Regular Staff becomes more autonomous over time (https://regularstaff.com/docs/how-regular-staff-becomes-more-autonomous-over-time): It learns how you like things, so you can leave more to it, from a little help to a whole line of work.
 - You choose how much you see (https://regularstaff.com/docs/you-choose-how-much-you-see): See how each thing is done, see only the result, or let others check it and hear only what needs you.
 - Connections (https://regularstaff.com/docs/connections): Your staff can do what you do on your computer and in your accounts, or only the part that you allow.
-- Let a Manager run on its own (https://regularstaff.com/docs/let-a-manager-run-on-its-own): From a little help to a factory. Set it up today, or let your Manager get there with time.
 - Install it (https://regularstaff.com/docs/install-it): On a Mac, download the app and press Set up. You need no terminal.
 - Your first piece of work (https://regularstaff.com/docs/your-first-piece-of-work): Give your agents one small real task, ask to see the plan, and answer what comes back.
 - Who does what (https://regularstaff.com/docs/who-does-what): You, The Boss, Managers and Workers: who does which part, and whom to write to.
@@ -81,14 +80,13 @@ AI agents can work for you much like regular staff, and Regular Staff is the app
 
 It can also start the work without you, such as the answers to your mail each morning. You choose how much you see: how it is done, only the result, or only what needs you. We believe that you can run about five times as many agents this way, and read less.
 
-## The idea, in six lines
+## The idea, in five lines
 
 - **Agents can work for you like staff.** One gives out the work, others do it, and you say what you want. What Regular Staff is
-- **You hold less in your head.** The app keeps the list of who does what and what waits for you. Less to keep in your head
-- **It learns how you work.** You do not have to teach it first, and you say a thing once. It learns how you work
+- **You hold less in your head.** The app keeps the list of who does what and what waits for you. How Regular Staff reduces cognitive load
+- **It needs you less over time.** It learns how you like things, from a little help to a whole line of work that runs without you. How Regular Staff becomes more autonomous over time
 - **You choose how much you see.** Each plan, only the result, or only what needs you. You choose how much you see
 - **It can do what you can do.** Connect your mail, your calendar and your other tools, and decide how much your staff can do there. Connections
-- **It can run without you.** Set up one kind of work like a factory, or let your Manager get there with time. Let a Manager run on its own
 
 ## Begin
 
@@ -134,11 +132,11 @@ An agent in a chat waits for you. You ask, you check what it made, and tomorrow 
 
 - **It runs the agents that you already use.** It is not a new AI. Claude Code, Codex and others work on your own computer, with your own account. See AI accounts.
 - **There is staff for every task.** You tell The Boss what you want. A Manager looks after a line of work, and a Worker does one piece of it. It can be code, mail, a trip or a product launch. See Who does what.
-- **You hold less in your head.** The app keeps the list of who does what. Agents are told to write to you only when you must decide or do something, and all of that is in one place. See Less to keep in your head.
-- **It learns how you work.** You do not have to teach it first. What you correct stays with your Manager, and the next piece of work begins there. See It learns how you work.
+- **You hold less in your head.** The app keeps the list of who does what. Agents are told to write to you only when you must decide or do something, and all of that is in one place. See How Regular Staff reduces cognitive load.
+- **It becomes more autonomous over time.** You do not have to teach it first. What you correct stays with your Manager, and the next piece of work begins there, so you can leave more and more to it. See How Regular Staff becomes more autonomous over time.
 - **You choose how much you see.** Work moves in a few plain steps. You look at the plan, only at the result, or let a Manager or another agent check it. See You choose how much you see.
 - **It can do what you can do.** Connect your mail, your calendar and your other tools once, and your staff can use them, as far as you allow. See Connections.
-- **It can run without you.** Work starts at the time that you name, or when something happens, and a Manager takes it to the end. See Let a Manager run on its own.
+- **It can start without you.** Work begins at the time that you name, or when something happens, and a Manager takes it to the end. See Schedules.
 - **You can be anywhere.** Your staff can work on more than one computer, and you can answer from a browser or your iPhone. See More machines.
 
 ## How it goes, on one example
@@ -170,11 +168,13 @@ Install it, and then choose Your first piece of work. For code, a package has th
 
 ---
 
-# Less to keep in your head
+# How Regular Staff reduces cognitive load
 
-Address: https://regularstaff.com/docs/less-to-keep-in-your-head
+Address: https://regularstaff.com/docs/how-regular-staff-reduces-cognitive-load
 
-One agent is easy to follow. With twenty, you start to carry a list in your head: who does what, what waits for you, what you already read. Regular Staff is designed to carry that list for you.
+Cognitive load is what you have to hold in your head while you work. Regular Staff is designed to hold it for you.
+
+One agent is easy to follow. With twenty, you start to carry a list in your head: who does what, what waits for you, what you already read. Regular Staff carries that list.
 
 Here is one day with many agents, and what we decided for each moment.
 
@@ -229,17 +229,19 @@ Picture: Three shop windows in a proposal. A person tries "At sea" and "Night tr
 
 ---
 
-# It learns how you work
+# How Regular Staff becomes more autonomous over time
 
-Address: https://regularstaff.com/docs/it-learns-how-you-work
+Address: https://regularstaff.com/docs/how-regular-staff-becomes-more-autonomous-over-time
 
-You do not have to teach it first. You say what you want, and over time your Manager works out how you like it done.
+Your staff learns how you like things, so it needs you less and less. It can start as a little help, and end as a whole line of work that runs without you.
+
+You do not have to teach it first. You say what you want, and your Manager works out the rest with you.
 
 ## Why it matters
 
-You tell an agent that the report must be short. Next week, in another chat, the report is long again, and you say the same thing again. The agent did the work, but remembering how you like it stayed your job.
+You tell an agent that a report must be short. Next week, in another chat, the report is long again, and you say the same thing again. The agent did the work, but remembering how you like it stayed your job.
 
-A good colleague needs to hear it once.
+A good colleague needs to hear it once. After a while, you do not look at that report any more.
 
 ## How your Manager learns
 
@@ -249,18 +251,36 @@ Say that you ask for a report for your team every Friday.
 2. **The Manager writes that down** in its own files, and reads them again each time it starts.
 3. **The next report begins there.** The Manager tells the Worker that writes it, and checks the report against your words before you see it.
 4. **It asks when only you know.** "Two people are on holiday next week. Do they get the report too?" One line from you is enough, and it keeps the answer.
+5. **You let go when you want to.** Soon you change nothing any more. You write: "Check it yourself from now on, and send it."
 
-It also writes down its own lessons, for example that the sales numbers arrive late on Fridays.
+From then on, the report starts each Friday, is checked and goes out. You hear about it when something needs you.
 
-## Think about the idea, or about the way
+## Two ways to get there
 
-You can stay out of how the work is done. Give the Manager the idea, and it finds the way.
+**Let your Manager get there.** That is the way above. You say what you want and correct what is wrong, and you never have to think about how the work is done. It takes a little longer, because the Manager works that out.
 
-You can also steer. Tell it which steps you want, who must check, and what must always come to you. It works that way from then on, and you can change your mind at any time.
+**Set it up today, like a factory.** If you know how you want it, say all of it at once:
+
+> Every Friday at 3, collect what each project finished and what is late. Write one page, with what we need from the team first. Let Codex check the numbers. Show it to me only if a project is more than a week late.
+
+You can tune each part, until almost all of the work runs by itself:
+
+- **When it starts.** At a set time, or when a small script sees something new. See Schedules.
+- **The steps.** Ask the Manager to add one, or to change one that goes wrong again and again. See Stages.
+- **Who checks.** You, the Manager or another agent, for each step. See Reviewers.
+- **What it can use.** Your mail, your calendar and other tools, and what must ask you first. See Connections.
+
+Both ways end at the same place, and you can change from one to the other at any time.
+
+## You can always take it back
+
+The page of the Manager shows where the work stands. To see more again, say so: "Show me each report before it goes out."
+
+Keep the things that are hard to undo, and the ones that only you can judge. Choose what to review helps you to find them. And the computer with your agents must be on when the work starts: Does my computer have to stay on?
 
 ## Where it starts from
 
-A Manager that The Boss makes for you starts with what you asked for, and learns the rest with you. For code, good work follows much the same steps for everybody, so a package has them ready. That is only a start: the Manager from a package learns from you in the same way.
+A Manager that The Boss makes for you starts with what you asked for. For code, good work follows much the same steps for everybody, so a package has them ready. That is only a start: a Manager from a package learns from you in the same way.
 
 What you tell one Manager stays with that Manager. If all of them must know it, tell The Boss to pass it on.
 
@@ -385,63 +405,6 @@ These settings are for connected accounts. For the computer itself, see Permissi
 **Keys**, on the same screen, holds keys that agents and scripts use by name. Permissions says what that protects.
 
 Voice input needs one of them, a Groq key. In **Settings**, **Connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.
-
----
-
-# Let a Manager run on its own
-
-Address: https://regularstaff.com/docs/let-a-manager-run-on-its-own
-
-A Manager can run a whole line of work without you: it starts the work, gives it to Workers, checks what they make, and goes on. You decide how far it goes.
-
-There are two ways to get there. You set it up today, or your Manager gets there with time. Say that you have a small shop, and you answer the same kind of mail every morning. First, connect your mail.
-
-## Set it up today
-
-If you know how you want it, say all of it at once to The Boss:
-
-> Make a Manager for the mail from my customers. Every weekday at 8, write an answer to each new email. If something arrived broken, offer a new one first, and then the money. Check the answers yourself, and let Codex check them too. Show me complaints and refunds above 50 euros.
-
-That is a small factory. Each part of it can be tuned:
-
-- **When it starts.** At a set time, or when a small script sees new mail. See Schedules.
-- **The steps.** "Before you write, look up the order." See Stages.
-- **Who checks.** You, the Manager or another agent, for each step. See Reviewers.
-- **What it can use.** Your mail, your calendar, your shop. See Connections.
-
-If a step goes wrong again and again, ask the Manager to change it. You can go on until almost all of this work runs by itself.
-
-## Or let your Manager get there
-
-If you do not want to think about any of that, start with one sentence:
-
-> Make a Manager for the mail from my customers. Write the answers each morning, and show them to me.
-
-1. **You correct what is wrong.** One answer offers the money back for a broken cup. You write: "Offer a new cup first. Most people want the cup." The Manager keeps that, and the next answers start from it.
-2. **It asks what only you know.** "Two customers want to change an order that is already packed. Is that all right?" One line from you is enough.
-3. **You let go when you want to.** Soon you change nothing in the answers any more. You write: "Check them yourself. Show me only complaints, and questions that are new."
-
-You come to the same place. It takes a little longer, because the Manager works out what you did not set up. It learns how you work says how.
-
-## Let it send
-
-A mail account that you connect asks you before each email goes out. When you trust the work, press **Always allow** on that card. All your agents can then send from this account, so Connections is the place to decide what each account allows.
-
-From here, the morning mail starts, is checked and goes out without you.
-
-## Look when you want to
-
-The page of the Manager shows where the work stands, and you can ask it: "What did customers complain about this week?" To take the work back, write: "Show me each answer again."
-
-## The same for your code
-
-> When a customer reports a fault, start a Worker that finds the cause and repairs it. Check the repair yourself. Show me the finished change before you merge it.
-
-You wake up to a repaired fault that waits for your yes, and not to a report that waits for your time.
-
-## What to keep for yourself
-
-Keep the things that are hard to undo, and the ones that only you can judge. Choose what to review helps you to find them. And the computer with your agents must be on when the work starts: Does my computer have to stay on?
 
 ---
 
@@ -642,7 +605,7 @@ A Manager takes that job from you. It is an agent that looks after one line of w
 
 You talk to a Manager in its own chat. Tell it what the work is for and what matters. When something is not right, say so in your own words: "Too long. Say the price first."
 
-The Manager writes that down, reads it again each time it starts, and checks the next work against it. So over time it works more and more the way you like, and you do not have to teach it first. It learns how you work says more.
+The Manager writes that down, reads it again each time it starts, and checks the next work against it. So over time it works more and more the way you like, and you do not have to teach it first. How Regular Staff becomes more autonomous over time says more.
 
 A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a connected account, and then it updates by itself once a day.
 
@@ -666,7 +629,7 @@ Some results should still come to you. Say which ones, as in "Show me the design
 
 A Manager is an agent, and it can be wrong. For anything that you would hate to get wrong, ask to see it.
 
-You can also go the other way, and let a Manager start the work and finish it without you. Let a Manager run on its own shows how.
+You can also go the other way, and let a Manager start the work and finish it without you. How Regular Staff becomes more autonomous over time shows how.
 
 ## You can always look
 
@@ -1429,7 +1392,7 @@ Address: https://regularstaff.com/docs/packages
 
 You do not set up a package, and you do not need one. You tell The Boss what you want, and for work that goes on, you get a Manager. How that Manager works is all that a package is, and your Manager works it out itself, over time.
 
-If you want to think only about ideas, tell the Manager the idea, and it finds the way. If you want to steer how the work is done, you can do that at any time. It learns how you work shows both.
+If you want to think only about ideas, tell the Manager the idea, and it finds the way. If you want to steer how the work is done, you can do that at any time. How Regular Staff becomes more autonomous over time shows both.
 
 ## Why there is one for coding
 
@@ -2688,7 +2651,7 @@ It can build software too, also on your own computer if you connect it. It comes
 
 ## You choose where the work stops
 
-Regular Staff can look after your mail and your days too. You connect your accounts, ask The Boss for a Manager, and correct its first answers. Let a Manager run on its own shows how it then goes on without you. The bigger the work, the more the steps help.
+Regular Staff can look after your mail and your days too. You connect your accounts, ask The Boss for a Manager, and correct its first answers. How Regular Staff becomes more autonomous over time shows how it then goes on without you. The bigger the work, the more the steps help.
 
 In a project, you want to see the right things before the work goes further.
 
@@ -2737,7 +2700,7 @@ Duet watches your mail and calendar and can [start work before you ask](https://
 
 Choose it if you want help with messages, meetings and admin today, with nothing to set up.
 
-Regular Staff can look after your mail too. You connect it and ask The Boss for a Manager on the first day. The first answers come to you. What you correct, the Manager keeps, and soon it can check the answers for you. Let a Manager run on its own shows it step by step.
+Regular Staff can look after your mail too. You connect it and ask The Boss for a Manager on the first day. The first answers come to you. What you correct, the Manager keeps, and soon it can check the answers for you. How Regular Staff becomes more autonomous over time shows it step by step.
 
 ## One change to your website, in both
 
@@ -3108,7 +3071,7 @@ In Regular Staff, a job comes with its steps, and each has a Reviewer: you, a Ma
 
 ## A bit of everything
 
-You do not need to write code. On the first day, you can connect your mail and tell The Boss: "Make a Manager for my mail. Every morning, write the answers and show them to me." You correct the first ones, and the Manager writes down what you say. Later you let it check them itself. Let a Manager run on its own shows each step.
+You do not need to write code. On the first day, you can connect your mail and tell The Boss: "Make a Manager for my mail. Every morning, write the answers and show them to me." You correct the first ones, and the Manager writes down what you say. Later you let it check them itself. How Regular Staff becomes more autonomous over time shows each step.
 
 Claude desktop can work with your mail and files too, and it is quicker to start: you ask in the chat. The difference is who looks after the work the next morning.
 

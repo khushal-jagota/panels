@@ -5,14 +5,13 @@ AI agents can work for you much like regular staff, and Regular Staff is the app
 
 It can also start the work without you, such as the answers to your mail each morning. You choose how much you see: how it is done, only the result, or only what needs you. We believe that you can run about five times as many agents this way, and read less.
 
-## The idea, in six lines
+## The idea, in five lines
 
 - **Agents can work for you like staff.** One gives out the work, others do it, and you say what you want. [[What Regular Staff is]]
-- **You hold less in your head.** The app keeps the list of who does what and what waits for you. [[Less to keep in your head]]
-- **It learns how you work.** You do not have to teach it first, and you say a thing once. [[It learns how you work]]
+- **You hold less in your head.** The app keeps the list of who does what and what waits for you. [[How Regular Staff reduces cognitive load]]
+- **It needs you less over time.** It learns how you like things, from a little help to a whole line of work that runs without you. [[How Regular Staff becomes more autonomous over time]]
 - **You choose how much you see.** Each plan, only the result, or only what needs you. [[You choose how much you see]]
 - **It can do what you can do.** Connect your mail, your calendar and your other tools, and decide how much your staff can do there. [[Connections]]
-- **It can run without you.** Set up one kind of work like a factory, or let your Manager get there with time. [[Let a Manager run on its own]]
 
 ## Begin
 

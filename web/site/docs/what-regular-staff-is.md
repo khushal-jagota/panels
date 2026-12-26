@@ -17,11 +17,11 @@ An agent in a chat waits for you. You ask, you check what it made, and tomorrow 
 
 - **It runs the agents that you already use.** It is not a new AI. Claude Code, Codex and others work on your own computer, with your own account. See [[AI accounts]].
 - **There is staff for every task.** You tell [[The Boss]] what you want. A [[Managers|Manager]] looks after a line of work, and a [[Workers|Worker]] does one piece of it. It can be code, mail, a trip or a product launch. See [[Who does what]].
-- **You hold less in your head.** The app keeps the list of who does what. Agents are told to write to you only when you must decide or do something, and all of that is in one place. See [[Less to keep in your head]].
-- **It learns how you work.** You do not have to teach it first. What you correct stays with your Manager, and the next piece of work begins there. See [[It learns how you work]].
+- **You hold less in your head.** The app keeps the list of who does what. Agents are told to write to you only when you must decide or do something, and all of that is in one place. See [[How Regular Staff reduces cognitive load]].
+- **It becomes more autonomous over time.** You do not have to teach it first. What you correct stays with your Manager, and the next piece of work begins there, so you can leave more and more to it. See [[How Regular Staff becomes more autonomous over time]].
 - **You choose how much you see.** Work moves in a few plain steps. You look at the plan, only at the result, or let a Manager or another agent check it. See [[You choose how much you see]].
 - **It can do what you can do.** Connect your mail, your calendar and your other tools once, and your staff can use them, as far as you allow. See [[Connections]].
-- **It can run without you.** Work starts at the time that you name, or when something happens, and a Manager takes it to the end. See [[Let a Manager run on its own]].
+- **It can start without you.** Work begins at the time that you name, or when something happens, and a Manager takes it to the end. See [[Schedules]].
 - **You can be anywhere.** Your staff can work on more than one computer, and you can answer from a browser or your [[iPhone]]. See [[More machines]].
 
 ## How it goes, on one example

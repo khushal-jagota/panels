@@ -3,7 +3,7 @@ description: You do not need a package. You tell The Boss what you want, and you
 ---
 You do not set up a package, and you do not need one. You tell [[The Boss]] what you want, and for work that goes on, you get a [[Managers|Manager]]. How that Manager works is all that a package is, and your Manager works it out itself, over time.
 
-If you want to think only about ideas, tell the Manager the idea, and it finds the way. If you want to steer how the work is done, you can do that at any time. [[It learns how you work]] shows both.
+If you want to think only about ideas, tell the Manager the idea, and it finds the way. If you want to steer how the work is done, you can do that at any time. [[How Regular Staff becomes more autonomous over time]] shows both.
 
 ## Why there is one for coding
 

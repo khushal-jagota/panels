@@ -4,7 +4,7 @@
  * and the name of the group in the menu opens it.
  */
 export const GROUPS = [
-  { title: "Start here", pages: ["Start here", "What Regular Staff is", "Less to keep in your head", "It learns how you work", "You choose how much you see", "Connections", "Let a Manager run on its own"] },
+  { title: "Start here", pages: ["Start here", "What Regular Staff is", "How Regular Staff reduces cognitive load", "How Regular Staff becomes more autonomous over time", "You choose how much you see", "Connections"] },
   { title: "Get started", pages: ["Install it", "Your first piece of work"] },
   { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "Workers"] },
   { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Reviewers", "Review", "Talk to an agent", "Projects and code"] },
@@ -46,3 +46,6 @@ export const MENU_TITLES = { "Regular Staff and AI bots": "AI bots", "Regular St
  * plain text. A preview shows them. To publish a page, take its name out of this list.
  */
 export const HELD = ["Several accounts", "Cloud computers", "Self-improving staff"];
+
+/** Pages that got a new name. The website sends the old address to the new one, so old links still work. */
+export const MOVED = { "less-to-keep-in-your-head": "How Regular Staff reduces cognitive load" };

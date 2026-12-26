@@ -9,7 +9,7 @@ Duet watches your mail and calendar and can [start work before you ask](https://
 
 Choose it if you want help with messages, meetings and admin today, with nothing to set up.
 
-Regular Staff can look after your mail too. You [[Connections|connect it]] and ask [[The Boss]] for a Manager on the first day. The first answers come to you. What you correct, the Manager keeps, and soon it can check the answers for you. [[Let a Manager run on its own]] shows it step by step.
+Regular Staff can look after your mail too. You [[Connections|connect it]] and ask [[The Boss]] for a Manager on the first day. The first answers come to you. What you correct, the Manager keeps, and soon it can check the answers for you. [[How Regular Staff becomes more autonomous over time]] shows it step by step.
 
 ## One change to your website, in both
 

@@ -9,7 +9,7 @@ A Manager takes that job from you. It is an agent that looks after one line of w
 
 You talk to a Manager in its own chat. Tell it what the work is for and what matters. When something is not right, say so in your own words: "Too long. Say the price first."
 
-The Manager writes that down, reads it again each time it starts, and checks the next work against it. So over time it works more and more the way you like, and you do not have to teach it first. [[It learns how you work]] says more.
+The Manager writes that down, reads it again each time it starts, and checks the next work against it. So over time it works more and more the way you like, and you do not have to teach it first. [[How Regular Staff becomes more autonomous over time]] says more.
 
 A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a [[Connections|connected account]], and then it updates by itself once a day.
 
@@ -33,7 +33,7 @@ Some results should still come to you. Say which ones, as in "Show me the design
 
 A Manager is an agent, and it can be wrong. For anything that you would hate to get wrong, ask to see it.
 
-You can also go the other way, and let a Manager start the work and finish it without you. [[Let a Manager run on its own]] shows how.
+You can also go the other way, and let a Manager start the work and finish it without you. [[How Regular Staff becomes more autonomous over time]] shows how.
 
 ## You can always look
 

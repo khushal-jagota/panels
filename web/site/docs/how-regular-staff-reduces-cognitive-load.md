@@ -1,7 +1,9 @@
 ---
 description: How Regular Staff is designed, shown on one day with many agents.
 ---
-One agent is easy to follow. With twenty, you start to carry a list in your head: who does what, what waits for you, what you already read. Regular Staff is designed to carry that list for you.
+Cognitive load is what you have to hold in your head while you work. Regular Staff is designed to hold it for you.
+
+One agent is easy to follow. With twenty, you start to carry a list in your head: who does what, what waits for you, what you already read. Regular Staff carries that list.
 
 Here is one day with many agents, and what we decided for each moment.
 
