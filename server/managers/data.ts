@@ -1,5 +1,8 @@
 import { CHIEF_ID, manager_agent_key } from './supervisors.ts';
-import { end_messages_without_conversation } from '../message_delivery/data/messages.ts';
+import {
+  end_messages_without_conversation,
+  keep_waiting_messages,
+} from '../message_delivery/data/messages.ts';
 import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
 import { remove_watches } from '../watches/lifecycle.ts';
 import { readProject } from '../projects/data/index.ts';
@@ -429,6 +432,8 @@ export function archive_manager_rows(
   return_outside_reviews(tx, id, { principal, now });
   pause_schedules(tx, id, 'archived');
   end_manager_agent(tx, id, now);
+  const conversation_id = manager_conversation_id(tx, id);
+  if (conversation_id !== null) keep_waiting_messages(tx, conversation_id, { kind: 'manager', id });
   tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
   apply(tx, 'manager_archive_changed', id, { archived: true, now });
   return read_manager(tx, id).item;
