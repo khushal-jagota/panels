@@ -53,7 +53,7 @@ struct PictureStrip: View {
             if place.wraps {
                 PictureRows { ForEach(shown.indices, id: \.self) { figure(shown[$0], boxes[$0], loads: isNear) } }
             } else if shown.count == 1 { figure(shown[0], boxes[0], loads: isNear) }
-            else { row(shown, boxes) }
+            else { scrolling(shown, boxes) }
         }
         .frame(maxWidth: .infinity, alignment: place.trailing ? .trailing : .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
@@ -67,7 +67,7 @@ struct PictureStrip: View {
         .background { if row == nil { PictureReadingPlace(height: boxes.map(\.height).max() ?? 0) } }
     }
 
-    private func row(_ shown: [StripPicture], _ boxes: [PictureBox]) -> some View {
+    private func scrolling(_ shown: [StripPicture], _ boxes: [PictureBox]) -> some View {
         let clip = column + place.bleed
         let loads = inView ?? PictureBox.loads(boxes, from: 0, clip: clip)
         return ScrollView(.horizontal, showsIndicators: false) {
