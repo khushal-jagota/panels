@@ -67,14 +67,20 @@ export function production_bindings(
   };
 }
 
-/** The usage of every account on this machine, so a new account counts at the next read. */
+/** Of every account on this machine, also a removed one. A new account counts at the next read. */
 async function transcript_directories(host: MachineAdapterHost): Promise<TranscriptDirectory[]> {
-  const accounts = [
-    ...host.drivers,
-    ...host.added_accounts().map(({ program, account_id }) => host.account(program, account_id)),
+  const folders = [
+    ...host.drivers.map(({ instance_id, host: { environment } }) => ({
+      program: instance_id as string,
+      environment,
+    })),
+    ...host.login_folders.usage_folders(),
   ];
   const directories = await Promise.all(
-    accounts.map(async ({ instance_id, transcript_usage, host: { environment } }) => {
+    folders.map(async ({ program, environment }) => {
+      const { instance_id, transcript_usage } = host.drivers.find(
+        (driver) => driver.instance_id === program,
+      )!;
       const source = await transcript_usage?.(environment);
       if (source === undefined) return [];
       const { home_directories, kind, parser_module } = source;

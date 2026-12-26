@@ -1,3 +1,4 @@
+import { removal_notices_step } from './ts_20270217_removal_notices.ts';
 import { agent_accounts_step } from './ts_20270216_agent_accounts.ts';
 import { account_readings_step } from './ts_20270215_account_readings.ts';
 import { ticket_sources_step } from './ts_20261221_ticket_sources.ts';
@@ -276,6 +277,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   waiting_claims_step,
   phone_message_keys_step,
   message_pages_step,
+  removal_notices_step,
   lessons_not_used_step,
 ]);
 

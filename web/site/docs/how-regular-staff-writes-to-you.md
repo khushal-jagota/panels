@@ -5,9 +5,7 @@ You were not there when the work was done. So an agent in Regular Staff first an
 
 ## One question, three answers
 
-> Hey, can you find how I would be able to build an Android app for panels, but I don't have an Android phone. […]
-
-"Panels" is our earlier name. We cut each answer after the sentence that passes 60 words.
+We asked all three how to build an Android app for Regular Staff without an Android phone. "Panels" is our earlier name. We cut each answer after the sentence that passes 60 words.
 
 ### Regular Staff
 
@@ -42,7 +40,6 @@ You were not there when the work was done. So an agent in Regular Staff first an
 
 - **After the yes,** ours says what to build, and why. Codex lists the tools. Claude Code says how, and then what it tested.
 - **Length is not the difference.** In full, ours has 375 words, Codex 389 and Claude Code 533.
-- **Ours leaves something out.** Claude Code later warns that a virtual phone is bad at showing battery limits.
 
 ## Why, and how to change it
 
