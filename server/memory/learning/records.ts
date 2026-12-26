@@ -254,7 +254,7 @@ function said_in(
 ): Said[] {
   let model = first_model;
   const open = new OpenWords();
-  return lines.flatMap((line): Said[] => {
+  return lines.flatMap((line, index): Said[] => {
     if (line.about === 'model') model = line.text.replace('The model changed to ', '');
     if (line.question) open.closed(line.question);
     if (line.by !== 'user') open.heard(line);
@@ -273,6 +273,7 @@ function said_in(
         text: line.text,
         about: line.about ?? 'message',
         answers,
+        next: lines.slice(index + 1).find(({ to_user, text }) => to_user && text.trim()) ?? null,
         stage: stage_of(line),
         model,
       },

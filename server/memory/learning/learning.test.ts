@@ -446,6 +446,10 @@ test('a note says what each remark is about, and who gave each answer', async ()
         { filed: 'Sketch', text: null },
         { filed: next_label },
         { by: 'user', text: 'Too long.' },
+        { by: 'user', text: 'https://example.org/drop' },
+        { by: 'agent', text: 'I open it.' },
+        { to: OWNER, text: 'It shows a blue drop.' },
+        { to: OWNER, text: 'Is it for the icon?' },
       ],
       proposals: { what_changes: 'A list of texts.', [next!.id]: 'Edited, or very old.' },
       reviews: [{ field: 'what_changes', decision: 'approve', message: '' }],
@@ -453,6 +457,12 @@ test('a note says what each remark is about, and who gave each answer', async ()
   );
   await work_after();
   const [icon, same, chat, both, , long] = own_words();
+  // Only a link of the User brings the text that an agent wrote after it.
+  expect([...pages.values()].at(-1)!.match(/^.+ wrote this to the User after.+$/gm)).toEqual([
+    expect.stringMatching(
+      /no view of the User.+ The Worker wrote to the User: "It shows a blue drop\."$/,
+    ),
+  ]);
   expect(long!.answers).toMatch(
     /: "Old: four pages\." The Ticket has a changed text there now\.\nThe Worker filed a proposal for Sketch\. [^\n]+ not kept\.\n[^\n]+ not kept\.$/,
   );
