@@ -26,10 +26,8 @@
 <style>
   .window-drag-region { position:absolute; z-index:0; top:0; left:0; right:0; height:var(--window-top-row); -webkit-app-region:drag; }
   .stage-top-card { position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail); overflow:clip;
-    transition:width var(--timing-move-duration) var(--timing-ease), background-color var(--motion-slow) var(--motion-ease); }
+    transition:background-color var(--motion-slow) var(--motion-ease); }
   .stage-top-card--away { width:var(--stage-chip-width); background-color:transparent; }
-  /* While the sidebar goes or comes, the motion engine moves the card's width (lib/stage/sidebarMotion.ts). */
-  :global([data-sidebar-moving]) .stage-top-card { transition:background-color var(--motion-slow) var(--motion-ease); }
   .stage-sidebar-button { position:absolute; top:calc((var(--stage-card-height) - var(--window-control-size)) / 2); left:var(--stage-toggle-left); display:grid; place-items:center; width:var(--window-control-size); height:var(--window-control-size); padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; -webkit-app-region:no-drag;
     transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
   .stage-sidebar-button svg { width:var(--window-control-glyph-width); height:var(--window-control-glyph-height); }
