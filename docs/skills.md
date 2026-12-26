@@ -13,7 +13,7 @@ Settings and `panels skill` edit skills. If the text changed after the editor op
 
 ## Approval
 
-A skill changes only when the owner approves the exact text (see [the decisions](invariants.md)). This also covers batches, deletions, supporting files and changes to specialist skills through Worker presets. The Chief, or a Manager that saves a Worker type, must show the owner the exact proposal in chat and wait for explicit approval. If any part changes, the agent must ask again. The server does not check chat approval.
+A skill changes only when the owner approves the exact text (see [the decisions](invariants.md)). This also covers batches, deletions, supporting files and changes to specialist skills through Worker presets. The Chief, or a Manager that saves a Worker type, must show the owner the exact proposal in chat and wait for explicit approval. If any part changes, the agent must ask again. The owner can give the Chief a lasting permission to change skills without this approval. The server does not check chat approval.
 
 ## Code
 

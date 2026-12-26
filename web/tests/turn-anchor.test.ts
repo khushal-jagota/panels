@@ -2,11 +2,26 @@ import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
+import { workedLines, workedSentence } from "../../server/shared/workedLine";
+import workedLineCases from "../../server/shared/workedLine.cases.json";
 import ToolCallRow from "../src/components/conversation/ToolCallRow.svelte";
 import type { ToolCallRow as ToolCallRowType } from "../src/lib/conversation/transcript";
 
+type CaseEntry = { finished_turn_seconds?: number | null; drawn?: string; draws_nothing?: string };
+/** The thread as a client draws it: a line of words for each finished stretch, in its place. */
+function drawnLines(thread: CaseEntry[]): string[] {
+  const drawn = thread.flatMap((entry, index) => entry.draws_nothing ? [] : [{ entry, key: String(index) }]);
+  const lines = workedLines(drawn.map(({ entry, key }) => entry.drawn ? null : { key, seconds: entry.finished_turn_seconds ?? null }));
+  return drawn.flatMap(({ entry, key }) => {
+    const line = lines.get(key);
+    return entry.drawn ? [entry.drawn] : line ? [workedSentence(line.seconds, line.turns)] : [];
+  });
+}
+
 describe("a finished turn's line", () => {
-  it("says how long the turn worked, with the check before the words", () => {
+  it("shares one line between turns with nothing drawn between them, with the check before the words", () => {
+    // Risk: the web and the iPhone app draw different lines for one conversation.
+    for (const { name, thread, lines } of workedLineCases) expect(drawnLines(thread), name).toEqual(lines);
     const settled = render(TurnAnchor, { props: { durationSeconds: 420 } }).body;
     expect(settled).toContain('data-conversation-system-mark="check"');
     expect(settled).toContain("Worked for 7m");
