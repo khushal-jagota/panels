@@ -8,6 +8,7 @@ import { byteSizeText } from "../byteSize";
 import { conversationFileTarget, isManagedFile, previewHashHref, resolvePreview, targetFromHref } from "../filePreview";
 import { friendlyFileType } from "../../../../server/shared/fileTypes.ts";
 import { fileAddressOnDisk } from "../markdown/agentText";
+import { staysInText } from "../markdown/outsidePictures";
 import { linkLabels } from "../markdownLinks";
 import { mediaSizeOf, type MediaSize } from "../mediaFrame";
 import type { StripItem } from "../mediaViewer.svelte";
@@ -216,6 +217,7 @@ export function textPictures(text: string): LiftedText<MediaItem> {
   return liftPictures(text, { item: (address, alt) => pictureAt(address, alt, () => undefined), unnamed: nameOf });
 }
 function pictureAt(address: string, alt: string, links: Links): MediaItem | null {
+  if (staysInText(address)) return null;
   const part = linkedPart(address, alt, true, links);
   return part?.part === "media" ? captioned(part.items[0]!, alt) : null;
 }

@@ -1,9 +1,11 @@
 import { render } from "svelte/server";
+import { QueryClient, setQueryClientContext } from "@tanstack/svelte-query";
 import { describe, expect, it } from "vitest";
 import { tabStorage } from "./support/tabStorage";
 import PermissionAskCard from "../src/components/conversation/PermissionAskCard.svelte";
 import UserInputQuestionPanel from "../src/components/conversation/UserInputQuestionPanel.svelte";
 import KeyRequestCard from "../src/components/connections/KeyRequestCard.svelte";
+import ConnectionCard from "../src/components/connections/ConnectionCard.svelte";
 import AskItem from "../src/components/conversation/items/AskItem.svelte";
 import { userInputOptionForKey } from "../src/lib/conversation/userInput";
 import { requestLines } from "../src/lib/conversation/connectionCard";
@@ -26,7 +28,43 @@ function count(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
 
+const withQueries = ((renderer: never, props: never) => {
+  setQueryClientContext(new QueryClient());
+  return ConnectionCard(renderer, props);
+}) as unknown as typeof ConnectionCard;
+describe("the question for a command", () => {
+  const card = {
+    kind: "connection_card", card_id: "card-1", state: "pending", delivery: null,
+    card: { type: "command", approval_id: "a", runs: "command", name: "Checks", text: "npm test\u202e && ls", secret_names: [], place: null, counts_later: false, accounts: [] },
+    words: { title: "Let Regular Staff run the command “Checks”", line: "If the command changes, it asks again.", detail: "It runs with full access.", settled: null, about: null, recipients: null }
+  } as const;
+  it("shows the whole text with its hidden characters, and two answers", () => {
+    const { body } = render(withQueries, { props: { card: { ...card, card: { ...card.card, secret_names: [] } } } });
+    const order = [card.words.title, card.words.line, "npm test[U+202E] &amp;&amp; ls", card.words.detail, "Allow this command", ">No<"].map(text => body.indexOf(text));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(count(body, "data-connection-answer=")).toBe(2);
+  });
+});
+
 describe("the permission ask", () => {
+  it("says who gave an answer that no person gave", () => {
+    const row = { key: "1", kind: "permission_ask", askId: "a", title: "Run a command", detail: null, options: ask.options, state: "answered", deadReason: null, answeredOptionLabel: "Allow once" } as const;
+    const label = (answeredBy: "time_limit" | "dangerous_mode" | null) => render(AskItem, { props: { row: { ...row, answeredBy }, conversationId: "c" } }).body;
+    expect(label(null)).not.toContain("allowed once by");
+    expect(label("dangerous_mode")).toContain("Permission allowed once by Dangerous mode");
+    expect(label("time_limit")).toContain("Permission denied, no answer in one minute");
+  });
+
+  it("says what a preview can do, before the command and apart from the agent's reason", () => {
+    const reason = "I show the page. ".repeat(200).trim();
+    const { body } = render(PermissionAskCard, { props: { ask: { ...ask, title: "Run a command", detail: "panels preview register --port 4000", reason }, onAnswer: () => {} } });
+    const order = ["Run a command", "<strong>Regular Staff:</strong> If you allow this, the preview opens with your login and can act as you.", "data-conversation-ask-detail", reason].map(text => body.indexOf(text));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(render(PermissionAskCard, { props: { ask, onAnswer: () => {} } }).body).not.toContain("Regular Staff:");
+  });
+
   it("omits the session-wide allow option when Claude suppresses it", () => {
     const restricted = { ...ask, title: "Read [the plan](/files/plan.md)?", options: ask.options.filter(option => option.option_id !== "always") };
     const { body } = render(PermissionAskCard, { props: { ask: restricted, onAnswer: () => {} } });

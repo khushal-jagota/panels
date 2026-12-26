@@ -273,6 +273,7 @@ enum ConversationItemPresentation {
                                next: limit.thisModelOnly ? nil : "Send a message after the limit resets. Another \(limit.tool) model does not help, but another backend can, in a new conversation.")
         }
         let causes: [(String, String, Bool)] = [
+            (#"^The [\w .-]+ account has ended\."#, "The account has ended", false),
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),
             (#"(?i)unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|sign[ -]?in"#, "The provider would not accept the sign-in", false),
             (#"(?i)disconnect|connection (?:reset|closed|refused|lost)|network|socket hang up|econnreset|timed out|timeout"#, "The connection to the model dropped", false),
@@ -295,10 +296,9 @@ enum ConversationItemPresentation {
         return said[range].trimmingCharacters(in: .whitespaces)
     }
 
-    static func turnHead(settled: Bool, durationSeconds: Double?, activityUnknown: Bool, waitingFor: String?) -> ConversationStatusLine {
+    static func turnHead(settled: Bool, worked: WorkedLine, activityUnknown: Bool, waitingFor: String?) -> ConversationStatusLine {
         if settled {
-            let seconds = Int(durationSeconds ?? 0)
-            return .init(mark: .icon(.check), words: seconds > 0 ? "Worked for " + ConversationItemPresentation.duration(seconds) : "Worked")
+            return .init(mark: .icon(.check), words: WorkedLine.sentence(seconds: worked.seconds, turns: worked.turns))
         }
         if activityUnknown { return .init(mark: nil, words: "Current activity is unknown") }
         if let waitingFor { return .init(mark: .waiting, words: waitingFor) }
