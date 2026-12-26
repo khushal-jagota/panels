@@ -75,6 +75,8 @@ h2 .n{display:inline-block;width:28px;color:var(--mark)}
 :is(.in,.intro) ol>li::before{content:counter(n);position:absolute;left:0;top:0;display:grid;place-items:center;width:27px;height:27px;border-radius:8px;background:var(--mark);color:var(--page);font-size:14px;font-weight:700;line-height:1}
 .in>h3{margin-top:30px;font-size:18px;line-height:1.35;font-weight:600;letter-spacing:-.012em;color:var(--strong)}
 .in>h3+*{margin-top:8px}
+/* The names of all services: small, so that more of them stand in one view. */
+#every-service h3+p{font-size:15px;line-height:1.75}#every-service p b,#every-service p strong{color:var(--mark)}
 :is(.in,.intro) li>*+*{margin-top:10px}:is(.in,.intro) li>:is(ul,ol){margin-top:11px}
 :is(.in,.intro) code{padding:2px 6px;border-radius:6px;background:var(--control);color:var(--strong);font:.86em/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 :is(.in,.intro) pre{padding:14px 18px;border-radius:12px;background:var(--control);white-space:pre-wrap}
@@ -83,6 +85,7 @@ h2 .n{display:inline-block;width:28px;color:var(--mark)}
 :is(.in,.intro) p>.w[href$=".dmg"]:only-child{display:inline-flex;align-items:center;height:44px;padding:0 20px;border-radius:10px;background:var(--strong);color:var(--page);font-size:16px;letter-spacing:0;font-weight:500;text-decoration:none;box-shadow:none}
 /* A request looks like the words that you write in the app. */
 blockquote{margin:22px 0!important;padding:16px 20px;border-radius:18px 18px 5px 18px;background:var(--control);color:var(--strong)}
+blockquote>*+*{margin-top:14px}
 .table{margin:22px 0!important;padding:6px;border-radius:14px;background:var(--inner);box-shadow:var(--lift)}
 table{width:100%;border-collapse:collapse;text-align:left}
 th{padding:9px 14px 7px;font-size:14px;font-weight:450;line-height:20px;color:var(--soft)}

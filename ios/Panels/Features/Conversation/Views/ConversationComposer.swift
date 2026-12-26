@@ -495,7 +495,8 @@ private final class ComposerTextView: UITextView {
 }
 
 /// The focused text view owns selection and marked text, so a saved send must change its contents
-/// in place.
+/// in place. `screenTextInput` alone moves the keyboard. An update that takes the keyboard itself can
+/// make SwiftUI wait for that same update without end.
 private struct ComposerEditor: UIViewRepresentable {
     let model: ComposerDraft
     let inputID: UUID
@@ -531,9 +532,6 @@ private struct ComposerEditor: UIViewRepresentable {
         view.font = .preferredFont(forTextStyle: .subheadline)
         view.accessibilityLabel = placeholder
         coordinator.displayDraft(model.draft)
-        if entry?.focus.wrappedValue == inputID, !view.isFirstResponder {
-            view.becomeFirstResponder()
-        }
         if startCommand {
             view.selectedRange = NSRange(location: 1, length: 0)
             context.coordinator.updateCommand(view)
@@ -562,7 +560,8 @@ private struct ComposerEditor: UIViewRepresentable {
         func displayDraft(_ draft: String) {
             guard let view, view.text != draft else { return }
             let previous = view.text ?? ""
-            let keepSelection = view.isFirstResponder && !previous.isEmpty && draft.hasPrefix(previous)
+            // A chosen command also begins with the typed text. The cursor must then go after the command.
+            let keepSelection = view.isFirstResponder && !previous.isEmpty && draft.hasPrefix(previous) && editor.model.commandQuery == nil
             let selection = view.selectedRange
             applyingDraft = true
             defer { applyingDraft = false }
@@ -617,6 +616,8 @@ private struct ComposerEditor: UIViewRepresentable {
                 model.draft = view.text
                 updateCommand(view)
             }
+            // The text already is in the view, so nothing else asks for its new height.
+            view.invalidateIntrinsicContentSize()
         }
     }
 }

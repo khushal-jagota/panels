@@ -636,7 +636,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         throw new PlannerError('validation', 'from must be the sequence of a message.');
       return services.database.read((sql) => ({
         messages: conversationIsReviewed(sql, conversation_id)
-          ? read_unanswered_messages(sql, { conversation_id, from_sequence })
+          ? read_unanswered_messages(
+              sql,
+              { conversation_id, from_sequence },
+              declared_client(request.headers['x-panels-client']),
+            )
           : [],
       }));
     },

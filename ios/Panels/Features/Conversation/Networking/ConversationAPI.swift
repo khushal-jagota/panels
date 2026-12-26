@@ -107,11 +107,11 @@ extension APIClient: ConversationServing {
         let text = try await conversationLiveText(id, reference: reference)
         return try Self.decoder().decode(ConversationBody.self, from: Data(text.utf8))
     }
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String {
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String = "") async throws -> String {
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
         let encoded = String(decoding: try encoder.encode(reference), as: UTF8.self)
-        var text = ""
-        var offset = 0
+        var text = start
+        var offset = start.utf8.count
         repeat {
             let chunk: ConversationBodyChunk = try await get("/api/conversation/conversations/\(id)/view/body", query: [.init(name: "reference", value: encoded), .init(name: "offset", value: String(offset))])
             text += chunk.text

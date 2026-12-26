@@ -1,84 +1,77 @@
 ---
 name: "panels-ticket-creation"
-description: "The shared Panels model for creating a coherent Ticket."
+description: "How to create a Ticket: its Brief, stages, Reviewers, supervisor, code and timing."
 ---
 
-## Retired Worker catalog
+# Create a Ticket
 
-The supported catalog excludes `personal`. Do not create, retype, restore, or schedule
-work with that type.
-Do not recreate planning routines or replacement recurring reviews.
+A Ticket is one concrete job that one Worker can finish. Before you create one, search with `panels ticket list --all --search <text>`. If a Ticket already covers the job, update it.
 
-Existing personal Tickets keep their identity, records, proposals, and ordinary Stage
-gates. Their removal from the catalog does not cancel them, complete them, grant agent
-permission, or widen their ceiling. Preserve existing personal Tickets. Cancellation
-applies only to the predecessor's reviewed planning cohort. Do not expand that cohort.
+`panels ticket schema create` lists all keys, with examples. Create the Ticket with `panels ticket create --input-json <file>`. Then read it back and correct what does not match.
 
-# Creating a Ticket
+## If an answer is missing
 
-Use a Ticket for a concrete unit of work that one Worker can carry through its
-lifecycle. A Manager is the broader outcome that can own several Tickets. An idea
-is a loose thought that is not committed work. The Chief keeps it as a file in its
-home folder, not as a Panels record. Choose a preset whose workflow fits the job, or define a custom workflow. A preset supplies stages, specialist guidance, and launch defaults. Each new Ticket owns its stages.
+If you do not know something that only the User can say, do one of these two things:
 
-For custom work, specify each stage’s name, owner, result field, and instructions. Put the stages in order and review the whole workflow. Include any guidance that applies across stages. An adapted preset keeps its initial launch choices unless you change them. Pure custom work must name its backend and model. Custom guidance reaches the Worker as one complete guide at kickoff. No new Worker type is necessary. End each workflow with Done. Approval of the stage before Done completes the Ticket. A workflow from `panels ticket show <id> workflow` can be copied into creation when its derived values match the new Ticket. `panels ticket schema create` lists the keys that the create object accepts.
+- Ask the User, and create the Ticket after the answer.
+- Create the Ticket, name the open question in its Brief, and let the Worker ask.
 
-If creation supplies Brief text, the first stage must gate the `brief` field. The server refuses the text otherwise. A custom workflow can omit Brief if creation supplies no Brief text.
+Never do both for the same question.
 
-Give the Ticket a clear outcome-oriented title and, when its workflow has a Brief, keep it top level. The
-Worker reading it was not in the room: it needs to understand the work, know why it
-matters, and know what is still undecided. Carry the user's reason for the work, not
-only the facts. Ground references to existing work, preserve agreed boundaries and
-dependencies, and do not turn creation into premature planning.
+## Title and Brief
 
-## A Brief's text and approval
+The title names the outcome in 3 to 6 words.
 
-Supplying a Brief does not approve it. With the default ceiling at Brief, supplied text becomes
-a proposal for review. If an authorized creator sets the ceiling past Brief, the supplied text
-settles and the Ticket advances to its next stage.
+The Brief is for a Worker who was not in the room. Say what the job is, why the User wants it, what they do not want, and what is still open. The result is judged against it later.
 
-If the first stage gates Brief and creation supplies no Brief text, the Ticket stays at Brief without a proposal. Its Worker
-writes the missing text, and the same ceiling rule determines whether it needs review. Empty or
-whitespace-only text counts as no text.
+- **Keep the words of the User.** Add only facts that explain what they meant, and links. Do not guess a wish, a reason or a requirement.
+- **Do not plan the work.** The Worker does that.
+- **Name what it refers to**, such as an earlier Ticket or a file, with a link that the Worker can open.
 
-There are two possible authors, but one approval rule. Automatically approving creator-supplied
-text also approves agent-authored work without the default review.
+You can leave the Brief empty. Then the Worker writes it.
 
-## Explicit manager assignment
+## Stages
 
-A Worker names Chief or one ordinary manager. Inspect existing Managers with `panels manager list` and
-choose the one that describes responsibility for the job. Use Chief when no ordinary
-manager applies. Do not create a thin fallback Item for Chief.
+Choose the Worker type that fits: `panels worker-type list`. If none fits, or the User names their own stages, give the Ticket its own `workflow`. You then also name its backend and model. `panels machine models <machine-id>` lists them.
 
-The canonical field is `manager`, with `kind` and `id`. Chief is
-`{"kind":"chief","id":"chief"}`. An ordinary manager is
-`{"kind":"manager","id":"<existing-item-id>"}`. Former Manager IDs and
-supervisor conversations remain stable. Assignment is independent of the ceiling holder
-and Chief's global authority. The ceiling is what the Worker does unsupervised, and the
-holder is whoever supervises it: you, the owner, or a Manager. Existing Project validation still applies.
+- The first stage is always the Brief, and the last one is Done.
+- Make each other stage a real step with a result that somebody will check. Give it a name, an owner, a result field and instructions.
+- If a program gives the result, such as a test run, make it a command stage. Set `safe_to_rerun` to `true` only if a second run does no harm. Never do so for a command that sends, publishes or deploys. `secret_names` takes the names of saved keys, never their values.
+- If the User will judge a large change by eye or ear, add a Paired stage after the Brief. There the Worker shows two or three options with real examples, and the User picks before the full work starts.
 
-Today and live Sprint placement are retired. Creation does not create a Day or Day
-membership. Workers continue through normal rules without Today. Do not use settlement
-as a replacement activation gate, and do not create
-replacement recurring reviews.
+If the User wants something checked at a stage, add it to `stage_review_questions`. The Worker does not see these questions, so put the standard behind them in the Brief too.
 
-## Execution destination
+## Reviewers
 
-Read `panels machine list` before choosing a destination. Set `machine_id` in the create object or use `ticket create --machine-id ID`. The default is the home machine. Work waits while its machine is away. A rename never moves work.
+Each stage before Done has one Reviewer: the User, the supervisor, an agent, or None. With None, Regular Staff accepts the proposal by itself. At least one stage needs a review. A Paired stage always needs the User.
 
-The owner, Chief or current Manager can move the Ticket with `panels machine move-work <MACHINE_ID> --ticket <id>`. The owner and Chief can also move a Manager or the Chief. A move starts a fresh conversation on the destination machine. Use a machine ID. Ticket creation does not accept `locale`.
+Choose the User for what they must decide, see or try. Choose the supervisor for the other stages that need judgment.
 
-## Code
+Set `stage_reviewers` with each stage ID except Done:
 
-A Ticket takes the code of its Project: the main repository, and each other one with the use `every_ticket`. If it also needs one with the use `when_needed`, name it in `repositories`. `panels project show <project-id>` lists them. One Ticket can change several repositories, so do not split a job only because its code is in two.
+- the User: `{"kind":"owner","id":"owner"}`
+- the supervisor: the same object as in `manager`
+- an agent that did not do the work: `{"kind":"agent","id":"BACKEND/MODEL/REASONING"}`
+- None: `null`
 
-## Timing and dependencies
+The short form is `ceiling`, the first stage with a review, and `ceiling_holder`. It gives that stage **and each later one** the same Reviewer. A Worker type can name Reviewers, and what you set replaces them.
 
-A real calendar constraint belongs in the deadline. A genuine prerequisite belongs in
-the Ticket's blockers so Panels can hold the dependent work until the prerequisite is
-resolved. List them in `blocked_by_ticket_ids`, or add one later with
-`panels ticket block <ticket-id> --by <prerequisite-id>`.
+A Brief that you write is not approved yet. It waits for review, unless its Reviewer is None.
 
-After creation, read the Ticket back as a whole. Its title, Worker type, stage text,
-Project, explicit manager assignment, deadline, and blockers must tell
-one coherent story. Correct a mismatch through its canonical surface.
+## Supervisor
+
+Set `manager` to the Manager that is responsible for this kind of work: `{"kind":"manager","id":"<manager-id>"}`. See `panels manager list`. If none fits, use The Boss: `{"kind":"chief","id":"chief"}`.
+
+## Code and machine
+
+A Ticket gets the code of its Project: the main repository and each one with the use `every_ticket`. Name one with the use `when_needed` in `repositories`. `panels project show <project-id>` lists them. A new Ticket takes the Project of its Manager. If the Manager has none, name one from `panels project list` in `project_id`, or the Worker gets no code. One Ticket can change several repositories, so do not split a job for that reason.
+
+The Ticket runs on the home machine unless you set `machine_id` from `panels machine list`. It waits while its machine is away. `panels machine move-work <machine-id> --ticket <ticket-id>` moves it later, with a fresh conversation.
+
+## Timing
+
+Put a real date in `deadline`. Put Tickets that must be Done first in `blocked_by_ticket_ids`.
+
+## If you are a Worker
+
+You can create a Ticket when your approved step calls for one. Write the Brief yourself, leave out `stage_reviewers`, and leave the review at the Brief. Set `ceiling_holder` to the User or the supervisor of the new Ticket. Assign it to The Boss or to your own Manager.
