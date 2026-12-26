@@ -1,7 +1,7 @@
 ---
-description: Work inside your agents' terminals with Herdr, or hand over a job and judge the plan and the result with Regular Staff.
+description: Work inside your agents' terminals with Herdr, or let a Manager run them for you, check them and learn how you like it.
 ---
-Choose Herdr if you want to work inside your agents' terminals. Choose Regular Staff if you want to hand over a job, and judge its plan and its result.
+With Herdr, you work inside your agents' terminals. In Regular Staff, a Manager runs the agents for you: it hands out the jobs, checks them and learns how you like things. You judge the plans and results that you choose to see.
 
 Both run many agents at once on your own computers, and both show you which one needs you. So that does not decide it.
 
@@ -12,13 +12,6 @@ Both run many agents at once on your own computers, and both show you which one 
 Regular Staff brings you a plan or a result in [[Review]]. You approve it, or send it back with a note.
 
 This page is about the Herdr desktop app. The older [Herdr TUI](https://herdr.dev/tui/), which runs in your terminal, is a separate program.
-
-## Where Herdr is better
-
-- **The terminal is yours.** Any program that runs in a terminal runs in Herdr, and your agents work there the way they do now.
-- **You can change the app.** Ask an agent for another layout or a new panel, and it changes Herdr for you.
-- **Windows.** Herdr runs there. With Regular Staff, a Windows computer can use it through a browser, but the agents run on a Mac or a Linux server.
-- **Phones.** Herdr has [iPhone and Android apps](https://herdr.dev/mobile/) that open the live terminal. Our [[iPhone|iPhone app]] is a beta that sends no notifications.
 
 ## One change, in both
 
@@ -41,10 +34,19 @@ For each step of a job, you choose who says yes: you, a Manager that can send wo
 
 More agents. Less to watch.
 
+The work does not have to be code. A Manager can also look after your mail, and [[Schedules|start by itself]] each morning. It writes down what you tell it, so you say a thing one time.
+
+## Where Herdr is better
+
+- **The terminal is yours.** Any program that runs in a terminal runs in Herdr, and your agents work there the way they do now.
+- **You can change the app.** Ask an agent for another layout or a new panel, and it changes Herdr for you.
+- **Windows.** Herdr runs there. From Windows, you use Regular Staff in a browser.
+- **Phones.** Herdr has [iPhone and Android apps](https://herdr.dev/mobile/) that open the live terminal. Our [[iPhone|iPhone app]] is a beta.
+
 ## What part do you want to play?
 
 If you like to be in each terminal, see each command and steer as you go, use Herdr.
 
-If you want to say what you want and then judge what comes back, use Regular Staff. It needs a Mac with Apple silicon or a Linux server, and that computer [[Does my computer have to stay on?|must stay on]].
+If you want to say what you want, and get it back checked, use Regular Staff. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
 
 _Checked on 25 December 2026. What we say about Herdr comes from its [website](https://herdr.dev/), its [phone page](https://herdr.dev/mobile/) and the [description of the app](https://github.com/herdrdev/herdr-app#readme). It changes often, so check there for what is new._

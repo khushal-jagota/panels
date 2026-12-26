@@ -11,7 +11,7 @@ Without stages, your first chance to judge is at the end. If the Worker understo
 
 ## What happens at the end of a stage
 
-The Worker hands in the result. What comes next depends on the [[Reviewers|Reviewer]] of that stage: you, a [[Managers|Manager]], [[The Boss]] or None.
+The Worker hands in the result. What comes next depends on the [[Reviewers|Reviewer]] of that stage: you, a [[Managers|Manager]], [[The Boss]], another agent or None.
 
 - **With None,** the work goes on at once.
 - **With a Reviewer,** the work waits. **Approve** starts the next stage. **Send back**, with a note that says what is wrong, makes the Worker do the same stage again.

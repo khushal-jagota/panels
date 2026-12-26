@@ -42,15 +42,19 @@ export function split_message_lines<Part extends object>(
 export function line_reference(
   line: string,
 ): { image: boolean; label: string; address: string } | null {
-  const match =
-    /^(!?)\[((?:[^[\]\\]|\\.|\[[^[\]]*\])*)\]\(\s*(?:<([^<>]*)>|(.+?))(?:\s+"[^"]*")?\s*\)$/.exec(
-      line,
-    );
-  if (!match) return null;
-  const address = (match[3] ?? match[4])!;
-  return closes_every_bracket(address)
-    ? { image: match[1] === '!', label: match[2]!, address }
+  const start = /^(!?)\[((?:[^[\]\\]|\\.|\[[^[\]]*\])*)\]\(/.exec(line);
+  if (!start || !line.endsWith(')')) return null;
+  const inside = without_title(line.slice(start[0].length, -1).trim());
+  const address = /^<([^<>]*)>$/.exec(inside)?.[1] ?? inside;
+  return address && closes_every_bracket(address)
+    ? { image: start[1] === '!', label: start[2]!, address }
     : null;
+}
+/** One expression for the address and its title takes minutes on a long line. */
+function without_title(inside: string): string {
+  if (!inside.endsWith('"')) return inside;
+  const words = inside.slice(0, Math.max(0, inside.lastIndexOf('"', inside.length - 2)));
+  return /\s$/.test(words.slice(-1)) ? words.trimEnd() : inside;
 }
 
 /** False for the text between two links on one line, such as `a) and [b](c`. */

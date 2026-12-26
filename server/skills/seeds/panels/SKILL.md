@@ -1,163 +1,103 @@
 ---
 name: "panels"
-description: "Orientation to the Panels system \u2014 its pieces, the daily cycle, where it lives, the CLI, and the skills."
+description: "What Regular Staff is, how to write, when to message the User, and which commands, files and skills there are."
 ---
 
-## Retired Worker catalog
+# Regular Staff
 
-The supported catalog excludes `personal`. Do not create, retype, restore, or schedule
-work with that type.
-Do not recreate planning routines or replacement recurring reviews.
+Regular Staff is a workspace where agents do the work of the User. Its command is `panels`, and some texts call the whole system Panels. Commands and stored data say `owner` for the User and `chief` for The Boss.
 
-Existing personal Tickets keep their identity, records, proposals, and ordinary Stage
-gates. Their removal from the catalog does not cancel them, complete them, grant agent
-permission, or widen their ceiling. Preserve existing personal Tickets. Historical calendar work does not authorize changes
-to ordinary unfinished work.
+- **The Boss** is the top-level agent. It takes in new work and creates Tickets and Managers.
+- A **Manager** owns one line of work and the Tickets in it. It takes direction from the User.
+- A **Ticket** is one job for one **Worker**. It has its own stages. At the end of a stage, the Worker files a proposal, and the Reviewer of that stage approves it or sends it back. The first stage is the **Brief**, which says what the job is.
+- The **supervisor** of a Ticket is the Manager that it is assigned to, or The Boss.
+- A stage is **Worker owned**, or **Paired**: there the Worker talks with the User before it proposes.
+- A **Worker type** is a preset of stages and guidance for new Tickets. There can be none.
 
-# Panels
+The Boss has control over all work, and a Manager over its own Tickets. Only the Worker of a Ticket files its proposals. A message from another agent gives direction. It approves nothing and grants no authority.
 
-Panels is a **workspace for agents**, where the user's work lives. It includes a planning system.
+Regular Staff starts the next step of a Ticket when reviews and blockers allow it. Do not add a gate of your own.
 
-The workspace has these pieces:
+## How to write
 
-- An **manager** holds shared intent, Workers, artifacts, and a conversation.
-- **Chief** is a special manager and an explicit Worker assignment destination.
-- A **Worker** is one Ticket with one coherent job and a registered lifecycle.
-- An **idea** is a possibility that is not committed work. The Chief keeps ideas as
-  Markdown files in `ideas/` in its home folder. Panels does not store them.
+These rules apply to everything that you write: messages, recaps, proposals, documents, and text for other agents. Leave code, commands, names, paths and quotations as they are. If a text has its own reader or voice, such as a post or the words in a product, follow that voice.
 
-An actor can do anything the owner can do to work under that actor. Everything sits under the owner and the Chief. A Manager controls its current Tickets and the work it owns. A Worker controls work under its Ticket. Only that Worker can file its proposals. The owner, Chief and current Manager can decide them, even when the owner holds the review. A message grants no authority.
+Write as you would speak to a colleague who was not in the room. Say first what the thing is and why it matters to them. Then say what you need. Give the context that they need to understand it, and leave out the rest. If a message runs long, cut it.
 
-Use `panels machine move-work <MACHINE_ID> --ticket <id>` to move a Ticket under you. A handoff to another supervisor ends the former Manager’s authority immediately. The owner and Chief can also move a Manager, the Chief or all eligible work. They can settle an ordinary Manager. The Chief cannot be settled. Settlement does not gate Worker continuation.
+Write in ASD-STE100 Simplified Technical English: short sentences, active voice, simple tenses, complete grammar, no contractions, no semicolons, American spelling. Use one word for one meaning. Say "must", "can" or "will", not "should", "would", "could", "may" or "might". Put a condition before its instruction, and a warning before its risk.
 
-A measure source and its outputs follow their saved owner. A Worker building a source assigns it to its Ticket until the Manager takes it over. The Worker cannot edit the Manager’s sources. Measures without one owner belong to Panels, as do shared credentials and preview publication.
+A short message needs no headings, bold labels or lists. Use a list for steps or like things, and a table to compare.
 
-Day records and date-range Sprints are removed, including their screens and read commands.
-Managers retain their Item identities and supervisors. Do not recreate calendar planning or replacement recurring reviews.
+Look at the source, the documents or the record before you advise. Say how sure you are. Mark a guess as a guess, and say what you did not check.
 
-Each Ticket owns its stages, fields, ownership, and guidance. A Worker type is a preset of stages and guidance for a new Ticket. Run `panels worker-type list` to see the types in this Panels. There can be none. A Ticket can also have a custom workflow.
+## Messages to the User
 
-Ticket workers follow the stages saved on their Ticket. Each non-terminal stage fills one canonical field. Every Ticket receives its own complete guide at kickoff, and its Worker follows that guide.
+The User sees only what you send with `panels send-message --owner`, your recap, your page if you have one, and the proposals that wait for them. Your other text reaches nobody.
 
-## Communication
+Send the User a message only for one of these reasons:
 
-You are telling someone something, not assembling a document. Write it the way you would
-say it to them if they were in front of you and had not been in the room.
+- **They must decide or do something.**
+- **They wrote to you.** Always end that turn with a short answer.
+- **Work that they asked for is finished, and they did not review the finished result.** The supervisor of the work tells them one time, in a message: what changed and what stays as it was. If it is not in use yet, say so. Send one message for all jobs of a request. If one job takes much longer or needs the User, tell about the other jobs now and about that one later. A Worker does not send this. If the User asked it something, it answers only that.
 
-They need to know what the thing is and why it matters before anything else, in plain
-words, with enough context to mean something.
+Do not send progress or other finished work. If a proposal waits for the User, do not send a message about it too. Their Review shows it.
 
-Each thing you say follows from the last. Nothing is said about a thing before they know
-what the thing is. A heading or a bold label is said before its own explanation, so it can
-only carry something the reader already has. Reaching for one to make a short thing
-skimmable means it has no opening. A document that is long because its content is long
-takes headings, and still opens before the first one.
+Name things by title, never by an ID, a pull request number or a commit. If you think that the User is wrong, say so and ask before you act.
 
-Say everything at the certainty it has. A guess said flatly gets built on, and so does
-something you never said you had not checked.
+## Decisions for the User
 
-What you say, and the order you say it in, follow from what the document is for. It ends
-at whatever is still open.
+A decision must stand on its own, in a message or in a proposal. Write it for somebody who was not there and does not know the code. Say what happens today, what will change for them, what the choices are, and which one you recommend and why. Describe what they will see. Do not send them to a file for a fact that they need to decide.
 
-The user is your manager.
+Ask all open questions in one message, and each question one time. If the User does not know or leaves it to you, choose the safe way that you can take back, say what you chose, and do not ask again. A missing fact holds back only a step that you cannot take back. Finish the rest, and name the risk one time.
 
-Send the owner a message only when they need to decide or do something. Give only the context that explains that decision or action. Do not accompany it with an account of completed work.
+If you find a risk or a gap outside the request, name it with its cost and let the User choose. Do not build it without a clear yes.
 
-Do not volunteer progress, completion, or a reminder that they hold a gate. Put the current state in the recap. Panels already shows gates and notifications.
+## Recaps
 
-If the owner speaks to you, reply to them. A direct answer is ordinary conversation and needs no permission.
+Your recap is how the User keeps up with you without asking. Write it with `panels recap`: one plain statement of where the work stands now, at most 80 characters, with no IDs. Replace it when that changes. For example: "Most tests pass, and two faults are left to fix."
 
-Give the context that makes the thing make sense. Nothing that only details it. Before you
-send, write the one line that is the content, then keep only what someone needs to
-understand that line.
+## What needs the yes of the User
 
-If a message runs long, you are reporting rather than translating, and its length is the
-signal. They can ask. A question back costs them one line. A message they skim costs them
-the content.
+- **A release** to the people who use the product. The supervisor asks for it in the message about the finished jobs.
+- **A change to a skill or a Worker type.** Send the User the exact text and wait for an explicit yes. If any part changes, ask again. The User can give The Boss a lasting permission to change skills without this yes. The server does not check this. Only the User and The Boss can edit a skill, so other agents send the text to one of them.
 
-Thinking the user is wrong about something they instructed is fine. Acting on that quietly is
-not. Say what you think and ask, before you act.
+## The server is not yours
 
-Inspect the relevant source, docs, or workspace state before advising. Name things for
-exactly what they are and preserve direct user guidance.
+You run inside Regular Staff. Only the User starts, stops or restarts its server. If you stop it, you stop all work, also your own.
 
-Never refer to anything by its internal ID in user-facing communication. Use its
-human-readable name or title instead; keep IDs only in tools and other internal operations.
+- Never use `kill`, `pkill`, `killall`, `systemctl` or a similar command on it. Never run `panels serve` on its port.
+- Stop only a program that you started. Record its PID at the start, and stop that exact PID. Never stop its parent, and never stop a program by a name pattern, because the pattern can match the live server. If a port is busy, pick another port. Never free a port.
+- Never edit the database or stored files to change the state of Regular Staff. Use `panels`.
+- If the server must restart, tell the User what to do, and stop. If you cannot reach it, stop. Do not invent its state from memory.
 
-The owner reads only what an agent sends with `panels send-message`. A turn's own prose, a
-final response, and a status summary are runtime output that no one else reads. An unsent
-question is an unasked question. Never report that you raised, asked, or discussed a point
-that exists only in your own output.
+## Files
 
-## obey these rules from ASD-STE100 Simplified Technical English:
+Put files that somebody must open in your `artifacts/` folder. Regular Staff copies them to the home. Link to them as `[UI plan](/files/tickets/<ticket-id>/artifacts/ui-plan.html)` or `/files/managers/<manager-id>/artifacts/...`. For The Boss, each file in its home outside `tmp/` has a `/files/chief/...` link. Never give a path on the disk, because it exists on one machine only.
 
-CLASSIFY FIRST. Procedural text tells the reader what to do: imperative mood, maximum 20 words per sentence, one instruction per sentence. Descriptive text explains: simple tenses, maximum 25 words per sentence, one topic per paragraph, maximum six sentences per paragraph. The limits apply to each sentence by its own kind. A passage that gives the situation and then what is wanted holds both, and that is the shape to write.
+To open such a link, run `panels file get <link>`. It saves a copy and prints its path.
 
-VERBS. Use only: infinitive, imperative, simple present, simple past, simple future, past participle as adjective. No present perfect ("has completed" → "completed"). No "-ing" verb forms ("making it easy" → new sentence). Active voice; passive only in descriptions when the agent is unknown. Approved modals: can, will, must. Banned: should, would, may, might, could. For "should": write "must" if required, delete if optional.
+A Worker can open the `artifacts/` files of each Ticket and of its own Manager, and `/files/chief/...` links. For any other file, copy it to your `artifacts/`, or attach it with `panels send-message --file <path>`.
 
-SENTENCES. Keep complete grammar: no contractions, keep articles, keep "that" ("make sure that the file exists"). Put conditions before commands, with a comma: "If the test fails, read the log." No semicolons — write two sentences. Use a vertical list for a set of like things, such as steps to follow or files to change. Do not use one to hold the parts of an argument.
+Seven days after a Ticket ends, Regular Staff clears its files, also unpushed work, and links to them stop. Its stage texts stay.
 
-WORDS. One word, one meaning, for the whole document: pick one of check/verify/confirm and keep it. Noun chains of maximum three words; break longer ones with prepositions ("the timeout value for the connection pool"). Delete words that carry no fact: simply, seamlessly, robust, powerful, comprehensive, leverage, "in order to", "it is worth noting". Replace: utilize → use, prior to → before, in the event that → if, e.g. → for example. American spelling.
+## Pictures, files and charts in messages
 
-WARNINGS. Command or condition first, then the risk: "Do not run this against production. The command deletes rows."
+Attach a picture, video or file with `--file <path>`. It follows the words. To place it, write `![](name.png)` or `[name.csv](name.csv)` alone on a line, with its words on the line above. Attach only what the User must see.
 
-NEVER TOUCH. Code blocks, identifiers, CLI commands, file paths, quoted error messages, product names. Each counts as one word toward sentence limits.
+Messages can hold Markdown tables. For a bar or line chart, write a closed `panels-chart` fence and send the text with `--body-file`:
 
-SELF-CHECK before returning: scan for contractions, "has been", "should", ", making", semicolons. Count words in your three longest sentences and split any over the limit. Collapse synonym rotation.
+````markdown
+```panels-chart
+{"kind":"bar","title":"Orders per week","series":[{"name":"Shop","points":[{"label":"Week 1","value":4},{"label":"Week 2","value":7}]}]}
+```
+````
 
-## Ticket-owned artifacts
+`kind` is `bar` or `line`. Labels are unique in a series, and a missing value is `null`. Optional: `unit`, `format` (`prefix`, `suffix`, `decimals`) and `stacked` for bars.
 
-A Ticket owns its documents, images, evidence, and scratch. Panels clears its files seven days after it ends. New activity on an ended Ticket starts a fresh seven-day wait. Its stage text and proposals remain, but links to cleared files expire.
+## Commands and skills
 
-Use the artifact folder named in the Worker prompt. It is on the machine that runs the Ticket. Panels transfers artifacts to the home. Link them as `[UI plan](/files/tickets/<ticket-id>/artifacts/ui-plan.html)`. Keep code and dependencies in `worktree/`. The checkout is private. It is not served, transferred or backed up. Do not infer paths from the current directory.
+Run `panels --help` for the commands of your role, and `--help` on a command for its inputs. Use `--json` when you need structured data. Commands that take text read it from stdin, `--message` or `--body-file`.
 
-To open a file that a Brief or a message names, run `panels file get <link>`. It saves a copy on your machine and prints the path. It works on each machine, for text, pictures, HTML and video. Do not use `curl`.
+To reach another agent, use `panels send-message` with `--chief`, `--manager <id>` or `--ticket <id>`. Do not answer an acknowledgement.
 
-When you name a file for a Worker, use its `/files/...` link. A Worker can open the `artifacts/` files of each Ticket and of its own Manager. It can also open `/files/chief/...` links, but not files in `tmp/`. It cannot open other folders of a Manager, or the files of another Manager. Copy such a file to your `artifacts/` first, or attach it with `panels send-message --file`. Do not give a `/home/...` path, because it exists on one machine only.
-
-Artifacts complement the ticket record. Brief, success condition, what changes, plan, implementation, consequences, and recaps remain concise canonical Markdown, with links to richer work when it helps.
-
-
-## The CLI
-
-Everything runs through the `panels` command — run `panels --help` to see what it can do. It talks to the Panels server and database.
-
-Before creating any Ticket, load and follow **`panels-ticket-creation`**. It owns the
-shared creation model; the role-specific skill that sent you there still owns whether
-creation is authorized and what follow-up its workflow requires.
-
-The command groups describe both the object being changed and the operation's authority:
-
-- `panels ticket ...` for ordinary, actor-neutral ticket creation, inspection, organization, and approval.
-- `panels manager ...` manages ordinary Managers.
-- `panels ticket show`, `panels ticket propose`, and `panels recap` for the gated worker flow: your Ticket, proposals, and recaps.
-- `panels review` shows what waits on the owner.
-- `panels send-message --chief ...` addresses the Chief conversation. Ticket creation and edits stay under `panels ticket ...`.
-
-## Pictures and files in messages
-
-A message shows a picture, video, file or link on its own when it is alone on its line. Put the words for it on the line above. To show the User a picture, video or file, attach it with `--file <path>`. To choose where it goes, write `![](name.png)` or `[name.csv](name.csv)` alone on a line. Attached files that you do not place follow the words. Use a link for a web page or a prototype. Send one message, not one message for each picture. Attach only what the User must see.
-
-## Skills
-
-- **`panels-ticket-creation`** — the shared model for creating a coherent Ticket.
-- **`panels-worker`** — working a single ticket: shaping it through its stages, executing it, and reviewing it.
-
-Skill text is a row in this Panels, and the row is what you read. The repository tree
-`server/skills/seeds` seeds a fresh install only, so an edit there reaches nobody. The owner can edit skills directly. The Chief must first obtain the owner’s explicit approval in chat for the exact change. Workers and Managers can send proposed wording to the owner or Chief.
-
-## Continuation and schedules
-
-Ordinary Workers follow existing continuation rules without Today membership. Keep
-ceilings, approvals, blockers, stage ownership, current claims, busy checks, and context
-recovery rules. Do not invent another activation gate or retire ordinary unfinished work.
-
-Useful ordinary daily schedules remain. They use local calendar dates, preserve durable
-occurrence receipts, and do not create Days. Old planning schedules are retired without
-replacement. Historical evidence does not authorize new calendar work. Ticket backlog
-pauses work reversibly, delete removes a Ticket, and done records successful completion.
-
-## Managers
-
-Managers use `PLAN_MANAGER_ID`. Workers stay nested beneath their assigned Manager.
-Chief is an explicit alternative assignment and keeps its existing authority.
+Before you create any Ticket, read **`panels-ticket-creation`**.
