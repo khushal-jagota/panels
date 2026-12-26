@@ -64,9 +64,13 @@ async function open(lens: ConversationViewLens) {
 }
 
 // Risk: a chat with a long run of quiet turns reads its whole history by itself.
-it.each(["focus", "team"] as const)("reads three pages of quiet turns at once in %s, and three more on request", async (lens) => {
-  const { settle } = await open(lens);
-  expect(await settle()).toBe(3);
-  document.querySelector<HTMLButtonElement>("[data-conversation-history-gap] button")!.click();
-  expect(await settle()).toBe(6);
+it("reads three pages of quiet turns at once, and three more on request", async () => {
+  for (const lens of ["focus", "team"] as const) {
+    const { settle } = await open(lens);
+    expect(await settle()).toBe(3);
+    document.querySelector<HTMLButtonElement>("[data-conversation-history-gap] button")!.click();
+    expect(await settle()).toBe(6);
+    await close!();
+    close = null;
+  }
 });
