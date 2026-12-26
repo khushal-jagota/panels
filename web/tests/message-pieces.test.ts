@@ -2,7 +2,7 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import MessagePieces from "../src/components/conversation/MessagePieces.svelte";
 import { messageParts, type DrawnPiece, type PartsOptions } from "../src/lib/conversation/messageParts";
-import { messageMediaFrame } from "../src/lib/mediaFrame";
+import { pictureBoxes, STRIP_GAP } from "../src/lib/pictureStrip";
 import { message_pages, words_of_message } from "../../server/shared/message_pages.ts";
 import { open_html_start } from "../../server/tickets/logic/proposal_parts/content.ts";
 
@@ -33,13 +33,16 @@ describe("the parts of a message", () => {
       "[The change](https://example.com/pull/7)",
       "https://example.com/a?b=c"
     ].join("\n"))).toEqual([
-      "Here it is.",
-      "image,image: The page,b.png",
-      "And the rest:",
+      `Here it is.
+
+[The page](</files/tickets/t_abcd1234/artifacts/a%20page.png>) · [Picture 2](</files/tickets/t_abcd1234/artifacts/b.png>)
+
+And the rest:`,
       "file: Load times | CSV",
       "page: Prototype | Page",
       "web: The change | example.com",
-      "web: https://example.com/a?b=c | example.com"
+      "web: https://example.com/a?b=c | example.com",
+      "image,image: The page,b.png"
     ]);
 
     // The live pages of an agent, also a finished one while the reply still arrives.
@@ -75,12 +78,12 @@ describe("the parts of a message", () => {
     for (const text of [
       "The numbers are in [the file](/files/tickets/t_abcd1234/artifacts/load.csv).",
       "[One](https://example.com) and [two](https://example.org)",
-      "- [One](https://example.com)\n- ![](https://example.com/a.png)",
+      "[A picture](/files/tickets/t_abcd1234/artifacts/a.png)",
+      "/files/tickets/t_abcd1234/artifacts/a.mp4",
       "> [One](https://example.com)",
       "| a |\n| - |\n| [One](https://example.com) |",
-      "```\n[One](https://example.com)\n```",
-      "[A Ticket](#/workspace/t_abcd1234)",
-      "[![badge](https://example.com/a.png)](https://example.com)"
+      "```\n[One](https://example.com)\n![One](https://example.com/a.png)\n```",
+      "[A Ticket](#/workspace/t_abcd1234)"
     ]) expect(parts(text), text).toEqual([{ part: "words", texts: [{ at: 0, text }] }]);
   });
 
@@ -90,23 +93,40 @@ describe("the parts of a message", () => {
     }
   });
 
-  it("keeps a link by reference when its definition is on the other side of a picture", () => {
-    expect(read("Read [the page][1].\n![](https://example.com/a.png)\nDone.\n\n[1]: https://example.com")).toEqual([
-      "Read [the page][1].\n\n[1]: https://example.com", "image: a.png", "Done.\n\n[1]: https://example.com"
+  // Risk: a picture that leaves the words takes a word with it, or leaves the reader without its place.
+  it("takes every picture out of the words and keeps its place", () => {
+    const picture = (name: string) => `![${name}](https://example.com/${name.toLowerCase()}.png)`;
+    const link = (words: string, name = words) => `[${words}](<https://example.com/${name.toLowerCase()}.png>)`;
+    for (const [text, words] of [
+      // The words just before it name it.
+      [`**1. Radio**\n\n${picture("Radio")}\n\nFrom 1958.\n\n**2. a harp**\n\n${picture("Harp")}`, `**1. ${link("Radio")}**\n\nFrom 1958.\n\n**2. a ${link("harp", "Harp")}**`],
+      // Another word, a link and code do not name it.
+      [`Radios and \`Radio\`:\n${picture("Radio")}\nDone.`, `Radios and \`Radio\`:\n\n${link("Radio")}\n\nDone.`],
+      [`${picture("Radio")}\nThe radio.`, "The radio."],
+      [`See ${picture("Radio")} here.`, `See ${link("Radio")} here.`],
+      [`- One\n- ${picture("Radio")}`, `- One\n- ${link("Radio")}`],
+      [`| a |\n| - |\n| ${picture("Radio")} |`, `| a |\n| - |\n| ${link("Radio")} |`],
+      ["[![Badge](https://example.com/radio.png)](https://example.com)", "[Badge](https://example.com)"]
+    ]) expect(read(text!)[0], text).toBe(words);
+    expect(read(picture("Radio"))).toEqual(["image: Radio"]);
+    expect(read("Read [the page][1].\n![](https://example.com/a.png)\nDone.\n\n[1]: https://example.com")[0]).toBe(
+      "Read [the page][1].\n\n[Picture 1](<https://example.com/a.png>)\n\nDone.\n\n[1]: https://example.com");
+    expect(read([{ piece: "text", text: "Before." }, photo, { piece: "text", text: "After." }])).toEqual([
+      "Before.\n\n[Picture 1](</api/conversation/conversations/c/files/i1>) + After.", "image: photo.png"
     ]);
   });
 
   it("draws a linked file of a conversation as the server names it, and as a file when it is not a picture", () => {
-    const line = `[Walkthrough](${CHAT_FILE})`;
+    const line = `![Walkthrough](${CHAT_FILE})`;
     const video = parts(line, { links: () => ({ kind: "video", width: 640, height: 360 }) })[0];
     expect(video).toMatchObject({ part: "media", items: [{ kind: "video", label: "Walkthrough", size: { width: 640, height: 360 } }] });
-    expect(read(line)).toEqual(["file: Walkthrough | File"]);
+    expect(read(line.slice(1))).toEqual(["file: Walkthrough | File"]);
   });
 
-  it("puts the User's own attachments above the words, and an agent's pieces in their order", () => {
+  it("puts the User's own files above the words, and the pictures of a message in one part", () => {
     const content: DrawnPiece[] = [{ piece: "text", text: "Use these." }, photo, csv];
-    expect(read(content)).toEqual(["Use these.", "image: photo.png", "file: export.csv | CSV, 1.7 KB"]);
-    expect(read(content, { attachmentsFirst: true })).toEqual(["image: photo.png", "file: export.csv | CSV, 1.7 KB", "Use these."]);
+    expect(read(content)).toEqual(["Use these.\n\n[Picture 1](</api/conversation/conversations/c/files/i1>)", "file: export.csv | CSV, 1.7 KB", "image: photo.png"]);
+    expect(read(content, { attachmentsFirst: true })).toEqual(["file: export.csv | CSV, 1.7 KB", "Use these.", "image: photo.png"]);
   });
 
   // Risk: words that wait for the whole line make a live reply look stopped.
@@ -119,26 +139,31 @@ describe("the parts of a message", () => {
   });
 });
 
-// Risk: a frame that changes when the picture loads moves the conversation under the reader.
-describe("the frame of a picture", () => {
-  const frame = (width: number, height: number) => {
-    const { kind, style, cut, seeAll } = messageMediaFrame({ width, height });
-    return [kind, style, cut, seeAll];
-  };
-  it("keeps the shape between 3:4 and 2:1, cuts the rest, and is never larger than the picture", () => {
-    expect(frame(1200, 800)).toEqual(["sized", "--media-w: 1200px; --media-shape: 1.5", null, false]);
-    expect(frame(1170, 2532)).toEqual(["sized", "--media-w: 1170px; --media-shape: 0.75", "tall", true]);
-    expect(frame(700, 1000)).toEqual(["sized", "--media-w: 700px; --media-shape: 0.75", "tall", false]);
-    expect(frame(1200, 200)).toEqual(["sized", "--media-w: 400px; --media-shape: 2", "wide", true]);
-    expect(frame(64, 96)).toEqual(["small", `--media-w: 64px; --media-shape: ${64 / 96}`, null, false]);
-    expect(messageMediaFrame(null).kind).toBe("fixed");
+// Risk: pictures that end exactly at the edge look like the whole row.
+describe("the boxes of a strip", () => {
+  it("shows a part of the next picture at each width, cuts only a very long picture, and makes none larger than itself", () => {
+    const shapes = [[1600, 1000], [1170, 2532], [1200, 800], [1000, 1000], [2400, 600]].map(([width, height]) => ({ width: width!, height: height! }));
+    for (let from = 0; from < shapes.length; from += 1) for (let clip = 240; clip <= 1000; clip += 1) {
+      const sizes = [...shapes.slice(from), ...shapes.slice(0, from)];
+      const boxes = pictureBoxes(sizes, clip, clip, 340);
+      let start = 0;
+      const cut = boxes.some(({ width }) => {
+        const seen = clip - start;
+        start += width + STRIP_GAP;
+        return seen >= 20 && width - seen >= 20;
+      });
+      expect(cut || start - STRIP_GAP <= clip, `${from} at ${clip}`).toBe(true);
+      boxes.forEach((box, at) => expect(Math.abs(box.width / box.height - sizes[at]!.width / sizes[at]!.height)).toBeLessThan(.12));
+    }
+    expect(pictureBoxes([{ width: 1000, height: 5000 }], 700, 700, 340)).toEqual([{ width: 143, height: 340, cut: true }]);
+    expect(pictureBoxes([{ width: 64, height: 64 }], 700, 700, 340)).toEqual([{ width: 64, height: 64, cut: false }]);
   });
 
   it("is there before the picture loads, and the picture that is sending shows its percent on it", () => {
     const draw = (content: DrawnPiece[]) => render(MessagePieces, { props: { bubble: true, conversationId: "c", content } }).body;
     const stored = draw([photo]);
     const sending = draw([{ piece: "local_media", kind: "image", url: "blob:photo", name: "photo.png", size: { width: 1200, height: 800 }, progress: 40 }]);
-    for (const html of [stored, sending]) expect(html).toContain("--media-w: 1200px; --media-shape: 1.5");
+    for (const html of [stored, sending]) expect(html).toMatch(/<figure[^>]*width: 358px[^]*height: 239px/);
     expect(sending).toMatch(/role="progressbar"[^>]*>40%</);
   });
 });

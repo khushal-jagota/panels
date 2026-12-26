@@ -85,7 +85,7 @@ export function presentedSource(host: Pick<Element, "closest">, source: string):
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: "read-only"; linkedMedia?: MessageMedia; linksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: "read-only"; linkedMedia?: MessageMedia; linksStay?: boolean; mediaLinksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface;
 
 export function createManagedMarkdownSurface(
@@ -95,7 +95,7 @@ export function createManagedMarkdownSurface(
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; linksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; linksStay?: boolean; mediaLinksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface | EditableManagedMarkdownSurface {
   const mode = options.mode;
   const previews = new Map<HTMLElement, MountedPreview>();
@@ -354,7 +354,8 @@ export function createManagedMarkdownSurface(
       }
       const live = isImage && !chatMedia && LIVE_PAGE_ADDRESS.test(href);
       const resolved = resolvePreview(target);
-      if (options.linksStay && !isImage && target.kind !== "external-link" && resolved.kind !== "audio") {
+      const staysLink = options.linksStay ? resolved.kind !== "audio" : options.mediaLinksStay && (resolved.kind === "image" || resolved.kind === "video");
+      if (staysLink && !isImage && target.kind !== "external-link") {
         renderedTarget.setAttribute("href", resolved.previewHref ?? resolved.href);
         continue;
       }

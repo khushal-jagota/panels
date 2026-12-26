@@ -3760,9 +3760,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 [data-conversation-pane] .file-preview-media { border-radius: var(--cv-r-lg); }
 [data-conversation-pane] .file-preview-media::after { box-shadow: inset 0 0 0 1px var(--cv-media-edge); }
 [data-conversation-pane] .markdown img { outline: 1px solid rgb(var(--lift-rgb) / 10%); outline-offset: -1px; }
-/* A picture that the words keep, such as one in a list, has the size of a picture on its own. */
-.message-parts :is(.file-preview-media, .chat-image-frame) { max-width: 100%; --media-box-width: var(--msg-box-w); --media-box-height: var(--msg-box-h); }
-.message-parts .file-preview-grid { width: var(--msg-box-w); max-width: 100%; }
 
 .chat-box-stack { display: grid; min-width: 0; max-width: 100%; }
 .chat-box {
