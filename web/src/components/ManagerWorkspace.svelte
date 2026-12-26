@@ -27,11 +27,9 @@
     type OwnerSendBody
   } from "../lib/conversation/wire";
   import { opensInPlace } from "../lib/workspaceRailInteraction";
-  import { restoreManager } from "../lib/managers/restore";
-  import { archivedDay } from "../lib/settings/statusText";
+  import ArchivedNotice from "./ArchivedNotice.svelte";
   import Button from "./Button.svelte";
   import CloudProblemLine from "./cloud/CloudProblemLine.svelte";
-  import ErrorLine from "./ErrorLine.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import ResourceState from "./ResourceState.svelte";
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
@@ -81,14 +79,6 @@
     get pressable() { return archivedAt === null; },
     openChat: () => { conversationState = "opened"; }
   });
-  let restoring=$state(false);
-  let restoreError=$state<unknown>(null);
-  async function restore(): Promise<void> {
-    restoring=true; restoreError=null;
-    try { await restoreManager(itemId); }
-    catch(error) { restoreError=error; }
-    finally { restoring=false; }
-  }
   let content=$derived(workspaceResource ?? ownWorkspace);
   let workspace=$derived({data:publicItem && content.data ? {...publicItem,...content.data} : undefined,
     error:content.error,isLoading:content.isLoading || !publicItem});
@@ -151,9 +141,7 @@
 </script>
 
 {#snippet archivedNotice()}
-  <span class="manager-archived">Archived {archivedDay(archivedAt ?? 0)}. Restore it to send a message.
-    <Button disabled={restoring} onclick={() => void restore()}>Restore</Button></span>
-  {#if restoreError}<ErrorLine error={restoreError} />{/if}
+  <ArchivedNotice managerId={itemId} archivedAt={archivedAt ?? 0} />
 {/snippet}
 <ManagerFrame
   owner={{ kind: "manager", id: itemId }}
@@ -238,6 +226,5 @@
   .manager-conversation { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }
-  .manager-archived { display:inline-flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--space-2) var(--space-3); }
   .manager-workers :global(summary:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
 </style>

@@ -1727,17 +1727,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             : ''),
       );
     case 'manager archive':
-      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, {
-        json_body: drop_none({ tickets_to: v.tickets_to }),
-      });
-      return emit(
-        data,
-        as_json,
-        `${scalar(v.manager_id)} archived` +
-          (data.moved_ticket_ids.length
-            ? `. ${plural(data.moved_ticket_ids.length, 'open Ticket', 'open Tickets')} moved to ${scalar(v.tickets_to)}`
-            : ''),
-      );
+      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, { json_body: {} });
+      return emit(data, as_json, `${scalar(v.manager_id)} and its Workers archived`);
     case 'manager restore':
       data = await send(inv, 'POST', `/api/managers/${v.manager_id}/restore`);
       return emit(data, as_json, `${scalar(v.manager_id)} active`);

@@ -297,14 +297,6 @@ export function update_supervisor(
   }
   return read_supervisor(tx, id);
 }
-export function open_ticket_ids(sql: ReadSql, manager_id: string): string[] {
-  return sql
-    .all<{ id: string }>(
-      "SELECT id FROM tickets WHERE manager_id=? AND stage!='done' ORDER BY id",
-      [manager_id],
-    )
-    .map((row) => row.id);
-}
 export function manager_ticket_ids(sql: ReadSql, manager_id: string): string[] {
   return sql
     .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [manager_id])
@@ -366,7 +358,6 @@ export function require_manager_can_archive(
   sql: ReadSql,
   id: string,
   principal: Principal,
-  to: TicketHolder | null,
 ): Manager {
   refuse_the_boss(id);
   const item = read_manager(sql, id).item;
@@ -375,15 +366,7 @@ export function require_manager_can_archive(
     throw new PlannerError('validation', `Manager "${item.title}" is already archived.`, {
       manager_id: id,
     });
-  if (to !== null) require_ticket_destination(sql, id, to);
-  const open = open_ticket_ids(sql, id);
-  require_tickets_can_move(sql, [...open, ...tickets_reviewed_from_outside(sql, id)]);
-  if (to === null && open.length)
-    throw new PlannerError(
-      'validation',
-      `Manager "${item.title}" has open Tickets. Choose who takes them with tickets_to: chief for The Boss, or a Manager id.`,
-      { manager_id: id, ticket_ids: open },
-    );
+  require_tickets_can_move(sql, tickets_reviewed_from_outside(sql, id));
   return item;
 }
 export function require_manager_can_delete(
@@ -420,10 +403,9 @@ export function require_manager_can_delete(
 export function hand_over_manager_work(
   tx: TransactionSql,
   id: string,
-  scope: 'open' | 'all',
   o: { to: TicketHolder; principal: Principal; now: number },
 ): string[] {
-  const ticket_ids = scope === 'open' ? open_ticket_ids(tx, id) : manager_ticket_ids(tx, id);
+  const ticket_ids = manager_ticket_ids(tx, id);
   apply(tx, 'manager_tickets_handed_over', ticket_ids, o);
   hand_over_sources(tx, { kind: 'manager', id }, o.to, o.now);
   return ticket_ids;
@@ -437,24 +419,19 @@ export function return_outside_reviews(
   const ticket_ids = tickets_reviewed_from_outside(tx, id);
   if (ticket_ids.length) apply(tx, 'outside_reviews_returned', ticket_ids, { ...o, from: id });
 }
-/** The caller stopped the agent. Open Tickets and sources move in the same write. */
+/** The caller stopped the agents. The Tickets, sources and notices stay, and wait for a restore. */
 export function archive_manager_rows(
   tx: TransactionSql,
   id: string,
-  options: { tickets_to: TicketHolder | null; principal: Principal; now: number },
-): { manager: Manager; moved_ticket_ids: string[] } {
-  const { principal, now, tickets_to } = options;
-  const moved_ticket_ids = hand_over_manager_work(tx, id, 'open', {
-    to: tickets_to ?? CHIEF_HOLDER,
-    principal,
-    now,
-  });
+  options: { principal: Principal; now: number },
+): Manager {
+  const { principal, now } = options;
   return_outside_reviews(tx, id, { principal, now });
   pause_schedules(tx, id, 'archived');
-  drop_notices_to_manager(tx, id);
   end_manager_agent(tx, id, now);
   tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
-  return { manager: read_manager(tx, id).item, moved_ticket_ids };
+  apply(tx, 'manager_archive_changed', id, { archived: true, now });
+  return read_manager(tx, id).item;
 }
 export function restore_manager(
   tx: TransactionSql,
@@ -472,6 +449,7 @@ export function restore_manager(
     id,
   ]);
   resume_schedules(tx, id, options.now, 'archived');
+  apply(tx, 'manager_archive_changed', id, { archived: false, now: options.now });
   return read_manager(tx, id).item;
 }
 /**
