@@ -8,6 +8,7 @@
   import FileWait from "./FileWait.svelte";
   import { observeVisibleContent, holdVisibleContentHeight, resetVisibleContentHeight } from "../lib/visibleContent";
   import { byteSizeText } from "../lib/byteSize";
+  import { programAsksFirst } from "../lib/markdown/outsidePictures";
   import FilePreview from "./FilePreview.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import type { FilePreviewTarget } from "../lib/filePreview";
@@ -40,6 +41,20 @@
   let error = $state<"" | "missing" | "failed">("");
   let attempt = $state(0);
   let markdownVisited = $derived(resolved.kind === "markdown" ? [resolved.href] : []);
+
+  /** The home sends the PDF of an agent that asks first only as a download. */
+  let pdf = $state<"" | "shows" | "downloads">("");
+  $effect(() => {
+    if (!mounted || resolved.kind !== "pdf") return;
+    const isOpen = programAsksFirst() === false;
+    pdf = isOpen ? "shows" : "";
+    if (isOpen) return;
+    const controller = new AbortController();
+    clientFetch(resolved.href, { method: "HEAD", signal: controller.signal }, FILE_READ_LIMIT_MS)
+      .then(({ headers }) => { pdf = headers.get("content-disposition")?.startsWith("attachment") ? "downloads" : "shows"; })
+      .catch(() => { if (!controller.signal.aborted) pdf = "shows"; });
+    return () => controller.abort();
+  });
 
   let displayedIdentity = "";
   $effect(() => {
@@ -87,7 +102,8 @@
 {:else if resolved.kind === "html"}
   <ManagedHtmlDocument href={resolved.href} label={resolved.label} active={mounted} {reloadSignal} {registerArtifactFrame} />
 {:else if resolved.kind === "pdf"}
-  <iframe class="file-preview-document-frame" src={resolved.href} title={resolved.label}></iframe>
+  {#if pdf === "shows"}<iframe class="file-preview-document-frame" src={resolved.href} title={resolved.label}></iframe>
+  {:else if pdf}<div class="file-preview file-preview--full"><a href={resolved.href} download="">Download {resolved.label}</a></div>{/if}
 {:else if readsText}
   <div class="file-text" class:fill={!inline} class:waiting={source === null}>
   {#if error === "missing"}

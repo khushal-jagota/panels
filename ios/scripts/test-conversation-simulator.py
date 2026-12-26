@@ -571,7 +571,7 @@ def main() -> int:
                 self.respond(manager)
                 return
             if path == "/api/managers/si_4chgag3w/workspace-content":
-                self.respond({"goal": manager["goal"], "recap": manager["recap"]})
+                self.respond({"recap": manager["recap"]})
                 return
             if path == f"/api/tickets/{ticket['id']}/workspace":
                 self.respond(ticket)

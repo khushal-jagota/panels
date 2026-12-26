@@ -162,11 +162,11 @@ test('a new try hands a home that broke off to the installer, and leaves each ot
   const place = mkdtempSync(join(folder, 'script-'));
   const [bin, home] = [join(place, 'bin'), join(place, 'home')];
   for (const path of [bin, home, join(place, 'run'), join(place, 'systemd')]) mkdirSync(path);
-  writeFileSync(join(place, 'os-release'), 'ID=debian\nVERSION_ID=13\n');
   // The installer stand-in keeps its words and refuses, so the script ends there.
   writeFileSync(join(place, 'installer.py'), 'import sys\nprint("INSTALLER", *sys.argv[1:])\nsys.exit(1)\n');
   const [crontab, protections] = [join(place, 'crontab'), join(place, 'protections')];
   const commands = {
+    getconf: 'echo glibc 2.39',
     crontab: `echo "$*" >>'${crontab}'`,
     uname: 'case "$1" in -s) echo Linux ;; *) echo x86_64 ;; esac',
     id: 'echo 0', loginctl: '', systemctl: '', flock: '', tailscale: 'exit 1',
@@ -183,7 +183,7 @@ esac`,
   for (const [name, text] of Object.entries(commands))
     writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
   const replaced = [
-    ['/etc/os-release', join(place, 'os-release')], ['/run/systemd/system', join(place, 'systemd')],
+    ['/run/systemd/system', join(place, 'systemd')],
     ['RUN=/run/regular-staff-setup', `RUN=${join(place, 'run/setup')}`],
     ['NOTE_FOLDER=/var/lib/regular-staff-setup', `NOTE_FOLDER=${join(place, 'note')}`],
     ['PATH=/usr/local/bin:/usr/bin:/bin LANG', `PATH=${bin}:/usr/local/bin:/usr/bin:/bin LANG`],
@@ -206,6 +206,18 @@ esac`,
     const ran = spawnSync('/bin/sh', ['-s'], { input: text, encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}` } });
     return ran.stdout + ran.stderr;
   };
+  const refuses = (name, stand_in, words) => {
+    writeFileSync(join(bin, name), `#!/bin/sh\n${stand_in}\n`, { mode: 0o755 });
+    assert.match(run(), words);
+    assert.ok(!existsSync(protections), 'a refusal comes before the first change');
+    if (commands[name]) writeFileSync(join(bin, name), `#!/bin/sh\n${commands[name]}\n`, { mode: 0o755 });
+    else rmSync(join(bin, name));
+  };
+  const minimum = readFileSync(join(__dirname, '../../server/environments/updates/logic/runtime_contract.ts'), 'utf8')
+    .match(/MINIMUM_GLIBC = '([\d.]+)'/)[1];
+  refuses('getconf', 'echo glibc 2.9', new RegExp(`too old: glibc 2\\.9\\. Regular Staff needs glibc ${minimum} or newer`));
+  refuses('getconf', 'exit 1', /does not have the C library/);
+  refuses('python3', 'exit 1', /python3 of this server is too old/);
   assert.match(tryAgain(), /^INSTALLER home$/m);
   assert.equal(readFileSync(protections, 'utf8'), '--no-packages panels\n');
   const removes = /^INSTALLER home --remove-unfinished$/m;

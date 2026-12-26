@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { UNIT_TIMEOUT_STOP_SECONDS } from '../lifecycle/configuration.ts';
+import { INSTALLED_NAMES } from './names.ts';
 
 export type ServiceSystem = 'linux' | 'darwin';
 interface RestartRule {
@@ -365,7 +366,7 @@ export interface HomeStartFile {
 /** The unit of the update installer. Its link stays after an update, and the next one uses it again. */
 export function home_update_unit(data_directory: string): string {
   const digest = createHash('sha256').update(data_directory).digest('hex').slice(0, 24);
-  return `panels-home-update-${digest}.service`;
+  return `${INSTALLED_NAMES.linux_home_update_service_prefix.newest}${digest}.service`;
 }
 export const home_update_label = (label: string) => label + '.installer';
 export const unit_directory = (account_home: string) => join(account_home, '.config/systemd/user');

@@ -129,7 +129,7 @@ struct ConversationBodyChunk: Decodable, Sendable {
 }
 private func otherSenderLabel(_ label: String?) -> String? {
     guard let label, !["You", "owner"].contains(label) else { return nil }
-    return label
+    return label == "User" ? "You" : label
 }
 
 struct ConversationBody: Equatable, Codable, Sendable {
@@ -517,6 +517,8 @@ struct ConversationRow: Identifiable, Equatable {
     var pieces: [ConversationBody.Piece] = []
     var presentation: Presentation = .message
     var breakBefore = false
+    /// What the line of a finished turn says, with the quiet turns that share it.
+    var worked: WorkedLine? = nil
     var scopeExpanded = false
     var scopeLoading = false
     var attachments: [ConversationSend.Piece] = []

@@ -37,7 +37,11 @@ JOB=regular-staff-setup.service
 RUN=/run/regular-staff-setup
 NOTE_FOLDER=/var/lib/regular-staff-setup
 NOTE="$NOTE_FOLDER/unfinished"
-MINIMUM_DISK_MIB=9216
+# The same number as MINIMUM_GLIBC in server/environments/updates/logic/runtime_contract.ts.
+MINIMUM_GLIBC=2.39
+# A first look, before anything changes. panels_install.py then checks the exact need of the release,
+# which was 2.5 GB in December 2026. The rest is for git, cron and Tailscale.
+MINIMUM_DISK_MIB=3072
 MINIMUM_MEMORY_MIB=1700
 WAIT_SECONDS=900
 INSTALL_SECONDS=1800
@@ -94,28 +98,31 @@ main() {
   # Check the server before anything on it changes.
   [ "$mode" = detach ] || report step checking
   [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] \
-    || fail unsupported "This server is not Linux on x86_64. Regular Staff needs Debian 13 or Ubuntu 24.04 on x86_64."
-  [ -r /etc/os-release ] \
-    || fail unsupported "This server does not say which Linux it runs. Regular Staff needs Debian 13 or Ubuntu 24.04."
-  # Keep this list in step with the platforms of the release's runtime contract.
-  os_id=$(. /etc/os-release && echo "${ID:-}")
-  os_version=$(. /etc/os-release && echo "${VERSION_ID:-}")
-  case "$os_id $os_version" in
-    'debian 13' | 'ubuntu 24.04') ;;
-    *)
-      case "$os_id" in
-        debian) os_name=Debian ;;
-        ubuntu) os_name=Ubuntu ;;
-        *) os_name=$(. /etc/os-release && echo "${NAME:-an unknown Linux}") ;;
-      esac
-      fail unsupported "This server runs $os_name${os_version:+ $os_version}. Regular Staff needs Debian 13 or Ubuntu 24.04."
-      ;;
-  esac
+    || fail unsupported "This server is not Linux on x86_64, which Regular Staff needs."
+  # The release checks this again, but only after this script made an account.
+  glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null) \
+    || fail unsupported "This server does not have the C library that Regular Staff needs: glibc $MINIMUM_GLIBC or newer."
+  glibc=${glibc#glibc }
+  [ "$(printf '%s\n' "$MINIMUM_GLIBC" "$glibc" | sort -V | head -n 1)" = "$MINIMUM_GLIBC" ] \
+    || fail unsupported "The C library of this server is too old: glibc $glibc. Regular Staff needs glibc $MINIMUM_GLIBC or newer."
   [ "$(id -u)" = 0 ] || fail not-an-administrator "Regular Staff can only be set up as root, or with sudo."
   [ -d /run/systemd/system ] || fail unsupported "This server does not run systemd."
   command -v curl >/dev/null || fail unsupported "This server has no curl. Install it first."
   command -v python3 >/dev/null || fail unsupported "This server has no python3. Install it first."
   python=$(command -v python3)
+  # The same rule as the start of panels_install.py.
+  "$python" -c 'import sys, tarfile; sys.exit(sys.version_info < (3, 11) or not hasattr(tarfile, "data_filter"))' \
+    || fail unsupported "The python3 of this server is too old. Regular Staff needs Python 3.11.8 or newer."
+  # Where this script cannot install them itself, a late refusal leaves half a setup.
+  if ! command -v apt-get >/dev/null; then
+    missing=''
+    command -v git >/dev/null || missing=git
+    command -v crontab >/dev/null || missing="${missing:+$missing and no }cron"
+    if [ -n "$missing" ] && command -v dnf >/dev/null; then
+      fail unsupported "This server has no $missing. Install git and cron there first: sudo dnf install git cronie && sudo systemctl enable --now crond"
+    fi
+    [ -z "$missing" ] || fail unsupported "This server has no $missing. Install git and cron first."
+  fi
 
   home_dir=$(getent passwd "$HOME_USER" | cut -d: -f6)
   home_dir=${home_dir:-/home/$HOME_USER}
@@ -478,8 +485,7 @@ with socket.socket() as listener:
       PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="/run/user/$home_uid" \
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$home_uid/bus" "$@"
   }
-  # Debian 13 keeps /tmp in memory, at half the RAM, and the release download alone needs about 2
-  # GB.
+  # Debian 13 keeps /tmp in memory, at half the RAM, which can be too small for the install.
   work=$(as_home mktemp -d "$home_dir/.panels-setup.XXXXXX")
 
   # The home also works without this protection, so a failure does not stop the setup.

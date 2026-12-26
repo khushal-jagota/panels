@@ -348,6 +348,26 @@ test('an archive stops the Workers of a Manager where they are, and a restore br
   // The proposal waits again, without a second alert for it.
   expect(world.attention(waits)).toEqual(before[2]);
   expect((await world.owner.approve(waits, { ceiling: 'none' })).status).toBe(200);
+
+  // What a person wrote to a busy agent waits through the archive and a server restart.
+  world.stop_steering();
+  expect((await world.owner.message({ manager }, 'Hold this turn open.')).status).toBe(200);
+  for (const to of [{ ticket: busy }, { manager }])
+    expect((await world.owner.message(to, 'Also check the tap.')).body.fate).toBe('queued');
+  world.take();
+  const waiting = () =>
+    world.take().flatMap(({ to, text }) => (text.includes('Also check the tap.') ? [to] : []));
+  expect((await world.archive_manager(manager)).status).toBe(200);
+  await world.settle();
+  expect(world.messages_to_deliver()).toBe(0);
+  await world.restart();
+  await world.settle();
+  expect(waiting()).toEqual([]);
+  expect((await world.restore_manager(manager)).status).toBe(200);
+  await world.settle();
+  await world.end_turn(busy);
+  await world.settle();
+  expect(waiting().sort()).toEqual([`manager:${manager}`, `ticket:${busy}`]);
   await world.work(busy, 'What changes.');
   expect(await world.ticket(busy)).toMatchObject({ pending_proposal: { field: 'what_changes' } });
 }, 60_000);

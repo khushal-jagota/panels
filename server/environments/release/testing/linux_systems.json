@@ -1,0 +1,172 @@
+[
+  {
+    "source": "https://github.com/chef/os_release, file ubuntu_2404",
+    "os_release": [
+      "PRETTY_NAME=\"Ubuntu 24.04.5 LTS\"",
+      "NAME=\"Ubuntu\"",
+      "VERSION_ID=\"24.04\"",
+      "VERSION=\"24.04.5 LTS (Noble Numbat)\"",
+      "VERSION_CODENAME=noble",
+      "ID=ubuntu",
+      "ID_LIKE=debian",
+      "HOME_URL=\"https://www.ubuntu.com/\"",
+      "SUPPORT_URL=\"https://help.ubuntu.com/\"",
+      "BUG_REPORT_URL=\"https://bugs.launchpad.net/ubuntu/\"",
+      "PRIVACY_POLICY_URL=\"https://www.ubuntu.com/legal/terms-and-policies/privacy-policy\"",
+      "UBUNTU_CODENAME=noble",
+      "LOGO=ubuntu-logo"
+    ],
+    "glibc": "2.39",
+    "tested": true,
+    "git_command": "sudo apt update && sudo apt install git"
+  },
+  {
+    "source": "https://github.com/chef/os_release, file debian_13",
+    "os_release": [
+      "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"",
+      "NAME=\"Debian GNU/Linux\"",
+      "VERSION_ID=\"13\"",
+      "VERSION=\"13 (trixie)\"",
+      "VERSION_CODENAME=trixie",
+      "DEBIAN_VERSION_FULL=13.8",
+      "ID=debian",
+      "HOME_URL=\"https://www.debian.org/\"",
+      "SUPPORT_URL=\"https://www.debian.org/support\"",
+      "BUG_REPORT_URL=\"https://bugs.debian.org/\""
+    ],
+    "glibc": "2.41",
+    "tested": true,
+    "git_command": "sudo apt update && sudo apt install git"
+  },
+  {
+    "source": "https://github.com/chef/os_release, file fedora_45",
+    "os_release": [
+      "NAME=\"Fedora Linux\"",
+      "VERSION=\"45 (Container Image)\"",
+      "RELEASE_TYPE=stable",
+      "ID=fedora",
+      "VERSION_ID=45",
+      "VERSION_CODENAME=\"\"",
+      "PRETTY_NAME=\"Fedora Linux 45 (Container Image)\"",
+      "ANSI_COLOR=\"0;38;2;60;110;180\"",
+      "LOGO=fedora-logo-icon",
+      "CPE_NAME=\"cpe:/o:fedoraproject:fedora:45\"",
+      "DEFAULT_HOSTNAME=\"fedora\"",
+      "HOME_URL=\"https://fedoraproject.org/\"",
+      "DOCUMENTATION_URL=\"https://docs.fedoraproject.org/en-US/fedora/f45/\"",
+      "SUPPORT_URL=\"https://ask.fedoraproject.org/\"",
+      "BUG_REPORT_URL=\"https://bugzilla.redhat.com/\"",
+      "REDHAT_BUGZILLA_PRODUCT=\"Fedora\"",
+      "REDHAT_BUGZILLA_PRODUCT_VERSION=45",
+      "REDHAT_SUPPORT_PRODUCT=\"Fedora\"",
+      "REDHAT_SUPPORT_PRODUCT_VERSION=45",
+      "SUPPORT_END=2027-12-08",
+      "VARIANT=\"Container Image\"",
+      "VARIANT_ID=container"
+    ],
+    "glibc": "2.42",
+    "tested": true,
+    "git_command": "sudo dnf install git"
+  },
+  {
+    "source": "https://github.com/chef/os_release, file linuxmint_22",
+    "os_release": [
+      "NAME=\"Linux Mint\"",
+      "VERSION=\"22.3 (Zena)\"",
+      "ID=linuxmint",
+      "ID_LIKE=\"ubuntu debian\"",
+      "PRETTY_NAME=\"Linux Mint 22.3\"",
+      "VERSION_ID=\"22.3\"",
+      "HOME_URL=\"https://www.linuxmint.com/\"",
+      "SUPPORT_URL=\"https://forums.linuxmint.com/\"",
+      "BUG_REPORT_URL=\"http://linuxmint-troubleshooting-guide.readthedocs.io/en/latest/\"",
+      "PRIVACY_POLICY_URL=\"https://www.linuxmint.com/\"",
+      "VERSION_CODENAME=zena",
+      "UBUNTU_CODENAME=noble"
+    ],
+    "glibc": "2.39",
+    "tested": true,
+    "git_command": "sudo apt update && sudo apt install git"
+  },
+  {
+    "source": "http://apt.pop-os.org/release, package pop-default-settings 7.0.0~1784333407~24.04~5005796",
+    "os_release": [
+      "NAME=\"Pop!_OS\"",
+      "VERSION=\"24.04 LTS\"",
+      "ID=pop",
+      "ID_LIKE=\"ubuntu debian\"",
+      "PRETTY_NAME=\"Pop!_OS 24.04 LTS\"",
+      "VERSION_ID=\"24.04\"",
+      "HOME_URL=\"https://pop.system76.com\"",
+      "SUPPORT_URL=\"https://support.system76.com\"",
+      "BUG_REPORT_URL=\"https://github.com/pop-os/pop/issues\"",
+      "PRIVACY_POLICY_URL=\"https://system76.com/privacy\"",
+      "VERSION_CODENAME=noble",
+      "UBUNTU_CODENAME=noble",
+      "LOGO=distributor-logo-pop-os"
+    ],
+    "glibc": "2.39",
+    "tested": true,
+    "git_command": "sudo apt update && sudo apt install git"
+  },
+  {
+    "source": "http://ppa.launchpadcontent.net/zorinos/patches/ubuntu, package base-files 13ubuntu10.5+zorin1",
+    "os_release": [
+      "PRETTY_NAME=\"Zorin OS 18.2\"",
+      "NAME=\"Zorin OS\"",
+      "VERSION_ID=\"18\"",
+      "VERSION=\"18.2\"",
+      "VERSION_CODENAME=noble",
+      "ID=zorin",
+      "ID_LIKE=\"ubuntu debian\"",
+      "HOME_URL=\"https://zorin.com/os/\"",
+      "SUPPORT_URL=\"https://help.zorin.com/\"",
+      "BUG_REPORT_URL=\"https://zorin.com/os/feedback/\"",
+      "PRIVACY_POLICY_URL=\"https://zorin.com/legal/privacy/\"",
+      "UBUNTU_CODENAME=noble",
+      "LOGO=zorin-logo"
+    ],
+    "glibc": "2.39",
+    "tested": true,
+    "git_command": "sudo apt update && sudo apt install git"
+  },
+  {
+    "source": "https://github.com/chef/os_release, file arch",
+    "os_release": [
+      "NAME=\"Arch Linux\"",
+      "PRETTY_NAME=\"Arch Linux\"",
+      "ID=arch",
+      "BUILD_ID=rolling",
+      "VERSION_ID=TEMPLATE_VERSION_ID",
+      "ANSI_COLOR=\"38;2;23;147;209\"",
+      "HOME_URL=\"https://archlinux.org/\"",
+      "DOCUMENTATION_URL=\"https://wiki.archlinux.org/\"",
+      "SUPPORT_URL=\"https://bbs.archlinux.org/\"",
+      "BUG_REPORT_URL=\"https://bugs.archlinux.org/\"",
+      "PRIVACY_POLICY_URL=\"https://terms.archlinux.org/docs/privacy-policy/\""
+    ],
+    "glibc": "2.42",
+    "tested": false,
+    "git_command": null
+  },
+  {
+    "source": "https://github.com/chef/os_release, file linuxmint_21",
+    "os_release": [
+      "NAME=\"Linux Mint\"",
+      "VERSION=\"21.3 (Virginia)\"",
+      "ID=linuxmint",
+      "ID_LIKE=\"ubuntu debian\"",
+      "PRETTY_NAME=\"Linux Mint 21.3\"",
+      "VERSION_ID=\"21.3\"",
+      "HOME_URL=\"https://www.linuxmint.com/\"",
+      "SUPPORT_URL=\"https://forums.linuxmint.com/\"",
+      "BUG_REPORT_URL=\"http://Linuxmint-troubleshooting-guide readthedocs. 10/en/latest/\"",
+      "PRIVACY_POLICY_URL=\"https://www.linuxmint.com/\"",
+      "VERSION_CODENAME=virginia",
+      "UBUNTU_CODENAME=jammy"
+    ],
+    "glibc": "2.35",
+    "tested": false,
+    "git_command": null
+  }
+]

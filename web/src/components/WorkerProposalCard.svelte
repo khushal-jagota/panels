@@ -114,6 +114,7 @@
   let note = $derived(proposalNote(ticketId, proposal));
   const answersScope = $derived(proposalAnswers(ticketId, proposal));
   const answers = $derived(answersIn(answersScope));
+  const holds = $derived(holdDecisions || answers.waits);
   const seen = new SeenAnswers(() => answers.text);
   /** The answers at the press of Approve, before the choice of the next review. */
   let approved = "";
@@ -189,7 +190,7 @@
     }), text, onAccept);
   }
   async function sendBack(message: string): Promise<void> {
-    if (is_brief_field(proposal.field) || locked || !canReturn || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments && !answers.changed)) return;
+    if (is_brief_field(proposal.field) || locked || !canReturn || holds || attachmentReadBusy || (!message.trim() && !hasAttachments && !answers.changed)) return;
     await decide(buildProposalSendBackDecision({
       proposal: { proposal_id: proposal.proposal_id },
       message: noteWithAnswers(message, answers.text),
@@ -202,7 +203,7 @@
   let askingForNote = $state(false);
   $effect(() => { if (note.text.trim() || hasAttachments || answers.changed) askingForNote = false; });
   function sendItBack(event: MouseEvent): void {
-    if (!canReturn || holdDecisions || attachmentReadBusy || !isSeen(seen.take(event))) return;
+    if (!canReturn || holds || attachmentReadBusy || !isSeen(seen.take(event))) return;
     const message = note.text;
     if (message.trim() || hasAttachments || answers.changed) void sendBack(message);
     else {
@@ -278,12 +279,12 @@
         {#if canUndo}<Button variant="secondary" data-undo-decision onclick={() => void undo()}>Undo</Button>{/if}
       {:else}
       {#if !is_brief_field(proposal.field)}
-        <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={locked || !canReturn || holdDecisions || attachmentReadBusy}
+        <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={locked || !canReturn || holds || attachmentReadBusy}
           {...seen.press} onclick={sendItBack}>{@render mark("send_back")}Send back</Button>
       {/if}
       <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
       <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
-        {...seen.press} onkeydown={(event: KeyboardEvent) => { seen.press.onkeydown(event); if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); approved = seen.take(event); openApproval(event.currentTarget as HTMLElement); } }} disabled={locked || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
+        {...seen.press} onkeydown={(event: KeyboardEvent) => { seen.press.onkeydown(event); if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); approved = seen.take(event); openApproval(event.currentTarget as HTMLElement); } }} disabled={locked || holds || attachmentReadBusy || (!finalApproval && !nextCeiling)}
         onclick={approve}>{@render mark("approve")}{approvalWords(finalApproval).action}</Button>
       {/if}
     </div>

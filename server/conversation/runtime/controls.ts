@@ -270,17 +270,18 @@ export async function discard_held_prompt(
     return true;
   });
 }
-/** A stop for a move leaves the messages that move with their recipient. */
+/** A move or an archive keeps what people and agents sent. Panels makes its own messages again. */
 export async function discard_all(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
+  { keep_sent = state.moving }: { keep_sent?: boolean } = {},
 ): Promise<void> {
   if (!state.moving) {
     state.unread_answers.clear();
     for (const cancelled of state.cancelled_steers.values()) cancelled.discard = true;
   }
-  for (const message of state.held_prompts) {
-    if (state.moving && moves_with_its_recipient(message)) continue;
+  for (const message of state.all_held_prompts) {
+    if (keep_sent && moves_with_its_recipient(message)) continue;
     host.note_written(
       state,
       await host.persist(state, () =>

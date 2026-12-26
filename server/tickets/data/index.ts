@@ -8,7 +8,10 @@ import {
   supervisor_with_id,
   ticket_is_archived,
 } from '../../managers/supervisors.ts';
-import { end_messages_without_conversation } from '../../message_delivery/data/messages.ts';
+import {
+  end_messages_without_conversation,
+  keep_waiting_messages,
+} from '../../message_delivery/data/messages.ts';
 import { randomUUID } from 'node:crypto';
 import { revoke_agents } from '../../executor/data/agent_revocation.ts';
 import { require_sources_handed_off } from '../../measure_sources/responsibility.ts';
@@ -24,6 +27,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql, SqlValue } from '../../core/database/contracts.ts';
 import { PlannerError, CHIEF, OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
+import { record_commands, ticket_owners, workflow_commands } from '../../command_approvals/data.ts';
 import { newId } from '../../core/ids.ts';
 import { require_conversation_backend_key } from '../../conversation/contracts.ts';
 import {
@@ -578,6 +582,20 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
   if (o.starting_branch != null) normalizeDefaultBranch(o.starting_branch);
   return { id, m, workflow, preset, context, initial, plan, ceiling, ceiling_holder };
 }
+function record_ticket_commands(
+  tx: TransactionSql,
+  ticket: Pick<Ticket, 'id' | 'worker_type' | 'workflow'>,
+  { principal, now }: { principal: Principal; now: number },
+  before: Ticket['workflow'] | null,
+): void {
+  const [own, ...also] = ticket_owners(ticket);
+  record_commands(tx, own, workflow_commands(ticket.workflow.stages), {
+    author: principal,
+    now,
+    before: workflow_commands(before?.stages ?? []),
+    also,
+  });
+}
 export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   const { id, m, workflow, context, initial, plan, ceiling, ceiling_holder } =
     resolve_ticket_creation_context(tx, o);
@@ -643,6 +661,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       stage: stage_of_field(workflow, 'brief')!,
       body: o.brief,
       files: null,
+      principal: o.principal,
       no_files: 'A new Ticket cannot take files. Leave its Brief empty, and its Worker writes it.',
     });
     if (plain !== o.brief)
@@ -652,6 +671,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
         id,
       ]);
   }
+  record_ticket_commands(tx, { id, worker_type: o.worker_type, workflow }, o, null);
   step_attempts.open_next_attempt(tx, id, o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
   return load_ticket_for_write(tx, id);
@@ -793,6 +813,7 @@ export function file_current_proposal(
     stage: t.workflow.stages.find((stage) => stage.id === t.stage)!,
     body: o.body,
     files: o.files ?? null,
+    principal: o.principal,
     no_files: o.command_run
       ? 'A command cannot send files. It can print HTML in its output.'
       : 'Update this machine: its version cannot send files with a proposal.',
@@ -1200,7 +1221,7 @@ function edit_filed_text(
   t: Ticket,
   { field, body, parts }: { field: string; body: string; parts: boolean },
   e: TicketEdit,
-  now: number,
+  { principal, now }: { principal: Principal; now: number },
 ): string {
   const stage = stage_of_field(t.workflow, field);
   if (parts) {
@@ -1222,6 +1243,7 @@ function edit_filed_text(
     stage: stage!,
     body,
     files: null,
+    principal,
     no_files: 'An edit cannot bring a new file.',
     edited_at: now,
   }).plain;
@@ -1298,7 +1320,7 @@ export function edit_ticket(
       const { field, parts } = change;
       const decision = decisions.decide_edit_settled_field(d, {
         field,
-        new_body: edit_filed_text(tx, t, change, e, o.now),
+        new_body: edit_filed_text(tx, t, change, e, o),
         replaced_body: parts ? t.field_values[field] : e.replaced_field_values?.[field],
         worker_type_definition: t.workflow,
       });
@@ -1316,7 +1338,7 @@ export function edit_ticket(
       field_ids(t),
     );
   }
-  return write_ticket_edit(
+  const edited_ticket = write_ticket_edit(
     tx,
     t,
     o.now,
@@ -1325,6 +1347,8 @@ export function edit_ticket(
     e,
     o.principal.kind === 'reviewer' ? reviewerLabel(o.principal) : undefined,
   );
+  if (e.add_stages) record_ticket_commands(tx, edited_ticket, o, t.workflow);
+  return edited_ticket;
 }
 /** Whether this review still waits for this agent. */
 export function holds_review(t: Ticket, reviewer: Principal): boolean {
@@ -1936,6 +1960,7 @@ export function follow_manager_archive(
     revoke_agents(tx, { ...ticket, conversation_id }, o.now);
     // A restart or a move that still waits for its stop finds a newer lifecycle and writes nothing.
     finish_recipient_lifecycle(tx, ticket, begin_recipient_lifecycle(tx, ticket));
+    if (conversation_id !== null) keep_waiting_messages(tx, conversation_id, ticket);
     for (const agent of review_agents(tx, id)) {
       revoke_agents(tx, agent, o.now);
       review_again(tx, agent);

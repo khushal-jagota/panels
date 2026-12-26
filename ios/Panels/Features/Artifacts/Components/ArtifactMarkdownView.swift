@@ -148,7 +148,7 @@ struct PanelsMarkdown: View {
                 default: FocusTextSlice(layout: layout)
                 }
             } else {
-                normalBlock(block, document)
+                normalBlock(block, document).holdsPagePlace()
             }
             if let under = document.under[block.id] { ForEach(Array(under.enumerated()), id: \.offset) { media($0.element) } }
         }

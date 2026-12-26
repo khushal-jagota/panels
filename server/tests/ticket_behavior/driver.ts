@@ -41,6 +41,7 @@ import {
   REVIEWER_KEY_PREFIX,
   reviewer_agent_key,
 } from '../../agent_identity/data.ts';
+import { conversations_with_messages_to_deliver } from '../../message_delivery/data/messages.ts';
 import { message_content_text } from '../../conversation/message_content.ts';
 import {
   BackendPromptRejected,
@@ -137,6 +138,8 @@ export interface Response {
 
 /** One principal's use of today's routes. Each call answers with the HTTP response. */
 export interface Actor {
+  /** A route that has no name of its own here. */
+  request(method: string, route: string, body?: Body): Promise<Response>;
   /** As the CLI files it. `older_cli` sends no `read_note`, as a CLI from before that option. */
   propose(
     ticket: string,
@@ -201,6 +204,8 @@ export interface Attention {
 }
 
 export interface World {
+  /** The services of the running server, for a loop that this world does not start. */
+  services(): TestCompositionContext;
   /** Every prompt delivered so far, in order. */
   readonly deliveries: readonly Delivery[];
   /** How many times start admission refused a supervisor notice, so far. */
@@ -291,6 +296,8 @@ export interface World {
   /** The Worker asks the User questions in its running turn. */
   ask_questions(ticket: string): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
+  /** Conversations whose waiting messages keep a machine awake. */
+  messages_to_deliver(): number;
   /** A conversation's turn runs, read by its id: it outlives a deleted Ticket. */
   conversation_running(conversation_id: string): Promise<boolean>;
   compact(ticket: string): Promise<void>;
@@ -685,6 +692,7 @@ export async function open_world(): Promise<World> {
         : response;
     };
     return {
+      request: as,
       show: (ticket) => as('GET', `/tickets/${ticket}/worker-self`),
       workspace: (ticket) => as('GET', `/tickets/${ticket}/workspace`),
       propose: (ticket, body = 'Proposal.', options = {}) =>
@@ -843,6 +851,7 @@ export async function open_world(): Promise<World> {
   };
 
   const world: World = {
+    services: () => current.context,
     deliveries,
     command_runs,
     command_stops,
@@ -999,7 +1008,7 @@ export async function open_world(): Promise<World> {
         await call(
           'POST',
           '/managers',
-          { title, goal: 'Goal.', project_id: 'project_other' },
+          { title, frame: 'Goal.', project_id: 'project_other' },
           null,
         ),
       );
@@ -1127,6 +1136,8 @@ export async function open_world(): Promise<World> {
       current.registry.child(ticket_conversation(ticket)!).request_questions(),
     turn_running: (ticket) => running(ticket_conversation(ticket)),
     conversation_running: running,
+    messages_to_deliver: () =>
+      current.context.database.read(conversations_with_messages_to_deliver).length,
     async compact(ticket) {
       await current.registry.child(ticket_conversation(ticket)!).emit(new ContextCompacted());
     },

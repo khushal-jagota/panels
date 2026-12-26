@@ -32,7 +32,7 @@ final class SidebarNavigationTests: XCTestCase {
         let artifact = app.links.matching(NSPredicate(format: "label CONTAINS %@", "proof.html")).firstMatch
         XCTAssertTrue(artifact.waitForExistence(timeout: 5))
         artifact.tap()
-        XCTAssertTrue(app.buttons["Artifact actions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["File actions"].waitForExistence(timeout: 8))
         capture(app, "review-retained-artifact-before-selection")
 
         @MainActor func openPush(_ name: String) async throws {
@@ -49,7 +49,7 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(summary.waitForExistence(timeout: 8))
         XCTAssertEqual(summary.readableContent, "3 to review.")
         XCTAssertEqual(app.readableText("review.summary.detail").readableContent, "2 new, 1 skipped.")
-        XCTAssertFalse(app.buttons["Artifact actions"].exists)
+        XCTAssertFalse(app.buttons["File actions"].exists)
         capture(app, "review-retained-artifact-cleared")
 
         app.openReviewCards()
@@ -168,7 +168,7 @@ final class SidebarNavigationTests: XCTestCase {
         let detail = app.readableText("Explain the change.")
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
         app.links["Release evidence"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Artifact actions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["File actions"].waitForExistence(timeout: 8))
         app.backButton.tap()
         XCTAssertTrue(detail.waitForExistence(timeout: 8))
         XCTAssertEqual(checklist.value as? String, "Expanded")

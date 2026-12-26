@@ -56,7 +56,9 @@ export interface HomeInstallHost {
   readonly uid: number;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly command: HomeCommand;
-  /** Take away the crontab line that the first machine wrote for its unit file. */
+  /** One plain line as each step starts. The Mac app shows the latest line as its progress. */
+  readonly report_step?: (text: string) => void;
+  /** Take away the crontab line that the machine code of this unit file wrote. */
   readonly remove_comeback?: (unit: string) => void;
 }
 export interface HomeInstallDependencies extends HomeInstallHost {
@@ -95,8 +97,6 @@ export interface HomeInstallDependencies extends HomeInstallHost {
     request: HomeInstallRequest,
     host: HomeInstallHost,
   ) => Promise<HomeServicePlan>;
-  /** One plain line as each step starts. The Mac app shows the latest line as its progress. */
-  readonly report_step?: (text: string) => void;
 }
 /** Stop and remove the home services of `root`, refusing any service that names another root. */
 export type HomeServiceRemoval = (
@@ -105,6 +105,38 @@ export type HomeServiceRemoval = (
   host: HomeInstallHost,
   execution: ReleaseExecution,
 ) => Promise<void>;
+/** The machine code that works for a home. It came with a home, or a join installed it. */
+export interface HomeMachine {
+  /** The data folder of the machine code. */
+  readonly root: string;
+  /** The home that it came with, or null after a join. After a move back it is another home. */
+  readonly installed_with: { readonly root: string; readonly service: string } | null;
+}
+export interface HomePlace {
+  readonly root: string;
+  readonly service: string;
+  readonly machines: readonly HomeMachine[];
+}
+export type HomePartRole = 'home' | 'machine' | 'schedule' | 'home_update' | 'machine_update';
+/** One service or job of a home, as the system has it now. */
+export interface HomePart {
+  readonly role: HomePartRole;
+  /** The name that the system shows. */
+  readonly name: string;
+  readonly at_login: boolean;
+  /** The system runs it, or starts it again by itself. */
+  readonly runs: boolean;
+}
+/** Turns the parts of one home on and off. Each step can run again. No step deletes a job's settings. */
+export interface HomeServiceControl {
+  /** Only parts that exist. It refuses a name that another installation uses. */
+  parts(home: HomePlace): Promise<HomePart[]>;
+  leave_login(part: HomePart): Promise<void>;
+  /** Waits up to the stop limit of a service. After that, `parts` says whether it still runs. */
+  stop(part: HomePart): Promise<void>;
+  enter_login(part: HomePart): Promise<void>;
+  start(part: HomePart): Promise<void>;
+}
 /**
  * The move mode installs a held server around copied state. It has no database creation, no
  * credential and no machine code, because the target machine already runs machine code.

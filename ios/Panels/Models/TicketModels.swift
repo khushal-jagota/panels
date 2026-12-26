@@ -468,7 +468,7 @@ struct TicketRead: Decodable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if let issue = try c.decodeIfPresent(TicketIntegrityIssue.self, forKey: .integrityError) {
-            throw APIError(status: 0, message: "Broken Worker: " + issue.reason)
+            throw APIError(status: 0, message: "Broken task: " + issue.reason)
         }
         detail = try TicketDetail(from: decoder)
     }

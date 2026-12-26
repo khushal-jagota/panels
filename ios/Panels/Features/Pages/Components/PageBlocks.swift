@@ -10,7 +10,7 @@ struct PageBlocks: View {
         let isProse = shown.map { $0.type == "text" && ShownMedia.holderPage($0["text"].text, baseURL: session.baseURL) == nil }
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, block in
-                PageBlock(block: block, session: session)
+                PageBlock(block: block, session: session).holdsPagePlace()
                     .padding(.top, index == 0 ? 0 : isProse[index] && isProse[index - 1] ? 8 : 32)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)

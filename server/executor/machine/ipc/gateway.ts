@@ -155,7 +155,7 @@ export class AgentGateway {
             path: scalar_text(request.payload.path),
             params: (request.payload.params ?? {}) as JsonObject,
           };
-          const from_copy = answer_from_copy(read.path, read.params);
+          const from_copy = child.asks_first ? null : answer_from_copy(read.path, read.params);
           const at_home = (patient: boolean) => this.read_through_restart(read, deadline, patient);
           result = (await (from_copy
             ? this.options.connections.look(from_copy, at_home)
@@ -231,7 +231,13 @@ export class AgentGateway {
         const { runner, outbox } = this.options;
         const agent = waiting_agent(child, runner, outbox);
         const caller = { child: child.reference, command_run: null };
-        return await this.service_write(request.request_id, caller, incoming.arguments, agent);
+        return await this.service_write(
+          request.request_id,
+          caller,
+          incoming.arguments,
+          agent,
+          child.asks_first,
+        );
       }
       if (incoming.operation === 'message.attach') {
         const { target, message_id, path, filename } = incoming.arguments;
@@ -364,11 +370,16 @@ export class AgentGateway {
     caller: Pick<ServiceCall, 'child' | 'command_run'>,
     given: unknown,
     agent: WaitingAgent | null,
+    only_at_home = false,
   ): Promise<IpcResponse> {
     const { path, body } = is_record(given) ? given : {};
     if (typeof path !== 'string' || !is_record(body))
       throw new ExecutorValidationError('Invalid service call.');
-    const result = await this.service_call({ ...caller, path, body: body as JsonObject }, agent);
+    const result = await this.service_call(
+      { ...caller, path, body: body as JsonObject },
+      agent,
+      only_at_home,
+    );
     return { request_id, result, error: null };
   }
   /**
@@ -410,8 +421,15 @@ export class AgentGateway {
     this.options.runner.command_runs!.remember(run.attempt_id, name, value);
     return { request_id: request.request_id, result: { value }, error: null };
   }
-  /** A running command has no conversation, so no message can wake it. */
-  private async service_call(call: ServiceCall, agent: WaitingAgent | null): Promise<JsonObject> {
+  /**
+   * A running command has no conversation, so no message can wake it. Each request
+   * of an agent that asks first goes to the home.
+   */
+  private async service_call(
+    call: ServiceCall,
+    agent: WaitingAgent | null,
+    only_at_home = false,
+  ): Promise<JsonObject> {
     const { client, connections } = this.options;
     const { path, body } = call;
     const at_home = async (signal?: AbortSignal) => {
@@ -423,6 +441,7 @@ export class AgentGateway {
     };
     const from_copy = body === null ? answer_from_copy(path, {}) : null;
     try {
+      if (only_at_home) return (await at_home()) as JsonObject;
       if (from_copy) return (await connections.look(from_copy, () => at_home())) as JsonObject;
       return (await (path === SERVICE_RUN_PATH && body
         ? connections.run(agent, action_request(body), at_home)
