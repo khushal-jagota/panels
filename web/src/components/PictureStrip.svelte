@@ -10,11 +10,12 @@
   import { untrack, type Snippet } from "svelte";
   import type { StripItem } from "../lib/mediaViewer.svelte";
   import { openMediaViewer } from "../lib/mediaViewer.svelte";
+  import { pictureBox } from "../lib/pictureSize";
   import { pictureBoxes, STRIP_GAP } from "../lib/pictureStrip";
   import { observeVisibleContent, resetVisibleContentHeight } from "../lib/visibleContent";
   import PictureTile from "./PictureTile.svelte";
 
-  let { items, backdrops, caption, still = false }: {
+  let { items, backdrops, caption, still = false, wraps = false, onopen }: {
     items: readonly StripItem[];
     /** This browser's own copy of an attached picture, by its place in the message. */
     backdrops?: ReadonlyMap<number, string>;
@@ -22,9 +23,11 @@
     caption?: Snippet<[string]>;
     /** A person edits the parts around it, and a press opens nothing. */
     still?: boolean;
+    /** Rows below each other, and nothing scrolls. */
+    wraps?: boolean;
+    /** Opens a picture in place of the view of this strip alone. */
+    onopen?: (item: StripItem, from: HTMLElement | null) => void;
   } = $props();
-
-  const HEIGHT = 360;
 
   let track = $state<HTMLElement>();
   let clip = $state(0);
@@ -33,7 +36,7 @@
   const sizes = $derived(items.map(item => item.size ?? loaded.get(item.href) ?? seenSizes.get(item.href) ?? null));
   // Before the first measure, a phone is the safe guess.
   const column = $derived(clip ? clip - bleed : 358);
-  const boxes = $derived(pictureBoxes(sizes, column, clip || column, HEIGHT));
+  const boxes = $derived(wraps ? sizes.map(size => pictureBox(size, column)) : pictureBoxes(sizes, column, clip || column));
 
   function measured(href: string, size: MediaSize): void {
     if (seenSizes.size > 500) seenSizes.clear();
@@ -71,6 +74,7 @@
   }
   function reach(): void {
     if (!track?.clientWidth) return;
+    if (wraps) { reached = items.length; return; }
     const edge = track.scrollLeft + track.clientWidth;
     reached = Math.max(reached, starts.findLastIndex(start => start < edge));
   }
@@ -103,11 +107,13 @@
 
   const viewable = $derived(items.filter(item => !item.sending));
   export function open(index: number, from: HTMLElement | null): void {
-    if (!still) openMediaViewer(viewable, viewable.indexOf(items[index]!), from);
+    if (still) return;
+    if (onopen) onopen(items[index]!, from);
+    else openMediaViewer(viewable, viewable.indexOf(items[index]!), from);
   }
 </script>
 
-<div class="picture-strip" bind:this={host} use:visibility data-picture-strip={items.length}>
+<div class="picture-strip" class:wraps bind:this={host} use:visibility data-picture-strip={items.length}>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div class="picture-track" bind:this={track} onscroll={() => { follow(); reach(); }} onkeydown={key} style:gap={`${STRIP_GAP}px`}
     role="group" aria-label={items.length > 1 ? `${items.length} pictures` : undefined} tabindex={scrolls && !still ? 0 : undefined}>
@@ -144,6 +150,7 @@
   .picture-track::-webkit-scrollbar { display: none; }
   .picture-track:focus { outline: 0; }
   .picture-track:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: calc(var(--focus-width) * -1); border-radius: 10px; }
+  .wraps > .picture-track { flex-wrap: wrap; row-gap: 16px !important; overflow: visible; margin-right: 0; padding-right: 0; }
   figure { flex: none; min-width: 0; margin: 0; scroll-snap-align: start; }
   figcaption { margin-top: 6px; color: var(--tone-secondary); font-size: 12.5px; line-height: 17px; overflow-wrap: anywhere; }
   .picture-arrow {

@@ -145,7 +145,7 @@ describe("the boxes of a strip", () => {
     const shapes = [[1600, 1000], [1170, 2532], [1200, 800], [1000, 1000], [2400, 600]].map(([width, height]) => ({ width: width!, height: height! }));
     for (let from = 0; from < shapes.length; from += 1) for (let clip = 240; clip <= 1000; clip += 1) {
       const sizes = [...shapes.slice(from), ...shapes.slice(0, from)];
-      const boxes = pictureBoxes(sizes, clip, clip, 340);
+      const boxes = pictureBoxes(sizes, clip, clip);
       let start = 0;
       const cut = boxes.some(({ width }) => {
         const seen = clip - start;
@@ -155,15 +155,15 @@ describe("the boxes of a strip", () => {
       expect(cut || start - STRIP_GAP <= clip, `${from} at ${clip}`).toBe(true);
       boxes.forEach((box, at) => expect(Math.abs(box.width / box.height - sizes[at]!.width / sizes[at]!.height)).toBeLessThan(.12));
     }
-    expect(pictureBoxes([{ width: 1000, height: 5000 }], 700, 700, 340)).toEqual([{ width: 143, height: 340, cut: true }]);
-    expect(pictureBoxes([{ width: 64, height: 64 }], 700, 700, 340)).toEqual([{ width: 64, height: 64, cut: false }]);
+    expect(pictureBoxes([{ width: 1000, height: 5000 }], 700, 700)).toEqual([{ width: 101, height: 240, cut: true }]);
+    expect(pictureBoxes([{ width: 64, height: 64 }], 700, 700)).toEqual([{ width: 64, height: 64, cut: false }]);
   });
 
   it("is there before the picture loads, and the picture that is sending shows its percent on it", () => {
     const draw = (content: DrawnPiece[]) => render(MessagePieces, { props: { bubble: true, conversationId: "c", content } }).body;
     const stored = draw([photo]);
     const sending = draw([{ piece: "local_media", kind: "image", url: "blob:photo", name: "photo.png", size: { width: 1200, height: 800 }, progress: 40 }]);
-    for (const html of [stored, sending]) expect(html).toMatch(/<figure[^>]*width: 358px[^]*height: 239px/);
+    for (const html of [stored, sending]) expect(html).toMatch(/<figure[^>]*width: 240px[^]*height: 160px/);
     expect(sending).toMatch(/role="progressbar"[^>]*>40%</);
   });
 });
