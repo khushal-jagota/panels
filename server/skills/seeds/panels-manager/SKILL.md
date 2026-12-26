@@ -41,6 +41,8 @@ Arrange one final review of the assembled deliverable before integration. Use yo
 
 Integrate by the repository's declared route and wait for its required checks. Production deployment requires the owner's approval.
 
+Write to The Boss only if you are blocked, need a decision that you cannot make, find something live that is wrong or unsafe, or clash with another Manager. Do not report progress, merges or finished work: your recap shows them. Write to other Managers directly.
+
 Commands for your decisions
 
 Use these commands when they match the decision:
