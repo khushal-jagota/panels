@@ -1,4 +1,4 @@
-import type { ProgramAccess } from '../../agent_access/contracts.ts';
+import type { StartAccess } from '../../agent_access/contracts.ts';
 import type { QuotedMessage } from '../../message_delivery/data/moved_messages.ts';
 import type { ToldStages } from '../record/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
@@ -120,8 +120,8 @@ export interface ConversationCoreOptions {
   readonly publish_event?: (event: StoredConversationEvent) => void;
   readonly publish_frame?: (conversation_id: string, frame: ConversationLiveTailFrame) => void;
   readonly publish_status_changed?: (conversation_id: string) => void;
-  /** The own access that this agent program starts with now. Absent means a question first. */
-  readonly access_at_start?: (program: string) => ProgramAccess;
+  /** How this agent program starts now. Absent means that it asks. */
+  readonly access_at_start?: (program: string) => StartAccess;
   /** Can an agent of this program act now without a yes? Absent means no. */
   readonly acts_without_a_yes?: (program: string) => boolean;
   /** Whether the owner's Dangerous mode is on now. Absent means off. */

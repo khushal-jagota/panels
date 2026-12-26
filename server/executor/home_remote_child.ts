@@ -473,14 +473,16 @@ export class MachineRemoteChild implements BackendChild {
         : undefined;
     return 'unconfirmed';
   }
-  async change_access(asks_first: boolean): Promise<void> {
+  async change_access({ asks_first = false, mode }: backend.ChangedAccess): Promise<void> {
     if (!this.commands.takes_agent_access()) {
       if (asks_first)
-        throw new Error('This machine must finish its update before its agents ask first.');
+        throw new Error(
+          'This machine must finish its update before its agents can take this mode.',
+        );
       return;
     }
     const outcome = await this.commands.change_access(
-      this.command({ kind: 'change_access', asks_first }),
+      this.command({ kind: 'change_access', asks_first, ...(mode === undefined ? {} : { mode }) }),
     );
     if (outcome === null) throw new Error('The machine did not confirm the new access in time.');
     raise_for(outcome);

@@ -75,6 +75,8 @@ export function create_antigravity_flavor(
         ? { ...launch, argv: [...launch.argv, '--dangerously-skip-permissions'] }
         : launch;
     },
+    // With the flag above, no mode of the session asks.
+    session_mode: ({ asks_first, mode }) => (asks_first ? mode : undefined),
     async sign_in(initialized) {
       const home_sign_in = options.home_sign_in?.();
       return home_sign_in === undefined ? null : gemini_key_message(home_sign_in, initialized);

@@ -1,29 +1,31 @@
 /** The access that a running agent works under, against the choice of the User. */
-import type { BackendChild } from '../backends/contracts.ts';
+import type { StartAccess } from '../../agent_access/contracts.ts';
+import type { BackendChild, ChangedAccess } from '../backends/contracts.ts';
 import type { BackendCapabilities } from '../../drivers/core/capabilities.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { ConversationCoreOptions } from './contracts.ts';
 import type { ConversationState } from './state.ts';
 
-export const child_full_access = new WeakMap<BackendChild, boolean>();
+export const child_access = new WeakMap<BackendChild, StartAccess>();
 
-/** What the program itself starts with. Dangerous mode answers its questions, and does not change it. */
-export const starts_with_full_access = (
+/** The mode of the program. Dangerous mode answers its questions, and does not change it. */
+export const access_now = (
   host: { readonly options: Pick<ConversationCoreOptions, 'access_at_start'> },
   state: ConversationState,
-): boolean => host.options.access_at_start?.(state.record.backend_key) === 'full';
+): StartAccess => host.options.access_at_start?.(state.record.backend_key) ?? { free: false };
 
 export const dangerous_mode_is_on = (host: {
   readonly options: Pick<ConversationCoreOptions, 'dangerous_mode'>;
 }): boolean => host.options.dangerous_mode?.() === true;
 
-/** Both say the same. An older machine reads the first one only. */
-export const access_at_start = (
-  full_access: boolean,
+/** The first two say the same. An older machine reads the first one only. */
+export const start_access = (
+  { free, mode }: StartAccess,
   { startsWithFullAccessUnlessTold }: BackendCapabilities['sessions'],
-) => ({
-  dangerous_mode: full_access,
-  asks_first: !full_access && startsWithFullAccessUnlessTold,
+): { dangerous_mode: boolean } & ChangedAccess => ({
+  dangerous_mode: free,
+  ...(!free && startsWithFullAccessUnlessTold ? { asks_first: true } : {}),
+  ...(mode === undefined ? {} : { mode }),
 });
 
 /** False: only a new process can take the access of now. */
@@ -32,21 +34,28 @@ export async function take_current_access(
   state: ConversationState,
   child: BackendChild,
 ): Promise<boolean> {
-  const { fixesAccessAtStart, changesAccessWhileRunning, startsWithFullAccessUnlessTold } =
-    host.options.backend_registry.require_live(state.record.backend_key).capabilities.sessions;
-  if (!fixesAccessAtStart) return true;
-  const full_access = starts_with_full_access(host, state);
-  let known = child_full_access.get(child);
+  const { sessions } = host.options.backend_registry.require_live(
+    state.record.backend_key,
+  ).capabilities;
+  if (!sessions.fixesAccessAtStart) return true;
+  const access = access_now(host, state);
+  let known = child_access.get(child);
   // The home restarted and kept this child. A program that takes changes can have a newer access
   // than its start says.
-  if (known === undefined && !changesAccessWhileRunning) {
+  if (known === undefined && !sessions.changesAccessWhileRunning) {
     const start = child.saved_start?.();
-    if (start) known = startsWithFullAccessUnlessTold ? !start.asks_first : start.dangerous_mode;
+    if (start)
+      known = {
+        free: sessions.startsWithFullAccessUnlessTold
+          ? !start.asks_first
+          : start.dangerous_mode === true,
+        ...(start.mode === undefined ? {} : { mode: start.mode }),
+      };
   }
-  if (known === full_access) return true;
-  if (!changesAccessWhileRunning || child.change_access === undefined) return false;
+  if (known?.free === access.free && known.mode === access.mode) return true;
+  if (!sessions.changesAccessWhileRunning || child.change_access === undefined) return false;
   try {
-    await host.native_operation(() => child.change_access!(!full_access));
+    await host.native_operation(() => child.change_access!(start_access(access, sessions)));
   } catch (error) {
     console.error(
       `conversation ${state.record.conversation_id}: the running agent did not take its new access`,
@@ -54,7 +63,7 @@ export async function take_current_access(
     );
     return false;
   }
-  child_full_access.set(child, full_access);
+  child_access.set(child, access);
   return true;
 }
 

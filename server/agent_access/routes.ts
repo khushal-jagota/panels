@@ -1,8 +1,8 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
-import type { AgentAccessResponse, ProgramAccess } from './contracts.ts';
-import { choose_program_access } from './index.ts';
+import type { AgentAccessResponse } from './contracts.ts';
+import { choose_program_modes } from './index.ts';
 import { a_program_asks_first, page_access_version } from './pages.ts';
 import { read_program_settings } from './settings.ts';
 
@@ -14,7 +14,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (kind !== 'owner')
       throw new PlannerError(
         'agent_forbidden',
-        'Only the User can change the access of an agent program',
+        'Only the User can change the mode of an agent program',
         { principal_kind: kind },
       );
   }
@@ -39,7 +39,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             programs: {
               type: 'object',
               minProperties: 1,
-              additionalProperties: { enum: ['full', 'ask_first'] },
+              additionalProperties: { type: 'string' },
             },
           },
         },
@@ -47,8 +47,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     },
     async (request) => {
       only_the_user(request);
-      const { programs } = request.body as { programs: Record<string, ProgramAccess> };
-      database.write((tx) => choose_program_access(tx, programs, clock.nowUnix()));
+      const { programs } = request.body as { programs: Record<string, string> };
+      database.write((tx) => choose_program_modes(tx, programs, clock.nowUnix()));
       let waits_for_next_message: AgentAccessResponse['waits_for_next_message'] = {};
       try {
         waits_for_next_message =

@@ -506,6 +506,11 @@ export interface SessionNotice {
   readonly text: string;
   delivered(): void;
 }
+/** The part of a start that a running agent can change. */
+export interface ChangedAccess {
+  readonly asks_first?: boolean;
+  readonly mode?: string;
+}
 export interface BackendChild {
   readonly default_model_ids?: readonly string[];
   /** A child with this reference receives prompts through the durable executor mailbox. */
@@ -579,9 +584,9 @@ export interface BackendChild {
   ): Promise<void | boolean | CancellationResult | PendingCancellation | UnreadSteers>;
   observe_cancellation?(cancellation: ExecutorCancellation): Promise<CancellationResult>;
   /** Resolves when the running agent works under the new access. */
-  change_access?(asks_first: boolean): Promise<void>;
+  change_access?(access: ChangedAccess): Promise<void>;
   /** What this process was started with, also after a home restart. */
-  saved_start?(): { readonly asks_first?: boolean; readonly dangerous_mode?: boolean } | null;
+  saved_start?(): (ChangedAccess & { readonly dangerous_mode?: boolean }) | null;
   answer_permission_ask(
     ask_id: string,
     option_id: string,

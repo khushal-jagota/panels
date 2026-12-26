@@ -1,5 +1,5 @@
 /** Asks the User for each command that waits: one card, where the person looks for it. */
-import { has_full_access } from '../agent_access/index.ts';
+import { is_free } from '../agent_access/index.ts';
 import { read_dangerous_mode } from '../dangerous_mode/data.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
 import { encoded } from '../request_cards/delivery.ts';
@@ -27,7 +27,7 @@ interface Question {
 }
 interface Ended {
   readonly command: WaitingCommand;
-  readonly state: 'full_access' | 'allowed_before' | 'gone';
+  readonly state: 'program_is_free' | 'allowed_before' | 'gone';
 }
 type NamedAccount = Awaited<
   ReturnType<ConnectionOperations['permissions']['named_in_script']>
@@ -218,13 +218,13 @@ export class CommandApprovals {
       }),
     ]);
   }
-  /** Ends the wait for a program that has full access now, for a command that the User allowed in
+  /** Ends the wait for a program that does not ask now, for a command that the User allowed in
    * another Ticket, and for a command that is gone. */
   private settle_commands(): void {
     const { database, now } = this.runtime;
     const ends = (sql: ReadSql) =>
       data.waiting_commands(sql).flatMap((command): Ended[] => {
-        if (has_full_access(sql, command.program)) return [{ command, state: 'full_access' }];
+        if (is_free(sql, command.program)) return [{ command, state: 'program_is_free' }];
         if (data.user_allowed_before(sql, command, command.author, command.sha256))
           return [{ command, state: 'allowed_before' }];
         return this.find(sql, command) === null ? [{ command, state: 'gone' }] : [];
@@ -245,7 +245,7 @@ export class CommandApprovals {
     const { state, answered_by_user } = data.approval_state(sql, card.approval_id) ?? {};
     if (state === 'allowed')
       return {
-        state: answered_by_user ? ('allowed_once' as const) : ('allowed_by_full_access' as const),
+        state: answered_by_user ? ('allowed_once' as const) : ('allowed_by_program_mode' as const),
       };
     if (state === 'waiting' && read_dangerous_mode(sql).enabled)
       return { state: 'allowed_by_dangerous_mode' as const };

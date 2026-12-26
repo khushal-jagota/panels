@@ -58,7 +58,7 @@ export const a_program_asks_first = (sql: ReadSql): boolean => programs_that_ask
  * agent works. */
 export const page_access_version = (sql: ReadSql): string =>
   JSON.stringify([
-    sql.all('SELECT program,access,changed_at FROM agent_access ORDER BY program'),
+    sql.all('SELECT program,mode,changed_at FROM agent_access ORDER BY program'),
     read_dangerous_mode(sql),
     a_program_asks_first(sql) &&
       sql.all('SELECT backend_key,count(*) AS agents FROM conversations GROUP BY backend_key'),

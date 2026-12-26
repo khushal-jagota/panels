@@ -1,9 +1,10 @@
-/** The list of agent programs for Settings: the choice of each one, and what a change does now. */
+/** The list of agent programs for Settings: the modes of each one, and what a change does now. */
 import { list_readings } from '../conversation/account_readings/index.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
 import type { AgentProgramSettings, MissingSandbox } from './contracts.ts';
-import { read_program_access } from './index.ts';
+import { read_mode } from './index.ts';
+import { modes_of } from './modes.ts';
 
 export function read_program_settings(sql: ReadSql): AgentProgramSettings[] {
   const computers = new Map(
@@ -36,10 +37,13 @@ export function read_program_settings(sql: ReadSql): AgentProgramSettings[] {
           tools: snapshot.missing_sandbox_tools.names,
           install_command: snapshot.missing_sandbox_tools.install_command,
         });
+    const now = read_mode(sql, driver_kind);
     return {
-      ...read_program_access(sql, driver_kind),
+      program: driver_kind,
       label: manifest.access?.name ?? client.label,
-      without_full_access: manifest.access?.without_full_access ?? null,
+      modes: modes_of(driver_kind),
+      mode: now?.id ?? null,
+      detail: now?.detail ?? null,
       installed: here.length > 0,
       working: working.get(driver_kind) ?? 0,
       takes_change:

@@ -202,7 +202,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     this.resolved_start = resolved_start;
     const cursor = options.vendor_session_cursor;
     const minted = cursor === null ? randomUUID() : null;
-    const access = await this.access_now(resolved_start.asks_first === true);
+    const access = await this.access_now(resolved_start);
     const client = this.client_factory(
       this.options(resolved_start, access, cursor, minted, options.notice?.text),
     );
@@ -260,16 +260,17 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     }
     options.notice?.delivered();
   }
-  private async access_now(asks_first: boolean): Promise<ClaudeAccess> {
-    if (!asks_first) return { asks_first };
+  private async access_now({ asks_first, mode }: B.ChangedAccess): Promise<ClaudeAccess> {
+    if (!asks_first) return { asks_first: false };
     const environment = Object.fromEntries(this.launch.environment_overrides ?? []);
     return {
       asks_first,
+      mode,
       has_sandbox: (await missing_sandbox_tools(this.one_shot_children, environment)) === null,
     };
   }
-  async change_access(asks_first: boolean): Promise<void> {
-    await this.connected_client().change_access(await this.access_now(asks_first));
+  async change_access(access: B.ChangedAccess): Promise<void> {
+    await this.connected_client().change_access(await this.access_now(access));
   }
   private options(
     start: ResolvedConversationStart,

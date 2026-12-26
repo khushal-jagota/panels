@@ -83,7 +83,7 @@ export interface ThreadStartParams {
   cwd: string;
   model?: string | null;
   approvalPolicy: 'never' | 'on-request';
-  approvalsReviewer: 'user';
+  approvalsReviewer: 'user' | 'auto_review';
   sandbox?: 'danger-full-access';
   /** The name of a profile, in place of `sandbox`. */
   permissions?: string;
@@ -101,7 +101,7 @@ export interface TurnStartParams {
   model?: string | null;
   effort?: string | null;
   approvalPolicy: 'never' | 'on-request';
-  approvalsReviewer: 'user';
+  approvalsReviewer: 'user' | 'auto_review';
   sandboxPolicy?: DangerFullAccessSandboxPolicy;
   permissions?: string;
 }

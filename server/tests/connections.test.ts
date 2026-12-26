@@ -5,7 +5,8 @@ import { admit_scheduled_run, request_run } from '../measure_sources/run_actions
 import { source_slot } from '../measure_sources/logic/local_time.ts';
 import { Runtime } from '../measure_sources/runtime/supervisor.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
-import { choose_program_access } from '../agent_access/index.ts';
+import { choose_program_modes } from '../agent_access/index.ts';
+import { modes_of } from '../agent_access/modes.ts';
 import { CommandApprovals } from '../command_approvals/index.ts';
 import * as watches from '../watches/data.ts';
 import { edit_ticket } from '../tickets/data/index.ts';
@@ -1020,7 +1021,7 @@ test('a watch script asks once, with the account that it uses', async () => {
   const { program } = f.database.read((sql) =>
     sql.get<{ program: string }>('SELECT backend_key AS program FROM conversations')!,
   );
-  f.database.write((tx) => choose_program_access(tx, { [program]: 'ask_first' }, 100));
+  f.database.write((tx) => choose_program_modes(tx, { [program]: modes_of(program)[0]!.id }, 100));
   const changes = new ChangeSignal();
   const approvals = new CommandApprovals({
     database: f.database,

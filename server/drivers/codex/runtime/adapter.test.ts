@@ -104,6 +104,7 @@ async function setup(
     reasoning_effort: started.reasoning_effort === undefined ? 'low' : started.reasoning_effort,
     workspace_folder: started.asks_first_in ?? '/tmp',
     asks_first: started.asks_first_in !== undefined,
+    mode: 'approve_for_me',
     access: ConversationAccess.full,
     role_materials: started.worker
       ? {
@@ -229,7 +230,7 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
   for (const name of READ_ONLY_NAMES) expect(profile).toContain(`"${name}"="read"`);
   await expect(
     setup(undefined, undefined, { asks_first_in: folder, older_codex: true }),
-  ).rejects.toThrow('This version of Codex cannot ask first');
+  ).rejects.toThrow('This version of Codex cannot work in a mode that asks');
   // Its folder of rules is a link.
   await mkdir(join(folder, 'agent/.codex'), { recursive: true });
   await mkdir(join(folder, 'other'));
@@ -257,6 +258,7 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
     expect(rules.match(/^prefix_rule/gm)).toHaveLength(ALLOWED_PANELS_COMMANDS.length);
     expect(state.calls.find(([method]) => method === 'thread/start')![1]).toMatchObject({
       approvalPolicy: 'on-request',
+      approvalsReviewer: 'auto_review',
       permissions: 'asks_first',
     });
     const writing = state.prompt();
@@ -265,6 +267,7 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
     await writing;
     expect(state.calls.find(([method]) => method === 'turn/start')![1]).toMatchObject({
       approvalPolicy: 'on-request',
+      approvalsReviewer: 'auto_review',
       permissions: 'asks_first',
     });
     const ask = (params: object) =>

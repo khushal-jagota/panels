@@ -51,8 +51,9 @@ test('a full-access launch skips permissions, one that asks first does not, and 
     '--disable-telemetry',
     '--dangerously-skip-permissions',
   ]);
-  const asks_first = new ResolvedConversationStart({ ...start, asks_first: true });
+  const asks_first = new ResolvedConversationStart({ ...start, asks_first: true, mode: 'auto' });
   expect((await flavor.launch(asks_first)).argv).not.toContain('--dangerously-skip-permissions');
+  expect([start, asks_first].map((one) => flavor.session_mode!(one))).toEqual([undefined, 'auto']);
   const environment = acp_child_environment(launch.environment_overrides, start, {
     HOME: '/home/owner',
     PATH: '/usr/bin',

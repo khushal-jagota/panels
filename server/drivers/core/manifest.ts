@@ -37,7 +37,7 @@ export interface DriverManifest {
    * folder, two logins mix. Then, or without proof, say `one`.
    */
   readonly accounts: 'one' | 'several';
-  /** Absent: a person can choose, and the program starts with Ask first. */
+  /** Absent: the program has no modes here, and it can ask. */
   readonly access?: DriverAccess;
   readonly launcher_environment_names: readonly string[];
   /** Variables with these prefixes are the driver's own and never stored per environment. */

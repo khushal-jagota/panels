@@ -104,13 +104,22 @@ export const asks_first_settings = (
       }
     : { enabled: false },
 });
-export const ASKS_FIRST_MODE: Options['permissionMode'] = 'acceptEdits';
+/** All of them work inside the same sandbox, and our settings ask in each one. */
+const ASKING_MODES = ['default', 'acceptEdits', 'auto'] as const;
 
 export type ClaudeAccess =
-  { readonly asks_first: false } | { readonly asks_first: true; readonly has_sandbox: boolean };
+  | { readonly asks_first: false }
+  | {
+      readonly asks_first: true;
+      readonly mode?: string | undefined;
+      readonly has_sandbox: boolean;
+    };
 
-export const access_mode = ({ asks_first }: ClaudeAccess) =>
-  asks_first ? ASKS_FIRST_MODE : CLAUDE_PERMISSION_MODE;
+/** An unknown mode becomes the one that asks the most. */
+export const access_mode = (access: ClaudeAccess): Options['permissionMode'] =>
+  access.asks_first
+    ? (ASKING_MODES.find((mode) => mode === access.mode) ?? 'default')
+    : CLAUDE_PERMISSION_MODE;
 /** For a running Claude Code. Null takes our value away again. */
 export const access_settings = (access: ClaudeAccess, folder: string) =>
   access.asks_first

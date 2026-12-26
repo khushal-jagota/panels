@@ -56,7 +56,7 @@ import { previous_manager_id } from '../managers/id_replacements.ts';
 
 const ACCESS_CHANGE_ANSWER_SECONDS = 10;
 export const MACHINE_CANNOT_ASK_FIRST =
-  'Update this machine, then send a message again. Its version cannot make this agent program ask first.';
+  'Update this machine, then send a message again. Its version does not know the mode of this agent program.';
 interface Drain {
   reference: ChildReference;
   replaced_by: string;

@@ -360,7 +360,7 @@ it('Claude Code that asks first uses its sandbox only where it can start, and ta
   try {
     const without = await live_child('no-sandbox', { asks_first_with_path: folder });
     const settings = without.sdk_options.settings as Settings;
-    expect(without.sdk_options.permissionMode).toBe('acceptEdits');
+    expect(without.sdk_options.permissionMode).toBe('default');
     // On a Mac nothing is missing.
     if (process.platform === 'linux') expect(settings.sandbox).toEqual({ enabled: false });
     await without.child.stop();
@@ -383,11 +383,11 @@ it('Claude Code that asks first uses its sandbox only where it can start, and ta
     const record = join(state.sdk_options.cwd!, OWNERSHIP_FILE);
     expect(sandbox!.filesystem!.denyWrite).toContain(record);
     expect(permissions!.deny).toEqual([`Edit(/${record})`]);
-    await state.child.change_access(false);
-    await state.child.change_access(true);
+    await state.child.change_access({ mode: 'bypassPermissions' });
+    await state.child.change_access({ asks_first: true, mode: 'auto' });
     expect(change_access.mock.calls).toEqual([
       [{ asks_first: false }],
-      [{ asks_first: true, has_sandbox: true }],
+      [{ asks_first: true, mode: 'auto', has_sandbox: true }],
     ]);
     // A yes for this session leaves no rule in a settings file.
     await state.prompt(1, 'low');

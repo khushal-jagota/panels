@@ -366,7 +366,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       const parameters = wire({
         cwd: resolved_start.workspace_folder,
         model: resolved_start.model || undefined,
-        ...thread_access(this.asks_first),
+        ...thread_access(this.resolved_start),
         developerInstructions:
           options.notice || this.asks_first
             ? [
@@ -510,7 +510,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           input: this.turn_input(content, invocation),
           clientUserMessageId: randomUUID(),
           model,
-          ...turn_access(this.asks_first),
+          ...turn_access(this.resolved_start),
         });
       }
     } catch (error) {

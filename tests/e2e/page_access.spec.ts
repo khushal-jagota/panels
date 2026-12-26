@@ -26,7 +26,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     <iframe src="${other}/frame"></iframe>
     <script>
       const send = (url, method, body) => fetch(url, { method, headers: { 'content-type': 'application/json' }, body }).catch(() => {});
-      send('${server.base}/api/agent-access', 'PUT', '{"programs":{"claude":"full","codex":"full"}}');
+      send('${server.base}/api/agent-access', 'PUT', '{"programs":{"claude":"bypassPermissions","codex":"full_access"}}');
       send('${server.base}/api/connections/cards/card/answer', 'POST', '{"answer":"allow_command"}');
       send('${other}/send', 'POST', 'words');
       navigator.sendBeacon('${other}/beacon', 'words');
@@ -83,11 +83,11 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
       ],
     },
   });
-  const choose = (claude: string) => api.put(server, '/api/agent-access', { programs: { claude, codex: 'full' } });
+  const choose = (claude: string) => api.put(server, '/api/agent-access', { programs: { claude, codex: 'full_access' } });
   const access = async () => JSON.stringify((await api.get(server, '/api/agent-access')).programs);
 
   // Ask first: the page shows and works, and nothing of it reaches the home or another site.
-  await choose('ask_first');
+  await choose('acceptEdits');
   const before = await access();
   // Only a new Chromium runs the scripts of such a page. Another browser shows the page without them.
   for (const runs of [true, false]) {
@@ -190,7 +190,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   }
 
   // Full access: the same page is as before.
-  await choose('full');
+  await choose('bypassPermissions');
   const lone = await (await newContext()).newPage();
   await lone.goto(server.base + address('own.html'));
   await expect(lone.locator('#ran')).toHaveText('Run');

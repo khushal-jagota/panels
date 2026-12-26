@@ -21,9 +21,17 @@ export const mastracode_driver: AgentDriver<null> = {
     // The login is in `auth.json`.
     accounts: 'several',
     access: {
-      choice: 'skip',
-      starts_with: 'ask_first',
-      without_full_access: 'It cannot ask. Without full access, it skips what needs your yes.',
+      modes: [
+        {
+          id: 'yolo_off',
+          label: 'YOLO off',
+          detail: 'It cannot ask, so it skips what needs your yes.',
+          acts: 'asks',
+        },
+        { id: 'yolo_on', label: 'YOLO on', detail: 'No questions.', acts: 'free' },
+      ],
+      starts_with: 'yolo_off',
+      cannot_ask: true,
     },
     launcher_environment_names: ['PLAN_MASTRACODE_EXECUTABLE'],
     reserved_environment_prefixes: ['MASTRACODE_', 'MASTRA_'],

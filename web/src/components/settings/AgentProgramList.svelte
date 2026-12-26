@@ -2,23 +2,24 @@
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import type { AgentAccessResponse } from "../../../../server/agent_access/contracts";
   import Button from "../Button.svelte";
-  import SegmentedControl from "../SegmentedControl.svelte";
+  import ChoiceMenu from "../ChoiceMenu.svelte";
   import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
-  import { afterTheChange, allToAskFirst, has_a_choice, isMixed, missingSandboxText, type AgentProgramSettings, type ProgramAccess } from "../../lib/settings/agentPrograms";
+  import { afterTheChange, missingSandboxText, withMode, type AgentProgramSettings } from "../../lib/settings/agentPrograms";
   import { saveFailureText } from "../../lib/settings/saveFailure";
   import SettingsRead from "./SettingsRead.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
 
-  /* One choice for each agent program: a question before it leaves its own folder, or full access. */
+  /* The modes of each agent program, with the names of the program. */
   const access = createQuery(() => queries.agentAccess());
+  const dangerousMode = createQuery(() => queries.dangerousMode());
   const drivers = createQuery(() => queries.drivers());
   const client = useQueryClient();
 
-  let chosen = $state<Record<string, ProgramAccess>>({});
+  let chosen = $state<Record<string, string>>({});
   let said = $state<Record<string, string | null>>({});
   let failed = $state<Record<string, string>>({});
   let attempts = 0;
@@ -26,31 +27,30 @@
   let showsRest = $state(false);
   let copied = $state<string | null>(null);
 
-  const programs = $derived((access.data?.programs ?? []).map(program => ({ ...program, access: chosen[program.program] ?? program.access })));
+  const programs = $derived((access.data?.programs ?? []).map(program => withMode(program, chosen[program.program])));
   const installed = $derived(programs.filter(program => program.installed));
   const rest = $derived(programs.filter(program => !program.installed));
   const icons = $derived(new Map(drivers.data?.drivers.map(driver => [driver.driver_kind, driver.icon])));
 
-  async function choose(next: Record<string, ProgramAccess>): Promise<void> {
-    const names = Object.keys(next);
-    if (names.length === 0) return;
+  async function choose(program: string, mode: string): Promise<void> {
     const attempt = ++attempts;
     // Only the latest press of a program may move its row.
-    const mine = () => names.filter(name => latest[name] === attempt);
-    for (const name of names) { latest[name] = attempt; chosen[name] = next[name]!; delete failed[name]; }
+    const isLatest = () => latest[program] === attempt;
+    latest[program] = attempt;
+    chosen[program] = mode;
+    delete failed[program];
     said = {};
     try {
-      const saved = await mutateJson<AgentAccessResponse>("/api/agent-access", { method: "PUT", body: { programs: next } });
-      const settled = mine();
+      const saved = await mutateJson<AgentAccessResponse>("/api/agent-access", { method: "PUT", body: { programs: { [program]: mode } } });
+      const settled = isLatest();
       await client.cancelQueries({ queryKey: queries.agentAccess().queryKey });
       client.setQueryData(queries.agentAccess().queryKey, held => held && { ...held, body: saved });
-      for (const program of saved.programs)
-        if (settled.includes(program.program)) { said[program.program] = afterTheChange(program, saved.waits_for_next_message?.[program.program]); delete chosen[program.program]; }
+      const now = saved.programs.find(one => one.program === program);
+      if (settled && now) { said[program] = afterTheChange(now, saved.waits_for_next_message?.[program]); delete chosen[program]; }
     } catch (error) {
-      for (const name of mine()) { delete chosen[name]; failed[name] = saveFailureText(error, "Could not save. Regular Staff did not change this program."); }
+      if (isLatest()) { delete chosen[program]; failed[program] = saveFailureText(error, "Could not save. Regular Staff did not change this program."); }
     }
   }
-  const askFirst = () => choose(allToAskFirst(programs));
   async function copy(command: string): Promise<void> {
     if (!(await copyToClipboard(command))) return;
     copied = command;
@@ -60,12 +60,12 @@
 
 {#snippet row(program: AgentProgramSettings)}
   {@const icon = icons.get(program.program)}
-  {@const words = program.access === "full" && has_a_choice(program) ? null : program.without_full_access}
-  {@const missing = program.access === "ask_first" ? program.missing_sandbox : []}
+  {@const mode = program.modes.find(mode => mode.id === program.mode)}
+  {@const missing = mode?.needs_sandbox ? program.missing_sandbox : []}
   {@const note = said[program.program]}
   {#snippet lead()}{#if icon}<img class="program-mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}{/snippet}
   {#snippet description()}
-    {words ?? ""}
+    {program.detail ?? ""}
     {#each missing as sandbox (sandbox.computer)}
       <span class="program-note program-sandbox"><span>{missingSandboxText(sandbox)}</span>
         {#if sandbox.install_command}<Button variant="ghost" onclick={() => void copy(sandbox.install_command!)}>{copied === sandbox.install_command ? "Copied" : "Copy install command"}</Button>{/if}
@@ -74,19 +74,16 @@
     <span class="program-note" role="status">{note ?? ""}</span>
   {/snippet}
   {#snippet control()}
-    <SegmentedControl name={`access-${program.program}`} label={program.label}
-      options={[{ value: "ask_first", label: program.choice === "skip" ? "Skip" : "Ask first" }, { value: "full", label: "Full access" }]}
-      bind:value={() => program.access, next => { if (next !== program.access) void choose({ [program.program]: next as ProgramAccess }); }} />
+    <span class="program-mode"><ChoiceMenu wide label={program.label} placeholder="Another mode" value={program.mode ?? ""}
+      options={program.modes.map(({ id, label, detail }) => ({ value: id, label, note: detail }))} onchange={mode => void choose(program.program, mode)} /></span>
   {/snippet}
-  <SettingsRow label={program.label} {lead} stack={has_a_choice(program)} rowId={`agents:program:${program.program}`} error={failed[program.program] ?? null}
-    description={words || missing.length || note ? description : undefined}
-    value={has_a_choice(program) ? undefined : { quiet: program.choice === "always_full" ? "Always full access" : "Always asks" }}
-    control={has_a_choice(program) ? control : undefined} />
+  <SettingsRow label={program.label} {lead} stack={program.modes.length > 0} rowId={`agents:program:${program.program}`} error={failed[program.program] ?? null}
+    {description} value={program.modes.length ? undefined : { quiet: "No modes" }} control={program.modes.length ? control : undefined} />
 {/snippet}
 
 <SettingsRead title="Agent programs" first={false} error={access.error} hasData={access.data !== undefined} onRetry={() => access.refetch()}
   loadingText="Loading agent programs…" failure="Could not read the agent programs." rows={3} switches>
-  <SettingsSection title="Agent programs" note="Ask first shows you what an agent wants to do and stops mistakes. It is not a wall. Full access: no questions.">
+  <SettingsSection title="Agent programs" note={dangerousMode.data?.enabled ? "Dangerous mode is on. Regular Staff says yes to each question of these programs. Their modes do not change." : "Each program has its own modes. A mode that asks stops mistakes. It is not a wall."}>
     {#each installed as program (program.program)}{@render row(program)}{/each}
     {#if rest.length}
       <button type="button" class="program-rest" aria-expanded={showsRest} data-settings-row="agents:programs-not-installed" onclick={() => (showsRest = !showsRest)}>
@@ -96,13 +93,11 @@
       {#if showsRest}{#each rest as program (program.program)}{@render row(program)}{/each}{/if}
     {/if}
   </SettingsSection>
-  {#if isMixed(installed)}
-    <div class="program-mixed"><span>An agent that asks first can give work to a program with full access.</span><Button variant="ghost" onclick={() => void askFirst()}>Set all to Ask first</Button></div>
-  {/if}
 </SettingsRead>
 
 <style>
   .program-mark { width:18px; height:18px; object-fit:contain; }
+  .program-mode { flex:1 0 176px; min-width:0; }
   .program-note { display:block; color:var(--tone-secondary); }
   .program-note:empty { display:none; }
   .program-sandbox { display:flex; flex-wrap:wrap; align-items:center; column-gap:var(--space-2); margin-top:var(--space-1); }
@@ -114,6 +109,5 @@
   .program-count { color:var(--tone-tertiary); font-size:var(--type-row); }
   .program-rest svg { flex:none; width:14px; height:14px; margin-left:-6px; color:var(--tone-faint); transform:rotate(90deg); transition:transform var(--motion-fast) var(--motion-ease); }
   .program-rest[aria-expanded="true"] svg { transform:rotate(-90deg); }
-  .program-mixed { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-2); min-height:var(--button-height); margin-top:var(--space-2); color:var(--tone-tertiary); font-size:var(--type-small); }
   @media (prefers-reduced-motion: reduce) { .program-rest svg { transition:none; } }
 </style>

@@ -165,7 +165,7 @@ async function invoke(
         throw new MachineChildAdmissionRefused('this agent takes a new access only at its start');
       invoking();
       if (args.asks_first) note_asks_first(child.localized_start.workspace_folder);
-      await child.native.change_access(args.asks_first);
+      await child.native.change_access(args);
       child.asks_first = args.asks_first;
       return {};
     case 'answer_permission_ask':

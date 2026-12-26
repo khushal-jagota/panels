@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
 import { READ_ONLY_NAMES } from '../../../agent_access/program_settings.ts';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
+import type { ResolvedConversationStart } from '../../../conversation/contracts.ts';
+import { CODEX_APPROVES_FOR_ME } from '../manifest.ts';
 import type { ThreadStartParams, TurnStartParams } from './protocol.ts';
 
 type ThreadAccess = Pick<
@@ -27,15 +29,22 @@ export const profile_arguments = (): string[] => {
     'default_permissions=":workspace"',
   ];
 };
-const ASKS = { approvalPolicy: 'on-request', approvalsReviewer: 'user' } as const;
+/** The reviewer of Codex decides in place of a person, inside the same profile. */
+const asks = (mode: string | undefined) =>
+  ({
+    approvalPolicy: 'on-request',
+    approvalsReviewer: mode === CODEX_APPROVES_FOR_ME ? 'auto_review' : 'user',
+  }) as const;
 const FULL = { approvalPolicy: 'never', approvalsReviewer: 'user' } as const;
-export const thread_access = (asks_first: boolean): ThreadAccess =>
-  asks_first ? { ...ASKS, permissions: PROFILE } : { ...FULL, sandbox: 'danger-full-access' };
-export const turn_access = (asks_first: boolean): TurnAccess =>
+type StartedAccess = Pick<ResolvedConversationStart, 'asks_first' | 'mode'>;
+export const thread_access = ({ asks_first, mode }: StartedAccess): ThreadAccess =>
+  asks_first ? { ...asks(mode), permissions: PROFILE } : { ...FULL, sandbox: 'danger-full-access' };
+export const turn_access = ({ asks_first, mode }: StartedAccess): TurnAccess =>
   asks_first
-    ? { ...ASKS, permissions: PROFILE }
+    ? { ...asks(mode), permissions: PROFILE }
     : { ...FULL, sandboxPolicy: { type: 'dangerFullAccess' } };
-export const CANNOT_ASK_FIRST = 'This version of Codex cannot ask first. Update Codex.';
+export const CANNOT_ASK_FIRST =
+  'This version of Codex cannot work in a mode that asks. Update Codex.';
 /** An older Codex leaves out what it does not know, and starts with the person's own access. */
 export function require_profile(active: string | null): void {
   if (active !== PROFILE) throw new BackendSpawnFailed(CANNOT_ASK_FIRST);
@@ -64,7 +73,7 @@ export async function write_allowed_command_rules(workspace_folder: string): Pro
     await mkdir(folder, { recursive: true });
     if ((await realpath(folder)) !== folder)
       throw new BackendSpawnFailed(
-        `Codex cannot ask first here, because ${folder} is a link to another folder. Remove the link.`,
+        `Codex cannot work in a mode that asks here, because ${folder} is a link to another folder. Remove the link.`,
       );
   }
   // A new file takes the place of a link with this name.

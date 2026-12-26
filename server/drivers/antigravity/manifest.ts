@@ -14,9 +14,28 @@ export const antigravity_manifest: DriverManifest = {
   // Antigravity can keep its login in one keychain entry.
   accounts: 'one',
   access: {
-    choice: 'ask',
-    starts_with: 'full',
-    without_full_access: 'Asks before almost every command and file change.',
+    modes: [
+      {
+        id: 'default',
+        label: 'Ask',
+        detail: 'Asks before almost every command and file change.',
+        acts: 'asks',
+      },
+      {
+        id: 'accept-edits',
+        label: 'Accept edits',
+        detail: 'Changes files in its own folder. Asks before other files and commands.',
+        acts: 'asks',
+      },
+      {
+        id: 'auto',
+        label: 'Auto',
+        detail: 'Its own check decides which steps it asks about.',
+        acts: 'asks',
+      },
+      { id: 'skip_permissions', label: 'Skip permissions', detail: 'No questions.', acts: 'free' },
+    ],
+    starts_with: 'skip_permissions',
   },
   launcher_environment_names: ['PLAN_ANTIGRAVITY_EXECUTABLE'],
   account_install: {
