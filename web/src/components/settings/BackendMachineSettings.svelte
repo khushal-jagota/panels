@@ -122,7 +122,8 @@
     // A new try starts here. What the last one said is over.
     if (results[row.key]?.outcome === "failed") delete results[row.key];
     sheetAccount = row.first ? undefined : row.id;
-    sheet.open({ key: row.key, label: nameOf(row), canAddAccount: offersAdd({ ...row, first: true }) }, action, sheetChoices(row, action), tick);
+    sheet.open({ key: row.key, label: nameOf(row), canAddAccount: offersAdd({ ...row, first: true }),
+      providerCanListLogin: driverFor(row.key, drivers.data?.drivers)?.provider_can_list_login === true }, action, sheetChoices(row, action), tick);
   }
   const nameOf = (row: Row) => row.account === null ? row.label : `${row.label} ${row.account.name}`;
   async function changeAccount(row: Row, change: () => Promise<unknown>): Promise<void> {

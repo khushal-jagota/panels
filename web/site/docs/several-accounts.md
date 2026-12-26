@@ -3,7 +3,7 @@ description: Keep two or more accounts of the same AI side by side, such as Clau
 ---
 Use two or more accounts of the same AI side by side. You choose which one does the work.
 
-This works with **Claude**, **Codex**, **Factory Droid** and **Oh My Pi**.
+This works with **Claude** and **Codex**.
 
 ## Why it exists
 
@@ -54,6 +54,4 @@ Nothing moves to another account until you choose it. So you always know which a
 
 - **Rename and default.** The menu of an account has **Rename** and **Make default**.
 - **Remove.** You can remove an account that you added, on all your machines at once. The agents that run on it stop. Work that is not saved stays, and the app says where it is.
-- **Sign out of Factory Droid or Oh My Pi.** The login is then gone from the machine. If the provider still lists it, remove it in your account there.
-- **Keys for Oh My Pi.** A key in `~/.env` does not reach the commands of an account that you added.
 - **The first sign-in.** [[AI accounts]] shows how to connect your first account.

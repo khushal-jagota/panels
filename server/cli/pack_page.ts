@@ -25,14 +25,21 @@ export async function read_page_file(
   return read_served_file(inv, address).catch(() => null);
 }
 
+/** How much the files of a page can add, and which files were too large for that. */
+export interface PackLimit {
+  /** In characters of the packed page, also for a file that the page uses many times. */
+  readonly most: number;
+  readonly too_large: Set<string>;
+}
+
 /** `address` is where the page stands. The addresses in it count from there. */
 export async function pack_page(
-  read: (address: string) => Promise<Buffer | null>,
+  /** `most_bytes` is the largest file that still fits. The reader leaves a larger one unread. */
+  read: (address: string, most_bytes: number) => Promise<Buffer | 'too_large' | null>,
   address: string,
   html: string,
   missing: Set<string>,
-  /** The most characters that the files can add, also for a file that the page uses many times. */
-  most = Infinity,
+  { most, too_large }: PackLimit = { most: Infinity, too_large: missing },
 ): Promise<string> {
   const packed = new Map<string, string | null>();
   let added = 0;
@@ -49,7 +56,7 @@ export async function pack_page(
         const content = packed.get(needed)!;
         if (content === null) return null;
         if (added + content.length > most) {
-          missing.add(address_names(needed).at(-1)!);
+          too_large.add(address_names(needed).at(-1)!);
           return null;
         }
         added += content.length;
@@ -58,14 +65,26 @@ export async function pack_page(
       (link) => missing.add(link),
     );
   const data_address = async (needed: string, depth: number) => {
-    const bytes = await read(needed);
+    const name = address_names(needed).at(-1)!;
+    const start = `data:${file_type(needed).mime};base64,`;
+    // Base64 writes each three bytes as four characters.
+    const room = () => Math.floor((most - added - start.length) / 4) * 3;
+    const nests = /\.(?:html?|css)$/i.test(needed) && depth < DEPTH;
+    // The size of a file that holds other files is known only after they are in it.
+    const bytes = await read(needed, nests ? Infinity : room());
     if (bytes === null) {
-      missing.add(address_names(needed).at(-1)!);
+      missing.add(name);
       return null;
     }
-    const nests = /\.(?:html?|css)$/i.test(needed) && depth < DEPTH;
-    const content = nests ? Buffer.from(await pack(needed, bytes.toString(), depth + 1)) : bytes;
-    return `data:${file_type(needed).mime};base64,${content.toString('base64')}`;
+    const content =
+      nests && bytes !== 'too_large'
+        ? Buffer.from(await pack(needed, bytes.toString(), depth + 1))
+        : bytes;
+    if (content === 'too_large' || content.length > room()) {
+      too_large.add(name);
+      return null;
+    }
+    return start + content.toString('base64');
   };
   return pack(address, html, 0);
 }
