@@ -78,10 +78,10 @@ final class PictureStripTests: XCTestCase {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name; shot.lifetime = .keepAlways; add(shot)
     }
-    @discardableResult private func proof(_ name: String) async throws -> Data {
+    @discardableResult @MainActor private func proof(_ name: String) async throws -> Data {
         try await URLSession.shared.data(from: URL(string: "\(base)/proof/\(name)")!).0
     }
-    private func reads(_ kind: String) async throws -> [Int] {
+    @MainActor private func reads(_ kind: String) async throws -> [Int] {
         try JSONDecoder().decode([String].self, from: await proof("picture-reads")).filter { $0.hasPrefix(kind + " ") }.compactMap { Int($0.split(separator: " ")[1]) }
     }
 }
