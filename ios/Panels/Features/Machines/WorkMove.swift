@@ -11,7 +11,7 @@ struct WorkMoveOwner: Codable, Hashable, Sendable {
         switch kind {
         case "chief": "the Boss"
         case "manager": RoleName.manager
-        default: RoleName.worker
+        default: "task"
         }
     }
 }

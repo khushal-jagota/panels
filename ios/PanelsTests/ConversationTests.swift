@@ -322,9 +322,9 @@ struct StubUploads {
             }
         }
         let neutral = ["Permission request", "Question"]
-        let waiting = ["Needs User permission", "Needs User answer"]
+        let waiting = ["Needs your permission", "Needs your answer"]
         XCTAssertEqual(try labels(json), waiting)
-        XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs User answer"])
+        XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs your answer"])
         XCTAssertEqual(try labels(json), waiting)
         let stale = json.replacingOccurrences(of: "current", with: "stale")
         XCTAssertEqual(try labels(stale), waiting)
@@ -801,18 +801,18 @@ struct StubUploads {
         XCTAssertEqual(decision.attachments.map(\.fileName), ["shot.png"])
         let line = ConversationItemPresentation.stepDecision(decision)
         XCTAssertEqual(line.label, "Sent back Plan")
-        XCTAssertEqual(line.preview, "by User")
+        XCTAssertEqual(line.preview, "by you")
         XCTAssertEqual(line.mark, .icon(.sendBack))
         let full = ConversationItemPresentation.workerStep(try opener(.full), lens: .full)
         XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).label },
                        ["Sent back Plan", "Approved Wireframe"])
-        XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).preview }, ["by User", "by The Boss"])
+        XCTAssertEqual(full.decisions.map { ConversationItemPresentation.stepDecision($0).preview }, ["by you", "by The Boss"])
         let failed = ConversationItemPresentation.workerStep(try opener(.full), lens: .focus, failed: true)
         XCTAssertEqual(failed.decisions, full.decisions, "A refusal must retain even The Boss’s approval without a note")
         XCTAssertNil(failed.brief)
         XCTAssertNil(full.decisions.last?.note)
         XCTAssertEqual(full.brief, "Work ticket t_abc — the brief.")
-        XCTAssertEqual(ConversationItemPresentation.workerBrief(try XCTUnwrap(full.brief)).label, "Worker brief")
+        XCTAssertEqual(ConversationItemPresentation.workerBrief(try XCTUnwrap(full.brief)).label, "Task brief")
     }
 
     func testEveryConversationShapeTheServerWritesDecodes() throws {

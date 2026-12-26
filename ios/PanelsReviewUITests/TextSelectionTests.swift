@@ -78,7 +78,7 @@ final class TextSelectionTests: XCTestCase {
         clear(note, expected: setupText, in: app)
         dismissKeyboard(in: app)
         setup.tap()
-        let sheet = app.navigationBars["Worker setup"]
+        let sheet = app.navigationBars["Task setup"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
         sheet.buttons["Cancel"].tap()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
