@@ -43,11 +43,19 @@ test('only a press of a person on a button that an agent drew does its action, o
       actions: [{ name, label, do: { kind: 'create_ticket', ticket } }],
     };
   };
-  const { page_revision } = await api.get(server, `/api/managers/${id}/page`);
-  await api.patch(server, `/api/managers/${id}/page`, {
-    expected_revision: page_revision,
-    page: { kind: 'headroom.page', version: 1, title: 'Ferns', summary: '', blocks: [buttons('sweep', 'Sweep', HOSTILE), buttons('fair', 'Fair one', FAIR)] },
+  const read = (title: string) => ({
+    type: 'buttons', id: 'read',
+    actions: [{ name: 'read', label: 'Read…', ask: 'Link', do: { kind: 'create_ticket', ticket: { title, brief: 'Do it.', worker_type: 'coding' } } }],
   });
+  const drawn_blocks = [buttons('sweep', 'Sweep', HOSTILE), buttons('fair', 'Fair one', FAIR)];
+  const save_page = async (title: string) => {
+    const { page_revision } = await api.get(server, `/api/managers/${id}/page`);
+    await api.patch(server, `/api/managers/${id}/page`, {
+      expected_revision: page_revision,
+      page: { kind: 'headroom.page', version: 1, title: 'Ferns', summary: '', blocks: [...drawn_blocks, read(title)] },
+    });
+  };
+  await save_page('Read {answer}');
 
   const page = await openPage(await newContext(), server, `#/workspace/manager/${id}`, '[data-manager-workspace]');
   const presses: string[] = [];
@@ -70,6 +78,33 @@ test('only a press of a person on a button that an agent drew does its action, o
   await expect(box).toContainText('Created: Ticket of fair');
   await expect(page.locator('[data-manager-workspace]').getByText('Ticket of fair').first()).toBeVisible();
   expect(presses).toHaveLength(1);
+
+  // The proxy answers for a home that did the work and then restarted. Another try is the same press.
+  const typical = page.locator('[data-action-button="read"]');
+  await page.route('**/buttons/read/press', async (route) => {
+    await route.fetch();
+    await route.fulfill({ status: 502, body: 'Bad gateway' });
+  }, { times: 1 });
+  await typical.click();
+  await box.locator('input').fill('fern.org');
+  await box.getByRole('button', { name: 'Create' }).click();
+  await box.getByRole('button', { name: 'Try again' }).click();
+  await expect(typical).toContainText('Created');
+  await expect(box).toHaveCount(0);
+  const made = () => withDatabase(server, (db) => db.read((sql) => sql.all("SELECT title FROM tickets WHERE title LIKE 'Read%'")));
+  expect(made()).toEqual([{ title: 'Read fern.org' }]);
+
+  // The button changes while its question is open. The answer stays, and nothing goes out.
+  await expect(typical).not.toContainText('Created');
+  await typical.click();
+  await box.locator('input').fill('moss.org');
+  await save_page('Read later: {answer}');
+  await box.getByRole('button', { name: 'Create' }).click();
+  await expect(box).toContainText('This button changed after you opened it.');
+  await expect(box.locator('input')).toHaveValue('moss.org');
+  await expect(box.getByRole('button')).toHaveCount(0);
+  expect(made()).toHaveLength(1);
+  await page.keyboard.press('Escape');
 
   // A link of an agent opens a page of the app the same way: only a press with a pointer on it.
   expect(new URL(page.url()).hash).toBe(`#/workspace/manager/${id}`);

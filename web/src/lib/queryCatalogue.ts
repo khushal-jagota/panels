@@ -188,6 +188,10 @@ export const queries = {
   }),
   workspaceTicketField: (ticketId: string, field: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceFieldBody>(["ticket", ticketId, "workspace", "field", field], `/api/tickets/${encodeURIComponent(ticketId)}/workspace/fields/${encodeURIComponent(field)}`),
+  // The proposal that a line in a chat opens.
+  filedProposal: (ticketId: string, conversationId: string, sequence: number) =>
+    jsonQuery<import("../../../server/shared/ticketWorkspace").FiledProposalBody>(["ticket", ticketId, "filed-proposal", conversationId, sequence],
+      `/api/tickets/${encodeURIComponent(ticketId)}/workspace/filed-proposals/${encodeURIComponent(conversationId)}/${sequence}`),
   // The message of a proposal that the User sends. It changes while it goes out.
   draftProposal: (ticketId: string, draftId: string) => ({
     ...jsonQuery<import("../../../server/shared/draftProposal").DraftProposalView>(["ticket", ticketId, "draft", draftId], `/api/tickets/${encodeURIComponent(ticketId)}/drafts/${draftId}`),

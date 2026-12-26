@@ -266,7 +266,7 @@ test(
     expect(marked).toEqual(['cmd-1']);
 
     // The next Worker hears what the home and this machine know about the move.
-    expect((await read_arrival_notice(folder))!.text).toMatch(
+    expect(await read_arrival_notice(folder)).toMatch(
       /^Look at the branch\.\n\nBranch gone is not on origin/,
     );
     const record_folder = join(folder, 'artifacts', 'command-runs', 'a_one');
@@ -384,15 +384,13 @@ test(
         for (const file of [...kept, ...(served ? [] : ['plan.html'])])
           expect(existsSync(join(own, 'artifacts', file)), `${label}: ${file}`).toBe(true);
         expect(existsSync(join(own, 'earlier-files')), label).toBe(false);
-        expect((await read_arrival_notice(own))!.text).toBe(
-          'Look.\n\nBranch gone is not on origin.',
-        );
+        expect(await read_arrival_notice(own)).toBe('Look.\n\nBranch gone is not on origin.');
         expect(transfer.list_ticket_files).toHaveBeenCalledTimes(served ? 0 : 1);
         expect(transfer.confirm_ticket_files).toHaveBeenCalledTimes(3);
         // A later move back to this machine is another move.
         await arrive('move-2');
         expect(existsSync(join(own, 'artifacts/unsent.txt')), label).toBe(served);
-        expect((await read_arrival_notice(own))!.text).not.toContain('Branch gone');
+        expect(await read_arrival_notice(own)).not.toContain('Branch gone');
         await sync.stop({ deadline: performance.now() / 1000 + 5 });
       }
     await files.stop({ deadline: performance.now() / 1000 + 5 });

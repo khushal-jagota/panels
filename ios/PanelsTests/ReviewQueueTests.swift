@@ -443,6 +443,58 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(LocalStore.shared.draft(server: server, id: "review-message:" + id) ?? "", "")
     }
 
+    /// Risk: one photo that moved to the message box takes every later photo of the same reply with
+    /// it, and the reply goes out without the photo.
+    @MainActor func testOnlyThePhotoInPreparationMovesToTheMessageBox() async throws {
+        let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!), server = LocalStore.server(store.baseURL)
+        let manager = "photo-\(UUID().uuidString)", owner = ConversationOwner.manager(manager), id = "photo-\(UUID().uuidString)"
+        let message = ReviewItem(reviewItemType: "message", title: "Manager", waitingSince: 1, conversationId: id, ownerKind: "manager",
+                                 ownerId: manager)
+        let session = ReviewSession(), savedWork = ReviewSavedWork()
+        func update(_ items: [ReviewItem]) {
+            session.update(review: ReviewResponse(items: items), store: store, savedWork: savedWork, connected: true)
+        }
+        func openReply() -> ComposerDraft {
+            let composer = session.messageDecisions.decision(for: message, savedWork: savedWork).composer
+            composer.restore(owner: owner, api: store.client, draftID: "review-message:" + id)
+            return composer
+        }
+        let bytes = try ConversationTests.jpegPhoto(size: 16)
+        func pick(_ name: String, into composer: ComposerDraft) async -> (photo: Task<Bool, Never>, finish: () -> Void) {
+            let (gate, open) = AsyncStream<Void>.makeStream()
+            let (started, start) = AsyncStream<Void>.makeStream()
+            let photo = Task { await composer.attachPhoto(fileName: name, type: .jpeg) { start.yield(); for await _ in gate { break }; return bytes } }
+            for await _ in started { break }
+            return (photo, { open.yield() })
+        }
+        update([message, chiefMessage]); session.startPass(.new)
+        let first = await pick("First.jpg", into: openReply())
+        update([chiefMessage])
+        session.skip(message, store: store)
+
+        update([message, chiefMessage])
+        let reply = openReply(), box = ComposerDraft()
+        box.restore(owner: owner, api: store.client)
+        XCTAssertFalse(reply.preparingPhoto)
+        XCTAssertTrue(box.preparingPhoto, "The message box waits for the photo that moved")
+        reply.draft = "Words"
+        let second = await pick("Second.jpg", into: reply)
+        XCTAssertTrue(reply.preparingPhoto, "The reply waits for its photo")
+        do { _ = try await reply.preparedContent(); XCTFail("The reply does not leave without its photo") }
+        catch { XCTAssertTrue(error is CancellationError) }
+
+        first.finish(); second.finish()
+        let firstKept = await first.photo.value, secondKept = await second.photo.value
+        XCTAssertTrue(firstKept); XCTAssertTrue(secondKept)
+        XCTAssertEqual(reply.attachments.map(\.fileName), ["Second.jpg"])
+        XCTAssertEqual(box.attachments.map(\.fileName), ["First.jpg"])
+        for (composer, draftID) in [(reply, "review-message:" + id), (box, "conversation:" + owner.savedName)] {
+            let saved = try XCTUnwrap(LocalStore.shared.record(server: server, kind: "attachments", id: draftID))
+            XCTAssertEqual(try JSONDecoder().decode([ConversationSend.Piece].self, from: saved.payload), composer.attachments)
+            for file in composer.attachments.compactMap(\.savedFile) { try? FileManager.default.removeItem(at: file.fileURL) }
+        }
+    }
+
     /// The same card can open again before its old exit callback runs, and identity alone cannot
     /// distinguish the new presentation from the abandoned one.
     @MainActor func testSummarySelectionInvalidatesTheReopenedCardPresentation() {
