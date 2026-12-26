@@ -1,5 +1,30 @@
 import { ticket_type } from './ticket_type.ts';
 
+const IMPLEMENTATION_CARD = `<style>
+.top{display:flex;align-items:center;gap:10px}
+.top h1{margin:0}
+.mark{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--bad)}
+.mark svg{width:15px;height:15px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.yes,.top[data-value="Yes"] .no{display:none}
+.top[data-value="Yes"] .yes{display:block}
+.top[data-value="Yes"] .mark{background:var(--good)}
+section{margin-top:18px}
+details{margin-top:18px}
+summary{cursor:pointer;color:var(--quiet);font-size:13px}
+details[open] summary{margin-bottom:6px}
+</style>
+<div class="top" data-value="{{done}}">
+<span class="mark"><svg class="yes" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg><svg class="no" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></span>
+<h1><span class="yes">Done</span><span class="no">Not done</span></h1>
+</div>
+{{#missing}}<section><small>What is missing</small><part name="missing"></part></section>{{/missing}}
+<section><small>Intent</small><part name="intent"></part></section>
+<section><small>How it was done</small><part name="how"></part></section>
+{{#unchecked}}<section><small>Not checked</small><part name="unchecked"></part></section>{{/unchecked}}
+<section><part name="screens"></part></section>
+{{#more}}<details><summary>See more</summary><part name="more"></part></details>{{/more}}
+`;
+
 export const coder_worker = ticket_type({
   worker_type: 'coder',
   label: 'Coder',
@@ -26,19 +51,109 @@ Add a test only if it protects against a failure that no other test catches. Put
 Investigate, and do not build. Look for the one place where a change serves every caller, and name it. Add a detail only if it changes what you do or what the reviewer checks.
 
 If a decision belongs to the User, say what happens today, what the choices are, and which one you recommend.`,
+      structure: [
+        {
+          id: 'plan',
+          kind: 'text',
+          label: 'What changes',
+          max_characters: 1300,
+          guidance:
+            'At most about 180 words. The big things that will change, in plain language, and each decision that you need, with your pick. Say here what is not certain yet.',
+        },
+        {
+          id: 'more',
+          kind: 'text',
+          label: 'See more',
+          optional: true,
+          max_characters: 800,
+          guidance:
+            'At most six short lines of detail, or one link to an HTML or Markdown page. A decision or a fault never stands only here.',
+        },
+      ],
+      design: {
+        layout: [
+          {
+            part: 'plan',
+            label: false,
+          },
+          {
+            fold: 'See more',
+            parts: ['more'],
+          },
+        ],
+      },
     },
     {
       result: 'implementation',
       label: 'Implementation',
       owner: 'worker',
-      instructions: `Do the approved work in the Ticket worktree. Then propose it as you would describe a pull request. Make four things clear:
+      instructions: `Do the approved work in the Ticket worktree. Then propose it as you would describe a pull request. If people see the change, use it in the real product and show screenshots.
 
-- **Purpose:** what is now true that was not true before.
-- **How it was done:** the important choices. Not each file.
-- **Evidence:** the checks that you ran and what they showed. If people see the change, use it in the real product and show screenshots.
-- **Next:** what you will do in Consequences.
+Keep the card short. The checks, the choices that matter and what Consequences will do go in See more, or in one page that it links.
 
 Say what you did not check. Keep the text in proportion to the work. Do not merge at this stage.`,
+      structure: [
+        {
+          id: 'done',
+          kind: 'choice',
+          label: 'Done',
+          options: ['Yes', 'No'],
+          guidance:
+            'Yes only if everything in What Changes is built and checked. If something is missing, or you found a fault that is still open, choose No.',
+        },
+        {
+          id: 'missing',
+          kind: 'text',
+          label: 'What is missing',
+          optional: true,
+          max_characters: 300,
+          guidance:
+            'Only with No. One or two sentences: what is missing or still wrong, and what you need.',
+        },
+        {
+          id: 'intent',
+          kind: 'text',
+          label: 'Intent',
+          max_characters: 400,
+          guidance:
+            'One to three sentences: why we made this change, and what is different now for the person who uses it.',
+        },
+        {
+          id: 'how',
+          kind: 'text',
+          label: 'How it was done',
+          max_characters: 600,
+          guidance:
+            'Two to four sentences, top level. Name the modules that the change touches or links into, and treat each as a black box: say what it does for this change, not how it works inside.',
+        },
+        {
+          id: 'unchecked',
+          kind: 'text',
+          label: 'Not checked',
+          optional: true,
+          max_characters: 300,
+          guidance:
+            'One or two sentences: what you did not test and what can still be wrong. Leave it out only if nothing is open.',
+        },
+        {
+          id: 'screens',
+          kind: 'images',
+          label: 'What it looks like',
+          optional: true,
+          max: 4,
+          guidance: 'Only if the change can be seen: pictures of the real result.',
+        },
+        {
+          id: 'more',
+          kind: 'text',
+          label: 'See more',
+          optional: true,
+          max_characters: 800,
+          guidance:
+            'At most six short lines: how you checked it and what Consequences will do. For more than that, give one link to an HTML or Markdown page. A fault, a decision or an untested thing never stands only here.',
+        },
+      ],
+      design: { html: IMPLEMENTATION_CARD },
     },
     {
       result: 'consequences',

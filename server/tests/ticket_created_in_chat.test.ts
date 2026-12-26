@@ -208,7 +208,9 @@ test('an agent creation records the real Ticket in the chat that asked, and only
         manager_agent_key(orchard),
       ]),
     );
-    const { avatar: _avatar, colour: _colour, ...draft } = CODING_PACKAGE;
+    // Only an official package can hold the card of its Coder.
+    const { avatar: _avatar, colour: _colour, ...text } = CODING_PACKAGE;
+    const draft = { ...text, ticket_types: [] };
     for (const line of ['First line', 'Second line']) {
       const before = changes;
       const saved = await app.inject({

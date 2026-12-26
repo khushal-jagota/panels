@@ -63,11 +63,7 @@ Explicit owner requests still apply.
 
 ### Cross-cutting disciplines
 
-- **Do not over-specify fields, they are there for a user to sense check important things, not as a store of all your work. Keep it lighter than you would like to and simple language, only highlighting information that is important for your captain to know,**
-- A field carries your conclusions, what is still open, and a pointer to the artifact holding
-  the work. Where a sentence explains rather than concludes, the explanation belongs in the
-  artifact. If the draft runs past what the user can read without scrolling, the overflow is
-  the artifact, not the field.
+- **The reviewer judges your proposal in about a minute, between many others.** Stay under 200 words. Write what they need to approve it or send it back, then stop: what changes for them, each decision with your pick, each open fault, and what you did not check. They have not seen the work and do not know the code, so use plain words. Leave out how you worked, what passed, what stays the same, and the names of files and functions. A linked page can hold more detail, but never a decision or a fault.
 - **The recap is the current state of the work.** Use one statement in simple, top-level language with only necessary information. Aim for five to fifteen words. Never exceed 20 words. Replace the previous recap when the current situation changes. Keep details in Ticket fields or artifacts, not the recap.
 
   Example: "The rules await approval before the owner can publish the revised skills."
