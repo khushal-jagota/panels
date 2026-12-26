@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { writer_of, type PageWriter } from '../agent_access/pages.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -80,12 +81,15 @@ export function keep_html_file(
     throw new PlannerError('validation', `${file}: an .html file is needed here`);
   const html = readFileSync(ready_upload(tx, uploads(), file, upload_id).path, 'utf8');
   const sha256 = createHash('sha256').update(html).digest('hex');
-  tx.run('INSERT INTO manager_page_html VALUES(?,?,?,?) ON CONFLICT DO NOTHING', [
-    manager_id,
-    sha256,
-    Buffer.byteLength(html),
-    html,
-  ]);
+  const writer = writer_of(file);
+  const writers = page_html_writers(tx, manager_id, sha256);
+  const is_own = writer?.kind === 'chief' ? manager_id === CHIEF_ID : writer?.id === manager_id;
+  if (writer && !is_own && !writers.some(({ id }) => id === writer.id)) writers.push(writer);
+  tx.run(
+    `INSERT INTO manager_page_html(manager_id,sha256,byte_count,html,writers) VALUES(?,?,?,?,?)
+     ON CONFLICT DO UPDATE SET writers=excluded.writers`,
+    [manager_id, sha256, Buffer.byteLength(html), html, JSON.stringify(writers)],
+  );
   return {
     sha256,
     file: `${manager_files_prefix(manager_id)}${FILED_FOLDER}/${sha256}/${filed_name(file)}`,
@@ -123,6 +127,19 @@ export function page_html(sql: ReadSql, manager_id: string, path: string): strin
     null
   );
 }
+
+/** The other agents whose file this copy shows. A copy from before this was kept names nobody. */
+export const page_html_writers = (
+  sql: ReadSql,
+  manager_id: string,
+  sha256: string | null,
+): PageWriter[] =>
+  JSON.parse(
+    sql.get<{ writers: string | null }>(
+      'SELECT writers FROM manager_page_html WHERE manager_id=? AND sha256=?',
+      [manager_id, sha256],
+    )?.writers ?? '[]',
+  ) as PageWriter[];
 
 /** Some bytes of the same HTML. SQLite cuts them, so no part reads it all. */
 export function page_html_part(

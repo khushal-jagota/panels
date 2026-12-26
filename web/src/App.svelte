@@ -37,6 +37,9 @@
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
   import UpdateCover from "./components/UpdateCover.svelte";
+  import OutsideLinkDialog from "./components/OutsideLinkDialog.svelte";
+  import { picturesAskFirst } from "./lib/markdown/outsidePictures";
+  import { forgetHtml } from "./lib/proposalCard/filedHtml";
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
   import { startPagesAhead } from "./lib/pagesAhead";
@@ -288,6 +291,8 @@
   $effect(() => { if (startRead) void keepStart().catch((error) => console.warn("The app was not saved for a start with no connection:", error)); });
   // A count from a saved session can be old.
   $effect(() => { if (phonePlace.on && navigation.selectors.effective?.runtimeCurrent) showWaiting(reviewCount); });
+  const asksFirst = createQuery(() => queries.agentAsksFirst());
+  $effect(() => { if (asksFirst.data) { picturesAskFirst(asksFirst.data.asks_first); forgetHtml(); } });
   const connections = createQuery(() => queries.connections());
   $effect(() => { if (connections.data) showStoppedCard(connections.data.accounts); });
   // The iPhone's step goes first, for the same reason.
@@ -464,6 +469,7 @@
 {#if $browserRemoved}<DeviceRemovedCover />{/if}
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
 {#if installSteps.open}<InstallSteps onclose={() => installSteps.open = false} />{/if}
+<OutsideLinkDialog />
 <UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />
 <UpdateCover view={cover} boot={coverBoot} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />

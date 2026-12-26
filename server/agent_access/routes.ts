@@ -4,6 +4,7 @@ import { PlannerError } from '../core/contracts.ts';
 import type { AgentAccessResponse, ProgramAccess } from './contracts.ts';
 import { has_a_choice } from '../shared/agentAccess.ts';
 import { choose_program_access, read_agent_access } from './index.ts';
+import { a_program_asks_first } from './pages.ts';
 import { read_program_settings } from './settings.ts';
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
@@ -19,6 +20,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       );
   }
   app.get('/agent-access', read);
+  // Each window asks this: while a program asks first, a text shows an outside picture as a link.
+  app.get('/agent-access/asks-first', () => ({
+    asks_first: database.read(a_program_asks_first),
+  }));
   app.put(
     '/agent-access',
     {

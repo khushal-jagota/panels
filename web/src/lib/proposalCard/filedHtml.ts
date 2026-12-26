@@ -9,6 +9,14 @@ const KEPT = 40_000_000;
 /** A browser can hold no text that is much longer. */
 export const LONGEST_HTML = 500_000_000;
 const kept = new Map<string, string>();
+/** The pages of agents that ask first, by address. */
+const closed = new Set<string>();
+export const isClosedPage = (address: string): boolean => closed.has(address);
+/** The access of an agent program changed, so ask the home again. */
+export function forgetHtml(): void {
+  kept.clear();
+  closed.clear();
+}
 
 const dataOf = (address: string): string => decodeURIComponent(address.slice(address.indexOf(",") + 1));
 
@@ -41,6 +49,7 @@ export class HtmlRead {
     if (this.html !== null) return;
     const part: FilePart = await fetchJson<FilePart>(`${this.address}?${FILE_PART_QUERY}=${this.from}`);
     this.size = part.size;
+    if (part.closed) closed.add(this.address);
     if (this.tooLong) return;
     const piece = base64ToBytes(part.base64);
     this.pieces.push(piece);

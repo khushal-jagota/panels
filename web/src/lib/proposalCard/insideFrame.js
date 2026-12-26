@@ -9,6 +9,8 @@
   // Without the app around it, nothing can open such a link.
   if (home !== null && parent === top) return;
   const base = document.baseURI;
+  // The file of an agent that asks first. The browser follows no link in it, so the app opens each one.
+  const isClosed = document.documentElement.hasAttribute("data-panels-closed");
 
   // Only a design holds frames that Panels made. HTML in a part can add frames of its own, and this
   // must not speak for them.
@@ -63,8 +65,9 @@
   // The frame cannot open a window or a page of Panels, so the page opens the link. Only a direct
   // press opens a page of Panels. In a file, the browser follows a link to another place itself.
   const homes = home === null ? [] : [home, base].map((address) => new URL(address));
+  const absolute = (href) => { try { return new URL(href, base).href; } catch { return href; } };
   const isForPage = (href) => {
-    if (home === null || href.startsWith("#")) return true;
+    if (home === null || isClosed || href.startsWith("#")) return true;
     try {
       const { protocol, host, pathname, hash } = new URL(href, base);
       return pathname === "/" && hash.startsWith("#/") && homes.some((one) => one.protocol === protocol && one.host === host);
@@ -76,7 +79,7 @@
     if (!link || !isForPage(href)) return;
     event.preventDefault();
     if (/^#(?!\/)/.test(href)) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
-    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href, direct: isDirect(event, link, downOnLink) });
+    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href: isClosed && !href.startsWith("#") ? absolute(href) : href, direct: isDirect(event, link, downOnLink) });
   });
   if (home !== null) return;
 

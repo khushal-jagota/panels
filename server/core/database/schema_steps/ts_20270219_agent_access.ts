@@ -34,5 +34,7 @@ export const agent_access_step: SchemaStepBody = {
         `INSERT INTO agent_access(program,access,changed_at) SELECT '${program}','full',changed_at FROM dangerous_mode WHERE enabled=1`,
       );
     tx.run('DROP TABLE dangerous_mode');
+    // The other agents whose file a page of a Manager shows, as JSON.
+    tx.run('ALTER TABLE manager_page_html ADD COLUMN writers TEXT');
   },
 };
