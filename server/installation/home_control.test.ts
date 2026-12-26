@@ -440,37 +440,38 @@ test('turn off takes away the crontab line of each machine code that it stopped,
   for (const line of [own, line_of(joined), other]) lines.add(line);
 
   f.stuck.add(basename(own));
-  assert.equal((await f.ask('turn_off')).answer, 'not_finished');
+  const stopped = await f.ask('turn_off');
+  assert(stopped.answer === 'not_finished');
+  assert.deepEqual(stopped.still_running, [basename(own)]);
+  assert(!f.enabled.has(basename(own)));
   assert.deepEqual([...lines], [own, other]);
   f.stuck.clear();
   assert.equal((await f.ask('turn_off')).answer, 'off');
   assert.deepEqual([...lines], [other]);
 });
 
-test.each(['linux', 'darwin'] as const)(
-  '%s: a part or an agent that still runs is named, and the home stays out of the login',
-  async (system) => {
-    const f = fixture(system);
-    await f.home(f.usual, 'com.panels.home', 45000, true);
-    f.agents.push('the agent of "Paint the fence"');
-    const answer = await f.ask('turn_off');
-    assert(answer.answer === 'not_finished');
-    assert.match(answer.reason, /not off yet.*Paint the fence/);
-    assert.deepEqual(f.snapshot(), { running: [], login: [] });
-    f.agents.pop();
-    assert.equal((await f.ask('turn_off')).answer, 'off');
+// The crontab test has the Linux service that does not stop.
+test('darwin: a part or an agent that still runs is named, and the home stays out of the login', async () => {
+  const f = fixture('darwin');
+  await f.home(f.usual, 'com.panels.home', 45000, true);
+  f.agents.push('the agent of "Paint the fence"');
+  const answer = await f.ask('turn_off');
+  assert(answer.answer === 'not_finished');
+  assert.match(answer.reason, /not off yet.*Paint the fence/);
+  assert.deepEqual(f.snapshot(), { running: [], login: [] });
+  f.agents.pop();
+  assert.equal((await f.ask('turn_off')).answer, 'off');
 
-    assert.equal((await f.ask('turn_on')).answer, 'on');
-    const machine = 'com.panels.home.machine' + (system === 'linux' ? '.service' : '');
-    f.stuck.add(machine);
-    const stopped = await f.ask('turn_off');
-    assert(stopped.answer === 'not_finished');
-    assert.deepEqual(stopped.still_running, [machine]);
-    assert.deepEqual(f.snapshot(), { running: [machine], login: [] });
-    f.stuck.clear();
-    assert.equal((await f.ask('turn_off')).answer, 'off');
-  },
-);
+  assert.equal((await f.ask('turn_on')).answer, 'on');
+  const machine = 'com.panels.home.machine';
+  f.stuck.add(machine);
+  const stopped = await f.ask('turn_off');
+  assert(stopped.answer === 'not_finished');
+  assert.deepEqual(stopped.still_running, [machine]);
+  assert.deepEqual(f.snapshot(), { running: [machine], login: [] });
+  f.stuck.clear();
+  assert.equal((await f.ask('turn_off')).answer, 'off');
+});
 
 test.each(['linux', 'darwin'] as const)(
   '%s: a damaged home does not hide the others',
