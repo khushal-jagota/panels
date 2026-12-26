@@ -31,6 +31,7 @@
    * a person has to get themselves out of before they can type.
    */
   import {SvelteSet} from "svelte/reactivity";
+  import {openedRowsOf} from "../../lib/conversation/openedRows";
   import { onMount, setContext, tick, untrack, type Snippet } from "svelte";
   import ConversationPane from "./ConversationPane.svelte";
   import { statusForAsks } from "../../lib/conversation/askEntrance";
@@ -652,8 +653,7 @@
     previousStatus = null;
     // A swipe back to this page opens the conversation at the line where it was read.
     viewAnchor=returningConversationAnchor(id);
-    viewFolds=new Set();
-    openTools=new SvelteSet();
+    ({folds:viewFolds,tools:openTools}=openedRowsOf(id));
     view = null;
     reader = null;
     void ledger.check();

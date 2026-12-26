@@ -2,6 +2,8 @@
  *  and goes off a copy of the page under it. The live page draws behind that copy, which then leaves,
  *  so a page that comes back never shows a placeholder. */
 import { move, release } from "../motion/engine";
+import { viewAt } from "../pageSwipe/pageAddress";
+import { blockScroll } from "../pageKit/blockScroll.svelte";
 import { copyPage, type PageCopy } from "../pageSwipe/pageCopies";
 import { ARRIVAL_WAIT_MS, PAGES_KEPT, PLACE_WAIT_MS } from "../pageSwipe/config";
 import { depth } from "../pageSwipe/logic/depth";
@@ -32,6 +34,8 @@ export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
   copyStands: (hash: string) => boolean;
 }) {
   const kept = new Map<number, Kept>();
+  /** Where the reader left each page, for a link that leads to it again. */
+  const lastPlaces = new Map<string, PagePlace>();
   let cover: PageCopy | null = null;
   let turn = 0;
   let arrival = 0;
@@ -75,8 +79,12 @@ export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
     // A page that has not drawn yet stands as its copy.
     if (cover) return cover;
     const copy = copyPage(page, true);
+    const stands = placeOf(page), view = viewAt(place.hash);
     kept.delete(place.n);
-    kept.set(place.n, { hash: place.hash, place: placeOf(page), copy });
+    kept.set(place.n, { hash: place.hash, place: stands, copy });
+    lastPlaces.delete(view);
+    lastPlaces.set(view, { ...stands, conversation: null });
+    if (lastPlaces.size > PAGES_KEPT) lastPlaces.delete(lastPlaces.keys().next().value!);
     if (kept.size > PAGES_KEPT) kept.delete(kept.keys().next().value!);
     return copy;
   }
@@ -84,6 +92,7 @@ export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
     const found = kept.get(place.n);
     return found?.hash === place.hash ? found : null;
   }
+  const placeLeft = (hash: string) => blockScroll.request ? null : lastPlaces.get(viewAt(hash)) ?? null;
   const copyAt = (place: Entry) => copyStands(place.hash) ? keptAt(place)?.copy ?? null : null;
 
   function shadeOver(): HTMLElement {
@@ -181,16 +190,16 @@ export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
       const file = from.layer === "file" && to.layer !== "conversation" || to.layer === "file" && from.layer !== "conversation" || from.hash.split("?")[0] === to.hash.split("?")[0] && !samePage;
       if (file) { keep(from); forgetArrival(); uncover(); return; }
       if (kind === "in") {
-        const left = from.layer === "sidebar" ? null : keep(from);
+        const leaving = from.layer === "sidebar" ? null : keep(from);
         const again = samePage && performance.now() - cameAt < SAME_ARRIVAL_MS;
         cameAt = performance.now();
-        forgetArrival();
         setCover(null);
         rest();
-        if (left && slides && !again && (to.layer === "conversation" || isPushed(to))) comeIn(left);
+        void arrive(samePage || to.layer ? null : placeLeft(to.hash));
+        if (leaving && slides && !again && (to.layer === "conversation" || isPushed(to))) comeIn(leaving);
         return;
       }
-      if (kind === "same") { forgetArrival(); uncover(); return; }
+      if (kind === "same") { uncover(); void arrive(placeLeft(to.hash)); return; }
       const back = keptAt(to);
       const left = slides ? keep(from) : null;
       kept.delete(from.n);
@@ -264,6 +273,7 @@ export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
       setCover(null);
       rest();
       kept.clear();
+      lastPlaces.clear();
     },
   };
 }

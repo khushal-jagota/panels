@@ -6,7 +6,7 @@ import { viewWindow } from "../src/lib/navigation/views/owner";
 import ManagerChildrenInApp from "./fixtures/ManagerChildrenInApp.svelte";
 import { authority, continuity } from "./support/navigation/fixtures";
 
-const server = vi.hoisted(() => ({ totals: {} as Record<string, number>, publish: () => {} }));
+const server = vi.hoisted(() => ({ totals: {} as Record<string, number>, firstTicket: 0, publish: () => {} }));
 vi.mock("../src/lib/navigation/views/transport", () => ({
   createViewTransport: () => ({
     connect(request: ViewRequest, callbacks: { frame: (frame: ViewFrame) => void }) {
@@ -25,7 +25,7 @@ function answered({ owner, ...asked }: ViewWindowRequest): ViewWindow {
   const first = request.start ?? 0;
   const count = Math.min(request.limit, total - first);
   return { window_id: JSON.stringify([request.section, request.owner, groupOf(request)]), request, total, first_position: count > 0 ? first : 0,
-    members: Array.from({ length: Math.max(0, count) }, (_, index) => ({ kind: "ticket" as const, id: `${groupOf(request)}-${first + index}` })),
+    members: Array.from({ length: Math.max(0, count) }, (_, index) => ({ kind: "ticket" as const, id: `${groupOf(request)}-${server.firstTicket + first + index}` })),
     previous: null, next: null, forward_overlap: null, backward_overlap: null };
 }
 let revision = 0;
@@ -39,7 +39,7 @@ function answer(request: ViewRequest): ViewFrame {
     content: { records, windows, counts: { running_conversations: 0, out_claims: 0, review: 0, unread: 0, settled: 0 }, working_tickets: [] } } as unknown as ViewFrame;
 }
 
-it("lets the reader reach every Worker of an open group while Settled takes a share of the rows", async () => {
+it("lets the reader reach every Worker of an open group while Settled takes a share of the rows, and keeps each group as it was left", async () => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   server.totals = { agent: 30, backlogged: 50, done: 60 };
   const target = document.body.appendChild(document.createElement("div"));
@@ -73,6 +73,30 @@ it("lets the reader reach every Worker of an open group while Settled takes a sh
     settled(0);
     await settle();
     expect(list()).toEqual({ ...whole, agent: [31, "whole"] });
+
+    const open = () => [...target.querySelectorAll('.group-head[aria-expanded="true"]')].map((head) => head.closest("[data-workspace-group]")!.getAttribute("data-workspace-group"));
+    const press = (key: string) => target.querySelector<HTMLButtonElement>(`[data-workspace-group="${key}"] .group-head`)!.click();
+    const leaveAndReturn = async (meanwhile = () => {}) => {
+      await settle();
+      app.show(false);
+      await settle();
+      // The sidebar still reads the Tickets that need the User.
+      app.owner().setDemand("sidebar", { windows: [viewWindow("children", { kind: "manager", id: "m" }, { child_filter: "active", group: "awaiting_approval", limit: 60 })] });
+      meanwhile();
+      server.publish();
+      await settle();
+      app.show(true);
+      await settle();
+    };
+    press("agent");
+    await leaveAndReturn(() => { server.totals.awaiting_approval = 1; });
+    expect(open()).toEqual(["awaiting_approval", "backlog", "done"]);
+    press("awaiting_approval");
+    await leaveAndReturn();
+    expect(open()).toEqual(["backlog", "done"]);
+    // The Ticket that the User closed the group on is gone, and another one needs the User.
+    await leaveAndReturn(() => { server.firstTicket = 100; });
+    expect(open()).toEqual(["awaiting_approval", "backlog", "done"]);
   } finally {
     await unmount(app);
     target.remove();
