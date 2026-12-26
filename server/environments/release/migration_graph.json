@@ -423,11 +423,14 @@
     "ts_20270219_phone_message_keys": [
       "ts_20270218_waiting_claims"
     ],
+    "ts_20270220_lessons_not_used": [
+      "ts_20270217_removal_notices"
+    ],
     "ts_20270220_message_pages": [
       "ts_20270219_phone_message_keys"
     ],
     "ts_20270221_manager_frames": [
-      "ts_20270217_removal_notices"
+      "ts_20270220_lessons_not_used"
     ],
     "worker_cleanup_recheck": [
       "worker_supervision"
