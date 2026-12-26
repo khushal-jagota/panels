@@ -17,7 +17,6 @@ struct AppShell: View {
     @State private var rowActions = RowActions()
     @State private var archivedFrom: [String: (from: AppPlace, to: AppPlace)] = [:]
     @State private var destination: AppDestination = .review
-    @State private var paths: [AppDestination: [AppRoute]] = [:]
     /// The Sidebar's offset lives in this object, so a moving finger redraws the Sidebar, not the shell.
     @State private var sidebar = SidebarPresentation()
     @State private var sidebarWidth: CGFloat = 0
@@ -31,6 +30,10 @@ struct AppShell: View {
     @State private var cardClose: SidebarCardClose?
     @State private var connecting: ConnectRequest?
 
+    private var paths: [AppDestination: [AppRoute]] {
+        get { places.paths }
+        nonmutating set { places.paths = newValue }
+    }
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
     private var beside: Bool { PageFrame.fits(idiom: UIDevice.current.userInterfaceIdiom, width: widthClass, height: heightClass) }
     private var chats: ChatInPage { ChatInPage(root: destination, current: { [store] in store.currentConversationID($0) }) }
@@ -277,14 +280,23 @@ struct AppShell: View {
     // MARK: Destinations
 
     private var stack: some View {
-        OpenPlacesView(places: places, shown: destination, stack: stack(of: destination)).ignoresSafeArea()
+        let shown = destination
+        let inputs = StackInputs(store: ObjectIdentifier(store), review: ObjectIdentifier(reviewSession), beside: beside,
+                                 arriving: arrivals > 0, homeBarInset: homeBarInset, scenePhase: scenePhase)
+        return OpenPlacesView(places: places, shown: shown, inputs: inputs) { stack(of: shown) }.ignoresSafeArea()
     }
 
+    private struct StackInputs: Equatable {
+        let store: ObjectIdentifier, review: ObjectIdentifier
+        let beside: Bool, arriving: Bool
+        let homeBarInset: CGFloat
+        let scenePhase: ScenePhase
+    }
+
+    /// UIKit holds the stack, so the environment of the shell does not reach it by itself.
     private func stack(of shown: AppDestination) -> some View {
-        RouteStack(path: Binding(
-            get: { beside ? chats.pages(paths[shown] ?? []) : paths[shown] ?? [] },
-            set: { paths[shown] = beside ? chats.path(paths[shown] ?? [], showing: $0) : $0 }
-        )) {
+        PlaceStack(place: shown, places: places, beside: beside,
+                   chats: ChatInPage(root: shown, current: { [store] in store.currentConversationID($0) })) {
             root(shown)
         }
         .onAppear {
@@ -293,6 +305,7 @@ struct AppShell: View {
         }
         .environment(\.sidebarPageArriving, arrivals > 0)
         .environment(\.homeBarInset, homeBarInset)
+        .environment(\.scenePhase, scenePhase)
         .environment(store)
         .environment(notifications)
         .environment(savedReviewWork)
@@ -302,10 +315,26 @@ struct AppShell: View {
         .tint(PanelsTheme.accent)
     }
 
+    private struct PlaceStack<Root: View>: View {
+        let place: AppDestination
+        let places: OpenPlaces
+        let beside: Bool
+        let chats: ChatInPage
+        @ViewBuilder let root: () -> Root
+
+        var body: some View {
+            let _ = places.paths[place]
+            RouteStack(path: Binding(
+                get: { beside ? chats.pages(places.paths[place] ?? []) : places.paths[place] ?? [] },
+                set: { places.paths[place] = beside ? chats.path(places.paths[place] ?? [], showing: $0) : $0 }
+            ), root: root)
+        }
+    }
+
     @ViewBuilder private func root(_ destination: AppDestination) -> some View {
         switch destination {
         case .review:
-            ReviewView(savedWork: savedReviewWork, session: reviewSession, isActive: currentPath.isEmpty && scenePhase == .active)
+            ReviewView(savedWork: savedReviewWork, session: reviewSession, isActive: (paths[.review] ?? []).isEmpty && scenePhase == .active)
             .modifier(ReviewSidebarButton(beside: beside) { sidebarButton } overPage: {
                 reviewSidebarButton.padding(.leading, 16).padding(.top, 4)
             })

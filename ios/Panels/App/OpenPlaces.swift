@@ -1,36 +1,46 @@
 import SwiftUI
 import UIKit
 
-/// The places that a person visited, each with its own page stack. A place out of sight leaves the
-/// screen as the page under a pushed page does: its state stays, and its tasks stop.
-@MainActor final class OpenPlaces {
-    fileprivate var stacks: [AppDestination: UIViewController] = [:]
+/// The places that a person visited, each with its path and its own page stack. A place out of
+/// sight leaves the screen as the page under a pushed page does: its state stays, and its tasks stop.
+@MainActor @Observable final class OpenPlaces {
+    var paths: [AppDestination: [AppRoute]] = [:]
+    @ObservationIgnored fileprivate var stacks: [AppDestination: UIViewController] = [:]
 
     func close(_ place: AppDestination) { stacks[place] = nil }
     func closeAll() { stacks = [:] }
 }
 
-struct OpenPlacesView<Stack: View>: UIViewControllerRepresentable {
+struct OpenPlacesView<Inputs: Equatable, Stack: View>: UIViewControllerRepresentable {
     let places: OpenPlaces
     let shown: AppDestination
-    /// The page stack of the shown place. SwiftUI gives it no environment objects of its own.
-    let stack: Stack
+    /// What the shell gives a stack. A stack follows its own path, so a push does not wait for the
+    /// shell: one that did would close the keyboard as a chat opens.
+    let inputs: Inputs
+    @ViewBuilder let stack: () -> Stack
+
+    private final class Host: UIHostingController<Stack> {
+        var inputs: Inputs?
+    }
 
     func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
 
     func updateUIViewController(_ container: UIViewController, context: Context) {
-        let host: UIHostingController<Stack>
-        if let open = places.stacks[shown] as? UIHostingController<Stack> {
-            host = open
-            host.rootView = stack
-        } else {
-            host = UIHostingController(rootView: stack)
+        let host = places.stacks[shown] as? Host ?? Host(rootView: stack())
+        if places.stacks[shown] !== host {
             host.view.backgroundColor = .clear
             places.stacks[shown] = host
+        } else if host.inputs != inputs {
+            host.rootView = stack()
         }
+        host.inputs = inputs
         guard container.children.first !== host else { return }
         // Review starts on its summary at each visit, so it does not stay.
         if shown != .review { places.close(.review) }
+        // UIKit puts a sheet over the whole window, so it stays there when its page leaves.
+        if !container.children.isEmpty, let sheet = container.presentedViewController, !sheet.isBeingDismissed {
+            sheet.presentingViewController?.dismiss(animated: true)
+        }
         UIView.performWithoutAnimation {
             for left in container.children {
                 left.willMove(toParent: nil)

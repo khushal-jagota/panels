@@ -172,9 +172,10 @@ final class SidebarNavigationTests: XCTestCase {
         app.backButton.tap()
         XCTAssertTrue(detail.waitForExistence(timeout: 8))
         XCTAssertEqual(checklist.value as? String, "Expanded")
+        let unscrolled = checklist.frame.minY
         app.swipeUp()
-        let evidence = app.links["Release evidence"].firstMatch
-        let left = evidence.frame.minY
+        let left = checklist.frame.minY
+        XCTAssertLessThan(left, unscrolled - 100, "The Manager's page did not scroll")
         capture(app, "sidebar-07b-manager-left")
 
         app.openDestination("sidebar-settings")
@@ -195,10 +196,9 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         XCTAssertEqual(input.value as? String, "Kept")
         app.openDestination("sidebar-manager-wren")
-        XCTAssertTrue(checklist.waitForExistence(timeout: 8))
         XCTAssertEqual(checklist.value as? String, "Expanded", "The Manager's checklist closed while another place was open")
         XCTAssertTrue(detail.exists, "The chosen step closed while another place was open")
-        XCTAssertEqual(evidence.frame.minY, left, accuracy: 1, "The Manager's page moved while another place was open")
+        XCTAssertEqual(checklist.frame.minY, left, accuracy: 1, "The Manager's page moved while another place was open")
         capture(app, "sidebar-08b-manager-back")
         app.openDestination("sidebar-review")
         XCTAssertFalse(chiefScreen.exists)
