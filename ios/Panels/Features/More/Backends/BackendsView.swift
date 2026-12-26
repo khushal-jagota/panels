@@ -285,7 +285,8 @@ private struct BackendMachineList: View {
 
     private func open(_ backend: BackendRow, _ action: BackendSignInAction, ticked: Set<String>? = nil) {
         model.dropFailure(backend.backend)
-        let addAccount = store.drivers?.driver(backend.backend)?.showsAddAccount() == true
-        sheet = .signIn(.init(row: backend, action: action, machines: machines(backend, action), ticked: ticked, offersAddAccount: addAccount))
+        let driver = store.drivers?.driver(backend.backend)
+        sheet = .signIn(.init(row: backend, action: action, machines: machines(backend, action), ticked: ticked,
+                              offersAddAccount: driver?.showsAddAccount() == true, providerCanListLogin: driver?.providerCanListLogin == true))
     }
 }

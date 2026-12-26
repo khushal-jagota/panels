@@ -17,6 +17,8 @@ export type DriverPresentation = {
   accent_color: string;
   checks_for_updates: boolean;
   signs_out?: boolean;
+  /** Nothing proves that its sign-out ends the login at the provider. */
+  provider_can_list_login?: true;
   several_accounts?: boolean;
   offers_add_account?: true;
 };

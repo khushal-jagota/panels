@@ -93,14 +93,18 @@ async function with_added_accounts(
     await catalog.stop({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
 }
+export interface OpenLogin extends AddedAccount {
+  /** `provider_not_told`: the program has no sign-out that ends each login at the provider. */
+  readonly because: 'shared' | 'sign_out_failed' | 'provider_not_told';
+}
 /**
  * One sign-out of each added account, for a home that a person removes now. The login folders stay.
- * Returns the accounts whose sign-out has no proof.
+ * Returns the accounts whose login can still be open at the provider.
  */
 export async function sign_out_added_accounts(
   options: AddedAccountsOptions & { readonly shared: readonly AddedAccount[] },
-): Promise<(AddedAccount & { is_shared: boolean })[]> {
-  const unproven: (AddedAccount & { is_shared: boolean })[] = [];
+): Promise<OpenLogin[]> {
+  const open: OpenLogin[] = [];
   await with_added_accounts(options, async ({ host, catalog }) => {
     for (const account of login_folders_on_disk(options.paths.root)) {
       options.signal.throwIfAborted();
@@ -118,16 +122,18 @@ export async function sign_out_added_accounts(
         options.signal.throwIfAborted();
         console.warn('An added account could not sign out:', failure_detail(error));
       }
-      if (result === 'signed_out') continue;
       const known = host.drivers.find(({ instance_id }) => instance_id === account.program);
-      unproven.push({
+      const ends_each_login =
+        known === undefined || known.manifest.removal_sign_out?.ends === 'every_login';
+      if (ends_each_login && result === 'signed_out') continue;
+      open.push({
         program: known === undefined ? account.program : host.account(account.program).label,
         account_id: account.account_id,
-        is_shared,
+        because: is_shared ? 'shared' : ends_each_login ? 'sign_out_failed' : 'provider_not_told',
       });
     }
   });
-  return unproven;
+  return open;
 }
 async function sign_out_and_delete(
   options: AddedAccountsOptions,

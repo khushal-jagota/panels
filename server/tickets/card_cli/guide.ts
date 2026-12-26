@@ -56,8 +56,8 @@ closes, except the answers in a <form data-answers>, which go to the agent with 
 and a link in it opens another site only.
 draft is an email that the User sends from the proposal. Only the author of a Stage can ask for it, and not a card for one
 proposal. It is the last part of its Stage. Text, numbers, choices, tables,
-pictures, files and items can stand before it. html and anything cannot, because an answer on the card changes nothing in
-the email. Such a Stage has no design of its own, and only the User reviews it. The agent files the ID of an email that it
+pictures, files and items can stand before it. html and anything cannot, also not inside items, because an answer on the
+card changes nothing in the email. Such a Stage has no design of its own, and only the User reviews it. The agent files the ID of an email that it
 saved with panels service draft.
 Two parts can have the same kind. Limits are for text that must stay short, not for all text.
 Example:
