@@ -193,7 +193,8 @@ struct SealedPage: Sendable {
     /// does not scroll in its place, so a drag on it scrolls the card.
     static let touches = """
     (() => {
-      if (parent === window) return;
+      // iOS 27 gives a frame no touch and no pointer event when the page around it does not listen too.
+      if (parent === window) return addEventListener("touchstart", () => {}, { capture: true, passive: true });
       const takesDrag = (element) => {
         for (let one = element; one instanceof Element; one = one.parentElement) {
           const { overflowX, touchAction } = getComputedStyle(one);
