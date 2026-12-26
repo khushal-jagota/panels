@@ -953,6 +953,13 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270216_agent_accounts: agent_accounts_upgrade,
+  ts_20270217_removal_notices() {
+    // No account was removed before this release.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS notices FROM removal_notices'),
+      expected: { notices: 0 },
+    };
+  },
   ts_20270215_account_readings: account_readings_upgrade,
   ts_20270215_review_final_page() {
     // Review shows its own final page until The Boss makes one.
