@@ -275,7 +275,7 @@ echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/serve
 
 | Answer | Meaning |
 |---|---|
-| `homes` | Each home of this account: folder, service, address and state. The state is `on`, `off`, `partly` or `moved`. A damaged home is left out, with its reason on stderr. |
+| `homes` | Each home of this account: folder, service, address and state. The state is `on`, `off`, `partly` or `moved`. A damaged home is left out, with its reason on stderr. `removals` names each removal beside the usual folders that is not at its end. |
 | `off` | The home is off. |
 | `on` | The home answers at `address`. |
 | `refused` | Nothing changed. `reason` says why and what to do. |
@@ -287,6 +287,40 @@ echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/serve
 - Turn off refuses a home in a folder that a person chose. Both refuse a home that moved to another computer.
 - Turn off stops only the machine code that works for this home. A second home and a machine that works for a home elsewhere go on.
 - The install command turns on a home that is off.
+
+## Look at the work, and remove the home
+
+The same program looks at the work on this computer, and removes a home. There is no button yet.
+
+```sh
+echo "{\"command\":\"look_at_work\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"remove\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+```
+
+**Look** changes nothing. It prints one line `work_part` as soon as each count is ready, and then one line `work` with all of them. The counts are `open_tickets`, `running_agents`, `other_machines` and `folders`. A part has a `count`, or `failed` with the reason. Never read `failed` as zero. With many folders this can take minutes. Ctrl-C stops it. `folders` counts code that is not on its remote and files in folders without Git. It does not count the notes of Managers and The Boss.
+
+**Remove** has these steps:
+
+1. It checks all that can refuse. A refusal changes nothing.
+2. It turns the home off, with proof.
+3. It writes `home-removal.json` in the home's folder: all that belongs to this home outside that folder, each with its proof.
+4. It signs out the agent accounts that a person added to this home.
+5. It renames the folder to `<folder>.removing`. **This is the point of no return.** Before it, the home is whole and can start again. After it, the same request goes on to the end.
+6. It deletes what the list names and what still has its proof, and then all in the folder but the program and the list.
+7. It renames the folder to `<folder>.removed` and answers `removed`. The caller then deletes that folder.
+
+| Answer | Meaning |
+|---|---|
+| `removed` | Delete `folder`. `left` names each thing that stays, with its reason. |
+| `refused` | Nothing changed. |
+| `not_finished` | `reason` says if the home still can start. The same request goes on. |
+
+- A home with a broken program, or one without this command: send the request to the program of a newer unpacked package. `root` names the home.
+- It refuses while an update or a move runs, and for a home that moved. It also refuses a home whose machine code is in another folder, as after a move back.
+- It never follows a link out of the folder. A file without proof stays, and `left` names it.
+- The agents, their own sign-ins, Git, Tailscale and "stay on after logout" stay. So do backups in another folder.
+- On Linux, the files of an administrator in `/etc` stay. `panels_keep_running.sh --remove <account>` deletes them.
+- In Tailscale, only the entries for the port of this home go.
 
 ## Stop, restart, and backup
 

@@ -65,14 +65,17 @@ function write_line(unit: string, line: string | null): void {
   const written = crontab('-', after);
   if (written.status !== 0) throw new Error(`crontab: ${written.stderr.trim()}`);
 }
-export function remove_service_manager_comeback(unit: string): void {
+/** False when nobody knows that the line is gone. */
+export function remove_service_manager_comeback(unit: string): boolean {
   try {
     write_line(unit, null);
+    return true;
   } catch (error) {
     // Without cron there is no line.
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
     // Without its unit file the line does nothing.
     console.error('The crontab line of Regular Staff stays:', error);
+    return false;
   }
 }
 /** The trial of an update needs this too: once it is confirmed, the same process stays. */

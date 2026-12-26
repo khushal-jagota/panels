@@ -2,10 +2,11 @@
  * The homes of this account: which ones there are, and turn one off or on. "Off" has no record of
  * its own. It is what the system says: no part of the home runs, and none starts at login.
  */
-import { closeSync, existsSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import { resolve_path_sync } from '../core/path_resolution.ts';
 import { probe_loopback_port } from '../core/http/loopback_port.ts';
 import { flock } from '../core/locks/flock.ts';
 import { is_record } from '../core/records.ts';
@@ -23,6 +24,7 @@ import {
   account_servers,
   read_old_server_location,
 } from '../executor/machine/server_move/old_servers.ts';
+import { usual_server_roots } from '../executor/machine/server_move/logic.ts';
 import { MachineServerLink, machine_server_path } from '../server_link/machine.ts';
 import {
   SERVER_MOVE_ATTEMPT_FILE,
@@ -37,7 +39,19 @@ import type {
   HomePlace,
   HomeServiceControl,
 } from './contracts.ts';
-import { refusal_words } from './refusal_words.ts';
+import {
+  finish_removal,
+  refuse_removal,
+  removal_ended,
+  removal_started,
+  remove_off_home,
+  type HomeRemovalAnswer,
+  type HomeRemovalDependencies,
+  started_removals,
+  type StartedRemoval,
+} from './home_removal.ts';
+import { look_at_work, type HomeWorkOptions, type HomeWorkPart } from './home_work.ts';
+import { HomeRefusal as Refusal, refusal_words } from './refusal_words.ts';
 import { ServicesDidNotAnswer } from './service_answer.ts';
 import { home_job_file, unit_directory } from './service_definition.ts';
 import {
@@ -60,23 +74,28 @@ export interface HomeOnThisComputer {
 }
 export type HomeControlRequest =
   | { readonly command: 'list' }
-  | { readonly command: 'turn_off' | 'turn_on'; readonly root: string };
+  | {
+      readonly command: 'turn_off' | 'turn_on' | 'look_at_work' | 'remove';
+      readonly root: string;
+    };
 export type HomeControlAnswer =
-  | { readonly answer: 'homes'; readonly homes: readonly HomeOnThisComputer[] }
+  | {
+      readonly answer: 'homes';
+      readonly homes: readonly HomeOnThisComputer[];
+      /** These are no homes any more. */
+      readonly removals: readonly StartedRemoval[];
+    }
   | { readonly answer: 'off' }
   | { readonly answer: 'on'; readonly address: string }
+  /** Each part came before as an answer of its own. */
+  | { readonly answer: 'work'; readonly parts: readonly HomeWorkPart[] }
+  | HomeRemovalAnswer
   /** Nothing changed. */
-  | { readonly answer: 'refused'; readonly reason: string }
-  /** The same request goes on from here. */
-  | {
-      readonly answer: 'not_finished';
-      readonly reason: string;
-      readonly still_running: readonly string[];
-    };
-export interface HomeControlDependencies {
-  readonly host: HomeInstallHost;
-  readonly execution: ReleaseExecution;
-  readonly services: HomeServiceControl;
+  | { readonly answer: 'refused'; readonly reason: string };
+export interface HomeControlDependencies extends HomeRemovalDependencies {
+  readonly work: Pick<HomeWorkOptions, 'running_agents' | 'report'> & {
+    readonly children: HomeWorkOptions['git']['children'];
+  };
   /** Stops the agents of this machine code, and names each one that still runs. */
   readonly stop_agents: (machine_root: string, home_root: string) => Promise<string[]>;
   /** True when the selected release of the home reports that it is ready. */
@@ -97,37 +116,61 @@ const START_ORDER: readonly HomePartRole[] = ['home', 'machine', 'machine_update
 const in_order = (parts: readonly HomePart[], order: readonly HomePartRole[]) =>
   order.flatMap((role) => parts.filter((part) => part.role === role));
 
-class Refusal extends Error {}
-
 export function home_control_request(value: unknown): HomeControlRequest {
   if (is_record(value)) {
     const { command, root } = value;
     if (command === 'list') return { command };
-    if ((command === 'turn_off' || command === 'turn_on') && typeof root === 'string')
+    if (
+      (command === 'turn_off' ||
+        command === 'turn_on' ||
+        command === 'look_at_work' ||
+        command === 'remove') &&
+      typeof root === 'string'
+    )
       return { command, root };
   }
-  throw new Error('The request must be list, turn_off or turn_on, and the last two need a root');
+  throw new Error(
+    'The request must be list, turn_off, turn_on, look_at_work or remove, and all but list need a root',
+  );
 }
 export async function control_home(
   request: HomeControlRequest,
   deps: HomeControlDependencies,
 ): Promise<HomeControlAnswer> {
-  const homes = await account_homes(deps.host);
   if (request.command === 'list') {
+    const homes = await account_homes(deps.host);
     const listed = await Promise.all(
       homes.map((home) => unless_damaged(home.root, () => describe(home, deps.services))),
     );
-    return { answer: 'homes', homes: listed.filter((home) => home !== null) };
+    return {
+      answer: 'homes',
+      homes: listed.filter((home) => home !== null),
+      removals: await started_removals(
+        usual_server_roots(deps.host.system, deps.host.account_home).map(real),
+      ),
+    };
   }
-  const home = homes.find(({ root }) => root === real(request.root));
-  if (home === undefined)
-    return { answer: 'refused', reason: `There is no Regular Staff home in ${request.root}.` };
+  const { command } = request;
+  const root = real(request.root);
   try {
-    return await (request.command === 'turn_off' ? turn_off : turn_on)(home, deps);
+    if (command === 'remove' && removal_started(root)) {
+      const done = await finish_removal(root, deps);
+      // A person can install a new home in the same folder before the old one is gone.
+      if (done.answer !== 'removed' || !existsSync(root)) return done;
+    }
+    const homes = await account_homes(deps.host, root);
+    const home = homes.find((found) => found.root === root);
+    if (home === undefined) {
+      if (command === 'remove' && removal_ended(root)) return await finish_removal(root, deps);
+      return { answer: 'refused', reason: `There is no Regular Staff home in ${request.root}.` };
+    }
+    if (command === 'look_at_work') return await look(home, deps);
+    if (command === 'remove') return await remove(home, homes, deps);
+    return await (command === 'turn_off' ? turn_off : turn_on)(home, deps);
   } catch (error) {
     if (error instanceof Refusal) return { answer: 'refused', reason: error.message };
     if (!(error instanceof ServicesDidNotAnswer)) throw error;
-    const state = request.command === 'turn_off' ? 'off' : 'on';
+    const state = command === 'turn_on' ? 'on' : command === 'turn_off' ? 'off' : 'removed';
     return {
       answer: 'not_finished',
       reason: `Regular Staff is not ${state} yet. ${error.message}`,
@@ -154,12 +197,18 @@ async function unless_damaged<T>(root: string, read: () => T | Promise<T>): Prom
     return null;
   }
 }
-const real = (path: string): string => (existsSync(path) ? realpathSync(path) : path);
+/** Also for a folder that is gone. */
+const real = (path: string): string => resolve_path_sync(path, { missing_only: true });
 
-async function account_homes(host: HomeInstallHost): Promise<FoundHome[]> {
+async function account_homes(host: HomeInstallHost, asked?: string): Promise<FoundHome[]> {
   const places: Omit<FoundHome, 'machines'>[] = [];
   const machines: { machine: HomeMachine; server_url: string }[] = [];
-  for (const server of await account_servers(host.system, host.account_home)) {
+  const servers: { root: string; service: string | null; usual_folder: boolean }[] =
+    await account_servers(host.system, host.account_home);
+  // On a Mac, nothing outside a chosen folder names its home while it is off.
+  if (asked !== undefined && !servers.some(({ root }) => real(root) === asked))
+    servers.push({ root: asked, service: null, usual_folder: false });
+  for (const server of servers) {
     const root = real(server.root);
     const found = await unless_damaged(root, () => {
       const service = host.system === 'darwin' ? mac_service(root) : server.service;
@@ -349,25 +398,32 @@ function turn_off(home: FoundHome, deps: HomeControlDependencies): Promise<HomeC
     throw new Refusal(
       `A person chose the folder ${home.root} for this home, so it cannot be turned off here.`,
     );
-  return with_updates_held(home, deps, async () => {
-    const parts = in_order(await refuse_live_work(home, deps), LEAVE_ORDER);
-    // First out of the login, so a crash or a restart from here on starts nothing again.
-    for (const part of parts) await deps.services.leave_login(part);
-    for (const part of parts) await deps.services.stop(part);
-    const left = (await deps.services.parts(home)).filter((part) => part.at_login || part.runs);
-    // The agents can end only after their machine code.
-    const agents = left.length
-      ? []
-      : await Promise.all(home.machines.map(({ root }) => deps.stop_agents(root, home.root)));
-    const still_running = [...left.map((part) => part.name), ...agents.flat()];
-    return still_running.length === 0
-      ? { answer: 'off' }
-      : {
-          answer: 'not_finished',
-          reason: `Regular Staff is not off yet. This still runs: ${still_running.join(', ')}. Try again.`,
-          still_running,
-        };
-  });
+  return with_updates_held(home, deps, async () =>
+    stop_all(home, await refuse_live_work(home, deps), deps),
+  );
+}
+async function stop_all(
+  home: FoundHome,
+  found: readonly HomePart[],
+  deps: HomeControlDependencies,
+): Promise<HomeControlAnswer> {
+  const parts = in_order(found, LEAVE_ORDER);
+  // First out of the login, so a crash or a restart from here on starts nothing again.
+  for (const part of parts) await deps.services.leave_login(part);
+  for (const part of parts) await deps.services.stop(part);
+  const left = (await deps.services.parts(home)).filter((part) => part.at_login || part.runs);
+  // The agents can end only after their machine code.
+  const agents = left.length
+    ? []
+    : await Promise.all(home.machines.map(({ root }) => deps.stop_agents(root, home.root)));
+  const still_running = [...left.map((part) => part.name), ...agents.flat()];
+  return still_running.length === 0
+    ? { answer: 'off' }
+    : {
+        answer: 'not_finished',
+        reason: `Regular Staff is not off yet. This still runs: ${still_running.join(', ')}. Try again.`,
+        still_running,
+      };
 }
 async function turn_on(home: FoundHome, deps: HomeControlDependencies): Promise<HomeControlAnswer> {
   const start = await with_updates_held(home, deps, async () => {
@@ -395,4 +451,42 @@ async function turn_on(home: FoundHome, deps: HomeControlDependencies): Promise<
     await pause(500, undefined, { signal: deps.execution.signal });
   }
   return { answer: 'on', address: address_of(home) };
+}
+
+// --- Look and remove -----------------------------------------------------------------------
+
+async function look(home: FoundHome, deps: HomeControlDependencies): Promise<HomeControlAnswer> {
+  const { children, ...work } = deps.work;
+  const { account_home, environment } = deps.host;
+  const { signal } = deps.execution;
+  const parts = await look_at_work(home, {
+    ...work,
+    account_home,
+    signal,
+    git: { children, environment },
+  });
+  return { answer: 'work', parts };
+}
+async function remove(
+  home: FoundHome,
+  homes: readonly FoundHome[],
+  deps: HomeControlDependencies,
+): Promise<HomeControlAnswer> {
+  const joined = joined_machine_root(deps.host);
+  const neighbors = {
+    homes: homes.filter(({ root }) => root !== home.root),
+    joined: joined !== null && existsSync(joined) ? joined : null,
+  };
+  const usual_links = usual_server_roots(deps.host.system, deps.host.account_home).filter(
+    (path) =>
+      lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() && real(path) === home.root,
+  );
+  const stopped = await with_updates_held(home, deps, async () => {
+    // All of this comes before the first change, so a refusal costs the person nothing.
+    const parts = await refuse_live_work(home, deps);
+    await refuse_removal(home, neighbors, deps);
+    const off = await stop_all(home, parts, deps);
+    return off.answer === 'off' ? remove_off_home(home, neighbors, usual_links, deps) : off;
+  });
+  return stopped ?? finish_removal(home.root, deps);
 }

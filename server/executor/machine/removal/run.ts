@@ -24,7 +24,7 @@ import { MachineFileTransport } from '../transport/files.ts';
 import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineHttpClient } from '../transport/http.ts';
 import { KeptWorkSearch } from './kept_work.ts';
-import { erase_contents, finish_erase, plan_erase } from './erase.ts';
+import { erase_contents, erase_failure, finish_erase, plan_erase } from './erase.ts';
 import { LOOK_AGAIN_SECONDS, remove_added_accounts, type AddedAccountsState } from './sign_out.ts';
 import { order_removal, removal_order, type RemovalOrder } from './order.ts';
 
@@ -253,13 +253,6 @@ export async function remove_once(
       supervision_commands.settled(),
     ]);
   }
-}
-function erase_failure(error: unknown): string {
-  const { path, code } = error as NodeJS.ErrnoException;
-  if (path && ['EACCES', 'EPERM'].includes(code ?? ''))
-    return `This account has no right to delete ${path}.`;
-  if (path) return `It cannot delete ${path}.`;
-  return error instanceof Error ? error.message : String(error);
 }
 function log_kept_work({ items, count }: KeptWork): void {
   console.warn(`Regular Staff was removed, but ${count} things are only on this machine:`);

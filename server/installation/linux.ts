@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolved_path } from '../environments/paths.ts';
@@ -26,6 +26,7 @@ import {
   SCHEDULED_SUFFIXES,
   unit_command,
   unit_directory,
+  unit_environment,
   unit_value,
   unit_works_in,
 } from './service_definition.ts';
@@ -425,5 +426,44 @@ export function linux_home_control(
     // The job of a machine update waits for its own end, so nobody waits for it here.
     start: (part) =>
       units.change(['start', ...(part.role === 'machine_update' ? ['--no-block'] : []), part.name]),
+    async start_files(home) {
+      const names: string[] = [],
+        unsure: string[] = [];
+      const present = (name: string) =>
+        lstatSync(join(units.directory, name), { throwIfNoEntry: false });
+      for (const suffix of ['', ...SCHEDULED_SUFFIXES]) {
+        const service = home.service + suffix + '.service',
+          timer = home.service + suffix + '.timer';
+        const content = await units.read(service);
+        const own = content !== null && unit_works_in(content, home.root, host.account_home);
+        if (content !== null) (own ? names : unsure).push(service);
+        const starts = suffix === '' ? null : await units.read(timer);
+        if (starts !== null) (own && timer_starts(starts, timer) ? names : unsure).push(timer);
+      }
+      const machines: string[] = [];
+      for (const machine of home.machines)
+        for (const { role, name } of await linux_machine_units(machine, host, units.read)) {
+          names.push(name);
+          if (role === 'machine') machines.push(name);
+        }
+      // Only its link is in the unit folder.
+      const update = home_update_unit(join(home.root, 'data'));
+      if (present(update)) names.push(update);
+      const path = (name: string) => join(units.directory, name);
+      return {
+        own: names.map(path),
+        comeback_units: machines.map(path),
+        // A person writes such a folder.
+        unsure: [
+          ...unsure,
+          ...names.map((name) => name + '.d').filter((name) => present(name) !== undefined),
+        ].map(path),
+      };
+    },
+    async environment(home, part) {
+      const name = home.service + (part === 'machine' ? MACHINE_SUFFIX : '') + '.service';
+      return unit_environment((await units.read(name)) ?? '', host.account_home);
+    },
+    forget_files: () => units.change(['daemon-reload']),
   };
 }

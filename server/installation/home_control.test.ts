@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -20,11 +23,14 @@ import { executor_link_socket_path } from '../core/http/executor_link.ts';
 import { ReleaseCommandTimedOut } from '../environments/release/process.ts';
 import { with_installer_lock } from '../environments/write_admission.ts';
 import { mac_installation_paths, plist } from '../executor/machine/platform.ts';
+import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import type { HomeInstallHost } from './contracts.ts';
 import { create_darwin_home_service, darwin_home_control } from './darwin.ts';
 import { control_home } from './home_control.ts';
 import type { HomeControlDependencies, HomeControlRequest } from './home_control.ts';
+import { count_running_agents, type HomeWorkPart } from './home_work.ts';
+import { home_command_wrapper } from './logic/home.ts';
 import { create_linux_home_service, linux_home_control } from './linux.ts';
 import {
   home_update_unit,
@@ -51,6 +57,12 @@ function fixture(system: System) {
   const enabled = new Set<string>();
   const linked = new Map<string, string>();
   const changes: string[] = [];
+  let steps = 0;
+  /** A stopped process does nothing more. */
+  const step = () => {
+    if (steps >= crash_at) throw new Error('crash');
+    steps++;
+  };
   /** Services that do not end in the time of a stop. */
   const stuck = new Set<string>();
   let crash_at = Infinity;
@@ -59,7 +71,7 @@ function fixture(system: System) {
   const label_of = (path: string) =>
     /<key>Label<\/key>\s*<string>([^<]+)/.exec(readFileSync(path, 'utf8'))![1]!;
   const changed = (argv: readonly string[]) => {
-    if (changes.length >= crash_at) throw new Error('crash');
+    step();
     changes.push(argv.join(' '));
   };
   const launchctl = (argv: readonly string[]) => {
@@ -116,7 +128,7 @@ function fixture(system: System) {
   };
   const execution = {
     child_processes: new ChildProcesses(),
-    signal: new AbortController().signal,
+    signal: Object.assign(new AbortController().signal, { throwIfAborted: step }),
     deadline: null,
   };
   const usual = join(
@@ -147,7 +159,7 @@ function fixture(system: System) {
       root,
       service,
       port,
-      isolated_providers: true,
+      isolated_providers: false,
       archive: '',
       archive_sha256: '',
       revision: 'a'.repeat(40),
@@ -202,6 +214,7 @@ function fixture(system: System) {
     login: [...(system === 'darwin' ? readdirSync(login) : enabled)].sort(),
   });
   const agents: string[] = [];
+  const reported: HomeWorkPart[] = [];
   const deps: HomeControlDependencies = {
     host,
     execution,
@@ -209,8 +222,18 @@ function fixture(system: System) {
     stop_agents: async () => agents,
     answers: async () => true,
     now_ms: () => NOW,
+    work: {
+      children: new OneShotChildren(execution.child_processes),
+      running_agents: (root) => count_running_agents(root, execution.child_processes),
+      report: (part) => reported.push(part),
+    },
+    sign_out: async () => (step(), []),
+    remove_tailscale_entries: async () => (step(), []),
+    remove_simulators: async () => step(),
+    go_on_in: () => null,
   };
   return {
+    reported,
     account,
     usual,
     login,
@@ -226,7 +249,7 @@ function fixture(system: System) {
     joined,
     snapshot,
     crash: (at: number) => {
-      crash_at = changes.length + at;
+      crash_at = steps + at;
     },
     answers_only: (commands: number) => {
       answers_left = commands;
@@ -234,6 +257,18 @@ function fixture(system: System) {
     ask: (command: HomeControlRequest['command'], root = usual) =>
       control_home(command === 'list' ? { command } : { command, root }, deps),
   };
+}
+/** Each file and each link of a folder, with what is in it. */
+function files_in(folder: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const name of readdirSync(folder)) {
+    const path = join(folder, name);
+    const info = lstatSync(path);
+    if (info.isDirectory()) Object.assign(found, files_in(path));
+    else
+      found[path] = info.isSymbolicLink() ? `-> ${readlinkSync(path)}` : readFileSync(path, 'utf8');
+  }
+  return found;
 }
 const attempt = (state: string, seconds_ago: number, steps = {}) =>
   JSON.stringify({
@@ -308,6 +343,9 @@ for (const system of ['linux', 'darwin'] as const) {
     const address = executor_link_socket_path(join(back, 'data/planner.db'));
     const joined = f.joined(address);
     const all = f.snapshot();
+    const removal = await f.ask('remove', back);
+    assert(removal.answer === 'refused' && removal.reason.includes('is in another folder'));
+    assert.deepEqual(f.snapshot(), all);
     assert.equal((await f.ask('turn_off', back)).answer, 'off');
     assert(!f.running.has(joined));
     // The old home still tells other machines the new address.
@@ -378,10 +416,25 @@ test('turn off refuses a live update or move without any change, and goes on aft
   };
   await refused(/chose the folder/, chosen);
   await refused(/no Regular Staff home/, join(f.account, 'nothing'));
+  const removal_refused = async (words: RegExp, root = f.usual) => {
+    const answer = await f.ask('remove', root);
+    assert(answer.answer === 'refused', JSON.stringify(answer));
+    assert.match(answer.reason, words);
+    assert.deepEqual(f.snapshot(), all);
+  };
+  f.file(f.usual + '.removed/mine', '');
+  await removal_refused(/is in the way/);
+  rmSync(f.usual + '.removed', { recursive: true });
+  await removal_refused(/part that runs its agents is in another folder/, chosen);
+  await f.home(join(f.usual, 'inner'), 'com.example.inner', 45003, true);
+  Object.assign(all, f.snapshot());
+  await removal_refused(/inner is inside the folder of this home/);
+  await removal_refused(/is inside the folder/, join(f.usual, 'inner'));
 
   const update = join(data, 'update-attempt.json');
   f.file(update, attempt('preparing', 600));
   await refused(/An update of Regular Staff runs\. Try again/);
+  await removal_refused(/An update of Regular Staff runs\. Try again/);
   f.file(update, attempt('installing', 5));
   await refused(/An update of Regular Staff runs/);
   await with_installer_lock(data, 'u1', async () => {
@@ -428,6 +481,7 @@ test('turn off takes away the crontab line of each machine code that it stopped,
   const remove_comeback = (unit: string) => {
     assert(!f.running.has(basename(unit)), 'the machine code can still write its line');
     lines.delete(unit);
+    return true;
   };
   const host = { ...f.deps.host, remove_comeback };
   Object.assign(f.deps, { host, services: linux_home_control(host, f.deps.execution) });
@@ -502,4 +556,140 @@ test('the program answers when the app folder is a link, as after an update', ()
   const result = spawnSync(process.execPath, [program], { input: '{}', encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Home control stopped: The request must be list/);
+});
+
+// Risk: a removal that stops half way loses the work of a home that stays, or of its neighbors.
+test('a removal that stops at any step leaves the home whole or goes on to the end, and touches nothing of others', async () => {
+  /** False when the removal needed no step after this one. */
+  const stops_at = async (system: System, at: number): Promise<boolean> => {
+    const f = fixture(system);
+    const lines = new Set<string>();
+    const host = {
+      ...f.deps.host,
+      remove_comeback: (unit: string) => (lines.delete(unit), true),
+    };
+    const services = (system === 'darwin' ? darwin_home_control : linux_home_control)(
+      host,
+      f.deps.execution,
+    );
+    Object.assign(f.deps, { host, services });
+    const second = await f.home(join(f.account, 'my home'), 'com.example.second', 45001, true);
+    f.joined('https://elsewhere.example');
+    const project = join(f.account, 'project');
+    const skills = join(f.account, '.claude/skills');
+    f.file(join(project, 'kept.txt'), 'kept');
+    f.file(join(project, '.git/worktrees/other/gitdir'), join(second, 'work/.git\n'));
+    f.file(join(f.account, '.pw/t_33333333-0a1b2c/x'), '');
+    mkdirSync(skills, { recursive: true });
+    symlinkSync(join(second, 'machine/data/skills/a'), join(skills, 'theirs'));
+    for (const ticket of ['t_22222222', 't_33333333'])
+      mkdirSync(join(second, 'data/files/tickets', ticket), { recursive: true });
+    f.file(join(f.account, '.pw/t_22222222-0a1b2c/x'), '');
+    lines.add('another line');
+    const [others, before] = [f.snapshot(), files_in(f.account)];
+
+    const root = await f.home(f.usual, 'com.panels.home', 45000, true);
+    const work = join(root, 'data/files/tickets/t_11111111/worktree');
+    const entry = join(project, '.git/worktrees/own');
+    f.file(join(work, 'work.txt'), 'only here');
+    f.file(join(work, '.git'), `gitdir: ${entry}\n`);
+    f.file(join(entry, 'gitdir'), join(work, '.git\n'));
+    f.file(join(entry, 'HEAD'), 'ref: refs/heads/own\n');
+    f.file(join(entry, 'commondir'), '../..\n');
+    mkdirSync(join(root, 'data/files/tickets/t_22222222'));
+    f.file(join(f.account, '.pw/t_11111111-0a1b2c/x'), '');
+    f.file(join(f.account, '.local/bin/panels'), home_command_wrapper(root));
+    symlinkSync(join(root, 'machine/data/skills/a'), join(skills, 'own'));
+    symlinkSync(project, join(root, 'data/link-out'));
+    f.file(join(root, 'app/program'), '');
+    // A home that ran has them.
+    f.file(join(root, 'data/update-installer.lock'), '');
+    f.file(join(root, 'machine/data/updates/machine-service-trial.json.lock'), '');
+    if (system === 'linux') lines.add(join(f.login, 'com.panels.home.machine.service'));
+    const [all, whole] = [f.snapshot(), files_in(f.account)];
+
+    f.crash(at);
+    const first = await f.ask('remove').catch((error: Error) => error);
+    f.crash(Infinity);
+    const where = `${system}, step ${at}`;
+    if (first instanceof Error) {
+      assert.equal(first.message, 'crash', where);
+      if (existsSync(root)) {
+        assert.equal((await f.ask('turn_on')).answer, 'on', where);
+        rmSync(join(root, 'home-removal.json'), { force: true });
+        assert.deepEqual(files_in(f.account), whole, where);
+        assert.deepEqual(f.snapshot(), all, where);
+      } else {
+        const listed = await f.ask('list');
+        assert(listed.answer === 'homes');
+        assert.deepEqual(listed.removals, [{ root, state: 'removing' }], where);
+      }
+    }
+    const done = await f.ask('remove');
+    assert(done.answer === 'removed', `${where}: ${JSON.stringify(done)}`);
+    assert.deepEqual(
+      done.left.map(({ what }) => what).filter((what) => what.startsWith(f.account)),
+      [join(f.account, '.pw/t_22222222-0a1b2c')],
+    );
+    assert.deepEqual(readdirSync(done.folder).sort(), ['app', 'home-removal.json'], where);
+    rmSync(done.folder, { recursive: true });
+    assert.deepEqual(files_in(f.account), before, where);
+    assert.deepEqual(f.snapshot(), others, where);
+    assert.deepEqual([...lines], ['another line'], where);
+    assert.equal((await f.ask('remove')).answer, 'refused');
+    return first instanceof Error;
+  };
+  await Promise.all(
+    (['linux', 'darwin'] as const).map(async (system) => {
+      for (let at = 0; ; at += 8) {
+        const steps = [...Array(8).keys()].map((step) => stops_at(system, at + step));
+        if ((await Promise.all(steps)).every(Boolean)) continue;
+        assert(at > 15, `${system}: ${at} steps`);
+        return;
+      }
+    }),
+  );
+}, 60_000);
+
+// Risk: a person reads the zero of a failed check as "nothing to lose".
+test('the look at the work names each check that fails, and never shows a zero for it', async () => {
+  const f = fixture('linux');
+  const root = await f.home(f.usual, 'com.panels.home', 45000, true);
+  const path = join(root, 'data/planner.db');
+  const database = new DatabaseSync(path);
+  database.exec(`CREATE TABLE tickets(stage,manager_id);
+    CREATE TABLE managers(id,archived_at);
+    CREATE TABLE machines(is_home,removed_at_ms);
+    INSERT INTO managers VALUES ('m_old',1);
+    INSERT INTO tickets VALUES ('needs_brief','m_a'),('done','m_a'),('needs_brief','m_old');
+    INSERT INTO machines VALUES (1,NULL),(0,NULL),(0,5);`);
+  database.close();
+  const folder = join(root, 'data/files/tickets/t_own/worktree');
+  f.file(join(folder, 'notes.txt'), 'only here');
+  f.file(join(root, 'workspaces/w1/draft.txt'), 'only here');
+  const before = files_in(f.account);
+  const counts = async () => {
+    const answer = await f.ask('look_at_work');
+    assert(answer.answer === 'work');
+    assert.deepEqual(new Set(f.reported.splice(0)), new Set(answer.parts));
+    return Object.fromEntries(
+      answer.parts.map((part) => [part.what, 'count' in part ? part.count : 'failed']),
+    );
+  };
+  const good = { open_tickets: 1, other_machines: 1, running_agents: 0, folders: 2 };
+  assert.deepEqual(await counts(), good);
+  assert.deepEqual(files_in(f.account), before);
+
+  const record = join(root, `machine/data/run/worker-processes/${'a'.repeat(32)}.json`);
+  f.file(record, 'broken');
+  assert.deepEqual(await counts(), { ...good, running_agents: 'failed' });
+  rmSync(record);
+  for (const unread of [join(root, 'data/files/tickets'), join(root, 'workspaces')]) {
+    chmodSync(unread, 0);
+    const found = await counts();
+    chmodSync(unread, 0o700);
+    assert.deepEqual(found, { ...good, folders: 'failed' });
+  }
+  f.file(path, 'broken');
+  assert.deepEqual(await counts(), { ...good, open_tickets: 'failed', other_machines: 'failed' });
 });

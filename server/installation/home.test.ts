@@ -709,6 +709,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
           remove_comeback(unit) {
             assert(commands.includes('systemctl --user stop com.panels.other.machine.service'));
             removed.push(unit);
+            return true;
           },
         },
       ),
