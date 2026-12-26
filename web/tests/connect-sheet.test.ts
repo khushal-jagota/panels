@@ -6,8 +6,10 @@ import { connectService } from "../src/lib/connections/connect";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
+// Risk: the person cannot follow the steps to the end, or the sheet shows a step without its address or its boxes.
 // Risk: the person signs in with a different account, and the sheet says that the stopped one works again.
-it("says which account came back", async () => {
+it("leads through the steps of the home, and says which account came back", async () => {
+  await leadsToTheSignIn();
   for (const [account_id, title, line] of [
     ["own", "Slack works again", "All your agents can use it."],
     ["new", "A different account is connected", "eve@example.com is connected now. sam@example.com still needs a sign-in."]
@@ -34,8 +36,7 @@ async function comesBack(account_id: string, title: string, line: string): Promi
   await unmount(sheet);
 }
 
-// Risk: the person cannot follow the steps to the end, or the sheet shows a step without its address or its boxes.
-it("leads through the steps of the home to the sign-in", async () => {
+async function leadsToTheSignIn(): Promise<void> {
   const step = { page: null, copy: null, after_copy: null, fields: false, help: null };
   const field = { key: "clientId", label: "Client ID", input_type: "text", required: true, secret: false, placeholder: null, description: null };
   const setup = { service: "gmail", key_ways: [], client_fields: [field], return_address: "https://home.example/back", saved_setups: [], setup_problem: null, steps: [
@@ -68,4 +69,4 @@ it("leads through the steps of the home to the sign-in", async () => {
   await expect.poll(() => last().textContent).toBe("Sign in with Google");
   expect(last().disabled).toBe(false);
   await unmount(sheet);
-}, 15_000);
+}
