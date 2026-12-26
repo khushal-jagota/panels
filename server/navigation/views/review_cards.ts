@@ -17,7 +17,12 @@ import type { Fact } from './contracts.ts';
 import { eligibleForOwnerReview, projectRecap, sectionKey } from './logic.ts';
 import { askWaitingSince } from './projection.ts';
 import { continuity } from './read.ts';
-import { messageWaitingSince, record, ticketReviewMessage } from './review.ts';
+import {
+  messageWaitingSince,
+  parentManagerSettled,
+  record,
+  ticketReviewMessage,
+} from './review.ts';
 import type {
   ReviewQueueAsk,
   ReviewQueueCounts,
@@ -117,7 +122,10 @@ function buildEntry(
     const title = String(value.title ?? '');
     const recap = projectRecap(value);
     let proposal: ReviewQueueProposal | null = null;
-    if (!('integrity_error' in value) && eligibleForOwnerReview(value)) {
+    if (
+      !('integrity_error' in value) &&
+      eligibleForOwnerReview(value, parentManagerSettled(sql, value))
+    ) {
       const revision = typeof value.proposal_id === 'number' ? value.proposal_id : 0;
       const identity = canonicalProposalIdentity(id, value);
       const skip_mark: ReviewSkipMarks = {
