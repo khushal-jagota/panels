@@ -8,7 +8,10 @@ import {
   supervisor_with_id,
   ticket_is_archived,
 } from '../../managers/supervisors.ts';
-import { end_messages_without_conversation } from '../../message_delivery/data/messages.ts';
+import {
+  end_messages_without_conversation,
+  keep_waiting_messages,
+} from '../../message_delivery/data/messages.ts';
 import { randomUUID } from 'node:crypto';
 import { revoke_agents } from '../../executor/data/agent_revocation.ts';
 import { require_sources_handed_off } from '../../measure_sources/responsibility.ts';
@@ -1957,6 +1960,7 @@ export function follow_manager_archive(
     revoke_agents(tx, { ...ticket, conversation_id }, o.now);
     // A restart or a move that still waits for its stop finds a newer lifecycle and writes nothing.
     finish_recipient_lifecycle(tx, ticket, begin_recipient_lifecycle(tx, ticket));
+    if (conversation_id !== null) keep_waiting_messages(tx, conversation_id, ticket);
     for (const agent of review_agents(tx, id)) {
       revoke_agents(tx, agent, o.now);
       review_again(tx, agent);

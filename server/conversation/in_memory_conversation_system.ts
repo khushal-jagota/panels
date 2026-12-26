@@ -463,6 +463,7 @@ export class InMemoryConversationSystem implements ConversationSystem {
   }
   /** Its queue is in memory only, so a stop for a move ends it as every other stop. */
   end_move(): void {}
+  deliver_waiting_messages(): void {}
   close_after_stop(conversation_id: string): void {
     const state = this._conversations.get(conversation_id);
     for (const held of state?.held_prompts.splice(0) ?? [])

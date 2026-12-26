@@ -36,7 +36,7 @@ import {
 } from '../configuration.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { MachineNativeChildrenOptions } from './contracts.ts';
-import { prepare_agent_home } from '../../../agent_homes/agent_home.ts';
+import { prepare_agent_home, write_manager_frame } from '../../../agent_homes/agent_home.ts';
 import { child_owner } from './logic/child_owner.ts';
 import type { MachineChildOwner } from './logic/child_owner.ts';
 const workspace_resolution = { strict: true, require_directory_traversal: true };
@@ -125,7 +125,9 @@ async function mapped_workspace(
   }
 }
 type LocalizationOptions = MachineNativeChildrenOptions &
-  Pick<WorkspaceOptions, 'defer_clone' | 'on_fresh_copy' | 'tell_worker'>;
+  Pick<WorkspaceOptions, 'defer_clone' | 'on_fresh_copy' | 'tell_worker'> & {
+    readonly on_manager_frame_written?: () => void;
+  };
 interface LocalizedFolder {
   readonly workspace_folder: string;
   readonly role_text: string;
@@ -223,7 +225,7 @@ export function supervisor_folder(
 async function supervisor_home(
   input: StartRun,
   owner: Supervisor,
-  options: MachineNativeChildrenOptions,
+  options: LocalizationOptions,
 ): Promise<string> {
   try {
     const home = supervisor_folder(options.paths, owner, {
@@ -236,6 +238,12 @@ async function supervisor_home(
     await create_directory(options, home, new_home);
     if (owner.kind === 'manager') await create_directory(options, join(home, ARTIFACTS_DIRECTORY));
     await prepare_agent_home(home, owner.kind);
+    if (input.manager_frame !== undefined)
+      // The home keeps the frame and sends it with the next start.
+      await write_manager_frame(home, input.manager_frame).then(
+        options.on_manager_frame_written,
+        (error: unknown) => console.warn(`Cannot write what the Manager is for in ${home}`, error),
+      );
     return home;
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;

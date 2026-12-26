@@ -645,6 +645,7 @@ export type StartRun = {
   canonical_skill_snapshot: CanonicalSkillSnapshot;
   home_list?: HomeList;
   kind?: 'start';
+  manager_frame?: string;
   move_id?: string;
   move_note?: string;
   previous_manager_id?: string;
