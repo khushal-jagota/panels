@@ -84,4 +84,16 @@ export interface DriverManifest {
   readonly home_sign_in?: HomeSignInKind;
   readonly sign_in?: SignInRecipe;
   readonly sign_out?: SignOutRecipe;
+  /**
+   * What `sign_out` ends when a person removes an added account. Absent: the removal only deletes
+   * the login folder. Say `every_login` only with proof, because the person then reads no warning.
+   */
+  readonly removal_sign_out?: {
+    readonly ends: 'every_login' | 'some_logins';
+    /**
+     * Each file in the login folder that `sign_out` can read a login from or change. If one is a
+     * link, it can be the login of the person, so no sign-out runs.
+     */
+    readonly login_files: readonly string[];
+  };
 }

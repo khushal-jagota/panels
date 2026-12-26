@@ -123,9 +123,10 @@ private struct ManagerGoalRow: View {
 struct AgentPageTitle: View {
     let title: String
     let owner: AvatarOwner
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         let title = InlineMarkdown.label(self.title)
-        let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .title1).pointSize, weight: .semibold)
+        let font = UIFont.systemFont(ofSize: typeSize.uiFont(.title1).pointSize, weight: .semibold)
         HStack(alignment: .top, spacing: 10) {
             AvatarTitleTrigger(owner: owner, name: title).offset(y: (font.lineHeight - 40) / 2)
             PanelsSelectableText(title, font: font, color: UIColor(PanelsTheme.strong))
