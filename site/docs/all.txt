@@ -1047,7 +1047,7 @@ Address: https://regularstaff.com/docs/talk-to-an-agent
 
 You can write to an agent at any time. You do not have to wait until it finishes, and you do not have to stop it.
 
-The Boss, each Manager and each Worker has its own chat. For something new, The Boss is your default. When something needs you, Review brings you to the agent that works on it, and you answer there. If a Worker is building the password reset for your app, tell that Worker. If you do not know whom to tell, tell The Boss.
+The Boss, each Manager and each Worker has its own chat. For something new, The Boss is your default. When something needs you, Review brings you to the agent that works on it, and you answer there. If a Worker is building the password reset for your app, tell that Worker.
 
 ## A yes to a Worker approves nothing
 
