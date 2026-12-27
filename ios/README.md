@@ -28,12 +28,14 @@ PNGs live in `Panels/Assets.xcassets/AppIcon.appiconset`; `project.yml` selects
 `AppIcon` for the Panels target.
 
 Review opens on its summary once the app has a home address. There is no tab bar. The destinations are Review,
-Chief, each Manager and Settings. Only the current destination is on screen and
-mounted, in its own navigation stack. The shell keeps each destination's page path,
-so you can return to the page you left, for example after a notification opens another
-page. A tap on Sidebar Review clears Review’s page path and opens the summary, even when a card is on screen. Select Review new or Review skipped to start a pass. Ordinary Back from a page or artifact still returns to its card.
-Drafts survive every switch because they are saved per owner and reload
-when a page mounts. Scroll position and a view's in-memory state do not.
+Chief, each Manager and Settings. Only the current destination is on screen, in its own
+navigation stack. `OpenPlaces` keeps the stack of each other destination that you visited,
+so you return to the page as you left it: the same pages, open parts and scroll position. A
+stack out of sight behaves as the page under a pushed page: its tasks stop and it marks
+nothing as read. It lasts until the app ends, the home changes, or its Manager is archived or
+deleted. A Sidebar tap shows the page with its chat closed. The key forms in Connections close
+when you go to another destination. A tap on Sidebar Review clears Review’s page path and opens the summary, even when a card is on screen. Select Review new or Review skipped to start a pass. Ordinary Back from a page or artifact still returns to its card.
+Review does not stay: it starts on its summary at each visit. Drafts are saved per owner.
 
 A slide-over Sidebar replaces the tab bar; see [Sidebar](#sidebar). Every page uses
 the native navigation bar: the Sidebar button on a root page, the system back button
@@ -233,6 +235,7 @@ The [Ticket page](Panels/Features/Ticket/README.md) and [Review](Review.md) shar
 A proposal stays read-only. Only a completed stage offers Edit.
 Both screens accept a file alone for Send back. They use the same draft and protected Outbox operations.
 Files from a proposal keep its decision controls.
+In a chat, `ConversationFiledProposal` shows a filed proposal under its line, with the same card and decisions. The thread keeps the decision state and the approval sheet, because a row that leaves the screen loses its cell.
 
 Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
 The Reviewer key says whose review it is, in the web's words: "Your review", "Manager review", "The Boss’s review" or "No review". `ReviewWords` holds them. The face follows the words. Choices in sheets show it before the name: You, Manager or The Boss. Faces show when the line has room, and hide at accessibility text sizes. "No review" has no face on the key and a short dash in lists.
@@ -762,7 +765,7 @@ own line, then one line for each limit, with its name, a bar of what is left and
 it resets. A model's limits sit under the model's heading. It has one refresh and is read only
 while the card is open. The Usage page under Settings keeps its fuller ledger. The Usage icon
 draws the desktop's thin bars, which no system symbol has. Settings opens the Settings page
-itself, as the Review card opens Review, and is marked while Settings is on screen.
+that you left, or its list at first, and is marked while Settings is on screen.
 
 The Manager list is always in the navigation view scope through a permanent demand,
 so opening the Sidebar does not change the stream. Opening the Settled card adds its window
