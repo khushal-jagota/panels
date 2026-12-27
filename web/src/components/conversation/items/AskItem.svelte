@@ -40,8 +40,6 @@
     destinationName?: string;
   } = $props();
 
-  let open = $state(false);
-
   const machine = $derived(destinationName ?? "the machine");
   const waiting = $derived(row.state === "live" && !row.answerFate);
   const isPermission = $derived(row.kind === "permission_ask");
@@ -94,8 +92,7 @@
   const answers = $derived(row.kind === "user_input" && row.state === "answered" ? row.answers : null);
   const words = $derived([deadSentence, failure, fateSentence].filter((line): line is string => line !== null));
 
-  const hasRecord = $derived(answers !== null || words.length > 0);
-  const showCommand = $derived(!waiting && command !== null);
+  const asked = $derived(answers === null && row.kind === "user_input" ? row.questions : []);
 </script>
 
 {#snippet record()}
@@ -114,7 +111,9 @@
 {/snippet}
 
 {#snippet details()}
-  {#if hasRecord}<div class="cv-item-words">{@render record()}</div>{/if}
+  {#if row.kind === "permission_ask"}<div class="cv-item-words"><LinkedText text={row.title} /></div>{/if}
+  {#each asked as question (question.question_id)}<div class="cv-item-words"><LinkedText text={question.question} /></div>{/each}
+  {#if answers !== null || words.length > 0}<div class="cv-item-words">{@render record()}</div>{/if}
   {#if command !== null}<pre data-conversation-ask-detail>{command}</pre>{/if}
 {/snippet}
 
@@ -125,10 +124,9 @@
   {label}
   {preview}
   {ended}
-  {open}
-  onToggle={() => (open = !open)}
-  details={showCommand || (!waiting && hasRecord) ? details : undefined}
-  copyText={showCommand ? () => command ?? "" : undefined}
+  failed={failure !== null}
+  {details}
+  copyText={command !== null ? () => command : undefined}
   data-conversation-row={row.kind}
   data-conversation-ask-state={row.kind === "permission_ask" ? row.state : undefined}
   data-conversation-user-input-state={row.kind === "user_input" ? row.state : undefined}

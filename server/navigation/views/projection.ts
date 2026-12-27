@@ -24,7 +24,7 @@ import {
 } from './review.ts';
 export { record } from './review.ts';
 import { reorderGroup } from './ordered.ts';
-import type { OrderedGroup } from './ordered.ts';
+import type { GroupChanges, OrderedGroup } from './ordered.ts';
 
 const keyString = (key: Key): string => compact(key);
 function attention(sql: ReadSql, conversation: string | null | undefined): Fact | null {
@@ -382,10 +382,17 @@ export function updateProjection(
       affected.set(keyString(['ticket', value.owner_id]), ['ticket', value.owner_id]);
   }
   const sections = new Set<string>();
-  const orderedGroups = new Map<string, OrderedGroup>();
-  function reorder(row: Membership): void {
+  const orderedGroups = new Map<string, { group: OrderedGroup; changes: GroupChanges }>();
+  function reorder(row: Membership, is_member: boolean): void {
     const group: OrderedGroup = [row.section_key, row.profile, row.locale];
-    orderedGroups.set(compact(group), group);
+    const name = compact(group);
+    const entry = orderedGroups.get(name) ?? { group, changes: new Map() };
+    orderedGroups.set(name, entry);
+    entry.changes.set(keyString([row.kind, row.id]), {
+      kind: row.kind,
+      id: row.id,
+      row: is_member ? row : null,
+    });
   }
   const pointerIds = new Set(
     [...changed.values()].filter(([kind]) => kind === 'conversation').map(([, id]) => id),
@@ -449,7 +456,7 @@ export function updateProjection(
         );
         countDelta(tx, row, -1);
         sections.add(row.section_key);
-        reorder(row);
+        reorder(row, false);
       }
     for (const [identity, row] of newMembers)
       if (!oldMembers.has(identity)) {
@@ -465,7 +472,7 @@ export function updateProjection(
         ]);
         countDelta(tx, row, 1);
         sections.add(row.section_key);
-        reorder(row);
+        reorder(row, true);
       }
     for (const [name, field] of [
       ['out_claims', 'out_claim'],
@@ -503,7 +510,7 @@ export function updateProjection(
       ]);
     else tx.run('DELETE FROM navigation_view_index WHERE kind=? AND id=?', [...key]);
   }
-  for (const group of orderedGroups.values()) reorderGroup(tx, group);
+  for (const { group, changes } of orderedGroups.values()) reorderGroup(tx, group, changes);
   for (const id of pointerIds) {
     const oldUnread = tx.get<{ reference_count: number }>(
       'SELECT reference_count FROM navigation_view_unread_conversations WHERE conversation_id=?',

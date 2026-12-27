@@ -1,14 +1,18 @@
 <script lang="ts">
+  /** The one line of everything in a chat that is not a message and not a "Worked for" line.
+   *  It starts closed in each view, and a press opens it into its card. */
   import { copyToClipboard } from "../../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../../lib/copiedMark";
   import { linkLabels } from "../../../lib/markdownLinks";
   import { untrack, type Snippet } from "svelte";
-  import ConversationNote from "./ConversationNote.svelte";
+  import { openedLine } from "../../../lib/conversation/openedRows";
+  import LinkedText from "../../LinkedText.svelte";
   import ItemIcon, { type ItemIconName, type ToolGlyph } from "./ItemIcon.svelte";
   import ItemRing from "./ItemRing.svelte";
 
   let {
     icon = undefined,
+    mark = undefined,
     glyph = null,
     status = "done",
     turning = true,
@@ -17,19 +21,19 @@
     previewLiteral = false,
     previewTitle = undefined,
     ended = null,
-    open = false,
+    failed = false,
+    part = "",
+    open: heldOpen = undefined,
     onToggle = undefined,
     details = undefined,
-    note = undefined,
     detailsOutput = undefined,
     copyText = undefined,
-    href = undefined,
-    onclick = undefined,
-    element = $bindable(null),
     nested = false,
     ...attributes
   }: {
     icon?: ItemIconName;
+    /** A picture in place of the icon, such as the logo of a service. */
+    mark?: Snippet;
     glyph?: ToolGlyph | null;
     status?: "done" | "running" | "waiting";
     turning?: boolean;
@@ -38,16 +42,18 @@
     previewLiteral?: boolean;
     previewTitle?: string;
     ended?: string | null;
+    /** The thing went wrong, and the closed line must show it. */
+    failed?: boolean;
+    /** Names the line where one row draws more than one. */
+    part?: string;
+    /** Only for a caller that must know that the line is open. */
     open?: boolean;
     onToggle?: () => void;
+    /** The card. Without it the card shows the words of the line whole. */
     details?: Snippet;
     /** Words that people or agents said, always in view. The words of a system line are `details`. */
-    note?: Snippet | null;
     detailsOutput?: string;
     copyText?: () => string;
-    href?: string;
-    onclick?: (event: MouseEvent) => void;
-    element?: HTMLElement | null;
     nested?: boolean;
     [attribute: `data-${string}`]: string | undefined;
   } = $props();
@@ -57,7 +63,9 @@
   let copied = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const opens = $derived(details !== undefined || detailsOutput !== undefined);
+  // The question and its answer are two lines to the memory, so an answered line starts closed.
+  const line = openedLine(() => status === "waiting" ? `${part}?` : part);
+  const open = $derived(heldOpen ?? line.open);
   let drawn = $state(untrack(() => open));
   $effect.pre(() => {
     if (open) drawn = true;
@@ -75,7 +83,7 @@
 
 {#snippet sentence()}
   {#if status === "done"}
-    <span class="cv-item-icon-slot"><ItemIcon name={icon} {glyph} /></span>
+    <span class="cv-item-icon-slot">{#if mark}{@render mark()}{:else}<ItemIcon name={icon} {glyph} />{/if}</span>
   {:else}
     <ItemRing {turning} />
   {/if}
@@ -84,24 +92,20 @@
   {#if ended}<span class="cv-item-ended" data-conversation-item-ended>{ended}</span>{/if}
 {/snippet}
 
-<div class="cv-item" class:has-copy={!!copyText && !opens} class:is-nested={nested} class:is-open={opens && open} class:is-waiting={status === "waiting"} data-conversation-item {...attributes}>
-  {#if href !== undefined}
-    <a class="cv-item-row" {href} {onclick} bind:this={element}>{@render sentence()}</a>
-  {:else if opens}
-    <button type="button" class="cv-item-row disclosure-row" aria-expanded={open} aria-controls={detailsId} onclick={() => onToggle?.()} bind:this={element}>{@render sentence()}</button>
-  {:else}
-    <div class="cv-item-row is-still" bind:this={element}>{@render sentence()}</div>
-  {/if}
-  {#if note}
-    <ConversationNote>{@render note()}</ConversationNote>
-  {/if}
-  {#if opens}
-    <div id={detailsId} class="cv-item-details" role="region" aria-label={label} inert={!open}>
-      <div class="cv-item-details-inner">{#if details}{#if drawn}{@render details()}{/if}{:else}<pre>{detailsOutput}</pre>{/if}</div>
+<div class="cv-item" class:is-nested={nested} class:is-open={open} class:is-waiting={status === "waiting"} class:is-failed={failed} data-conversation-item {...attributes}>
+  <button type="button" class="cv-item-row disclosure-row" aria-expanded={open} aria-controls={detailsId} onclick={() => (onToggle ?? line.toggle)()}>{@render sentence()}</button>
+  <div id={detailsId} class="cv-item-details" role="region" aria-label={label} inert={!open}>
+    <div class="cv-item-details-inner">
+      {#if drawn}
+        {#if details}{@render details()}
+        {:else if detailsOutput !== undefined}<pre>{detailsOutput}</pre>
+        {:else if previewLiteral && preview}<pre>{preview}</pre>
+        {:else}<div class="cv-item-words"><LinkedText text={preview ?? label} /></div>{/if}
+      {/if}
     </div>
-  {/if}
+  </div>
   {#if copyText}
-    <button type="button" class="cv-item-copy" aria-label={copied ? "Copied" : "Copy"} tabindex={!opens || open ? 0 : -1} onclick={copy} data-conversation-item-copy>
+    <button type="button" class="cv-item-copy" aria-label={copied ? "Copied" : "Copy"} tabindex={open ? 0 : -1} onclick={copy} data-conversation-item-copy>
       <ItemIcon name={copied ? "check" : "copy"} size={14} />
     </button>
   {/if}
@@ -141,18 +145,15 @@
     font-weight: var(--cv-weight-body);
     letter-spacing: normal;
     text-align: start;
-    text-decoration: none;
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .cv-item-row.is-still { cursor: default; }
   @media (hover: hover) {
-    @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { a.cv-item-row:hover { background: var(--cv-control); } }
-    :is(button.cv-item-row, a.cv-item-row):hover .cv-item-label { color: var(--cv-ink); }
-    :is(button.cv-item-row, a.cv-item-row):hover .cv-item-preview { color: var(--cv-t3); }
+    .cv-item-row:hover .cv-item-label { color: var(--cv-ink); }
+    .cv-item-row:hover .cv-item-preview { color: var(--cv-t3); }
   }
-  button.cv-item-row:focus-visible .cv-item-label { color: var(--cv-ink); }
-  button.cv-item-row:focus-visible .cv-item-preview { color: var(--cv-t3); }
+  .cv-item-row:focus-visible .cv-item-label { color: var(--cv-ink); }
+  .cv-item-row:focus-visible .cv-item-preview { color: var(--cv-t3); }
   .cv-item-row:focus-visible {
     outline: var(--cv-focus-width) solid var(--cv-accent);
     outline-offset: calc(var(--cv-focus-width) * -1);
@@ -170,6 +171,7 @@
   }
   .cv-item-label:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .cv-item.is-waiting .cv-item-row .cv-item-label { color: var(--cv-accent); }
+  .cv-item.is-failed > .cv-item-row > :is(.cv-item-icon-slot, .cv-item-ended) { color: var(--cv-failure-ink); }
   .cv-item-preview {
     flex: 0 1 auto;
     min-width: 0;
@@ -227,6 +229,13 @@
     line-height: var(--cv-leading-meta);
     overflow-wrap: anywhere;
   }
+  .cv-item-details-inner > :global(.cv-item-form) {
+    margin: var(--cv-s2) var(--cv-s4) var(--cv-s4) var(--cv-s5);
+    color: var(--cv-t3);
+    font: var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
+    overflow-wrap: anywhere;
+  }
+  .cv-item-details-inner :global(.cv-item-next) { display: flex; margin: var(--cv-s2) var(--cv-s4) var(--cv-s3) var(--cv-s5); }
 
   .cv-item-copy {
     position: absolute;
@@ -248,8 +257,7 @@
   }
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-item-copy:hover { background: var(--cv-control); color: var(--cv-t1); } }
   .cv-item-copy:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
-  .cv-item.has-copy > .cv-item-row { padding-right: 40px; }
-  .cv-item.has-copy > .cv-item-copy, .cv-item.is-open > .cv-item-copy { opacity: 1; visibility: visible; }
+  .cv-item.is-open > .cv-item-copy { opacity: 1; visibility: visible; }
   @media (pointer: coarse) {
     .cv-item-copy { width: 32px; height: 32px; top: 0; right: 0; }
     .cv-item-copy :global(svg) { width: 16px; height: 16px; }

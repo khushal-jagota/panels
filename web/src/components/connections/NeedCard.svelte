@@ -2,13 +2,14 @@
   import type { Snippet } from "svelte";
   import type { RequestDelivery } from "../../../../server/shared/conversationView";
   import LinkedText from "../LinkedText.svelte";
-  import ConversationNote from "../conversation/items/ConversationNote.svelte";
-  import CardDelivery from "./CardDelivery.svelte";
+  import ConversationItem from "../conversation/items/ConversationItem.svelte";
+  import CardDelivery, { undeliveredWord } from "./CardDelivery.svelte";
   import CardRow from "./CardRow.svelte";
 
-  /* The one shape of "Needs a sign-in" and "Needs a key", in the chat and in Review. */
-  let { icon, label, name, reason = null, requester = null, settled = null, delivery = null, readOnly = false, busy = false, error = null,
+  /* The one shape of "Needs a sign-in" and "Needs a key". In a chat it is a closed line. On a page it stands open. */
+  let { inChat = false, icon, label, name, reason = null, requester = null, settled = null, delivery = null, readOnly = false, busy = false, error = null,
     action, onDecline, onRetry = () => {}, start, children }: {
+    inChat?: boolean;
     icon: Snippet;
     /** What it needs, such as "Needs a key". */
     label: string;
@@ -36,33 +37,47 @@
   let open = $state(true);
 </script>
 
-<section class="need-card" aria-label={settled ?? `${label}: ${name}`}>
-  {#if settled !== null}
+{#snippet request()}
+  {#if reason}<p><LinkedText text={reason} /></p>{/if}
+  {#if !readOnly}
+    <form autocomplete="off" onsubmit={event => { event.preventDefault(); if (action && !action.disabled && !busy) action.press(); }}>
+      {@render children?.()}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <div class="buttons">
+        {#if start}<span class="start">{@render start()}</span>{/if}
+        {#if onDecline}<button type="button" class="button button--secondary" disabled={busy} data-need-decline onclick={onDecline}>Decline</button>{/if}
+        {#if action}<button type="submit" class="button button--primary" disabled={busy || action.disabled} data-need-action>{action.label}</button>{/if}
+      </div>
+    </form>
+  {/if}
+{/snippet}
+{#snippet outcome()}
+  <CardDelivery {delivery} {readOnly} {busy} {onRetry} />
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+{/snippet}
+{#snippet card()}
+  <div class="cv-item-form need-form">
+    {#if settled === null}{@render request()}
+    {:else}<p>{settled}</p>{#if reason}<p><LinkedText text={reason} /></p>{/if}{@render outcome()}{/if}
+  </div>
+{/snippet}
+
+<section class="need-card" role={inChat && settled !== null ? "status" : undefined} aria-label={settled ?? `${label}: ${name}`}>
+  {#if inChat}
+    <ConversationItem mark={icon} status={settled === null ? "waiting" : "done"} label={settled ?? label} preview={settled === null ? name : null}
+      ended={settled === null ? null : undeliveredWord(delivery)} failed={delivery?.status === "refused"} details={card} />
+  {:else if settled !== null}
     <CardRow {icon} label={settled} end={requester} />
-    <CardDelivery {delivery} {readOnly} {busy} {onRetry} />
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {:else if readOnly}
-    <CardRow {icon} {label} preview={name} end={requester} accent />
-    {#if reason}<ConversationNote><LinkedText text={reason} /></ConversationNote>{/if}
+    {@render outcome()}
   {:else}
-    <CardRow {icon} {label} preview={name} end={requester} accent bind:open>
-      {#if reason}<p><LinkedText text={reason} /></p>{/if}
-      <form autocomplete="off" onsubmit={event => { event.preventDefault(); if (action && !action.disabled && !busy) action.press(); }}>
-        {@render children?.()}
-        {#if error}<p class="error" role="alert">{error}</p>{/if}
-        <div class="buttons">
-          {#if start}<span class="start">{@render start()}</span>{/if}
-          {#if onDecline}<button type="button" class="button button--secondary" disabled={busy} data-need-decline onclick={onDecline}>Decline</button>{/if}
-          {#if action}<button type="submit" class="button button--primary" disabled={busy || action.disabled} data-need-action>{action.label}</button>{/if}
-        </div>
-      </form>
-    </CardRow>
+    <CardRow {icon} {label} preview={name} end={requester} accent bind:open>{@render request()}</CardRow>
   {/if}
 </section>
 
 <style>
   .need-card { min-width:0; font-family:var(--cv-font); }
   form { display:grid; grid-template-columns:minmax(0, 1fr); gap:var(--cv-s3); white-space:normal; }
+  .need-form { display:grid; gap:var(--cv-s3); }
   p { margin:0; color:var(--cv-t1); }
   .error { color:var(--cv-danger); }
   .buttons { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:var(--cv-s2); }

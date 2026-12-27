@@ -35,6 +35,7 @@
   preview={live && summary.running ? summary.running.summary : null}
   previewLiteral={live && summary.running ? summary.running.summaryIsLiteral : false}
   ended={summary.failedCount > 0 ? `${summary.failedCount} failed` : null}
+  failed={summary.failedCount > 0}
   {open}
   {onToggle}
   details={nest}

@@ -21,7 +21,7 @@ With most tools, each new agent is one more chat to follow, so after a few of th
 
 ## Begin
 
-Download the app, press **Set up**, and say what you want done. That takes about a minute, and your agents start working. [[Install it]]
+Download the app, press **Set up**, and say what you want done. Your agents start working. [[Install it]]
 
 If you want an idea for the first job, see [[Your first piece of work]].
 
