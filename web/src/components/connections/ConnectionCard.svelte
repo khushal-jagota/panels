@@ -19,16 +19,17 @@
   import NeedCard from "./NeedCard.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
 
-  /* One card of a connected service, in the chat, or in Review with `requester`. */
-  let { card: saved, requester = null, onPage = false, onanswer }: {
+  /* One card of a connected service, in the chat, or in Review. */
+  let { card: saved, inReview = false, alsoWaiting = [], onPage = false, onanswer }: {
     card: ConnectionCardRowBody;
-    requester?: string | null;
+    inReview?: boolean;
+    /** The others who wait for the same sign-in. */
+    alsoWaiting?: string[];
     /** It stands on the page of a Ticket, not in a chat. */
     onPage?: boolean;
     /** The owner answers or connects. The queue can drop the card before the answer comes back. */
     onanswer?: () => void;
   } = $props();
-  const inReview = $derived(requester !== null);
   const inChat = $derived(!inReview && !onPage);
   const paneReadOnly = getContext<(() => boolean) | undefined>(CREDENTIAL_REQUEST_READ_ONLY);
   const readOnly = $derived(paneReadOnly?.() ?? false);
@@ -129,10 +130,10 @@
 
 <div class="connection-card" data-conversation-row="connection_card" data-connection-card={body.card_id} data-connection-card-state={body.state}>
   {#if card.type === "sign_in"}
-    <NeedCard {inChat} {icon} label={words.title} name={words.line ?? ""} reason={card.reason} {requester} settled={words.settled} delivery={body.delivery} {readOnly} {busy} {error}
+    <NeedCard {inChat} {icon} label={words.title} name={words.line ?? ""} reason={card.reason} {alsoWaiting} settled={words.settled} delivery={body.delivery} {readOnly} {busy} {error}
       action={{ label: "Connect", press: connect }} onDecline={() => answer("decline")} onRetry={retry} />
   {:else if card.type === "cloud_setup"}
-    <CloudSetupCard {inChat} task={card.ticket_title} agent={card.backend_key} {requester} settled={words.settled} delivery={body.delivery} {readOnly} {busy} {error}
+    <CloudSetupCard {inChat} task={card.ticket_title} agent={card.backend_key} settled={words.settled} delivery={body.delivery} {readOnly} {busy} {error}
       {onanswer} onDecline={() => answer("decline")} onRetry={retry} />
   {:else if card.type === "permission_change"}
     <ConversationItem mark={icon} label={words.title} preview={words.settled ?? words.line} details={permissionChange} />

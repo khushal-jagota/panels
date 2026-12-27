@@ -286,10 +286,13 @@ final class ConversationOperationTests: XCTestCase {
 
         let cards = app.descendants(matching: .any).matching(identifier: "credential-card")
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5), "A pending key request draws no card in Chat")
-        // The chat opens at its end, so the first of the three cards is above the screen.
-        let firstCard = app.readableText("Read pull request counts for the Chief page charts.")
-        for _ in 0..<5 where !(firstCard.exists && firstCard.isHittable) { app.collectionViews["conversation-thread"].swipeDown() }
-        XCTAssertTrue(firstCard.isHittable, "The first key card does not come into view")
+        func openKey(_ provider: String) {
+            let line = item("Needs a key, \(provider) API key")
+            XCTAssertTrue(line.waitForExistence(timeout: 5))
+            line.tap()
+        }
+        openKey("GitHub")
+        XCTAssertTrue(app.readableText("Read pull request counts for the Chief page charts.").waitForExistence(timeout: 5))
         let secret = app.secureTextFields["credential-secret"].firstMatch
         XCTAssertTrue(secret.waitForExistence(timeout: 5))
         let save = app.buttons["credential-save"].firstMatch
@@ -302,6 +305,7 @@ final class ConversationOperationTests: XCTestCase {
         XCTAssertTrue(item("API key saved, GitHub").waitForExistence(timeout: 8))
 
         // The fields request asks for each named value and a file for the private key.
+        openKey("App Store Connect")
         let keyID = app.secureTextFields["credential-field-key_id"]
         XCTAssertTrue(keyID.waitForExistence(timeout: 5))
         keyID.tap(); keyID.typeText("ABC123")
@@ -327,6 +331,7 @@ final class ConversationOperationTests: XCTestCase {
         saveFields.tap()
         XCTAssertTrue(item("API key saved, App Store Connect").waitForExistence(timeout: 8))
 
+        openKey("PostHog")
         let decline = app.buttons["credential-decline"].firstMatch
         XCTAssertTrue(decline.waitForExistence(timeout: 5))
         if !decline.isHittable { app.swipeUp() }

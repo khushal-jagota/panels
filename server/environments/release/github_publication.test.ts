@@ -364,9 +364,10 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
     expect(release.on[event].branches).toEqual(['main']);
     expect(staging.on[event].branches).toContain('staging');
   }
-  for (const suite of ['server-suite', 'web-suite']) {
-    expect(staging.jobs[suite].uses).toEqual(release.jobs[suite].uses);
-  }
+  expect(staging.jobs['server-suite'].uses).toEqual(release.jobs['server-suite'].uses);
+  expect(staging.jobs['web-tests'].uses).toEqual(release.jobs['web-suite'].uses);
+  expect(staging.jobs['web-suite'].name).toBe('web-suite / development tools (ubuntu-24.04)');
+  expect(staging.jobs['web-suite'].needs).toEqual(expect.arrayContaining(['web-tests', 'browser']));
   expect(release.on.pull_request.types).toContain('edited');
   const choices = [
     'linux-upgrade',

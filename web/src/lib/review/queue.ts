@@ -1,133 +1,74 @@
-import { orderedReviewCards } from '../../../../server/navigation/logic/review_cards.ts';
+import { merge_marks } from '../../../../server/review_skips/logic/marks.ts';
 import type {
-  ReviewQueueAsk,
+  ReviewQueueCard,
   ReviewQueueEntry,
-  ReviewQueueMessage,
-  ReviewQueueProposal,
   ReviewQueueResponse,
 } from '../../../../server/navigation/views/review_queue_contracts.ts';
 import { decisionIdentity } from './decision';
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../../../server/review_skips/contracts.ts';
 import type {
   NavigationReviewItem,
-  NavigationReviewProposalItem,
-  NavigationReviewTicketItem,
-  ReviewAskItem,
-  ReviewMessageItem,
+  NavigationReviewPageItem,
+  ReviewPart,
   ReviewSummary,
 } from '../navigation/contracts';
 
+/** One page of Review: everything that waits from one person, or the claims. */
 export interface WebReviewCard {
   key: string;
   item: NavigationReviewItem;
   manager_id: string | null;
   skipped: boolean;
+  /** The parts that the owner skipped before. A new part brings them back with it. */
+  skippedParts: ReadonlySet<string>;
   /** Null for the claims, which have one skip of their own on the server. */
-  skipTarget: { kind: 'ticket' | 'conversation'; id: string; marks: ReviewSkipMarks } | null;
+  skipTarget: {
+    kind: 'ticket' | 'conversation';
+    id: string;
+    /** What a skip of each part marks, by part. */
+    marks: Readonly<Record<string, ReviewSkipMarks>>;
+  } | null;
+}
+
+/** The messages that are finished here: all up to `through`, and the ones in `finished`. */
+export interface FinishedMessages {
+  through: number;
+  finished?: readonly number[];
 }
 
 export interface ReviewOutbox {
   decisions: ReadonlySet<string>;
-  reads: Readonly<Record<string, { through: number }>>;
+  reads: Readonly<Record<string, FinishedMessages>>;
   skips: Readonly<Record<string, ReviewSkipEntry>>;
   archiving?: ReadonlySet<string>;
 }
 
-// Two asks in one conversation can share a timestamp, so an answer hides only its own request.
-export function askKey(ask: ReviewQueueAsk | ReviewAskItem): string {
-  const identity = 'skip_mark' in ask ? Object.keys(ask.skip_mark.asks)[0] : ask.request_identity;
-  return JSON.stringify([ask.conversation_id, ask.waiting_since, identity]);
-}
+export const pageKey = ({ owner_kind, owner_id }: Pick<NavigationReviewPageItem, 'owner_kind' | 'owner_id'>): string =>
+  `${owner_kind}:${owner_id}`;
 
 export function itemKey(item: NavigationReviewItem): string {
-  if (item.review_item_type === 'claims') return 'claims';
-  return item.review_item_type === 'ticket'
-    ? `ticket:${item.ticket_id}`
-    : item.review_item_type === 'ask'
-      ? `ask:${askKey(item)}`
-      : `message:${item.conversation_id}`;
+  return item.review_item_type === 'claims' ? 'claims' : pageKey(item);
 }
 
-/**
- * The skip of a card as the owner saw it. The queue's mark holds the newest message in each
- * conversation, which can be newer than the run the card read when it came on screen. Each
- * message mark stops at the newest message the card showed, and at 0 when it showed none, so a
- * message the owner never saw stays new.
- */
-export function skipTargetShown(
-  target: NonNullable<WebReviewCard['skipTarget']>,
-  shownThrough: Readonly<Record<string, number>>,
-): NonNullable<WebReviewCard['skipTarget']> {
-  const messages = Object.fromEntries(
-    Object.entries(target.marks.messages).map(([conversation, sequence]) => {
-      const shown = shownThrough[conversation] ?? 0;
-      return [conversation, sequence === null ? shown : Math.min(sequence, shown)];
-    }),
-  );
-  return { ...target, marks: { ...target.marks, messages } };
+/** The skip of a page as the owner saw it. A part that the owner never saw stays new. */
+export function skipOfShown(
+  { kind, id, marks }: NonNullable<WebReviewCard['skipTarget']>,
+  shown: (part: string) => boolean,
+): { kind: 'ticket' | 'conversation'; id: string; marks: ReviewSkipMarks } {
+  const none: ReviewSkipMarks = { proposal: null, messages: {}, asks: {} };
+  return {
+    kind,
+    id,
+    marks: Object.entries(marks).reduce((all, [part, mark]) => (shown(part) ? merge_marks(all, mark) : all), none),
+  };
 }
 
 export function skipTargetKey(kind: 'ticket' | 'conversation', id: string): string {
   return JSON.stringify([kind, id]);
 }
 
-function toProposalItem(proposal: ReviewQueueProposal): NavigationReviewProposalItem {
-  return {
-    review_item_type: 'proposal',
-    ticket_id: proposal.ticket_id,
-    field: proposal.field,
-    title: proposal.title,
-    waiting_since: proposal.waiting_since,
-    proposal_field: proposal.proposal_field,
-    proposal_id: proposal.proposal_id,
-  };
-}
-
-function toMessageItem(message: ReviewQueueMessage): ReviewMessageItem {
-  return {
-    review_item_type: 'message',
-    conversation_id: message.conversation_id,
-    address_id: message.address_id,
-    owner_kind: message.owner_kind,
-    owner_id: message.owner_id,
-    title: message.title,
-    waiting_since: message.waiting_since,
-    latest_sequence: message.latest_sequence,
-    owner_read_through_sequence: message.owner_read_through_sequence,
-    recap: message.recap,
-  };
-}
-
-function toAskItem(ask: ReviewQueueAsk): ReviewAskItem {
-  return {
-    review_item_type: 'ask',
-    conversation_id: ask.conversation_id,
-    address_id: ask.address_id,
-    owner_kind: ask.owner_kind,
-    owner_id: ask.owner_id,
-    title: ask.title,
-    waiting_since: ask.waiting_since,
-    recap: ask.recap,
-    pending_ask: ask.pending_ask,
-    request_identity: Object.keys(ask.skip_mark.asks)[0],
-  };
-}
-
-/**
- * A null sequence never hides a message, because an unknown newest sequence can be newer than the
- * local bound.
- */
-export function messageAnsweredLocally(
-  message: Pick<ReviewMessageItem, 'conversation_id' | 'latest_sequence'>,
-  reads: ReviewOutbox['reads'],
-): boolean {
-  const through = reads[message.conversation_id]?.through;
-  return (
-    through !== undefined &&
-    message.latest_sequence !== null &&
-    message.latest_sequence !== undefined &&
-    message.latest_sequence <= through
-  );
+export function messageFinished(sequence: number, held: FinishedMessages | undefined): boolean {
+  return held !== undefined && (sequence <= held.through || Boolean(held.finished?.includes(sequence)));
 }
 
 function pendingCovers(pending: ReviewSkipEntry | undefined, marks: ReviewSkipMarks): boolean {
@@ -149,13 +90,12 @@ function pendingCovers(pending: ReviewSkipEntry | undefined, marks: ReviewSkipMa
 
 /** What the server's queue still holds, so that the outbox can forget the rest. */
 export function heldByQueue({ entries }: Extract<ReviewQueueResponse, { available: true }>) {
-  const proposals = new Set<string>(), conversations = new Set<string>();
-  for (const entry of entries) {
-    const messages = entry.kind === 'ticket' ? entry.messages : entry.message ? [entry.message] : [];
-    if (entry.kind === 'ticket' && entry.proposal) proposals.add(decisionIdentity(entry.id, entry.proposal.proposal_id));
-    for (const { conversation_id } of messages) conversations.add(conversation_id);
+  const proposals = new Set<string>(), messages = new Map<string, number[]>();
+  for (const card of entries.flatMap(({ cards }) => cards)) {
+    if (card.kind === 'proposal') proposals.add(decisionIdentity(card.ticket_id, card.proposal_id));
+    if (card.kind === 'message') messages.set(card.conversation_id, [...(messages.get(card.conversation_id) ?? []), card.sequence]);
   }
-  return { proposals, conversations };
+  return { proposals, messages };
 }
 
 /**
@@ -169,59 +109,53 @@ export function skipShownByQueue(
 ): boolean {
   if (response.readStartedAt !== undefined && response.readStartedAt > acceptedAt) return true;
   const entry = response.entries.find((item) => item.kind === skip.kind && item.id === skip.id);
-  if (!entry) return true;
-  const parts = entry.kind === 'ticket'
-    ? [entry.proposal, ...entry.messages, entry.ask]
-    : [entry.message, entry.ask];
-  return parts.every((part) => !part || part.skipped || !pendingCovers(skip, part.skip_mark));
+  return !entry || entry.cards.every((card) => card.skipped || !pendingCovers(skip, card.skip_mark));
+}
+
+function partOf(card: ReviewQueueCard, entry: ReviewQueueEntry, page: Pick<NavigationReviewPageItem, 'owner_kind' | 'owner_id'>): ReviewPart {
+  const { title } = entry;
+  const { identity: id, waiting_since } = card;
+  if (card.kind === 'proposal') {
+    const { ticket_id, field, proposal_field, proposal_id } = card;
+    return { review_item_type: 'proposal', id, title, waiting_since, ticket_id, field, proposal_field, proposal_id };
+  }
+  const { conversation_id } = card;
+  if (card.kind === 'message') {
+    const latest_sequence = Math.max(...entry.cards.flatMap((each) => each.kind === 'message' && each.conversation_id === conversation_id ? [each.sequence] : []));
+    return { review_item_type: 'message', id, title, waiting_since, ...page, conversation_id, sequence: card.sequence, latest_sequence };
+  }
+  const { ask_kind, request_id, pending_ask, also_waiting } = card;
+  return { review_item_type: 'ask', id, title, waiting_since, ...page, conversation_id, ask_kind, request_id, pending_ask, also_waiting };
 }
 
 function visibleCards(entries: readonly ReviewQueueEntry[], outbox: ReviewOutbox): WebReviewCard[] {
-  const cards: WebReviewCard[] = [];
-  for (const { kind, part: entry } of orderedReviewCards(entries)) {
-    if (kind === 'ticket') {
-      const pending = outbox.skips[skipTargetKey('ticket', entry.id)];
-      // A decision can remove the only new part before the next queue read, so keep the server's
-      // per-part skip flags.
-      const proposal = entry.proposal && !outbox.decisions.has(decisionIdentity(entry.id, entry.proposal.proposal_id)) ? entry.proposal : null;
-      const messages = entry.messages.filter((message) => !messageAnsweredLocally(message, outbox.reads));
-      const { ask } = entry;
-      if (!proposal && !messages.length && !ask) continue;
-      const item: NavigationReviewTicketItem = {
-        review_item_type: 'ticket',
-        ticket_id: entry.id,
-        title: entry.title,
-        waiting_since: entry.waiting_since,
-        recap: entry.recap,
-        proposal: proposal ? toProposalItem(proposal) : null,
-        messages: messages.map(toMessageItem),
-        ask: ask ? toAskItem(ask) : null,
-      };
-      cards.push({
-        key: itemKey(item),
-        item,
-        manager_id: entry.manager_id,
-        skipped: [proposal, ...messages, ask].every(
-          (part) => !part || part.skipped || pendingCovers(pending, part.skip_mark),
-        ),
-        skipTarget: { kind: 'ticket', id: entry.id, marks: entry.skip_mark },
-      });
-    } else {
-      if (kind === 'message' && messageAnsweredLocally(entry, outbox.reads)) continue;
-      if (entry.owner_kind === 'manager' && outbox.archiving?.has(entry.owner_id)) continue;
-      const item = kind === 'message' ? toMessageItem(entry) : toAskItem(entry);
-      const id = entry.conversation_id;
-      const pending = outbox.skips[skipTargetKey('conversation', id)];
-      cards.push({
-        key: itemKey(item),
-        item,
-        manager_id: entry.owner_kind === 'manager' ? entry.owner_id : null,
-        skipped: entry.skipped || pendingCovers(pending, entry.skip_mark),
-        skipTarget: { kind: 'conversation', id, marks: entry.skip_mark },
-      });
-    }
-  }
-  return cards;
+  return entries.flatMap((entry): WebReviewCard[] => {
+    const owner = entry.kind === 'ticket'
+      ? { owner_kind: 'ticket' as const, owner_id: entry.id }
+      : { owner_kind: entry.owner_kind, owner_id: entry.owner_id };
+    if (owner.owner_kind === 'manager' && outbox.archiving?.has(owner.owner_id)) return [];
+    // An act of the owner can remove the only new card before the next queue read, so each card
+    // keeps the server's skip flag.
+    const cards = entry.cards.filter((card) =>
+      card.kind === 'proposal' ? !outbox.decisions.has(decisionIdentity(card.ticket_id, card.proposal_id))
+        : card.kind !== 'message' || !messageFinished(card.sequence, outbox.reads[card.conversation_id]));
+    if (!cards.length) return [];
+    const { kind, id, title, recap, waiting_since } = entry;
+    const pending = outbox.skips[skipTargetKey(kind, id)];
+    const skippedParts = new Set(cards.filter((card) => card.skipped || pendingCovers(pending, card.skip_mark)).map(({ identity }) => identity));
+    return [{
+      key: pageKey(owner),
+      item: {
+        review_item_type: 'page', ...owner, title, recap, waiting_since,
+        conversation_id: kind === 'conversation' ? id : null,
+        parts: cards.map((card) => partOf(card, entry, owner)),
+      },
+      manager_id: entry.kind === 'ticket' ? entry.manager_id : owner.owner_kind === 'manager' ? owner.owner_id : null,
+      skipped: skippedParts.size === cards.length,
+      skippedParts,
+      skipTarget: { kind, id, marks: Object.fromEntries(cards.map((card) => [card.identity, card.skip_mark])) },
+    }];
+  });
 }
 
 export interface WebReviewProjection {
@@ -248,7 +182,7 @@ export function projectWebReviewQueue(
   if (claims) {
     const { newest, waiting_since, skipped } = claims;
     const title = `${claims.claims} ${claims.claims === 1 ? 'claim' : 'claims'} from the night`;
-    cards.push({ key: 'claims', item: { review_item_type: 'claims', title, waiting_since, newest }, manager_id: null, skipped, skipTarget: null });
+    cards.push({ key: 'claims', item: { review_item_type: 'claims', title, waiting_since, newest }, manager_id: null, skipped, skippedParts: new Set(), skipTarget: null });
   }
   const skippedCount = cards.filter((card) => card.skipped).length;
   return {

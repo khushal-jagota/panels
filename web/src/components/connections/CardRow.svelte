@@ -4,13 +4,12 @@
   import Fold from "./Fold.svelte";
 
   /* One line of a card, in the measure of a conversation item. With `children` it opens in place. */
-  let { icon, label, preview = null, wholePreview = false, end = null, accent = false, open = $bindable(false), children }: {
+  let { icon, label, preview = null, wholePreview = false, accent = false, open = $bindable(false), children }: {
     icon: Snippet;
     label: string;
     preview?: string | null;
     /** The preview takes more lines, because each word of it counts. */
     wholePreview?: boolean;
-    end?: string | null;
     accent?: boolean;
     open?: boolean;
     children?: Snippet;
@@ -21,7 +20,6 @@
 {#snippet line()}
   <span class="icon">{@render icon()}</span><span class="words" class:whole={wholePreview}><span class="label" class:accent>{linkLabels(label)}</span>
   {#if preview}<span class="preview" title={linkLabels(preview)}>{linkLabels(preview)}</span>{/if}</span>
-  {#if end}<span class="end">{end}</span>{/if}
 {/snippet}
 
 <div class="card-row" class:open={open && children}>
@@ -45,7 +43,6 @@
   .words { display:contents; }
   .words.whole { display:flex; flex-wrap:wrap; gap:0 var(--cv-s2); min-width:0; padding-block:var(--cv-s1); }
   .whole .preview { overflow:visible; white-space:normal; }
-  .end { flex:none; margin-inline-start:auto; color:var(--cv-system-ink); font-size:var(--cv-type-caption); }
   .inside { display:grid; gap:var(--cv-s3); padding:var(--cv-s2) var(--cv-s4) var(--cv-s4) calc(var(--cv-mark-slot) + var(--cv-s4)); color:var(--cv-t3); font:var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font); white-space:pre-line; }
   @media (max-width:720px) { button.card-line { min-height:40px; } }
   @media (prefers-reduced-motion:reduce) { .card-row { transition:none; } }

@@ -237,7 +237,7 @@ describe("the credential request", () => {
   });
 
   it("has a title saying what the key is for, labelled fields, a worded help toggle, and Save held until there is a key", () => {
-    const { body } = render(KeyRequestCard, { props: { request, requester: "From a Worker" } });
+    const { body } = render(KeyRequestCard, { props: { request, inReview: true } });
     expect(body).toContain("Key from Sentry");
     expect(body).toContain(request.use);
     expect(body.indexOf(request.use)).toBeLessThan(body.indexOf("<form"));
@@ -252,7 +252,7 @@ describe("the credential request", () => {
   it("asks a fields request for each named value, with a file picker for a file field", () => {
     const { body } = render(KeyRequestCard, {
       props: {
-        requester: "From a Worker",
+        inReview: true,
         request: {
           ...request,
           provider: "App Store Connect",
@@ -270,7 +270,7 @@ describe("the credential request", () => {
 
   it("keeps a settled request one still row, without the ask label or the form", () => {
     const { body } = render(KeyRequestCard, {
-      props: { requester: "From a Worker", request: { ...request, state: "rejected" } }
+      props: { inReview: true, request: { ...request, state: "rejected" } }
     });
     expect(body).not.toContain(">Needs a key<");
     expect(body).not.toContain("<input");

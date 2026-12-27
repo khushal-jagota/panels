@@ -13,7 +13,7 @@
   import { navigationWorkingAgentCount, reviewProposalDetailMatches, reviewProposalIdentity } from "../lib/navigation/presentation";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { workspaceAddress } from "../lib/workspaceAddress";
-  import type { NavigationReviewItem as ReviewItem, ReviewAskItem } from "../lib/types";
+  import type { NavigationReviewItem as ReviewItem } from "../lib/types";
   import ResourceState from "../components/ResourceState.svelte";
   import ReviewTicketCard from "../components/ReviewTicketCard.svelte";
   import ReviewProposalCard from "../components/ReviewProposalCard.svelte";
@@ -29,12 +29,12 @@
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots, swipeCard } from "../lib/review/deckMotion";
-  import { finishRun, partsOnPage, runShown, withNews, type MessageRun, type PagePart, type ReviewPage } from "../lib/review/arrivals";
+  import { earlierWaits, finishParts, partsOnPage, withNews, type PagePart, type ReviewPage } from "../lib/review/arrivals";
   import { gatherLateDrafts } from "../lib/review/lateDrafts";
   import type { SendOwner } from "../lib/conversation/ownerSend";
   import { reviewItemHref } from "../lib/review/itemHref";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
-  import { heldByQueue, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
+  import { heldByQueue, itemKey, projectWebReviewQueue, skipShownByQueue, messageFinished, skipOfShown, type WebReviewCard } from "../lib/review/queue";
   import { decisionIdentity, decisions, isDecidedHere, returnedDecisions } from "../lib/review/decision";
   import { moveNote } from "../lib/review/proposalState";
   import { takenHere } from "../lib/review/ownActs";
@@ -43,10 +43,11 @@
   import { shownReadError } from "../lib/connectionSign";
   import { installedOnPhone } from "../lib/phone/isInstalled";
   import { reviewSkips, skipCard } from "../lib/review/skipStore.svelte";
-  import { readMark, readMarks } from "../lib/review/readMarks.svelte";
-  import { cardReads, messagesOf, reviewMessages, reviewQuestion } from "../lib/review/prepare";
+  import { messagesRead, readMarks } from "../lib/review/readMarks.svelte";
+  import { cardReads } from "../lib/review/prepare";
   import { reviewOutbox } from "../lib/review/outbox.svelte";
   import { queries } from "../lib/queryCatalogue";
+  import type { PageMenuEntry } from "../lib/pageHeader/contracts";
   import type { PendingTicketProposal, TicketDetail } from "../lib/types";
   import type { WorkspaceTicket } from "../lib/ticketWorkspace/contracts";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
@@ -89,9 +90,13 @@
   const back = returnToReview();
   let shown = $state.raw<ReviewShown>(back?.place.shown ?? { kind: 'end' });
   let kept = $state.raw<KeptMessages | null>(back?.kept ?? null);
-  const keptReads = createQueries(() => ({ queries: Object.entries(kept?.from ?? {}).map(([conversationId, from]) => queries.unansweredMessages(conversationId, from)) }));
+  const keptReads = createQueries(() => {
+    const first = new Map<string, number>();
+    for (const { conversation_id, sequence } of kept?.messages ?? []) first.set(conversation_id, Math.min(sequence, first.get(conversation_id) ?? sequence));
+    return { queries: [...first].map(([conversationId, from]) => queries.unansweredMessages(conversationId, from)) };
+  });
   // A reply on another device finishes a kept message, and so does the end of its Ticket. The queue cannot tell.
-  const keptOpen = $derived(keptReads.reduce((rest, { data }) => data && !data.messages.length ? withoutMessages(rest, data.conversationId) : rest, kept));
+  const keptOpen = $derived(keptReads.reduce((rest, { data }) => data ? withoutMessages(rest, ({ conversation_id, sequence }) => conversation_id === data.conversationId && !data.messages.some((each) => each.sequence === sequence)) : rest, kept));
   const keptHere = $derived(keptOpen && shown.kind === 'card' && shown.key === keptOpen.card.key ? keptOpen : null);
 
   // Cards skipped in this pass. They stay hidden until the next pass starts.
@@ -100,7 +105,7 @@
   let pass = $state.raw<ReviewPass>(back?.place.pass ?? 'new');
   let passKeys = $state<ReadonlySet<string>>(back?.place.passKeys ?? new Set());
 
-  // The parts that a reply or an answer keeps busy: a message by its part, an ask by its conversation.
+  // The parts that a reply or an answer keeps busy.
   let busyParts = $state<Record<string, boolean>>({});
 
   let screenElement = $state<HTMLElement | null>(null);
@@ -117,7 +122,7 @@
     const held = heldByQueue(queue);
     untrack(() => {
       reviewSkips.settle(skipScope, (skip, acceptedAt) => skipShownByQueue(queue, skip, acceptedAt));
-      readMarks.settle(skipScope, ({ conversationId }) => !held.conversations.has(conversationId));
+      readMarks.settle(skipScope, (mark) => !held.messages.get(mark.conversationId)?.some((sequence) => messageFinished(sequence, mark)));
       decisions.settle((identity) => held.proposals.has(identity));
     });
   });
@@ -158,8 +163,12 @@
     return all.filter((card) => typeof next === 'object' ? staffOf(card) === next.staff : card.skipped === (next === 'skipped'));
   }
 
+  const proposalIn = (item: ReviewItem | null | undefined) =>
+    item?.review_item_type === 'page' ? item.parts.find((part) => part.review_item_type === 'proposal') : undefined;
+
   function holdsProposal(item: ReviewItem, ticket: WorkspaceTicket | undefined): boolean {
-    return Boolean(item.review_item_type === 'ticket' && item.proposal && ticket && !isBrokenTicket(ticket) && reviewProposalDetailMatches(item.proposal, ticket));
+    const proposal = proposalIn(item);
+    return Boolean(proposal && ticket && !isBrokenTicket(ticket) && reviewProposalDetailMatches(proposal, ticket));
   }
 
   function readAhead(item: ReviewItem): Promise<unknown> {
@@ -190,14 +199,15 @@
   let proposalTexts = $state.raw<Readonly<Record<string, TicketDetail>>>(back?.place.proposalTexts ?? {});
   /** Parts that the owner answered or closed here. */
   const partsActedOn = new SvelteSet<string>();
+  /** The messages that their cards showed. */
+  const messagesShown = new SvelteSet<string>();
   function actedOn({ id, ask, proposal, message, claims }: PagePart): boolean {
     // After their end the claims have nothing to read, so the next card comes.
     if (partsActedOn.has(id) || claims) return true;
     if (proposal) return isDecidedHere(decisionIdentity(proposal.ticket_id, proposal.proposal_id)) || takenHere(`proposal:${proposal.ticket_id}`) || takenHere(`ticket:${proposal.ticket_id}`);
     // Finished on another device before it showed here again.
-    if (message && kept && message.item.conversation_id in kept.from && !(message.item.conversation_id in (keptOpen?.from ?? {}))
-      && heldPage?.runs[message.item.conversation_id]?.find(({ after }) => after === message.after)?.through === null) return true;
-    const { owner_kind, owner_id } = (ask ?? message!.item);
+    if (message && kept?.messages.some((each) => each.id === id) && !keptOpen?.messages.some((each) => each.id === id) && !messagesShown.has(id)) return true;
+    const { owner_kind, owner_id } = (ask ?? message)!;
     return takenHere(`${owner_kind}:${owner_id}`) || (owner_kind === 'manager' && leavingManagers.has(owner_id));
   }
   function pageOf(at: ReviewShown): ReviewPage | null {
@@ -232,25 +242,14 @@
     });
   });
 
-  type CardPart = Omit<PagePart, 'message'> & { message?: { item: NonNullable<PagePart['message']>['item']; run: MessageRun; replyReadsThrough: number } };
   const numberParts = partSlots();
-  const cardParts = $derived.by(() => {
-    const page = currentPage;
-    if (!page) return numberParts<CardPart>([]);
-    return numberParts(partsOnPage(page).flatMap(({ message, ...part }): CardPart[] => {
-      const busy = part.ask ? busyParts[part.ask.conversation_id] : busyParts[part.id];
-      // The queue can drop a part before the owner's own answer comes back.
-      const shownPart = { ...part, ended: part.ended && !busy };
-      if (!message) return [shownPart];
-      const { item, after } = message;
-      const run = page.runs[item.conversation_id]?.find((each) => each.after === after);
-      return run ? [{ ...shownPart, message: { item, run, replyReadsThrough: finishRun(page, item.conversation_id, after).readThrough ?? 0 } }] : [];
-    }));
-  });
+  // The queue can drop a part before the owner's own answer comes back.
+  const cardParts = $derived(numberParts(partsOnPage(currentPage).map((part) => ({ ...part, ended: part.ended && !busyParts[part.id] }))));
+  type CardPart = (typeof cardParts)[number];
   const topPart = $derived(cardParts.at(0));
   /** The newest version of the proposal. An older one above it leads here. */
   const newestProposal = $derived(cardParts.findLast(({ proposal, ended }) => proposal && !ended));
-  const messageBusy = $derived(cardParts.some(({ id, ask }) => busyParts[ask ? ask.conversation_id : id]));
+  const messageBusy = $derived(cardParts.some(({ id }) => busyParts[id]));
 
   function proposalShown(id: string, detail: TicketDetail): void {
     if (proposalTexts[id] !== detail) proposalTexts = { ...proposalTexts, [id]: detail };
@@ -277,16 +276,17 @@
     });
   });
 
-  // The reply box of a late message goes with its card. What it still holds moves to the owner's draft.
+  // The own reply box of a message goes with its card. What it still holds moves to the owner's draft.
+  const sharesDraft = ({ id, conversation_id }: { id: string; conversation_id: string }) => currentPage?.sharesDraft[conversation_id] === id;
   let lateBoxes = new Map<string, { owner: SendOwner; live: number[] }>();
   $effect(() => {
     if (!currentItem && !showFinal) return;
     const boxes: typeof lateBoxes = new Map();
     for (const { message } of cardParts) {
       if (!message) continue;
-      const { conversation_id, owner_kind, owner_id } = message.item;
+      const { conversation_id, owner_kind, owner_id, sequence } = message;
       const box = boxes.get(conversation_id) ?? { owner: { kind: owner_kind, id: owner_kind === 'chief' ? 'chief' : owner_id }, live: [] };
-      if (message.run.after > 0) box.live.push(message.run.after);
+      if (!sharesDraft(message)) box.live.push(sequence);
       boxes.set(conversation_id, box);
     }
     const before = lateBoxes;
@@ -331,24 +331,21 @@
   });
   // The cards after it are read too, so the User can decide on through a drop.
   const proposals = $derived([...new Map([currentItem, nextItem, ...(currentCard ? waitingCards.slice(0, READ_AHEAD).map((card) => card.item) : [])].flatMap(item =>
-    item?.review_item_type === 'ticket' && item.proposal ? [[reviewProposalIdentity(item.proposal), item.proposal] as const] : [])).values()]);
+    { const proposal = proposalIn(item); return proposal ? [[reviewProposalIdentity(proposal), proposal] as const] : []; })).values()]);
   // The shown proposal's workflow says whether its approval ends the Ticket. The card reads the same answer.
   const proposalReads = createQueries(() => ({ queries: proposals.map((proposal) => queries.workspaceTicket(proposal.ticket_id)) }));
-  const textReadFailed = $derived(!showFinal && currentItem?.review_item_type === 'ticket' && currentItem.proposal !== null && shownReadError(proposalReads[0]?.error, true) !== null);
+  const textReadFailed = $derived(!showFinal && proposalIn(currentItem) !== undefined && shownReadError(proposalReads[0]?.error, true) !== null);
   // A card that another device skipped stays on screen.
   const outOfDate = $derived(!reviewQueueQuery.isPending &&
     (readFailed || !queueAvailable || textReadFailed || answerLate || (!showFinal && pass === 'new' && currentCard?.skipped === true)));
   const approvalEnds = $derived.by(() => {
-    if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return false;
+    if (!proposalIn(currentItem)) return false;
     const ticket = proposalReads[0]?.data;
     if (!ticket || isBrokenTicket(ticket)) return false;
     return finalApprovalFor(buildLifecycle(ticket.workflow), ticket.stage);
   });
-  createQueries(() => ({ queries: (nextItem ? messagesOf(nextItem) : []).map(reviewMessages) }));
-  createQueries(() => {
-    const ask = nextItem?.review_item_type === 'ticket' ? nextItem.ask : nextItem?.review_item_type === 'ask' ? nextItem : null;
-    return { queries: (ask ? [ask] : []).map(reviewQuestion) };
-  });
+  createQueries(() => ({ queries: nextItem ? cardReads(nextItem).messages : [] }));
+  createQueries(() => ({ queries: nextItem ? cardReads(nextItem).questions : [] }));
 
   // The top line's place: the shown card's owner, and "Review" on the final page.
   const placeFacts = $derived(reviewPlaceFacts(showFinal ? null : currentItem,
@@ -447,11 +444,10 @@
     }
   }
 
-  /** The newest message that the owner saw in each conversation. One that came in behind an open file is not seen. */
-  function shownThrough(): Record<string, number> {
-    return Object.fromEntries(Object.entries(currentPage?.runs ?? {}).map(([conversation, runs]) => [conversation, Math.max(0, ...runs
-      .filter(({ after, finished }) => finished || !artifact.shown || partsBeforeFile.has(`message:${conversation}:${after}`))
-      .map(({ through }) => through ?? 0))]));
+  /** Whether the owner saw this part. One that came in behind an open file is not seen. */
+  function partSeen(id: string): boolean {
+    const part = cardParts.find((each) => each.id === id);
+    return Boolean(part && (!part.message || messagesShown.has(id)) && (!artifact.shown || partsBeforeFile.has(id)));
   }
 
   function skip(item: ReviewItem): void {
@@ -459,7 +455,7 @@
     const key = itemKey(item);
     const card = cardsByKey.get(key);
     // Taken at the press: closing a file mounts the card again, and it reads its messages anew.
-    const target = card?.skipTarget ? skipTargetShown(card.skipTarget, shownThrough()) : null;
+    const target = card?.skipTarget ? skipOfShown(card.skipTarget, partSeen) : null;
     void afterTheFile(() => {
       if (skipScope !== null && target) skipCard(skipScope, target);
       // If this fails, the card stays new.
@@ -480,8 +476,9 @@
     if (href) window.location.hash = href;
   }
 
-  /** No other part of the card needs the owner. */
-  const lastToAct = (partId: string) => cardParts.every(({ id, ended }) => id === partId || ended);
+  /** No other part of the card needs the owner. In the pass over the new cards, a skipped part does not. */
+  const lastToAct = (...partIds: string[]) =>
+    cardParts.every(({ id, ended }) => partIds.includes(id) || ended || (pass === 'new' && currentCard?.skippedParts.has(id)));
 
   /** The owner is done with a part that ended elsewhere. Alone on the page, it makes room for the next card. */
   function leaveEnded(partId: string): void {
@@ -510,31 +507,34 @@
     }, 'drop');
   }
 
-  function messageResolved(partId: string, conversationId: string, after: number, serverHas: number | null): void {
+  function messagesResolved(messages: readonly NonNullable<PagePart["message"]>[], serverHas: boolean): void {
     const item = currentItem;
-    const leaves = lastToAct(partId);
+    const ids = messages.map(({ id }) => id);
+    const leaves = lastToAct(...ids);
     void afterTheFile(() => {
-      if (heldPage?.runs[conversationId]) {
-        const { page, readThrough } = finishRun(heldPage, conversationId, after);
-        heldPage = page;
-        if (readThrough !== null) {
-          if (skipScope !== null)
-            readMarks[serverHas !== null && serverHas >= readThrough ? "accept" : "add"](skipScope, conversationId, readMark(conversationId, readThrough));
-          kept = withoutMessages(kept, conversationId);
-        }
-      }
+      if (heldPage) heldPage = finishParts(heldPage, ids);
+      const byConversation = new Map<string, number[]>();
+      for (const { conversation_id, sequence } of messages) byConversation.set(conversation_id, [...(byConversation.get(conversation_id) ?? []), sequence]);
+      if (skipScope !== null)
+        for (const [conversation, sequences] of byConversation) readMarks[serverHas ? "accept" : "add"](skipScope, conversation, messagesRead(conversation, sequences));
+      kept = withoutMessages(kept, ({ id }) => ids.includes(id));
       if (item && leaves) chooseNext(itemKey(item));
-      busyParts = { ...busyParts, [partId]: false };
+      busyParts = { ...busyParts, ...Object.fromEntries(ids.map((id) => [id, false])) };
       void reviewQueueQuery.refetch();
     }, leaves ? 'under' : 'drop');
   }
 
-  function askResolved(ask: ReviewAskItem, partId: string): void {
+  /** The messages that wait on the page and that the owner saw. */
+  const unreadShown = $derived(cardParts.flatMap(({ message, ended }) => message && !ended && messagesShown.has(message.id) ? [message] : []));
+  const pageMenu = $derived<PageMenuEntry[]>(unreadShown.length < 2 ? []
+    : [{ id: "mark-all-read", label: "Mark all read", disabled: messageBusy || landing, run: () => messagesResolved(unreadShown, false) }]);
+
+  function askResolved(partId: string): void {
     const item = currentItem;
     const leaves = lastToAct(partId);
     void afterTheFile(() => {
       if (item && leaves) chooseNext(itemKey(item));
-      busyParts = { ...busyParts, [ask.conversation_id]: false };
+      busyParts = { ...busyParts, [partId]: false };
       void reviewQueueQuery.refetch();
     }, leaves ? 'under' : 'drop');
   }
@@ -595,12 +595,11 @@
       showCard(card);
     });
   });
-  $effect(() => { onTicket?.(!showFinal && currentItem?.review_item_type === 'ticket' ? currentItem.ticket_id : null); });
+  $effect(() => { onTicket?.(!showFinal && currentItem?.review_item_type === 'page' && currentItem.owner_kind === 'ticket' ? currentItem.owner_id : null); });
   $effect(() => () => onTicket?.(null));
 
   const viewKey = $derived(showFinal ? FINAL_VIEW : currentItem ? itemKey(currentItem) : 'none');
-  // The first messages of a conversation have the same part ID on each visit of its card.
-  $effect.pre(() => { void viewKey; untrack(() => partsActedOn.clear()); });
+  $effect.pre(() => { void viewKey; untrack(() => { partsActedOn.clear(); messagesShown.clear(); }); });
   let opened = $state(false);
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
 
@@ -662,7 +661,7 @@
   });
   /** Where the answers in an open page go. */
   const answersTo = $derived.by(() => {
-    const sender = barPart?.message?.item ?? barPart?.ask;
+    const sender = barPart?.message ?? barPart?.ask;
     if (sender) return { kind: sender.owner_kind, id: sender.owner_kind === "chief" ? "chief" : sender.owner_id };
     if (!barPart?.proposal) return artifact.origin === "proposal" ? "" : null;
     const { ticket_id } = barPart.proposal;
@@ -770,7 +769,7 @@
         id: "approve",
         available: (from) => decisionButton("approve", from) !== null,
         label: () => keysDecideProposal ? approvalWords(approvalEnds).action : "Send reply",
-        detail: () => currentItem?.review_item_type === "ticket" ? currentItem.title : "",
+        detail: () => currentItem?.review_item_type === "page" && currentItem.owner_kind === "ticket" ? currentItem.title : "",
         run: (from) => decideWithKey("approve", from),
       }),
       registerShortcut({ id: "sendBack", available: (from) => decisionButton("sendBack", from) !== null, run: (from) => decideWithKey("sendBack", from) }),
@@ -823,14 +822,15 @@
 {/snippet}
 
 {#snippet askCard({ id, ended }: CardPart, ask: NonNullable<CardPart["ask"]>)}
-  <ReviewAskCard item={ask} onResolved={()=>askResolved(ask, id)} onBusy={partBusyChanged}
+  <ReviewAskCard item={ask} onResolved={()=>askResolved(id)} onBusy={partBusyChanged}
     onAnswered={()=>{ partsActedOn.add(id); }} ended={ended ? { label: leaveLabel(id), leave: () => leaveEnded(id) } : undefined}/>
 {/snippet}
 
-{#snippet messageCard({ id, ended }: CardPart, { item, run, replyReadsThrough }: NonNullable<CardPart["message"]>, embedded: boolean, replyOnly: boolean)}
-  <ReviewMessageCard {item} partId={id} ended={ended ? { label: leaveLabel(id), leave: () => leaveEnded(id) } : undefined} {run} {replyReadsThrough} {embedded} {replyOnly} keptFrom={run.after === 0 ? keptHere?.from[item.conversation_id] : undefined}
-    onShown={(through, first) => { if (heldPage) heldPage = runShown(heldPage, item.conversation_id, run.after, through, first); }}
-    onResolved={(serverHas) => messageResolved(id, item.conversation_id, run.after, serverHas)} onBusy={partBusyChanged}/>
+{#snippet messageCard({ id, late, ended }: CardPart, message: NonNullable<CardPart["message"]>, embedded: boolean, replyOnly: boolean)}
+  <ReviewMessageCard item={message} {late} ended={ended ? { label: leaveLabel(id), leave: () => leaveEnded(id) } : undefined} {embedded} {replyOnly}
+    sharesDraft={sharesDraft(message)} earlierWaits={currentPage !== null && earlierWaits(currentPage, message)} kept={keptHere?.messages.some((each) => each.id === id) ?? false}
+    onShown={(shownId) => { messagesShown.add(shownId); }}
+    onResolved={(serverHas) => messagesResolved([message], serverHas)} onBusy={partBusyChanged}/>
 {/snippet}
 
 <!-- The card's own controls, under an artifact opened from it. -->
@@ -864,12 +864,12 @@
             <ReviewFinalState bind:element={finalPage} summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returnError} {reviewNew} {reviewSkipped} {cards}
               onOpenCard={(key) => { const card = cardsByKey.get(key); if (card && !passActionDisabled) showCard(card); }} onReviewStaff={(staff) => { if (!passActionDisabled) void startPass({ staff }); }} bind:messageBusy={finalMessageBusy} />
           {:else if currentItem}
-            {#if currentItem.review_item_type === "message" || currentItem.review_item_type === "ask"}
+            {#if currentItem.review_item_type === "page" && currentItem.owner_kind !== "ticket"}
               {@const person = currentItem}
               {#key itemKey(person)}
-                <ReviewPersonCard item={person} onSkip={()=>skip(person)} busy={messageBusy} part={topPart?.id}>
+                <ReviewPersonCard item={person} onSkip={()=>skip(person)} busy={messageBusy} part={topPart?.id} menu={pageMenu}>
                   {#each cardParts as part (part.slot)}
-                    <div data-deck-part out:deckPartOut={{ deck }}>
+                    <div data-deck-part={part.id} out:deckPartOut={{ deck }}>
                       {#if part.ask}
                         {@render askCard(part, part.ask)}
                       {:else if part.message}
@@ -885,8 +885,8 @@
               <ReviewClaimsCard item={claims} onSkip={()=>skip(claims)} onDone={()=>chooseNext(itemKey(claims))} footer={claimsKeys}/>
             {:else}
               {@const ticket = currentItem}
-              {#key ticket.ticket_id}
-                <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy} part={topPart?.id}>
+              {#key ticket.owner_id}
+                <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy} part={topPart?.id} menu={pageMenu}>
                   {#each cardParts as part (part.slot)}
                     <div data-deck-part={part.id} out:deckPartOut={{ deck }}>
                       {#if part.ask}
@@ -930,6 +930,8 @@
   @media (max-width:720px) { .review-pages :global(.review-keys) { display:none; } }
   .review-pages { position:absolute; inset:0; overflow:clip; }
   .review-pages > :global(.resource) { height:100%; }
+  /* A leaving card holds no room, so the card below it takes its place. */
+  .review-pages :global([data-deck-part]:not([data-deck-leaving]) ~ [data-deck-part]) { margin-top:var(--space-4); }
   .review-layer { position:absolute; inset:0; z-index:1; }
   .review-layer:has(> :global([data-artifact-waiting])) { pointer-events:none; }
 </style>

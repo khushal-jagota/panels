@@ -7,7 +7,7 @@ A release is built and checked once as sealed packages for Linux and Apple Silic
 A release pull request into `main` builds and checks the packages. The [check list](../scripts/release-prep/README.md#choose-checks-for-the-release-pull-request) starts with suggestions from the files changed since the last release. Review and correct them before opening the pull request. The final selection is explicit even when no extra checks apply. A change to installs, updates, packages or stored data selects the installed upgrade on each affected platform. A failed or skipped selection blocks publication.
 
 ```text
-staging PR → server and web suites
+staging PR → server, web and browser suites
 staging push → server, web and browser suites + production startup
 PR into main → staging upgrade report + native builds and startup checks + selected checks
 merged main → match the checked record → sign and check Mac package → publish
@@ -25,7 +25,7 @@ The publisher also checks the committed [iOS review](ios-compatibility.md). GitH
 
 ## Daily checks
 
-On staging pull requests, the merged-tree job checks types and approval for test limits. The server and web jobs still count cases before and after the tests. Each passing suite records its inputs for two days.
+On staging pull requests, the merged-tree job checks types and approval for test limits. The server and web jobs still count cases before and after the tests. The required web result waits for both the web tests and Chromium. Each passing suite records its inputs for two days.
 
 After a merge, the job summary links to the passing run if the latest pull request run from this repository passed with the same tree, parents, runner image, Node and npm. The server also requires the same released database history and machine protocol baseline. Missing or different evidence runs the suite. Production startup runs independently.
 
