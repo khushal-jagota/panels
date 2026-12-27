@@ -852,6 +852,14 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     ).toEqual({ removed: [path], skipped: [] });
     expect(readdirSync(path)).toEqual(['logs']);
     expect(readFileSync(join(path, 'logs', 'tools.md'), 'utf8')).toBe('- a problem');
+    // A published checkout goes on the first pass, also from a folder without a marker.
+    const { remote } = await published_project({ 'tracked.txt': 'published' });
+    const checkout = join(path, 'worktree');
+    await command(dirname(path), ['clone', '-q', remote, checkout]);
+    expect(await cleanup_local_workspaces(dirname(path), states, 1, options)).toEqual({
+      removed: [checkout],
+      skipped: [],
+    });
   },
 );
 
