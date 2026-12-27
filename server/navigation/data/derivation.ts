@@ -27,6 +27,8 @@ import {
   recapPreview,
   safeReason,
   storedWorkflow,
+  waitingAsks,
+  waitingMessages,
 } from './derivation_helpers.ts';
 import type { Row, DerivationContext } from './derivation_helpers.ts';
 export interface DerivedRoot {
@@ -338,11 +340,8 @@ export function derive(
       'latest_agent_activity_at',
     ])
       value[key] = c[key];
-    value.first_unread_owner_message_at =
-      sql.get<{ created_at: number }>(
-        `SELECT created_at FROM conversation_events WHERE conversation_id=? AND kind='${USER_MESSAGE}' AND sequence>? ORDER BY sequence LIMIT 1`,
-        [id, c.owner_read_through_sequence],
-      )?.created_at ?? null;
+    value.waiting_messages = waitingMessages(sql, id);
+    value.first_unread_owner_message_at = value.waiting_messages[0]?.created_at ?? null;
     value.latest_owner_message_sequence =
       sql.get<{ sequence: number }>(
         `SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='${USER_MESSAGE}' ORDER BY sequence DESC LIMIT 1`,
@@ -357,6 +356,7 @@ export function derive(
       value.pending_ask = ask?.body ?? null;
       value.pending_ask_identity = ask?.identity ?? null;
       value.latest_ask_at = ask?.created_at;
+      value.waiting_asks = value.asks_in_review ? waitingAsks(sql, id) : [];
     }
     value.latest_ask_at ??=
       sql.get<{ created_at: number }>(

@@ -43,7 +43,7 @@
     type UserInputAnswers
   } from "../lib/conversation/wire";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
-  import { executorAnswerAvailable, executorAnswerSentence } from "../lib/conversation/executorEvidence";
+  import { executorAnswerSentence } from "../lib/conversation/executorEvidence";
   import { readableConversationDetail } from "../lib/conversation/conversationDetail";
   import {
     completeUserInputAnswers,
@@ -68,11 +68,11 @@
     ended?: EndedPart;
     item: ReviewAskItem;
     onResolved: () => void;
-    onBusy?: (busy: boolean, conversationId: string) => void;
+    onBusy?: (busy: boolean, partId: string) => void;
   } = $props();
 
-  // The route keys this card by its conversation, so the item never changes under it.
-  const conversationId = untrack(() => item.conversation_id);
+  // The route keys this card by its ask, so another ask never takes its place.
+  const { id: partId, conversation_id: conversationId } = untrack(() => item);
   let view = $state.raw<ConversationView | null>(null);
   let loaded = $state(false);
   let error = $state<unknown>(null);
@@ -103,13 +103,7 @@
   let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
   let connectionCard = $derived(item.pending_ask?.kind === "connection_card" ? item.pending_ask.card : null);
   let from = $derived(item.owner_kind === "ticket" ? "the task" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
-  let available = $derived(
-    permission
-      ? executorAnswerAvailable(view, "permission", permission.ask_id)
-      : userInput
-        ? executorAnswerAvailable(view, "user_input", userInput.request_id)
-        : false
-  );
+  let available = $derived(shown.open && !!view?.is_running);
   let answerAttachments = $derived(Object.fromEntries(Object.entries(attachmentDrafts).map(([id, entry]) => [id, pendingUploadsAsPieces(entry.uploads)])));
   let answers = $derived(userInput ? completeUserInputAnswers(draft, userInput.questions, answerAttachments) : null);
   let filesNote = $derived(userInput ? filesRefusedNote(userInput.questions, answerAttachments) : null);
@@ -117,7 +111,7 @@
   let commandNote = $derived(command_note(permission?.detail));
   $effect(() => {
     const active = busy || attachmentReadBusy;
-    untrack(() => onBusy?.(active, conversationId));
+    untrack(() => onBusy?.(active, partId));
   });
   function editAnswer(next: UserInputDraft, step: number): void {
     if (!userInput) return;
@@ -129,11 +123,12 @@
     });
   }
   function prepareQuestionDraft(next: ConversationView): void {
-    const id = next.pending_user_input?.request_id ?? "";
+    const request = shownAsk(item, next).userInput;
+    const id = request?.request_id ?? "";
     if (id === draftRequestId) return;
     releaseAttachments();
     draftRequestId = id;
-    const questions = next.pending_user_input?.questions ?? [];
+    const questions = request?.questions ?? [];
     savedDraft = id ? recallUserInputDraft(conversationId, { requestId: id, questions }) : null;
     draft = savedDraft?.draft ?? emptyUserInputDraft();
     attachmentDrafts = Object.fromEntries(questions.map((question) => [question.question_id, { uploads: [], busy: false }]));
@@ -166,9 +161,9 @@
     return fate === "refused" ? refused : null;
   }
   /** The answer this card sent closed the ask. Only its own answer says so: a read that finds
-   *  no ask is not one, as a key request or a not yet published ask waits outside the read. */
+   *  no ask can come before the ask is published. */
   function resolveIfClosed(): void {
-    if (!destroyed && view && !view.pending_permission_ask && !view.pending_user_input) onResolved();
+    if (!destroyed && view && !shown.open) onResolved();
   }
   async function answerPermission(optionId: string): Promise<void> {
     const ask = permission;
@@ -265,7 +260,7 @@
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
   <SkeletonRegion shape="block" loading={!loaded && !error} loadingText="Loading question...">
     {#if permission || userInput}
-      <section class="ask" data-review-card data-review-ask={permission ? "permission" : "question"} data-artifact-origin={`ask:${conversationId}`}>
+      <section class="ask" data-review-card data-review-ask={permission ? "permission" : "question"} data-artifact-origin={partId}>
         <div class="ask-line"><h2>{permission ? "Permission" : "Question"}</h2></div>
         {#if permission}
           <p class="ask-lead"><LinkedText text={permission.title} /></p>
@@ -337,7 +332,7 @@
       </div>
     {:else if connectionCard}
       <div class="ask-credential" inert={!!ended} data-review-card>
-        <ConnectionCard card={connectionCard} requester={`From ${linkLabels(item.title)}`} onanswer={onAnswered} />
+        <ConnectionCard card={connectionCard} requester={`From ${linkLabels(item.title)}`} alsoWaiting={item.also_waiting.map(linkLabels)} onanswer={onAnswered} />
       </div>
     {:else if error}
       <ErrorLine {error} />
@@ -351,12 +346,8 @@
 
 <style>
   .ask { padding:var(--page-card-pad); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
-  .ask, .ask-credential { margin-bottom:var(--space-3); }
-  .ask-credential { margin-top:var(--space-4); }
   /* In a conversation this card stands wider than the words. */
   .ask-credential :global(.card-row) { margin-inline:0; }
-  :global(.review-page-head + [data-deck-part]) .ask-credential { margin-top:0; }
-  :global([data-deck-part]:not([data-deck-leaving]) + [data-deck-part]) .ask { margin-top:var(--space-3); }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }
   /* The question fills the card, as the proposal text does (owner's choice). */

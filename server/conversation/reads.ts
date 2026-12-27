@@ -53,9 +53,8 @@ export function read_conversation_state(
     [conversation_id],
   );
   if (record === undefined) return null;
-  const waiting = shown_of_each_kind(
-    current_attention(sql, [conversation_id]).get(conversation_id),
-  );
+  const attention = current_attention(sql, [conversation_id]).get(conversation_id);
+  const waiting = shown_of_each_kind(attention);
   const permission = waiting.permission && read_question(sql, conversation_id, waiting.permission);
   const user_input = waiting.user_input && read_question(sql, conversation_id, waiting.user_input);
   return {
@@ -106,6 +105,10 @@ export function read_conversation_state(
             questions: user_input.questions,
           }
         : null,
+    /** Every open question, oldest first. The two fields above hold only the newest of each kind. */
+    open_questions: (attention?.open_questions ?? []).map((question) =>
+      read_question(sql, conversation_id, question),
+    ),
   };
 }
 
