@@ -23,7 +23,6 @@ import type { MemoryTools } from './tools.ts';
 
 /** An agent can need some time to start. */
 const CHECK_LIMIT_SECONDS = 120;
-const MAX_QUESTIONS = 4;
 export const question_group = new AsyncLocalStorage<object>();
 const AGENT_LIMIT_SECONDS = 1800;
 
@@ -58,7 +57,9 @@ export class MemoryAgents {
   readonly #asked = new Map<string, { backend_key: string; model_id: string }>();
   #small_agent: string | null = null;
   #answers: Promise<MemoryAnswers> | null = null;
-  constructor(options: MemoryAgentsOptions) {
+  constructor(options: MemoryAgentsOptions, limit: 4 | 12 = 4) {
+    this.#questions = new Questions(limit);
+    this.#filers = new Questions(limit - 1);
     this.#options = options;
   }
 
@@ -145,9 +146,9 @@ export class MemoryAgents {
     const { address, key } = await this.#open();
     return { address, key };
   }
-  readonly #questions = new Questions(MAX_QUESTIONS);
+  readonly #questions: Questions;
   // A filer can wait for GBrain to ask a question of its own.
-  readonly #filers = new Questions(MAX_QUESTIONS - 1);
+  readonly #filers: Questions;
   run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
     const start = () =>
       this.#questions.run(work.signal, () =>

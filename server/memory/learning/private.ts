@@ -139,9 +139,10 @@ async function find_private(
   };
   const yes = await decide(candidates);
   for (const [index, { words, around, line, boundary }] of candidates.entries()) {
-    if (yes.has(index + 1) || reconsidered.has(words) || !line.includes(words)) continue;
-    if (!boundary && !/(?:^|\n)\s*(?:>|```)|\bpasted\b/i.test(around)) continue;
+    if (yes.has(index + 1)) continue;
     reconsidered.add(words);
+    if (!line.includes(words)) continue;
+    if (!boundary && !/(?:^|\n)\s*(?:>|```)|\bpasted\b/i.test(around)) continue;
     if ((await decide([{ words, around: line }])).has(1)) yes.add(index + 1);
   }
   return all.filter((_, index) => yes.has(index + 1));
@@ -149,9 +150,13 @@ async function find_private(
 const text_of = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 
 export type Ask = (size: 'small' | 'middle', text: string) => Promise<string>;
-export async function cleaned<T>(value: T, title: string, ask: Ask): Promise<T> {
+export async function cleaned<T>(
+  value: T,
+  title: string,
+  ask: Ask,
+  reconsidered = new Set<string>(),
+): Promise<T> {
   let empty = 0;
-  const reconsidered = new Set<string>();
   for (let round = 0; round < PRIVATE_ROUNDS; round++) {
     const texts: string[] = [];
     function visit(part: unknown): void {

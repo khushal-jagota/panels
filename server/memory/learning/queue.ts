@@ -153,8 +153,22 @@ export class LearningQueue {
     const rows = this.#database.read((sql) =>
       sql.all<{ not_used: string }>("SELECT not_used FROM learning_notes WHERE not_used<>'[]'"),
     );
+    const held = this.#database.read((sql) =>
+      sql.all<QueuedWork>(
+        "SELECT * FROM learning_work WHERE state='set_aside' AND note IS NULL AND kind IN ('ticket','day','version')",
+      ),
+    );
     return rows
       .flatMap(({ not_used }) => JSON.parse(not_used) as LessonNotUsed[])
+      .concat(
+        held.map(({ subject_id, moment, updated_at }): LessonNotUsed => ({
+          title: 'The memory could not read this work',
+          text: [subject_id, moment].join(' · '),
+          said: [],
+          why: 'not_filed',
+          stopped_at: updated_at,
+        })),
+      )
       .sort((one, other) => other.stopped_at - one.stopped_at);
   }
   /** The memory came back as it was at this time, so the notes of all later work are gone. */
@@ -173,7 +187,7 @@ export class LearningQueue {
   /** After the last failure the work waits for the User, and the next work goes on. Then it is true. */
   failed(work: QueuedWork, now: number): boolean {
     const wait = RETRY_SECONDS[work.attempts];
-    if (wait === undefined) this.#change(work, "state='set_aside'", []);
+    if (wait === undefined) this.#change(work, "state='set_aside',updated_at=?", [now]);
     else this.#change(work, 'attempts=attempts+1,next_try_at=?', [now + wait]);
     return wait === undefined;
   }

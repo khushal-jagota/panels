@@ -197,6 +197,10 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
               allow_removal: () => {},
               view: () => ({ waiting: 0, set_aside: 0, first_removal: null }),
               not_used: () => [],
+              read_note: async () => {
+                throw new Error('No work');
+              },
+              save_note: async () => {},
             }),
           ),
           services,

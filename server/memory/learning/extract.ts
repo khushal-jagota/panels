@@ -62,6 +62,7 @@ export async function extract(
   time_zone: string,
   ask: Ask,
   restricted = false,
+  reconsidered = new Set<string>(),
 ) {
   const own = pieces.map(own_words_of);
   const first: Omit<Thing, 'n'>[] = [];
@@ -118,18 +119,28 @@ export async function extract(
       });
   }
 
-  if (restricted && things.length) {
+  if (restricted) {
     const lines = things.map(({ wants, context, case: example, project }) => [
       wants,
       context,
       example ?? '',
       project,
     ]);
-    const safe = await cleaned(lines, '', ask);
+    const safe = await cleaned(
+      { own: own.map((text) => ({ by: 'user', text })), lines },
+      '',
+      ask,
+      reconsidered,
+    );
+    pieces = safe.own.map(({ text }) => [{ by: 'person', text }]);
     for (const [index, thing] of things.entries()) {
-      const keep = (i: number) => (lines[index]![i] === safe[index]![i] ? lines[index]![i]! : '');
+      const keep = (i: number) =>
+        lines[index]![i] === safe.lines[index]![i] ? lines[index]![i]! : '';
       things[index] = {
         ...thing,
+        evidence: thing.evidence.filter(({ message, words }) =>
+          safe.own[message]!.text.includes(words),
+        ),
         wants: keep(0),
         context: keep(1),
         ...(thing.case ? { case: keep(2) } : {}),
@@ -137,12 +148,14 @@ export async function extract(
       };
     }
   }
+  const kept = things.filter((thing) => thing.evidence.length);
   return {
-    remarks: things.map(
+    pieces,
+    remarks: kept.map(
       ({ n, wants, evidence }) =>
         n + '. ' + wants + ' "' + evidence.map(({ words }) => words).join('" "') + '"',
     ),
-    points: things.map((thing) => shown(thing, found, pieces, time_zone, restricted)),
+    points: kept.map((thing) => shown(thing, found, pieces, time_zone, restricted)),
   };
 }
 /** Asks two times and takes a yes of either. If both say yes, the line of the first counts. */

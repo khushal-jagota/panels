@@ -250,7 +250,7 @@ export class Learning {
     switch (work.kind) {
       case 'ticket':
       case 'day':
-        return this.#take_note(work, ready);
+        return this.save_note(await this.read_note(work, ready.time_zone));
       case 'version':
         await this.#writer.write_stage_page(worker_type, stage_id);
         this.#replace_dropped_text(worker_type, stage_id, ready);
@@ -294,7 +294,9 @@ export class Learning {
   }
 
   /** The models read the work. Without a word of the User there is no note. */
-  async #take_note(work: QueuedWork, { time_zone }: Ready): Promise<void> {
+  async read_note(work: QueuedWork, time_zone: string) {
+    if (work.state !== 'read' || (work.kind !== 'ticket' && work.kind !== 'day'))
+      throw new Error('Expected unread work');
     const { kind, subject_id, moment } = work;
     const source = this.#read((sql): Work | null => {
       const table = kind === 'ticket' ? 'tickets' : 'managers';
@@ -303,13 +305,14 @@ export class Learning {
         ? read_ticket_work(sql, subject_id, time_zone)
         : read_day_work(sql, subject_id, moment, time_zone);
     });
-    if (source === null) return this.#queue.done(work, this.#now);
+    if (source === null) return { work, points: [], note: null };
     const ask = this.#ask.bind(this);
     const original = clean_record({
       found: source,
       files: source.proposals.map((p) => read_proposal_files(this.#options, source.id, p)),
     });
-    const { found, files } = await cleaned(original, original.found.title, ask);
+    const reconsidered = new Set<string>();
+    const { found, files } = await cleaned(original, original.found.title, ask, reconsidered);
     const count = ({ found, files }: typeof original) =>
       removed_places({ ...found, said: undefined, files });
     const restricted = count({ found, files }) - count(original) >= 20;
@@ -318,50 +321,85 @@ export class Learning {
       kind === 'ticket' ? this.#queue.ticket_before(work) : { read_until: null, note: null };
     const is_new = found.said.some(({ at }) => read_until === null || at > read_until);
     const pieces = is_new ? await who_wrote(found.said, (text) => ask('middle', text)) : [];
+    const result = is_new
+      ? await extract(found, pieces, time_zone, ask, restricted, reconsidered)
+      : null;
+    let delays: string[] | undefined;
     if (kind === 'ticket') {
       try {
         const slowed: string[] = [];
-        for (const question of reading_questions(found, pieces, SLOWED, '{"slowed":')) {
+        for (const question of reading_questions(
+          found,
+          result?.pieces ?? pieces,
+          SLOWED,
+          '{"slowed":',
+        )) {
           const list = json_answer(await ask('small', question)).slowed;
           if (Array.isArray(list))
             slowed.push(
               ...list.filter((one): one is string => typeof one === 'string' && !!one.trim()),
             );
         }
+        delays = slowed.slice(0, 5);
+      } catch {
+        console.warn('The memory could not record what slowed the Worker.');
+      }
+    }
+    if (!result) return { work, note, delays, points: [] };
+    const slug =
+      work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
+    const { page, own_words } = note_page(
+      found,
+      result.remarks,
+      result.pieces,
+      time_zone,
+      restricted,
+    );
+    const raw = restricted
+      ? {
+          proposals: [],
+          lines: own_words.map(({ at, text }) => ({
+            at,
+            by: 'user' as const,
+            text: text.replaceAll(' \u0000 ', ' […] '),
+          })),
+        }
+      : { lines: found.lines, proposals: found.proposals };
+    return {
+      work,
+      note,
+      delays,
+      points: result.points,
+      draft: { slug, page, own_words, raw, files: restricted ? [] : files, restricted },
+    };
+  }
+  /** A separate import can stop after reading and resume with the same lines. */
+  async save_note({
+    work,
+    note,
+    delays,
+    points,
+    draft,
+  }: Awaited<ReturnType<Learning['read_note']>>): Promise<void> {
+    if (delays) {
+      try {
         this.#options.database.write((tx) =>
-          apply(tx, 'slowed_down_read', subject_id, { now: this.#now, list: slowed.slice(0, 5) }),
+          apply(tx, 'slowed_down_read', work.subject_id, { now: this.#now, list: delays }),
         );
       } catch {
         console.warn('The memory could not record what slowed the Worker.');
       }
     }
-    if (!is_new) return this.#queue.done(work, this.#now, note ?? undefined);
-    const slug =
-      work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    const { points, remarks } = await extract(found, pieces, time_zone, ask, restricted);
-    const { page, own_words } = note_page(found, remarks, pieces, time_zone, restricted);
+    if (!draft) return this.#queue.done(work, this.#now, note ?? undefined);
+    const { slug, page, own_words, raw, files, restricted } = draft;
     await this.#pages.write(slug, page);
-    if (restricted) {
-      if (note) await this.#pages.clear_original(slug);
-      await this.#keep_original(
-        slug,
-        {
-          ...found,
-          proposals: [],
-          lines: own_words.map(({ at, text }) => ({
-            at,
-            by: 'user',
-            text: text.replaceAll(' \u0000 ', ' […] '),
-          })),
-        },
-        [],
-      );
-    } else await this.#keep_original(slug, found, files);
+    if (restricted && note) await this.#pages.clear_original(slug);
+    await this.#keep_original(slug, raw, files);
     this.#queue.file(work, this.#now, slug, own_words, points);
   }
   async #keep_original(
     slug: string,
-    work: Work,
+    work: Pick<Work, 'lines' | 'proposals'>,
     files: ReturnType<typeof read_proposal_files>[],
   ): Promise<void> {
     const pages = this.#pages;

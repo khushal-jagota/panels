@@ -26,6 +26,7 @@ function agents(
       asked_with?: (tools: AgentQuestion['tools']) => void;
     }
   >,
+  limit?: 4 | 12,
 ) {
   const asked: [string, string][] = [];
   const manifest_of = (name: string) => ({
@@ -38,43 +39,50 @@ function agents(
     executable: { name, override_environment_name: 'PROGRAM' },
     launcher_environment_names: ['PROGRAM', 'KEY'],
   });
-  const memory = new MemoryAgents({
-    backend_ids: Object.keys(lists).map(key),
-    driver_of: (name: string) => ({
-      client: { label: name.toUpperCase() },
-      manifest: manifest_of(name),
-    }),
-    snapshot: async (name: string) => ({
-      backend_key: name,
-      installed: true,
-      identity: { status: lists[name]!.signed_out ? 'unauthenticated' : 'authenticated' },
-      available_models: lists[name]!.models.map((model_id) => ({ model_id })),
-    }),
-    machine: async () => ({
-      drivers: Object.keys(lists).map((name) => ({
-        instance_id: name,
+  const memory = new MemoryAgents(
+    {
+      backend_ids: Object.keys(lists).map(key),
+      driver_of: (name: string) => ({
+        client: { label: name.toUpperCase() },
         manifest: manifest_of(name),
-        host: { executable: name, environment: { PROGRAM: name, KEY: lists[name]!.key } },
-        executor: {
-          answer_question: async (_host: unknown, { model, tools }: AgentQuestion) => {
-            asked.push([name, model]);
-            await lists[name]!.asked_with?.(tools);
-            const { answers } = lists[name]!;
-            if (!answers || (answers !== true && !answers.includes(model)))
-              throw new AgentAnswerRefused('usage_limit', 'limit');
-            return { text: `from ${name}`, input_tokens: 1, output_tokens: 1 };
+      }),
+      snapshot: async (name: string) => ({
+        backend_key: name,
+        installed: true,
+        identity: { status: lists[name]!.signed_out ? 'unauthenticated' : 'authenticated' },
+        available_models: lists[name]!.models.map((model_id) => ({ model_id })),
+      }),
+      machine: async () => ({
+        drivers: Object.keys(lists).map((name) => ({
+          instance_id: name,
+          manifest: manifest_of(name),
+          host: { executable: name, environment: { PROGRAM: name, KEY: lists[name]!.key } },
+          executor: {
+            answer_question: async (_host: unknown, { model, tools }: AgentQuestion) => {
+              asked.push([name, model]);
+              await lists[name]!.asked_with?.(tools);
+              const { answers } = lists[name]!;
+              if (!answers || (answers !== true && !answers.includes(model)))
+                throw new AgentAnswerRefused('usage_limit', 'limit');
+              return { text: `from ${name}`, input_tokens: 1, output_tokens: 1 };
+            },
           },
-        },
-      })),
-    }),
-    question_folder,
-    tools: {
-      commands: async () =>
-        ['search', 'new_command'].map((name) => ({ name, description: 'Finds', input_schema: {} })),
-      use: async (name: string) => ({ is_error: false, text: `${name} was used`, notices: [] }),
-      skills_folder: join(question_folder, 'skills'),
-    },
-  } as unknown as MemoryAgentsOptions);
+        })),
+      }),
+      question_folder,
+      tools: {
+        commands: async () =>
+          ['search', 'new_command'].map((name) => ({
+            name,
+            description: 'Finds',
+            input_schema: {},
+          })),
+        use: async (name: string) => ({ is_error: false, text: `${name} was used`, notices: [] }),
+        skills_folder: join(question_folder, 'skills'),
+      },
+    } as unknown as MemoryAgentsOptions,
+    limit,
+  );
   return { memory, asked };
 }
 
@@ -246,6 +254,41 @@ test('an agent that works in the memory has only the commands and the skills', a
     await Promise.all([running, ...batch]);
     expect(peak).toBe(4);
     expect(turns.length).toBeGreaterThan(100);
+    let concurrent = 0,
+      highest = 0;
+    const separate = agents(
+      folder,
+      {
+        first: {
+          models: ['large-1'],
+          answers: true,
+          asked_with: async () => {
+            highest = Math.max(highest, ++concurrent);
+            await new Promise((resolve) => setImmediate(resolve));
+            concurrent--;
+          },
+        },
+      },
+      12,
+    );
+    try {
+      await Promise.all(
+        workers.concat(workers).map(() =>
+          separate.memory.run(
+            { small: { backend_key: key('first'), model_id: 'large-1' }, middle: null },
+            {
+              size: 'small',
+              text: 'Read.',
+              uses_memory: false,
+              signal: AbortSignal.timeout(5000),
+            },
+          ),
+        ),
+      );
+      expect(highest).toBe(12);
+    } finally {
+      await separate.memory.stop();
+    }
     expect(new Set(turns.slice(3, 11)).size).toBe(8);
     expect(await call('list_commands', {})).toBe(403);
     nested = true;

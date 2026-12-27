@@ -33,6 +33,7 @@ import type { AgentWork } from '../agents/agents.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import { TAKEN_BACK } from './taken_back.ts';
+import { LearningQueue } from './queue.ts';
 import { cleaned } from './private.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
@@ -210,6 +211,7 @@ function learning_with(
     heldPages,
     origins,
     asked,
+    learning,
     not_used: () => learning.not_used(),
     options: () => ({ now, database_parent: dirname(fixture_path(database)) }),
     /** Lets the time go by and does all the work that is due then. */
@@ -721,6 +723,7 @@ test('private readings finish before authorship and hold only the unfinished ite
   };
   expect(await questions(image)).toBe(await questions('flower.png'));
   let checks = 0;
+  const rejected = new Set<string>();
   const mixed = await cleaned(
     '> Product manual\nMy ankle ached.\nI cannot stand this list.',
     'List',
@@ -736,6 +739,16 @@ test('private readings finish before authorship and hold only the unfinished ite
         private: !text.includes('Product manual') && text.includes('My ankle ached.') ? [1] : [],
       });
     },
+    rejected,
+  );
+  await cleaned(
+    mixed,
+    'List',
+    async (size) => {
+      if (size === 'middle') checks++;
+      return JSON.stringify({ private: [{ words: 'I cannot stand this list.', about: 'state' }] });
+    },
+    rejected,
   );
   expect(mixed).toBe('> Product manual\n[…].\nI cannot stand this list.');
   expect(checks).toBe(3);
@@ -782,7 +795,11 @@ test('private readings finish before authorship and hold only the unfinished ite
     () => 'person',
     ({ size, text }) => {
       if (size === 'middle') return { private: [1] };
-      const words = ['User felt ill.', 'sore wrist'].find((one) => text.includes(one));
+      const words = [
+        'User felt ill.',
+        'sore wrist',
+        ...(!text.includes('Other text.') ? ['My knee hurt.'] : []),
+      ].find((one) => text.includes(one));
       return { private: words ? [{ about: 'body', words }] : [] };
     },
   );
@@ -791,11 +808,20 @@ test('private readings finish before authorship and hold only the unfinished ite
     ticket({
       talk: [
         { by: 'agent', text: 'Other text.' },
-        { by: 'user', text: 'sore wrist. '.repeat(20) + 'Keep the photos.' },
+        { by: 'user', text: 'sore wrist. '.repeat(20) + 'My knee hurt. Keep the photos.' },
       ],
       proposals: { what_changes: 'A proposed heading.' },
     }),
   );
+  const queue = new LearningQueue(limited.database);
+  queue.add({ kind: 'ticket', subject_id: id, moment: String(START - 3600) }, START);
+  const reading = await limited.learning.read_note(queue.next(START)[0]!, 'UTC');
+  expect(limited.pages.size + limited.originals.size).toBe(0);
+  expect(limited.state(id)).toMatchObject({ state: 'read' });
+  expect(reading.points.join(' ')).toContain('Keep the photos.');
+  expect(JSON.stringify(reading)).not.toMatch(/knee hurt|sore wrist|Other text|User felt ill/);
+  await limited.learning.save_note(reading);
+  expect(limited.state(id)).toMatchObject({ state: 'file' });
   await limited.work_after();
   expect(limited.state(id)).toMatchObject({ state: 'done' });
   const stored = JSON.stringify([...limited.pages, ...limited.originals]);
@@ -803,7 +829,34 @@ test('private readings finish before authorship and hold only the unfinished ite
   expect(stored).not.toMatch(/sore wrist|Other text|A proposed heading|User felt ill/);
   const filing = limited.asked.find((one) => one.use)!.text;
   expect(filing).toContain('Keep the photos.');
-  expect(filing).not.toMatch(/Other text|User felt ill/);
+  expect(filing).not.toMatch(/knee hurt|Other text|User felt ill/);
+  await close();
+
+  let calls = 0;
+  const malformed = learning_with(
+    () => READING,
+    () => 'person',
+    ({ text }) => {
+      if (!text.includes('Unclear answer')) return { private: [] };
+      calls++;
+      return { private: [calls % 2 ? { about: 'body' } : { about: 'unknown', words: 'other' }] };
+    },
+  );
+  const held = add_invented_ticket(
+    malformed.database,
+    ticket({ title: 'Unclear answer', talk: [{ by: 'user', text: 'A private line.' }] }),
+  );
+  const next = add_invented_ticket(
+    malformed.database,
+    ticket({ talk: [{ by: 'user', text: 'Keep the labels.' }] }),
+  );
+  for (const wait of [0, 60, 600, 3600]) await malformed.work_after(wait);
+  expect(malformed.state(next)).toMatchObject({ state: 'done' });
+  expect(malformed.not_used()).toEqual([]);
+  await malformed.work_after(4 * 3600);
+  expect(calls).toBe(5);
+  expect(malformed.state(held)).toMatchObject({ state: 'set_aside' });
+  expect(malformed.not_used()).toMatchObject([{ text: expect.stringContaining(held), said: [] }]);
 });
 
 test('each text stays in its own part of a note', async () => {
