@@ -317,7 +317,7 @@ it("does not race a live validating PUT with a status GET, and deduplicates resu
 
 // Existing reload cases serialize token metadata only. This case proves that the actual
 // local File and an explicitly refused reservation return to the upload owner together.
-it("restores File bytes after screen replacement and resumes only proven refused reservations", async () => {
+it("restores File bytes and photos after screen replacement and resumes only proven refused reservations", async () => {
   const { flushFiles, restoreFiles } = await import("../src/lib/outbox/files");
   const { recallDraftUploads, rememberDraftUploads } = await import("../src/lib/conversation/attachmentUploads/localSends");
   tabStorage();
@@ -370,11 +370,8 @@ it("restores File bytes after screen replacement and resumes only proven refused
   expect(adapter.transfer).toHaveBeenLastCalledWith("reserved-before-update", expect.any(File), expect.any(AbortSignal), expect.any(Function));
   owner.dispose();
   vi.unstubAllGlobals();
-});
 
-// An update replaces the page, so a file whose only bytes are here must be saved first. A saved
-// file, a finished upload or a removed file has nothing left to lose.
-it("shows restored photos in message and note boxes, also when the browser cannot store files", async () => {
+  // Message and note boxes show their photos again, also when the browser refuses to store a File.
   vi.resetModules();
   tabStorage();
   const allow = refuseFiles();
@@ -412,6 +409,9 @@ it("shows restored photos in message and note boxes, also when the browser canno
     }
   } finally { allow(); }
 });
+
+// An update replaces the page, so a file whose only bytes are here must be saved first. A saved
+// file, a finished upload or a removed file has nothing left to lose.
 it("holds an update only while a file still needs a save that fails", async () => {
   vi.resetModules();
   const { AttachmentTransfers } = await import("../src/lib/conversation/attachmentUploads/uploads");
