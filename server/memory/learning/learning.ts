@@ -67,10 +67,6 @@ export interface LearningOptions {
 }
 type Ready = NonNullable<MemoryService['ready']>;
 
-/**
- * Turns finished work into notes, pages and guidance, one piece after the other. A Ticket does not
- * know about it, so a failure here never holds a Ticket back.
- */
 /** The other pages of the filing are good and stand already. */
 class PagesRefused extends Error {
   readonly pages: readonly RefusedPage[];
@@ -79,6 +75,10 @@ class PagesRefused extends Error {
     this.pages = pages;
   }
 }
+/**
+ * Turns finished work into notes, pages and guidance, one piece after the other. A Ticket does not
+ * know about it, so a failure here never holds a Ticket back.
+ */
 export class Learning {
   readonly #options: LearningOptions;
   readonly #queue: LearningQueue;
