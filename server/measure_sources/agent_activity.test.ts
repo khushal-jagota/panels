@@ -412,7 +412,7 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     tx.run("UPDATE managers SET avatar_default_character='sage',avatar_default_eyes='round'"),
   );
   const agreed = [
-    'You are right on both.',
+    'You are exactly right on both.',
     'no, you’re right',
     'I am sorry, and you are also right.',
   ];

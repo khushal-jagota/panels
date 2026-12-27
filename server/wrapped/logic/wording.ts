@@ -76,7 +76,7 @@ export const narrow = (length: string) => length.replace(/ hours?/, 'h').replace
 
 /** “You’re right here”, “right after the turn” and “you’re right?” say something else. */
 const RIGHT =
-  /\byou(?:['’]re| are) (?:(?:absolutely|also|completely|entirely|quite|so|totally) )?right\b(?!\s*\?| (?:here|now|there|next|after|before|at|or)\b| in\b(?! that\b))/gi;
+  /\byou(?:['’]re| are) (?:(?:absolutely|also|completely|entirely|exactly|quite|so|totally) )?right\b(?!\s*\?| (?:here|now|there|next|after|before|at|or)\b| in\b(?! that\b))/gi;
 /** “I don’t think you’re right”, “if you’re right”, and a quotation of the words. */
 const OTHER_SENSE =
   /\b(?:not|never|cannot|if|whether|unless|until|when|say|says|saying|said|you think)\b|n['’]t\b|["“‘'`]$/i;
