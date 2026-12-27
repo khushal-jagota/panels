@@ -25,7 +25,7 @@ No rule finds each private line. So a line stays out until something says that i
 1. **A list of words** (`server/wrapped/logic/private.ts`) is the first net. It drops health, money, mail, keys, family, religion, politics and sleep, each line with a digit, and each line that names a Manager or a Project. The list is mostly English, and it has holes. The agent never sees these lines.
 2. **The agent judges the rest** (`server/wrapped/logic/judge.ts`) before it writes. It gets at most about 200 lines and titles, and names the ones that are clearly harmless in public, in any language. The others are not in the facts, and the check refuses a quotation that is not in the facts. So the agent of the User does read a private line that the list missed, but the page does not show it. A bad answer names nothing, and then the page quotes nothing.
 
-With 1,220 invented lines in 15 languages, 711 of them private, the list alone let through 489 private lines. After the judge, the page could still show 1 with Claude Opus, 2 with Claude Haiku and 0 with Codex. About one harmless line in ten stays out too. A model can judge another way tomorrow, so this is a measurement and not a promise.
+With 1,409 invented lines in 15 languages, 911 of them private, the list alone let through 653 private lines. After the judge, the page could still show 1 with Claude Opus, 3 with Claude Haiku and 0 with Codex. About one harmless line in ten stays out too. A model can judge another way tomorrow, so this is a measurement and not a promise.
 
 A fact stays true when its title is private: the page then says “one job”. No fact tells when the User works or rests.
 
