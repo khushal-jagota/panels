@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
@@ -17,6 +18,14 @@ export function createConversationSearchRoutes(
   deadline_ms = SEARCH_DEADLINE_MS,
 ): FastifyPluginAsync<AreaServices> {
   let active = false;
+  /** Most of a search is the start of its process. So after each search the next process starts, and
+   * waits here. It answers one search too, and a slow one still ends with its process. */
+  let ready: ChildProcess | undefined;
+  const start = (): ChildProcess =>
+    children.spawn(process.execPath, [READER], {
+      detached: false,
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    });
   return async (app, services) => {
     app.get<{ Querystring: Record<string, string | undefined> }>(
       '/search',
@@ -32,10 +41,8 @@ export function createConversationSearchRoutes(
           });
 
         const deadline = AbortSignal.any([children.signal, AbortSignal.timeout(deadline_ms)]);
-        const child = children.spawn(process.execPath, [READER], {
-          detached: false,
-          stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-        });
+        const child = ready?.connected ? ready : start();
+        ready = undefined;
         active = true;
         let response: SearchResponse | undefined;
         child.once('message', (message: SearchResponse) => {
@@ -43,6 +50,7 @@ export function createConversationSearchRoutes(
         });
         const closed = child_lifetime(child).closed.then(() => {
           active = false;
+          if (!children.signal.aborted) ready = start();
         });
         const input: SearchRequest = {
           database_path: services.config.db_path,

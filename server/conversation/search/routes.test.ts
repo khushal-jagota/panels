@@ -1,9 +1,11 @@
+import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import Fastify from 'fastify';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { registerArea } from '../../core/authority/register.ts';
 import { buildClock } from '../../core/clock.ts';
 import { loadConfig } from '../../core/config.ts';
@@ -123,6 +125,7 @@ async function fixture(deadline_ms?: number) {
   const { path, database } = indexed;
   const config = loadConfig(undefined, { PLAN_DB_PATH: path, PLAN_TEST_MODE: '1' });
   const children = new OneShotChildren();
+  vi.spyOn(children, 'spawn');
   const app = Fastify();
   installCompatibility(app);
   registerArea(
@@ -239,6 +242,17 @@ test('search resolves current scope before filtering and pages equal timestamps 
     f.database.write((tx) => tx.run("UPDATE tickets SET manager_id='b' WHERE id='t'"));
     const moved = f.read(manager, options);
     expect(references(moved)).toEqual(['manager-old:1', 'manager-new:1']);
+
+    // Risk: each search waits for the start of a process, or a dead waiting reader fails a search.
+    const started = vi.mocked(f.children.spawn).mock.results;
+    expect(started).toHaveLength(5);
+    const waiting = started.at(-1)!.value as ChildProcess;
+    const gone = once(waiting, 'close');
+    waiting.kill('SIGKILL');
+    await gone;
+    expect(references((await f.search(f.manager, options)).json<SearchResults>())).toEqual(
+      references(moved),
+    );
   } finally {
     await f.close();
   }
@@ -373,7 +387,8 @@ test('a concurrent search is refused and a timed-out reader leaves its slot afte
     expect(first.json().error.message).toContain('narrower date range');
     expect(concurrent.statusCode).toBe(429);
     expect(probe.statusCode).toBe(200);
-    await f.children.settled();
+    // The next reader waits already, so the search after a slow one starts with a new process.
+    await vi.waitFor(() => expect(f.children.spawn).toHaveBeenCalledTimes(2));
     expect((await f.search(f.chief)).statusCode).toBe(503);
   } finally {
     await f.close();
