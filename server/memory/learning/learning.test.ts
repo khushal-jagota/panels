@@ -88,6 +88,11 @@ function learning_with(
       // GBrain refuses a new page where a deleted one was, and brings a deleted one back as it was.
       const gone = page(input.slug!) === undefined ? deleted.get(input.slug!) : undefined;
       if (name === 'put_page' && gone !== undefined) return reply({ code: 'page_exists' }, true);
+      const loses_remarks =
+        page(input.slug!)?.includes('<!-- timeline -->') &&
+        !input.content?.includes('<!-- timeline -->');
+      if (name === 'put_page' && loses_remarks && !input.drop_timeline)
+        return reply({ code: 'timeline_rows_would_be_removed' }, true);
       if (name === 'put_page') pages.set(input.slug!, input.content!);
       if (name === 'restore_page') pages.set(input.slug!, gone!);
       if (!is_ready) throw new Error('The memory stops');
@@ -796,6 +801,35 @@ test('a refused page leaves its address free, and the rest of the filing stays',
   await work_after();
   expect(answers).toEqual([true, false]);
   expect(pages.get(LINKS)).toMatch(/Never shout/);
+
+  // The change of an old lesson fails each time. Both pages stand, and the User hears it at the end.
+  const old = pages.get(LINKS)!;
+  const corrected = add_invented_ticket(
+    database,
+    ticket({ talk: [{ by: 'user', text: `${said} Use green.` }] }),
+  );
+  pages.delete(FREE);
+  last_words = 'Use red.';
+  const before = not_used().length;
+  for (const wait of [0, 60, 600, 3600, 4 * 3600]) {
+    expect(not_used()).toHaveLength(before);
+    await work_after(wait);
+    expect([pages.get(LINKS), pages.has(FREE)]).toEqual([old, true]);
+  }
+  expect(state(corrected)).toMatchObject({ state: 'set_aside' });
+  const [shown] = not_used();
+  expect(shown).toMatchObject({ why: 'not_filed', said: [{ words: `${said} Use green.` }] });
+  expect(shown!.text).toContain('“Alerts”');
+  expect(JSON.stringify(shown)).not.toMatch(/Use red/);
+
+  // With a stopped page next to it there is no other try, so the User hears it at once.
+  compare_with((question) => (question.includes('short words."') ? { same: 'no' } : STANDS));
+  pages.delete(FREE);
+  const both = add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: said }] }));
+  await work_after();
+  expect(state(both)).toEqual({ state: 'done', attempts: 0 });
+  const newest = not_used().filter(({ said: [first] }) => !first!.words.includes('green'));
+  expect(newest.slice(0, 2).map(({ why }) => why)).toEqual(['meaning', 'not_filed']);
 });
 
 // Risk: a text of a model or of an agent looks like a part of the note, so a lesson gets words that

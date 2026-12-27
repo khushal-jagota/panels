@@ -36,7 +36,7 @@ import {
   read_reading,
   text_parts,
 } from './note.ts';
-import { PageCheck, type AllowedChange, type CheckedWork } from './page_check.ts';
+import { PageCheck, type AllowedChange, type CheckedWork, type RefusedPage } from './page_check.ts';
 import { LearnedPages } from './pages.ts';
 import { LearningQueue, type QueuedWork } from './queue.ts';
 import {
@@ -71,6 +71,14 @@ type Ready = NonNullable<MemoryService['ready']>;
  * Turns finished work into notes, pages and guidance, one piece after the other. A Ticket does not
  * know about it, so a failure here never holds a Ticket back.
  */
+/** The other pages of the filing are good and stand already. */
+class PagesRefused extends Error {
+  readonly pages: readonly RefusedPage[];
+  constructor(pages: readonly RefusedPage[]) {
+    super(`Some pages went back, because ${pages.flatMap(({ faults }) => faults).join('\n')}`);
+    this.pages = pages;
+  }
+}
 export class Learning {
   readonly #options: LearningOptions;
   readonly #queue: LearningQueue;
@@ -126,7 +134,7 @@ export class Learning {
   view(): LearningView {
     return this.#queue.view(this.#now);
   }
-  /** Lessons that the second reader stopped. Only the User gets them. */
+  /** What the second reader stopped, and words that nobody could file. Only the User gets them. */
   not_used(): readonly LessonNotUsed[] {
     return this.#queue.not_used();
   }
@@ -181,11 +189,32 @@ export class Learning {
         this.#wait_until = this.#now + RESTART_WAIT_SECONDS;
       else {
         console.error(`The memory could not learn from ${work.kind} ${work.subject_id}`, error);
-        this.#queue.failed(work, this.#now);
+        const is_over = this.#queue.failed(work, this.#now);
+        if (is_over && work.state === 'file' && work.kind !== 'remove')
+          this.#queue.keep_not_used(work.note!, [
+            this.#not_filed(work.note!, error instanceof PagesRefused ? error.pages : []),
+          ]);
       }
     }
   }
 
+  /** Nothing that the User said gets lost without a sign. */
+  #not_filed(note: string, refused: readonly RefusedPage[]): LessonNotUsed {
+    const known = refused.length > 0 && refused.every(({ said }) => said.length > 0);
+    const old = refused.flatMap(({ old_title }) => (old_title === null ? [] : [`“${old_title}”`]));
+    const said = known
+      ? refused.flatMap((page) => page.said)
+      : this.#queue.own_words(note).map(({ text, answered }) => ({ words: text, answered }));
+    return {
+      title: 'The memory could not file this',
+      text: old.length
+        ? `These lessons did not change and possibly do not agree with your words: ${old.join(', ')}.`
+        : 'Your words are saved, but a part of them is in no lesson.',
+      said: [...new Map(said.map((one) => [one.words, one])).values()],
+      why: 'not_filed',
+      stopped_at: this.#now,
+    };
+  }
   /** The words until this moment are read. */
   #add_ticket(id: string, until: number): void {
     this.#queue.add({ kind: 'ticket', subject_id: id, moment: String(until) }, this.#now);
@@ -397,23 +426,17 @@ export class Learning {
         filed_before: [...pages.values()].some((page) => page.includes(`[[${note}]]`)),
       }),
     );
+    const lessons = stopped.map(({ title, text, said, why }) => ({
+      ...{ title, text, said, why, stopped_at: this.#now },
+    }));
+    // A stopped page gets no second try, because each try is another chance for a wrong page.
+    const no_other_try = stopped.length > 0 && refused.length > 0;
     this.#queue.keep_not_used(
       note,
-      stopped.map(({ title, text, said, why }) => ({
-        title,
-        text,
-        said,
-        why,
-        stopped_at: this.#now,
-      })),
+      no_other_try ? [...lessons, this.#not_filed(note, refused)] : lessons,
     );
     await this.#plan_guidance(work.updated_at, ready);
-    if (refused.length) {
-      const problem = `Some pages went back, because ${refused.join('\n')}`;
-      // A stopped page gets no second try, because each try is another chance for a wrong page.
-      if (!stopped.length) throw new Error(problem);
-      console.error(`The memory left something out of ${note}. ${problem}`);
-    }
+    if (refused.length && !no_other_try) throw new PagesRefused(refused);
     this.#queue.done(work, this.#now);
   }
   /** One rewrite when the day is over, however often this asks. */

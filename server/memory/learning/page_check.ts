@@ -235,6 +235,14 @@ export interface StoppedPage {
   readonly said: LessonNotUsed['said'];
   readonly why: WhyNotUsed;
 }
+/** Nobody may see the text of such a page, so it has none. */
+export interface RefusedPage {
+  readonly faults: readonly string[];
+  /** The page as it was before, which stands again. Null when it was new. */
+  readonly old_title: string | null;
+  /** The new words in it that the User really said. */
+  readonly said: LessonNotUsed['said'];
+}
 export interface PageCheckOptions {
   readonly pages: LearnedPages;
   /** The file keeps the pages from before the agent, so a stop in the middle loses nothing. */
@@ -247,8 +255,8 @@ export interface CheckedWork<T> {
   readonly answer: T;
   /** The second model stopped them. */
   readonly stopped: readonly StoppedPage[];
-  /** What the code refused in a filing, one line for each fault. Those pages went back alone. */
-  readonly refused: readonly string[];
+  /** The code refused them in a filing. They went back alone. */
+  readonly refused: readonly RefusedPage[];
 }
 /** Runs each agent that can change the pages, and takes back what it must not change. */
 export class PageCheck {
@@ -269,12 +277,24 @@ export class PageCheck {
       const after = await pages.read_guiding(note);
       const messages = note.flatMap(own_words).map(({ text }) => text);
       const wrong = wrong_changes(before, after, allowed, messages);
-      const refused = wrong.map(({ slug, what }) => `${slug}: ${what}`);
-      if (refused.length && allowed.kind !== 'filing')
-        throw new Error(`The pages go back, because ${refused.join('\n')}`);
+      if (wrong.length && allowed.kind !== 'filing')
+        throw new Error(
+          `The pages go back, because ${wrong.map(({ slug, what }) => `${slug}: ${what}`).join('\n')}`,
+        );
       const wrong_pages = new Set(wrong.map(({ slug }) => slug));
       const good = new Map([...after].filter(([slug]) => !wrong_pages.has(slug)));
       const stopped = await this.#read_again(before, good);
+      const refused = [...wrong_pages].map((slug) => {
+        const old = guides(slug) ? before.get(slug) : undefined;
+        const added = remarks_of(after.get(slug)).filter((one) => !remarks_of(old).includes(one));
+        return {
+          faults: wrong.filter((one) => one.slug === slug).map(({ what }) => `${slug}: ${what}`),
+          old_title: old === undefined ? null : title_of(old),
+          said: newest_first(added, own_words).flatMap(({ words, message }) =>
+            message ? [{ words, answered: message.answered }] : [],
+          ),
+        };
+      });
       const back = [...wrong_pages, ...stopped.map(({ slug }) => slug)];
       if (back.length) await this.#take_back(before, after, back, allowed);
       rmSync(file);
