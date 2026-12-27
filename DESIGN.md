@@ -167,6 +167,8 @@ character lives in the frame (the seams, the dark ground between the panels) and
 - **One solid colour.** The seams show one step of one colour. A layer on top replaces the colour
   beneath it, so the frame never shows a muddy third colour. Hovering a sidebar card leaves the
   seams as they are.
+- **Heads match, not outlines.** All heads have about one width at the height of the eyes, one middle line and one eye line, and all shoulders end on one ground. Hats, ears, wings and rays do not count, and they can reach as far as they want.
+  The mushroom's eyes stand lower, because its face is under the cap. `FIT` in `lib/avatars/felt.ts` holds the size and place of each character for every screen. A new character needs its own line there, matched by eye beside the others. Stickers keep their own sizes.
 - **The avatar carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
   with its Felt 2 avatar, dyed in its colour: 38 px in Focus and All, 40 px in the hover card and the page
   title, 32 px in the settled list, 20 px in a page's top line. It rests a little dim and lights
