@@ -76,7 +76,7 @@
     <CardRow {icon} label={settled} />
     {@render outcome()}
   {:else}
-    <CardRow {icon} {label} preview={name} accent bind:open>{@render request()}</CardRow>
+    <CardRow {icon} {label} preview={name} accent card bind:open>{@render request()}</CardRow>
   {/if}
 </section>
 
