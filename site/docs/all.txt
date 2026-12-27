@@ -2536,7 +2536,11 @@ The agent sets a schedule. A schedule can run one time, every day or on the week
 
 A new Worker starts the job. In the example, a new Worker looks for broken links each Monday at 9.
 
-Sometimes there is a check to make first: "On Fridays, if there are new bug reports, start on the worst one." For this, the schedule can send the Manager or The Boss a note instead. It reads the note, checks, and decides what to do. The app calls this a **Manager wake**.
+A reminder can wake the Manager with a note. For a job that depends on what happened, ask for a check first.
+
+> On Fridays, if there are new bug reports, start work on the worst one.
+
+A script can read the reports and ask a small AI which needs attention. If there are no new reports, the Manager stays asleep.
 
 ## Each run starts from what you asked
 
@@ -2550,15 +2554,17 @@ If the result is not what you meant, tell the agent that set the schedule. It ca
 
 ## See your schedules
 
-Agents can set schedules too, and you see all of them in Settings, Schedules. Each one shows when it runs next and how the last run went.
+Open **Settings**, then **Schedules**. Under each Manager or The Boss you see notes, Worker starts, scripts and chart updates. Each shows when it runs and how the last run went.
 
-To change or stop a schedule, or to see the whole saved job, tell the Manager or The Boss that set it. The page itself only shows them.
+Use the switch to pause future runs. The last result stays visible. Only you can turn it back on. **Edit** changes the time in the saved time zone or the minutes between checks. A time change leaves the switch as it was.
+
+For a different job or different days, tell the Manager or The Boss that set it. Edit chart sources in Measures.
 
 ## Let it go on without you
 
 In the example, the Worker fixes the broken links and shows you the changes in Review. When you trust the work, tell the Manager: "Check the link fixes yourself, and tell me only if something is strange." Then the job runs each Monday, and you do nothing.
 
-A new run needs the last one to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
+A direct Worker start needs the last Worker to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
 
 ## When you do not know the time
 
@@ -2573,7 +2579,7 @@ Run your agents in the cloud, and each schedule starts on time, day and night. O
 - **Time zone.** Each schedule follows the clock of one time zone, also when the clocks change for summer. Say yours if you travel.
 - **Every month.** Ask for a weekly note, and let the Manager check the date. A schedule itself repeats by day or by weekday, and not by month.
 - **A failed run.** The Manager or The Boss that set the schedule gets a notice with the reason. Settings shows the reason too.
-- **One-time schedules.** After it runs, it leaves the list.
+- **One-time schedules.** After a successful reminder or Worker start, the schedule leaves the list. A script that finishes shows **Done**. A failed one-time check tries again after five minutes.
 
 ---
 
@@ -2597,9 +2603,9 @@ A script can watch the accounts that you connected in Connections. Some other th
 - **A mail from the bank.** "When the bank writes that a payment failed, tell me at once."
 - **A bad review of your shop.** "When a review has fewer than three stars, draft an answer for me."
 
-## It looks without AI
+## When a check uses AI
 
-The script looks at your mail every few minutes. The look itself uses no AI, so a day without news costs you no tokens.
+The script checks your mail every few minutes. It can skip messages it has already seen. A check that makes no model call uses no tokens.
 
 Sometimes a new mail needs judgment. Then the script asks a small, quick AI one question: "Does this mail report a fault in the app?" This uses few tokens. The small AI is always Claude, with your Claude sign-in.
 
@@ -2615,17 +2621,22 @@ A script can also wake the Manager each time and start nothing itself. This is g
 
 ## See what your scripts do
 
-In Regular Staff on your computer, open **Settings**, then **Schedules**. Each script has the tag **Script** and stands under its Manager or The Boss. You see which account it watches, how often it looks, when it last looked, and when it last started or woke someone.
+Open **Settings**, then **Schedules**. Each script has the tag **Script** and stands under its Manager or The Boss. You see which account it watches, how often it looks, when it last looked, and when it last started or woke someone.
 
-- **Change it.** Tell the agent that saved it: "Watch for questions about prices too."
+If a check asks a model for help, the row shows the calls, the model and the estimated list price when available. The model uses the home Claude account. A check can use tokens even if it finds nothing new. The price excludes work that the check starts.
+
+- **Change the time.** Select **Edit** to change the time or the minutes between checks.
+- **Change the check.** Tell the agent that saved it: "Watch for questions about prices too."
 - **Stop it.** Turn off its switch. Only you can turn it on again.
 - **Delete it.** Turn it off, then press **Delete…**.
 
 If a script stops working, for example because your mail is signed out, its agent is told, and **Schedules** shows the reason.
 
-## Script or schedule?
+## Choose when it checks
 
-Use a script when you do not know when something will happen. Use a schedule when you know the time, such as a summary each Friday.
+A script is part of a schedule. It can run at a set time or every few minutes. It can stop after one finding, such as the end of a release.
+
+A Manager can also check its own Workers. For example, it can look for a Worker that has waited an hour and missed a reply. The script can send the evidence to the Manager once and stay quiet until something changes.
 
 Scripts run where your Regular Staff lives, on your Mac or in the cloud. Does my computer have to stay on? shows how they can look day and night. After a time when it was off, each script looks when it is back, and goes on from where it stopped.
 
