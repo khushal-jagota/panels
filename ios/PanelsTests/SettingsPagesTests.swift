@@ -14,6 +14,7 @@ final class SettingsPagesTests: XCTestCase {
         let rows = try XCTUnwrap(APIClient.decoder().decode([ScheduleGroup].self, from: Data(json.utf8)).first).schedules
         XCTAssertEqual(rows.map(\.line), ["Mondays and Fridays at 08:30, New York. Note sent", "2026-07-04 at 09:00, London", "Daily at 07:00 and 19:00, UTC. No runs yet"])
         XCTAssertEqual(rows.map(\.details), ["Next on Mon, Jul 6 at 08:30. Last run on Jul 2 at 08:30.", "No further runs. Last run on Jul 4 at 09:00. The Manager is archived.", "Next on Sat, Jul 4 at 07:00."])
+        XCTAssertTrue(rows.allSatisfy { $0.change == nil })
         XCTAssertEqual(rows.map(\.failed), [false, true, false])
 
         let updated = #"""
@@ -65,6 +66,13 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertEqual(groups.map(\.managerId), ["chief", "m1"])
         let scripts = groups.flatMap(\.scripts)
         let now = Date(timeIntervalSince1970: 1783152600), zone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let legacy = try XCTUnwrap(scripts.first { $0.id == "a" }?.change)
+        XCTAssertFalse(legacy.canEditTime)
+        let interval = try APIClient.decoder().decode(WatchScript.self, from: Data(#"""
+        {"id":"a","name":"Checks","owner":"manager","services":[],"every_seconds":300,"on":true,"timing":null}
+        """#.utf8))
+        XCTAssertEqual(interval.change?.everyMinutes, 5)
+        XCTAssertEqual(interval.change?.canEditTime, true)
         XCTAssertEqual(scripts.map { $0.line(now: now, zone: zone) }, [
             "Every 2 days. Broken", "Every 5 minutes. Nothing new.", "Every hour. No checks yet."
         ])
@@ -96,7 +104,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertNil(WatchScript.Usage(calls: 1, models: ["Haiku"], costUsd: 0).price)
         XCTAssertEqual(WatchScript.Usage(calls: 0, models: [], costUsd: nil).line, "No model call.")
         let client = APIClient(baseURL: try XCTUnwrap(URL(string: "https://home.example")))
-        let toggle = try client.scheduleWrite(ScheduleChange(kind: "script", id: "a", on: false))
+        let toggle = try client.scheduleWrite(ScheduleChange(kind: legacy.kind, id: legacy.id, on: false))
         XCTAssertEqual(toggle.url.path, "/api/watches/a/switch")
         XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: toggle.body), ["on": false])
         let update = try client.scheduleWrite(ScheduleChange(kind: "script", id: "a", everyMinutes: 7))

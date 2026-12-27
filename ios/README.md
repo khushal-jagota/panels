@@ -581,6 +581,8 @@ show a positive estimated cost when known. Details shows the model, account and 
 Edit changes the time in the saved time zone, the date of a one-time run, or the interval
 between checks. A time edit leaves the switch alone.
 Script switches use `/api/watches/:script/switch` so they work on older homes too.
+A home that omits `timing` cannot save a script time. Hide Edit there and keep the
+switch and Delete. A null `timing` means the interval is editable.
 Other changes use `/api/schedules/edit/control`. Chart changes include the displayed revision.
 
 Machines shows each machine of the home with its work, its update and a refused connection.
@@ -976,8 +978,7 @@ and composer. A small dot means output arrived while the reader was away; it is
 not an unread-message count. Tapping returns to the thread's bottom edge,
 keeps the keyboard and draft, and resumes following through streamed completion.
 The return uses the shared entrance motion; Reduce Motion makes it immediate.
-A step, run or failed turn grows into one card. In Focus the Subagent bubble
-grows into that card and shrinks back on close. The line stays in place as the
+Each step, run, subagent or failed turn opens into one card. The line stays in place as the
 details appear beneath it, even at the bottom. A tap stops following. Output follows
 again once the newest line is back at the bottom, for example after the row
 closes. Until then, output gives Latest its dot.
@@ -992,7 +993,7 @@ accepted and has not recorded yet shows in the thread from that read, with its o
 snapshot. Full subscribes
 to live output and reads its versioned text body. Streaming and recorded replies
 share a visual identity. The server selects the same Focus rows for iPhone and web.
-Focus includes messages between agents in both directions, blocked safety checks,
+Team and Full include messages between agents in both directions. Focus includes blocked safety checks,
 background tasks and subagents. Each task keeps one row through completion.
 When the server names a parent row, its card holds the task and outcome.
 A task stays visible on its own until the parent page arrives.
@@ -1007,13 +1008,14 @@ On a command stage the card gives the command's own reason and log, and Rerun re
 both buttons. Its request names the command, so a late press cannot restart a Worker.
 
 Full reads the turn and tool-run scopes and preserves narration and system history.
-Every item that is not a message is one 32-point row, drawn as the web draws it: a
-16-point mark, a label and a quiet preview. A ring turns while the item runs, a finished
-item is quiet, and a failure says so in red. An item with more to show opens in place onto
-a card, with a copy button. A run of tool calls says what it did in one sentence, such as
-"Ran 2 commands, read 1 file", and opens onto its steps. Subagents, background tasks,
-asks, safety checks, commands, model changes and messages between agents are their own
-items. A live request appears above the queue and composer. The words and icons are ported from the web's code, so both apps say the same thing.
+Focus, Team and Full select which rows appear. Each activity starts as one closed
+line in all three views. Tap it to show the card or the full words, then tap again to
+close it. The thread remembers open cards as new rows arrive and older ones leave the
+screen. User messages, replies, clocks and the Earlier messages control keep their
+own presentation. In Full, a reply starts as Writing or a Working note until the
+turn ends. A run opens onto individual tool lines. A failure colors its icon and
+outcome. A request that waits for the User has an accent ring. The answer closes
+the card. The controls above the message box stay available while the line is closed.
 Spacing follows the web: 32 points between turns, 16 between blocks, none between work
 items. Short 28-point separators are two points thick between adjacent agent messages. What people and
 agents write is 15 points: messages, the composer, the queue and the words of a question or

@@ -25,7 +25,8 @@ export function reviewPageFacts(summary: ReviewSummary, working: number | null, 
     ...summary, total: summary.new + summary.skipped, working: working ?? 0, staff,
     cards: cards.map((card) => {
       const { item } = card;
-      const kind = item.review_item_type !== "ticket" ? item.review_item_type : item.ask ? "ask" : item.proposal ? "proposal" : "message";
+      const kinds: string[] = item.review_item_type === "claims" ? ["claims"] : item.parts.map((part) => part.review_item_type);
+      const kind = (["ask", "proposal", "message", "claims"] as const).find((each) => kinds.includes(each))!;
       return { key: card.key, title: item.title, kind: kind === "ask" ? "question" : kind, skipped: card.skipped, waiting_since: item.waiting_since, from: staffOf(card) };
     }),
   };

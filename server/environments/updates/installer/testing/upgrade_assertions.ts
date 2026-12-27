@@ -2236,6 +2236,18 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270225_finished_messages(tx) {
+    // The messages that the User read before the update stay read, and no other one becomes read.
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,owner_read_through_sequence,created_at)
+      VALUES('pear-tree','codex','garden','full',5,3,1)`);
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT owner_read_through_sequence AS mark,owner_finished_sequences AS finished FROM conversations WHERE conversation_id='pear-tree'",
+        ),
+      expected: { mark: 3, finished: '[]' },
+    };
+  },
   ts_20270220_command_approvals(tx) {
     // Each command of the home is allowed, and an approved script of a connected account stays so.
     const command = { text: 'npm test', secret_names: ['b', 'a'] };

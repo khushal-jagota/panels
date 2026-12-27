@@ -238,10 +238,8 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
         sql,
         same.map(({ conversation_id }) => conversation_id),
       );
-      const has_row = ({ card_id, conversation_id }: PendingSignIn) => {
-        const ask = published.get(conversation_id)?.review_ask;
-        return ask?.kind === 'sign_in' && ask.card_id === card_id;
-      };
+      const has_row = ({ card_id, conversation_id }: PendingSignIn) =>
+        published.get(conversation_id)?.review_sign_ins.some((shown) => shown.card_id === card_id);
       return same.find((card) => !has_row(card)) ?? same[0];
     };
     await this.shield_operation(async () => {

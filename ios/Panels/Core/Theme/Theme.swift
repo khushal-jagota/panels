@@ -25,7 +25,6 @@ extension PanelsTheme {
         // Aim for about one screen of prose per selectable view at the default size.
         static let proseLength = 360
         static let width: CGFloat = 0.76
-        static let itemWidth: CGFloat = 0.88
     }
     static let composer = Color(dark: 0x151515, light: Paper.card)
     static let bubble = Color(dark: 0x1c1c1c, light: Paper.card)

@@ -9,6 +9,7 @@ export function idle_attention(durable: SignalDurableFacts): ConversationAttenti
     awaiting_answer: false,
     open_questions: [],
     review_ask: null,
+    review_sign_ins: [],
     waiting_sign_ins: [],
     last_turn_failed: durable.last_turn_failed,
     unread_urgent_message: durable.unread_urgent_message,
