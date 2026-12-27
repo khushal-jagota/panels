@@ -106,6 +106,26 @@ export function populate_home(path: string, revision: string, with_folders: bool
         received_bytes,state,expires_at,stored_file_id) VALUES
         ('expired','{}','old.txt',3,3,'ready',10,'f_old'),
         ('current','{}','new.txt',3,3,'ready',30,'f_new')`);
+      // Earlier releases seed this example in the step that moves credentials to Connections.
+      // Later releases can already have a value waiting for the first start to move it.
+      if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='connection_keys_to_move'")) {
+        const [saved] = old_saved_keys.credentials;
+        const { metadata } = saved!;
+        tx.run(
+          `INSERT INTO connection_keys(key_id,name,auth_kind,revision,created_at,updated_at)
+          VALUES(?,?,?,4,5,6)`,
+          [metadata.id, metadata.reference.name, metadata.auth_kind],
+        );
+        tx.run(
+          'INSERT INTO connection_keys_to_move(key_id,encryption_context,nonce,ciphertext) VALUES(?,?,?,?)',
+          [
+            metadata.id,
+            Buffer.from(saved!.associated_data_hex, 'hex'),
+            Buffer.from(saved!.nonce_hex, 'hex'),
+            Buffer.from(saved!.ciphertext_hex, 'hex'),
+          ],
+        );
+      }
       return prepare_assertions(tx, revision);
     });
     put(OLD_KEY_FILE, Buffer.from(old_saved_keys.key_hex, 'hex'));
