@@ -374,7 +374,8 @@
       "kind": "proposal_filed",
       "ticket_id": "t_abc",
       "ticket_title": "New ticket",
-      "field_label": "What Changes"
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
      }
     }
    },
@@ -1066,7 +1067,7 @@
     }
    }
   ],
-  "body_bytes": 6874,
+  "body_bytes": 6909,
   "older": null,
   "newer": null
  },
@@ -1445,7 +1446,8 @@
       "kind": "proposal_filed",
       "ticket_id": "t_abc",
       "ticket_title": "New ticket",
-      "field_label": "What Changes"
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
      }
     }
    },
@@ -2137,7 +2139,7 @@
     }
    }
   ],
-  "body_bytes": 6874,
+  "body_bytes": 6909,
   "older": null,
   "newer": null
  },
@@ -2904,7 +2906,8 @@
       "kind": "proposal_filed",
       "ticket_id": "t_abc",
       "ticket_title": "New ticket",
-      "field_label": "What Changes"
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
      }
     }
    },
@@ -3690,7 +3693,7 @@
     }
    }
   ],
-  "body_bytes": 7316,
+  "body_bytes": 7351,
   "older": null,
   "newer": null
  },
@@ -4069,7 +4072,8 @@
       "kind": "proposal_filed",
       "ticket_id": "t_abc",
       "ticket_title": "New ticket",
-      "field_label": "What Changes"
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
      }
     }
    },
@@ -4855,7 +4859,7 @@
     }
    }
   ],
-  "body_bytes": 7316,
+  "body_bytes": 7351,
   "older": null,
   "newer": null
  },
@@ -5749,7 +5753,8 @@
       "kind": "proposal_filed",
       "ticket_id": "t_abc",
       "ticket_title": "New ticket",
-      "field_label": "What Changes"
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
      }
     }
    },
@@ -6690,7 +6695,7 @@
     }
    }
   ],
-  "body_bytes": 8187,
+  "body_bytes": 8222,
   "older": null,
   "newer": null
  },
@@ -7196,7 +7201,8 @@
       "kind": "proposal_filed",
       "ticket_id": "t_abc",
       "ticket_title": "New ticket",
-      "field_label": "What Changes"
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
      }
     }
    },
@@ -8137,7 +8143,7 @@
     }
    }
   ],
-  "body_bytes": 8187,
+  "body_bytes": 8222,
   "older": null,
   "newer": null
  },
