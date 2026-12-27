@@ -3614,7 +3614,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .chat-a .markdown ul ul ul { list-style-type: square; }
 .chat-thread .chat-a .markdown ol ol { list-style-type: lower-alpha; }
 .chat-thread .chat-a .markdown li::marker { color: var(--cv-t3); }
-.chat-thread .chat-a .markdown :is(ul, ol):has(> li > p) > li + li { margin-block-start: var(--cv-gap-paragraph); }
+.chat-thread .chat-a .markdown .cv-list-spaced > li + li { margin-block-start: var(--cv-gap-paragraph); }
 
 .chat-thread .chat-a .markdown :not(pre) > code {
   font-size: var(--cv-type-code);
