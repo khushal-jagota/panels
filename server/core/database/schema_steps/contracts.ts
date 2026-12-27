@@ -1,4 +1,5 @@
 import { schedule_controls_step } from './ts_20270223_schedule_controls.ts';
+import { ticket_reviewers_index_step } from './ts_20270224_ticket_reviewers_index.ts';
 import { agent_access_step } from './ts_20270219_agent_access.ts';
 import { command_approvals_step } from './ts_20270220_command_approvals.ts';
 import { button_presses_step } from './ts_20270222_button_presses.ts';
@@ -289,6 +290,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   command_approvals_step,
   button_presses_step,
   schedule_controls_step,
+  ticket_reviewers_index_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */
