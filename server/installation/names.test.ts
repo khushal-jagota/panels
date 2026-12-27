@@ -26,6 +26,10 @@ test('each copy of the installed names is equal to the names file', async () => 
     )?.[1],
     INSTALLED_NAMES.mac_app_identifier.newest,
   );
+  const desktop = JSON.parse(
+    readFileSync(new URL('../../desktop/package.json', import.meta.url), 'utf8'),
+  );
+  assert.equal(desktop.productName, INSTALLED_NAMES.linux_app_title.newest);
   const setup = script('panels_server_setup.sh');
   assert.equal(
     /^HOME_SERVICE=(.*)\.service$/m.exec(setup)?.[1],
