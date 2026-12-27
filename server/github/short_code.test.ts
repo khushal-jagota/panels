@@ -15,6 +15,10 @@ writeFileSync(join(HOME, 'seen.json'), JSON.stringify({ args: process.argv.slice
 console.error('! First copy your one-time code: 7K2M-PXQ4');
 console.error('Open this URL to continue in your web browser: https://github.com/login/device');
 setInterval(() => {
+  if (existsSync(join(HOME, 'fail'))) {
+    process.stderr.write('failed to authenticate via web browser: ' + readFileSync(join(HOME, 'fail'), 'utf8') + '\\n');
+    process.exit(1);
+  }
   if (!existsSync(join(HOME, 'approve'))) return;
   // What 2.108.0 writes when GitHub gives a login with an end, although nobody asked for it.
   if (existsSync(join(HOME, 'insist')))
@@ -77,4 +81,22 @@ test('a short code gives its login one time and leaves no copy on the home', asy
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('refresh key'));
   expect(JSON.stringify(warn.mock.calls)).not.toContain('gho_mira');
   warn.mockRestore();
+
+  // Risk: the person gets no way on, because an old code, a refusal and a fault read the same.
+  rmSync(join(home, 'approve'));
+  const ran_out = { state: 'timed_out', message: 'The code ran out. Get a new code.' };
+  for (const [words, answer] of [
+    ['context deadline exceeded', ran_out],
+    ['The device code has expired. (expired_token)', ran_out],
+    ['The user denied the request. (access_denied)', { state: 'not_approved' }],
+    [
+      'Post "https://github.com/login/oauth/access_token": context deadline exceeded (Client.Timeout exceeded while awaiting headers)',
+      { state: 'failed' },
+    ],
+  ] as const) {
+    rmSync(join(home, 'fail'), { force: true });
+    const open = await codes.start();
+    writeFileSync(join(home, 'fail'), words);
+    expect(await end(open), words).toEqual(answer);
+  }
 });

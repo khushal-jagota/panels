@@ -38,6 +38,12 @@ struct ConnectionAccount: Codable, Sendable, Identifiable, Equatable {
     var id: String { accountId }
     var isStopped: Bool { state == "signed_out" }
     var label: String { name ?? serviceName }
+    /// The same words as on the web. The end of a login from a GitHub code can reach the other logins of the person.
+    var disconnectQuestion: String {
+        service == "github" && authType == "short_code"
+            ? "Disconnect GitHub on every machine? This can also sign out gh in your own terminals."
+            : "Disconnect for every agent?"
+    }
 }
 struct ConnectionAccounts: Codable, Sendable { @ReadableRows var accounts: [ConnectionAccount] }
 
