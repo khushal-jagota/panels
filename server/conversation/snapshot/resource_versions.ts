@@ -50,19 +50,18 @@ export function picker_cards(
   cards: readonly BackendCard[],
   state = backend_card_state(sql, runtime.backend_state?.usage_refresh.view() ?? null),
 ) {
-  const used = new Set(
-    sql
-      .all<{ backend_key: string }>(
-        'SELECT DISTINCT backend_key FROM conversations WHERE machine_id = ?',
-        [machine_id],
-      )
-      .map((row) => row.backend_key),
-  );
+  // machine_id is stored behind a long catalog, so one read of all conversations takes seconds from
+  // the disk. This stops at the first match.
+  const used_in_conversation = (backend_key: string) =>
+    sql.get('SELECT 1 FROM conversations WHERE backend_key=? AND machine_id=? LIMIT 1', [
+      backend_key,
+      machine_id,
+    ]) !== undefined;
   // A cloud computer has the sign-in of the home, and none of the accounts of a person.
   const from_home = uses_home_sign_ins(sql, machine_id);
   return cards.map((card) => ({
     ...card,
-    used_in_conversation: used.has(card.backend_key),
+    used_in_conversation: used_in_conversation(card.backend_key),
     ...(!from_home && list_accounts(sql, card.backend_key).length > 1
       ? { accounts: account_cards(runtime, sql, machine_id, card, state) }
       : {}),

@@ -228,6 +228,13 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
     );
     try {
       const path = `/api/conversation/backends?machine_id=${machine_id}`;
+      // A conversation of another agent on this machine is no use of this one.
+      database.write((tx) =>
+        tx.run(
+          "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at,machine_id) VALUES ('c_other','claude','sample','/synthetic','full',1,?)",
+          [machine_id],
+        ),
+      );
       const card = (await app.inject({ method: 'GET', url: path })).json().backends[0];
       expect(card.used_in_conversation).toBe(false);
       expect(card.cached_usage.windows[0].used_percent).toBe(17);
