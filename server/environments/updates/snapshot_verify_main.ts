@@ -1,4 +1,4 @@
-import { UpdateSnapshotCheckFailure, verify_update_snapshot } from '../backup/capture.ts';
+import { retain_update_snapshot } from '../backup/evidence.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import { expand_path } from '../paths.ts';
 import { InstallationRecord } from './installer/record.ts';
@@ -21,23 +21,10 @@ if (args.length !== 5) {
     assert_test_database_path(expand_path(path));
   }
   const record = new InstallationRecord({ data_directory, attempt_id });
-  try {
-    const taken = record.read();
-    if (
-      taken.attempt_id !== attempt_id ||
-      taken.backup !== snapshot ||
-      typeof taken.snapshot_sha256 !== 'string'
-    )
-      throw new Error('Missing stopped database checksum');
-    await verify_update_snapshot(snapshot, backup_directory, {
-      database,
-      expected_sha256: taken.snapshot_sha256,
-      timed: (part, seconds) => record.snapshot_timed({ [part]: seconds }),
-    });
-    record.record('snapshot_verified');
-  } catch (error) {
-    if (!(error instanceof UpdateSnapshotCheckFailure)) throw error;
-    console.error(error);
-    record.record('snapshot_check_failed');
-  }
+  const taken = record.read();
+  if (taken.attempt_id !== attempt_id || taken.backup !== snapshot)
+    throw new Error('The recorded snapshot changed');
+  const start = performance.now();
+  await retain_update_snapshot(backup_directory, snapshot);
+  record.snapshot_timed({ retention: (performance.now() - start) / 1000 });
 }

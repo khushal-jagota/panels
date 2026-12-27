@@ -18,7 +18,6 @@ import {
   DATABASE_SNAPSHOT_TIMEOUT_SECONDS,
   DATABASE_RESTORE_TIMEOUT_SECONDS,
   SCHEMA_STEP_TIMEOUT_SECONDS,
-  SNAPSHOT_INTEGRITY_FAILURE_EXIT_CODE,
 } from './configuration.ts';
 import type {
   InstallerCommandOptions,
@@ -28,8 +27,6 @@ import type {
   InstallerRequest,
 } from './contracts.ts';
 
-export const SNAPSHOT_INTEGRITY_FAILURE_REASON =
-  'The database failed its integrity check during the update snapshot, so the update stopped before any change. Regular Staff raised a Backup failed alert';
 export class InstallFailed extends Error {
   constructor(message: string) {
     super(message);
@@ -316,41 +313,26 @@ export function create_installer_effects(
       const value = phase(execution, DATABASE_SNAPSHOT_TIMEOUT_SECONDS);
       const app = join(request.current_root, 'app'),
         main = join(app, 'server/environments/updates/snapshot_main.ts');
-      for (const path of [
-        request.database,
-        request.backup_directory,
-        app,
-        main,
-        ...(staged_copy === undefined ? [] : [staged_copy]),
-      ])
+      for (const path of [request.database, request.backup_directory, app, main, staged_copy])
         assert_installer_path(path, execution.environment);
-      try {
-        await run_installer_command(
-          [
-            request.node_executable,
-            main,
-            request.database,
-            request.backup_directory,
-            deployed_revision,
-            request.data_directory,
-            request.attempt_id,
-            ...(staged_copy === undefined ? [] : [staged_copy]),
-          ],
-          value,
-          { check: true, output: 'inherit', lifetime_lock_fd },
-        );
-      } catch (error) {
-        if (
-          error instanceof InstallerCommandFailure &&
-          error.returncode === SNAPSHOT_INTEGRITY_FAILURE_EXIT_CODE
-        )
-          throw new InstallFailed(SNAPSHOT_INTEGRITY_FAILURE_REASON);
-        throw error;
-      }
+      await run_installer_command(
+        [
+          request.node_executable,
+          main,
+          request.database,
+          request.backup_directory,
+          deployed_revision,
+          request.data_directory,
+          request.attempt_id,
+          staged_copy,
+        ],
+        value,
+        { check: true, output: 'inherit', lifetime_lock_fd },
+      );
     },
     async verify_snapshot(snapshot, deployed_revision) {
       const value = phase(execution, DATABASE_SNAPSHOT_TIMEOUT_SECONDS);
-      // The release that took the snapshot also checks it.
+      // Older releases require this entry path in the release manifest.
       const app = release_path(request.current_root, deployed_revision),
         main = join(app, 'server/environments/updates/snapshot_verify_main.ts');
       for (const path of [

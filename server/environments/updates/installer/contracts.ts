@@ -35,17 +35,10 @@ export interface InstallerEffects {
   capture(): Promise<CaptureOutcome>;
   /**
    * After the stop and before the swap: the current app snapshots the quiet database. A copy
-   * that the home staged and checked before the stop only catches up.
+   * that the home staged before the stop only catches up.
    */
-  snapshot(
-    deployed_revision: string,
-    lifetime_lock_fd: number,
-    staged_copy?: string,
-  ): Promise<void>;
-  /**
-   * After the new home passes health: the previous release's full check of a caught-up
-   * snapshot, then retention. Its child records the outcome.
-   */
+  snapshot(deployed_revision: string, lifetime_lock_fd: number, staged_copy: string): Promise<void>;
+  /** Only the previous release's retention runs after the new home passes health. */
   verify_snapshot(snapshot: string, deployed_revision: string): Promise<void>;
   restore(snapshot: string, lifetime_lock_fd?: number): Promise<void>;
   schema_steps(lifetime_lock_fd: number, backup_taken: boolean): Promise<void>;
