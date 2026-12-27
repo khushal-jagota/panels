@@ -316,6 +316,9 @@ export async function localize_start(
   identity.set(RECORD_ROOT_ENV, join(options.paths.run, 'worker-processes'));
   identity.set('PLAN_EXECUTOR_SOURCE_INCARNATION', reference.executor_incarnation);
   identity.set(NATIVE_SKILLS_DIR_ENV, join(generation, 'skills'));
+  for (const { manifest } of BUILT_IN_MANIFESTS)
+    for (const [name, value] of Object.entries(manifest.conversation_environment ?? {}))
+      identity.set(name, value);
   for (const [name, value] of Object.entries(
     (await options.github?.environment_for(reference.child_id, capability)) ?? {},
   ))

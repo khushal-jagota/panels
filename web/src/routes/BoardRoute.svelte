@@ -51,11 +51,12 @@
   import { workingCrews } from "../lib/crew/workingCrews.svelte";
   import { shownRailFocus } from "../lib/railFocus.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
-  import { isDesktopWindow, stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
+  import { stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
-  import { startPageSwipe } from "../lib/pageSwipe/pageSwipe";
+  import { userGroupsSinceLeft } from "../lib/groupsLeft";
+  import { startPageReturns } from "../lib/pageSwipe/pageSwipe";
   import { takeFromReview } from "../lib/review/ownActs";
   import { reviewCopyStands } from "../lib/review/returnPlace";
   import FeltAvatar from "../components/avatars/FeltAvatar.svelte";
@@ -232,15 +233,22 @@
   let pageFrame = $state<HTMLElement | null>(null);
   let pageCopies = $state<HTMLElement | null>(null);
   const sidebarMotion = createSidebarMotion(() => shellElement, () => pageFrame);
-  // The two-finger swipe through the visited pages, in the Mac app alone.
-  onMount(() => isDesktopWindow() ? startPageSwipe({ frame: pageFrame!, page: pageElement!, layer: pageCopies!,
-    copyStands: (hash) => !hash.startsWith("#/review") || reviewCopyStands(),
-    readAhead: (hash) => { const place = parseWorkspaceAddress(hash); if (place) readPage(whatTheAddressOpens(place), navigation); } }) : undefined);
+  /** Whether a page still opens as its copy shows it. */
+  const copyStands = (hash: string): boolean => {
+    if (hash.startsWith("#/review")) return reviewCopyStands();
+    const selection = parseWorkspaceAddress(hash)?.selection;
+    if (selection?.kind !== "manager" && selection?.kind !== "chief") return true;
+    const owner = selection.kind === "chief" ? { kind: "chief" as const, id: "chief" } : { kind: "manager" as const, id: selection.id };
+    return !userGroupsSinceLeft(workspace, owner).length;
+  };
+  onMount(() => startPageReturns({ frame: pageFrame!, page: pageElement!, layer: pageCopies!,
+    copyStands,
+    readAhead: (hash) => { const place = parseWorkspaceAddress(hash); if (place) readPage(whatTheAddressOpens(place), navigation); } }));
   let scrimElement = $state<HTMLElement | null>(null);
   $effect(() => {
     if (!phonePlace.on || !railElement || !scrimElement || !pageFrame || !pageElement || !pageCopies) return;
     const parts = { sidebar: railElement, scrim: scrimElement, frame: pageFrame, page: pageElement, copies: pageCopies };
-    return untrack(() => startPhoneFrame(parts, (hash) => !hash.startsWith("#/review") || reviewCopyStands()));
+    return untrack(() => startPhoneFrame(parts, copyStands));
   });
   $effect(() => {
     phoneTopButton.reviewWaits = reviewCount > 0;

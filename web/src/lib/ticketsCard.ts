@@ -16,7 +16,7 @@ export type TicketsCardGroup<T extends WorkItemTicketFacts = WorkItemTicketFacts
 };
 
 export const TICKETS_CARD_ACTIVE_GROUPS = WORK_ITEM_TICKET_GROUPS.filter((group) => group.key !== "backlog" && group.key !== "done");
-/** "Needs User review", "Needs User answer" and "Paired" start open. A reader's choice lasts for the visit. */
+/** "Needs User review", "Needs User answer" and "Paired" start open. A reader's choice lasts as long as the window (groupsLeft.ts). */
 export const ticketsCardGroupOpen = (key: string, chosen: Readonly<Record<string, boolean>>): boolean =>
   chosen[key] ?? (key === "awaiting_approval" || key === "awaiting_answer" || key === "assigned");
 

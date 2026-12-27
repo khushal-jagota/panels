@@ -601,7 +601,7 @@ keep several logins apart.
 Connections shows the accounts, the keys and the list of services of the home. [Connections](../docs/connections.md)
 has the rules. The list comes once from `/api/connections/catalog`, and `ConnectionIcons` cuts each icon
 out of one picture for each theme. `ConnectSheet` is the one sheet that connects a service or signs an
-account in again, from any screen, and `ConnectRun` holds its steps. The sign-in opens in the window of
+account in again, from any screen, and `ConnectRun` runs it. The home writes the steps for an own ID and secret. The sign-in opens in the window of
 iOS (`ASWebAuthenticationSession`) and comes back on `panels://`. That address says only that the window is
 done, so the app always asks the home for the result, also after a window that the person closed. Pages
 where a person makes a key or a Google setup open in Safari, because the person can be signed in there.

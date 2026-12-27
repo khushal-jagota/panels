@@ -10,6 +10,14 @@ import type { OwnedChildProcesses, StopOptions } from '../lifecycle/contracts.ts
 
 const LOGIN_ENDS =
   'GitHub gave a login that ends after a few hours, and Regular Staff cannot renew it. Nothing is connected. Connect GitHub with a key instead.';
+const CODE_RAN_OUT = 'The code ran out. Get a new code.';
+/**
+ * `gh` prints the reason when it stops. It stops by its own clock, or GitHub says it first.
+ * A request without an answer in time has more words behind "exceeded".
+ */
+const RAN_OUT =
+  /via web browser: (?:context deadline exceeded|authentication timed out)\s*(?:\n|$)|\bexpired_token\b/;
+const REFUSED = /\baccess_denied\b/;
 
 export interface GitHubShortCodeOptions {
   readonly environment: Readonly<NodeJS.ProcessEnv>;
@@ -31,6 +39,7 @@ export class GitHubShortCode {
     await writeFile(join(folder, 'config.yml'), 'expiring_credentials: disabled\n');
     let login: string | null = null;
     let login_ends = false;
+    let failure: 'failed' | 'timed_out' | 'not_approved' = 'failed';
     const engine = new SignInEngine({
       label: 'GitHub',
       manifest: {
@@ -56,6 +65,10 @@ export class GitHubShortCode {
       home: null,
       executable: () => executable,
       child_processes: this.options.child_processes,
+      command_failed: (output) => {
+        if (RAN_OUT.test(output)) failure = 'timed_out';
+        else if (REFUSED.test(output)) failure = 'not_approved';
+      },
       read_login: async () => {
         const hosts = await readFile(join(folder, 'hosts.yml'), 'utf8').catch(() => '');
         // GitHub can still give a login with an end, which `gh` keeps under a name of its own.
@@ -79,10 +92,11 @@ export class GitHubShortCode {
     this.open.add(close);
     try {
       const session = await engine.start();
+      const expires_at = Math.floor(new Date(session.deadline_at).getTime() / 1000);
       return {
         user_code: session.user_code!,
         sign_in_url: session.verification_url!,
-        expires_at: Math.floor(new Date(session.deadline_at).getTime() / 1000),
+        expires_at,
         poll: async () => {
           const state = engine.read()?.state;
           if (state === 'pending') return { state: 'waiting' };
@@ -90,7 +104,12 @@ export class GitHubShortCode {
           login = null;
           await close();
           if (found !== null) return { state: 'approved', login: found };
-          if (!login_ends) return { state: 'failed' };
+          if (!login_ends) {
+            if (failure === 'failed' && expires_at <= Date.now() / 1000) failure = 'timed_out';
+            return failure === 'timed_out'
+              ? { state: failure, message: CODE_RAN_OUT }
+              : { state: failure };
+          }
           console.warn('GitHub sign-in stopped: gh got a login with an end date or a refresh key');
           return { state: 'failed', message: LOGIN_ENDS };
         },

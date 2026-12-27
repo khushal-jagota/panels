@@ -17,7 +17,7 @@ export function isMessageDraft(key: string): boolean {
 }
 const LATE = ":late:";
 /** A message that came in under an open Review card has a box of its own. */
-export const lateDraftKey = (key: string, after: number) => key + LATE + after;
+export const lateDraftKey = (key: string, after: number | "") => key + LATE + after;
 export const draftWords = new SvelteMap<string, string>();
 export const draftFiles = new SvelteMap<string, PendingAttachment[]>();
 type Owned = {

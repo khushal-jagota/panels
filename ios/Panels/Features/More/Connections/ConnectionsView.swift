@@ -77,7 +77,10 @@ struct ConnectionsView: View {
             } else {
                 ConnectionPlaceholderRows(count: 4, error: accounts.error, words: "Could not load your connections.") { await accounts.refreshNow() }
             }
-        } header: { SettingsHeading("Connected") }.listRowBackground(PanelsTheme.raised)
+        } header: { SettingsHeading("Connected") } footer: {
+            Text("Sign in once, and agents on every machine can use it. Disconnect signs them all out.")
+                .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+        }.listRowBackground(PanelsTheme.raised)
     }
 
     @ViewBuilder private var addService: some View {
@@ -158,7 +161,7 @@ struct LoginNotEndedNote: View {
     var body: some View {
         if store.connectionCatalog.loginNotEnded {
             Section {
-                Text("GitHub is disconnected here, but GitHub did not confirm that the login ended. Remove \"GitHub CLI\" [on GitHub](https://github.com/settings/applications).")
+                Text("GitHub is disconnected here, but GitHub did not confirm that the login ended. Remove \"GitHub CLI\" [on GitHub](https://github.com/settings/applications). That can also sign out gh in your own terminals.")
                     .font(.subheadline).foregroundStyle(PanelsTheme.muted)
             }.listRowBackground(PanelsTheme.raised)
         }

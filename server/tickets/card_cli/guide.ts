@@ -1,3 +1,5 @@
+import { BASIC_PARTS } from '../logic/proposal_parts/kinds.ts';
+
 /** What `panels structure schema` prints. An author reads only this before the first structure. */
 export const STRUCTURE_EXAMPLE = {
   structure: [
@@ -36,7 +38,7 @@ A structure with no design gets the standard look, which is good for most work.
 
 PART, in the order that the agent writes them:
   id         Short name, for example "reason". Letters, digits, "_" and "-".
-  kind       text | number | choice | table | images | file | html | items | anything | draft
+  kind       text | number | choice | table | images | file | html | items | anything
   label      What the reader sees above the part.
   guidance   One or two sentences for the agent: what goes here, and what makes it good.
   optional   true if the agent can leave the part out. An empty part takes no space on the card.
@@ -54,11 +56,6 @@ images become a row to swipe. html is any HTML from the agent, live in the card.
 Regular Staff, and it forgets what the reader did when the card
 closes, except the answers in a <form data-answers>, which go to the agent with the decision. It loads other files over https only, it sends no form,
 and a link in it opens another site only.
-draft is an email that the User sends from the proposal. Only the author of a Stage can ask for it, and not a card for one
-proposal. It is the last part of its Stage. Text, numbers, choices, tables,
-pictures, files and items can stand before it. html and anything cannot, also not inside items, because an answer on the
-card changes nothing in the email. Such a Stage has no design of its own, and only the User reviews it. The agent files the ID of an email that it
-saved with panels service draft.
 Two parts can have the same kind. Limits are for text that must stay short, not for all text.
 Example:
 ${JSON.stringify(STRUCTURE_EXAMPLE)}
@@ -68,8 +65,8 @@ THE STANDARD LOOK
   Items with pictures become cards to swipe. Items without pictures stand below each other. The first text of an item is its title.
   Neighbouring numbers and choices share one row. Each other part has its label above it.
 
-A Stage can also have "design": {"by": "worker"}. Then its Worker designs the card of each proposal, and brings parts if the
-Stage has none.
+A Stage with no structure and no design has no look of its own. Its Worker designs the card of each proposal that the User
+reviews, and brings the parts. "design": {"by": "worker"} asks for this whoever reviews, also on a Stage with parts.
 
 DESIGN 1, arrange the standard parts:
   {"layout": [ITEM, ...]}
@@ -91,16 +88,14 @@ DESIGN 2, draw the card yourself:
     {{number}}                              inside a row, picture or item: 1, 2, 3
     <part name="demo"></part>               a part in its standard look, for example an html part. Its label is not in it.
   The section of a table shows each column that has words, and each picture shows its caption. An alt text does not count.
-  Plain h1, h2, p, small, table, button, input and select already look like Regular Staff. Write them plain. Add CSS only for
-  what they cannot do. The card is the frame: put no box, border, band or shadow around your content or around a part,
+${BASIC_PARTS.replace(/^/gm, '  ')}
+  The card is the frame: put no box, border, band or shadow around your content or around a part,
   no outer padding and no page background. Give each kind of content its own size: one thing large, the text at 14px,
   labels in small. A large number always has its label above it: <small>Visitors each day</small><h1>1,240</h1>.
   Start everything at the left edge. Set widths only for columns, not for text, controls and tables. Parts beside each
   other have no space of their own, so give the columns a gap.
   Separate with space. A hairline is only for a list.
-  Colours, which follow light and dark: var(--strong) for what matters most, var(--text), var(--quiet), var(--line) for a
-  hairline, var(--fill) behind a chosen item, var(--good) and var(--bad) for a result, var(--series-1) to var(--series-4)
-  in a chart. A picture of a real thing, such as a shop sign, has its own colours. Set all of them.
+  A picture of a real thing, such as a shop sign, has its own colours. Set all of them.
   Make it work at 340 pixels wide, and use the space when it is 720 pixels wide.
   Scripts work. A mark cannot stand in a script or in onclick: put it in data-value="{{reason}}" and read that attribute
   there. Other files load over https only, and no form is sent. A link opens another site or a file on the card.
@@ -124,8 +119,8 @@ const TASTE = `WHAT MAKES A CARD GOOD
      without it.
   7. Put the proof beside the claim: the picture beside the change, the source beside the number.
   8. If the reader can choose, let them press the choice. Put <form data-answers> in the design with one button for each
-     option, for example {{#options}}<button name="Take" value="{{name}}">{{name}}</button>{{/options}}. Give the
-     buttons an edge of 1px var(--line), so that they look like buttons. Say what an approval without a press means.
+     option, for example {{#options}}<button name="Take" value="{{name}}">{{name}}</button>{{/options}}.
+     Say what an approval without a press means.
   Then look at each picture and ask: what do I see first, and is it the decision? What can go? Does the phone still
   have the same order? Correct the design until the answers are good. Two rounds are normal.`;
 

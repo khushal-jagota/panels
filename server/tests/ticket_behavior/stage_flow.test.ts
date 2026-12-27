@@ -673,6 +673,26 @@ function linked(world: World, ticket: string, text: string): string {
   );
 }
 
+/** What each filed proposal in the Worker's chat opens. */
+async function chat_lines(world: World, ticket: string) {
+  const { conversation_id } = await world.ticket(ticket);
+  const { body } = await world.owner.request(
+    'GET',
+    `/conversation/conversations/${conversation_id}/history?limit=100`,
+  );
+  const filed = body.events.filter((e: { kind: string }) => e.kind === 'proposal_filed');
+  return Promise.all(
+    filed.map(async ({ sequence }: { sequence: number }) => {
+      const line = await world.owner.request(
+        'GET',
+        `/tickets/${ticket}/workspace/filed-proposals/${conversation_id}/${sequence}`,
+      );
+      expect(line.status).toBe(200);
+      return line.body;
+    }),
+  );
+}
+
 // Risk: a later round changes what an old round shows, or a file that cannot be copied holds the
 // Ticket. Gap: no other test sends back a proposal that links to a file, or the same stage 3 times.
 async function each_round_keeps_its_text_files_and_note(world: World) {
@@ -695,9 +715,17 @@ async function each_round_keeps_its_text_files_and_note(world: World) {
     disk.full = false;
     expect((await world.ticket(ticket)).stage).toBe(`needs_what_changes_${index + 2}`);
   }
+  // The Worker files round 4 two times before a decision, with the same words.
+  write(world, ticket, 'artifacts/plan.md', 'Plan 4, first try');
+  expect((await world.worker(ticket).propose(ticket, text(4))).status).toBe(200);
   write(world, ticket, 'artifacts/plan.md', 'Plan 4');
   await world.work(ticket, text(4));
   await world.settle();
+  const waiting = (await world.owner.workspace(ticket)).body.pending_proposal;
+  expect((await chat_lines(world, ticket)).map((line) => line.proposal_id)).toEqual([
+    ...[null, null, null, null],
+    waiting.proposal_id,
+  ]);
   expect((await world.owner.approve(ticket)).status).toBe(200);
   await world.settle();
 
@@ -725,6 +753,22 @@ async function each_round_keeps_its_text_files_and_note(world: World) {
   );
   expect(decided.what_changes_3.sent_back.files_without_copy).toEqual(['artifacts/plan.md']);
   expect(decided.what_changes_4).toMatchObject({ display_label: 'Approved by User' });
+
+  // Each line in the chat opens the file of its own filing, or has no link.
+  const lines = await chat_lines(world, ticket);
+  const [first, second, third, replaced, newest] = lines.map((line) => line.value as string);
+  expect(linked(world, ticket, first!)).toBe('Plan 1');
+  expect(linked(world, ticket, second!)).toBe('Plan 2');
+  expect(second).toMatch(/ Gone$/);
+  expect([third, replaced]).toEqual(['Round 3. The plan', 'Round 4. The plan']);
+  expect(newest).toBe(`Round 4. [The plan](/files/tickets/${ticket}/artifacts/plan.md)`);
+  expect(lines.map((line) => line.files_without_copy)).toEqual([
+    [],
+    ['artifacts/gone.md'],
+    ['artifacts/plan.md'],
+    ['artifacts/plan.md'],
+    [],
+  ]);
 
   const refused = await world.owner.edit(ticket, {
     field_values: { what_changes: 'New.' },

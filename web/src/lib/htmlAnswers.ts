@@ -39,15 +39,17 @@ const written = (values: readonly string[]) => values.map((value) => value.trim(
 const oneLine = (text: string) => text.replace(/[\s\u0085]+/g, " ").trim();
 const indented = (text: string) => text.replace(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/g, "\n  ");
 
-/** One line for each answer. A field that the person emptied says so. */
-export function answerLines({ fields, initial, hidden }: PageAnswers): string[] {
+/** What goes from one page: its title, and each field with its words. A field that the person emptied says so. */
+export type GoingAnswers = { title: string; answers: { name: string; words: string }[] };
+export function goingAnswers({ title, fields, initial, hidden }: PageAnswers): GoingAnswers {
   const before = new Map(initial);
-  return fields.flatMap(([name, values]) => {
+  const answers = fields.flatMap(([name, values]) => {
     const words = written(values);
     if (!words.length && !written(before.get(name) ?? []).length) return [];
     if (hidden.includes(name) && JSON.stringify(values) === JSON.stringify(before.get(name))) return [];
-    return `- ${oneLine(name)}: ${indented(words.join(", ")) || "(empty)"}`;
+    return [{ name: oneLine(name), words: words.join(", ") || "(empty)" }];
   });
+  return { title: oneLine(title), answers };
 }
 
 /** What goes to the agent after this press, or null when the page says another answer than its button.
@@ -63,8 +65,8 @@ export const answersChanged = ({ fields, initial }: PageAnswers): boolean => JSO
 
 export function answersText(pages: readonly PageAnswers[]): string {
   return pages.flatMap((page) => {
-    const lines = answerLines(page);
-    const title = oneLine(page.title);
+    const { title, answers } = goingAnswers(page);
+    const lines = answers.map(({ name, words }) => `- ${name}: ${indented(words)}`);
     return lines.length ? `${title ? `Answers in “${title}”` : "Answers"}:\n${lines.join("\n")}` : [];
   }).join("\n\n");
 }
