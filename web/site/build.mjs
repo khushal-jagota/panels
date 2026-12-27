@@ -1,5 +1,5 @@
 /**
- * Writes the parts of `site/` that come from the app: the packages section, the packages page,
+ * Writes the parts of `site/` that come from the app: the packages section, the packages page, the performance review page,
  * the docs, the sitemap, the characters and the light colours of the app on the landing page. It also writes the content security policy, which names each inline script. With `--check` it writes nothing and fails if one of them is old.
  * `--preview FOLDER` writes a copy of the whole website there, with the held pages of the docs.
  */
@@ -92,7 +92,7 @@ function piece(text, pattern) {
   return found[0];
 }
 
-const [section_script, packages_script] = [await script("landing.ts"), await script("packages.ts")];
+const [section_script, packages_script, review_script] = [await script("landing.ts"), await script("packages.ts"), await script("review.ts")];
 const shared = tokens() + read("shared.css");
 const SECTION = /<!-- packages section, built by web\/site\/build\.mjs -->[^]*<!-- end of packages section -->/;
 const landing = readFileSync(resolve(site, "index.html"), "utf8");
@@ -111,6 +111,9 @@ const parts = {
   script: packages_script,
 };
 files.set("packages.html", read("packages.html").replace(/{{(\w+)}}/g, (_, name) => parts[name]));
+/** @type {Record<string, string>} */
+const review_parts = { ...parts, style: piece(landing, /(?<=<style>)[^]*?(?=<\/style>)/) + tokens() + read("review.css"), script: review_script };
+files.set("review.html", read("review.html").replace(/{{(\w+)}}/g, (_, name) => review_parts[name]));
 
 /** Every page of the docs uses these files, so a visitor loads them one time. */
 const pages = docs(!!preview), font = /url\(data:font\/woff2;base64,([^)]+)\)/, logo = /src="data:image\/webp;base64,([^"]+)"/;
