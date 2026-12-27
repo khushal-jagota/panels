@@ -9,6 +9,8 @@ import { cachedImport, importSettled } from "./lazyViews";
 import { navigationWindow } from "./navigation/presentation";
 import type { NavigationApplication } from "./navigation/application.svelte";
 import type { ViewOwner, ViewWindowRequest } from "./navigation/contracts";
+import { groupsLeft } from "./groupsLeft";
+import { choicesOn } from "./keptPage.svelte";
 import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardWindow } from "./ticketsCard";
 import type { WorkItemTicketGroupKey } from "./workItemPresentation";
 import { whatTheAddressOpens, type WorkspaceAddress, type WorkspaceOpening } from "./workspaceAddress";
@@ -50,13 +52,15 @@ function warmArtifacts(kind: "ticket" | "manager", id: string): void {
 function ticketsCardWindows(navigation: NavigationApplication, owner: ViewOwner): { ready: boolean; next: ViewWindowRequest[] } {
   const effective = navigation.selectors.effective;
   const view = effective ? navigation.presentationFor(effective) : undefined;
+  const chosen = groupsLeft(view, owner);
+  const starts = (choicesOn(owner.kind === "chief" ? "chief" : `${owner.kind}:${owner.id}`).get("group-starts") ?? {}) as Record<string, number>;
   const groups: { key: WorkItemTicketGroupKey; filter: ViewWindowRequest["child_filter"]; group: ViewWindowRequest["group"] }[] = [
     ...TICKETS_CARD_ACTIVE_GROUPS.map(({ key }) => ({ key, filter: "active" as const, group: key })),
     { key: "backlog", filter: "backlogged", group: "all" }, { key: "done", filter: "done", group: "all" }];
   const windows = groups.map((group) => ({ ...group, window: navigationWindow(view, "children", owner, group.filter, group.group) }));
   const answered = windows.every(({ key, window }) => window !== undefined
-    && (!ticketsCardGroupOpen(key, {}) || window.total === 0 || window.request.limit > 0));
-  return { ready: answered, next: windows.map(({ key, window }) => ticketsCardWindow(owner, key, window?.total ?? 0, ticketsCardGroupOpen(key, {}))) };
+    && (!ticketsCardGroupOpen(key, chosen) || window.total === 0 || window.request.limit > 0));
+  return { ready: answered, next: windows.map(({ key, window }) => ticketsCardWindow(owner, key, window?.total ?? 0, ticketsCardGroupOpen(key, chosen), starts[key])) };
 }
 
 const settled = (): PageReads => ({ ready: true, done: Promise.resolve(), cancel: () => {} });

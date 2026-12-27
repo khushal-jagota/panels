@@ -105,6 +105,11 @@ enum TicketResources {
     static func field(_ id: String, _ field: String) -> ResourceRegistration<TicketFieldBody> {
         ResourceRegistration(key: "/api/tickets/\(id)/workspace/fields/\(field)")
     }
+    /// Its line in a chat. The answer has no revision.
+    static func filedProposal(_ line: FiledProposal) -> ResourceRegistration<FiledProposalBody> {
+        ResourceRegistration(key: "/api/tickets/\(line.ticketID)/workspace/filed-proposals/\(line.conversationID)/\(line.sequence)",
+                             versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+    }
     static func manifest(_ type: String) -> ResourceRegistration<TicketWorkerTypes> {
         ResourceRegistration(key: "/api/worker-types/\(type)/manifest")
     }

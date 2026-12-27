@@ -24,6 +24,8 @@ import {
   HELD_BY_SETTLEMENT,
   forget_notification_subject,
 } from '../notifications/attention.ts';
+import { connection_waits } from '../connections/waiting.ts';
+import { mark_changed } from '../conversation/publication/persistence.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { hand_over_sources } from '../measure_sources/responsibility.ts';
 import { revoke_agents } from '../executor/data/agent_revocation.ts';
@@ -435,6 +437,7 @@ export function archive_manager_rows(
   const conversation_id = manager_conversation_id(tx, id);
   if (conversation_id !== null) keep_waiting_messages(tx, conversation_id, { kind: 'manager', id });
   tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
+  publish_waiting_sign_ins(tx, id);
   apply(tx, 'manager_archive_changed', id, { archived: true, now });
   return read_manager(tx, id).item;
 }
@@ -454,6 +457,7 @@ export function restore_manager(
     id,
   ]);
   resume_schedules(tx, id, options.now, 'archived');
+  publish_waiting_sign_ins(tx, id);
   apply(tx, 'manager_archive_changed', id, { archived: false, now: options.now });
   return read_manager(tx, id).item;
 }
@@ -490,6 +494,18 @@ export function delete_manager_rows(
   forget_notification_subject(tx, 'manager', id);
   return { manager_id: id, title: item.title };
 }
+/** A settled Manager and its Tickets have no row in Review, so a sign-in there goes to another chat. */
+function publish_waiting_sign_ins(tx: TransactionSql, id: string): void {
+  const chats = tx
+    .all<{ conversation_id: string }>(
+      `SELECT conversation_id FROM tickets WHERE manager_id=? AND conversation_id IS NOT NULL
+      UNION SELECT conversation_id FROM agents WHERE agent_key=? AND conversation_id IS NOT NULL`,
+      [id, manager_agent_key(id)],
+    )
+    .map(({ conversation_id }) => conversation_id);
+  for (const [conversation_id, { sign_ins }] of connection_waits(tx, chats))
+    if (sign_ins.length > 0) mark_changed(tx, conversation_id);
+}
 export function set_manager_settled(
   tx: TransactionSql,
   id: string,
@@ -511,6 +527,7 @@ export function set_manager_settled(
     id,
   ]);
   if (manager.settled !== options.settled) {
+    publish_waiting_sign_ins(tx, id);
     if (options.settled) pause_schedules(tx, id, 'settled');
     else resume_schedules(tx, id, now, 'settled');
     for (const ticket of tx.all<{ id: string }>(

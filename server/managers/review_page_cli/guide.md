@@ -98,5 +98,6 @@ Panels draws the text box over this element. Its place, width, background and co
 
 ## The design
 
-- Use the colors of Panels, so that the page is right in light and dark: `--strong`, `--text`, `--quiet`, `--line`, `--fill`, `--page`, `--accent`, `--good`, `--bad`. The background is the page of Panels until you set one.
+- Use the colors of Panels, so that the page is right in light and dark: `--strong`, `--text`, `--quiet`, `--line`, `--fill`, `--field`, `--on-strong` (words on `--strong`), `--page`, `--good`, `--bad`. The background is the page of Panels until you set one.
+- Plain buttons, fields, folds (`<details>`) and tables already have the look of Panels. `class="main"`, `class="quiet"` and `class="danger"` are the other buttons. `panels structure schema` lists all of these parts.
 - The page cannot load from the internet. Pictures that stand next to the HTML file go with it.

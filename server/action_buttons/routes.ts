@@ -72,6 +72,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         if (action.ask !== undefined && !said)
           throw new PlannerError('validation', `${action.ask}: the answer is missing.`);
         return presses.run(
+          database,
           press_id,
           JSON.stringify([holder.id, action, said]),
           clock.nowUnix(),

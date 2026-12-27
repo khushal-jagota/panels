@@ -1,8 +1,8 @@
 <script lang="ts">
   import SkeletonRegion from "./SkeletonRegion.svelte";
   import { tick, untrack } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
   import { createQuery } from '@tanstack/svelte-query';
+  import { kept } from '../lib/keptPage.svelte';
   import { jsonQuery } from '../lib/queryCatalogue';
   import { CATALOG_PAGE_SIZE, CATALOG_ROW_HEIGHT } from '../lib/catalogs/config';
   import { createLongList, holdTopRow } from '../lib/longList/longList';
@@ -18,9 +18,11 @@
     observeRoot?: (revision: string) => void;
     onFolderChange: () => void;
   } = $props();
-  let requestedPage = $state({ identity: "", offset: 0 });
+  const part = untrack(() => `files:${directory}`);
+  const requested = kept(`${part}:page`, { identity: "", offset: 0 });
+  const top = kept(`${part}:top`, 0);
   const identity = $derived(`${owner.kind}/${owner.id}/${directory}`);
-  const offset = $derived(requestedPage.identity === identity ? requestedPage.offset : 0);
+  const offset = $derived(requested.value.identity === identity ? requested.value.offset : 0);
   let revision: string | undefined;
   let heldPage = $state<{ identity: string; page: ArtifactDirectoryPage }>();
   const displayed = $derived(heldPage?.identity === identity ? heldPage.page : undefined);
@@ -29,15 +31,19 @@
   const paged = $derived(total > (displayed?.entries.length ?? 0));
   let viewport = $state<HTMLDivElement | null>(null);
   let waiting = $state(false);
-  const openFolders = new SvelteSet<string>();
+  const openFolders = kept<readonly string[]>(`${part}:folders`, []);
   function toggleFolder(path:string) {
-    if (openFolders.has(path)) {
-      openFolders.delete(path);
+    if (openFolders.value.includes(path)) {
+      openFolders.value = openFolders.value.filter((open) => open !== path);
       if (preview?.startsWith("managed:" + path + "/")) preview = null;
     }
-    else { if(openFolders.size>=64) openFolders.delete(openFolders.values().next().value!); openFolders.add(path); }
+    else openFolders.value = [...openFolders.value.slice(-63), path];
   }
+  /** A file that was open as the person left does not move the page. */
+  let pressed = false;
   function reveal(node: HTMLElement) {
+    if (!pressed) return;
+    pressed = false;
     const observer = new ResizeObserver(() => {
       if (node.classList.contains("prose") && !node.textContent?.trim()) return;
       node.scrollIntoView({block:"nearest"});
@@ -49,6 +55,12 @@
   const page = createQuery(() => jsonQuery<ArtifactDirectoryPage>(
     ['artifact-catalog',owner.kind,owner.id,directory,offset],
     `/api/artifact-catalog/${owner.kind}/${encodeURIComponent(owner.id)}?directory=${encodeURIComponent(directory)}&offset=${offset}&limit=${CATALOG_PAGE_SIZE}`));
+  let returned = false;
+  function returnToTop(): void {
+    if (returned || !displayed || !viewport) return;
+    returned = true;
+    viewport.scrollTop = top.value;
+  }
   // An open folder or file stands under its row, and belongs to it.
   const rowNodes = () => [...(viewport?.querySelectorAll<HTMLElement>(':scope > .skeleton-region > .skeleton-content > [data-artifact-page] > *') ?? [])]
     .filter((node) => node.matches('.page-line, .file-row, .root'));
@@ -57,7 +69,7 @@
   $effect(() => {
     if (!viewport) return;
     list = createLongList(viewport, rowNodes, () => displayed ? { first: displayedOffset, count: displayed.entries.length, limit: CATALOG_PAGE_SIZE, total,
-      rowHeight: CATALOG_ROW_HEIGHT, answered: displayedOffset, ask: (start) => { requestedPage = { identity, offset: start }; } } : null, (value) => { waiting = value; });
+      rowHeight: CATALOG_ROW_HEIGHT, answered: displayedOffset, ask: (start) => { requested.value = { identity, offset: start }; } } : null, (value) => { waiting = value; });
     return () => list?.destroy();
   });
   $effect.pre(() => {
@@ -67,7 +79,7 @@
   $effect(() => {
     displayed;
     // The gaps are drawn after the rows, so the place is right only when the whole change is drawn.
-    void tick().then(() => { release?.(); release = undefined; list?.look(); });
+    void tick().then(() => { returnToTop(); release?.(); release = undefined; list?.look(); });
   });
   $effect(() => {
     if (!page.data) return;
@@ -75,10 +87,10 @@
     else if (revision !== undefined && revision !== page.data.revision) onFolderChange();
     revision = page.data.revision;
     heldPage = { identity, page: page.data };
-    if (offset >= page.data.total && offset > 0) requestedPage = { identity, offset: Math.max(0,Math.floor((page.data.total-1)/CATALOG_PAGE_SIZE)*CATALOG_PAGE_SIZE) };
+    if (offset >= page.data.total && offset > 0) requested.value = { identity, offset: Math.max(0,Math.floor((page.data.total-1)/CATALOG_PAGE_SIZE)*CATALOG_PAGE_SIZE) };
   });
 </script>
-<div class="artifact-catalog-window" bind:this={viewport} tabindex="-1" style:max-height={!paged ? undefined : directory ? '240px' : '360px'}>
+<div class="artifact-catalog-window" bind:this={viewport} onscroll={(event) => { if (returned) top.value = event.currentTarget.scrollTop; }} tabindex="-1" style:max-height={!paged ? undefined : directory ? '240px' : '360px'}>
   <LongListGap rows={displayedOffset} rowHeight={CATALOG_ROW_HEIGHT} failed={waiting && page.isError} onretry={() => page.refetch()} />
   {#if page.error && !displayed}<p role="status">Files could not load. <button onclick={() => page.refetch()}>Retry</button></p>{/if}
   <SkeletonRegion shape="rows" loading={page.isFetching && !displayed} loadingText="Loading files…">
@@ -91,7 +103,7 @@
         <PagedArtifacts {owner} directory={item.directory} {onFolderChange} bind:preview />
       </div>
     {:else if item.directory}
-      {@const expanded = openFolders.has(item.directory)}
+      {@const expanded = openFolders.value.includes(item.directory)}
       <button class="page-line folder disclosure-row" type="button" aria-expanded={expanded}
         data-artifact-folder={item.path} onclick={() => toggleFolder(item.directory!)}>
         <PageIcon name={expanded ? "folderOpen" : "folder"} />
@@ -106,7 +118,7 @@
       <div class="file-row" class:expanded>
         <button type="button" class="page-line file disclosure-row" data-artifact-chip={item.path}
           aria-expanded={expanded} aria-label={item.label + ext}
-          onclick={() => preview = expanded ? null : item.key}>
+          onclick={() => { pressed = !expanded; preview = expanded ? null : item.key; }}>
           <PageIcon name={item.kind === 'html' ? 'html' : item.kind === 'csv' ? 'csv' : 'file'} />
           <span class="page-name"><span class="stem">{item.label}</span><span class="page-meta ext">{ext}</span></span>
           {#if !expanded}<span class="eye"><PageIcon name="eye" /></span>{/if}

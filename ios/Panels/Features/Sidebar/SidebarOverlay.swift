@@ -361,11 +361,15 @@ extension EnvironmentValues {
 struct AfterSidebarClose<Content: View>: View {
     @Environment(\.sidebarPageArriving) private var arriving
     @State private var mounted = false
+    /// The height that stays free for the content, so that a page keeps its scroll position.
+    var room: CGFloat = 0
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         if mounted || !arriving {
             content().onAppear { mounted = true }
+        } else if room > 0 {
+            Color.clear.frame(height: room)
         }
     }
 }
