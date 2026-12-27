@@ -409,6 +409,7 @@ export interface ConversationRecordStore {
   advance_owner_read_through_sequence(
     conversation_id: string,
     through_sequence: number,
+    finished_sequences?: readonly number[],
   ): ConversationRecord | null;
   idle_compaction_refusal(conversation_id: string): string | null;
   open_turn_holds_only_memory_notices(conversation_id: string): boolean;

@@ -53,9 +53,8 @@ export function read_conversation_state(
     [conversation_id],
   );
   if (record === undefined) return null;
-  const waiting = shown_of_each_kind(
-    current_attention(sql, [conversation_id]).get(conversation_id),
-  );
+  const attention = current_attention(sql, [conversation_id]).get(conversation_id);
+  const waiting = shown_of_each_kind(attention);
   const permission = waiting.permission && read_question(sql, conversation_id, waiting.permission);
   const user_input = waiting.user_input && read_question(sql, conversation_id, waiting.user_input);
   return {
@@ -106,6 +105,10 @@ export function read_conversation_state(
             questions: user_input.questions,
           }
         : null,
+    /** Every open question, oldest first. The two fields above hold only the newest of each kind. */
+    open_questions: (attention?.open_questions ?? []).map((question) =>
+      read_question(sql, conversation_id, question),
+    ),
   };
 }
 
@@ -169,14 +172,14 @@ export function read_unanswered_messages(
     .map((row) => owner_message(sql, input.conversation_id, row, client));
 }
 
-/** The messages to the User after the User's read mark, oldest first. */
+/** The messages to the User that the User did not finish, oldest first. */
 export function read_unread_messages(
   sql: ReadSql,
   input: { conversation_id: string },
   client: ClientIdentity | null = null,
 ) {
-  const mark = sql.get<{ owner_read_through_sequence: number }>(
-    'SELECT owner_read_through_sequence FROM conversations WHERE conversation_id=?',
+  const mark = sql.get<{ owner_read_through_sequence: number; owner_finished_sequences: string }>(
+    'SELECT owner_read_through_sequence,owner_finished_sequences FROM conversations WHERE conversation_id=?',
     [input.conversation_id],
   );
   if (mark === undefined) return null;
@@ -185,8 +188,8 @@ export function read_unread_messages(
     messages: sql
       .all<OwnerMessageRow>(
         "SELECT sequence,payload FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' " +
-          'AND sequence>? ORDER BY sequence',
-        [input.conversation_id, mark.owner_read_through_sequence],
+          'AND sequence>? AND sequence NOT IN (SELECT value FROM json_each(?)) ORDER BY sequence',
+        [input.conversation_id, mark.owner_read_through_sequence, mark.owner_finished_sequences],
       )
       .map((row) => owner_message(sql, input.conversation_id, row, client)),
   };

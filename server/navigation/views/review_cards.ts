@@ -1,5 +1,5 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
-import type { PendingAsk } from '../../shared/navigation.ts';
+import type { PendingAsk, WaitingAsk } from '../../shared/navigation.ts';
 import type {
   ReviewPlace,
   ReviewSkipEntry,
@@ -11,7 +11,6 @@ import { read_claims_card } from '../../review_skips/claims.ts';
 import { read_review_places, read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
 import { read_supervisor } from '../../managers/data.ts';
-import { orderedReviewCards } from '../logic/review_cards.ts';
 import { NavigationUnavailable } from '../logic/errors.ts';
 import { VIEW_CONFIG } from './configuration.ts';
 import type { Fact } from './contracts.ts';
@@ -19,6 +18,7 @@ import { eligibleForOwnerReview, projectRecap, sectionKey } from './logic.ts';
 import { askWaitingSince } from './projection.ts';
 import { continuity } from './read.ts';
 import {
+  canonicalReviewAddress,
   messageWaitingSince,
   parentManagerSettled,
   record,
@@ -26,6 +26,7 @@ import {
 } from './review.ts';
 import type {
   ReviewQueueAsk,
+  ReviewQueueCard,
   ReviewQueueCounts,
   ReviewQueueEntry,
   ReviewQueueMessage,
@@ -35,6 +36,7 @@ import type {
 
 export type {
   ReviewQueueAsk,
+  ReviewQueueCard,
   ReviewQueueCounts,
   ReviewQueueEntry,
   ReviewQueueMessage,
@@ -84,6 +86,87 @@ function isPartSkipped(skip: ReviewSkipEntry | undefined, partMark: ReviewSkipMa
   return skip !== undefined && !shows_newer(skip.marks, partMark);
 }
 
+const waitingMessages = (conversation: Fact): { sequence: number; created_at: number }[] =>
+  conversation.waiting_messages ?? [];
+
+function messageCards(
+  message: ReviewQueueMessage,
+  conversation: Fact,
+  skip: ReviewSkipEntry | undefined,
+): ReviewQueueCard[] {
+  const { conversation_id, address_id } = message;
+  return waitingMessages(conversation).map(({ sequence, created_at }) => {
+    const skip_mark = { ...EMPTY_MARKS, messages: { [conversation_id]: sequence } };
+    return {
+      kind: 'message',
+      identity: `message:${conversation_id}:${sequence}`,
+      conversation_id,
+      address_id,
+      sequence,
+      waiting_since: created_at,
+      skipped: isPartSkipped(skip, skip_mark),
+      skip_mark,
+    };
+  });
+}
+
+function askCards(
+  sql: ReadSql,
+  { conversation_id, address_id }: ReviewQueueAsk,
+  conversation: Fact | null,
+  skip: ReviewSkipEntry | undefined,
+): ReviewQueueCard[] {
+  const asks: WaitingAsk[] = conversation?.waiting_asks ?? [];
+  return asks.map((ask) => {
+    const skip_mark = { ...EMPTY_MARKS, asks: { [ask.identity]: ask.created_at } };
+    return {
+      kind: 'ask',
+      identity: `ask:${ask.identity}`,
+      conversation_id,
+      address_id,
+      ask_kind: ask.kind,
+      request_id: ask.request_id,
+      pending_ask: ask.body,
+      also_waiting: ask.also_waiting.flatMap((id) => ownerTitle(sql, id) ?? []),
+      waiting_since: ask.created_at,
+      skipped: isPartSkipped(skip, skip_mark),
+      skip_mark,
+    };
+  });
+}
+
+function proposalCard(proposal: ReviewQueueProposal): ReviewQueueCard {
+  const { ticket_id, field, proposal_field, proposal_id, waiting_since, skipped, skip_mark } =
+    proposal;
+  return {
+    kind: 'proposal',
+    identity: `proposal:${proposal.identity}`,
+    ticket_id,
+    field,
+    proposal_field,
+    proposal_id,
+    waiting_since,
+    skipped,
+    skip_mark,
+  };
+}
+
+function ownerTitle(sql: ReadSql, conversation_id: string): string | null {
+  const address_id = canonicalReviewAddress(sql, conversation_id);
+  const address = address_id === null ? null : record(sql, ['address', address_id]);
+  const owner = address && record(sql, [address.owner_kind, address.owner_id]);
+  return owner ? String(owner.title ?? owner.label ?? '') : null;
+}
+
+function wholeEntry(cards: ReviewQueueCard[]) {
+  return {
+    skipped: cards.every((card) => card.skipped),
+    skip_mark: combinedMark(cards.map((card) => card.skip_mark)),
+    // A stable sort, so a message stays above an ask of the same second.
+    cards: cards.sort((a, b) => a.waiting_since - b.waiting_since),
+  };
+}
+
 // Clients merge skips by map key, so two asks in one conversation need distinct keys even with
 // equal timestamps.
 function askMark(conversation: Fact | null, id: string, raised: number): ReviewSkipMarks {
@@ -117,6 +200,7 @@ function buildEntry(
 ): ReviewQueueEntry | null {
   const value = record(sql, [kind, id]);
   if (value === null) throw new NavigationUnavailable('review member record is absent');
+  const cards: ReviewQueueCard[] = [];
 
   if (kind === 'ticket') {
     const skip = skips.get(`ticket:${id}`);
@@ -151,10 +235,7 @@ function buildEntry(
     const item = ticketReviewMessage(sql, id, value);
     if (item) {
       const { conversation } = item;
-      const latest_sequence =
-        typeof conversation.latest_owner_message_sequence === 'number'
-          ? conversation.latest_owner_message_sequence
-          : null;
+      const latest_sequence = waitingMessages(conversation).at(-1)?.sequence ?? null;
       const skip_mark: ReviewSkipMarks = {
         proposal: null,
         messages: { [item.conversation_id]: latest_sequence },
@@ -174,7 +255,9 @@ function buildEntry(
         skipped: isPartSkipped(skip, skip_mark),
         skip_mark,
       });
+      cards.push(...messageCards(messages[0]!, conversation, skip));
     }
+    if (proposal) cards.push(proposalCard(proposal));
 
     let ask: ReviewQueueAsk | null = null;
     const askWaiting = askWaitingSince(sql, 'ticket', value, value.conversation_id);
@@ -194,23 +277,9 @@ function buildEntry(
         skipped: isPartSkipped(skip, skip_mark),
         skip_mark,
       };
+      cards.push(...askCards(sql, ask, conversation, skip));
     }
-
-    const partMarks: ReviewSkipMarks[] = [];
-    const partSkipped: boolean[] = [];
-    if (proposal) {
-      partMarks.push(proposal.skip_mark);
-      partSkipped.push(proposal.skipped);
-    }
-    for (const message of messages) {
-      partMarks.push(message.skip_mark);
-      partSkipped.push(message.skipped);
-    }
-    if (ask) {
-      partMarks.push(ask.skip_mark);
-      partSkipped.push(ask.skipped);
-    }
-    if (!partMarks.length) return null;
+    if (!cards.length) return null;
 
     return {
       kind: 'ticket',
@@ -222,8 +291,7 @@ function buildEntry(
       project_id: typeof value.project_id === 'string' ? value.project_id : null,
       waiting_since: rank,
       place: null,
-      skipped: partSkipped.every(Boolean),
-      skip_mark: combinedMark(partMarks),
+      ...wholeEntry(cards),
       proposal,
       messages,
       ask,
@@ -244,10 +312,7 @@ function buildEntry(
   let message: ReviewQueueMessage | null = null;
   const messageTime = messageWaitingSince(conversation);
   if (messageTime !== null) {
-    const latest_sequence =
-      typeof conversation.latest_owner_message_sequence === 'number'
-        ? conversation.latest_owner_message_sequence
-        : null;
+    const latest_sequence = waitingMessages(conversation).at(-1)?.sequence ?? null;
     const skip_mark: ReviewSkipMarks = {
       proposal: null,
       messages: { [conversationId]: latest_sequence },
@@ -267,6 +332,7 @@ function buildEntry(
       skipped: isPartSkipped(skip, skip_mark),
       skip_mark,
     };
+    cards.push(...messageCards(message, conversation, skip));
   }
 
   let ask: ReviewQueueAsk | null = null;
@@ -285,19 +351,10 @@ function buildEntry(
       skipped: isPartSkipped(skip, skip_mark),
       skip_mark,
     };
+    cards.push(...askCards(sql, ask, conversation, skip));
   }
 
-  const partMarks: ReviewSkipMarks[] = [];
-  const partSkipped: boolean[] = [];
-  if (message) {
-    partMarks.push(message.skip_mark);
-    partSkipped.push(message.skipped);
-  }
-  if (ask) {
-    partMarks.push(ask.skip_mark);
-    partSkipped.push(ask.skipped);
-  }
-  if (!partMarks.length) return null;
+  if (!cards.length) return null;
 
   return {
     kind: 'conversation',
@@ -308,10 +365,10 @@ function buildEntry(
     project_id:
       ownerKind === 'manager' && typeof owner.project_id === 'string' ? owner.project_id : null,
     title,
+    recap,
     waiting_since: rank,
     place: null,
-    skipped: partSkipped.every(Boolean),
-    skip_mark: combinedMark(partMarks),
+    ...wholeEntry(cards),
     message,
     ask,
   };
@@ -355,41 +412,12 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
       const held = places.get(`${entry.kind}:${entry.id}`);
       if (held && keepsPlace(entry, held)) entry.place = held.place;
       entries.push(entry);
-      if (entry.kind === 'ticket') {
-        if (entry.skipped) counts.skipped_entries += 1;
-        else counts.new_entries += 1;
-        if (entry.proposal) {
-          if (entry.proposal.skipped) counts.skipped_cards += 1;
-          else counts.new_cards += 1;
-        }
-        for (const message of entry.messages) {
-          if (message.skipped) counts.skipped_cards += 1;
-          else counts.new_cards += 1;
-        }
-        if (entry.ask) {
-          if (entry.ask.skipped) counts.skipped_cards += 1;
-          else counts.new_cards += 1;
-        }
-      } else {
-        if (entry.message) {
-          if (entry.message.skipped) {
-            counts.skipped_entries += 1;
-            counts.skipped_cards += 1;
-          } else {
-            counts.new_entries += 1;
-            counts.new_cards += 1;
-          }
-        }
-        if (entry.ask) {
-          if (entry.ask.skipped) {
-            counts.skipped_entries += 1;
-            counts.skipped_cards += 1;
-          } else {
-            counts.new_entries += 1;
-            counts.new_cards += 1;
-          }
-        }
-      }
+      counts[entry.skipped ? 'skipped_entries' : 'new_entries'] += 1;
+      const parts =
+        entry.kind === 'ticket'
+          ? [entry.proposal, ...entry.messages, entry.ask]
+          : [entry.message, entry.ask];
+      for (const part of parts) if (part) counts[part.skipped ? 'skipped_cards' : 'new_cards'] += 1;
     }
     entries.sort(
       (a, b) => (a.place ?? Number.MAX_SAFE_INTEGER) - (b.place ?? Number.MAX_SAFE_INTEGER),
@@ -424,41 +452,17 @@ export function review_body(sql: ReadSql): ReviewBody {
   const queue = read_review_queue(sql);
   if (!queue.available)
     return { available: false, total: null, skipped: null, cards: [], claims: null };
-  const cards: ReviewCard[] = orderedReviewCards(queue.entries).map(
-    ({ kind, place, part: entry }) => {
-      const placed = place !== null;
-      const waiting_since =
-        entry.waiting_since === Number.MAX_SAFE_INTEGER ? null : entry.waiting_since;
-      if (kind === 'ticket') {
-        const waits: ReviewWait[] = [];
-        if (entry.proposal) waits.push('proposal');
-        if (entry.messages.length) waits.push('message');
-        if (entry.ask) waits.push('question');
-        return {
-          kind: 'ticket',
-          id: entry.id,
-          title: entry.title,
-          waits,
-          skipped: entry.skipped,
-          placed,
-          stage: entry.stage,
-          waiting_since,
-          conversation_id: null,
-        };
-      }
-      return {
-        kind: entry.owner_kind,
-        id: entry.owner_id,
-        title: entry.title,
-        waits: [kind === 'message' ? 'message' : 'question'],
-        skipped: entry.skipped,
-        placed,
-        stage: null,
-        waiting_since,
-        conversation_id: entry.conversation_id,
-      };
-    },
-  );
+  const cards = queue.entries.map((entry): ReviewCard => ({
+    kind: entry.kind === 'ticket' ? 'ticket' : entry.owner_kind,
+    id: entry.kind === 'ticket' ? entry.id : entry.owner_id,
+    title: entry.title,
+    waits: [...new Set(entry.cards.map(({ kind }) => (kind === 'ask' ? 'question' : kind)))],
+    skipped: entry.skipped,
+    placed: entry.place !== null,
+    stage: entry.kind === 'ticket' ? entry.stage : null,
+    waiting_since: entry.waiting_since === Number.MAX_SAFE_INTEGER ? null : entry.waiting_since,
+    conversation_id: entry.kind === 'ticket' ? null : entry.id,
+  }));
   const skipped = cards.filter((card) => card.skipped).length;
   return { available: true, total: cards.length, skipped, cards, claims: queue.claims };
 }
