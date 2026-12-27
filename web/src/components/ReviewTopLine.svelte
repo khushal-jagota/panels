@@ -17,7 +17,7 @@
 
   let { controls: actions, card: given }: {
     controls?: Snippet;
-    card?: { item: NavigationReviewItem; onSkip: () => void; skipDisabled: boolean; openDisabled?: boolean };
+    card?: { item: NavigationReviewItem; onSkip: () => void; skipDisabled: boolean; openDisabled?: boolean; menu?: PageMenuEntry[] };
   } = $props();
   // The Stage draws the buttons outside the card, so they can read the card after its item is gone.
   const card = $derived(given?.item ? { ...given, href: reviewItemHref(given.item) } : null);
@@ -26,11 +26,11 @@
   const pass = getContext<ReviewPassContext | undefined>(REVIEW_PASS_CONTEXT);
   const action = $derived(pass?.action() ?? null);
   const refresh = $derived(pass?.refresh() ?? null);
-  const ticket = $derived(card?.item.review_item_type === "ticket");
+  const ticket = $derived(card?.item.review_item_type === "page" && card.item.owner_kind === "ticket");
   const openLabel = $derived(ticket ? "Open task" : "Open conversation");
   let cleanupNote = $state<string | null>(null);
   let error = $state<unknown>(null);
-  const archiveError = $derived(card && card.item.review_item_type !== "ticket" && card.item.review_item_type !== "claims" && card.item.owner_kind === "manager"
+  const archiveError = $derived(card?.item.review_item_type === "page" && card.item.owner_kind === "manager"
     ? archiveFailures.get(card.item.owner_id) : undefined);
 
   // PageLine lifts them in the wide layout.
@@ -57,6 +57,7 @@
       const { href } = card;
       rows.push({ id: "open", label: openLabel, disabled: card.openDisabled, run: () => { location.hash = href; } });
     }
+    rows.push(...card?.menu ?? []);
     return rows;
   });
 </script>

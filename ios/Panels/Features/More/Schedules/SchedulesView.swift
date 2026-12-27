@@ -134,13 +134,15 @@ private struct ScheduleRow: View {
             }
             if let change {
                 let identifier = change.kind == "script" ? "watch-script-" + change.id : change.rowID
-                Button("Edit") {
-                    editor.resetError()
-                    minutes = change.everyMinutes.map { String($0) } ?? ""
-                    draft = change
+                if change.canEditTime {
+                    Button("Edit") {
+                        editor.resetError()
+                        minutes = change.everyMinutes.map { String($0) } ?? ""
+                        draft = change
+                    }
+                    .accessibilityLabel("Edit " + title)
+                    .accessibilityIdentifier(identifier + ".edit")
                 }
-                .accessibilityLabel("Edit " + title)
-                .accessibilityIdentifier(identifier + ".edit")
                 if let askDelete {
                     Button("Delete…", action: askDelete)
                         .foregroundStyle(PanelsTheme.error)
@@ -218,7 +220,7 @@ private struct ScriptRow: View {
         else {
             ScheduleRow(title: script.name, tag: "Script", description: script.line(), broken: script.broken != nil,
                         details: script.details(), problem: nil, on: script.on, change: script.change,
-                        zone: script.timing?.zone, editor: editor, askDelete: script.on ? nil : { asking = true })
+                        zone: script.schedule?.zone, editor: editor, askDelete: script.on ? nil : { asking = true })
         }
     }
 
