@@ -32,6 +32,7 @@ import { read_definition } from '../../worker_types/store.ts';
 import type { AgentWork } from '../agents/agents.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
+import { WorkingTextStore } from '../working_text/store.ts';
 import { TAKEN_BACK } from './taken_back.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
@@ -76,6 +77,8 @@ function learning_with(
   const origins = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
   const asked: Asked[] = [];
+  /** What the writer of the text for Managers says. */
+  let working_text = '';
   rmSync(new MemoryFolder(fixture_path(database)).pages_before_agent, { force: true });
   let now = START;
 
@@ -174,6 +177,8 @@ function learning_with(
         }));
         return { text: JSON.stringify({ things }), input_tokens: 1, output_tokens: 1 };
       }
+      if (work.text.startsWith('You write a short text about how'))
+        return { text: JSON.stringify({ text: working_text }), input_tokens: 1, output_tokens: 1 };
       if (work.text.includes('starts with {"slowed":') && !work.text.includes('Tool list'))
         throw new Error('No slowdown reading');
       if (!reads_writers) asked.push(work);
@@ -205,9 +210,11 @@ function learning_with(
 
     check_links: async () => missing_links,
   } as unknown as MemoryService;
+  const texts = new WorkingTextStore(database, () => new Date(now * 1000));
   const make = () =>
     new Learning({
       database,
+      working_text: texts,
       db_path: fixture_path(database),
       memory,
       now: () => new Date(now * 1000),
@@ -232,6 +239,8 @@ function learning_with(
     heldPages,
     origins,
     asked,
+    texts,
+    write_for_managers: (text: string) => void (working_text = text),
     learning,
     not_used: () => learning.not_used(),
     options: () => ({ now, database_parent: dirname(fixture_path(database)) }),
@@ -1300,7 +1309,7 @@ test('later words, and work from after a restored copy, are read once, in one no
 test('learned guidance waits for the User, keeps what they locked, and reads their edits', async () => {
   const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };
   let while_it_writes = () => {};
-  const { database, pages, asked, work_after, options } = learning_with(
+  const learning = learning_with(
     ({ size, text }) => {
       if (size === 'small') return READING;
       if (text.includes('the line DONE')) return 'DONE';
@@ -1318,6 +1327,8 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
             : [],
     }),
   );
+  const { database, pages, asked, work_after, options, texts } = learning;
+  learning.write_for_managers('Talk softly.');
   const stage = () =>
     database
       .read((sql) => read_definition(sql, 'coding'))
@@ -1377,6 +1388,8 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   });
   expect(stage()).toEqual(before);
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
+  // The same day brings the text for The Boss and the Managers, and it waits too.
+  expect(texts.read()).toMatchObject({ text: '', waiting: { text: 'Talk softly.' } });
   expect(last_question()).toContain('Keep answers short.');
   expect(last_question()).not.toMatch(/A copy from a join|A link to a poster|Plant seeds together/);
   expect(last_question()).toContain(
