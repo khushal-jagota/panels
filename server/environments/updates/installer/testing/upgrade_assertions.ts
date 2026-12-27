@@ -2174,6 +2174,27 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { presses: 0 },
     };
   },
+  ts_20270223_ticket_reviewers_index(tx) {
+    // The index is new and every Ticket survives. A search by reviewer opens no Ticket.
+    const tickets = (sql: ReadSql) =>
+      sql.all('SELECT id,title,stage,stage_reviewers,ceiling_holder FROM tickets ORDER BY id');
+    const before = tickets(tx);
+    return {
+      read: (sql) => ({
+        tickets: tickets(sql),
+        plan: sql
+          .all<{ detail: string }>(
+            'EXPLAIN QUERY PLAN SELECT id FROM tickets INDEXED BY idx_tickets_reviewers WHERE instr(stage_reviewers,?)',
+            ['manager'],
+          )
+          .map((row) => row.detail),
+      }),
+      expected: {
+        tickets: before,
+        plan: ['SCAN tickets USING COVERING INDEX idx_tickets_reviewers'],
+      },
+    };
+  },
   ts_20270220_command_approvals(tx) {
     // Each command of the home is allowed, and an approved script of a connected account stays so.
     const command = { text: 'npm test', secret_names: ['b', 'a'] };
