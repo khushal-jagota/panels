@@ -16,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
+import { SHUTDOWN_GRACE_SECONDS } from '../../lifecycle/configuration.ts';
 import { ChildProcesses, OneShotChildren } from '../../lifecycle/owned_processes.ts';
 import { DarwinWorkerProcesses } from '../../platform_runtime/darwin/worker_processes.ts';
 import { LinuxWorkerProcesses } from '../../platform_runtime/linux/worker_processes.ts';
@@ -670,8 +671,10 @@ try {
           { environment, timeout_seconds: 45, allow_nonzero: true },
           cleanup_execution,
         );
+        // launchctl can return while the service is still shutting down.
+        const stop_deadline = performance.now() + SHUTDOWN_GRACE_SECONDS * 1000;
         let absent = false;
-        for (let attempt = 0; attempt < 50; attempt++) {
+        while (performance.now() < stop_deadline) {
           const status = await run_release_command(
             ['/bin/launchctl', 'print', `${domain}/${job}`],
             { environment, timeout_seconds: 10, allow_nonzero: true },
