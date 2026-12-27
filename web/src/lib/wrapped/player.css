@@ -92,3 +92,5 @@
  .wrapped .q .you{grid-column:span 5}
  .wrapped .q [data-last]{grid-column:span 7}
 }
+.wrapped .mark .call{display:none}
+@container (min-width:620px){.wrapped.ends .mark .call{display:inline;margin-left:.9em;font-weight:500;opacity:.9}}

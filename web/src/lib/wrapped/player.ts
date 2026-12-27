@@ -1,6 +1,7 @@
 import css from "./player.css?raw";
 import { both, clamp, inkOn, keepAwake, loadPictures, loadStaff, out, part, type Who } from "./draw";
-import { MONTHS, type Look } from "./looks";
+import { cast, nameOf, type Casting } from "./cast";
+import { MONTHS, type Look, type MonthLook } from "./looks";
 import { parcel } from "./parcel";
 import { pagePicture } from "./picture";
 import { SCENES, type Room, type Scene } from "./scenes";
@@ -8,11 +9,13 @@ import { SCENES, type Room, type Scene } from "./scenes";
 /** One finished month. The home filled in every number before it saved this. */
 export type Wrapped = {
   month: string; name: string; staff: Who[]; opening: string; ending: string;
-  screens: { fact: string; scene: string; lines: { size: "title" | "turn" | "note"; text: string }[]; remarks?: string[]; draws: any; lead: Who | null }[];
+  screens: { fact: string; scene: string; lines: { size: "title" | "turn" | "note"; text: string }[]; remarks?: string[]; draws: any; lead: Who | { job: string } | null }[];
   type: { name: string; because: string[]; turn: string };
   tiles: [string, string][];
   /** The colors, if the page is not one month. */
   look?: number;
+  /** Chooses the characters and the colors by chance. A `lead` with a `job` is then the one who got that job. */
+  casting?: Casting;
   /** The words at the top of the last page, if they are not “Your” and the name. */
   last?: string;
   /** Private names. A text says [[0]] for the first one: the page shows its name, and a shared picture shows the other words. */
@@ -21,17 +24,21 @@ export type Wrapped = {
 const named = (data: Wrapped, shared: boolean): Wrapped => !data.names?.length ? data : JSON.parse(JSON.stringify({ ...data, names: [] }).replace(/(^|"|[.?] )?\[\[(\d+)\]\]/g, (_, start = "", i) => {
   const text = data.names![i][shared ? 1 : 0]; return start + JSON.stringify(shared && start ? text[0].toUpperCase() + text.slice(1) : text).slice(1, -1);
 }));
-const colours = (data: Wrapped) => MONTHS[data.look ?? Number(data.month.slice(5))];
+const dressed = (data: Wrapped) => {
+  const look = data.look ?? Number(data.month.slice(5)); if (!data.casting) return { data, month: MONTHS[look] };
+  const { staff, month } = cast(data.casting, data.casting.own && look), who = (one: any) => (one && "job" in one ? staff[Math.max(0, data.casting!.jobs?.indexOf(one.job) ?? 0)] : one);
+  return { month, data: { ...data, staff, screens: data.screens.map((screen) => ({ ...screen, lead: who(screen.lead), draws: screen.draws.cast ? { ...screen.draws, cast: screen.draws.cast.map(who) } : screen.draws })) } };
+};
 /** The words of the page that are not from the month. A package for another kind of page can change them. */
-export type Words = { kicker: string; word: string; credit: string };
-const WORDS: Words = { kicker: "Your month, wrapped", word: "wrapped", credit: "Made by my staff" };
-export type Player = { away: () => void; hold: (page: number, at: number) => void; count: number };
+export type Words = { kicker: string; word: string; credit: string; address: string; call: string };
+const WORDS: Words = { kicker: "Your month, wrapped", word: "wrapped", credit: "Made by my staff", address: "regularstaff.com", call: "" };
+export type Player = { away: () => void; hold: (page: number, at: number, again?: boolean) => void; count: number };
 type Page = { scene: Scene; look: Look; html: string; draws: any; lead: Who; kind: string };
 const plain = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const icon = (path: string) => `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
 
-function pages(data: Wrapped, own: Words): Page[] {
-  const month = colours(data), extra = (i: number): Who => { const [character, eyes, colour] = month.extras[i % month.extras.length]; return { character, eyes, colour }; };
+function pages(data: Wrapped, own: Words, month: MonthLook): Page[] {
+  const extra = (i: number): Who => { const [character, eyes, colour] = month.extras[i % month.extras.length]; return { character, eyes, colour }; };
   const words = (lines: { size: string; text: string }[], start = .2) => {
     let at = start; return lines.map(({ size, text }) => { const tag = size === "title" ? "h1" : size === "turn" ? "h2" : "p", when = at; at += size === "title" ? 1.6 : 1.3; return `<${tag} data-at="${when.toFixed(1)}" class="${size === "note" ? "n" : text.length > 52 ? "long" : ""}">${plain(text)}</${tag}>`; }).join("");
   };
@@ -42,7 +49,7 @@ function pages(data: Wrapped, own: Words): Page[] {
     const html = screen.scene === "hits"
       ? `<h1 data-at=".1" class="long">${plain(title.text)}</h1>${screen.lines.filter((line) => line !== title).slice(0, 1).map((line) => `<p class="n" data-at=".3">${plain(line.text)}</p>`).join("")}<ol>${screen.draws.rows.map((row: any, k: number) => `<li data-row="${k}" data-at="${(.5 + k * .22).toFixed(2)}"><div><b class="w">“${plain(row.word)}”</b><small>${plain(screen.remarks![k])}</small></div><em>${row.count}</em></li>`).join("")}</ol>`
       : words(screen.lines);
-    list.push({ kind: screen.scene, scene: SCENES[screen.scene], look, draws: screen.draws, lead: screen.lead ?? extra(screen.scene === "hits" ? 0 : next++), html });
+    list.push({ kind: screen.scene, scene: SCENES[screen.scene], look, draws: screen.draws, lead: (screen.lead as Who | null) ?? extra(screen.scene === "hits" ? 0 : next++), html });
   });
   list.push({ kind: "type", scene: SCENES.type, look: month.type, draws: { plate: data.name }, lead: data.staff[0], html: `<p class="k" data-at=".1">Your type in ${data.name}</p><h1 data-at=".25">${plain(data.type.name)}</h1>${data.type.because.map((line, i) => `<p class="n" data-at="${(1.4 + i * .7).toFixed(1)}">${plain(line)}</p>`).join("")}<h2 data-at="3.8">${plain(data.type.turn)}</h2>` });
   const tiles = data.tiles.slice(0, 6), colour = (i: number) => { const [b, f] = month.tiles[i % month.tiles.length]; return `--b:${b};--f:${f}`; };
@@ -51,13 +58,14 @@ function pages(data: Wrapped, own: Words): Page[] {
 }
 
 export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wall: string; you: string }, leave: () => void, more: { older?: { month: string; name: string; open: () => void }; save?: (picture: Blob, name: string) => void; quiet?: boolean; words?: Partial<Words> } = {}): Promise<Player> {
-  const { older, quiet } = more, own = { ...WORDS, ...more.words }, data = named(all, !!quiet);
-  const month = colours(data), list = pages(data, own), still = matchMedia("(prefers-reduced-motion: reduce)");
+  const { older, quiet } = more, { data, month } = dressed(named(all, !!quiet)), own = { ...WORDS, ...more.words };
+  for (const key of ["kicker", "credit"] as const) own[key] = own[key].replace("{lead}", nameOf(data.staff[0].character));
+  const list = pages(data, own, month), still = matchMedia("(prefers-reduced-motion: reduce)");
   const root = document.createElement("div"); root.className = "wrapped"; root.style.setProperty("--wall", `url("${assets.wall}")`); root.tabIndex = -1; root.setAttribute("role", "dialog"); root.setAttribute("aria-label", `Your ${data.name}, ${own.word}`);
   if (!document.getElementById("wrapped-css")) document.head.append(Object.assign(document.createElement("style"), { id: "wrapped-css", textContent: css }));
   await Promise.all([loadPictures(assets.wall, assets.you), loadStaff([...data.staff, ...month.extras.map(([character, eyes, colour]) => ({ character, eyes, colour })), ...list.map((page) => page.lead)]), document.fonts.load("40px WrappedSerif"), document.fonts.load("600 14px WrappedSans"), document.fonts.load("500 14px WrappedSans")]);
   root.innerHTML = list.map((page, i) => `<section class="${page.scene.class ?? ""} ${page.kind}" aria-label="${i + 1} of ${list.length}" style="--bg:${page.look.bg};--fg:${page.look.fg};--hi:${page.look.hi};--ledge:${page.look.ledge};--stitch:${page.look.stitch};--on-a:${inkOn(page.look.a)};--on-b:${inkOn(page.look.b)}"><canvas></canvas><div class="ledge"></div>${page.kind === "end" ? page.html : `<div class="x">${page.html}</div>`}</section>`).join("") +
-    `<button class="round leave" type="button" aria-label="Close">${icon("M5 5l10 10M15 5 5 15")}</button><nav><div class="left"><div class="dots" aria-hidden="true">${list.map(() => "<i></i>").join("")}</div><span class="mark">regularstaff.com</span></div><button class="round send" type="button" aria-label="Share this page">${icon("M10 12.5v-9M6.5 6.5 10 3l3.5 3.5M4 11v5.5h12V11")}<span>Share</span></button><button class="round" data-back type="button" aria-label="Back">${icon("M12.5 4.5 7 10l5.5 5.5")}</button><button class="round" data-next type="button"></button></nav>`;
+    `<button class="round leave" type="button" aria-label="Close">${icon("M5 5l10 10M15 5 5 15")}</button><nav><div class="left"><div class="dots" aria-hidden="true">${list.map(() => "<i></i>").join("")}</div><span class="mark">${plain(own.address)}<span class="call">${plain(own.call)}</span></span></div><button class="round send" type="button" aria-label="Share this page">${icon("M10 12.5v-9M6.5 6.5 10 3l3.5 3.5M4 11v5.5h12V11")}<span>Share</span></button><button class="round" data-back type="button" aria-label="Back">${icon("M12.5 4.5 7 10l5.5 5.5")}</button><button class="round" data-next type="button"></button></nav>`;
   if (older) { const button = Object.assign(document.createElement("button"), { type: "button", className: "older" }); button.setAttribute("aria-label", `Open ${older.name}`); button.append(parcel(older.month, 34), Object.assign(document.createElement("span"), { textContent: older.name })); root.querySelector("section.end")!.append(button); }
   host.append(root); if (!quiet) root.focus({ preventScroll: true });
   const sections = [...root.querySelectorAll("section")], pens = sections.map((one) => one.querySelector("canvas")!.getContext("2d")!), timed = sections.map((one) => [...one.querySelectorAll<HTMLElement>("[data-at]")].map((el) => ({ el, at: Number(el.dataset.at) })));
@@ -80,7 +88,7 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
     const v = both(clamp(slide)); sections.forEach((section, i) => { const shown = i === now || (i === before && slide < 1); section.style.visibility = shown ? "visible" : "hidden"; section.setAttribute("aria-hidden", String(i !== now)); if (!shown && Math.abs(i - now) > 1 && rooms[i]) { pens[i].canvas.width = 1; rooms[i] = null; } section.style.zIndex = i === now ? "2" : "1"; section.style.transform = i === now && slide < 1 ? `translate3d(${(1 - v) * 100 * way}%,0,0)` : i === before && slide < 1 ? `translate3d(${-v * 28 * way}%,0,0)` : ""; });
   }
   function marks() {
-    root.querySelectorAll(".dots i").forEach((dot, i) => dot.classList.toggle("on", i <= now)); root.querySelector<HTMLButtonElement>("[data-back]")!.disabled = now === 0; const next = root.querySelector("[data-next]")!, last = now === list.length - 1;
+    root.classList.toggle("ends", now === 0 || now === list.length - 1); root.querySelectorAll(".dots i").forEach((dot, i) => dot.classList.toggle("on", i <= now)); root.querySelector<HTMLButtonElement>("[data-back]")!.disabled = now === 0; const next = root.querySelector("[data-next]")!, last = now === list.length - 1;
     next.innerHTML = icon(last ? "M4.2 8.2A6.3 6.3 0 1 1 4 12.4M4 3.8v4.6h4.6" : "M7.5 4.5 13 10l-5.5 5.5"); next.setAttribute("aria-label", last ? "Play again" : "Next");
   }
   function show(i: number, direction = Math.sign(i - now)) { if (i < 0 || i >= list.length || i === now) return; before = now; now = i; way = direction || 1; t = 0; life = 0; cheer = -99; slide = still.matches ? 1 : 0; if (still.matches) t = 99; place(); marks(); draw(now, t); run(); }
@@ -91,14 +99,19 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
   /** The page as a tall picture, with the address on it. The person sees it before anyone else can. */
   let sheet: HTMLElement | null = null, address = "";
   const shut = () => { sheet?.remove(); sheet = null; URL.revokeObjectURL(address); root.querySelector<HTMLElement>(".send")?.focus({ preventScroll: true }); };
+  const ledge = (i: number) => ({ address: own.address, credit: own.credit, call: i === 0 || i === list.length - 1 ? own.call : "" });
+  function offer(panel: HTMLElement, blob: Blob, name: string, shown: string, note: string, save: string, close: string) {
+    const file = new File([blob], name, { type: blob.type }), can = navigator.canShare?.({ files: [file] });
+    panel.innerHTML = `${shown}<p>${note}</p><div><button type="button" class="pill" data-save>${save}</button>${can ? '<button type="button" class="pill" data-share>Share</button>' : ""}</div>${close}`;
+    panel.onclick = (e) => { const button = (e.target as Element).closest("button"); if (button?.hasAttribute("data-save")) { if (more.save) more.save(blob, name); else Object.assign(document.createElement("a"), { href: address, download: name }).click(); } else if (button?.hasAttribute("data-share")) navigator.share({ files: [file] }).catch(() => {}); else if (button || e.target === panel) shut(); };
+    panel.querySelector<HTMLElement>("[data-save]")!.focus({ preventScroll: true });
+  }
   async function send() {
     if (sheet) return; const page = list[now], panel = sheet = document.createElement("div"); panel.className = "sheet"; panel.style.setProperty("--ledge", page.look.ledge); panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "Share this page"); root.append(panel);
     const hidden = Object.assign(document.createElement("div"), { className: "wrapped-hidden" }); (document.querySelector(".wrapped")!.parentElement ?? document.body).append(hidden); let canvas: HTMLCanvasElement;
-    try { keepAwake(true); const copy = await playWrapped(hidden, all, assets, () => {}, { quiet: true, words: own }); copy.hold(now, 99); canvas = pagePicture(hidden.querySelectorAll("section")[now], page.look, page.scene.class === "over", own.credit); copy.away(); } finally { keepAwake(false); hidden.remove(); }
-    const picture = await new Promise<Blob>((done) => canvas.toBlob((made) => done(made!), "image/png")), name = `${data.name.toLowerCase()}-${own.word.toLowerCase()}-${now + 1}.png`, file = new File([picture], name, { type: "image/png" }); if (sheet !== panel) return;
-    address = URL.createObjectURL(picture); const can = navigator.canShare?.({ files: [file] });
-    panel.innerHTML = `<img src="${address}" alt="This page of your ${data.name}, as a picture"><p>Nobody gets this until you send it.</p><div><button type="button" class="pill" data-save>Save picture</button>${can ? '<button type="button" class="pill" data-share>Share</button>' : ""}</div><button class="round" data-shut type="button" aria-label="Back to the page">${icon("M5 5l10 10M15 5 5 15")}</button>`;
-    panel.addEventListener("click", (e) => { const button = (e.target as Element).closest("button"); if (button?.hasAttribute("data-save")) { if (more.save) more.save(picture, name); else Object.assign(document.createElement("a"), { href: address, download: name }).click(); } else if (button?.hasAttribute("data-share")) navigator.share({ files: [file] }).catch(() => {}); else if (button || e.target === panel) shut(); }); panel.querySelector<HTMLElement>("[data-save]")!.focus({ preventScroll: true });
+    try { keepAwake(true); const copy = await playWrapped(hidden, all, assets, () => {}, { quiet: true, words: own }); copy.hold(now, 99); canvas = pagePicture(hidden.querySelectorAll("section")[now], page.look, page.scene.class === "over", ledge(now)); copy.away(); } finally { keepAwake(false); hidden.remove(); }
+    const picture = await new Promise<Blob>((done) => canvas.toBlob((made) => done(made!), "image/png")); if (sheet !== panel) return; address = URL.createObjectURL(picture);
+    offer(panel, picture, `${data.name.toLowerCase().replace(/\s+/g, "-")}-${own.word.toLowerCase()}-${now + 1}.png`, `<img src="${address}" alt="This page of your ${data.name}, as a picture">`, "Nobody gets this until you send it.", "Save picture", `<button class="round" data-shut type="button" aria-label="Back to the page">${icon("M5 5l10 10M15 5 5 15")}</button>`);
   }
   let from: { x: number; y: number } | null = null, swiped = 0;
   root.addEventListener("pointerdown", (e) => { from = { x: e.clientX, y: e.clientY }; });
@@ -108,5 +121,5 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
   if (!quiet) addEventListener("keydown", key); document.addEventListener("visibilitychange", run);
   const size = new ResizeObserver(() => { rooms.fill(null); place(); draw(now, t); }); size.observe(root);
   if (still.matches) t = 99; place(); marks(); draw(0, t); run();
-  return { away: () => away(), hold(i: number, at: number) { cancelAnimationFrame(frame); frame = 1; now = i; before = -1; slide = 1; life = at; rooms[i] = null; place(); marks(); draw(i, at); }, count: list.length };
+  return { away: () => away(), hold(i: number, at: number, again = false) { life = at; if (!again) { cancelAnimationFrame(frame); frame = 1; now = i; before = -1; slide = 1; rooms[i] = null; place(); marks(); } draw(i, at); }, count: list.length };
 }

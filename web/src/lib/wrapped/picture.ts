@@ -1,9 +1,12 @@
 import { box, cloth, slab, stitch, words } from "./draw";
 import type { Look } from "./looks";
 
-/** One resting page as a picture of 1080 by 1920. It draws the words where the browser put them. */
-export function pagePicture(section: Element, look: Look, over: boolean, credit: string): HTMLCanvasElement {
-  const w = 360, h = 640, sharp = 3, canvas = slab(w * sharp, h * sharp), p = canvas.getContext("2d")!, base = section.getBoundingClientRect(), foot = h - 64; p.scale(sharp, sharp);
+/** What stands on the ledge of a picture: the address, who made it, and a line for a person who sees it and wants one. */
+export type Ledge = { address: string; credit: string; call: string };
+
+/** One page as a picture of 1080 by 1920. It draws the words where the browser put them. */
+export function pagePicture(section: Element, look: Look, over: boolean, { address, credit, call }: Ledge, canvas = slab(1080, 1920)): HTMLCanvasElement {
+  const w = 360, h = 640, sharp = 3, p = canvas.getContext("2d")!, base = section.getBoundingClientRect(), foot = h - 64; p.setTransform(sharp, 0, 0, sharp, 0, 0);
   p.fillStyle = cloth(p, look.bg); p.fillRect(0, 0, w, h);
   const scene = () => p.drawImage(section.querySelector("canvas")!, 0, 0, w, h);
   if (!over) scene();
@@ -22,6 +25,8 @@ export function pagePicture(section: Element, look: Look, over: boolean, credit:
     p.restore();
   }
   if (over) scene();
-  words(p, "regularstaff.com", 20, foot + 42, 22, "#fff3e2", "left"); p.globalAlpha = .86; words(p, credit, w - 20, foot + 41, 12.5, "#fff3e2", "right", "sans"); p.globalAlpha = 1;
+  // A long address stands over the small line. A short one stands beside it.
+  const under = !!call || address.length > 18; words(p, address, 20, foot + (under ? 34 : 42), 22, "#fff3e2", "left"); p.globalAlpha = .9;
+  if (under) words(p, call || credit, 20, foot + 52, 12.5, "#fff3e2", "left", "sans"); else words(p, credit, w - 20, foot + 41, 12.5, "#fff3e2", "right", "sans"); p.globalAlpha = 1;
   return canvas;
 }
