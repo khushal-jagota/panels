@@ -1108,9 +1108,81 @@ const LATE_PROOFS = {
   'the proof of a Stop comes after a forced stop, at a crash': late_proof('at a crash'),
   'the proof of a Stop comes after a forced stop': late_proof('without a restart'),
 };
+/** An idle Manager, after a restart that updates its machine. */
+async function updating_manager(b: Bench): Promise<void> {
+  await b.home.end();
+  await until(() => expect(b.home.turn_is_open()).toBe(false));
+  b.database.write((tx) => {
+    tx.run(
+      "INSERT INTO managers(id,project_id,title,manager_backend,manager_model,manager_reasoning_effort,settled,sidebar_position,created_at,updated_at) VALUES('m_one','project_vylo','One','codex','sample-primary','high',0,0,1,1)",
+    );
+    tx.run("UPDATE agents SET agent_key='manager_m_one' WHERE conversation_id='core'");
+    tx.run('UPDATE conversations SET identity_environment_variables=? WHERE conversation_id=?', [
+      JSON.stringify([
+        ['PLAN_ACTOR', 'manager'],
+        ['PLAN_MANAGER_ID', 'm_one'],
+      ]),
+      'core',
+    ]);
+  });
+  b.machine.finishes_update = true;
+  b.machine.replace();
+  await b.restart('stop');
+}
+/** The rows after the first turn. */
+const later = (b: Bench) => b.home.chat().slice(2);
+// Risk: a machine is connected but takes no Manager yet, and a message is refused for good. The
+// other cases use The Boss, whose commands wait in the mailbox.
+const UPDATES: Record<string, (b: Bench) => Promise<void>> = {
+  async 'messages to a Manager wait while its machine finishes an update'(b) {
+    await updating_manager(b);
+    const send = (id: string, mode: 'queue' | 'send_now' | 'steer', owner = false) =>
+      b.home.core.send('core', text_message_content(id), {
+        sender_label: owner ? 'You' : 'Regular Staff',
+        sender_message_id: id,
+        mode,
+        ...(owner ? { sender: OWNER } : {}),
+      });
+    const fates: unknown[] = [];
+    fates.push(await b.home.notice('notice', 'notice'));
+    fates.push(await send('wake', 'queue'));
+    fates.push(await send('user now', 'send_now', true));
+    fates.push(await send('user steer', 'steer', true));
+    const all = ['notice', 'wake', 'user now', 'user steer'];
+    expect([later(b), await b.home.waiting()]).toEqual([[], all]);
+    for (const fate of fates) expect(fate).toBeInstanceOf(PromptDeliveryQueued);
+    expect(
+      b.database.read((sql) => conversation_machine_waiting_reason(sql, 'core', Date.now())),
+    ).toMatch(/^Waiting for /);
+    // A new home and one more report from the machine change nothing.
+    await b.restart('crash');
+    await b.home.lease();
+    await quiet();
+    expect([later(b), await b.home.waiting()]).toEqual([[], all]);
+
+    b.machine.finishes_update = false;
+    await b.home.lease();
+    await b.settle();
+    expect(b.machine.received.join('\n').match(/notice|wake|user now|user steer/g)).toEqual(all);
+    expect(later(b).filter((row) => !row.startsWith('turn'))).toEqual(
+      all.map((id) => `${id} delivered`),
+    );
+  },
+  async 'the update starts between the check and the start of the agent'(b) {
+    await updating_manager(b);
+    vi.spyOn(b.home.core, 'execution_refusal').mockReturnValueOnce(null);
+    await b.home.notice('one', 'one');
+    await b.home.notice('two', 'two');
+    expect([later(b), await b.home.waiting()]).toEqual([[], ['one', 'two']]);
+    b.machine.finishes_update = false;
+    await b.home.lease();
+    await b.settle();
+    expect(b.machine.received.join('\n').match(/one|two/g)).toEqual(['one', 'two']);
+  },
+};
 test('each choice for a busy agent delivers the message one time and in its order', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  for (const [choice, run] of Object.entries({ ...BUSY, ...MOVES, ...LATE_PROOFS }))
+  for (const [choice, run] of Object.entries({ ...BUSY, ...MOVES, ...LATE_PROOFS, ...UPDATES }))
     await bench(async (b) => {
       await running_turn(b);
       await run(b);
@@ -1505,77 +1577,3 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
         expect(continued, row).toBe(!restart && stop === 'none');
       });
 }, 60_000);
-
-/** The conversation belongs to a Manager from the next start of the home. */
-function give_to_manager(b: Bench): void {
-  b.database.write((tx) => {
-    tx.run(
-      "INSERT INTO managers(id,project_id,title,manager_backend,manager_model,manager_reasoning_effort,settled,sidebar_position,created_at,updated_at) VALUES('m_one','project_vylo','One','codex','sample-primary','high',0,0,1,1)",
-    );
-    tx.run("UPDATE agents SET agent_key='manager_m_one' WHERE conversation_id='core'");
-    tx.run('UPDATE conversations SET identity_environment_variables=? WHERE conversation_id=?', [
-      JSON.stringify([
-        ['PLAN_ACTOR', 'manager'],
-        ['PLAN_MANAGER_ID', 'm_one'],
-      ]),
-      'core',
-    ]);
-  });
-}
-// Risk: a machine is connected but takes no Manager yet, and a message is refused for good. The
-// other cases use The Boss, whose commands wait in the mailbox.
-test('messages to a Manager wait in order while its machine finishes an update', async () => {
-  await bench(async (b) => {
-    give_to_manager(b);
-    b.machine.finishes_update = true;
-    b.machine.replace();
-    await b.restart('stop');
-    const send = (id: string, mode: 'queue' | 'send_now' | 'steer', owner = false) =>
-      b.home.core.send('core', text_message_content(id), {
-        sender_label: owner ? 'You' : 'Regular Staff',
-        sender_message_id: id,
-        mode,
-        ...(owner ? { sender: OWNER } : {}),
-      });
-    const fates: unknown[] = [];
-    fates.push(await b.home.notice('notice', 'notice'));
-    fates.push(await send('wake', 'queue'));
-    fates.push(await send('user now', 'send_now', true));
-    fates.push(await send('user steer', 'steer', true));
-    const all = ['notice', 'wake', 'user now', 'user steer'];
-    expect([b.home.chat(), await b.home.waiting()]).toEqual([[], all]);
-    for (const fate of fates) expect(fate).toBeInstanceOf(PromptDeliveryQueued);
-    expect(
-      b.database.read((sql) => conversation_machine_waiting_reason(sql, 'core', Date.now())),
-    ).toMatch(/^Waiting for /);
-    // A new home and one more report from the machine change nothing.
-    await b.restart('crash');
-    await b.home.lease();
-    await quiet();
-    expect([b.home.chat(), await b.home.waiting()]).toEqual([[], all]);
-
-    b.machine.finishes_update = false;
-    await b.home.lease();
-    await b.settle();
-    expect(b.machine.received.join('\n').match(/notice|wake|user now|user steer/g)).toEqual(all);
-    expect(b.home.chat().filter((row) => !row.startsWith('turn'))).toEqual(
-      all.map((id) => `${id} delivered`),
-    );
-  });
-});
-test('a message waits when the update starts between the check and the start of the agent', async () => {
-  await bench(async (b) => {
-    give_to_manager(b);
-    b.machine.finishes_update = true;
-    b.machine.replace();
-    await b.restart('stop');
-    vi.spyOn(b.home.core, 'execution_refusal').mockReturnValueOnce(null);
-    await b.home.notice('one', 'one');
-    await b.home.notice('two', 'two');
-    expect([b.home.chat(), await b.home.waiting()]).toEqual([[], ['one', 'two']]);
-    b.machine.finishes_update = false;
-    await b.home.lease();
-    await b.settle();
-    expect(b.machine.received.join('\n').match(/one|two/g)).toEqual(['one', 'two']);
-  });
-});
