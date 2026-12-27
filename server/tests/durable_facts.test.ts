@@ -11,6 +11,7 @@ test('named durable facts match the complete read and omit other conversations',
       ['failed', 0],
       ['resumed', 0],
       ['quiet', 0],
+      ['recovered', 0],
     ] as const)
       tx.run(
         `INSERT INTO conversations
@@ -28,6 +29,8 @@ test('named durable facts match the complete read and omit other conversations',
     event('quiet', 1, 'turn_ended', '{"ending":"failed"}');
     event('quiet', 2, 'prompt');
     event('quiet', 3, 'tool_call_finished');
+    event('recovered', 1, 'turn_ended', '{"ending":"failed"}');
+    event('recovered', 2, 'turn_ended', '{"ending":"completed"}');
     tx.run("INSERT INTO conversation_background_tasks VALUES('failed','task','Task')");
     // Work that the agent starts alone also clears it.
     event('resumed', 1, 'turn_ended', '{"ending":"failed"}');
@@ -55,12 +58,14 @@ test('named durable facts match the complete read and omit other conversations',
     { conversation_id: 'unread', durable: facts(true, false, false, 'unread:2') },
   ]);
   expect(database.read(readAllDurableFacts)).toEqual(
-    [...named, { conversation_id: 'quiet', durable: facts(false, false, false) }].sort((a, b) =>
-      a.conversation_id.localeCompare(b.conversation_id),
-    ),
+    [
+      ...named,
+      { conversation_id: 'quiet', durable: facts(false, false, false) },
+      { conversation_id: 'recovered', durable: facts(false, false, false) },
+    ].sort((a, b) => a.conversation_id.localeCompare(b.conversation_id)),
   );
-  // A start on a cold disk took seconds when it read the wide row and the last ending of each
-  // conversation, so both must come from an index.
+  // A start on a cold disk took seconds when it read the wide row or the large index of all
+  // events for each conversation. Only a failed turn may ask that index.
   const plan = database.read((sql) => {
     let details: string[] = [];
     readAllDurableFacts({
@@ -75,8 +80,11 @@ test('named durable facts match the complete read and omit other conversations',
     return details;
   });
   expect(plan).toContain('SCAN c USING COVERING INDEX conversation_owner_read');
-  expect(plan.filter((detail) => detail.includes('conversation_event_boundary'))).toEqual([
-    expect.stringContaining('USING COVERING INDEX'),
-  ]);
+  expect(
+    plan
+      .filter((detail) => detail.includes(' conversation_event'))
+      .every((detail) => detail.includes('USING COVERING INDEX')),
+  ).toBe(true);
+  expect(plan.filter((detail) => detail.includes(' conversation_event_kind '))).toHaveLength(1);
   expect(plan.join()).not.toContain('sqlite_autoindex_conversations_1');
 });

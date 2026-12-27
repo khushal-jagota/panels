@@ -8,38 +8,37 @@ interface DurableRow {
   owner_read_through_sequence: number;
   latest_owner_message: number | null;
   unread_urgent_message: number | null;
-  latest_turn_ending: string | null;
+  last_turn_failed: number;
   has_live_background_task: number;
   turn_starting: number;
-  continues_on_newer_model: number;
 }
 
+/** This index is far smaller than the one of every event, and it holds the endings. SQLite does not pick it by itself. */
+const BOUNDARIES =
+  "INDEXED BY conversation_event_boundary WHERE kind IN ('prompt','turn_ended') AND conversation_id=c.conversation_id";
 const durable_facts_sql = (conversations: string) =>
-  'SELECT f.conversation_id,f.latest_owner_message,f.latest_turn_ending,f.has_live_background_task,f.turn_starting,f.continues_on_newer_model,' +
+  'SELECT f.conversation_id,f.latest_owner_message,f.last_turn_failed,f.has_live_background_task,f.turn_starting,' +
   'f.read_through AS owner_read_through_sequence,' +
-  '(SELECT MAX(u.sequence) FROM conversation_events u WHERE u.conversation_id=f.conversation_id ' +
+  'CASE WHEN f.latest_owner_message>f.read_through THEN (SELECT MAX(u.sequence) FROM conversation_events u ' +
+  'INDEXED BY conversation_owner_message_latest WHERE u.conversation_id=f.conversation_id ' +
   `AND u.kind='${USER_MESSAGE}' AND u.sequence>f.read_through ` +
-  "AND json_extract(u.payload,'$.urgent')) AS unread_urgent_message " +
+  "AND json_extract(u.payload,'$.urgent')) END AS unread_urgent_message " +
   'FROM (SELECT c.conversation_id,c.owner_read_through_sequence AS read_through,' +
-  '(SELECT MAX(sequence) FROM conversation_events e WHERE ' +
+  '(SELECT MAX(sequence) FROM conversation_events e INDEXED BY conversation_owner_message_latest WHERE ' +
   `e.conversation_id=c.conversation_id AND e.kind='${USER_MESSAGE}') AS latest_owner_message,` +
-  // The last turn failed when no work started after its ending. A walk back over all events reads
-  // every tool event at startup, so each kind asks its index for its own newest event.
-  // This index holds the ending, so no event is read. SQLite picks another index by itself.
-  "(SELECT json_extract(e.payload,'$.ending') FROM conversation_events e " +
-  'INDEXED BY conversation_event_boundary ' +
-  "WHERE e.conversation_id=c.conversation_id AND e.kind='turn_ended' " +
-  "AND e.kind IN ('prompt','turn_ended') " +
-  'AND e.sequence>COALESCE((SELECT MAX(sequence) FROM conversation_events s WHERE ' +
-  "s.conversation_id=c.conversation_id AND s.kind='prompt'),0) " +
-  'AND e.sequence>COALESCE((SELECT MAX(sequence) FROM conversation_events s WHERE ' +
-  "s.conversation_id=c.conversation_id AND s.kind='agent_turn_started'),0) " +
-  'ORDER BY e.sequence DESC LIMIT 1) AS latest_turn_ending,' +
+  // The last turn failed when no work started after its ending. A start asks this for each
+  // conversation, so only a failed one reads the index of every event.
+  "EXISTS(SELECT 1 FROM (SELECT sequence,json_extract(payload,'$.ending') AS ending " +
+  `FROM conversation_events ${BOUNDARIES} AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1) e ` +
+  "WHERE e.ending='failed' " +
+  `AND NOT EXISTS(SELECT 1 FROM conversation_events ${BOUNDARIES} AND kind='prompt' AND sequence>e.sequence) ` +
+  'AND NOT EXISTS(SELECT 1 FROM conversation_events s WHERE s.conversation_id=c.conversation_id ' +
+  "AND s.kind='agent_turn_started' AND s.sequence>e.sequence) " +
+  `AND NOT ${model_notice_is_held('c.conversation_id')}) AS last_turn_failed,` +
   'EXISTS(SELECT 1 FROM conversation_background_tasks b ' +
   'WHERE b.conversation_id=c.conversation_id) AS has_live_background_task,' +
   'EXISTS(SELECT 1 FROM conversation_lifecycle_facts l WHERE l.conversation_id=c.conversation_id ' +
-  "AND l.kind='turn' AND l.status='intent') AS turn_starting," +
-  `${model_notice_is_held('c.conversation_id')} AS continues_on_newer_model ` +
+  "AND l.kind='turn' AND l.status='intent') AS turn_starting " +
   `FROM conversations c${conversations}) f ORDER BY f.conversation_id`;
 
 function durable_facts(
@@ -53,7 +52,7 @@ function durable_facts(
         row.unread_urgent_message === null
           ? null
           : `${row.conversation_id}:${row.unread_urgent_message}`,
-      last_turn_failed: row.latest_turn_ending === 'failed' && !row.continues_on_newer_model,
+      last_turn_failed: !!row.last_turn_failed,
       has_live_background_task: !!row.has_live_background_task,
       turn_starting: !!row.turn_starting,
     },
