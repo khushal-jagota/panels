@@ -911,6 +911,10 @@ def extract_bootstrap(archive: Path, destination: Path, digest: str, command: st
         packed.extractall(destination, members=members, filter=safe_member)
 
 
+# The same folders as HOST_PATH in server/environments/release/admission.ts.
+SYSTEM_PROGRAM_FOLDERS = "/usr/local/bin:/usr/bin:/bin"
+
+
 def linux_release() -> dict[str, str]:
     try:
         return platform.freedesktop_os_release()
@@ -993,7 +997,7 @@ def check_linux_contract(contract: dict[str, Any]) -> None:
                 f"This system does not have the library {library}, which Regular Staff needs."
             ) from error
     for executable in contract["external_executables"]:
-        if shutil.which(executable, path="/usr/local/bin:/usr/bin:/bin") is None:
+        if shutil.which(executable, path=SYSTEM_PROGRAM_FOLDERS) is None:
             raise ValueError(
                 f"This system does not have the program {executable}, which Regular Staff needs."
             )
