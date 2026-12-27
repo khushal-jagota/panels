@@ -29,7 +29,7 @@
   /* ``recapTarget`` is the agent that can be asked for a fresh recap.
    * ``onKeepOpen`` and ``onLeave`` hand the panel the same hover intent the rows use, so
    * the pointer can cross the gap and press what is inside without the panel closing. */
-  let { headline = null, visible, instant, target = null, line = null, title, recap = "", recapUpdatedAt = null, worker = null, staff = null, rail = null, beside = null, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onHeadlineOpen, element = $bindable<HTMLDivElement | null>(null) }: {
+  let { headline = null, visible, instant, target = null, line = null, title, recap = "", recapUpdatedAt = null, worker = null, staff = null, rail = null, beside = null, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onDismiss, onHeadlineOpen, element = $bindable<HTMLDivElement | null>(null) }: {
     headline?: HolderHeadline | null; visible: boolean; instant: boolean; target?: HTMLElement | null; line?: Box | null; title: string;
     recap?: string; recapUpdatedAt?: number | null; worker?: WorkItemTicketFacts | null;
     staff?: string | null;
@@ -37,7 +37,7 @@
     signal?: Partial<ConversationSignal>; conversationId?: string | null;
     recapTarget?: { kind: "ticket" | "manager" | "chief"; id: string } | null;
     onKeepOpen?: () => void; onLeave?: () => void;
-    onHeadlineOpen?: () => void;
+    onDismiss?: () => void; onHeadlineOpen?: () => void;
     element?: HTMLDivElement | null;
   } = $props();
   let currentWorker = $derived(worker);
@@ -131,8 +131,16 @@
   let left = $state(0);
   let top = $state(0);
   /* The panel may take the pointer only where clear of the rail; a narrow window clamps it over
-   * rows the pointer is travelling to. Over the dock, a press belongs to the button below it. */
+   * rows the pointer is travelling to. */
   let clearOfRail = $state(false);
+  /* Over the message box, a press on the panel only closes it, so it never reaches a button that
+   * the person cannot see. The pointer does not hold it open there, and it goes without a fade. */
+  let coversDock = $state(false);
+  function closeOverDock(event: MouseEvent): void {
+    if (!coversDock) return;
+    event.preventDefault(); event.stopPropagation();
+    if (event.type === "click") onDismiss?.();
+  }
   const screen = () => ({ width: window.innerWidth, height: window.innerHeight });
   $effect(() => {
     const panel = element;
@@ -170,12 +178,13 @@
         const railRight = currentRail.getBoundingClientRect().right;
         left = Math.max(12, Math.min(railRight + 8, window.innerWidth - width - 12));
         // A tall request would push the card of a low row far above the cursor.
-        const besideDock = dock !== undefined && dock.height > 0 && rect.top > dock.top;
+        const besideDock = left >= railRight && dock !== undefined && dock.height > 0 && rect.top > dock.top;
         top = Math.max(12, Math.min(rect.top, (besideDock ? window.innerHeight - 12 : floor) - height));
-        const coversDock = dock !== undefined && left < dock.right && left + width > dock.left && top < dock.bottom && top + height > dock.top;
-        clearOfRail = left >= railRight && !coversDock;
+        coversDock = dock !== undefined && left < dock.right && left + width > dock.left && top < dock.bottom && top + height > dock.top;
+        clearOfRail = left >= railRight;
         return;
       }
+      coversDock = false;
       ({ left, top } = placeBesideCursor(at, rect, { width, height }, { width: window.innerWidth, floor }));
       clearOfRail = true;
     };
@@ -190,12 +199,13 @@
     return () => { observer.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   });
 </script>
-<div bind:this={element} use:skipPreviewTabStops popover="manual" class="rail-hover-panel popover-panel" class:visible class:instant class:interactive={visible && clearOfRail} class:at-line={line !== null} style:max-height={line ? `min(74vh, ${roomAtLine(line, screen())}px)` : undefined} style:left={`${left}px`} style:top={`${top}px`} data-rail-hover-panel aria-hidden={!visible}
+<div bind:this={element} use:skipPreviewTabStops popover="manual" class="rail-hover-panel popover-panel" class:visible class:instant={instant || (coversDock && !visible)} class:interactive={visible && clearOfRail} class:at-line={line !== null} style:max-height={line ? `min(74vh, ${roomAtLine(line, screen())}px)` : undefined} style:left={`${left}px`} style:top={`${top}px`} data-rail-hover-panel aria-hidden={!visible}
   onpointerenter={(event) => {
     if (visible && event.pointerType !== "touch" && window.matchMedia("(hover: hover) and (pointer: fine)").matches)
       pointerVisit = { target, recapIdentity };
-    onKeepOpen?.();
+    if (!coversDock) onKeepOpen?.();
   }}
+  onmousedowncapture={closeOverDock} onclickcapture={closeOverDock}
   onpointerleave={(event) => {
     pointerVisit = null;
     // A finger lifting off a control inside is not leaving. The screen dismisses a
