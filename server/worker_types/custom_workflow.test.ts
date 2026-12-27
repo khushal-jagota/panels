@@ -58,6 +58,13 @@ test('the documented workflow round trips, and stale values or a Brief out of pl
     ),
   };
   expect(workflow_from_json(workflow_to_json(structured))).toEqual(structured);
+  // Risk: a saved email part, which only code before a release had, makes its Ticket unreadable.
+  const saved = JSON.parse(workflow_to_json(structured));
+  const emailed = saved.stages.findIndex((s: { structure?: unknown }) => s.structure);
+  saved.stages[emailed].structure = [
+    { id: 'email', kind: 'draft', label: 'Email', guidance: 'One.' },
+  ];
+  expect(workflow_from_json(JSON.stringify(saved)).stages[emailed]).not.toHaveProperty('structure');
   expect(() => custom_workflow_from_dict({ ...shown, stages: structured.stages })).toThrow(
     'missing or unknown keys',
   );
