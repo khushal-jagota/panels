@@ -13,6 +13,7 @@
   import { openedRowsOf } from '../../../lib/conversation/openedRows';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import { compareItems } from '../../../lib/conversation/view/reader.svelte';
+  import { selectThreadOutput } from '../../../lib/conversation/threadOutput';
   import type { ConversationViewItem, ConversationViewRow, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
   import type { BackendModel } from '../../../lib/conversation/wire';
   import type { CloudStatusLine } from '../../../lib/cloud/words';
@@ -53,7 +54,8 @@
   const drawnSlots = $derived(frame.slots);
   const clipped = $derived(drawnSlots.length > initialRows);
   const mounted = $derived(clipped ? drawnSlots.slice(-initialRows) : drawnSlots);
-  const liveOutput = $derived(frame.liveOutput);
+  // Apart from the frame: the live output changes for each streamed word, and the frame builds every row again.
+  const liveOutput = $derived(selectThreadOutput(reader));
   const runSteps = $derived(frame.runSteps);
   const landing = new Set<string>();
   setContext<MessageArrival>(messageArrival, { take: key => landing.delete(key) });
