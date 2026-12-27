@@ -338,11 +338,18 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
       press('read', 'a', 'fern.org'),
       press('read', 'b', 'fern.org'),
     ]);
-    for (const one of both) expect(one.json()).toEqual({ done: 'Created', what: 'Read fern.org' });
+    const created = { done: 'Created', what: 'Read fern.org' };
+    for (const one of both) expect(one.json()).toEqual(created);
     expect(tickets()).toEqual([{ title: 'Read fern.org', manager_id: manager.id }]);
+    // A window joins the press, loses the answer and tries again after the three seconds.
+    now += 1;
+    await press('read', 'joined', 'fern.org');
+    expect(tickets()).toHaveLength(1);
+    now += 4;
+    expect((await press('read', 'joined', 'fern.org')).json()).toEqual(created);
+    expect(tickets()).toHaveLength(1);
     // Another answer is another press, and later the same one is too.
     await press('read', 'c', 'moss.org');
-    now += 60;
     await press('read', 'd', 'fern.org');
     // The answer of this one was lost, so the page asked again.
     await press('read', 'd', 'fern.org');
@@ -355,14 +362,15 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
           payload: { press_id, answer },
         })
       ).json();
-    const created = { done: 'Created', what: 'Read fern.org' };
-    expect(await repeat('read', 'd', 'fern.org')).toEqual(created);
+    for (const id of ['a', 'b', 'joined', 'd'])
+      expect(await repeat('read', id, 'fern.org')).toEqual(created);
     now += 601;
     expect((await press('read', 'd', 'fern.org')).json()).toEqual(created);
     expect(tickets()).toHaveLength(3);
     expect((await press('read', 'e')).statusCode).toBeGreaterThanOrEqual(400);
 
     expect((await press('later', 'f')).json()).toEqual({ done: 'Tomorrow 9:00', what: 'Water' });
+    await press('later', 'joined-later');
     now += 60;
     await press('later', 'g');
     const planned = () =>
@@ -370,11 +378,17 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     expect(planned()).toEqual([{ next_at: Date.parse('2026-12-26T09:00:00Z') / 1000 }]);
     now += 86400;
     expect(await repeat('later', 'f')).toEqual({ done: 'Tomorrow 9:00', what: 'Water' });
+    expect(await repeat('later', 'joined-later')).toEqual({ done: 'Tomorrow 9:00', what: 'Water' });
     now -= 86400;
     expect(planned()).toHaveLength(1);
     expect(tickets()).toHaveLength(3);
 
     expect((await press('tell', 'h')).json()).toMatchObject({ done: 'Sent', opens_chat: true });
+    const deliveries = sent.mock.calls.length;
+    await press('tell', 'joined-tell');
+    now += 5;
+    expect(await repeat('tell', 'joined-tell')).toMatchObject({ done: 'Sent', opens_chat: true });
+    expect(sent).toHaveBeenCalledTimes(deliveries);
     expect(JSON.stringify(sent.mock.calls.map((call) => call[1]))).toContain(
       'Sum up.\\n\\n(Button: Sum up)',
     );

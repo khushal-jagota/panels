@@ -182,60 +182,63 @@ struct ConnectSheet: View {
 
     // MARK: Setups
 
-    private var returnAddress: some View {
-        HStack(spacing: PanelsTheme.Space.sm) {
-            Text(run.setup?.returnAddress ?? "").font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.text)
-                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            CopyKey(text: run.setup?.returnAddress ?? "", label: "Copy the return address")
-        }.modifier(ConnectWell())
+    @ViewBuilder private func setupStep(_ step: ConnectionSetup.Step) -> some View {
+        words(step.text)
+        if let page = step.page, let address = URL(string: page.address) {
+            // The other steps stay on the page that this opens.
+            Button { openURL(address) } label: { OutsideLabel(page.label) }
+                .buttonStyle(ConnectionButtonStyle(kind: .plain)).disabled(busy)
+                .accessibilityIdentifier("connect.open-page")
+        }
+        if let copy = step.copy {
+            HStack(spacing: PanelsTheme.Space.sm) {
+                Text(copy).font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.text)
+                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                CopyKey(text: copy, label: "Copy the return address")
+            }.modifier(ConnectWell())
+        }
+        if let after = step.afterCopy { words(after) }
+        if step.fields { fields(run.setup?.clientFields ?? [], in: $run.client) }
+        if let help = step.help {
+            Text(help).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func words(_ text: String) -> some View {
+        Text((try? AttributedString(markdown: text)) ?? AttributedString(text)).font(.subheadline).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var ownSetup: some View {
-        Text("Make an ID and a secret at \(request.name). Paste this return address there.").font(.subheadline).multilineTextAlignment(.center)
-        returnAddress
-        fields(run.setup?.clientFields ?? [], in: $run.client)
-        signInButton("Sign in with \(request.name)")
+        if let problem = run.setupProblem { words(problem) } else {
+            ForEach(Array(run.steps.enumerated()), id: \.offset) { setupStep($0.element) }
+            signInButton("Sign in with \(request.name)")
+        }
     }
 
     @ViewBuilder private var googleSteps: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<ConnectRun.googleSteps, id: \.self) { step in
-                Circle().fill(step <= run.step ? PanelsTheme.accent : PanelsTheme.Item.control).frame(width: 7, height: 7)
+        if let problem = run.setupProblem { words(problem) } else {
+            HStack(spacing: 6) {
+                ForEach(run.steps.indices, id: \.self) { step in
+                    Circle().fill(step <= run.step ? PanelsTheme.accent : PanelsTheme.Item.control).frame(width: 7, height: 7)
+                }
             }
-        }
-        .animation(PanelsTiming.state.animation, value: run.step)
-        .accessibilityElement().accessibilityLabel("Step \(run.step + 1) of \(ConnectRun.googleSteps)")
-        VStack(spacing: 10) {
-            Text(Self.googleWords[run.step]).font(.subheadline).multilineTextAlignment(.center).frame(minHeight: 44)
-                .fixedSize(horizontal: false, vertical: true)
-            if run.step == 1 { returnAddress }
-            if run.step == 3 { fields(run.setup?.clientFields ?? [], in: $run.client) }
-            // The other steps stay on the page that this opens.
-            if run.step == 0 {
-                Button { openURL(Self.googlePage) } label: { OutsideLabel("Open Google") }
-                    .buttonStyle(ConnectionButtonStyle(kind: .plain)).disabled(busy)
-                    .accessibilityIdentifier("connect.open-google")
+            .animation(PanelsTiming.state.animation, value: run.step)
+            .accessibilityElement().accessibilityLabel("Step \(run.step + 1) of \(run.steps.count)")
+            VStack(spacing: 10) { setupStep(run.steps[run.step]) }.frame(minHeight: 204, alignment: .top)
+            HStack(spacing: PanelsTheme.Space.sm) {
+                if run.step == 0 {
+                    Text("Once for each Google account").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint).frame(maxWidth: .infinity)
+                } else {
+                    Button("Back") { run.move(to: run.step - 1) }.buttonStyle(ConnectionButtonStyle(kind: .quiet)).disabled(busy)
+                }
+                if run.step < run.steps.count - 1 {
+                    Button("Next") { run.move(to: run.step + 1) }.buttonStyle(ConnectionButtonStyle()).disabled(!run.canMoveOn).accessibilityIdentifier("connect.next")
+                } else { signInButton("Sign in with Google") }
             }
-        }.frame(minHeight: 204, alignment: .top)
-        HStack(spacing: PanelsTheme.Space.sm) {
-            if run.step == 0 {
-                Text("Once, for all Google services").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint).frame(maxWidth: .infinity)
-            } else {
-                Button("Back") { run.move(to: run.step - 1) }.buttonStyle(ConnectionButtonStyle(kind: .quiet)).disabled(busy)
-            }
-            if run.step < ConnectRun.googleSteps - 1 {
-                Button("Next") { run.move(to: run.step + 1) }.buttonStyle(ConnectionButtonStyle()).accessibilityIdentifier("connect.next")
-            } else { signInButton("Sign in with Google") }
         }
     }
-
-    private static let googleWords = [
-        "Make a project on Google’s page, and give it a name.",
-        "Paste this return address there.",
-        "Agree to Google’s terms. Then press Continue on Google’s page.",
-        "Copy the ID and the secret from Google to here.",
-    ]
-    private static let googlePage = URL(string: "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true")!
 }
 
 /// The words of a button that leaves the app.

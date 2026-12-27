@@ -119,6 +119,7 @@ struct ConversationThread: View {
     @State private var olderRead: Task<Void, Never>?
     @State private var scroll = ConversationThreadScroll()
     @State var openedRows = ConversationOpenedRows()
+    @State private var filedProposals = FiledProposalDecisions()
     private var requests: [ConversationStatus.RequestIdentity] {
         readOnly ? [] : model.pendingRequests
     }
@@ -268,6 +269,7 @@ struct ConversationThread: View {
         .buttonStyle(ConversationThreadButtonStyle())
         .environment(\.conversationRowTap, ConversationRowTap { scroll.tap() })
         .environment(\.conversationOpenedRows, openedRows)
+        .environment(filedProposals)
         .environment(\.conversationListRow, entry.id)
     }
 
@@ -300,6 +302,7 @@ struct ConversationThread: View {
             .ignoresSafeArea(.container, edges: .top)
             .sheet(isPresented: $choosingModel) { ConversationModelSheet(model: model, owner: owner) }
             .background { VisibleConversationRows(scroll: scroll, model: model, openedRows: openedRows) }
+            .background { FiledProposalDecisionHosts(model: model, openedRows: openedRows, decisions: filedProposals) }
             .onAppear { appeared = true }
             .onDisappear {
                 appeared = false

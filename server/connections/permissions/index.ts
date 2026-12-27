@@ -29,7 +29,13 @@ import type { AccountRow } from '../accounts/data.ts';
 import { find_account, read_account } from '../accounts/data.ts';
 import { check_login } from '../accounts/logic/made_for.ts';
 import type { MadeFor } from '../accounts/logic/made_for.ts';
-import { cards_in_state, connection_cards, pending_cards, save_result } from '../cards/data.ts';
+import {
+  cards_in_state,
+  connection_cards,
+  pending_cards,
+  pending_sign_ins,
+  save_result,
+} from '../cards/data.ts';
 import type { CardMutation, ConnectionCards } from '../cards/index.ts';
 import { MAXIMUM_ASKED_INPUT_BYTES, MAXIMUM_PROMPT_RESULT_CHARACTERS } from '../configuration.ts';
 import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, SIGNED_OUT } from '../contracts.ts';
@@ -117,6 +123,7 @@ export interface NamedAccount {
   readonly account_id: string;
   readonly tools: readonly AskedTool[];
 }
+const DECLINED = 'The User declined this. Do not look for another way.';
 type CommandCard = Extract<ConnectionCard, { type: 'command' }>;
 
 export interface PermissionsRuntime {
@@ -339,7 +346,24 @@ export class Permissions {
 
   /** The caller already refused every agent. */
   async answer(card_id: string, answer: CardAnswer): Promise<ConnectionCardRowBody> {
+    if (answer === 'decline' && (await this.decline_sign_in(card_id)))
+      return this.runtime.database.read((sql) => connection_cards.read(sql, card_id));
     return await this.settle(card_id, answer);
+  }
+  /** It counts for every chat that waits for this sign-in. False if the card waits for no sign-in. */
+  private async decline_sign_in(card_id: string): Promise<boolean> {
+    const { cards, database } = this.runtime;
+    const declined = database.read((sql) =>
+      pending_sign_ins(sql).find((card) => card.card_id === card_id),
+    );
+    if (!declined) return false;
+    await cards.end_sign_ins(
+      (card) =>
+        card.service === declined.service && card.known_account_id === declined.known_account_id,
+      DECLINED,
+      (body) => (body.state = 'declined'),
+    );
+    return true;
   }
   private async settle(card_id: string, answer: Settlement): Promise<ConnectionCardRowBody> {
     // Only the answer that settles the card starts the action, for the login of that moment.
@@ -373,7 +397,7 @@ export class Permissions {
         body,
         card.type === 'cloud_setup'
           ? 'The User declined the setup. The Ticket stays and waits. It can also run on another machine.'
-          : 'The User declined this. Do not look for another way.',
+          : DECLINED,
       );
     }
     if (card.type === 'script') {

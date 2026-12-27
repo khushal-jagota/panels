@@ -235,7 +235,22 @@ struct ConnectionSetup: Codable, Sendable, Equatable {
     let service: String
     let keyWays: [KeyWay]
     let clientFields: [ConnectionSetupField]
+    /// One step for a person who makes an own ID and secret. The home writes the words, for the web too.
+    struct Step: Codable, Sendable, Equatable {
+        struct Page: Codable, Sendable, Equatable { let label: String; let address: String }
+        /// `**` stands around the words that the person sees on the page of the service.
+        let text: String
+        var page: Page? = nil
+        var copy: String? = nil
+        var afterCopy: String? = nil
+        var fields = false
+        var help: String? = nil
+    }
     let returnAddress: String
+    /// A home from before these steps sends none.
+    var steps: [Step]? = nil
+    /// Why the person cannot make an own ID and secret here.
+    var setupProblem: String? = nil
     let savedSetups: [Saved]
 }
 struct ConnectionSignIn: Codable, Sendable, Equatable {

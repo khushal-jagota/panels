@@ -10,6 +10,7 @@
   import { cardRows, cardValue, type CardValues, type FileValue, type CardRow, type ProposalCard, type ProposalPart } from "../../lib/proposalCard/layout";
   import TextWithPictures from "../TextWithPictures.svelte";
   import "./card.css";
+  import "../../lib/proposalCard/fold.css";
   import CardPart from "./CardPart.svelte";
   import { setCardContext } from "./context";
   import SealedFrame from "./SealedFrame.svelte";
