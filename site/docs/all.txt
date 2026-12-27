@@ -759,13 +759,13 @@ For the last step, you also allow the mail account to send without a question, i
 
 | You want to | What happens, for example with a report for your team |
 | --- | --- |
-| **See how it is done** | You read what will change before anyone builds it. |
+| **See how it is done** | You read the outline before anyone writes the report. |
 | **See only the result** | You read the finished report, and say yes or no. |
 | **Let your Manager check** | It compares the report with what you told it, and sends it back if something is missing. |
 | **Let another agent check** | An agent that did not write it looks with fresh eyes. |
 | **Hear only what needs you** | You learn about it when there is something to decide. |
 
-You can mix them: read What Changes yourself, and leave the rest to your Manager.
+You can mix them: read the outline yourself, and leave the rest to your Manager.
 
 If you say nothing, the results of the work that a Manager gives out go to the Manager. Your agents are told to write to you only when you must decide or do something. What waits for you is in one place, Review.
 
