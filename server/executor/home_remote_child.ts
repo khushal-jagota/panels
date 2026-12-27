@@ -141,6 +141,7 @@ export class MachineRemoteChild implements BackendChild {
   private readonly delivery_cancellation = new AbortController();
   private readonly pending_prompt: WireTypes['ChildCommand'] | null;
   private readonly previous_manager_id: string | null;
+  private ends_work = false;
   private stop_task: Promise<void> | null = null;
   private stop_settlement: Promise<void> = Promise.resolve();
   constructor(
@@ -596,10 +597,16 @@ export class MachineRemoteChild implements BackendChild {
   private observe_stop(task: Promise<void>, options?: StopOptions): Promise<void> {
     return options === undefined ? task : observe_shutdown(task, options, 'remote child stop');
   }
+  end_work(): void {
+    this.ends_work = true;
+  }
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void> {
     if (this.stop_task === null) {
       const task = (async () => {
-        const command = this.command({ kind: 'stop' }, cancellation?.turn);
+        const command = this.command(
+          { kind: 'stop', ...(this.ends_work ? { ends_work: true } : {}) },
+          cancellation?.turn,
+        );
         raise_for(
           await this.commands.stop(
             cancellation ? { ...command, command_id: cancellation.command_id } : command,
