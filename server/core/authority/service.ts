@@ -2,7 +2,8 @@ import { CHIEF_ID } from '../../managers/supervisors.ts';
 import { PlannerError, legacyActor } from '../contracts.ts';
 import type { Principal } from '../contracts.ts';
 import type { ReadSql as AuthoritySql } from '../database/index.ts';
-import { searchScope, standsAbove, type Target } from './logic.ts';
+import { standsAbove, type Target } from './logic.ts';
+import { searchScope } from './scope.ts';
 export type { AuthoritySql, Target };
 
 /** The ordinary Manager of this Ticket. Null for The Boss, who stands above every Ticket anyway. */

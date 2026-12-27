@@ -1,4 +1,4 @@
-import { testModeFromEnvironment } from './config.ts';
+import { testModeFromEnvironment } from './test_mode.ts';
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, parse, relative, resolve, join, sep } from 'node:path';

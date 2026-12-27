@@ -10,7 +10,9 @@ import { copy_environment } from './environment.ts';
 import { current_release_repository } from '../environments/release/source.ts';
 import { settings_to_move, VOICE_KEY_FILE, type SettingsToMove } from './moved_settings.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
+import { parseConfigBoolean, testModeFromEnvironment } from './test_mode.ts';
 export { executor_client_settings } from './environment.ts';
+export { testModeFromEnvironment };
 export const HOST = '127.0.0.1';
 export { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 export const MAX_CONVERSATION_SEND_REQUEST_BYTES = 20 * 1024 * 1024;
@@ -101,21 +103,6 @@ export interface Config {
   workspace_root: string | null;
   ticket_scratch_root: string | null;
   ticket_scratch_database: string | null;
-}
-export function parseConfigBoolean(
-  value: unknown,
-  key: string,
-  source = String(value).trim(),
-): boolean {
-  if (typeof value === 'boolean') return value;
-  const text = source.toLowerCase();
-  if (['1', 'true', 'yes', 'on'].includes(text)) return true;
-  if (['0', 'false', 'no', 'off'].includes(text)) return false;
-  throw new PlannerError('validation', `invalid boolean for ${key}: ${JSON.stringify(value)}`);
-}
-/** The I/O guards use the same environment-only test setting as loadConfig. */
-export function testModeFromEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
-  return parseConfigBoolean(env.PLAN_TEST_MODE ?? '0', 'test_mode');
 }
 export function machine_runtime_settings(env: Readonly<NodeJS.ProcessEnv> = process.env) {
   return {

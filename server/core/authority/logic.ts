@@ -3,6 +3,7 @@ import type { Principal } from '../contracts.ts';
 import { reviewedStage } from '../../shared/agentReviewer.ts';
 import { page_of_file_id } from '../../shared/message_pages.ts';
 import { is_record } from '../records.ts';
+import { scopeOf } from './scope.ts';
 import { ARTIFACTS_DIRECTORY } from '../../files/logic/ticket_folder.ts';
 
 /** A Ticket and its contents have different parents. Its Worker owns the latter. */
@@ -15,14 +16,6 @@ export type Target =
 
 export const panels: Target = { kind: 'panels', id: 'panels' };
 export type Supervisor = (ticketId: string) => string | null;
-
-function scopeOf(actor: Principal) {
-  return {
-    everything: actor.kind === 'owner' || actor.kind === 'chief',
-    manager: actor.kind === 'manager' ? actor.id : null,
-    ticket: actor.kind === 'ticket' ? actor.id : null,
-  };
-}
 
 /** One rule for every target. Authorship identifies who is speaking, even for the owner. */
 export function standsAbove(actor: Principal, target: Target, supervisor: Supervisor): boolean {
@@ -58,10 +51,6 @@ export function defaultSupervisor(actor: Principal, supervisor: Supervisor): Pri
 }
 export function manualManager(actor: Principal): string | null {
   return scopeOf(actor).manager;
-}
-export function searchScope(actor: Principal) {
-  const { everything, manager, ticket } = scopeOf(actor);
-  return { chief: everything, managers: everything || manager !== null, manager, ticket };
 }
 export function owned(owner: Principal): Target {
   return { kind: 'work', owner };

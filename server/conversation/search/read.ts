@@ -1,7 +1,7 @@
 import { CHIEF_LABEL } from '../../shared/identity.ts';
 import { CHIEF_AGENT_KEY, ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
 import { senderName } from '../logic/sender_name.ts';
-import { searchScope } from '../../core/authority/logic.ts';
+import { searchScope } from '../../core/authority/scope.ts';
 import BetterSqlite3 from 'better-sqlite3';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import {
