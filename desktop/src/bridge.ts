@@ -88,6 +88,7 @@ export interface ThisMacSetupView {
   /** The sentence that the person's own panels command stays, or null when there is none. */
   kept_command_note: string | null;
   moved?: true;
+  homeOff?: true;
   /** No data arrives, and the download goes on when the line is back. */
   no_connection?: true;
   /** This macOS is too old for a home or for agents. The app can still use a home elsewhere. */

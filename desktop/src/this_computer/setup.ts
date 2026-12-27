@@ -197,13 +197,16 @@ export class ThisMacSetup {
       problem ??= moved?.problem ?? null;
     }
     if (problem) throw new Error(problem);
+    const otherHomes = serverNumbers(target.root);
+    if ([...otherHomes.map(n => '-' + n), ''].some(suffix => system.off(target.service + suffix)))
+      return {
+        phase: 'failed', homeOff: true,
+        problem: 'Regular Staff is off on this computer. Open the install command below. Copy it into Terminal and press Enter. It starts your existing home. Then choose Try again.',
+      };
     system.check();
     // Two machine codes in one account would both claim the agents' account skill links.
     if (!target.test && system.hasMachine())
       throw new Error(`This ${words.computer} already does work for another Regular Staff home. Use another ${words.account} account for this one.`);
-    const otherHomes = serverNumbers(target.root);
-    if ([...otherHomes.map(n => '-' + n), ''].some(suffix => system.off(target.service + suffix)))
-      throw new Error('Regular Staff is off on this computer. Run the same install command again to start it.');
     if (otherHomes.length > 0)
       throw new Error(`This ${words.computer} already has a Regular Staff server in another folder, but it does not answer. Setup does not install a second one next to it.`);
     const unfinished = holdsUnfinishedSetup(target.root);
@@ -261,7 +264,7 @@ export class ThisMacSetup {
       this.abort.signal.throwIfAborted();
       this.set({ step: 'install' });
       await this.releaseRun.install(system.joinEntry, {
-        ...system.joinOptions(unpacked.node),
+        ...system.joinOptions(unpacked),
         ...grant,
         archive,
         archive_sha256: release.archiveSha256,

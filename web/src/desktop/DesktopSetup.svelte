@@ -233,6 +233,9 @@
       {@const view = thisMac.view}
       <OfficeStep name="stopped" title="Setup stopped." onback={settingUp || step === "this-mac-too" ? undefined : toWhere}>
         {@render problemText(view.problem)}
+        {#if view.homeOff}
+          <a class="office-link" href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md#install-with-one-command" target="_blank" rel="noreferrer">Open the install command</a>
+        {/if}
         {#snippet buttons()}
           <button type="button" class="button button--primary" disabled={settingUp} onclick={() => void setUpThisMac()}>{settingUp ? "Checking…" : "Try again"}</button>
           {#if step === "this-mac-too"}<button type="button" class="button button--secondary" disabled={settingUp} onclick={() => void answerThisMac("no")}>Continue without it</button>

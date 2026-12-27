@@ -15,7 +15,10 @@ export const linux: System = {
   joinEntry: 'server/environments/linux_executor/join_main.ts',
   joinPaths: () => [machineRoot(), unit(INSTALLED_NAMES.linux_joined_machine_service.newest)],
   hasMachine: () => linux.joinPaths().some(existsSync),
-  joinOptions: node => ({ root: machineRoot(), isolated_providers: false, node_executable: node }),
+  joinOptions: ({ node, payload }) => ({
+    root: machineRoot(), isolated_providers: false,
+    ...(node !== join(payload, 'node/bin/node') && { node_executable: node }),
+  }),
   supported: () => process.arch === 'x64',
   pathProblem: root => Buffer.byteLength(join(root, 'data/executor-link/server.sock')) >= 108
     ? 'The home folder path is too long. Use an account with a shorter name.' : null,
@@ -50,8 +53,7 @@ export const linux: System = {
     const manifest = JSON.parse(readFileSync(join(payload, 'manifest.json'), 'utf8'));
     const contract = manifest.runtime_contract;
     const wrong = new Error('This download is not for this computer. Get the Linux version of Regular Staff and try again.');
-    if (manifest.app_sha !== revision || contract?.version !== 2 || contract.system !== 'linux' || contract.architecture !== 'x86_64'
-      || contract.node_major !== 22 || contract.minimum_node_version !== '22.18.0') throw wrong;
+    if (manifest.app_sha !== revision || contract?.version !== 2 || contract.system !== 'linux' || contract.architecture !== 'x86_64') throw wrong;
     const minimum = contract.minimum_glibc ?? '2.39';
     const version = execFileSync('/usr/bin/getconf', ['GNU_LIBC_VERSION'], { encoding: 'utf8' }).trim().split(' ')[1];
     if (!version || version.localeCompare(minimum, 'en', { numeric: true }) < 0)
@@ -66,13 +68,16 @@ export const linux: System = {
     for (const program of contract.external_executables) {
       if (!['/usr/local/bin', '/usr/bin', '/bin'].some(folder => existsSync(join(folder, program)))) throw new Error(`Install ${program} with the system package manager, then try again.`);
     }
+    const bundled = join(payload, 'node/bin/node');
     if (!machine) {
       if (contract.role && contract.role !== 'home') throw wrong;
-      return join(payload, 'node/bin/node');
+      return bundled;
     }
     const marker = JSON.parse(readFileSync(join(payload, 'mac-runtime.json'), 'utf8'));
     if (marker.schema_version !== 1 || marker.platform !== 'linux' || marker.architecture !== 'x86_64'
       || marker.role !== 'executor' || marker.application_revision !== revision) throw wrong;
+    // Only the old Linux executor shipped without Node and required node_executable.
+    if (existsSync(bundled)) return bundled;
     for (const path of ['/usr/local/bin/node', '/usr/bin/node']) {
       try {
         const node = realpathSync(path);

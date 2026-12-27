@@ -145,6 +145,34 @@ test('setup hands the checked release to its installer, and shows what the insta
   assert.match((await mac.setup.start()).problem, /Try again in an hour/);
   mac.githubAnswers(new Response('', { status: 403 }));
   assert.match((await mac.setup.start()).problem, /\(403\)/);
+  // An installed app can download a newer runtime. Only a legacy join takes a host Node.
+  const { linux } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/linux.js'));
+  const payload = join(mac.folder, 'payload');
+  const bundled = join(payload, 'node/bin/node');
+  const fs = require('node:fs');
+  t.mock.method(fs, 'readFileSync', (file, ...args) => file === '/proc/cpuinfo' ? 'flags : avx2' : readFileSync(file, ...args));
+  t.mock.method(fs, 'realpathSync', path => path === '/usr/local/bin/node' ? '/opt/node22' : realpathSync(path));
+  t.mock.method(require('node:child_process'), 'execFileSync', command => {
+    if (command === '/usr/bin/getconf') return 'glibc 2.40';
+    if (command === '/sbin/ldconfig') return '';
+    assert.equal(command, '/opt/node22');
+    return 'v22.18.0';
+  });
+  writeFileSync(join(payload, 'mac-runtime.json'), JSON.stringify({
+    application_revision: mac.sha, schema_version: 1, platform: 'linux', architecture: 'x86_64', role: 'executor',
+  }));
+  for (const major of [26, 22]) {
+    const contract = { version: 2, system: 'linux', architecture: 'x86_64', node_major: major,
+      minimum_node_version: major === 22 ? '22.18.0' : '26.0.0', cpu_features: ['avx2'], external_libraries: [], external_executables: [] };
+    writeFileSync(join(payload, 'manifest.json'), JSON.stringify({ app_sha: mac.sha, runtime_contract: contract }));
+    assert.equal(linux.runtime(payload, mac.sha, false), bundled);
+    if (major === 22) rmSync(bundled);
+    const node = linux.runtime(payload, mac.sha, true);
+    assert.equal(node, major === 22 ? '/opt/node22' : bundled);
+    const options = linux.joinOptions({ node, payload });
+    if (major === 22) assert.equal(options.node_executable, node);
+    else assert(!('node_executable' in options));
+  }
 });
 
 test('setup offers to remove only a folder with the mark of an unfinished setup, and only after a new press', async (t) => {
@@ -252,7 +280,8 @@ test('setup opens the server that is active in any folder, or offers the address
   current.system = { ...linux, check() {} };
   t.after(() => { current.system = original; });
   mac.servers[first] = undefined;
-  assert.match((await start()).problem, /off on this computer.*install command/);
+  assert.match((await start()).problem, /off on this computer.*install command.*Terminal/);
+  assert.equal(mac.setup.view().homeOff, true);
   mac.servers['http://127.0.0.1:48123'] = 'here';
   assert.equal((await start()).address, 'http://127.0.0.1:48123');
   assert.equal(mac.requests(), 0);

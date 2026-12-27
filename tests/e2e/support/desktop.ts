@@ -31,9 +31,9 @@ export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopAp
   const hook = process.env.PANELS_DESKTOP_MAIN_HOOK;
   const executablePath = createRequire(join(DESKTOP, 'package.json'))('electron') as string;
   const app = await _electron.launch({
-    chromiumSandbox: true,
     executablePath,
-    args: hook ? ['-r', hook, DESKTOP, '-ApplePersistenceIgnoreState', 'YES'] : [DESKTOP],
+    // The VPS and CI runners have no setuid sandbox helper.
+    args: hook ? ['-r', hook, DESKTOP, '-ApplePersistenceIgnoreState', 'YES'] : [DESKTOP, '--no-sandbox'],
     env: {
       ...process.env,
       PANELS_DESKTOP_USER_DATA: userData,

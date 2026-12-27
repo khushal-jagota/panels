@@ -16,7 +16,7 @@ export interface System {
   joinEntry: string;
   joinPaths(): string[];
   hasMachine(): boolean;
-  joinOptions(node: string): Record<string, unknown>;
+  joinOptions(runtime: { node: string; payload: string }): Record<string, unknown>;
   port(service: string, folder: string): string | null;
   off(service: string): boolean;
   canHold(root: string): boolean;
