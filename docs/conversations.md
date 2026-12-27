@@ -468,7 +468,7 @@ On Linux, each supervised process gets its own session and, on hosts with cgroup
 
 Only Workers give way. Each runs at nice 10 and, on Linux, raises its OOM score to at least 0 before the backend starts, so the protected home outlasts it under memory pressure; its tools inherit that score. The Chief, Managers, and other conversations keep the home's settings. Everything shares the home's resource domain, with no separate Worker units. The [operator inputs](../ops/panels-environments/README.md#worker-processes) describe the inherited service properties.
 
-Workers alone also get `WorkerScratch`: private tmux and screen socket directories, so their default servers stay with that Worker, and scratch disk storage. Scratch survives across turns and closes after confirmed cleanup. Account and login probes keep their own lifetime.
+Every Worker, Manager, Chief and agent that reviews also gets `WorkerScratch`: private tmux and screen socket directories, so the default servers stay with that conversation. To see the tmux windows of an agent from a terminal, set `TMUX_TMPDIR` to its folder in `~/.pw`. Workers and Managers also get scratch disk storage there. Scratch survives across turns and closes after confirmed cleanup. Account and login probes keep their own lifetime.
 
 ## Models and asks
 
