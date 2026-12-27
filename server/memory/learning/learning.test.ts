@@ -996,7 +996,7 @@ test('private readings finish before authorship and hold only the unfinished ite
     ticket({
       talk: [
         { by: 'agent', text: 'Other text.' },
-        { by: 'user', text: 'sore wrist. '.repeat(20) + 'My knee hurt. Keep the photos.' },
+        { by: 'user', text: 'sore wrist. '.repeat(5) + 'My knee hurt. Keep the photos.' },
       ],
       proposals: { what_changes: 'A proposed heading.' },
     }),
@@ -1004,6 +1004,7 @@ test('private readings finish before authorship and hold only the unfinished ite
   const queue = new LearningQueue(limited.database);
   queue.add({ kind: 'ticket', subject_id: id, moment: String(START - 3600) }, START);
   const reading = await limited.learning.read_note(queue.next(START)[0]!, 'UTC');
+  expect(reading.draft?.restricted).toBe(true);
   expect(limited.pages.size + limited.originals.size).toBe(0);
   expect(limited.state(id)).toMatchObject({ state: 'read' });
   expect(reading.points.join(' ')).toContain('Keep the photos.');
@@ -1022,6 +1023,18 @@ test('private readings finish before authorship and hold only the unfinished ite
   const filing = limited.asked.find((one) => one.use)!.text;
   expect(filing).toContain('Keep the photos.');
   expect(filing).not.toMatch(/knee hurt|Other text|User felt ill/);
+  const shorter = add_invented_ticket(
+    limited.database,
+    ticket({
+      talk: [
+        { by: 'agent', text: 'Other text.' },
+        { by: 'user', text: 'sore wrist. '.repeat(4) + 'Keep the photos.' },
+      ],
+    }),
+  );
+  const below = await limited.learning.read_note({ ...reading.work, subject_id: shorter }, 'UTC');
+  expect(below.draft?.restricted).toBe(false);
+  expect(JSON.stringify(below.draft?.raw)).toContain('Other text.');
   await close();
 
   let calls = 0;

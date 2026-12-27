@@ -322,7 +322,7 @@ export class Learning {
     const { found, files } = await cleaned(original, original.found.title, ask, reconsidered);
     const count = ({ found, files }: typeof original) =>
       removed_places({ ...found, said: undefined, files });
-    const restricted = count({ found, files }) - count(original) >= 20;
+    const restricted = count({ found, files }) - count(original) >= 5;
     // A Ticket that opened again has one note. New words of the User change it.
     const { read_until, note } =
       kind === 'ticket' ? this.#queue.ticket_before(work) : { read_until: null, note: null };
