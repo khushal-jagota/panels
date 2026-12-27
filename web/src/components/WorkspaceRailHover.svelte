@@ -25,19 +25,19 @@
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import HoverRecap from "./HoverRecap.svelte";
   import { openPopover } from "../lib/motion/popover";
-  import { placeAtLine, roomAtLine, type Box } from "../lib/linkPreview/place";
+  import { placeAtLine, placeBesideCursor, roomAtLine, type Box, type CardAnchor } from "../lib/linkPreview/place";
   /* ``recapTarget`` is the agent that can be asked for a fresh recap.
    * ``onKeepOpen`` and ``onLeave`` hand the panel the same hover intent the rows use, so
    * the pointer can cross the gap and press what is inside without the panel closing. */
-  let { headline = null, visible, instant, target = null, line = null, title, recap = "", recapUpdatedAt = null, worker = null, staff = null, rail = null, pageTicketRow = false, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onHeadlineOpen, element = $bindable<HTMLDivElement | null>(null) }: {
+  let { headline = null, visible, instant, target = null, line = null, title, recap = "", recapUpdatedAt = null, worker = null, staff = null, rail = null, beside = null, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onDismiss, onHeadlineOpen, element = $bindable<HTMLDivElement | null>(null) }: {
     headline?: HolderHeadline | null; visible: boolean; instant: boolean; target?: HTMLElement | null; line?: Box | null; title: string;
     recap?: string; recapUpdatedAt?: number | null; worker?: WorkItemTicketFacts | null;
     staff?: string | null;
-    rail?: HTMLElement | null; pageTicketRow?: boolean; cards?: readonly WorkItemTicketFacts[];
+    rail?: HTMLElement | null; beside?: CardAnchor | null; cards?: readonly WorkItemTicketFacts[];
     signal?: Partial<ConversationSignal>; conversationId?: string | null;
     recapTarget?: { kind: "ticket" | "manager" | "chief"; id: string } | null;
     onKeepOpen?: () => void; onLeave?: () => void;
-    onHeadlineOpen?: () => void;
+    onDismiss?: () => void; onHeadlineOpen?: () => void;
     element?: HTMLDivElement | null;
   } = $props();
   let currentWorker = $derived(worker);
@@ -133,6 +133,14 @@
   /* The panel may take the pointer only where clear of the rail; a narrow window clamps it over
    * rows the pointer is travelling to. */
   let clearOfRail = $state(false);
+  /* Over the message box, a press on the panel only closes it, so it never reaches a button that
+   * the person cannot see. The pointer does not hold it open there, and it goes without a fade. */
+  let coversDock = $state(false);
+  function closeOverDock(event: MouseEvent): void {
+    if (!coversDock) return;
+    event.preventDefault(); event.stopPropagation();
+    if (event.type === "click") onDismiss?.();
+  }
   const screen = () => ({ width: window.innerWidth, height: window.innerHeight });
   $effect(() => {
     const panel = element;
@@ -156,50 +164,48 @@
     const currentTarget = target;
     const currentRail = rail;
     const currentPanel = element;
-    const keepPageTitlesClear = pageTicketRow;
+    const at = beside;
+    const dockElement = document.querySelector(".conversation-layer .chat-box") ?? document.querySelector(".conversation-layer");
     const place = () => {
       const rect = currentTarget.getBoundingClientRect();
       const width = currentPanel.offsetWidth;
       const height = currentPanel.offsetHeight;
       // The floor is the composer's own field: the panel may pass over the dock's quiet
-      // status line, so it can stay near a low row, but never over where you type.
-      const dock = (document.querySelector(".conversation-layer .chat-box") ?? document.querySelector(".conversation-layer"))?.getBoundingClientRect();
+      // status line, so it can stay near a low row. Only a sidebar row beside the field may pass it.
+      const dock = dockElement?.getBoundingClientRect();
       const floor = Math.min(window.innerHeight, dock && dock.height > 0 ? dock.top : window.innerHeight) - 12;
-      if (currentRail !== currentTarget) {
+      if (at === null) {
         const railRight = currentRail.getBoundingClientRect().right;
         left = Math.max(12, Math.min(railRight + 8, window.innerWidth - width - 12));
-        top = Math.max(12, Math.min(rect.top, floor - height));
+        // A tall request would push the card of a low row far above the cursor.
+        const besideDock = left >= railRight && dock !== undefined && dock.height > 0 && rect.top > dock.top;
+        top = Math.max(12, Math.min(rect.top, (besideDock ? window.innerHeight - 12 : floor) - height));
+        coversDock = dock !== undefined && left < dock.right && left + width > dock.left && top < dock.bottom && top + height > dock.top;
         clearOfRail = left >= railRight;
         return;
       }
-      // Page rows span the content column. If there is no room beside the row,
-      // open below it (or above near the floor). The panel must still take the
-      // pointer there, so its shared keepOpen handler can protect recap controls.
-      const rightEdge = window.innerWidth - width - 12;
-      const rightOfRow = rect.right + 14;
-      const leftOfRow = rect.left - 14 - width;
-      const beside = rightOfRow <= rightEdge ? rightOfRow : keepPageTitlesClear && leftOfRow >= 12 ? leftOfRow : null;
-      // In a narrow pane, use the far edge so the next row's title can still take the pointer.
-      left = beside ?? (keepPageTitlesClear ? Math.max(12, rightEdge) : Math.max(12, Math.min(rect.left, rightEdge)));
-      top = beside !== null ? Math.max(12, Math.min(rect.top - 8, floor - height))
-        : rect.bottom + 8 + height <= floor ? rect.bottom + 8 : Math.max(12, rect.top - height - 8);
+      coversDock = false;
+      ({ left, top } = placeBesideCursor(at, rect, { width, height }, { width: window.innerWidth, floor }));
       clearOfRail = true;
     };
     // Manifest arrival can change the height after the panel is already visible.
     const observer = new ResizeObserver(place);
     observer.observe(currentPanel);
+    // A request can arrive while the panel is open.
+    if (dockElement) observer.observe(dockElement);
     void tick().then(place);
     // A scroll no longer dismisses the panel, so it follows its row instead.
     window.addEventListener("resize", place); window.addEventListener("scroll", place, true);
     return () => { observer.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   });
 </script>
-<div bind:this={element} use:skipPreviewTabStops popover="manual" class="rail-hover-panel popover-panel" class:visible class:instant class:interactive={visible && clearOfRail} class:at-line={line !== null} style:max-height={line ? `min(74vh, ${roomAtLine(line, screen())}px)` : undefined} style:left={`${left}px`} style:top={`${top}px`} data-rail-hover-panel aria-hidden={!visible}
+<div bind:this={element} use:skipPreviewTabStops popover="manual" class="rail-hover-panel popover-panel" class:visible class:instant={instant || (coversDock && !visible)} class:interactive={visible && clearOfRail} class:at-line={line !== null} style:max-height={line ? `min(74vh, ${roomAtLine(line, screen())}px)` : undefined} style:left={`${left}px`} style:top={`${top}px`} data-rail-hover-panel aria-hidden={!visible}
   onpointerenter={(event) => {
     if (visible && event.pointerType !== "touch" && window.matchMedia("(hover: hover) and (pointer: fine)").matches)
       pointerVisit = { target, recapIdentity };
-    onKeepOpen?.();
+    if (!coversDock) onKeepOpen?.();
   }}
+  onmousedowncapture={closeOverDock} onclickcapture={closeOverDock}
   onpointerleave={(event) => {
     pointerVisit = null;
     // A finger lifting off a control inside is not leaving. The screen dismisses a

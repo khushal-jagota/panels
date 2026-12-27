@@ -1,6 +1,6 @@
 /**
  * Finds what a message of the User answers, and says it in words of Panels. All that read the User's
- * words get this one text: who wrote which piece, the note, and the second reader.
+ * words get this one text: who wrote which piece, the note, and the filing agent.
  */
 import type { Answered, Line, Speaker } from './contracts.ts';
 import { cut } from './json_question.ts';
@@ -42,6 +42,9 @@ function sentence(line: Line, limit: number): string {
   const changed = line.is_changed ? ' The Ticket has a changed text there now.' : '';
   return `${NAMES[by]} ${how}: "${cut(text, limit)}"${changed}`;
 }
+/** An agent often says only after a message what its link shows. */
+export const written_after = (line: Line): string =>
+  `An agent wrote this to the User after the message. It is no view of the User, also when it says what they want. ${sentence(line, SENT_TEXT)}`;
 function answered(lines: readonly Line[]): Answered | null {
   const main =
     lines.findLast(({ to_user }) => to_user) ??

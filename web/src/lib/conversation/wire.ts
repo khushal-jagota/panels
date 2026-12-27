@@ -100,6 +100,7 @@ export type MessageContent = MessagePiece[];
  */
 export type StoredMessageContent = { text: string } | { content: MessagePiece[] };
 
+import type { PendingAsk } from '../../../../server/shared/navigation.ts';
 import type { Principal } from '../../../../server/shared/identity.ts';
 export type { Principal };
 
@@ -242,6 +243,8 @@ export type ConversationView = {
   pending_messages: PendingMessage[];
   pending_permission_ask: PendingPermissionAsk | null;
   pending_user_input: PendingUserInput | null;
+  /** Every question that waits, oldest first. The two above hold only the newest of each kind. */
+  open_questions: Extract<PendingAsk, { kind: "permission" | "user_input" }>[];
 };
 
 /** One earlier conversation of the same owner, as the record lists it.
@@ -470,7 +473,7 @@ export type BackendSnapshot = {
     selectable: boolean;
     reason: string | null;
     login: BackendRead & { state: string };
-    models: BackendRead;
+    models: BackendRead & { loading?: boolean };
   };
   pending_update?: BackendUpdateResult;
   machine_agent_name?: string | null;
@@ -573,6 +576,8 @@ export type SendPromptBody = {
  */
 export type OwnerSendBody = {
   owner_read_through_sequence?: number;
+  /** The messages that this reply answers. Home finishes them when it accepts the reply. */
+  owner_finished_sequences?: readonly number[];
   conversation_id: string | null;
   /** The owner's pick: backend_key, model and reasoning_effort come together or not at all.
    *  A null effort is the model's default. With none, nothing changes. */
@@ -641,6 +646,8 @@ export type OwnerSendOutcome = {
   conversation_removed: boolean | null;
   /** Present when only a new conversation can continue. A retry cannot succeed. */
   saved_session_missing?: true;
+  /** The page that a refused or uncertain message answers. A retry must name it again. */
+  answers_page?: OwnerSendBody["answers_page"];
 };
 
 /** A request the server answered with a refusal of the request itself.

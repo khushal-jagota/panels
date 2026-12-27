@@ -39,6 +39,8 @@
   let initial = [];
   let form = 0;
   let last = "";
+  /** The fields that the person used before the kept answers came. An own control of the page can have no name. */
+  const used = new Set();
   const say = (first) => {
     const fields = read();
     const text = JSON.stringify(fields);
@@ -46,8 +48,25 @@
     last = text;
     parent.postMessage({ panels: "answers", first, title: document.title, fields, initial, form, hidden: hiddenNames() }, "*");
   };
+  /** The ring of a chosen button must be seen on the fill that the page gives it. */
+  const seen = new WeakSet();
+  const markOwnFills = (buttons) => {
+    const fresh = buttons.filter((one) => !seen.has(one));
+    if (!fresh.length) return;
+    const probe = document.body.appendChild(document.createElement("i"));
+    const ours = ["--fill", "--button-primary-fill"].map((name) => {
+      probe.style.backgroundColor = `var(${name})`;
+      return getComputedStyle(probe).backgroundColor;
+    });
+    probe.remove();
+    for (const one of fresh) {
+      seen.add(one);
+      one.toggleAttribute("data-panels-own-fill", !ours.includes(getComputedStyle(one).backgroundColor));
+    }
+  };
   const look = () => {
     const found = controls();
+    markOwnFills(found.filter(isButton));
     for (const one of found) if (isButton(one)) {
       // A submit button would act on Enter in a text box.
       if (one.type !== "button") one.type = "button";
@@ -61,9 +80,10 @@
     form = formOf();
     say(true);
   };
-  const fill = (fields) => {
+  const fill = (fields, changed = []) => {
     const kept = new Map(fields);
     for (const one of controls()) {
+      if (changed.includes(one.name)) continue;
       const values = kept.get(one.name);
       if (!values) continue;
       const before = JSON.stringify(valuesOf(one));
@@ -108,7 +128,9 @@
     }
     if (state !== "asked") return;
     state = "open";
-    if (data.fields) fill(data.fields);
+    // What the person did before the kept answers came is newer. A script of the page can also change a field by itself.
+    const before = new Map(initial.map(([name, values]) => [name, JSON.stringify(values)]));
+    if (data.fields) fill(data.fields, read().filter(([name, values]) => used.has(name) || (used.size && before.get(name) !== JSON.stringify(values))).map(([name]) => name));
     // A kept answer can have no place in the page. What the page holds now is what counts.
     last = "";
     look();
@@ -121,7 +143,10 @@
   });
   // The page sends the form nowhere.
   addEventListener("submit", (event) => { if (event.target.hasAttribute?.("data-answers")) event.preventDefault(); }, true);
-  for (const type of ["click", "input", "change"]) addEventListener(type, later);
+  for (const type of ["click", "input", "change"]) addEventListener(type, (event) => {
+    if (event.isTrusted && (state === "new" || state === "asked")) used.add(event.target.name);
+    later();
+  });
   const start = () => {
     // The User must see what is chosen, also when the page gives its buttons a look of their own.
     const chosen = document.createElement("style");

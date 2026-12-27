@@ -31,6 +31,8 @@ export interface Said {
   readonly text: string;
   readonly about: string;
   readonly answers: Answered | null;
+  /** The first text that an agent wrote to the User after it. */
+  readonly next: Line | null;
   readonly stage: WorkStage | null;
   /** The model that did the work. */
   readonly model: string | null;
@@ -66,24 +68,11 @@ export interface Work {
   readonly troubles: readonly string[];
 }
 
-export const REMARK_KINDS = ['liked', 'disliked', 'problems'] as const;
-export interface Remark {
-  /** Copied from a message of the User, letter by letter. */
-  readonly words: string;
-  readonly cause: string;
-}
-/** What the small model read in one piece of work. */
-export interface Reading {
-  readonly note: Readonly<Record<(typeof REMARK_KINDS)[number], readonly Remark[]>>;
-  readonly slowed: readonly string[];
-}
 /** `person` is the User. `unsure` never counts as their words. */
 export type Writer = 'person' | 'other' | 'unsure';
 /** What the User wrote in one message, without the parts from somebody else and the uncertain ones. */
 export interface OwnWords {
   readonly text: string;
-  /** The same words, with a line of Panels at each place where a part was left out. */
-  readonly with_gaps?: string;
   /** When the User sent it, in seconds. */
   readonly at: number;
   /** What the message answers, in words of Panels. Empty when it answers nothing. */

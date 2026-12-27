@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ConnectionAccount, ConnectionPermission } from "../../../../server/shared/connections";
-  import { changePermissions, disconnect, PERMISSION_LABEL } from "../../lib/connections/connect";
+  import { changePermissions, disconnect, disconnectQuestion, PERMISSION_LABEL } from "../../lib/connections/connect";
   import { sayLoginNotEnded } from "../../lib/connections/loginNotEnded";
   import { nextChoice } from "../../lib/connections/nextChoice";
   import { connectionProblem } from "../../lib/connections/problem";
@@ -63,7 +63,7 @@
 {#if error}<p class="permission-error" role="alert">{error}</p>{/if}
 <div class="permission-foot">
   <span>{@render start?.()}</span>
-  <DangerButton label="Disconnect" question="Disconnect for every agent?" busy={leaving ? "Disconnecting…" : null} onconfirm={() => void leave()} />
+  <DangerButton label="Disconnect" question={disconnectQuestion(account)} busy={leaving ? "Disconnecting…" : null} onconfirm={() => void leave()} />
 </div>
 
 <style>

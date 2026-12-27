@@ -28,7 +28,7 @@ struct MemoryPatch: Sendable, Encodable {
     var setupStep: MemorySetupStep?
     /// The home checks it at its service first.
     var searchKey: Key?
-    fileprivate var timeZone: String?
+    var timeZone: String?
 
     private enum CodingKeys: String, CodingKey {
         case enabled, onlyMyTaste = "only_my_taste", notesModel = "notes_model", memoryModel = "memory_model",

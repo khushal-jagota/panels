@@ -179,7 +179,7 @@ export function unassociated_send(runtime: ConversationHttpRuntime, conversation
   const actor = new Map(record?.identity_environment_variables ?? []).get('PLAN_ACTOR');
   if (
     associated ||
-    (actor !== undefined && ['worker', 'reviewer', 'chief', 'manager'].includes(actor))
+    (actor !== undefined && ['worker', 'reviewer', 'subagent', 'chief', 'manager'].includes(actor))
   )
     throw new HttpError(409, 'employee conversations accept messages only through Send Message');
 }
@@ -389,12 +389,24 @@ export function createRecordedConversationRoutes(
       async (request) => {
         const fields = body_fields(request.body);
         const through = fields.integer('through_sequence');
+        const { finished_sequences = [] } = fields.body;
+        if (
+          !Array.isArray(finished_sequences) ||
+          !finished_sequences.every((sequence) => Number.isSafeInteger(sequence))
+        )
+          fields.issue(
+            'list_type',
+            ['finished_sequences'],
+            'Input should be a list of integers',
+            finished_sequences,
+          );
         fields.finish();
         if (through! < 0) throw new HttpError(422, 'through_sequence must be non-negative');
         const record = await runtime.writes.run(() =>
           runtime.record.store.advance_owner_read_through_sequence(
             request.params.conversation_id,
             through!,
+            finished_sequences as number[],
           ),
         );
         if (record === null)

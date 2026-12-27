@@ -1,3 +1,4 @@
+import { plain_text, answer_text } from './plain_text.ts';
 import { tmpdir } from 'node:os';
 import type { AgentDriver } from '../../core/driver.ts';
 import {
@@ -13,7 +14,7 @@ const TIMEOUT_SECONDS = 60;
 
 export const answer_claude_question: NonNullable<AgentDriver<null>['answer_question']> = async (
   { model, reasoning, instructions, message },
-  { children, environment, signal },
+  { children, environment, signal, report_cost },
 ) => {
   if (backend_io_is_test()) throw new SmallAgentFailed('No real agent answers in a test.');
   if (!is_live_reasoning_effort(reasoning))
@@ -29,7 +30,7 @@ export const answer_claude_question: NonNullable<AgentDriver<null>['answer_quest
       timeout_seconds: TIMEOUT_SECONDS,
       timed_out_message: 'The small agent did not answer in time.',
       unavailable: SmallAgentFailed,
-      message,
+      message: plain_text(message),
       options: {
         cwd: tmpdir(),
         model,
@@ -45,7 +46,8 @@ export const answer_claude_question: NonNullable<AgentDriver<null>['answer_quest
       async read(cli) {
         for await (const said of cli) {
           if (said.type !== 'result') continue;
-          if (said.subtype === 'success' && !said.is_error) return said.result;
+          report_cost?.(said.total_cost_usd);
+          if (said.subtype === 'success' && !said.is_error) return answer_text(said.result);
           throw new SmallAgentFailed(
             said.subtype === 'success' ? said.result : 'The small agent stopped with an error.',
           );

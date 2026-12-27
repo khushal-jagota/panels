@@ -4,6 +4,7 @@ import type { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { ConversationActivity } from './activity.ts';
 import type { StartRequest } from './start_admission/contracts.ts';
 import type { StepDecision } from './events.ts';
+import type { ReviewSignIn } from '../connections/waiting.ts';
 /** The Python conversation boundary, with caller-owned conversation identities. */
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -532,6 +533,13 @@ export interface ConversationAttention {
   readonly awaiting_answer: boolean;
   /** Oldest first. A key request is not one of them, because it outlives the turn. */
   readonly open_questions: readonly OpenQuestion[];
+  /** The one ask that alerts, or null when Review shows no ask of this conversation. */
+  readonly review_ask:
+    { readonly kind: 'question' } | { readonly kind: 'sign_in'; readonly card_id: string } | null;
+  /** The sign-ins that Review shows here. Another conversation can have asked for one first. */
+  readonly review_sign_ins: readonly ReviewSignIn[];
+  /** The sign-in cards that wait here, also those that Review shows elsewhere. */
+  readonly waiting_sign_ins: readonly string[];
   /** Work that started again clears it, also when the agent started that work itself. */
   readonly last_turn_failed: boolean;
   /** The newest unread message to the User that its sender marked as urgent. */

@@ -2,7 +2,10 @@ import type { SqliteCommandMailbox } from './home_mailbox.ts';
 import type { MachinePresenceService } from './home_presence.ts';
 import type { BackendRequest, JsonObject } from './wire.generated.ts';
 import { BackendControlSecrets } from './backend_control_secrets.ts';
-import { BACKEND_CONTROL_LIMIT_SECONDS, USAGE_SUMMARY_LIMIT_SECONDS } from './configuration.ts';
+import {
+  BACKEND_CONTROL_LIMIT_SECONDS,
+  USAGE_SUMMARY_PRESENCE_CHECK_SECONDS,
+} from './configuration.ts';
 import { GITHUB_CONTROL_KEY } from '../github/contracts.ts';
 import { MACHINE_CODE_OLD } from '../ticket_workspaces/start_failures.ts';
 import { HttpError } from '../core/http/errors.ts';
@@ -118,15 +121,19 @@ export class HomeBackendControlRelay implements MachineBackendControls {
     const command = await this.mailbox.put_backend_request(request);
     try {
       signal.throwIfAborted();
-      const result = await this.mailbox.wait_result(
-        command.command_id,
-        request.operation === 'update_backend'
-          ? null
-          : request.operation === 'read_usage_summary'
-            ? USAGE_SUMMARY_LIMIT_SECONDS
-            : BACKEND_CONTROL_LIMIT_SECONDS,
-        { signal },
-      );
+      const reads_usage = request.operation === 'read_usage_summary';
+      const wait = () =>
+        this.mailbox.wait_result(
+          command.command_id,
+          request.operation === 'update_backend'
+            ? null
+            : reads_usage
+              ? USAGE_SUMMARY_PRESENCE_CHECK_SECONDS
+              : BACKEND_CONTROL_LIMIT_SECONDS,
+          { signal },
+        );
+      let result = await wait();
+      while (reads_usage && result === null && this.available) result = await wait();
       if (result?.backend_result == null) {
         // 503: taken back before the machine got it. 504: the machine can still run it.
         const taken_back = await this.mailbox.withdraw_waiting(

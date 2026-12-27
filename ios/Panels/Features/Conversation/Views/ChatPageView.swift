@@ -18,6 +18,7 @@ struct ChatPageView: View {
     let owner: ConversationOwner?
     @Environment(AppStore.self) private var store
     @Environment(\.conversationRowViewport) private var row
+    @Environment(\.artifactDock) private var dock
     @State private var isFull = false
     @State private var me = UUID()
     /// The place in its row.
@@ -43,7 +44,14 @@ struct ChatPageView: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("chat-page")
         .onChange(of: page.answered, initial: true) { _, answered in frame.lockedAnswers = answered }
         .task(id: "\(page.isSaved)|\(store.connectionSession)") { await page.readSaved(store.client) }
-        .onAppear { page.views.removeAll { $0 == me }; page.views.append(me); page.answersTo = owner.map { ($0, store.client) }; look() }
+        .onAppear {
+            page.views.removeAll { $0 == me }
+            page.views.append(me)
+            // Review sends only from the app's Send answers button.
+            if case .reviewMessage = dock { page.answersTo = nil }
+            else { page.answersTo = owner.map { ($0, store.client) } }
+            look()
+        }
         .onDisappear {
             page.views.removeAll { $0 == me }
             guard page.views.isEmpty else { return }

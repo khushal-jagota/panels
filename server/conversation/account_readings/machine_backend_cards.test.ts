@@ -1,3 +1,7 @@
+import {
+  a_broken_wire_value_is_refused_with_its_reason,
+  the_wire_schema_is_valid,
+} from '../../executor/testing/wire_schema.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import { mark } from '../../agent_sign_ins/data.ts';
 import { add_account } from '../../agent_accounts/index.ts';
@@ -349,7 +353,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       expect(catalog_snapshot.mock.calls.at(-1)?.[1]).toMatchObject({ refresh: true });
       // A stale switch must stop before an older machine gets the command or the card changes.
       const before = operations.length;
-      for (const agent of ['hermes_agent', 'mastracode']) {
+      for (const agent of ['mastracode']) {
         backend_ids.push(parse_backend_instance_id(agent));
         const result = await app.inject({
           method: 'DELETE',
@@ -813,6 +817,8 @@ test('a machine without control support receives no backend command', async () =
 
 // A machine reply must not turn a failed action into an HTTP success or an invalid status.
 test('backend relay admits only the statuses its provider control protocol defines', async () => {
+  the_wire_schema_is_valid();
+  a_broken_wire_value_is_refused_with_its_reason();
   let status = 200;
   const relay = new HomeBackendControlRelay(
     {
@@ -1035,11 +1041,15 @@ test('a fresh card admits no command, an old card is read again, and a failed re
     read_at,
     refresh_failure: { failed_at: expect.any(Date), reason: 'The machine did not answer in time.' },
   });
-  // Setup has completed. Its forced read must not join an older forced read.
+  // Refresh joins the pending read. Setup alone replaces it.
+  put.mockClear();
   const held = Promise.withResolvers<unknown>();
   answer = held.promise;
   const earlier = relay.snapshot(key, { account_id: key, refresh: true });
   await Promise.resolve();
+  expect(relay.reading(key, key)).toBe(true);
+  const joined = relay.snapshot(key, { account_id: key, refresh: true });
+  expect(put).toHaveBeenCalledOnce();
   const installed = {
     ...moved,
     version: '2',
@@ -1050,7 +1060,8 @@ test('a fresh card admits no command, an old card is read again, and a failed re
     await relay.snapshot(key, { account_id: key, refresh: true, after_change: true }),
   ).toMatchObject(installed);
   held.resolve({ model_list: moved });
-  await earlier;
+  await Promise.all([earlier, joined]);
+  expect(relay.reading(key, key)).toBe(false);
   expect(relay.retained(key, key)).toMatchObject(installed);
   expect(card().refresh_failure).toBeNull();
   database.write((tx) =>
@@ -1689,7 +1700,10 @@ test('a joined machine answers its recorded usage through the backend relay into
   });
   const machine_scan = vi.fn(async () => summary('mac-1') as never);
   let admitted: BackendRequest | undefined;
-  let wait_seconds: number | null | undefined;
+  let connected = true;
+  let disconnects = false;
+  // A first read of large transcripts outlasts one wait. Its late answer must still arrive.
+  let unanswered_waits = 2;
   const relay = new HomeBackendControlRelay(
     {
       async put_backend_request(request) {
@@ -1703,8 +1717,9 @@ test('a joined machine answers its recorded usage through the backend relay into
           backend_request: admitted,
         };
       },
-      async wait_result(_id, seconds) {
-        wait_seconds = seconds;
+      async wait_result() {
+        if (disconnects) connected = false;
+        if (disconnects || unanswered_waits-- > 0) return null;
         return {
           command_id: 'usage',
           child_outcome: null,
@@ -1717,7 +1732,7 @@ test('a joined machine answers its recorded usage through the backend relay into
       withdraw_waiting: vi.fn(async () => false),
     },
     {
-      is_present: () => peer.is_present(),
+      is_present: () => connected && peer.is_present(),
       supports_backend_controls: (operation) => peer.supports_backend_controls(operation),
       takes_accounts: () => peer.takes_accounts(),
     },
@@ -1800,8 +1815,6 @@ test('a joined machine answers its recorded usage through the backend relay into
         .body.summary.sources.map((source: any) => source.fingerprint.hostId)
         .sort(),
     ).toEqual(['mac-1', 'vps-1']);
-    // A first scan builds the machine's cache, so it waits longer than other controls.
-    expect(wait_seconds).toBe(110);
     expect(machine_scan).toHaveBeenCalledWith({
       sinceDay: '2026-11-20',
       untilDay: '2026-11-26',
@@ -1811,6 +1824,10 @@ test('a joined machine answers its recorded usage through the backend relay into
     // Reads after a signal scan nothing.
     expect(home_scan).toHaveBeenCalledTimes(2);
     expect(machine_scan).toHaveBeenCalledTimes(1);
+    // A machine that disconnects ends the wait, and the page names it.
+    disconnects = true;
+    await ask('refresh');
+    expect(mac(await app.inject({ url: body_url })).notice).toContain('did not answer');
     // The installed iPhone app reads the home's own totals here, in their old shape.
     const home = await app.inject({ url: `/api/conversation/usage/summary${window}` });
     expect(home.json()).toEqual(summary('vps-1'));

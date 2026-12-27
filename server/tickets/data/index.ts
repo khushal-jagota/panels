@@ -53,6 +53,7 @@ import { text_of } from '../../worker_types/versions.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { keep_stage_designs } from '../../worker_types/stage_designs.ts';
 import { LONG_TEXT } from '../logic/proposal_parts/content.ts';
+import { has_unknown_parts, without_part_marks } from '../logic/proposal_parts/plain_text.ts';
 import { keep_worker_card } from './worker_cards.ts';
 import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
@@ -82,7 +83,6 @@ import type { FiledParts } from '../logic/proposal_parts/contracts.ts';
 import * as admission from '../logic/admission.ts';
 import {
   check_expected_reviews,
-  check_named_reviewers,
   edit_reviews,
   initial_reviews,
   review_plan,
@@ -100,14 +100,7 @@ import {
   record_sent_back_files,
   type SentBackCopies,
 } from './sent_back_files.ts';
-import {
-  end_returned_draft,
-  outcome_words,
-  require_no_open_sending,
-  require_outcome,
-  type DraftOutcome,
-} from '../../draft_proposals/filing.ts';
-import { is_draft, is_one_text, shape_of } from '../logic/proposal_parts/contracts.ts';
+import { is_one_text, shape_of } from '../logic/proposal_parts/contracts.ts';
 import { gating_field } from '../logic/rules/stages.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
@@ -223,22 +216,22 @@ type Stored = Record<string, unknown> & {
   ceiling: string;
   has_live_blocker: number;
 };
-export function _ticket_row(sql: ReadSql, id: string): Stored {
-  const row = sql.get<Stored>(
-    `SELECT ${TICKET_STORED_COLUMNS.map((c) => 't.' + c).join(',')},
+const TICKET_ROWS = `SELECT ${TICKET_STORED_COLUMNS.map((c) => 't.' + c).join(',')},
        p.name AS project_name, m.title AS manager_title, m.archived_at AS manager_archived_at,
        EXISTS(SELECT 1 FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id
               WHERE ticket_blocks.blocked_ticket_id=t.id AND blocker.stage != 'done') AS has_live_blocker
      FROM tickets t LEFT JOIN ${ORDINARY_MANAGERS} m ON m.id=t.manager_id
-     LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?`,
-    [id],
-  );
+     LEFT JOIN projects p ON p.id=t.project_id`;
+export function _ticket_row(sql: ReadSql, id: string): Stored {
+  const row = sql.get<Stored>(`${TICKET_ROWS} WHERE t.id=?`, [id]);
   if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
   return row;
 }
 export function read_ticket(sql: ReadSql, id: string): Ticket {
-  const r = _ticket_row(sql, id),
-    workflow = workflow_from_row(r);
+  return ticket_from_row(sql, _ticket_row(sql, id));
+}
+function ticket_from_row(sql: ReadSql, r: Stored): Ticket {
+  const workflow = workflow_from_row(r);
   position(workflow, r.stage, r.ceiling, true);
   const values = codec.values_from_json(
     r.field_values,
@@ -299,13 +292,15 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     proposal_id: Number(r.proposal_id),
   };
 }
-export function load_ticket_for_write(sql: ReadSql, id: string, startup_audit = false): Ticket {
+export function load_ticket_for_write(sql: ReadSql, id: string): Ticket {
   const reason = sql.get<{
     integrity_error_reason: string | null;
   }>('SELECT integrity_error_reason FROM tickets WHERE id=?', [id]);
-  if (!startup_audit && reason?.integrity_error_reason)
+  if (reason?.integrity_error_reason)
     throw new StoredTicketIntegrityError(id, reason.integrity_error_reason);
-  const t = read_ticket(sql, id);
+  return checked_ticket(sql, read_ticket(sql, id), false);
+}
+function checked_ticket(sql: ReadSql, t: Ticket, startup_audit: boolean): Ticket {
   position(t.workflow, t.stage, t.ceiling, startup_audit);
   // An old, ineligible Reviewer must remain visible for repair. Check eligibility on assignment.
   for (const p of Object.values(t.stage_reviewers)) if (p) holder(sql, p);
@@ -561,7 +556,6 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
       throw new PlannerError('validation', 'A Worker must leave the ceiling at Brief.');
     if (o.stated_ceiling != null || o.stated_holder != null)
       throw new PlannerError('validation', 'Use either stage_reviewers or the ceiling shortcut.');
-    check_named_reviewers(workflow, o.stage_reviewers);
     plan = { ...o.stage_reviewers };
   } else {
     const p = o.stated_holder ?? (review.eligible_holder(o.principal, m) ? o.principal : null);
@@ -583,8 +577,7 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
     // Somebody above a Worker always reviews the Brief that it wrote.
     if (o.principal.kind === 'ticket') plan[initial] = p;
   }
-  const { ceiling, ceiling_holder, stage_reviewers } = review_plan(workflow, initial, plan);
-  plan = stage_reviewers;
+  const { ceiling, ceiling_holder } = review_plan(workflow, initial, plan);
   admission.validate_creation_ceiling(ceiling);
   for (const p of Object.values(plan))
     if (p) {
@@ -821,10 +814,13 @@ export function file_current_proposal(
     );
   if (!command_stage) step_attempts.all_notes_read(tx, id);
   const stage = t.workflow.stages.find((one) => one.id === t.stage)!;
-  const designed = keep_worker_card(tx, stage, {
-    card: o.card,
-    text: o.files?.get(LONG_TEXT)?.text() ?? o.body,
-  });
+  const designed_text = o.files?.get(LONG_TEXT)?.text() ?? o.body;
+  const designed = keep_worker_card(tx, stage, { card: o.card, text: designed_text });
+  if (!command_stage && has_unknown_parts(shape_of(designed.stage), designed_text))
+    throw new PlannerError(
+      'validation',
+      'Not filed. The text has === lines, but no card came with it, and this Stage has no parts. File it again with --card FILE, or as one text without === lines.',
+    );
   if (designed.stage !== stage) {
     const stages = t.workflow.stages.map((one) => (one === stage ? designed.stage : one));
     t = { ...t, workflow: { ...t.workflow, stages } };
@@ -897,8 +893,6 @@ export interface AcceptOptions {
   proposal_id: number | bigint;
   message?: string | null;
   decision_id: string;
-  /** The User sent the draft of this proposal. */
-  draft_outcome?: DraftOutcome;
 }
 export function accept_proposal(
   tx: TransactionSql,
@@ -924,8 +918,6 @@ export function accept_proposal(
     request_ceiling = alias.id;
   }
   require_parked(t, o.proposal_id);
-  const sends = is_draft(t.workflow.stages[index(t.workflow, t.stage)]!);
-  if (sends) require_outcome(tx, id, field, o.draft_outcome);
   if (o.next_holder) {
     review_holder(tx, o.next_holder, id, t.manager_id);
     usable_agent(tx, o.next_holder, t.machine_id);
@@ -949,10 +941,7 @@ export function accept_proposal(
     proposal_id: o.proposal_id,
   });
   _apply_decision(tx, t, d, o.now, { title: o.kickoff_title });
-  step_attempts.add_decision_note(tx, id, {
-    operation_id: o.decision_id,
-    text: o.draft_outcome ? `${note}\n\n${outcome_words(o.draft_outcome)}` : note,
-  });
+  step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   record_approval(tx, {
     ticket_id: id,
     field,
@@ -1004,14 +993,9 @@ export function reject_proposal(
     message: o.message,
     proposal_id: o.proposal_id,
   });
-  const stage = t.workflow.stages[index(t.workflow, t.stage)]!;
-  const draft_words = is_draft(stage) ? `\n\n${end_returned_draft(tx, id, field!)}` : '';
   // The new stage opens the attempt that brings the note.
   _apply_decision(tx, planned, decision, o.now);
-  step_attempts.add_decision_note(tx, id, {
-    operation_id: o.decision_id,
-    text: note + draft_words,
-  });
+  step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   return load_ticket_for_write(tx, id);
 }
 /** The stages before a change, so that the Worker hears of it with its next message. */
@@ -1260,8 +1244,6 @@ function edit_filed_text(
   { principal, now }: { principal: Principal; now: number },
 ): string {
   const stage = stage_of_field(t.workflow, field);
-  if (stage && is_draft(stage))
-    throw new PlannerError('validation', 'This is the message that went out, so its text stays.');
   if (parts) {
     const filed = filed_card(tx, t, field);
     if (!filed) throw new PlannerError('validation', 'This result has no parts.', { field });
@@ -1356,10 +1338,13 @@ export function edit_ticket(
     let d = t;
     for (const change of edited) {
       const { field, parts } = change;
+      const stored = t.field_values[field];
+      const is_as_shown =
+        stored !== undefined && e.replaced_field_values?.[field] === without_part_marks(id, stored);
       const decision = decisions.decide_edit_settled_field(d, {
         field,
         new_body: edit_filed_text(tx, t, change, e, o),
-        replaced_body: parts ? t.field_values[field] : e.replaced_field_values?.[field],
+        replaced_body: parts || is_as_shown ? stored : e.replaced_field_values?.[field],
         worker_type_definition: t.workflow,
       });
       d = { ...d, field_values: decision.field_values, field_approvals: decision.field_approvals };
@@ -1758,7 +1743,6 @@ export function delete_ticket_records(
   }>('SELECT title,manager_id,conversation_id FROM tickets WHERE id=?', [id]);
   if (!t) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
   require_sources_handed_off(tx, id);
-  require_no_open_sending(tx, id);
   const rows = tx.all<{
     blocking_ticket_id: string;
     blocked_ticket_id: string;
@@ -2008,11 +1992,12 @@ export function follow_manager_archive(
 }
 /** Tickets of another holder that still name this Manager as a Reviewer, in old data. */
 export function tickets_reviewed_from_outside(sql: ReadSql, manager_id: string): string[] {
-  // The stored text of a damaged Ticket may not parse, so this looks for the quoted ID.
+  // The stored text of a damaged Ticket may not parse, so this looks for the quoted ID. The index
+  // holds every column that this reads. Without the name, SQLite reads each Ticket with its long texts.
   const named = JSON.stringify(manager_id);
   return sql
     .all<{ id: string }>(
-      'SELECT id FROM tickets WHERE manager_id IS NOT ? AND (instr(stage_reviewers,?) OR instr(ceiling_holder,?)) ORDER BY id',
+      'SELECT id FROM tickets INDEXED BY idx_tickets_reviewers WHERE manager_id IS NOT ? AND (instr(stage_reviewers,?) OR instr(ceiling_holder,?)) ORDER BY id',
       [manager_id, named, named],
     )
     .map((row) => row.id);
@@ -2097,13 +2082,19 @@ export function changed_integrity_errors(
   sql: ReadSql,
 ): { ticket_id: string; reason: string | null }[] {
   const changed: { ticket_id: string; reason: string | null }[] = [];
-  for (const row of sql.all<{ id: string; integrity_error_reason: string | null }>(
-    'SELECT id,integrity_error_reason FROM tickets ORDER BY id',
-  )) {
+  const recorded = new Map(
+    sql
+      .all<{ id: string; integrity_error_reason: string | null }>(
+        'SELECT id,integrity_error_reason FROM tickets',
+      )
+      .map((row) => [row.id, row.integrity_error_reason]),
+  );
+  // One read of every row. A read for each Ticket took most of the time of this check.
+  for (const row of sql.all<Stored>(`${TICKET_ROWS} ORDER BY t.id`)) {
     let reason: string | null = null;
     try {
       // The backend is a launch choice, not structure: a launch refuses one this build lacks.
-      load_ticket_for_write(sql, row.id, true);
+      checked_ticket(sql, ticket_from_row(sql, row), true);
     } catch (error) {
       reason =
         error instanceof PlannerError
@@ -2114,7 +2105,7 @@ export function changed_integrity_errors(
               ? 'TypeError: invalid stored Ticket member type'
               : 'ValueError: invalid stored Ticket member value';
     }
-    if (row.integrity_error_reason !== reason) changed.push({ ticket_id: row.id, reason });
+    if (recorded.get(row.id) !== reason) changed.push({ ticket_id: row.id, reason });
   }
   return changed;
 }

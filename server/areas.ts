@@ -29,8 +29,8 @@ import { configure_headline_resources } from './pages/resource_versions.ts';
 import { configure_page_documents } from './pages/manager_documents.ts';
 import { routes as credentials } from './connections/keys/routes.ts';
 import { connection_key_requests } from './connections/keys/requests/data.ts';
+import { unsettled_restore_of_home } from './connections/restored.ts';
 import { connection_cards } from './connections/cards/data.ts';
-import { end_interrupted_drafts } from './connections/drafts/data.ts';
 import { reconcile_running_actions } from './connections/cards/data.ts';
 import { pre_dispatch_validate, is_notice_submission } from './needs/data.ts';
 import { report_ticket_turns } from './tickets/turn_reports.ts';
@@ -99,12 +99,12 @@ export function createAreasRuntime(
         ];
       },
       startup_participant(tx) {
-        end_interrupted_drafts(tx);
         const grouped = new Map<string, ConversationEventPayload[]>();
+        const restored_at = unsettled_restore_of_home(config.db_path);
         for (const part of [
-          connection_key_requests.reconcile_deliveries(tx),
+          connection_key_requests.reconcile_deliveries(tx, restored_at),
           reconcile_running_actions(tx),
-          connection_cards.reconcile_deliveries(tx),
+          connection_cards.reconcile_deliveries(tx, restored_at),
         ])
           for (const [id, events] of part) grouped.set(id, [...(grouped.get(id) ?? []), ...events]);
         return grouped;

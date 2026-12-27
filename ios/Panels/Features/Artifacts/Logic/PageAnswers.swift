@@ -24,19 +24,42 @@ struct PageAnswers: Codable, Equatable, Sendable {
     var sent: String? = nil
 
     var changed: Bool { fields != initial }
-    var lines: [String] {
-        let before = Dictionary(initial.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
-        return fields.compactMap { field in
-            let words = field.written
-            if hidden.contains(field.name), before[field.name]?.values == field.values { return nil }
-            if words.isEmpty, before[field.name]?.written.isEmpty != false { return nil }
-            return "- \(Self.oneLine(field.name)): " + (words.isEmpty ? "(empty)" : Self.indented(words.joined(separator: ", ")))
+    struct Answer: Equatable, Sendable {
+        let name: String
+        let words: String
+    }
+
+    struct Section: Equatable, Sendable {
+        let title: String
+        let answers: [Answer]
+
+        var text: String {
+            let lines = answers.map { "- \($0.name): \(PageAnswers.indented($0.words))" }
+            return (title.isEmpty ? "Answers" : "Answers in “\(title)”") + ":\n" + lines.joined(separator: "\n")
+        }
+
+        var visible: Self {
+            Self(title: HiddenCharacters.visible(title), answers: answers.map {
+                Answer(name: HiddenCharacters.visible($0.name), words: HiddenCharacters.visible($0.words))
+            })
         }
     }
-    /// What goes to the agent.
-    var text: String {
-        let title = Self.oneLine(title)
-        return lines.isEmpty ? "" : (title.isEmpty ? "Answers" : "Answers in “\(title)”") + ":\n" + lines.joined(separator: "\n")
+
+    /// Only fields that go to the agent belong in the preview.
+    var submitted: [Field] {
+        let before = Dictionary(initial.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
+        return fields.filter { field in
+            if hidden.contains(field.name), before[field.name]?.values == field.values { return false }
+            return !field.written.isEmpty || before[field.name]?.written.isEmpty == false
+        }
+    }
+
+    var section: Section? {
+        let answers = submitted.map { field -> Answer in
+            let words = field.written
+            return Answer(name: Self.oneLine(field.name), words: words.isEmpty ? "(empty)" : words.joined(separator: ", "))
+        }
+        return answers.isEmpty ? nil : Section(title: Self.oneLine(title), answers: answers)
     }
 
     /// The button of a question that the User pressed. Only our own script in the page says it.
@@ -52,12 +75,11 @@ struct PageAnswers: Codable, Equatable, Sendable {
         let shown = Self.oneLine(press.words)
         let isSame = shown.isEmpty || shown.lowercased() == Self.oneLine(press.value).lowercased()
         let said = isSame ? fields : [Field(name: press.name, values: ["\(shown) (\(press.value))"])]
-        let text = PageAnswers(title: title, fields: said, initial: initial, form: form, hidden: hidden).text
-        return text.isEmpty ? nil : text
+        return PageAnswers(title: title, fields: said, initial: initial, form: form, hidden: hidden).section?.text
     }
 
     /// The page writes its names, and a line break in one would add a line that reads as the User's own.
-    fileprivate static func oneLine(_ text: String) -> String {
+    static func oneLine(_ text: String) -> String {
         text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
     private static func indented(_ text: String) -> String {
@@ -103,9 +125,11 @@ struct AnswersScope: Hashable, Sendable {
         self.server = server
         id = "answers:proposal:\(ticketID):\(proposal.field):\(proposal.createdAt)"
     }
-    init(server: String, owner: ConversationOwner) {
+    private(set) var reviewMessageID: String?
+    init(server: String, owner: ConversationOwner, reviewMessageID: String? = nil) {
         self.server = server
-        id = "answers:send:\(owner.savedName)"
+        self.reviewMessageID = reviewMessageID
+        id = reviewMessageID.map { "answers:review:\($0)" } ?? "answers:send:\(owner.savedName)"
     }
     /// Each live page of a message has its own answer.
     init(server: String, page: MessagePageLink) {
@@ -121,18 +145,37 @@ enum AnswersGo: Equatable {
 
     var scope: AnswersScope { switch self { case .decision(let scope), .agent(_, let scope): scope } }
 
-    @MainActor init?(_ dock: ArtifactDock?, session: ReviewSession?, server: String) {
-        func item(_ id: String) -> ReviewItem? { session?.shown.flatMap { $0.id == id ? $0 : nil } }
-        func agent(_ owner: ConversationOwner) -> Self { .agent(owner, AnswersScope(server: server, owner: owner)) }
+    enum File {
+        case artifact(ConversationOwner)
+        case attachment(ConversationFileLink?)
+    }
+
+    @MainActor init?(_ dock: ArtifactDock?, file: File, session: ReviewSession?, store: AppStore) {
+        let server = LocalStore.server(store.baseURL)
         switch dock {
-        case .conversation(let owner): self = agent(owner)
+        case .conversation(let owner): self = .agent(owner, AnswersScope(server: server, owner: owner))
         case .ticketProposal(let id, let source): self = .decision(AnswersScope(server: server, ticketID: id, proposal: source))
         case .reviewProposal(let id):
-            guard let session, let shown = item(id), let proposal = session.decisions.decision(for: shown).proposal else { return nil }
+            guard let session, let shown = session.waitingCard(id), shown.isProposal, let proposal = session.decisions.decision(for: shown).proposal else { return nil }
             self = .decision(AnswersScope(server: server, ticketID: shown.ticketId, proposal: proposal))
         case .reviewMessage(let id):
-            guard let owner = item(id)?.owner else { return nil }
-            self = agent(owner)
+            guard let item = session?.waitingCard(id), item.isMessage, let owner = item.owner,
+                  let sequence = item.messageSequence, let conversation = item.conversationId,
+                  item.addressCurrent else { return nil }
+            if let current = store.currentConversationID(owner), current != conversation { return nil }
+            switch file {
+            case .artifact(let source):
+                guard source == owner else { return nil }
+            case .attachment(let link):
+                guard let link, link.conversation == conversation else { return nil }
+                if let page = MessagePageLink(link) {
+                    guard page.sequence == sequence else { return nil }
+                } else {
+                    let messages = session?.messageDecisions.loaded(id)?.messages
+                    guard messages?.contains(where: { $0.sequence == sequence && $0.pieces.contains { $0.storedFileId == link.file } }) == true else { return nil }
+                }
+            }
+            self = .agent(owner, AnswersScope(server: server, owner: owner, reviewMessageID: id))
         case nil: return nil
         }
     }
@@ -146,11 +189,10 @@ enum AnswersGo: Equatable {
 
     struct Summary: Equatable {
         let text: String
-        let count: Int
+        let sections: [PageAnswers.Section]
+        var count: Int { sections.reduce(0) { $0 + $1.answers.count } }
         let changed: Bool
         let sent: String?
-        /// The text as the screen shows it.
-        var shown: String { HiddenCharacters.visible(text) }
         /// A decision without answers keeps its note as it is.
         func under(_ note: String) -> String {
             [note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : note, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
@@ -172,14 +214,27 @@ enum AnswersGo: Equatable {
         LocalStore.shared.saveDraft(String(decoding: data, as: UTF8.self), server: scope.server, id: scope.id)
     }
 
+    func summary(server: String, ticketID: String, proposal: TicketProposal) -> Summary {
+        summary(AnswersScope(server: server, ticketID: ticketID, proposal: proposal), proposal: proposal)
+    }
+
     /// Everything that goes to the agent from one scope, or from one page of it.
-    func summary(_ scope: AnswersScope, page: String? = nil) -> Summary {
+    func summary(_ scope: AnswersScope, page: String? = nil, proposal: TicketProposal? = nil) -> Summary {
         let all = saved(scope)
         let shown: [PageAnswers]
         if let page { shown = all[page].map { [$0] } ?? [] }
-        else { shown = all.sorted { $0.key < $1.key }.map(\.value) }
-        let texts = shown.map(\.text).filter { !$0.isEmpty }
-        return Summary(text: texts.joined(separator: "\n\n"), count: shown.reduce(0) { $0 + $1.lines.count },
+        else if all.count > 1 {
+            // A design numbers its inner frames in display order. They can finish loading in any order.
+            let order = proposal?.answerPages ?? []
+            func place(_ key: String) -> (Int, String, Int) {
+                let address = String(key.prefix { $0 != "#" })
+                let part = Int(key.dropFirst(address.count + 1)) ?? 0
+                return (order.firstIndex(of: address) ?? order.count, address, part)
+            }
+            shown = all.sorted { place($0.key) < place($1.key) }.map(\.value)
+        } else { shown = Array(all.values) }
+        let sections = shown.compactMap(\.section)
+        return Summary(text: sections.map(\.text).joined(separator: "\n\n"), sections: sections.map(\.visible),
                        changed: shown.contains(where: \.changed), sent: shown.first?.sent)
     }
 

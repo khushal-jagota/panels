@@ -84,28 +84,21 @@ export function threadGeometry(
     );
   }
 
-  function contentElements(): Element[] {
-    const laidOut: Element[] = [];
-    const consider = (element: Element): void => {
-      if (element === reservedSpaceElement) return;
-      if (element.hasAttribute("data-conversation-content")) {
-        for (const inside of element.children) consider(inside);
-        return;
-      }
-      if (element.getClientRects().length > 0) {
-        laidOut.push(element);
-        return;
-      }
-      for (const inside of element.children) consider(inside);
-    };
-    for (const child of thread.children) consider(child);
-    return laidOut;
+  /** Searches from the end, because it runs for each streamed word and a thread can hold hundreds of rows. */
+  function lastContentElement(parent: Element): Element | null {
+    for (let index = parent.children.length - 1; index >= 0; index--) {
+      const element = parent.children[index]!;
+      if (element === reservedSpaceElement) continue;
+      if (!element.hasAttribute("data-conversation-content") && element.getClientRects().length > 0) return element;
+      const inside = lastContentElement(element);
+      if (inside) return inside;
+    }
+    return null;
   }
 
   function newestLineBottom(): number {
-    const content = contentElements();
-    const last = content[content.length - 1];
-    return last === undefined ? 0 : topWithin(last) + last.getBoundingClientRect().height;
+    const last = lastContentElement(thread);
+    return last === null ? 0 : topWithin(last) + last.getBoundingClientRect().height;
   }
 
   function newestLineScrollTop(cachedNewestLineBottomPixels: number): number {

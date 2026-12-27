@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { enterLinkPreview, getsLinkHover, leaveLinkPreview, linkHover, watchLinkHover } from "../src/lib/linkHover.svelte";
 import { describeLink, sentFileRow } from "../src/lib/linkPreview/describe";
-import { lineAt, placeAtLine, showsWhole } from "../src/lib/linkPreview/place";
+import { lineAt, placeAtLine, placeBesideCursor, showsWhole } from "../src/lib/linkPreview/place";
 import { headingInMarkdown, titleInHtmlHead } from "../src/lib/linkPreview/reads";
 
 const page = new URL("https://panels.test");
@@ -105,9 +105,17 @@ describe("the place of a preview", () => {
   const screen = { width: 800, height: 600 };
   const line = (left: number, top: number) => ({ left, top, right: left + 100, bottom: top + 20 });
 
-  it("is below the line, or above it when only that side has room", () => {
+  it("is below or above a line, and beside the cursor on a wide row, inside the window", () => {
     expect(placeAtLine(line(100, 100), { width: 300, height: 64 }, screen)).toEqual({ left: 96, top: 126, side: "bottom" });
     expect(placeAtLine(line(700, 560), { width: 300, height: 64 }, screen)).toEqual({ left: 492, top: 490, side: "top" });
+    const card = { width: 340, height: 200 };
+    const place = (x: number, top = 100, width = 1000, words = false) => placeBesideCursor({ x, words }, { top, bottom: top + 32 }, card, { width, floor: 588 });
+    expect(place(300)).toEqual({ left: 316, top: 100 });
+    expect(place(900)).toEqual({ left: 544, top: 100 });
+    expect(place(900, 100, 1000, true)).toEqual({ left: 648, top: 138 });
+    expect(place(300, 560)).toEqual({ left: 316, top: 388 });
+    expect(place(300, 100, 600)).toEqual({ left: 248, top: 138 });
+    expect(place(300, 500, 600)).toEqual({ left: 248, top: 294 });
   });
 
   it("is at the line under the pointer when the link wraps", () => {

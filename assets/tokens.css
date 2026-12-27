@@ -16,6 +16,24 @@
   src: url("/assets/fonts/InterVariable-Italic.woff2") format("woff2");
 }
 
+/* The two faces of Your month, wrapped, self-hosted (OFL; see THIRD_PARTY_NOTICES.md). A browser
+   loads them only when a page of a month opens. */
+@font-face {
+  font-family: "WrappedSerif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/AbrilFatface-Regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "WrappedSans";
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("/assets/fonts/Figtree-Variable.ttf") format("truetype");
+}
+
 /* JetBrains Mono, self-hosted (OFL; see THIRD_PARTY_NOTICES.md): the conversation's one code
  * face, so code reads the same on a Mac and on Linux (where ui-monospace falls to DejaVu). */
 @font-face {
@@ -531,6 +549,7 @@
   --key-press-shadow: inset 0 1px 2px rgb(0 0 0 / 34%), inset 0 0 0 1px rgb(255 255 255 / 2%), 0 0 0 1px rgb(0 0 0 / 35%), 0 0 1px rgb(0 0 0 / 30%), 0 1px 2px -1px rgb(0 0 0 / 30%);
   /* Selected, or its menu is open: held down, and quieter than a hover. */
   --key-held: rgb(255 255 255 / 3.5%);
+  --fold-open: var(--key-held);          /* the card of an open fold */
   /* The same fill for a key that is a whole card on the frame. One plain color, so that it can ease. */
   --key-held-card: color-mix(in srgb, white 3.5%, var(--surface-rail));
   --key-held-shadow: inset 0 1px 2px rgb(0 0 0 / 38%);
@@ -786,6 +805,9 @@
   --type-body: 14px;
   --type-row: 13.5px;
   --type-small: 12.5px;
+  /* The small page of answers beside the files of a note. A press opens it at reading size. */
+  --type-answers-tile: 7.5px;
+  --type-answers-tile-name: 10.5px;
   --weight-body: 400;
   --weight-small: 450;
   --weight-needs-you: 500;
@@ -932,9 +954,6 @@
   --cv-hover-ink: #ffffff;
   --cv-quiet-ink: #bdbdbd;
   --cv-narration-ink: #c4c4c4;
-  --cv-narration-code-ink: #dcdcdc;
-  --cv-narration-compact-ink: #b4b4b4;
-  --cv-leading-narration-compact: 22px;
   --cv-list-marker: #8f8f8f;
   --cv-inline-code-surface: #232323;
   --cv-inline-code-ink: #e0e0e0;
@@ -1087,6 +1106,7 @@
   --key-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 7%), 0 1px 2px rgb(var(--lift-rgb) / 8%), 0 5px 10px -5px rgb(var(--lift-rgb) / 16%);
   --key-press-shadow: inset 0 1px 2px rgb(var(--lift-rgb) / 14%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 0 1px rgb(var(--lift-rgb) / 10%), 0 1px 2px -1px rgb(var(--lift-rgb) / 12%);
   --key-held: rgb(var(--lift-rgb) / 6%);
+  --fold-open: var(--cv-well);
   --key-held-card: color-mix(in srgb, rgb(var(--lift-rgb)) 6%, var(--paper-page));
   --key-held-shadow: inset 0 1px 2px rgb(var(--lift-rgb) / 13%);
   --key-bright-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 14%), 0 2px 3px rgb(var(--lift-rgb) / 18%), 0 10px 18px -6px rgb(var(--lift-rgb) / 38%);
@@ -1257,8 +1277,6 @@
   --cv-hover-ink: #000000;
   --cv-quiet-ink: #564d42;
   --cv-narration-ink: #534b40;
-  --cv-narration-code-ink: #38312a;
-  --cv-narration-compact-ink: #5b5246;
   --cv-list-marker: #857d6d;
   --cv-inline-code-surface: var(--paper-well);
   --cv-inline-code-ink: #2c261f;

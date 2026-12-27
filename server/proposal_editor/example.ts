@@ -2,6 +2,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import { filed_card } from '../tickets/data/filed_texts.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { open_text_links } from '../tickets/logic/proposal_parts/addresses.ts';
+import { without_part_marks } from '../tickets/logic/proposal_parts/plain_text.ts';
 import type { ProposalStage, StageExample } from './contracts.ts';
 
 /** The last approved result of a stage, for the card on the Worker type page. */
@@ -26,7 +27,10 @@ export function read_stage_example(sql: ReadSql, place: ProposalStage): StageExa
     const filed = filed_card(sql, ticket, field);
     return filed
       ? { card: filed.card, text: null }
-      : { card: null, text: open_text_links(id, ticket.field_values[field]!) };
+      : {
+          card: null,
+          text: without_part_marks(id, open_text_links(id, ticket.field_values[field]!)),
+        };
   }
   return { card: null, text: null };
 }

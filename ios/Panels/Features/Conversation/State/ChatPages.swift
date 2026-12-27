@@ -126,23 +126,25 @@ import Observation
 
     /// The User sees what goes to the agent before it goes. So a press sends only the answer that its button shows.
     private func sendPress() {
-        guard frame.answersKind == .press, answered == nil, !sending, answersTo != nil,
+        guard frame.answersKind == .press, answered == nil, !sending, let answersTo,
               let press = frame.press,
               let text = KeptAnswers.shared.answers(scope, page: link.address)?.text(after: press, named: link.name) else { return }
-        Task { await send(text) }
+        Task { await send(text, to: answersTo.owner, api: answersTo.api) }
     }
 
-    @discardableResult func send(_ text: String) async -> Bool {
-        guard let answersTo, answered == nil, !sending else { return false }
+    @discardableResult func send(_ text: String, to owner: ConversationOwner, api: APIClient, finished: Int? = nil) async -> Bool {
+        guard answered == nil, !sending else { return false }
         sending = true
         defer { sending = false }
-        let fields = KeptAnswers.shared.answers(scope, page: link.address)?.fields ?? []
+        guard let answers = KeptAnswers.shared.answers(scope, page: link.address) else { return false }
+        let fields = finished == nil ? answers.fields : answers.submitted
         let id = UUID().uuidString
         var message = ConversationSend(conversationId: link.file.conversation, content: [.init(text: text)],
                                        senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
+        if finished != nil { message.ownerReadThroughSequence = 0 }
         message.answersPage = AnsweredPage(sequence: link.sequence, place: link.place, fields: fields.map { .init(name: $0.name, values: $0.values) })
         do {
-            try Outbox.shared.enqueue(PendingWork(id: id, created: .now, kind: .message, owner: answersTo.owner, message: message), api: answersTo.api)
+            try Outbox.shared.enqueue(PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message, finishedSequence: finished), api: api)
             error = nil
             pages?.readSent(server: scope.server, conversationID: link.file.conversation, store: .shared)
             return true

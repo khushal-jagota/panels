@@ -15,3 +15,13 @@ export function is_sign_in_error(error: unknown): error is RequestError {
       /auth|sign(ed)?[ -]?in|log(ged)?[ -]?in|token|credential/i.test(error.message))
   );
 }
+
+/** These agents can report a temporary provider failure with the login error code. */
+export function is_login_refusal(error: unknown): error is RequestError {
+  if (!is_sign_in_error(error)) return false;
+  const refusal =
+    /\b(401|403|unauthorized|forbidden|authentication (failed|required)|(?:login|sign[ -]in|credentials?|token|api key) (?:was |is )?(?:expired|revoked|refused|rejected|invalid)|(?:invalid|expired|revoked) (?:token|credentials?|api key))\b/i;
+  const temporary =
+    /\b(429|503|rate limit(ed)?|too many requests|service unavailable|timed? out|timeout|ECONNRESET|ETIMEDOUT|connection (lost|reset|closed)|lost connection)\b/i;
+  return refusal.test(error.message) || !temporary.test(error.message);
+}

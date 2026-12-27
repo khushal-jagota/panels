@@ -153,7 +153,7 @@ private struct BackendMachineList: View {
     private func row(_ backend: BackendRow) -> some View {
         let key = backend.backend
         let card = self.card(backend, on: machine.machineId)
-        let updating = model.updating.contains(key), missing = card?.installed == false && !updating
+        let updating = model.updating.contains(key), missing = card?.installed == false && card?.readiness?.models.loading != true && !updating
         let lastInstall = missing ? card?.installFailure.map { "The last install failed. " + $0 } : nil
         let result = lastInstall == nil ? model.results[key] : nil
         let actions = BackendRowActions(machines(backend, .signIn), signsOut: store.drivers?.driver(key)?.signsOut == true, chosen: machine.machineId)
@@ -173,6 +173,7 @@ private struct BackendMachineList: View {
                 Text(backend.label).foregroundStyle(PanelsTheme.text)
                     + Text(backend.name.map { " " + $0 + (backend.account?.isDefault == true ? ", default" : "") } ?? "").foregroundStyle(PanelsTheme.muted)
                 if first { note(status) }
+                if let models = card?.readiness?.models, let reason = models.reason, card?.refreshFailure == nil, !first || models.loading != true { note(reason) }
                 if first, let lastInstall { note(lastInstall) }
                 if first, missing, let step = card?.installNote { note(step) }
                 if let logins { note(logins) }
@@ -285,7 +286,9 @@ private struct BackendMachineList: View {
 
     private func open(_ backend: BackendRow, _ action: BackendSignInAction, ticked: Set<String>? = nil) {
         model.dropFailure(backend.backend)
-        let addAccount = store.drivers?.driver(backend.backend)?.showsAddAccount() == true
-        sheet = .signIn(.init(row: backend, action: action, machines: machines(backend, action), ticked: ticked, offersAddAccount: addAccount))
+        let driver = store.drivers?.driver(backend.backend)
+        sheet = .signIn(.init(row: backend, action: action, machines: machines(backend, action), ticked: ticked,
+                              offersAddAccount: driver?.showsAddAccount() == true, providerCanListLogin: driver?.providerCanListLogin == true,
+                              signOutWarning: driver?.signOutWarning))
     }
 }

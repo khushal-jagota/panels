@@ -12,6 +12,7 @@ import { fetchJson } from "../api";
 import { queries } from "../queryCatalogue";
 import { queryClient } from "../queryClient";
 import { readChiefPointer } from "../review/chiefMessage";
+import { endsOnly } from "../sendAnswers";
 import type { ProposalEditor } from "./proposalEditor.svelte";
 
 /** One message on the page: still in this browser, or with a row on the server. */
@@ -116,7 +117,7 @@ export class ProposalTalk {
       messageId, restored: true, sentFrom: this.draftKey, conversationId, content, senderLabel: "owner", mode: "queue",
       sentAtUnixMilliseconds: sentAt, queueWhilePending: false, ...(uploads.length ? { uploads } : {}),
       request: { conversation_id: conversationId, sender_label: "owner", mode: "queue", sender_message_id: messageId,
-        sent_at_unix_milliseconds: sentAt, proposal_stage: { worker_type: this.#type, stage } },
+        sent_at_unix_milliseconds: sentAt, ...endsOnly(), proposal_stage: { worker_type: this.#type, stage } },
       fate: { kind: "waiting" }
     };
     this.error = await this.#ledger.add(message);

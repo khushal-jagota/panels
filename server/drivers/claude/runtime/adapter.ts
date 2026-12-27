@@ -270,7 +270,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     };
   }
   async change_access(access: B.ChangedAccess): Promise<void> {
-    await this.connected_client().change_access(await this.access_now(access));
+    await this.connected_client().change_access(() => this.access_now(access));
   }
   private options(
     start: ResolvedConversationStart,
@@ -715,6 +715,9 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     await this.stopping?.catch(() => {});
     await this.client?.settled?.();
     while (this.client_settlements.size) await Promise.allSettled([...this.client_settlements]);
+  }
+  end_work(): void {
+    this.client?.end_work?.();
   }
   stop(options?: StopOptions): Promise<void> {
     if (this.stopping === null) {

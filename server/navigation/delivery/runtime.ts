@@ -217,7 +217,7 @@ class ScopedStream {
     );
   }
   private async flush_owned(): Promise<void> {
-    if (this.closed || this.sending || (!this.pending && !this.nextScope)) return;
+    if (this.closed || this.sending || (!this.changed() && !this.nextScope)) return;
     this.sending = true;
     try {
       const scope = this.nextScope;
@@ -248,6 +248,10 @@ class ScopedStream {
           this.close();
           return;
         }
+        if (current.content_version === this.previous.content_version && !this.quiet()) {
+          this.pending = target;
+          return;
+        }
         await this.send(frame(difference(this.previous, current, false, this.windowDeltas)));
         this.previous = current;
         this.keys = new Set(current.content.records.map((row) => key(row.kind, row.id)));
@@ -257,12 +261,19 @@ class ScopedStream {
       this.close();
     } finally {
       this.sending = false;
-      if ((this.pending || this.nextScope) && !this.closed) void this.flush();
+      if ((this.changed() || this.nextScope) && !this.closed) void this.flush();
     }
   }
+  private quiet(): boolean {
+    return Date.now() - this.lastSend >= DELIVERY.heartbeatMilliseconds;
+  }
+  /** A new revision with the same content waits. The next patch or heartbeat covers it. */
+  private changed(): boolean {
+    return !!this.pending && (this.dirty || this.quiet());
+  }
   heartbeat(): void {
-    if (this.closed || this.sending || Date.now() - this.lastSend < DELIVERY.heartbeatMilliseconds)
-      return;
+    if (this.closed || this.sending || !this.quiet()) return;
+    if (this.pending) return void this.flush();
     this.sending = true;
     void this.send(null)
       .catch((error: unknown) => {

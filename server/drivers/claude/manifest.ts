@@ -55,6 +55,7 @@ export const claude_manifest: DriverManifest = {
     starts_with: 'bypassPermissions',
   },
   launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
+  shared_service_arguments: ['daemon', 'run', '--origin'],
   install: {
     release_check: true,
     admission_environment: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' },
@@ -76,6 +77,7 @@ export const claude_manifest: DriverManifest = {
     works_without_other_tools: true,
     small_model_takes_facts: true,
     one_question_arguments: ['--no-session-persistence'],
+    tokens_beside_question: 6_700,
   },
   status_recipe: {
     executable_name: 'claude',

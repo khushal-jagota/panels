@@ -229,8 +229,12 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
       ['older-start', {}, 'Grow ferns.'],
       ['written-start', { manager_frame_written: true }, ''],
     ] as [string, WireValue<'CommandOutcome'>['result'], string][]) {
+      const { arguments: sent } = start as { arguments: WireValue<'StartRun'> };
+      const skills = sent.canonical_skill_snapshot;
       expect(await runs.put({ ...start, command_id })).toBe(true);
-      await mailbox.poll(identity, 0, 0);
+      expect(
+        (await mailbox.poll(identity, 0, 0)).commands.at(-1)!.child_command!.arguments,
+      ).toEqual(sent);
       const child_outcome = {
         command_id,
         child: start.child,
@@ -242,6 +246,22 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
       });
       expect(reply.recorded).toEqual([command_id]);
       expect(unwritten()).toBe(kept);
+      // An answered start keeps all but the text of its skills, which made most of the row.
+      expect(skills.sources).not.toEqual([]);
+      expect(runs.start_command(child.reference)).toEqual({
+        ...start,
+        command_id,
+        arguments: { ...sent, canonical_skill_snapshot: { ...skills, sources: [] } },
+      });
+      // The same start is still the same after its answer, and another one still is not.
+      expect(await runs.put({ ...start, command_id })).toBe(true);
+      await expect(
+        runs.put({
+          ...start,
+          command_id,
+          arguments: { ...sent, vendor_session_cursor: 'other' },
+        } as typeof start),
+      ).rejects.toThrow('command identity reused with different content');
     }
   } finally {
     const stop = { deadline: performance.now() / 1000 + 2 };

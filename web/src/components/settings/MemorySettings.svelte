@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { kept } from "../../lib/keptPage.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { NIGHT_INTERVALS, type NightInterval } from "../../../../server/memory/contracts";
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { saveFailureText } from "../../lib/settings/saveFailure";
   import { allowRemoval, MEMORY_NAME, readNotesAgain, saveMemory, searchKeyFailure, searchService, SETUP_HREF, setupState, tryMemoryAgain,
-    type ModelChoice, type MemoryChoices, type ModelUse, type SearchKey, type SearchServiceId } from "../../lib/memory/memory";
+    downloadWords, type ModelChoice, type MemoryChoices, type ModelUse, type SearchKey, type SearchServiceId } from "../../lib/memory/memory";
   import { formatTokens } from "../../lib/usage/usageFormat";
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
@@ -48,7 +49,7 @@
     intervalError = null;
     try { await save({ days_between_nights: Number(value) as NightInterval }); } catch (failure) { intervalError = saveFailureText(failure, NOT_SAVED); }
   }
-  let period = $state<string | null>("week");
+  const period = kept<string | null>("period", "week");
   let trying = $state(false);
   const REQUESTS = {
     all: { ask: tryMemoryAgain, refused: "Could not try again." },
@@ -125,7 +126,7 @@
         </SettingsSection>
       {/if}
       <SettingsSection first={!view.problem && !view.learning.set_aside && !view.learning.first_removal}>
-        {#if setup === "starting" || view.activity === "starting"}<SettingsRow label={setup === "starting" ? "Turning on" : "Starting"}>{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
+        {#if setup === "starting" || view.activity === "starting"}<SettingsRow label={view.programs_download?.downloaded_bytes != null ? downloadWords(view)! : setup === "starting" ? "Turning on" : "Starting"}>{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
         <SettingsSwitchRow label="Learn from my work" description="Off stops the whole memory. Your staff then cannot search it. What it has stays." rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
         <SettingsSwitchRow label="Only my taste" description="Makes no lessons about jobs and does not change the guidance. It still keeps notes of finished work." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
         <WorkingText />
@@ -147,12 +148,12 @@
             value={String(choices.days_between_nights)} onchange={value => void chooseInterval(value)} />{/snippet}
         </SettingsRow>
         <SettingsSwitchRow label="Suggest claims" description="After each night it lists who believes what, and how sure they are. A claim counts only after you accept it in Review. Uses more tokens." rowId="memory:claims" checked={choices.suggests_claims} save={suggests_claims => save({ suggests_claims })} />
-        <LessonsNotUsed />
+        {#if choices.enabled}<LessonsNotUsed />{/if}
       </SettingsSection>
       <SettingsSection title="Tokens">
-        {#snippet action()}<SegmentedControl name="Token period" options={[...PERIODS]} bind:value={period} />{/snippet}
+        {#snippet action()}<SegmentedControl name="Token period" options={[...PERIODS]} bind:value={period.value} />{/snippet}
         <div class="memory-tokens" data-memory-tokens>
-          {#if tokens.data?.tokens && view.activity === "on"}<strong>{formatTokens(tokens.data.tokens[period as "day"])}</strong>{/if}
+          {#if tokens.data?.tokens && view.activity === "on"}<strong>{formatTokens(tokens.data.tokens[period.value as "day"])}</strong>{/if}
           <span>{view.activity === "on" ? "Not part of your normal usage. Failed calls and search are not counted." : choices.enabled ? "The count shows when it has started." : "The count shows when it is on."}</span>
         </div>
       </SettingsSection>

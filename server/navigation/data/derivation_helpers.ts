@@ -8,11 +8,15 @@ import type {
   LifecycleSummary,
   PendingAsk,
   CurrentAttentionKnowledge,
+  WaitingAsk,
 } from '../../shared/navigation.ts';
 import { PENDING_ASK_MAXIMUM_BYTES, RECAP_PREVIEW_CHARACTERS } from './derivation_configuration.ts';
 import { digest } from '../logic/json.ts';
 import { PlannerError } from '../../core/contracts.ts';
-import { first_waiting } from '../../connections/waiting.ts';
+import { waiting_asks } from '../../connections/waiting.ts';
+import type { WaitingAsk as ConnectionAsk } from '../../connections/waiting.ts';
+import type { OpenQuestion } from '../../conversation/contracts.ts';
+import { USER_MESSAGE } from '../../shared/conversation.ts';
 export type Row = Record<string, any>;
 import type { ManifestStage as WorkflowStage } from '../../shared/workflow.ts';
 export type { WorkflowStage };
@@ -135,7 +139,14 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
   if (!is_complete_attention(current))
     throw new Error('Signal attention requires exact complete facts');
   // The clients read the flags. Only the shown question goes out, as the record's pending ask.
-  const { open_questions: _, unread_urgent_message: __, ...flags } = current;
+  const {
+    open_questions: _,
+    unread_urgent_message: __,
+    review_ask: ___,
+    review_sign_ins: ____,
+    waiting_sign_ins: _____,
+    ...flags
+  } = current;
   return {
     current: flags,
     durable: {
@@ -145,45 +156,87 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
   };
 }
 
-interface WaitingAsk {
-  identity: string;
-  created_at: number;
-  body: PendingAsk | null;
+/** False while Review shows the sign-in that this one waits for on the page of another one. */
+export function asksInReview(sql: ReadSql, id: string): boolean {
+  return !!published_attention(sql, [id]).get(id)?.review_ask;
 }
 
+/** The messages that the User did not finish, oldest first. */
+export function waitingMessages(
+  sql: ReadSql,
+  id: string,
+): { sequence: number; created_at: number }[] {
+  return sql.all(
+    `SELECT e.sequence,e.created_at FROM conversations c JOIN conversation_events e USING(conversation_id)
+     WHERE c.conversation_id=? AND e.kind='${USER_MESSAGE}' AND e.sequence>c.owner_read_through_sequence
+       AND e.sequence NOT IN (SELECT value FROM json_each(c.owner_finished_sequences))
+     ORDER BY e.sequence`,
+    [id],
+  );
+}
+
+/** The one ask that a list with room for one shows. A question of the turn comes first. */
 export function pendingAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const ask = openTurnAsk(sql, id) ?? connectionAsk(sql, id);
-  if (ask && Buffer.byteLength(JSON.stringify(ask.body)) > PENDING_ASK_MAXIMUM_BYTES)
-    ask.body = null;
-  return ask;
-}
-
-function connectionAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const waiting = first_waiting(sql, id);
-  if (waiting === null) return null;
-  const { created_at } = waiting;
-  return 'card' in waiting
-    ? {
-        identity: digest([id, 'connection_card', waiting.card.card_id]),
-        created_at,
-        body: { kind: 'connection_card', card: waiting.card },
-      }
-    : {
-        identity: digest([id, 'credential_request', waiting.request.request_id]),
-        created_at,
-        body: { kind: 'credential_request', request: waiting.request },
-      };
-}
-
-/** The question that the conversation shows. A key request outlives its turn, so it is not one. */
-function openTurnAsk(sql: ReadSql, id: string): WaitingAsk | null {
   const published = published_attention(sql, [id]).get(id);
   const question = published ? shown_question(published.open_questions) : null;
-  if (!question) return null;
+  if (question) return questionAsk(sql, id, question);
+  const review_ask = published?.review_ask;
+  const [first] = waiting_asks(sql, id, review_ask?.kind === 'sign_in' ? review_ask.card_id : null);
+  return first ? connectionAsk(id, first) : null;
+}
+
+/** Each ask of this conversation that Review shows, oldest first. */
+export function waitingAsks(sql: ReadSql, id: string): WaitingAsk[] {
+  const published = published_attention(sql, [id]).get(id);
+  if (!published) return [];
+  const sign_ins = new Map(
+    published.review_sign_ins.map(({ card_id, also_waiting }) => [card_id, also_waiting]),
+  );
+  return [
+    ...published.open_questions.map((question) => questionAsk(sql, id, question)),
+    ...waiting_asks(sql, id).flatMap((ask) => {
+      if (!('card' in ask) || ask.card.card.type !== 'sign_in') return [connectionAsk(id, ask)];
+      const also_waiting = sign_ins.get(ask.card.card_id);
+      return also_waiting ? [{ ...connectionAsk(id, ask), also_waiting: [...also_waiting] }] : [];
+    }),
+  ].sort((a, b) => a.created_at - b.created_at);
+}
+
+const inlineBody = (body: PendingAsk): PendingAsk | null =>
+  Buffer.byteLength(JSON.stringify(body)) > PENDING_ASK_MAXIMUM_BYTES ? null : body;
+
+function connectionAsk(id: string, ask: ConnectionAsk): WaitingAsk {
+  const [kind, request_id, body] =
+    'card' in ask
+      ? ([
+          'connection_card',
+          ask.card.card_id,
+          { kind: 'connection_card', card: ask.card },
+        ] as const)
+      : ([
+          'credential_request',
+          ask.request.request_id,
+          { kind: 'credential_request', request: ask.request },
+        ] as const);
+  return {
+    identity: digest([id, kind, request_id]),
+    created_at: ask.created_at,
+    kind,
+    request_id,
+    body: inlineBody(body),
+    also_waiting: [],
+  };
+}
+
+/** A key request outlives its turn, so it is not one of these. */
+function questionAsk(sql: ReadSql, id: string, question: OpenQuestion): WaitingAsk {
   const asked = question.kind === 'permission' ? 'permission_asked' : 'user_input_requested';
   return {
     identity: digest([id, asked, question.sequence]),
     created_at: question.asked_at,
-    body: read_question(sql, id, question),
+    kind: question.kind,
+    request_id: question.request_id,
+    body: inlineBody(read_question(sql, id, question)),
+    also_waiting: [],
   };
 }

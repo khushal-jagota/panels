@@ -31,6 +31,7 @@
    * a person has to get themselves out of before they can type.
    */
   import {SvelteSet} from "svelte/reactivity";
+  import {openedRowsOf} from "../../lib/conversation/openedRows";
   import { onMount, setContext, tick, untrack, type Snippet } from "svelte";
   import ConversationPane from "./ConversationPane.svelte";
   import { statusForAsks } from "../../lib/conversation/askEntrance";
@@ -38,6 +39,7 @@
   import {copyViewReaderAnchor} from "../../lib/conversation/view/copyAnchor";
   import {pageCover,returningConversationAnchor,sayConversationPlace} from "../../lib/pageSwipe/pagePlace.svelte";
   import {rowForBody} from "../../lib/conversation/view/presentation";
+  import { endsOnly } from "../../lib/sendAnswers";
   import { fateSentence, sendBodyFor, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import { dropUploads, editableUploadsFromRecorded, RESEND_RECORDED_MESSAGE, uploadsFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
   import { chatAnswersOwner, type ChatAnswersOwner } from "../../lib/chatPages/chatPage";
@@ -354,13 +356,16 @@
       if (!edited) errorNote = "Finish the current draft before editing this message.";
       return edited ?? false;
     },
-    resend: async (recordedIn, content, mode, refusedSequence, uncertainId) => {
+    resend: async (recordedIn, content, mode, messageId, refusedSequence) => {
       if (readOnly || recordedIn !== openedId) return false;
-      if (uncertainId !== undefined) {
-        if (!sendOwner || !uncertainId) return false;
+      const uncertain = refusedSequence === undefined;
+      if (uncertain && (!sendOwner || !messageId)) return false;
+      let answersPage: ComposerSendContext["answersPage"];
+      if (sendOwner && messageId) {
         try {
-          const answer = await readOwnerSend(sendOwner, uncertainId);
-          if (answer?.outcome !== "uncertain" || recordedIn !== openedId) return false;
+          const answer = await readOwnerSend(sendOwner, messageId);
+          if ((uncertain && answer?.outcome !== "uncertain") || recordedIn !== openedId) return false;
+          answersPage = answer?.answers_page;
         } catch { return false; }
       }
       const destination = destinationNow(recordedIn);
@@ -373,7 +378,7 @@
       }
       const sent = !readOnly && recordedIn === openedId && (await send(content.filter(piece => piece.piece === "text"),
         mode, composerSelection, undefined,
-        { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads }, refusedSequence)) !== "refused";
+        { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads, answersPage }, refusedSequence)) !== "refused";
       if (!sent) dropUploads(uploads);
       return sent;
     }
@@ -652,8 +657,7 @@
     previousStatus = null;
     // A swipe back to this page opens the conversation at the line where it was read.
     viewAnchor=returningConversationAnchor(id);
-    viewFolds=new Set();
-    openTools=new SvelteSet();
+    ({folds:viewFolds,tools:openTools}=openedRowsOf(id));
     view = null;
     reader = null;
     void ledger.check();
@@ -849,7 +853,7 @@
       message: { content, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
       runsNow, selection: runSelection, conversationId: conversationTarget
     });
-    const request = { ...body, ...(sendContext?.answersPage && { answers_page: sendContext.answersPage }) };
+    const request = { ...body, ...(sendContext?.answersPage && { answers_page: sendContext.answersPage, ...endsOnly(sendContext.answersPage.sequence) }) };
     // A send behind one still in the destination's line waits its turn, so the order holds.
     const waits = fromComposer || target.lineIsBusy;
     const refusal = await target.submit({
@@ -1002,7 +1006,7 @@
         : "The backend did not take that answer. Cancelling the turn always works.";
       if (fate !== "refused") {
         answeredPermissionAsk = askId;
-        answeredOnItsPage(pressedIn);
+        answeredOnItsPage(askId);
       }
       void refreshView();
     } catch (error) {
@@ -1032,7 +1036,7 @@
         : "The backend did not take those answers. Try again or stop the turn.";
       if (fate !== "refused") {
         answeredUserInput = requestId;
-        answeredOnItsPage(pressedIn);
+        answeredOnItsPage(requestId);
       }
       void refreshView();
       return fate !== "refused";
@@ -1065,7 +1069,7 @@
         : "The backend did not take that decline. Try again or stop the turn.";
       if (fate !== "refused") {
         answeredUserInput = requestId;
-        answeredOnItsPage(pressedIn);
+        answeredOnItsPage(requestId);
       }
       void refreshView();
       return fate !== "refused";

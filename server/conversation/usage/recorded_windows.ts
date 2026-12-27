@@ -158,5 +158,8 @@ function machine_view(
       ? shown('missing', `${name} is not in these totals. ${read.failure}`)
       : shown('saved', `${name} could not refresh. ${read.failure} Showing its saved totals.`);
   if (read.summary !== null) return shown('included', null);
-  return shown('reading', `${name} is not in these totals yet. Its usage is still being read.`);
+  return shown(
+    'reading',
+    `${name} is not in these totals yet. Its usage is still being read. A first read can take several minutes.`,
+  );
 }

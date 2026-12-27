@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { readable_decision } from '../../ios_compatibility/agent_reviewers.ts';
+import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
+import { check_subagents } from './subagents.ts';
 import { open_world, type World } from './driver.ts';
 
 const disk = vi.hoisted(() => ({ full: false }));
@@ -13,6 +15,15 @@ vi.mock('node:fs/promises', async (original) => {
       disk.full ? { bavail: 0, bsize: 4096 } : await files.statfs(path),
   };
 });
+
+const connection_cards = (world: World): ConnectionCardRowBody[] =>
+  world
+    .services()
+    .database.read((sql) =>
+      sql
+        .all<{ body: string }>('SELECT body FROM connection_cards ORDER BY created_at,rowid')
+        .map(({ body }) => JSON.parse(body) as ConnectionCardRowBody),
+    );
 
 test('the Chief hears an early review move before the current stage auto-approves', async () => {
   const world = await open_world();
@@ -343,62 +354,68 @@ test('a holder move hands the parked proposal to the new holder', async () => {
   });
 });
 
-test('an agent reviews each round in its own conversation and cannot hold a review', async () => {
-  const world = await open_world();
-  const manager = await world.create_manager();
-  const ticket = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
-  const agent = { kind: 'agent', id: 'codex/gpt-5.5/high' };
-  const note = 'Check it on a phone.';
-  const chosen = await world.owner.edit(ticket, {
-    stage_reviewers: { needs_what_changes: agent },
-    review_note: note,
-  });
-  expect(chosen.status).toBe(200);
-  await world.settle();
-  expect(world.take().at(-1)!.text).toContain(`panels send-message --manager ${manager}`);
-  expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
-  await world.end_turn(ticket);
-  await world.settle({ busy_supervisors: true });
-  const first = `${ticket}/needs_what_changes/${agent.id}`;
-  const [asked, ...more] = world.take();
-  expect(more).toEqual([]);
-  expect(asked).toMatchObject({ to: `reviewer:${first}`, how: 'turn' });
-  expect(asked!.text).toContain('First.');
-  expect(asked!.text).toContain(note);
+test(
+  'an agent reviews each round in its own conversation, and a sub-agent works in its own',
+  { timeout: 60_000 },
+  async () => {
+    const world = await open_world();
+    const manager = await world.create_manager();
+    const ticket = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
+    const agent = { kind: 'agent', id: 'codex/gpt-5.5/high' };
+    const note = 'Check it on a phone.';
+    const chosen = await world.owner.edit(ticket, {
+      stage_reviewers: { needs_what_changes: agent },
+      review_note: note,
+    });
+    expect(chosen.status).toBe(200);
+    await world.settle();
+    expect(world.take().at(-1)!.text).toContain(`panels send-message --manager ${manager}`);
+    expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
+    await world.end_turn(ticket);
+    await world.settle({ busy_supervisors: true });
+    const first = `${ticket}/needs_what_changes/${agent.id}`;
+    const [asked, ...more] = world.take();
+    expect(more).toEqual([]);
+    expect(asked).toMatchObject({ to: `reviewer:${first}`, how: 'turn' });
+    expect(asked!.text).toContain('First.');
+    expect(asked!.text).toContain(note);
 
-  expect((await world.reviewer(first).edit(ticket, { title: 'Mine' })).status).toBe(400);
-  const sent_back = await world.reviewer(first).send_back(ticket, 'Too big.');
-  expect(sent_back.status).toBe(200);
-  const next_reviewer = (kind: 'ios' | 'browser') =>
-    readable_decision({ kind, device_id: 'phone', version: '1' }, sent_back.body).receipt.transition
-      .ceiling_holder;
-  expect(next_reviewer('browser')).toEqual(agent);
-  // The released iPhone app refuses the whole receipt if it names an agent.
-  expect(next_reviewer('ios')).toEqual({ kind: 'owner', id: 'owner' });
-  await world.settle();
-  expect(world.take()).toMatchObject([
-    { to: `ticket:${ticket}`, text: expect.stringContaining('GPT 5.5 sent back') },
-  ]);
+    expect((await world.reviewer(first).edit(ticket, { title: 'Mine' })).status).toBe(400);
+    const sent_back = await world.reviewer(first).send_back(ticket, 'Too big.');
+    expect(sent_back.status).toBe(200);
+    const next_reviewer = (kind: 'ios' | 'browser') =>
+      readable_decision({ kind, device_id: 'phone', version: '1' }, sent_back.body).receipt
+        .transition.ceiling_holder;
+    expect(next_reviewer('browser')).toEqual(agent);
+    // The released iPhone app refuses the whole receipt if it names an agent.
+    expect(next_reviewer('ios')).toEqual({ kind: 'owner', id: 'owner' });
+    await world.settle();
+    expect(world.take()).toMatchObject([
+      { to: `ticket:${ticket}`, text: expect.stringContaining('GPT 5.5 sent back') },
+    ]);
 
-  await world.work(ticket, 'Second.');
-  // The next agent ends its turn without a decision, so the Manager gets the review.
-  await world.settle();
-  const second = `${ticket}/needs_what_changes_2/${agent.id}`;
-  expect(world.take()).toMatchObject([
-    { to: `reviewer:${second}`, how: 'turn', text: expect.stringContaining('Second.') },
-    {
-      to: `manager:${manager}`,
-      text: expect.stringContaining('ended its turn without a decision'),
-    },
-  ]);
-  const { review_conversations, ...shown } = await world.ticket(ticket);
-  expect(shown.ceiling_holder).toEqual({ kind: 'manager', id: manager });
-  expect(shown.approval_labels.what_changes).toBe('Sent back by GPT 5.5');
-  expect(new Set(review_conversations.map((review: any) => review.conversation_id)).size).toBe(2);
-  expect((await world.reviewer(second).approve(ticket)).body.error.code).toBe('agent_forbidden');
-  await a_review_that_an_agent_cannot_finish(world, manager);
-  await two_decisions_and_a_backlog(world);
-});
+    await world.work(ticket, 'Second.');
+    // The next agent ends its turn without a decision, so the Manager gets the review.
+    await world.settle();
+    const second = `${ticket}/needs_what_changes_2/${agent.id}`;
+    expect(world.take()).toMatchObject([
+      { to: `reviewer:${second}`, how: 'turn', text: expect.stringContaining('Second.') },
+      {
+        to: `manager:${manager}`,
+        text: expect.stringContaining('ended its turn without a decision'),
+      },
+    ]);
+    const { review_conversations, ...shown } = await world.ticket(ticket);
+    expect(shown.ceiling_holder).toEqual({ kind: 'manager', id: manager });
+    expect(shown.approval_labels.what_changes).toBe('Sent back by GPT 5.5');
+    expect(new Set(review_conversations.map((review: any) => review.conversation_id)).size).toBe(2);
+    expect((await world.reviewer(second).approve(ticket)).body.error.code).toBe('agent_forbidden');
+    await a_review_that_an_agent_cannot_finish(world, manager);
+    await two_decisions_and_a_backlog(world);
+
+    await check_subagents(world, connection_cards);
+  },
+);
 
 /** A proposal that waits for an agent which did not start yet. */
 async function waits_for_agent(world: World, supervisor: 'chief' | { manager: string }) {
@@ -673,6 +690,26 @@ function linked(world: World, ticket: string, text: string): string {
   );
 }
 
+/** What each filed proposal in the Worker's chat opens. */
+async function chat_lines(world: World, ticket: string) {
+  const { conversation_id } = await world.ticket(ticket);
+  const { body } = await world.owner.request(
+    'GET',
+    `/conversation/conversations/${conversation_id}/history?limit=100`,
+  );
+  const filed = body.events.filter((e: { kind: string }) => e.kind === 'proposal_filed');
+  return Promise.all(
+    filed.map(async ({ sequence }: { sequence: number }) => {
+      const line = await world.owner.request(
+        'GET',
+        `/tickets/${ticket}/workspace/filed-proposals/${conversation_id}/${sequence}`,
+      );
+      expect(line.status).toBe(200);
+      return line.body;
+    }),
+  );
+}
+
 // Risk: a later round changes what an old round shows, or a file that cannot be copied holds the
 // Ticket. Gap: no other test sends back a proposal that links to a file, or the same stage 3 times.
 async function each_round_keeps_its_text_files_and_note(world: World) {
@@ -695,9 +732,17 @@ async function each_round_keeps_its_text_files_and_note(world: World) {
     disk.full = false;
     expect((await world.ticket(ticket)).stage).toBe(`needs_what_changes_${index + 2}`);
   }
+  // The Worker files round 4 two times before a decision, with the same words.
+  write(world, ticket, 'artifacts/plan.md', 'Plan 4, first try');
+  expect((await world.worker(ticket).propose(ticket, text(4))).status).toBe(200);
   write(world, ticket, 'artifacts/plan.md', 'Plan 4');
   await world.work(ticket, text(4));
   await world.settle();
+  const waiting = (await world.owner.workspace(ticket)).body.pending_proposal;
+  expect((await chat_lines(world, ticket)).map((line) => line.proposal_id)).toEqual([
+    ...[null, null, null, null],
+    waiting.proposal_id,
+  ]);
   expect((await world.owner.approve(ticket)).status).toBe(200);
   await world.settle();
 
@@ -725,6 +770,22 @@ async function each_round_keeps_its_text_files_and_note(world: World) {
   );
   expect(decided.what_changes_3.sent_back.files_without_copy).toEqual(['artifacts/plan.md']);
   expect(decided.what_changes_4).toMatchObject({ display_label: 'Approved by User' });
+
+  // Each line in the chat opens the file of its own filing, or has no link.
+  const lines = await chat_lines(world, ticket);
+  const [first, second, third, replaced, newest] = lines.map((line) => line.value as string);
+  expect(linked(world, ticket, first!)).toBe('Plan 1');
+  expect(linked(world, ticket, second!)).toBe('Plan 2');
+  expect(second).toMatch(/ Gone$/);
+  expect([third, replaced]).toEqual(['Round 3. The plan', 'Round 4. The plan']);
+  expect(newest).toBe(`Round 4. [The plan](/files/tickets/${ticket}/artifacts/plan.md)`);
+  expect(lines.map((line) => line.files_without_copy)).toEqual([
+    [],
+    ['artifacts/gone.md'],
+    ['artifacts/plan.md'],
+    ['artifacts/plan.md'],
+    [],
+  ]);
 
   const refused = await world.owner.edit(ticket, {
     field_values: { what_changes: 'New.' },

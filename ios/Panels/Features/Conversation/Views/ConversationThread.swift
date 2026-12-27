@@ -119,10 +119,7 @@ struct ConversationThread: View {
     @State private var olderRead: Task<Void, Never>?
     @State private var scroll = ConversationThreadScroll()
     @State var openedRows = ConversationOpenedRows()
-    private var requests: [ConversationStatus.RequestIdentity] {
-        readOnly ? [] : model.pendingRequests
-    }
-
+    @State private var filedProposals = FiledProposalDecisions()
     /// A lost connection keeps the last status, as the dock does; the banner says what is wrong.
     private var activityUnknown: Bool {
         model.lastKnownStatus == nil || (model.error != nil && store.followsChanges) || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth(model.presentedMachineId))
@@ -183,7 +180,6 @@ struct ConversationThread: View {
     }
 
     private func entries(_ layout: ConversationThreadLayout) -> [ThreadEntry] {
-        let requests = self.requests
         let unknown = activityUnknown
         var entries: [ThreadEntry] = []
         if (model.lastKnownStatus ?? model.status)?.diagnosticsExpired == true { entries.append(.init(id: "~diagnostics", content: .diagnosticsExpired)) }
@@ -196,8 +192,9 @@ struct ConversationThread: View {
         let hidden = model.hiddenWorkTurn
         let firstWorkRow = hidden.flatMap { turn in layout.shown.first { $0.item?.turnKey == turn.key }?.id }
         let wait = waitLine(layout.shown)
+        let requestShown = !unknown && model.showsWaitingRequest(in: layout.shown)
         for row in layout {
-            if requests.contains(where: { $0.rowKey == row.item?.key }) { continue }
+            if requestShown, row.presentation == .turn, row.item?.settled != true { continue }
             if model.lens != .focus, let turn = hidden, row.id == firstWorkRow {
                 entries.append(.init(id: "~head|" + row.id, gap: layout.gapAbove[row.id] ?? 0, content: .workHead(turn, activityUnknown: unknown)))
             }
@@ -234,7 +231,7 @@ struct ConversationThread: View {
         Group {
             switch entry.content {
             case .diagnosticsExpired:
-                ConversationStatusLineView(line: .init(mark: .icon(.info), words: "Some diagnostic history expired."))
+                ConversationItemRow(line: .init(mark: .icon(.info), label: "Some diagnostic history expired."), open: openedRows.isOpen(entry.id))
                     .padding(.bottom, 16).accessibilityIdentifier("conversation-diagnostics-expired")
             case .earlier(let loading):
                 Button("Earlier messages") { olderRead = Task { await model.loadOlder(using: store.client) } }
@@ -255,7 +252,7 @@ struct ConversationThread: View {
                 threadRow(row, steps: steps, activityUnknown: unknown, note: note, wait: entry.wait)
                     .environment(\.focusHandoff, handoff.map { FocusHandoff(turn: $0, clock: clockSize) })
             case .stopped:
-                ConversationStatusLineView(line: .init(mark: .icon(.stop), words: "Stopped before it finished"))
+                ConversationItemRow(line: .init(mark: .icon(.stop), label: "Stopped before it finished"), open: openedRows.isOpen(entry.id))
                     .accessibilityIdentifier("conversation-stopped-without-ending")
             }
         }
@@ -268,6 +265,7 @@ struct ConversationThread: View {
         .buttonStyle(ConversationThreadButtonStyle())
         .environment(\.conversationRowTap, ConversationRowTap { scroll.tap() })
         .environment(\.conversationOpenedRows, openedRows)
+        .environment(filedProposals)
         .environment(\.conversationListRow, entry.id)
     }
 
@@ -300,6 +298,7 @@ struct ConversationThread: View {
             .ignoresSafeArea(.container, edges: .top)
             .sheet(isPresented: $choosingModel) { ConversationModelSheet(model: model, owner: owner) }
             .background { VisibleConversationRows(scroll: scroll, model: model, openedRows: openedRows) }
+            .background { FiledProposalDecisionHosts(model: model, openedRows: openedRows, decisions: filedProposals) }
             .onAppear { appeared = true }
             .onDisappear {
                 appeared = false
@@ -355,7 +354,10 @@ struct ConversationThread: View {
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }
             .frame(maxWidth: model.lens == .focus ? .infinity : nil, alignment: row.own ? .trailing : .leading)
-            if let note = row.drawnNote { messageNote(row, note: note) }
+            if let note = row.drawnNote {
+                if let body = row.body, body.workerStep != nil { stepFailure(row, body: body, note: note) }
+                else { messageNote(note) }
+            }
             if let wait {
                 Text(wait).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, relativeTo: .footnote)
                     .foregroundStyle(PanelsTheme.Item.system)
@@ -371,39 +373,37 @@ struct ConversationThread: View {
 
 extension ConversationThread {
     /// A failed step restarts the Worker. The queue can drop a message of the User.
-    @ViewBuilder func messageNote(_ row: ConversationRow, note: String) -> some View {
-        let step = row.body?.workerStep != nil
-        let sessionMissing = row.body?.savedSessionMissing == true
-        let line: (failed: Bool, words: String) = if step, let body = row.body {
-            (true, ConversationItemPresentation.stepFailure(body) + (sessionMissing ? "\n" + ConversationDelivery.savedSessionMissing : ""))
-        } else {
-            ConversationItemPresentation.undeliveredLine(note)
+    private func stepFailure(_ row: ConversationRow, body: ConversationBody, note: String) -> some View {
+        let discarded = body.kind == "prompt_discarded"
+        let reason = discarded ? note : ConversationItemPresentation.stepFailure(body)
+        let line = ConversationItemLine(mark: .icon(.info), label: discarded ? "Discarded" : "Not delivered", preview: reason, failed: !discarded)
+        return ConversationItemRow(line: line, open: openedRows.isOpen("\(row.id)|failure"), copyText: { body.refusalDetail ?? note }) {
+            VStack(alignment: .leading, spacing: 0) {
+                ConversationItemWords(reason)
+                if let detail = body.refusalDetail { ConversationItemOutput(text: detail) }
+                if body.savedSessionMissing == true { ConversationItemWords(ConversationDelivery.savedSessionMissing) }
+                else if !readOnly, case .ticket(let id) = owner {
+                    WorkerRestartButton(ticketID: id, label: "Try again")
+                        .foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
+                }
+            }
         }
-        HStack(spacing: 8) {
-            if !step { Spacer(minLength: 0) }
+        .accessibilityIdentifier("conversation.refused")
+    }
+
+    private func messageNote(_ note: String) -> some View {
+        let line = ConversationItemPresentation.undeliveredLine(note)
+        return HStack(spacing: 8) {
+            Spacer(minLength: 0)
             // The dot is part of the words, so it stays beside them when they wrap.
             Group {
                 if line.failed {
                     Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 6)).foregroundStyle(PanelsTheme.Item.failure).baselineOffset(2))\u{2009}\u{2009}\(line.words)")
                 } else { Text(InlineMarkdown.label(line.words)) }
             }
-            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(step ? .leading : .trailing)
+            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(.trailing)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(InlineMarkdown.label(line.words))
-            if step, !readOnly {
-                if !sessionMissing, case .ticket(let id) = owner {
-                    WorkerRestartButton(ticketID: id, label: "Try again")
-                        .foregroundStyle(PanelsTheme.Item.action)
-                }
-                Menu {
-                    Button("Copy error") { UIPasteboard.general.string = row.body?.refusalDetail ?? note }
-                } label: {
-                    ConversationItemIcon(mark: .icon(.dots)).foregroundStyle(PanelsTheme.Item.quiet)
-                        .frame(width: 32, height: model.lens == .focus ? 20 : 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel("More actions for this message")
-                .accessibilityIdentifier("conversation.message-menu")
-            }
         }
         .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
         .padding(.top, model.lens == .focus ? 6 : 8)

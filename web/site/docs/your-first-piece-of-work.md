@@ -21,9 +21,11 @@ It is a good size. You know what should happen, and you can try it when it is do
 
 ## Say what you want to see
 
-Add two things to the task: what must be true at the end, and why. Then ask to see the plan.
+Add two things to the task: what must be true at the end, and why. Then say what you want to see on the way.
 
-> Customers cannot change their address at checkout. Some see a wrong address at the last step, and then they start again. When this is done, they can correct it there and pay. Show me the plan before you change anything, and show me the finished change before you merge it.
+> Customers cannot change their address at checkout. Some see a wrong address at the last step, and then they start again. When this is done, they can correct it there and pay. Show me What Changes before you build anything, and show me the Implementation before you merge it.
+
+What Changes and Implementation are two of the [[Stages|stages]] of a code change. The first says what will be different, and the second is the finished change.
 
 You do not say how to build it. The agents can read your code and find the way.
 
@@ -41,11 +43,11 @@ What needs you comes to [[Review]].
 
 With Coding, your new Manager can write to you before any result arrives. It says how it works and asks what your product is, where the code is and what must always wait for you. Answer in your own words.
 
-Then comes the plan. Read it and ask: is this what I meant? If it is, press **Approve**, and the work goes on. If it is not, write what is wrong and press **Send back**. One sentence from you here shapes all that follows.
+Then comes What Changes. Read it and ask: is this what I meant? If it is, press **Approve**, and the work goes on. If it is not, write what is wrong and press **Send back**. One sentence from you here shapes all that follows.
 
 ## Check the result
 
-When the finished change comes to you, try it if you can. For the checkout, change an address and see that the order uses the new one.
+When the Implementation comes to you, try it if you can. For the checkout, change an address and see that the order uses the new one.
 
 If it is wrong, send it back. Say what you saw and what you expected: "I changed the address, and the last page still shows the old one." If it is right, approve it, and the Worker brings the change into your code.
 

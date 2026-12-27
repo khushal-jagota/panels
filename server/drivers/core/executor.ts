@@ -31,6 +31,10 @@ export interface ExecutorDriverHost {
   readonly worker_supervision: WorkerSupervisionRuntime;
   readonly executable: string;
   readonly home: string | null;
+  /** The private folder of one conversation with this account. It stays until its owner is deleted. */
+  readonly make_chat_folder?: () => string;
+  /** Each such folder of this account on disk. */
+  readonly chat_folders?: () => string[];
   /** Read it at each use, because the home can change it. Absent: the agent uses its own sign-in. */
   readonly home_sign_in?: HomeSignInOnMachine;
 }
@@ -58,6 +62,21 @@ export interface ExecutorDriver {
    * only if no login in one folder can also be in the other.
    */
   readonly can_share_a_login?: (folder: string, other_folder: string) => boolean;
+  /**
+   * Ends what the program leaves running with this account, but nothing that the person started. It
+   * throws if that did not end.
+   */
+  readonly stop_leftover?: (
+    host: Pick<
+      ExecutorDriverHost,
+      'environment' | 'executable' | 'child_processes' | 'chat_folders'
+    >,
+  ) => Promise<void>;
+  /** The same for one conversation. */
+  readonly stop_chat?: (
+    host: Pick<ExecutorDriverHost, 'environment' | 'executable' | 'child_processes'>,
+    chat_folder: string,
+  ) => Promise<void>;
   child_factory(host: ExecutorDriverHost): BackendChildFactory;
   /** Answers with none of the agent's own tools. Absent: the memory asks in a conversation. */
   answer_question?(host: ExecutorDriverHost, question: AgentQuestion): Promise<AgentAnswer>;

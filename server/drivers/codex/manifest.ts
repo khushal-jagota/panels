@@ -2,6 +2,8 @@ import type { DriverManifest } from '../core/manifest.ts';
 
 export const CODEX_APPROVES_FOR_ME = 'approve_for_me';
 
+const SIGN_OUT_WARNING = 'This can also sign you out of Codex on your other computers.';
+
 export const codex_manifest: DriverManifest = {
   executable: { name: 'codex' },
   home: {
@@ -31,6 +33,7 @@ export const codex_manifest: DriverManifest = {
     starts_with: 'full_access',
   },
   launcher_environment_names: ['OPENAI_API_KEY'],
+  shared_service_arguments: ['app-server', '--managed-daemon'],
   install: { release_check: true, darwin_path_executable: true },
   account_install: { kind: 'npm', package: '@openai/codex', tells_progress: true },
   reports_compaction: true,
@@ -38,7 +41,9 @@ export const codex_manifest: DriverManifest = {
     small_model_family: 'luna',
     middle_model_family: 'sol',
     works_without_other_tools: true,
+    tokens_beside_question: 9_000,
   },
+  token_counts_are_totals: true,
   status_recipe: {
     executable_name: 'codex',
     missing_binary_diagnosis: '`codex` is not installed or not on PATH.',
@@ -53,8 +58,10 @@ export const codex_manifest: DriverManifest = {
   },
   home_sign_in: 'chatgpt',
   sign_out: { kind: 'command', arguments: ['logout'] },
+  sign_out_warning: SIGN_OUT_WARNING,
   removal_sign_out: {
     ends: 'every_login',
+    warning: SIGN_OUT_WARNING,
     // openai/codex: `login/src/auth/storage.rs`, and `secrets/src/local.rs` for the encrypted store.
     login_files: ['auth.json', 'secrets/codex_auth.age'],
   },

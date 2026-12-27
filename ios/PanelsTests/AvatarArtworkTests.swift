@@ -5,6 +5,24 @@ import XCTest
 /// A bundled avatar file left out, cut short, or a pair the Swift painter cannot draw would show
 /// a blank avatar.
 final class AvatarArtworkTests: XCTestCase {
+    func testPortraitFramingAtOneHundredPixels() throws {
+        let painter = FeltPainter(bundle: .main)
+        for name in ["wizard", "officer", "racer"] {
+            let look = FeltPainter.Look(Avatar(character: name, eyes: "deadpan"), colour: "colour-2")
+            let image = try painter.image(look, points: 50, scale: 2, role: .mini)
+            let pixels = try XCTUnwrap(image.dataProvider?.data as Data?)
+            func visible(_ x: Int, _ y: Int) -> Bool { pixels[y * image.bytesPerRow + x * 4 + 3] >= 128 }
+
+            if name == "racer" {
+                let helmetWidth = (0..<100).filter { visible($0, 50) }.count
+                XCTAssertEqual(helmetWidth, 67, accuracy: 2)
+            } else {
+                let shoulders = try XCTUnwrap((0..<100).last { visible(50, $0) })
+                XCTAssertEqual(shoulders + 1, 94, accuracy: 1, name)
+            }
+        }
+    }
+
     func testEveryBundledFileInflatesAndEveryPairPaintsItsOwnEyes() throws {
         let painter = FeltPainter(bundle: .main)
         for name in AvatarCatalog.characters + ["moon"] {

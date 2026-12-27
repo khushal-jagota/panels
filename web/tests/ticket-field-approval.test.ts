@@ -1,6 +1,7 @@
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import TicketStageSection from './fixtures/TicketStageSectionWithQueryClient.svelte';
+import TicketFieldBody from './fixtures/TicketFieldBodyWithQueryClient.svelte';
 import type { TicketFieldApproval } from '../src/lib/types';
 
 function field(approval?: TicketFieldApproval): string {
@@ -40,11 +41,18 @@ describe('Ticket field approval presentation', () => {
     const failed = field({method: 'failed', principal: null, display_label: 'Failed'});
     expect(failed).toContain('>Failed<');
     expect(failed).toContain('stage-mark--errored');
-    // Risk: the list says that the User sent an email when nobody knows that it went out.
-    const message = {method: 'explicit_accept', principal: {kind: 'owner', id: 'owner'}, display_label: 'Approved by User'} as const;
-    expect(field({...message, outcome: 'sent'})).toContain('>You sent it<');
-    expect(field({...message, outcome: 'said_sent'})).toContain('>You said it went out<');
     expect(field()).not.toContain('page-meta');
     expect(field()).not.toContain('Approval unknown');
+    // Risk: a finished result with parts opens as its stored text, with the marks of its parts.
+    const save = async () => undefined;
+    const parts = render(TicketFieldBody, { props: {
+      field: { ticket_id: 't_1', field: 'plan', value: '', revision: '1', editable_text: '=== why\nOne day', card: {
+        structure: [{ id: 'why', kind: 'text', label: 'Why', guidance: '' }, { id: 'cost', kind: 'number', label: 'Cost', guidance: '', optional: true }],
+        design: null, values: { why: 'One day' }, edited_at: null } },
+      editable: true, emptyText: '', approvalLabel: 'You approved', onSave: save, onSaveParts: save,
+      partDraft: () => ({ value: null, error: null, saving: false })
+    } }).body;
+    expect(parts).not.toContain('>Edit<');
+    expect(parts).toContain('data-markdown-inline-edit');
   });
 });

@@ -1,11 +1,11 @@
 /**
- * Risk: The projected entry draws no line, the line does not link the recorded Ticket, or it
+ * Risk: The projected entry draws no line, the card does not link the recorded Ticket, or it
  * still links a Ticket that was deleted.
  */
 import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
-import ConversationTranscript from "../src/components/conversation/ConversationTranscript.svelte";
 import { PlannerFetchError } from "../src/lib/api";
+import { transcriptWithOpenLine } from "./support/openedLine";
 import { rowForBody } from "../src/lib/conversation/view/presentation";
 
 const read = vi.hoisted(() => ({ data: undefined as { title: string } | undefined, error: null as Error | null }));
@@ -16,7 +16,7 @@ function draw(): string {
     { key: "e4", source_sequence: 4, created_at: 4 },
     { kind: "ticket_created", ticket_id: "t_synthetic", title: "Title at creation" },
   );
-  return render(ConversationTranscript, {
+  return render(transcriptWithOpenLine(), {
     props: {
       lens: "focus",
       conversationId: "c",

@@ -25,9 +25,13 @@ extension APIClient: ConversationServing {
     }
 
     func markConversationRead(_ id: String, through: Int) async throws -> Int {
-        struct Body: Encodable { let throughSequence: Int }
+        try await markConversationRead(id, through: through, finished: nil)
+    }
+
+    func markConversationRead(_ id: String, through: Int, finished: Int?) async throws -> Int {
+        struct Body: Encodable { let throughSequence: Int; let finishedSequences: [Int]? }
         struct Response: Decodable { let ownerReadThroughSequence: Int }
-        let data = try await reviewWrite("/api/conversation/conversations/\(id)/owner-read", body: Body(throughSequence: through))
+        let data = try await reviewWrite("/api/conversation/conversations/\(id)/owner-read", body: Body(throughSequence: through, finishedSequences: finished.map { [$0] }))
         return try Self.decoder().decode(Response.self, from: data).ownerReadThroughSequence
     }
 

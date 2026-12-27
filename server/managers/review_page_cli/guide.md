@@ -73,7 +73,7 @@ facts = {
 <div data-panels="message" style="min-height: 52px"></div>
 ```
 
-Panels draws the text box over this element. Its place, width, background and corners come from you, and the text takes its color and font. When the text gets longer, your element gets higher with it. Your page cannot read what the User writes there.
+Panels draws the text box over this element. Its place, width, background and corners come from you, and the text takes its color and font. When the text gets longer, your element gets higher with it. In a low window, a longer text scrolls inside the box, so that it does not cover your buttons. Your page cannot read what the User writes there.
 
 `message_to` says who gets the message: `["chief"]` is you and the default, `["chief", "MANAGER_ID"]` lets the User pick one, and `"all"` offers you and all active Managers.
 
@@ -98,5 +98,6 @@ Panels draws the text box over this element. Its place, width, background and co
 
 ## The design
 
-- Use the colors of Panels, so that the page is right in light and dark: `--strong`, `--text`, `--quiet`, `--line`, `--fill`, `--page`, `--accent`, `--good`, `--bad`. The background is the page of Panels until you set one.
+- Use the colors of Panels, so that the page is right in light and dark: `--strong`, `--text`, `--quiet`, `--line`, `--fill`, `--field`, `--on-strong` (words on `--strong`), `--page`, `--good`, `--bad`. The background is the page of Panels until you set one.
+- Plain buttons, fields, folds (`<details>`) and tables already have the look of Panels. `class="main"`, `class="quiet"` and `class="danger"` are the other buttons. `panels structure schema` lists all of these parts.
 - The page cannot load from the internet. Pictures that stand next to the HTML file go with it.

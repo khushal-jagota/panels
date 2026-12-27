@@ -81,18 +81,22 @@
   async function send(text: string): Promise<string | null> {
     if (!owner || !key) return null;
     sending = true;
-    const error = await sendAnswers(owner, text, { conversationId, page: { ...key, fields: pageAnswers(scope, id)?.fields ?? [] } });
+    const error = await sendAnswers(owner, text, { conversationId, sequence: key.sequence, page: { ...key, fields: pageAnswers(scope, id)?.fields ?? [] } });
     sending = false;
     return error;
   }
 </script>
 
+{#snippet bar()}
+  {#if owner && key && (kind === "form" || (kind === "press" && answered) || (waits && !sending))}<AnswersBar {scope} page={id} {owner} {send} isSent={answered !== null} />{/if}
+{/snippet}
+
 <div class="chat-page" data-chat-page data-answers-scope={owner && kind ? scope : undefined} data-answered={answered ? "" : undefined}>
   <!-- A press sends the answer, and a message that still arrives has nowhere to send it. -->
   <div inert={kind === "press" && !key}>
-    <LivePage bind:this={live} {id} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} />
+    <LivePage bind:this={live} {id} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} file={page.html === undefined ? address : undefined} {bar} />
   </div>
-  {#if owner && key && (kind === "form" || (waits && !sending))}<AnswersBar {scope} page={id} {owner} {send} isSent={answered !== null} />{/if}
+  {@render bar()}
 </div>
 
 <style>

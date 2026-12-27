@@ -16,6 +16,8 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import WebSocket from 'ws';
 import type { LiveEnvelope, LiveResponse } from '../live_updates/contracts.ts';
+import { PromptDeliveryRefused } from '../conversation/contracts.ts';
+import { settle_message_without_row } from '../message_delivery/data/messages.ts';
 import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { startServer } from '../core/start.ts';
@@ -357,6 +359,11 @@ test('a repeated first message reaches each owner once and the repeat is answere
     const folder = `/files/tickets/${ticket.id}/artifacts`;
     const question =
       '<title>Pick</title>\n<form data-answers><button name="Size">Small</button></form>';
+    const conversation = `/conversation/conversations/${conversation_id}`;
+    const rows = async (build?: number) =>
+      (await call('GET', `${conversation}/view?lens=full`, undefined, build)).body.page.items;
+    // The test server starts the conversation reader on the first read, before the timed wait for new pages.
+    expect((await rows()).some((item: { pages?: number[] }) => item.pages)).toBe(false);
     await registry.child(conversation_id).emit(
       new AgentMessageCompleted({
         content: text_message_content(
@@ -365,9 +372,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
       }),
     );
     await registry.child(conversation_id).flush_events();
-    const conversation = `/conversation/conversations/${conversation_id}`;
-    const rows = async (build?: number) =>
-      (await call('GET', `${conversation}/view?lens=full`, undefined, build)).body.page.items;
     const message = await vi.waitFor(async () => {
       const row = (await rows()).find((item: { pages?: number[] }) => item.pages);
       expect(row?.pages).toEqual([0, 1]);
@@ -503,6 +507,24 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(await answered()).toBe(2);
     await call('DELETE', `${conversation}/held-prompts/answer-withdrawn`);
     expect(await answered()).toBe(1);
+    // A refused answer keeps its page and its fields, so a retry can answer only that page.
+    expect((await answer('refused', 'Small', 1, 'queue')).status).toBe(200);
+    settle_message_without_row(
+      database,
+      conversation_id,
+      'answer-refused',
+      new PromptDeliveryRefused({ refusal_reason: 'stopped_before_delivery' }),
+    );
+    expect(await answered()).toBe(1);
+    expect(await settled(worker.kind, worker.id, 'answer-refused')).toMatchObject({
+      outcome: 'refused',
+      answers_page: {
+        sequence: message.source_sequence,
+        place: 1,
+        fields: [['Size', ['Small']]],
+      },
+    });
+    await call('DELETE', `${conversation}/held-prompts/answer-refused`);
     // A list can lose a model that still runs, as Claude's did after an account switch. Each
     // owner route must still deliver to an agent on that model.
     for (const owner of owners) {

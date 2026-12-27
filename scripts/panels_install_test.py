@@ -92,7 +92,7 @@ class LostTerminal(unittest.TestCase):
         self.assertEqual((ended.returncode, ended.stderr), (0, b""))
 
 
-class ServerWithoutHostNode(unittest.TestCase):
+class HostNode(unittest.TestCase):
     # Existing release-source and interruption tests do not exercise prerequisites.
     # Prove both platform preflights never select or execute the account's Node.
     def test_home_preflight_needs_no_node(self) -> None:
@@ -157,6 +157,51 @@ class ServerWithoutHostNode(unittest.TestCase):
                 resolved.return_value = Path(limit + "x")
                 with self.assertRaisesRegex(ValueError, "too long.*shorter one with --root"):
                     panels_install.preflight(args, "darwin")
+        self.join_takes_node_from_a_system_folder_only()
+
+    def join_takes_node_from_a_system_folder_only(self) -> None:
+        import argparse
+        with tempfile.TemporaryDirectory(prefix="panels-join-node-") as temporary:
+            # The system resolves /var on a Mac.
+            place = Path(temporary).resolve()
+            own, first, second = (place / name for name in ("nvm", "local", "usr"))
+            def node(folder: Path, answer: str) -> Path:
+                folder.mkdir(exist_ok=True)
+                (folder / "node").write_text(f"#!/bin/sh\n{answer}\n")
+                (folder / "node").chmod(0o755)
+                return folder / "node"
+            payload = place / "payload"
+            payload.mkdir()
+            revision = "a" * 40
+            (payload / "manifest.json").write_text(json.dumps({
+                "app_sha": revision,
+                "runtime_contract": {
+                    "version": 2, "system": "linux", "architecture": "x86_64", "node_major": 22,
+                    "minimum_node_version": "22.18.0",
+                },
+            }))
+            (payload / "mac-runtime.json").write_text(json.dumps({
+                "schema_version": 1, "platform": "linux", "architecture": "x86_64",
+                "role": "executor", "application_revision": revision,
+            }))
+            args = argparse.Namespace(command="join", root=place / "new", service="proof", port=8767)
+            node(own, "echo v22.21.0")
+            with patch.dict(os.environ, {"PATH": f"{own}:/usr/bin:/bin"}), \
+                 patch.object(panels_install, "SYSTEM_PROGRAM_FOLDERS", f"{first}:{second}", create=True):
+                def refuses(words: str) -> None:
+                    # Before the download, and with nothing made.
+                    with self.assertRaisesRegex(ValueError, words):
+                        panels_install.preflight(args, "linux")
+                    self.assertFalse(args.root.exists())
+                refuses(f"needs Node.js 22, version 22.18 or newer.*{own}/node does not count.*nvm.*Install")
+                node(first, "echo v20.19.2")
+                refuses(f"{first}/node is v20.19.2, which does not fit.*{own}/node does not count")
+                node(second, "exit 1")
+                refuses(f"{first}/node is v20.19.2.*{second}/node does not say its version")
+                node(second, "echo v22.17.9")
+                refuses(f"{second}/node is v22.17.9")
+                system = node(second, "echo v22.18.0")
+                self.assertEqual(panels_install.linux_executor_node(payload, revision), system)
 
 
 class ExistingInstall(unittest.TestCase):

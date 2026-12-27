@@ -14,6 +14,9 @@ const LEFT_OUT = 'Some parts are left out, because the agent that wrote this pag
 const NOT_RUN = 'Open this page in the Mac app or in a new version of Chrome to run it.';
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
+/** Until its height is known, a page is there but hidden, and it moves when it shows. */
+const pageShows = (place: Locator) => expect(place.locator('[data-html-loading]')).toHaveCount(0);
+
 test('a page has the access of the agent that wrote it', async ({ railServer: server, newContext }) => {
   const heard: string[] = [];
   const outside = createServer((request, response) => {
@@ -142,6 +145,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     const inside = block.frameLocator('iframe').frameLocator('iframe');
     await expect(inside.locator('#ran')).toHaveText(runs ? 'Run' : 'Not run');
     await expect(block.frameLocator('iframe').locator('[role=note]')).toHaveText(runs ? LEFT_OUT : NOT_RUN);
+    await pageShows(block);
     expect((await block.locator('iframe').boundingBox())!.height).toBeGreaterThan(40);
 
     // A press of a person asks before it does anything. An outside link shows its whole address.
@@ -193,10 +197,11 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     const chat = page.locator('[data-chat-page]');
     const question = chat.frameLocator('iframe').frameLocator('iframe');
     await expect(question.locator('#ran')).toHaveText(runs ? 'Run' : 'Not run');
+    await pageShows(chat);
     if (runs) {
       await question.getByRole('button', { name: 'Large' }).click();
       await expect(question.getByRole('button', { name: 'Large' })).toHaveAttribute('aria-pressed', 'true');
-      await expect(chat.locator('[data-answers-bar]')).toContainText('Fern: Large');
+      await expect(chat.locator('[data-answers-bar]')).toContainText(/Fern\s*Large/);
       await expect(chat.getByRole('button', { name: 'Send answers' })).toBeEnabled();
     }
 
@@ -227,8 +232,9 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   await openConversationLayer(page);
   const chat = page.locator('[data-chat-page]');
   await expect(chat.frameLocator('iframe').locator('#ran')).toHaveText('Run');
+  await pageShows(chat);
   await chat.frameLocator('iframe').getByRole('button', { name: 'Large' }).click();
-  await expect(chat.locator('[data-answers-bar]')).toContainText('Fern: Large');
+  await expect(chat.locator('[data-answers-bar]')).toContainText(/Fern\s*Large/);
   await page.waitForTimeout(1000);
   expect(sent).toEqual(['Answers:\n- Fern: Large']);
   outside.close();

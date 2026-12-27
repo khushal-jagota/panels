@@ -71,6 +71,27 @@ Copyright 2020 The Archivo Project Authors. Licensed under the SIL Open Font Lic
 The full licence text is retained in [third_party/archivo/LICENSE.txt](third_party/archivo/LICENSE.txt).
 
 
+## Abril Fatface
+
+The large words of Your month, wrapped are set in Abril Fatface, self-hosted as `assets/fonts/AbrilFatface-Regular.ttf`
+(sha256 `5971d4a3758a922a9fedc7f6fb825a96341a2e718c45a4b2c9a6b417c8c4dbe9`). It is unmodified, because "Abril" and
+"Abril Fatface" are reserved font names.
+
+Source: https://github.com/googlefonts/abrilfatface, commit `9d1486e10152a225e46f9d1f787410d7d269015e`
+
+Copyright (c) 2011, TypeTogether. Licensed under the SIL Open Font License, Version 1.1.
+The full licence text is retained in [third_party/abril-fatface/LICENSE.txt](third_party/abril-fatface/LICENSE.txt).
+
+## Figtree
+
+The small words of Your month, wrapped are set in Figtree, self-hosted as `assets/fonts/Figtree-Variable.ttf`
+(sha256 `26ad3db9b31ff7dde67a91ff515d022d2f495cd506590699cf264f0bfe6fb714`), the unmodified variable font `Figtree[wght].ttf`.
+
+Source: https://github.com/googlefonts/figtree, commit `032dfa7fe219ef3a02890d6d3add84eacc9aebfe`
+
+Copyright 2022 The Figtree Project Authors. Licensed under the SIL Open Font License, Version 1.1.
+The full licence text is retained in [third_party/figtree/LICENSE.txt](third_party/figtree/LICENSE.txt).
+
 ## d3-dsv
 
 ```text
@@ -153,3 +174,29 @@ GBrain keeps its data in PostgreSQL 17.12, built by https://github.com/theseus-r
 The libraries beside PostgreSQL keep their own licenses, in `postgres/dependency-notices` of the same file.
 
 We removed parts of the PostgreSQL build and changed no other file: GNU Readline, ncurses, Berkeley DB, Python, LLVM, SQLite and the libraries that only those used, and the programs that a home does not use, such as `psql`. `server/memory/repack_postgres.sh` holds the full list. `server/memory/release.json` holds the checksums of the original files and of ours.
+
+## Gitleaks rules (v8.28.0)
+
+Adapted from https://github.com/gitleaks/gitleaks/blob/v8.28.0/config/gitleaks.toml
+
+MIT License
+
+Copyright (c) 2019 Zachary Rice
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

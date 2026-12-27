@@ -21,7 +21,7 @@
   let arrived = false;
   let timers: ReturnType<typeof setTimeout>[] = [];
   const serial = $derived(crewSerial(id));
-  const stage = $derived(crewPlaces(placement, serial));
+  const stage = $derived(crewPlaces(placement, serial, seats.findLastIndex((ticket) => ticket !== null) + 1));
   const looks = $derived(CREW_EYES.map((_, index) => character ? { character, colour, eyes: CREW_EYES[(index * 5 + serial) % CREW_EYES.length] } : null));
 
   function seat(next: readonly string[]): void {

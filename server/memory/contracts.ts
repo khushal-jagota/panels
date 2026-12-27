@@ -123,6 +123,10 @@ export type MemoryProblem =
   /** Null when there is no copy at all. */
   | { readonly kind: 'old_copy'; readonly copied_at: string | null }
   | { readonly kind: 'disk_is_full' }
+  /** The home tries again by itself, with longer and longer waits. */
+  | { readonly kind: 'programs_did_not_come' }
+  /** The home waits for a person. */
+  | { readonly kind: 'programs_are_damaged' }
   | {
       readonly kind: 'too_little_ram';
       readonly free_bytes: number;
@@ -175,6 +179,12 @@ export interface MemoryView {
   /** The service refused the saved key at the last search. */
   readonly search_key_refused: boolean;
   readonly activity: MemoryActivity;
+  /** What the first start must download. Null when the home has it. */
+  readonly programs_download: {
+    readonly total_bytes: number;
+    /** Null while no download runs. */
+    readonly downloaded_bytes: number | null;
+  } | null;
   readonly night_runs: boolean;
   readonly next_night: string | null;
   readonly last_night: MemoryNight | null;
@@ -197,14 +207,12 @@ export interface LearningView {
   /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
   readonly first_removal: string | null;
 }
-/**
- * Why a second reader stopped a lesson: it does not clearly say what the User means, it lets an agent
- * do more by itself, or it makes a rule from an answer for one moment.
- */
-export type WhyNotUsed = 'meaning' | 'permission' | 'one_case';
-/** A lesson that did not go into the memory, because a second reader stopped it. */
+/** Earlier homes can also hold the first three reasons. */
+export type WhyNotUsed = 'meaning' | 'permission' | 'one_case' | 'not_filed';
+/** Words of the User that did not go into the memory. */
 export interface LessonNotUsed {
   readonly title: string;
+  /** The text of the page. For `not_filed` it is a text of Panels, and nothing of an agent. */
   readonly text: string;
   /** Exact words of the User, and the text that they answered. */
   readonly said: readonly { readonly words: string; readonly answered: string | null }[];
@@ -275,6 +283,7 @@ export interface MemoryReading {
 
 /** What is said in a conversation when a message goes to its agent. */
 export interface Talk {
+  readonly project_id?: string | null;
   /** The agent runs a command alone, without a pipe. */
   readonly asks_first?: boolean;
   readonly conversation_id: string;
@@ -310,15 +319,6 @@ export interface ModelChoices {
 export interface AgentModel {
   /** Its name at the private address. */
   readonly name: string;
-  /** Present when another program can start this agent for one question. */
-  readonly program: {
-    readonly driver_kind: string;
-    /** The full name of the model. */
-    readonly model: string;
-    readonly argv: readonly string[];
-    /** Where the agent keeps its login, when the home names a place for it. */
-    readonly home: readonly [string, string] | null;
-  } | null;
 }
 export interface ChosenModels {
   readonly small: AgentModel;

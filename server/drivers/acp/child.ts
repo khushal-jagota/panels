@@ -1,3 +1,4 @@
+import { select_option } from './model_list.ts';
 import { enter_first_start } from '../core/first_start.ts';
 import { check_session_continuity } from '../../conversation/backends/session.ts';
 import { createHash } from 'node:crypto';
@@ -166,7 +167,7 @@ export class AcpBackendChild implements BackendChild {
     let launch: AcpLaunch;
     let home_key: AcpLaunch['environment_overrides'];
     try {
-      launch = await this.flavor.launch(resolved_start);
+      launch = await this.flavor.launch(resolved_start, options.vendor_session_cursor);
       home_key = (await this.flavor.home_key?.environment()) ?? [];
       this.secrets = home_key.map(([, key]) => key);
     } catch (error) {
@@ -300,6 +301,12 @@ export class AcpBackendChild implements BackendChild {
           if (this.flavor.requires_sign_in?.(error))
             throw new BackendSpawnFailed(this.start_failure_text(error), { cause: error });
           throw new SessionLoadFailed(this.start_failure_text(error), { cause: error });
+        }
+        if (!resolved_start.model && this.flavor.allow_default) {
+          const model = select_option(response.configOptions ?? [], 'model');
+          if (!model || !this.flavor.allow_default(model.currentValue, environment)) {
+            throw new BackendSpawnFailed('Choose a model first');
+          }
         }
         if (cursor === null) {
           const session_id = (response as NewSessionResponse).sessionId;

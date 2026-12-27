@@ -1,6 +1,6 @@
 import { supervised_installer } from '../../environments/updates/installation_command.ts';
 import assert from 'node:assert/strict';
-import { chmod, cp, lstat, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, lstat, readFile, rename, writeFile } from 'node:fs/promises';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,6 @@ import { read_home_job, write_home_job } from '../../environments/updates/darwin
 import { home_job_file, mac_job_start } from '../service_definition.ts';
 import { authenticate_loaded_job } from '../../environments/updates/darwin/logic/launchd.ts';
 import { healthy } from '../../environments/updates/installer/health.ts';
-import { PACKED_PROGRAMS } from '../../memory/brain/programs.ts';
 import { DarwinProcessInspector } from '../../previews/darwin.ts';
 import type { DarwinWorkerProcesses } from '../../platform_runtime/darwin/worker_processes.ts';
 import type { WorkerProcess } from '../../worker_supervision/contracts.ts';
@@ -140,7 +139,6 @@ export async function build_native_mini_homes(
     { flag: 'wx', mode: 0o600 },
   );
   const builds: MacHomeBuildResult[] = [];
-  const packed_programs = join(base, 'mini-programs');
   for (const name of ['A', 'B']) {
     const started = performance.now(),
       steps_seconds: StepTimes = {},
@@ -183,17 +181,12 @@ export async function build_native_mini_homes(
           requested_sha: sha,
           output_directory: output,
         },
-        {
-          public_cli_entrypoint: 'server/native_probe_cli.mjs',
-          ...(builds.length > 0 && { packed_programs }),
-        },
+        { public_cli_entrypoint: 'server/native_probe_cli.mjs' },
         execution,
       ),
     );
     builds.push(result);
     Object.assign(phase, { seconds: (performance.now() - started) / 1000, ...result });
-    if (builds.length === 1)
-      await cp(join(output, 'app', dirname(PACKED_PROGRAMS)), packed_programs, { recursive: true });
     await rename(join(output, 'app'), join(base, 'retired-build-' + name));
     await chmod(join(base, 'retired-build-' + name), 0);
   }

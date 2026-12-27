@@ -27,6 +27,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [The setup of a new home](home-setup.md): how a home knows that it is new, and the step "Choose your agents".
 - [Design](design.md): visual principles and the shared page kit.
 - [Live screens](live-updates.md): why an open screen moves after a write.
+- [Your month, wrapped](wrapped.md): the page that looks back at a month, and how it stays true.
 - [Self-improving staff](memory.md): the memory that learns how the owner judges work.
 - [Usage](usage.md): allowance, spend and backend setup.
 - [Notifications](notifications.md): which events can reach a phone.
@@ -37,6 +38,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 ## Talking to an agent
 
 - [Conversations](conversations.md): the path into an agent.
+- [Sub-agents that Regular Staff starts](subagents.md): how an agent gives a part of its work to an agent of any program.
 - [Connections](connections.md): accounts of outside services that every agent can use, and what each one allows.
 - [Cloud computers](cloud-computers.md): the life of the computer that one Ticket or Manager has in the cloud.
 - [Agent sign-ins of the home](agent-sign-ins.md): one sign-in for agents on machines that have none.

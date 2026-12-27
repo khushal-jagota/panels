@@ -5,7 +5,7 @@ import type { ReadSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
 import type { CatalogEntry } from '../contracts.ts';
-import { canonical_origin, managed_target_path } from './links.ts';
+import { canonical_origin, managed_target_path } from './managed_href.ts';
 export function link_targets(sql: ReadSql, ticket: string): string[] {
   return sql
     .all<{ target: string }>(

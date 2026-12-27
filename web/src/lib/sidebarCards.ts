@@ -5,7 +5,8 @@ import { UPDATE_CONFIRMATION_MS } from "./updates/config";
 export type SidebarPicture =
   | "cant-reach" | "back-again" | "update" | "add-iphone" | "iphone-added"
   | "another-computer" | "notifications" | "old-iphone" | "stickers"
-  | "connection-stopped" | "connections-stopped" | "self-improving";
+  | "connection-stopped" | "connections-stopped" | "self-improving"
+  | "wrap" | "wrapped";
 export const pictureUrl = (picture: SidebarPicture) => `/assets/sidebar-cards/${picture}.webp`;
 
 export type SidebarCard = {

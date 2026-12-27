@@ -170,7 +170,7 @@ extension APIClient {
 
     func load(item: ReviewItem, api: APIClient, viewFreshAt: Date?, now: Date = .now) async {
         guard let id = item.conversationId, !loading else { return }
-        if let ask = item.pendingAsk, ask.pendingPermissionAsk?.connection != nil, let owner = item.owner {
+        if let ask = item.pendingAsk, item.cardIdentity != nil || ask.pendingPermissionAsk?.connection != nil, let owner = item.owner {
             waitingSince = item.waitingSince
             loadConnection(ask, id: id, owner: owner, api: api)
             return
@@ -182,7 +182,7 @@ extension APIClient {
         waitingSince = item.waitingSince
         for editor in editors.values { editor.reloadDraft() }
         restoreChoices()
-        if state == nil, let saved = api.savedReviewAsk(id) { accept(saved.value, knownAt: saved.saved, api: api) }
+        if state == nil, let saved = api.savedReviewAsk(id), item.requestID == nil || saved.value.askIdentity == item.requestID { accept(saved.value, knownAt: saved.saved, api: api) }
         // The view's ask stands in only when there is no read or the read predates the ask; a
         // later read already knows.
         if let windowAsk = item.pendingAsk, windowAsk.askIdentity != state?.askIdentity,
@@ -196,6 +196,12 @@ extension APIClient {
         do {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }
+            if let request = item.requestID, read.askIdentity != request {
+                // A conversation read can name a different request on this page.
+                // Offer the conversation if this card has no body of its own.
+                if state == nil { loaded = true; error = nil }
+                return
+            }
             error = nil; readLost = false
             // The question that is on screen ended. It stays, and it takes no answer.
             if confirmed, state?.waiting == true, !read.waiting { state?.isRunning = false; return }

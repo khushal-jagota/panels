@@ -42,6 +42,13 @@ export interface DriverManifest {
   /** Absent: the program has no modes here, and it can ask. */
   readonly access?: DriverAccess;
   readonly launcher_environment_names: readonly string[];
+  /**
+   * Settings that every conversation starts with, whichever agent it runs, because each agent can
+   * also start this program from its shell.
+   */
+  readonly conversation_environment?: Readonly<Record<string, string>>;
+  /** The first argument of the background service of this program, and others that only it has. */
+  readonly shared_service_arguments?: readonly string[];
   /** Variables with these prefixes are the driver's own and never stored per environment. */
   readonly reserved_environment_prefixes?: readonly string[];
   /** The oldest CLI that has a native feature Panels consumes. No floor: no check. */
@@ -85,12 +92,24 @@ export interface DriverManifest {
      * out of the sessions of the person.
      */
     readonly one_question_arguments?: readonly string[];
+    /**
+     * What one question costs beside its own text: the instructions of the agent and a page of
+     * answer. Measured, and shown to the person as “about”.
+     */
+    readonly tokens_beside_question?: number;
   };
+  /**
+   * Each token count of this agent is the total of its session so far. Absent: a count holds only
+   * its own turn.
+   */
+  readonly token_counts_are_totals?: true;
   readonly status_recipe: ProbeRecipe;
   /** The kind that this agent takes on a machine without a sign-in of its own. Absent: none. */
   readonly home_sign_in?: HomeSignInKind;
   readonly sign_in?: SignInRecipe;
   readonly sign_out?: SignOutRecipe;
+  /** One more sentence that a person reads before `sign_out`. */
+  readonly sign_out_warning?: string;
   /**
    * What `sign_out` ends when a person removes an added account. Absent: the removal only deletes
    * the login folder. Say `every_login` only with proof, because the person then reads no warning.
@@ -102,5 +121,7 @@ export interface DriverManifest {
      * link, it can be the login of the person, so no sign-out runs.
      */
     readonly login_files: readonly string[];
+    /** One more sentence that a person reads before the removal. */
+    readonly warning?: string;
   };
 }

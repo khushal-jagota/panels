@@ -7,6 +7,7 @@ import { journal } from '../core/slow_tasks.ts';
 import {
   LOG_CHECK_INTERVAL_MS,
   LOG_GAP_PAGES,
+  CONVERSATION_READER_HEAP_MB,
   LONG_READER_HEAP_MB,
   LONG_READER_PAUSE_MS,
   SHORT_READER_HEAP_MB,
@@ -117,13 +118,14 @@ export class DatabaseReaders {
   constructor(path: string, checkpoint: () => CheckpointResult) {
     this.#lanes = {
       short: new Reader(path, SHORT_READER_HEAP_MB),
+      conversation: new Reader(path, CONVERSATION_READER_HEAP_MB),
       long: new Reader(path, LONG_READER_HEAP_MB),
     };
     this.#checkpoint = checkpoint;
   }
   async start(): Promise<void> {
     this.#check_log_later();
-    await Promise.all([this.#lanes.short.start(), this.#lanes.long.start()]);
+    await Promise.all(Object.values(this.#lanes).map((reader) => reader.start()));
   }
   #check_log_later(): void {
     if (this.#closing) return;
@@ -149,12 +151,16 @@ export class DatabaseReaders {
    */
   async leave_log_gap(limit_pages = LOG_GAP_PAGES): Promise<void> {
     if (this.#checkpoint().log < limit_pages) return;
-    const { short, long } = this.#lanes;
+    const { short, conversation, long } = this.#lanes;
     const began = performance.now();
     let held_ms = 0,
       complete = false;
     try {
-      if ((await long.pause(LONG_READER_PAUSE_MS)) && (await short.pause(SHORT_READER_PAUSE_MS))) {
+      if (
+        (await long.pause(LONG_READER_PAUSE_MS)) &&
+        (await conversation.pause(LONG_READER_PAUSE_MS)) &&
+        (await short.pause(SHORT_READER_PAUSE_MS))
+      ) {
         const started = performance.now();
         const { log, checkpointed } = this.#checkpoint();
         held_ms = performance.now() - started;
@@ -162,6 +168,7 @@ export class DatabaseReaders {
       }
     } finally {
       long.resume();
+      conversation.resume();
       short.resume();
     }
     journal({
@@ -173,14 +180,13 @@ export class DatabaseReaders {
   }
   /** A stop calls this first. If the line kept its reads, the stop would wait for all of them. */
   seal(): void {
-    this.#lanes.short.seal();
-    this.#lanes.long.seal();
+    for (const reader of Object.values(this.#lanes)) reader.seal();
   }
   async close(): Promise<void> {
     this.#closing = true;
     clearTimeout(this.#log_check);
     await this.#gap;
-    await Promise.all([this.#lanes.short.close(), this.#lanes.long.close()]);
+    await Promise.all(Object.values(this.#lanes).map((reader) => reader.close()));
   }
 }
 

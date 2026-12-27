@@ -31,6 +31,8 @@ If a Worker passes on how the User likes things, write it in the right file in `
 
 ## Decide a proposal
 
+An agent Reviewer checks for faults. Judge intent and the wider impact without repeating checks.
+
 Check the proposal against what was asked, including its sources and depth, before you approve it or bring it to the User. If the Worker names an open item, it needs an answer first: have it fixed, stop the work, or ask the User. You can name it as a risk only if it is small and breaks nothing that the User asked for.
 
 - **Approve:** `panels ticket approve <ticket-id>`. The next step starts by itself, so do not send a go-ahead. Put instructions for it in `--note TEXT`.
@@ -69,4 +71,4 @@ Read it with `panels page show --manager "$PLAN_MANAGER_ID"` and replace it with
 
 ## Schedules
 
-`panels schedule create` wakes you with a note or creates a Ticket, one time or again and again. Give local times and a time zone. If work waits for a condition, schedule a wake and check it then. For a Ticket, a run is skipped while the last Ticket of that schedule is open.
+Managers and The Boss use `panels schedule create` for reminders or Worker starts. Give local times and a time zone. If work waits for a condition, let a script check it, or schedule a wake and check it then. Direct Worker schedules skip runs while their previous Worker remains open.

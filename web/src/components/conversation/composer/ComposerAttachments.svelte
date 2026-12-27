@@ -1,14 +1,17 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { attachmentKindLabel, attachmentDisplayName, type ComposerAttachment } from "./attachments";
   import { byteSizeText } from "../../../lib/byteSize";
   import type { PendingAttachment } from "../../../lib/conversation/attachmentUploads/contracts";
-  let { attachments, inputDisabled, onChooseAgain, onRetry, onRemove, uploadProgress }: {
+  let { attachments, inputDisabled, onChooseAgain, onRetry, onRemove, uploadProgress, first }: {
     attachments: readonly ComposerAttachment[];
     inputDisabled: boolean;
     onChooseAgain: () => void;
     onRetry: (upload: PendingAttachment) => void;
     onRemove: (attachment: ComposerAttachment) => void;
     uploadProgress: (upload: PendingAttachment) => string;
+    /** Stands before the files. */
+    first?: Snippet;
   } = $props();
   // Transfers change in place. Give each keyed tile fresh display values when the
   // draft republishes its list, but pass the original transfer to Retry and Remove.
@@ -24,8 +27,9 @@
   }
 </script>
 
-{#if attachments.length > 0}
+{#if attachments.length > 0 || first}
   <div class="chat-attachments" data-conversation-attachments aria-label="Attached and waiting to send">
+    {@render first?.()}
     {#each tiles as item (item.id)}
       {@const uploadFailed = (item.phase === "failed" || item.phase === "interrupted")}
       <div
@@ -96,7 +100,7 @@
   }
   .chat-att.video { max-width: 280px; }
   .chat-att-kind { width: 32px; height: 32px; background: transparent; color: var(--cv-quiet-ink); }
-  .chat-att.file > .chat-att-kind { width: 16px; }
+  .chat-att.file > .chat-att-kind { width: auto; }
   .chat-att-thumb { position: relative; flex: none; display: grid; place-items: center; overflow: hidden; width: 64px; height: 48px; border-radius: var(--cv-r-sm); background: var(--cv-raised); }
   .chat-att-thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .chat-att-thumb svg { position: relative; width: 20px; height: 20px; padding: 4px; fill: var(--cv-primary-ink); border-radius: 50%; background: var(--cv-primary-fill); }

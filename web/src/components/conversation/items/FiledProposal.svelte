@@ -1,7 +1,6 @@
 <script lang="ts">
-  /** The proposal under its line in the chat. The text is the one that was filed. While it waits,
-   *  it has the decisions of the Ticket page. The Ticket holds the card of parts of a proposal
-   *  that waits or that ended a stage; a replaced one shows as its plain text. */
+  /** The proposal under its line in the chat, as it was filed. The home says which files it opens
+   *  and whether it waits. While it waits, it has the decisions of the Ticket page. */
   import { createQuery } from "@tanstack/svelte-query";
   import { is_brief_field } from "../../../../../server/shared/workflow";
   import { card_of_text } from "../../../../../server/tickets/logic/proposal_parts/contracts.ts";
@@ -12,34 +11,34 @@
   import { proposalContentIdentity } from "../../../lib/review/proposalState";
   import { ticketSection } from "../../../lib/ticketSection";
   import BriefConfiguration from "../../BriefConfiguration.svelte";
-  import DraftMessage from "../../drafts/DraftMessage.svelte";
   import ProposalCard from "../../proposalCard/ProposalCard.svelte";
+  import ResourceState from "../../ResourceState.svelte";
   import WorkerProposalCard from "../../WorkerProposalCard.svelte";
 
-  let { ticketId, fieldLabel, text }: { ticketId: string; fieldLabel: string; text: string } = $props();
+  let { ticketId, conversationId, sequence }: { ticketId: string; conversationId: string; sequence: number } = $props();
 
+  const filed = createQuery(() => queries.filedProposal(ticketId, conversationId, sequence));
   const ticket = createQuery(() => queries.workspaceTicket(ticketId));
   const detail = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
   const lifecycle = $derived(ticketSection(detail, detail?.workflow)?.lifecycle);
-  const waiting = $derived(detail?.pending_proposal?.body === text ? detail.pending_proposal : null);
-  const field = $derived(detail?.workflow?.fields.find(({ label }) => label === fieldLabel)?.id);
-  const result = createQuery(() => ({
-    ...queries.workspaceTicketField(ticketId, field ?? ""),
-    enabled: field !== undefined && !waiting
-  }));
-  /** A send back copies the linked files, so the links in the Ticket's text move to the copies. */
-  const withoutFolders = (body: string) => body.replace(/\/files\/tickets\/[^\s()<>"']+\//g, "");
-  const settled = $derived(!waiting && result.data?.value !== undefined && withoutFolders(result.data.value) === withoutFolders(text) ? result.data : undefined);
-  const card = $derived((waiting ?? settled)?.card ?? card_of_text(text));
-  const draft = $derived((waiting ?? settled)?.draft);
+  const waiting = $derived(filed.data && detail?.pending_proposal?.proposal_id === filed.data.proposal_id ? detail.pending_proposal : null);
+  const card = $derived(filed.data && (filed.data.card ?? card_of_text(filed.data.value)));
+  const missing = $derived(filed.data?.files_without_copy ?? []);
   const manager = $derived(detail?.manager_id ? { id: detail.manager_id, title: detail.manager_title || "Manager" } : null);
 </script>
 
 <div class="cv-item-words filed-proposal" data-artifact-origin={waiting ? "proposal" : undefined}
   data-answers-scope={waiting ? proposalAnswers(ticketId, waiting) : undefined} data-conversation-filed-proposal>
-  {#key card.structure}
-    {#if draft}<DraftMessage {ticketId} draftId={draft} {card} settled={!waiting} />{:else}<ProposalCard {card} />{/if}
-  {/key}
+  <ResourceState shape="block" error={filed.error} loading={filed.isLoading} hasData={card !== undefined} loadingText="Loading proposal...">
+    {#if card}
+      {#key card.structure}
+        <ProposalCard {card} />
+      {/key}
+      {#if missing.length}
+        <p class="page-meta missing" data-files-without-copy>No copy was kept of {missing.join(", ")}. The file can be different now, so it has no link here.</p>
+      {/if}
+    {/if}
+  </ResourceState>
 </div>
 {#if waiting && detail && lifecycle && !detail.manager_archived_at}
   <div class="decision">
@@ -55,5 +54,6 @@
 <style>
   .filed-proposal :global(.markdown) { font-size: inherit; line-height: inherit; color: inherit; }
   .filed-proposal.filed-proposal :global(.markdown :is(strong, b)) { color: inherit; }
+  .missing { margin:var(--space-2) 0 0; }
   .decision { padding: var(--cv-s1) var(--cv-s3) var(--cv-s3) var(--cv-s5); }
 </style>

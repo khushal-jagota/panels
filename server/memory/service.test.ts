@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, vi } from 'vitest';
+import { expect, test, vi, type Mock } from 'vitest';
 import { CHIEF } from '../core/contracts.ts';
 import type {
   MacSourceState,
@@ -11,7 +11,7 @@ import type {
   Talk,
 } from './contracts.ts';
 import { SilentModel, type BrainSettings } from './brain/brain.ts';
-import { DiskIsFull } from './brain/programs.ts';
+import { DiskIsFull, ProgramsAreDamaged, ProgramsDidNotCome } from './brain/programs.ts';
 import { TooLittleRam } from './brain/ram.ts';
 import { MemoryFolder } from './folder.ts';
 import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
@@ -51,7 +51,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       get activity() {
         return activity;
       },
-      check_ram: async () => {},
+      check_room: async () => {},
       run,
       stop: async () => void (activity = 'off'),
       night,
@@ -148,7 +148,7 @@ test('the setup starts nothing before the last step, and a failed one names the 
       get activity() {
         return activity;
       },
-      check_ram: async () => {
+      check_room: async () => {
         if (ram_refusal) throw ram_refusal;
       },
       run,
@@ -223,6 +223,8 @@ test('the setup starts nothing before the last step, and a failed one names the 
     problem = null;
     for (const [error, named] of [
       [new DiskIsFull(), { kind: 'disk_is_full' }],
+      [new ProgramsAreDamaged(), { kind: 'programs_are_damaged' }],
+      [new ProgramsDidNotCome(), { kind: 'programs_did_not_come' }],
       [new SilentModel('small'), { kind: 'did_not_answer', agent_label: 'First' }],
       [new Error('no port'), { kind: 'did_not_start' }],
     ] as const) {
@@ -233,6 +235,8 @@ test('the setup starts nothing before the last step, and a failed one names the 
         choices: { enabled: false, setup_step: 'on' },
         problem: named,
       });
+      const { setup_text } = (await memory.view()).problem!;
+      await expect(memory.commands(CHIEF)).rejects.toThrow(setup_text);
     }
     refusal = null;
     expect(await change(on)).toMatchObject({
@@ -399,6 +403,7 @@ async function with_mac(
     readonly memory: MemoryService;
     readonly state: ReturnType<typeof vi.fn>;
     readonly read: ReturnType<typeof vi.fn>;
+    readonly run: Mock<(settings: BrainSettings) => Promise<void>>;
     minutes(count: number): Promise<void>;
   }) => Promise<void>,
 ) {
@@ -407,6 +412,7 @@ async function with_mac(
   let activity: MemoryActivity = 'off';
   const state = vi.fn(async (): Promise<MacSourceState> => ({ kind: 'ready' }));
   const read = vi.fn(async () => {});
+  const run = vi.fn(async (_settings: BrainSettings) => void (activity = 'on'));
   const memory = new MemoryService({
     folder: new MemoryFolder(join(root, 'planner.db')),
     brain: {
@@ -414,9 +420,10 @@ async function with_mac(
       get activity() {
         return activity;
       },
-      check_ram: async () => {},
-      run: async () => void (activity = 'on'),
+      check_room: async () => {},
+      run,
       stop: async () => void (activity = 'off'),
+      try_again: async () => {},
       read_mac: read,
     },
     agents: {
@@ -437,6 +444,7 @@ async function with_mac(
     },
     has_mac_helper: true,
     agents_work: () => true,
+    works_without: () => false,
     now: () => new Date(),
     announce: () => {},
   } as unknown as MemoryServiceOptions);
@@ -446,6 +454,7 @@ async function with_mac(
       memory,
       state,
       read,
+      run,
       minutes: async (count) => {
         await vi.advanceTimersByTimeAsync(count * 60_000);
         await memory.settled();
@@ -461,8 +470,10 @@ async function with_mac(
 // Risk: the setup reads the messages of a person who did not turn the memory on.
 // Risk: the Mac still gives its messages after the person turned the source off.
 // Risk: a Mac that sleeps during a read looks broken, and its messages wait although it is back.
+// Risk: a home without a connection asks GitHub each minute, a damaged file comes again and again, or
+// a memory that is off goes on with its download.
 test('a Mac is read only while the memory and its source are on, and one that sleeps is only away', () =>
-  with_mac(async ({ memory, state, read, minutes }) => {
+  with_mac(async ({ memory, state, read, run, minutes }) => {
     await memory.change({ ...CHOICES, enabled: false, setup_step: 'search' });
     memory.connect('imessage', 'mac');
     await minutes(40);
@@ -490,4 +501,39 @@ test('a Mac is read only while the memory and its source are on, and one that sl
     expect(state).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
     expect((await memory.view()).activity).toBe('on');
+
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const turn = async (enabled: boolean) => {
+      await memory.change({ enabled });
+      await memory.settled();
+    };
+    await turn(false);
+    run.mockClear();
+    run.mockRejectedValue(new ProgramsDidNotCome('no connection'));
+    await turn(true);
+    const tries = [];
+    for (let minute = 1; minute <= 250; minute++) {
+      const before = run.mock.calls.length;
+      await minutes(1);
+      if (run.mock.calls.length > before) tries.push(minute);
+    }
+    expect(tries).toEqual([1, 3, 7, 15, 31, 63, 123, 183, 243]);
+    await expect(memory.commands(CHIEF)).rejects.toThrow('could not download its programs');
+    run.mockClear();
+    run.mockRejectedValue(new ProgramsAreDamaged());
+    memory.try_again();
+    await minutes(200);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect((await memory.view()).problem?.kind).toBe('programs_are_damaged');
+    run.mockImplementationOnce(
+      ({ getting_programs }) =>
+        new Promise((_, reject) => {
+          getting_programs!.addEventListener('abort', () => reject(getting_programs!.reason));
+        }),
+    );
+    memory.try_again();
+    await vi.advanceTimersByTimeAsync(0);
+    await turn(false);
+    expect(await memory.view()).toMatchObject({ activity: 'off', problem: null });
+    logged.mockRestore();
   }));

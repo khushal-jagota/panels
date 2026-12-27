@@ -263,6 +263,7 @@ struct BackendReadiness: Decodable, Sendable {
     struct Read: Decodable, Sendable {
         /// Login only: `signed_in`, `signed_out`, `unconfirmed` or `unknown`.
         var state: String? = nil
+        var loading: Bool? = nil
         let lastGoodAt: String?
         let stale: Bool
         let reason: String?
@@ -442,6 +443,10 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
     var accentColor: String? = nil
     var checksForUpdates: Bool? = nil
     var signsOut: Bool? = nil
+    /// Nothing proves that its sign-out ends the login at the provider. Older homes omit it.
+    var providerCanListLogin: Bool? = nil
+    /// A sentence to show before a sign-out. Older homes omit it.
+    var signOutWarning: String? = nil
     /// Whether Regular Staff can keep several logins of this program apart. Older homes omit it.
     var severalAccounts: Bool? = nil
     /// Whether the home offers "Add account" for this program. Older homes omit it.

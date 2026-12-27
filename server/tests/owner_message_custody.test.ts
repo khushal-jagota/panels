@@ -1,5 +1,10 @@
 /** Risk: A native operation holds both locks while an agent replies to the owner. */
-import { expect, test } from 'vitest';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { expect, test, vi } from 'vitest';
+import { fixture_path } from './ticket_fixture.ts';
+import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+import { KeptMessagePages } from '../conversation/message_pages/kept.ts';
 import { setup } from './conversation_core_fixture.ts';
 import { send_message, sender_conversation_link_key } from '../message_delivery/service.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
@@ -20,7 +25,11 @@ import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import type { FileStaging } from '../executor/home_files.ts';
 import type { QueuedEnvelope } from '../executor/wire.generated.ts';
 import { message_from } from '../message_delivery/data/messages.ts';
-import { CommandReplyEventPayload, MessageToOwnerEventPayload } from '../conversation/events.ts';
+import {
+  AgentMessageEventPayload,
+  CommandReplyEventPayload,
+  MessageToOwnerEventPayload,
+} from '../conversation/events.ts';
 import { save_page_answers } from '../conversation/message_pages/data.ts';
 import { read_unread_messages } from '../conversation/reads.ts';
 
@@ -116,6 +125,17 @@ test('owner custody records and publishes once while native and conversation-lin
         { sequence: 3, text: 'Second' },
       ],
     });
+    // A newer message that the User finished first stays finished, and the older one still waits.
+    const unread = () => {
+      const { owner_read_through_sequence: mark, messages } = f.database.read((sql) =>
+        read_unread_messages(sql, { conversation_id: 'core' }),
+      )!;
+      return [mark, ...messages.map(({ sequence }) => sequence)];
+    };
+    f.store.advance_owner_read_through_sequence('core', 0, [3, 4, 900]);
+    expect(unread()).toEqual([1, 2]);
+    f.store.advance_owner_read_through_sequence('core', 2);
+    expect(unread()).toEqual([3]);
     // Review on the iPhone locks a page that was answered on another device.
     const [asked] = f.store.append_events('core', [
       new MessageToOwnerEventPayload({
@@ -149,6 +169,50 @@ test('owner custody records and publishes once while native and conversation-lin
       answered_pages: [0],
       text: `[Page.html](/api/conversation/conversations/core/files/page_${sequence}_0)`,
     });
+    // A page of another machine stays as it was first shown, and gets its missing files.
+    f.database.write((tx) =>
+      tx.run('UPDATE conversations SET machine_id=?', [ORIGINAL_MAC_MACHINE_ID]),
+    );
+    const [linked] = f.store.append_events('core', [
+      new AgentMessageEventPayload({
+        content: text_message_content(
+          '![Shown](/files/chief/shown.html)\n\n![Unseen](/files/chief/unseen.html)',
+        ),
+      }),
+    ]);
+    const path = fixture_path(f.database);
+    const files = new ConversationMessageFiles(path);
+    const folder = join(dirname(path), 'files', 'chief');
+    await mkdir(folder, { recursive: true });
+    const write = (name: string, text: string) => writeFile(join(folder, name), text);
+    const copy = (place: number) =>
+      readFile(files.path_of('core', `page_${linked!.sequence}_${place}`), 'utf8');
+    const image = (text: string) => `<img src="data:image/png;base64,${btoa(text)}">`;
+    const pictures = '<img src="here.png"><img src="late.png">';
+    for (const name of ['shown.html', 'unseen.html']) await write(name, `First${pictures}`);
+    await write('here.png', 'first');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pages = new KeptMessagePages(f.database, path, files);
+    try {
+      pages.keep_new(linked!);
+      await vi.advanceTimersByTimeAsync(4_000);
+      await vi.waitFor(async () => {
+        for (const place of [0, 1])
+          expect(await copy(place)).toBe(`First${image('first')}<img src="late.png">`);
+      });
+      await pages.keep_if_missing('core', { sequence: linked!.sequence, place: 0 });
+      for (const name of ['shown.html', 'unseen.html']) await write(name, `Second${pictures}`);
+      await write('here.png', 'second');
+      await write('late.png', 'late');
+      await vi.advanceTimersByTimeAsync(26_000);
+      await vi.waitFor(async () => {
+        expect(await copy(1)).toBe(`Second${image('second')}${image('late')}`);
+        expect(await copy(0)).toBe(`First${image('first')}${image('late')}`);
+      });
+    } finally {
+      await pages.close();
+      vi.useRealTimers();
+    }
   } finally {
     release.resolve();
     await native;

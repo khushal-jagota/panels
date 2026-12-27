@@ -165,6 +165,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var ticketId: String? = nil
     var ticketTitle: String? = nil
     var fieldLabel: String? = nil
+    /// The whole text of a filed proposal. Older lines do not have it.
+    var text: String? = nil
     var decision: String? = nil
     var status: String? = nil
     var toolCallId: String? = nil
@@ -242,7 +244,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
         var isVideo: Bool { mediaType?.hasPrefix("video/") == true }
     }
     struct Question: Equatable, Codable, Sendable { let question: String }
-    var text: String {
+    var shownText: String {
         if let content { return content.compactMap(\.text).joined(separator: "\n") }
         switch kind {
         case "agent_turn_started": return reason ?? ""
@@ -355,12 +357,14 @@ struct ConversationStatus: Equatable, Codable, Sendable {
         if activity == .working { return rest.planProgress.currentTextExcerpt ?? rest.latestTool?.title ?? "Working…" }
         return rest.latestHappened?.excerpt ?? "Conversation"
     }
-    var waitingWords: String {
-        let newest = [pendingPermission, pendingUserInput]
+    var waitingRequest: RequestIdentity? {
+        [pendingPermission, pendingUserInput]
             .compactMap { $0 }
             .sorted { $0.sourceSequence < $1.sourceSequence }
             .last
-        switch newest?.kind {
+    }
+    var waitingWords: String {
+        switch waitingRequest?.kind {
         case "permission": return UserAttentionLabel.permission
         case "user_input": return UserAttentionLabel.answer
         default: return ConversationActivity.waitingForYou.busyWords

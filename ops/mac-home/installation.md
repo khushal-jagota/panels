@@ -16,7 +16,7 @@ The test home does not create, replace, or remove the account command.
 
 ## Set up on a Mac with the app
 
-On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 90 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
+On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 260 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
 
 ## Install with one command
 
@@ -124,17 +124,18 @@ after `sh` to choose the home's time zone.
 
 The script looks at the server before its first change. It changes nothing if a home is already
 there, also under another user, if port 8767 is in use, if Tailscale Serve already shares
-something at the same address, or if the server is too small. It needs 3 GB of free disk and
+something at the same address, or if the server is too small. It needs 5 GB of free disk and
 2 GB of memory. If a setup did not finish, run the command again. It continues also after a lost
 connection or a stop during the install. After a restart of the server during the install, the installer
 first removes what the broken install left. It refuses if an install still runs or if the folder holds
 work. A note in `/var/lib/regular-staff-setup` names the home
-that the setup made and its settings.
+that the setup made and its settings. If the server stopped after the home was complete, the next run
+writes the start files that are missing and starts the parts that do not run. It removes nothing. A
+home that ran and is off now stays off.
 
 In some cases the note does not fit the home. The script then says that a home is already there,
 and changes nothing. This happens if you changed the settings, installed the home again or turned
-Serve on yourself. It also happens if the server restarted, or the script was killed, between the
-install of the home and the note. Then finish by hand with "Reach the home from a different device" below.
+Serve on yourself. Then finish by hand with "Reach the home from a different device" below.
 
 The desktop app does the same with the server's address and password, or with the Mac's own
 SSH key. It runs this script as a system job, shows each step, and signs out. It never saves

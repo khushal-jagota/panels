@@ -17,6 +17,8 @@ phases: []
 page_types:
   - {name: lesson, primitive: concept, path_prefixes: [lessons/], aliases: [], extractable: false, expert_routing: false}
   - {name: taste, primitive: concept, path_prefixes: [taste/], aliases: [], extractable: false, expert_routing: false}
+  - {name: way-of-working, primitive: concept, path_prefixes: [how-we-work/], aliases: [], extractable: false, expert_routing: false}
+  - {name: project-lesson, primitive: concept, path_prefixes: [in-projects/], aliases: [], extractable: false, expert_routing: false}
   - {name: stage, primitive: concept, path_prefixes: [guidance/], aliases: [], extractable: false, expert_routing: false}
   - {name: worker-type, primitive: concept, path_prefixes: [worker-types/], aliases: [], extractable: false, expert_routing: false}
 link_types: []
@@ -56,6 +58,7 @@ export function write_page_types_and_file_store(folder: MemoryFolder): void {
       {
         ...config,
         schema_pack: PACK_NAME,
+        secrets: { ...(config.secrets as object), on_write: 'redact' },
         storage: { backend: 'local', bucket: 'files', localPath: folder.files },
       },
       null,

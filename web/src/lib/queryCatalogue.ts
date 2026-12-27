@@ -2,7 +2,7 @@ import type { ExecutorHealth, TicketLocale } from "./ticketMachines";
 import { MACHINE_HEALTH_POLL_MS, MACHINE_REMOVAL_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
 import { serverMoveActive } from "./machines/logic/serverMove";
 import { machineUpdateInProgress } from "./machines/machineUpdateStatus";
-import { keepPreviousData, queryOptions } from "@tanstack/svelte-query";
+import { queryOptions } from "@tanstack/svelte-query";
 import { fetchJson, PlannerFetchError } from "./api";
 import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query";
 import type { ConversationStartValues, OwnerMessage } from "./conversation/wire";
@@ -31,6 +31,9 @@ import type {
 
 const FIRST_TASK_POLL_MS = 2_000;
 const PROPOSAL_MESSAGE_POLL_MS = 5_000;
+const WRAPPED_POLL_MS = 2_000;
+const WRAPPED_SIGN_IN_POLL_MS = 30_000;
+const HOUR_MS = 3_600_000;
 type ProposalMessages = { messages: import("../../../server/proposal_editor/contracts").ProposalMessage[] };
 
 type ChiefConversationReference = {
@@ -66,6 +69,14 @@ export const queries = {
     retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
   schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
   watches: () => jsonQuery<import("../../../server/watches/contracts").WatchList>(["watches"], "/api/watches"),
+  // Only a new month or a running page changes it, so it does not follow the change stream.
+  wrapped: (shelf = false) => ({
+    ...jsonQuery<import("../../../server/wrapped/contracts").WrappedView>(["wrapped", shelf ? "shelf" : "card"],
+      `/api/wrapped?zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}${shelf ? "&shelf=true" : ""}`),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnWindowFocus: true, retry: false,
+    refetchInterval: (state: {state: {data?: {body: import("../../../server/wrapped/contracts").WrappedView}}}) =>
+      { const view = state.state.data?.body; return view?.running || view?.missing?.looking ? WRAPPED_POLL_MS : view?.missing ? WRAPPED_SIGN_IN_POLL_MS : HOUR_MS; }
+  }),
   devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
@@ -189,17 +200,10 @@ export const queries = {
   }),
   workspaceTicketField: (ticketId: string, field: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceFieldBody>(["ticket", ticketId, "workspace", "field", field], `/api/tickets/${encodeURIComponent(ticketId)}/workspace/fields/${encodeURIComponent(field)}`),
-  // The message of a proposal that the User sends. It changes while it goes out.
-  draftProposal: (ticketId: string, draftId: string) => ({
-    ...jsonQuery<import("../../../server/shared/draftProposal").DraftProposalView>(["ticket", ticketId, "draft", draftId], `/api/tickets/${encodeURIComponent(ticketId)}/drafts/${draftId}`),
-    // Send again gives the message a new ID. The card stays drawn.
-    placeholderData: keepPreviousData
-  }),
-  // The mailbox can take a second, and the earlier message does not change.
-  earlierMessage: (ticketId: string, draftId: string) => ({
-    ...jsonQuery<{ message: import("../../../server/shared/draftProposal").EarlierMessage | null }>(["ticket", ticketId, "draft", draftId, "earlier"], `/api/tickets/${encodeURIComponent(ticketId)}/drafts/${draftId}/earlier`),
-    meta: { resourceBody: true, followsChangeStream: false }
-  }),
+  // The proposal that a line in a chat opens.
+  filedProposal: (ticketId: string, conversationId: string, sequence: number) =>
+    jsonQuery<import("../../../server/shared/ticketWorkspace").FiledProposalBody>(["ticket", ticketId, "filed-proposal", conversationId, sequence],
+      `/api/tickets/${encodeURIComponent(ticketId)}/workspace/filed-proposals/${encodeURIComponent(conversationId)}/${sequence}`),
   // What a conversation started right now would run on, for each owner that starts one.
   // It follows the change stream because the owner can change it: Config sets the
   // Chief's, and a Ticket's own last-chosen values move when its worker is talked to.

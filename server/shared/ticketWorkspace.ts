@@ -14,8 +14,6 @@ export interface WorkspaceProposal {
   body: string;
   /** Present when the proposal has parts. `body` is then the same proposal as plain text. */
   card?: ProposalCard;
-  /** The ID of the message that the User sends from the card. */
-  draft?: string;
   proposed_by: string;
   created_at: number;
   proposal_id: number;
@@ -135,8 +133,6 @@ export interface TicketFieldApproval {
   method: 'explicit_accept' | 'auto_accept' | 'sent_back' | 'failed' | 'unknown';
   principal: Principal | null;
   display_label: string;
-  /** The approval of a message. With `said_sent`, only the User said that it went out. */
-  outcome?: 'sent' | 'said_sent';
   sent_back?: {
     copies_due?: true;
     /** Files of the proposal or the note that have no copy. */
@@ -154,8 +150,15 @@ export interface WorkspaceFieldBody {
   editable_text?: string;
   /** The HTML that shows live in the result. */
   pages?: { address: string; byte_count: number }[];
-  /** The ID of the message that the User sent, or sent back. */
-  readonly draft?: string;
+}
+
+/** One filing, for its line in a chat. Every link in it opens the file of that filing. */
+export interface FiledProposalBody extends Pick<WorkspaceFieldBody, 'card' | 'pages'> {
+  value: string;
+  /** The waiting proposal, if it is this filing. */
+  proposal_id: number | null;
+  /** Files that can be different now. The text has no link to them. */
+  files_without_copy: string[];
 }
 
 export interface BrokenTicketProjection {
