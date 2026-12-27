@@ -2,7 +2,7 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationAttention } from '../contracts.ts';
 import { connection_waits, sign_in_rows } from '../../connections/waiting.ts';
-import type { ConnectionWait } from '../../connections/waiting.ts';
+import type { ConnectionWait, ReviewSignIn } from '../../connections/waiting.ts';
 import { readDurableFactsFor } from './durable.ts';
 import { idle_attention } from './idle.ts';
 import { published_attention } from './persistence.ts';
@@ -10,17 +10,21 @@ import { published_attention } from './persistence.ts';
 /** The facts that Connections adds. A question of the turn comes before what Connections asks. */
 export function connection_attention(
   wait: ConnectionWait | undefined,
-  sign_in_row: string | undefined,
+  review_sign_ins: readonly ReviewSignIn[] = [],
   open_question: boolean,
-): Pick<ConversationAttention, 'awaiting_answer' | 'review_ask' | 'waiting_sign_ins'> {
+): Pick<
+  ConversationAttention,
+  'awaiting_answer' | 'review_ask' | 'review_sign_ins' | 'waiting_sign_ins'
+> {
   return {
     awaiting_answer: open_question || wait !== undefined,
     review_ask:
       open_question || wait?.question
         ? { kind: 'question' }
-        : sign_in_row !== undefined
-          ? { kind: 'sign_in', card_id: sign_in_row }
+        : review_sign_ins.length
+          ? { kind: 'sign_in', card_id: review_sign_ins[0].card_id }
           : null,
+    review_sign_ins,
     waiting_sign_ins: wait?.sign_ins ?? [],
   };
 }
@@ -35,7 +39,7 @@ export function current_attention(
   const missing = ids.filter((id) => !result.has(id));
   if (missing.length === 0) return result;
   const waits = connection_waits(sql, missing);
-  const { rows } = sign_in_rows(sql, () => false);
+  const { rows } = sign_in_rows(sql);
   for (const { conversation_id, durable } of readDurableFactsFor(sql, missing))
     result.set(conversation_id, {
       ...idle_attention(durable),

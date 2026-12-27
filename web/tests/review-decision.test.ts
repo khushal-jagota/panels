@@ -68,7 +68,7 @@ async function open(connected: boolean, named = connected) {
   vi.resetModules();
   const { connectionStatus } = await import("../src/lib/liveSocket");
   const decisions = await import("../src/lib/review/decision");
-  const { readMarks, readMark } = await import("../src/lib/review/readMarks.svelte");
+  const { readMarks, messagesRead } = await import("../src/lib/review/readMarks.svelte");
   const { returnSign } = await import("../src/lib/review/returnSign");
   const sign = returnSign(() => {}, () => {});
   const hears: ((event: { key: string }) => void)[] = [];
@@ -90,7 +90,7 @@ async function open(connected: boolean, named = connected) {
   name(named);
   return {
     ...decisions,
-    readMarks, readMark, name,
+    readMarks, messagesRead, name,
     connect: (up: boolean) => { connectionStatus.set(up ? "connected" : "unreachable"); name(up); },
     close: () => { stops.forEach(stop => stop()); windows.splice(windows.indexOf(self), 1); },
     waiting: () => get(decisions.waitingDecisions),
@@ -373,39 +373,44 @@ it("hides an accepted decision or read mark until the queue shows it", async () 
   const app = await open(true);
   const { heldByQueue, projectWebReviewQueue } = await import("../src/lib/review/queue");
   const mark = { proposal: null, messages: {}, asks: {} };
-  const part = { conversation_id: "c", address_id: "a", owner_kind: "manager", owner_id: "m", title: "M", waiting_since: 1, recap: "", skipped: false };
-  const message = { ...part, latest_sequence: 7, owner_read_through_sequence: 0, skip_mark: { ...mark, messages: { c: 7 } } };
-  const proposal = { ticket_id: "ticket", field: "plan", title: "T", waiting_since: 1, proposal_field: "plan", proposal_id: 2, identity: "p", skipped: false, skip_mark: mark };
+  const card = { waiting_since: 1, skipped: false, skip_mark: mark };
+  const message = (sequence: number) => ({ ...card, kind: "message", identity: `m${sequence}`, conversation_id: "c", address_id: "a", sequence });
+  const proposal = { ...card, kind: "proposal", identity: "p", ticket_id: "ticket", field: "plan", proposal_field: "plan", proposal_id: 2 };
+  const entry = { title: "T", waiting_since: 1, recap: "", skipped: false, skip_mark: mark };
   const queue = { available: true, installation_id: "i", scope: "home", entries: [
-    { kind: "ticket", id: "ticket", title: "T", waiting_since: 1, manager_id: null, proposal, messages: [], ask: null, skipped: false, skip_mark: mark },
-    { ...part, kind: "conversation", id: "c", manager_id: null, message, ask: null, skip_mark: mark },
+    { ...entry, kind: "ticket", id: "ticket", manager_id: null, cards: [proposal] },
+    { ...entry, kind: "conversation", id: "c", owner_kind: "manager", owner_id: "m", cards: [message(6), message(7)] },
   ] } as unknown as Parameters<typeof heldByQueue>[0];
   const cards = () => projectWebReviewQueue(queue, {
     decisions: get(app.decisions.accepted),
     reads: app.readMarks.unseen("home"),
     skips: {},
-  }).cards.map(card => card.item.review_item_type);
-  expect(cards()).toEqual(["ticket", "message"]);
+  }).cards.flatMap(({ item }) => item.review_item_type === "page" ? item.parts.map(({ id }) => id) : []);
+  expect(cards()).toEqual(["p", "m6", "m7"]);
 
   await app.submitReviewDecision("ticket", "plan", approve());
   await settle(1);
-  expect(cards()).toEqual(["message"]);
+  expect(cards()).toEqual(["m6", "m7"]);
 
-  // A mark that waits hides its message too, and so does one that the server has.
+  // A mark that waits hides its message too, and so does one that the server has. The older message
+  // still waits when the owner finishes the newer one first.
   app.connect(false);
-  app.readMarks.add("home", "c", app.readMark("c", 7));
-  expect(cards()).toEqual([]);
+  app.readMarks.add("home", "c", app.messagesRead("c", [7]));
+  expect(cards()).toEqual(["m6"]);
   app.connect(true);
   await settle();
   expect(app.readMarks.waiting("home")).toEqual({});
-  expect(counted.at(-1)).toEqual({ through_sequence: 7 });
+  expect(counted.at(-1)).toEqual({ through_sequence: 0, finished_sequences: [7] });
+  expect(cards()).toEqual(["m6"]);
+  app.readMarks.add("home", "c", app.messagesRead("c", [6]));
+  await settle();
   expect(cards()).toEqual([]);
 
   // The queue shows both, and nothing is remembered.
   const held = heldByQueue({ ...queue, entries: [] });
   app.decisions.settle(id => held.proposals.has(id));
-  app.readMarks.settle("home", ({ conversationId }) => !held.conversations.has(conversationId));
-  expect(cards()).toEqual(["ticket", "message"]);
+  app.readMarks.settle("home", ({ conversationId }) => !held.messages.has(conversationId));
+  expect(cards()).toEqual(["p", "m6", "m7"]);
 });
 
 it("says so when a decision cannot be saved, sends nothing, and writes nothing after this browser was removed", async () => {
