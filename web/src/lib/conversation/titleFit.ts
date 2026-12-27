@@ -36,9 +36,9 @@ export function fittedTitle(node: HTMLElement, title: string, frame = ".chat-hea
       });
   if (watched) observer?.observe(watched);
   refit();
-  void document.fonts?.ready.then(() => refit());
+  document.fonts?.addEventListener("loadingdone", refit);
   return {
     update(next: string): void { current = next; refit(); },
-    destroy(): void { observer?.disconnect(); },
+    destroy(): void { observer?.disconnect(); document.fonts?.removeEventListener("loadingdone", refit); },
   };
 }

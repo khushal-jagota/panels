@@ -166,7 +166,7 @@
     .chat-head [data-conversation-head-status="working"] { display: none; }
     .c2-rest--opened[data-conversation-rest-state="working"] .c2-rest-status { visibility: hidden; }
     .chat-thread {
-      --cv-font: -apple-system, "SF Pro Text", Inter, system-ui, sans-serif;
+      --cv-font: -apple-system, "SF Pro Text", var(--face-text), system-ui, sans-serif;
       --cv-type-prose: 15px;
       --cv-leading-prose: 20px;
       --cv-transcript-pad-top: 16px;

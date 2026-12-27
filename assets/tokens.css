@@ -45,6 +45,9 @@
   src: url("/assets/fonts/Archivo-Folio.woff2") format("woff2");
 }
 
+/* The first visit (web/src/lib/laterFonts.ts). These names have no file. */
+:root[data-fonts-later] { --face-text: "Inter Later"; --face-code: "JetBrains Mono Later"; }
+
 :root {
   /* The office behind the setup steps. Its words stand on the wall of the picture. */
   --office-layer: 60;
@@ -429,7 +432,9 @@
   --focus-offset: 2px;
   --shadow-float: 0 4px 12px rgb(0 0 0 / 24%);
 
-  --font-ui: -apple-system, BlinkMacSystemFont, Inter, "Segoe UI", system-ui, sans-serif;
+  --face-text: "Inter";
+  --face-code: "JetBrains Mono";
+  --font-ui: -apple-system, BlinkMacSystemFont, var(--face-text), "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
   --type-xs: var(--type-small);
   --type-sm: var(--type-small);
@@ -845,8 +850,8 @@
   --cv-syntax-type: #92bbd8;
   --cv-syntax-comment: #8c8c8c;
 
-  --cv-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --cv-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --cv-font: var(--face-text), -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --cv-mono: var(--face-code), ui-monospace, "SF Mono", Menlo, monospace;
   --cv-type-prose: 14px;     --cv-leading-prose: 24px;
   --cv-type-heading: 15px;   --cv-leading-heading: 24px;
   --cv-type-ui: 14px;        --cv-leading-ui: 20px;

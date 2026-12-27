@@ -60,6 +60,7 @@
   import type { UpdateStatus } from "./lib/updates/contracts";
   import { mutateJson } from "./lib/mutate";
   import { savedSessionOnScreen } from "./lib/savedSession";
+  import { loadFonts } from "./lib/laterFonts";
 
   import { parseShellDestination, type ShellDestination } from "./lib/shellDestination";
   import { cycleRailFocus } from "./lib/railFocus.svelte";
@@ -111,6 +112,7 @@
     // A query can start while a page draws, when no state can change.
     return queryClient.getQueryCache().subscribe(() => queueMicrotask(look));
   });
+  $effect(() => { if (startRead) loadFonts(); });
   const presented = $derived(displayed ? navigation.presentationFor(displayed) : null);
   // The server's Review count, less the cards that left with a decision the server does not have yet.
   // The queue's own window holds the same members.

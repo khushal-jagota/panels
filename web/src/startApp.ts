@@ -3,6 +3,7 @@ import UpdateCover from "./components/UpdateCover.svelte";
 
 import { readPreviewOrigin } from "./lib/appPreview";
 import { ensureDebug } from "./lib/debug";
+import { holdFonts } from "./lib/laterFonts";
 import { mount, tick, unmount } from "svelte";
 import { queries } from "./lib/queryCatalogue";
 import { queryClient } from "./lib/queryClient";
@@ -18,6 +19,7 @@ import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
 import { readUpdateSession, startingUpdateProgress, takeDesktopUpdateDone } from "./lib/updates/cover";
 
 ensureDebug();
+holdFonts();
 // The Mac app keeps its picture of the office until App knows whether this home opens one (docs/setup-office.md).
 document.documentElement.toggleAttribute("data-office-opens", true);
 void queryClient.prefetchQuery(queries.homeSetup());
@@ -26,11 +28,10 @@ const drivers = queryClient.prefetchQuery(queries.drivers());
 registerServiceWorker();
 followInstallPrompt();
 
-// Fonts and marks load on first draw and land after the page, which moved the first Ticket page.
+// Marks load on first draw and land after the page, which moved the first Ticket page.
 const whenIdle = (work: () => void) => {
   if ("requestIdleCallback" in window) requestIdleCallback(work, { timeout: 2000 }); else setTimeout(work, 1000);
 };
-whenIdle(() => { for (const face of document.fonts) void face.load().catch(() => undefined); });
 whenIdle(() => { void keepPushSubscription().catch(() => undefined); });
 whenIdle(() => { void ticketView().catch(() => undefined); void managerView().catch(() => undefined); void reviewView().catch(() => undefined); });
 void drivers.then(() => whenIdle(() => {

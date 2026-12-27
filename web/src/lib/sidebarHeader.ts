@@ -145,7 +145,8 @@ export function sidebarHeader(header: HTMLElement, { large, marked, crewed, titl
     steps: () => steps(true),
   });
   layout(true);
-  document.fonts.ready.then(() => { minimum = 0; if (header.isConnected) layout(true); });
+  const fontsLanded = () => { minimum = 0; if (header.isConnected) layout(true); };
+  document.fonts.addEventListener("loadingdone", fontsLanded);
   return {
     update(next: { large: boolean; marked: boolean; crewed: boolean; title: string }) {
       if (large === next.large && marked === next.marked && crewed === next.crewed && title === next.title) return;
@@ -156,6 +157,7 @@ export function sidebarHeader(header: HTMLElement, { large, marked, crewed, titl
     },
     destroy() {
       unwatch();
+      document.fonts.removeEventListener("loadingdone", fontsLanded);
       visibility?.unobserve(header);
       for (const node of goals.keys()) release(node);
     },
