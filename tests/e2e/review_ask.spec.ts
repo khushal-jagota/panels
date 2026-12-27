@@ -60,11 +60,13 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
   const card = (ticketId: string) => page.locator(`[data-review-ticket-card][data-ticket-id="${ticketId}"]`);
   const answerQuestion = async () => {
     const shown = card(questionTicket);
-    await expect(shown.locator('[data-review-ask="question"]')).toBeVisible();
+    // An answered question keeps its words while it leaves.
+    const question = shown.locator('[data-deck-part]:not([data-deck-leaving]) [data-review-ask="question"]');
+    await expect(question).toBeVisible();
     await expect(shown.locator('[data-accept]')).toBeVisible();
     await shown.locator('[data-review-ask-choice="Composer"]').click();
     await shown.locator('[data-review-ask-choice="Transcript"]').click();
-    const words = shown.locator('[data-review-ask-own-words]').last();
+    const words = question.locator('[data-review-ask-own-words]').last();
     const sendAnswer = shown.locator('[data-review-ask-send]');
     await page.route('**/user-input-answers', (route) =>
       route.fulfill({ status: 422, json: { detail: 'The answer was refused.' } }), { times: 1 });
@@ -81,7 +83,7 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
       await route.continue();
     }, { times: 1 });
     await sendAnswer.click();
-    await expect(shown.locator('[data-review-ask="question"]')).toHaveCount(0);
+    await expect(question).toHaveCount(0);
     await expect(shown.locator('[data-deck-leaving]')).toHaveCount(1);
     // A question that can be declined asks first when the answer has words. Cancel and a refusal keep
     // them. An empty answer declines with one press.
@@ -91,7 +93,7 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
         multi_select: false, allow_other: true, text_only: true,
       }] } } }],
     });
-    await expect(shown.locator('[data-review-ask="question"]')).toBeVisible();
+    await expect(question).toBeVisible();
     await clock.send('Animation.setPlaybackRate', { playbackRate: 1 });
     const declines: string[] = [];
     page.on('request', (sent) => { if (sent.method() === 'POST' && sent.url().endsWith('/user-input-declines')) declines.push(sent.url()); });
@@ -115,7 +117,7 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     expect(declines).toHaveLength(1);
     await words.fill('');
     await decline.click();
-    await expect(shown.locator('[data-review-ask="question"]')).toHaveCount(0);
+    await expect(question).toHaveCount(0);
     expect(declines).toHaveLength(2);
     await expect(shown.locator('[data-accept]')).toBeVisible();
     const note = shown.locator('[data-review-revision-input]');
