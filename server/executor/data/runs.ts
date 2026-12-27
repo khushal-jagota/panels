@@ -1,3 +1,4 @@
+import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
 import { counter } from '../logic/counters.ts';
 import { BackendSpawnFailed, RetainedBackendRun } from '../../conversation/backends/contracts.ts';
 import type {
@@ -20,12 +21,20 @@ import {
 } from './child_custody.ts';
 
 export interface ChildOwner {
-  readonly kind: 'ticket' | 'chief' | 'manager' | 'reviewer' | 'conversation';
+  readonly kind: 'ticket' | 'chief' | 'manager' | 'reviewer' | 'subagent' | 'conversation';
   readonly id: string;
 }
 
-/** The Ticket whose folder this child works in: its Worker, or an agent that reviews it. */
-export function workspace_ticket(owner: ChildOwner): string | null {
+/** The Ticket whose folder this child works in: its Worker, its sub-agent, or an agent that reviews it. */
+export function workspace_ticket(
+  owner: ChildOwner,
+  start: ResolvedConversationStart,
+): string | null {
+  if (owner.kind === 'subagent')
+    return (
+      new Map(start.role_materials?.identity_environment_variables ?? []).get('PLAN_TICKET_ID') ??
+      null
+    );
   if (owner.kind === 'reviewer') return reviewedStage(owner.id).ticket_id;
   return owner.kind === 'ticket' ? owner.id : null;
 }

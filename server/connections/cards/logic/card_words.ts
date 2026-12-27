@@ -28,14 +28,20 @@ export function tool_label(service: string, tool: string): string {
 
 /** The web and the iPhone app both show these words as they are. */
 export function card_words(
-  body: Pick<ConnectionCardRowBody, 'card' | 'state'>,
+  body: Pick<ConnectionCardRowBody, 'card' | 'state' | 'subagent'>,
 ): ConnectionCardWords {
   const { card } = body;
   const request =
     card.type === 'action'
       ? request_words(card.input, card.tool === null)
       : { about: null, recipients: null };
-  return { ...own_words(body), ...request };
+  const words = own_words(body);
+  const asker = body.subagent && `The sub-agent “${body.subagent.name}” asks.`;
+  return {
+    ...words,
+    ...(asker && { line: [asker, words.line].filter(Boolean).join(' ') }),
+    ...request,
+  };
 }
 function own_words({
   card,
@@ -95,6 +101,22 @@ function own_words({
                 : `${what === 'command' ? 'Command' : 'Script'} allowed.`,
     };
   }
+  if (card.type === 'subagent_ask')
+    return {
+      title: card.title,
+      line: card.reason,
+      detail: card.detail,
+      settled:
+        state === 'pending'
+          ? null
+          : state === 'declined'
+            ? 'You said no.'
+            : state === 'allowed_once'
+              ? 'Allowed once.'
+              : state === 'allowed_by_dangerous_mode'
+                ? 'Allowed while Dangerous mode is on.'
+                : 'Canceled. The sub-agent does not wait for this now.',
+    };
   const who = card.account_name ?? card.service_name;
   if (card.type === 'sign_in')
     return {
