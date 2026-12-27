@@ -57,7 +57,7 @@ function agents(
         executor: {
           answer_question: async (_host: unknown, { model, tools }: AgentQuestion) => {
             asked.push([name, model]);
-            lists[name]!.asked_with?.(tools);
+            await lists[name]!.asked_with?.(tools);
             const { answers } = lists[name]!;
             if (!answers || (answers !== true && !answers.includes(model)))
               throw new AgentAnswerRefused('usage_limit', 'limit');
@@ -149,16 +149,27 @@ test('an agent that works in the memory has only the commands and the skills', a
   writeFileSync(join(folder, 'skills/ingest.md'), 'How to file.');
   writeFileSync(join(folder, 'secret'), 'A secret.');
   let given: AgentQuestion['tools'];
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
   const { memory } = agents(folder, {
-    first: { models: ['large-1'], answers: true, asked_with: (tools) => (given = tools) },
+    first: {
+      models: ['large-1'],
+      answers: true,
+      asked_with: async (tools) => {
+        given = tools;
+        started.resolve();
+        await finish.promise;
+      },
+    },
     second: { models: ['large-1'], keeps_its_tools: true },
   });
   try {
     expect((await memory.options()).map(({ backend_key }) => backend_key)).toEqual(['first']);
-    await memory.run(
+    const running = memory.run(
       { small: null, middle: { backend_key: key('first'), model_id: null } },
       { size: 'middle', text: 'File it.', uses_memory: true, signal: AbortSignal.timeout(5000) },
     );
+    await started.promise;
     const call = async (name: string, input: object, pass = given!.pass) => {
       const response = await fetch(given!.address, {
         method: 'POST',
@@ -196,6 +207,9 @@ test('an agent that works in the memory has only the commands and the skills', a
     const [answer] = (await once(await send('words', 5), 'data')) as [Buffer];
     expect(answer.toString()).toContain(' 500 ');
     expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
+    finish.resolve();
+    await running;
+    expect(await call('list_commands', {})).toBe(403);
   } finally {
     await memory.stop();
     rmSync(folder, { recursive: true, force: true });

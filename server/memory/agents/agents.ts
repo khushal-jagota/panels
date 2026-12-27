@@ -39,6 +39,7 @@ export interface AgentWork {
   readonly text: string;
   /** The agent then has the tools in `tools.ts`: the commands of GBrain and its skills. */
   readonly uses_memory: boolean;
+  readonly use?: MemoryTools['use'];
   readonly signal: AbortSignal;
 }
 interface FoundModel {
@@ -60,7 +61,7 @@ export class MemoryAgents {
   /** GBrain names only a model, so this holds the agent of each name that it got. */
   readonly #asked = new Map<string, { backend_key: string; model_id: string }>();
   #small_agent: string | null = null;
-  #answers: MemoryAnswers | null = null;
+  #answers: Promise<MemoryAnswers> | null = null;
   constructor(options: MemoryAgentsOptions) {
     this.#options = options;
   }
@@ -155,26 +156,36 @@ export class MemoryAgents {
     if (!found?.model_id) throw new AgentAnswerRefused('failed', 'The model is not there');
     const { question_folder: folder } = this.#options;
     mkdirSync(folder, { recursive: true, mode: 0o700 });
-    const { tools_address: address, key: pass } = await this.#open();
-    return ask_agent(await this.#options.machine(), found.option.backend_key, {
-      model: found.model_id,
-      text: work.text,
-      folder,
-      signal: work.signal,
-      ...(work.uses_memory ? { tools: { address, pass } } : {}),
-    });
+    const host = await this.#options.machine();
+    const question = { model: found.model_id, text: work.text, folder, signal: work.signal };
+    if (!work.uses_memory) return ask_agent(host, found.option.backend_key, question);
+    const answers = await this.#open();
+    const session = answers.session(work.use ?? this.#options.tools.use);
+    try {
+      return await ask_agent(host, found.option.backend_key, {
+        ...question,
+        tools: { address: answers.tools_address, pass: session.pass },
+      });
+    } finally {
+      session.close();
+    }
   }
   async stop(): Promise<void> {
     const answers = this.#answers;
     this.#answers = null;
-    await answers?.stop();
+    await (await answers)?.stop();
   }
 
   async #open(): Promise<MemoryAnswers> {
     if (this.#answers === null) {
       const answers = new MemoryAnswers((question) => this.#ask(question), this.#options.tools);
-      await answers.start();
-      this.#answers = answers;
+      this.#answers = answers.start().then(
+        () => answers,
+        (error) => {
+          this.#answers = null;
+          throw error;
+        },
+      );
     }
     return this.#answers;
   }

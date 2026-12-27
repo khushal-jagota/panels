@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -208,18 +208,6 @@ export class Brain {
   async use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
-  }
-  /** Keeps a picture with a page. The bytes stay out of the search. */
-  async keep_file(slug: string, name: string, bytes: Uint8Array): Promise<void> {
-    const { gbrain } = this.#ready();
-    const folder = mkdtempSync(join(this.#options.folder.temporary, 'file-'));
-    try {
-      const path = join(folder, name);
-      writeFileSync(path, bytes, { mode: 0o600 });
-      await gbrain.must(['files', 'upload', path, '--page', slug]);
-    } finally {
-      await rm(folder, { recursive: true, force: true });
-    }
   }
   /**
    * GBrain counts a link in the text of a page only after its sweep. The answer has one line for

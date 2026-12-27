@@ -1,7 +1,6 @@
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
-import type { KeptWords, OwnWords } from './contracts.ts';
-import { said_in_work } from './records.ts';
+import type { OwnWords } from './contracts.ts';
 
 /**
  * - ticket: a finished Ticket. The moment is when it was Done.
@@ -46,14 +45,20 @@ export class LearningQueue {
       );
     });
   }
-  next(now: number): QueuedWork | null {
-    return this.#read((sql) =>
-      sql.get<QueuedWork>(
+  next(now: number): QueuedWork[] {
+    const rows = this.#database.read((sql) =>
+      sql.all<QueuedWork>(
         `SELECT * FROM learning_work WHERE state IN ('read','file') AND next_try_at<=?
-         ORDER BY created_at,rowid LIMIT 1`,
+         ORDER BY created_at,rowid LIMIT 4`,
         [now],
       ),
     );
+    const batch: QueuedWork[] = [];
+    for (const row of rows) {
+      if (row.kind !== 'ticket') return batch.length ? batch : [row];
+      if (!batch.some((one) => one.subject_id === row.subject_id)) batch.push(row);
+    }
+    return batch;
   }
   /** The day whose end was the last one that is done. */
   last_day_end(subject_id: string): string | null {
@@ -86,12 +91,18 @@ export class LearningQueue {
     ]);
   }
   /** The note is in the memory. The User's words of it are kept here, where no agent can write. */
-  file(work: WorkName, now: number, note: string, own_words: readonly OwnWords[]): void {
+  file(
+    work: WorkName,
+    now: number,
+    note: string,
+    own_words: readonly OwnWords[],
+    points: readonly string[],
+  ): void {
     this.#database.write((tx) => {
       tx.run(
         `INSERT INTO learning_notes(note,own_words) VALUES(?,?)
          ON CONFLICT(note) DO UPDATE SET own_words=excluded.own_words`,
-        [note, JSON.stringify(own_words)],
+        [note, JSON.stringify({ words: own_words, points })],
       );
       tx.run(
         `UPDATE learning_work SET state='file',attempts=0,next_try_at=0,note=?,updated_at=?
@@ -100,26 +111,41 @@ export class LearningQueue {
       );
     });
   }
-  /** What the User wrote in each message of a note. */
-  own_words(note: string): KeptWords[] {
-    return this.#database.read((sql) => {
-      const row = sql.get<{ own_words: string }>(
-        'SELECT own_words FROM learning_notes WHERE note=?',
-        [note],
+  pending(note: string) {
+    const row = this.#database.read((sql) =>
+      sql.get<{ own_words: string }>('SELECT own_words FROM learning_notes WHERE note=?', [note]),
+    );
+    if (!row) return { words: [], points: null };
+    const saved = JSON.parse(row.own_words) as OwnWords[] | { words: OwnWords[]; points: string[] };
+    return Array.isArray(saved) ? { words: saved, points: null } : saved;
+  }
+  filed(work: QueuedWork, now: number, words: OwnWords[], points: string[]) {
+    this.#database.write((tx) => {
+      tx.run('UPDATE learning_notes SET own_words=? WHERE note=?', [
+        JSON.stringify(points.length ? { words, points } : words),
+        work.note,
+      ]);
+      if (points.length) return;
+      tx.run("UPDATE learning_notes SET not_used='[]' WHERE note=?", [work.note]);
+      tx.run(
+        "UPDATE learning_work SET state='done',attempts=0,next_try_at=0,updated_at=? WHERE kind=? AND subject_id=? AND moment=?",
+        [now, work.kind, work.subject_id, work.moment],
       );
-      if (!row) return [];
-      const work = sql.get<WorkName>(
-        "SELECT kind,subject_id,moment FROM learning_work WHERE note=? AND kind IN ('ticket','day') LIMIT 1",
-        [note],
-      );
-      const said_in = work ? said_in_work(sql, work) : null;
-      return (JSON.parse(row.own_words) as OwnWords[]).map((one) => ({ ...one, said_in }));
     });
+  }
+  /** What the User wrote in each message of a note. */
+  own_words(note: string): OwnWords[] {
+    return this.pending(note).words;
   }
   /** The last filing of a note counts. These never go into the memory, so no agent finds them there. */
   keep_not_used(note: string, lessons: readonly LessonNotUsed[]): void {
     this.#database.write((tx) =>
       tx.run('UPDATE learning_notes SET not_used=? WHERE note=?', [JSON.stringify(lessons), note]),
+    );
+  }
+  has_not_used(note: string) {
+    return !!this.#read((sql) =>
+      sql.get("SELECT 1 FROM learning_notes WHERE note=? AND not_used<>'[]'", [note]),
     );
   }
   /** The newest first. */

@@ -40,4 +40,36 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
       },
     ],
   ]);
+
+  const rows = Array.from({ length: 11 }, (_, n) => ({
+    slug: 'in-projects/garden-app/plant-' + n,
+    title: n === 10 ? 'Frost alerts' : 'Plant ' + n,
+  }));
+  const project: Talk = {
+    ...talk,
+    project_id: 'project_garden_app',
+    moment: 'start',
+    turns: [{ by: 'user', text: 'Frost' }],
+  };
+  const read = async (name: string, input: unknown) => {
+    const data = input as { slug: string; slug_prefix: string };
+    const value =
+      name === 'volunteer_context'
+        ? { pages: [{ slug: 'in-projects/shop/frost', display: 'Other' }] }
+        : name === 'list_pages'
+          ? rows.filter((row) => row.slug.startsWith(data.slug_prefix))
+          : { compiled_truth: 'Opened ' + data.slug };
+    return { is_error: false, text: JSON.stringify(value), notices: [] };
+  };
+  for (const moment of ['start', 'after_compaction'] as const) {
+    const result = await bring_pages(read, { ...project, moment }, true);
+    expect(result?.pages).toBe(8);
+    expect(result?.text).toContain('Project lessons\n- Frost alerts');
+    expect(result?.text).toContain('3 more.');
+    expect(result?.text).toContain('Opened in-projects/garden-app/plant-10');
+    expect(result?.text.match(/gives you no right/g)).toHaveLength(3);
+    expect(result?.text).not.toContain('Other');
+  }
+  for (const project_id of [null, 'project_missing'])
+    expect(await bring_pages(read, { ...project, project_id }, true)).toBeNull();
 });

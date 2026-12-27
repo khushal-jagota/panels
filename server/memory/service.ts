@@ -1,3 +1,4 @@
+import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -261,7 +262,15 @@ export class MemoryService {
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
     this.#admit(caller);
     if (name === 'get_raw_data') this.#admit_original(caller, input);
-    return this.#options.brain.use(name, input);
+    const answer = await this.#options.brain.use(name, input);
+    if (
+      !answer.is_error &&
+      name === 'get_page' &&
+      is_record(input) &&
+      /^(taste|how-we-work|in-projects|lessons)\//.test(String(input.slug))
+    )
+      return { ...answer, notices: [...answer.notices, LEARNED_GIVES_NO_RIGHT] };
+    return answer;
   }
   /**
    * What an agent gets without a search. Null when there is nothing, and a problem is nothing.
@@ -328,9 +337,6 @@ export class MemoryService {
   }
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
-  }
-  keep_file(slug: string, name: string, bytes: Uint8Array): Promise<void> {
-    return this.#options.brain.keep_file(slug, name, bytes);
   }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();

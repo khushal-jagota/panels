@@ -45,7 +45,7 @@ export interface MemoryContext {
 }
 export function create_memory(context: MemoryContext): Memory {
   const { backends, config, database, executor, one_shot_children } = context;
-  const server_url = `http://127.0.0.1:${config.port}`;
+
   let adapters: Promise<MachineAdapterHost> | undefined;
   const machine = () =>
     (adapters ??= load_executor_drivers().then((drivers) =>
@@ -53,7 +53,7 @@ export function create_memory(context: MemoryContext): Memory {
         drivers,
         executor_root: executor_paths().root,
         // An agent that answers for the memory gets no Panels identity, so it uses no command.
-        panels_server_url: server_url,
+        panels_server_url: '',
         executable_path: (name) => backend_executable_path(name, process.env),
         child_processes: context.child_processes,
         one_shot_children,
@@ -130,8 +130,6 @@ export function create_memory(context: MemoryContext): Memory {
   const learning = new Learning({
     database,
     db_path: config.db_path,
-    server_url,
-    one_shot_children,
     memory: front,
     now,
     announce: context.announce,

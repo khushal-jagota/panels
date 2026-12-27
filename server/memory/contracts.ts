@@ -207,11 +207,7 @@ export interface LearningView {
   /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
   readonly first_removal: string | null;
 }
-/**
- * Why a second reader stopped a lesson: it does not clearly say what the User means, it lets an agent
- * do more by itself, or it makes a rule from an answer for one moment. `not_filed` is no reason of the
- * second reader: the memory could not file these words at all.
- */
+/** Earlier homes can also hold the first three reasons. */
 export type WhyNotUsed = 'meaning' | 'permission' | 'one_case' | 'not_filed';
 /** Words of the User that did not go into the memory. */
 export interface LessonNotUsed {
@@ -287,6 +283,7 @@ export interface MemoryReading {
 
 /** What is said in a conversation when a message goes to its agent. */
 export interface Talk {
+  readonly project_id?: string | null;
   /** The agent runs a command alone, without a pipe. */
   readonly asks_first?: boolean;
   readonly conversation_id: string;

@@ -11,8 +11,19 @@ export function bring_memories(context: {
   return async (read_talk) =>
     (await context.memory()?.front.bring(() => {
       const talk = read_talk();
-      const caller =
-        talk && context.database.read((sql) => canonical_principal(sql, talk.conversation_id));
-      return talk && caller && { caller, talk };
+      if (!talk) return null;
+      return context.database.read((sql) => {
+        const caller = canonical_principal(sql, talk.conversation_id);
+        if (!caller) return null;
+        const table =
+          caller.kind === 'ticket' ? 'tickets' : caller.kind === 'manager' ? 'managers' : null;
+        const project_id = table
+          ? sql.get<{ project_id: string | null }>(
+              'SELECT project_id FROM ' + table + ' WHERE id=?',
+              [caller.id],
+            )?.project_id
+          : null;
+        return { caller, talk: { ...talk, project_id: project_id ?? null } };
+      });
     })) ?? null;
 }
