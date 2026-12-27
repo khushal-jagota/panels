@@ -27,7 +27,7 @@ You connect an account once, such as your mail, your calendar or your code, and 
 
 It is as simple as talking to a person in your team. Say what you want, and they work out the rest: from what is there already, such as your earlier mail, and from a question when only you know the answer. Or tell them exactly how you want it done. You do not need a package. See [[You set it up by talking]].
 
-You begin with [[The Boss]], and you can say everything there. Behind it, [[Managers]] keep the work going and check it, and [[Workers]] do it, so that you do not have to steer each agent. [[Who does what]] shows what each one takes off you.
+You begin with [[The Boss]], and you can say everything there. It starts [[Workers]], follows them and checks what they make, so that you do not have to steer each agent. If you want one kind of work to have its own place and taste, add a [[Managers|Manager]] for it. [[Who does what]] says more.
 
 ## The app is designed for a clear head
 
@@ -42,11 +42,11 @@ You answer, and then you do not think about it any more. So one more agent does 
 
 ## The work gets good before you see it
 
-Each kind of work has its own steps. A Manager, or another agent that did not do the work, checks the result and sends it back until it is right. See [[How the work gets good]].
+Each kind of work has its own steps. The Boss, a Manager, or another agent that did not do the work, checks the result and sends it back until it is right. See [[How the work gets good]].
 
 ## They need you less over time, and you keep control
 
-Tell a Manager one time how you want something, in its chat, and it writes that down. It uses it in the next job, also when that job is a little different, and asks you when something is really new.
+Tell The Boss or a Manager one time how you want something, in its chat, and it writes that down. It uses it in the next job, also when that job is a little different, and asks you when something is really new.
 
 Say that guests write to you at all hours. At first, the answers wait for your yes. When you like what you see, you can let the Manager send them, also at 3 in the morning, and look at a few now and then if you want to. You choose what you see and what waits for you, and you can change it any day. See [[How Regular Staff becomes more autonomous without you losing control]].
 

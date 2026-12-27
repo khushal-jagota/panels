@@ -5,7 +5,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Start here (https://regularstaff.com/docs/): A Mac app where AI agents work for you like staff. Run more of them, get reliable work back, and do less yourself.
 - What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): A Mac app where AI agents work for you like staff, so that you run more of them and do less yourself.
 - What your staff can do (https://regularstaff.com/docs/what-your-staff-can-do): Almost anything, almost anywhere. What you expect from a person who works for you.
-- Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Give out ten jobs as easily as one. A Manager runs them, and only what needs you comes to you.
+- Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Give out ten jobs as easily as one. The Boss runs them, and only what needs you comes to you.
 - Connections (https://regularstaff.com/docs/connections): One place for all your accounts. Connect each one once, choose how it is used, and every agent has it.
 - What you can connect (https://regularstaff.com/docs/what-you-can-connect): More than 1,700 services that your staff can use, from Gmail and WhatsApp to Shopify, and what you need to connect each one.
 - You set it up by talking (https://regularstaff.com/docs/you-set-it-up-by-talking): As simple as talking to a person in your team. They work it out and ask when only you know, or you tell them exactly how.
@@ -29,9 +29,9 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Answer with a press (https://regularstaff.com/docs/answer-with-a-press): You see the choices and press the one you want, and the agent goes on with it.
 - Projects and code (https://regularstaff.com/docs/projects-and-code): Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made.
 - One job across several repositories (https://regularstaff.com/docs/one-job-across-several-repositories): Ask once, and one Worker makes the whole change, in your app and in its server.
-- Who does what (https://regularstaff.com/docs/who-does-what): What The Boss, the Managers and the Workers each take off you, so that you can run more agents.
+- Who does what (https://regularstaff.com/docs/who-does-what): The Boss runs your Workers, so that you can run more agents. Add a Manager when a part of your work deserves its own.
 - The Boss (https://regularstaff.com/docs/the-boss): One place to say what you want, however many agents work for you.
-- Managers (https://regularstaff.com/docs/managers): Hand over a whole line of work. A Manager keeps the agents going and checks what they make, so that you do not have to.
+- Managers (https://regularstaff.com/docs/managers): An optional extra. Give one kind of work its own place, its own memory and its own taste.
 - The page of a Manager (https://regularstaff.com/docs/the-page-of-a-manager): See how the work stands, and start what you often need with one press. You shape the page by asking.
 - Workers (https://regularstaff.com/docs/workers): One agent with one job. It takes the job to the end, and brings you what needs you.
 - The look of your staff (https://regularstaff.com/docs/the-look-of-your-staff): Give each of your staff a look that you know at once, and find the right one without reading a name.
@@ -80,7 +80,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Regular Staff and Claude desktop (https://regularstaff.com/docs/regular-staff-and-claude-desktop): Keep Claude, and get a staff around it that hands out the work, checks it and learns how you like it.
 - Regular Staff and ChatGPT with Codex (https://regularstaff.com/docs/regular-staff-and-chatgpt-with-codex): Keep Codex and your ChatGPT plan, and get a staff around it that hands out the work, checks it and learns how you like it.
 - Regular Staff and Conductor (https://regularstaff.com/docs/regular-staff-and-conductor): Get a staff that takes a wish from idea to finished page, so that you judge the result and not each line.
-- Regular Staff and Capy (https://regularstaff.com/docs/regular-staff-and-capy): A Manager that runs your agents, in the cloud and on your Mac, with steps that you can approve from the first job.
+- Regular Staff and Capy (https://regularstaff.com/docs/regular-staff-and-capy): One agent that runs all the others, in the cloud and on your Mac, with steps that you can approve from the first job.
 - Regular Staff and T3 Code (https://regularstaff.com/docs/regular-staff-and-t3-code): Get a Manager that steers the agents for you, so that a sixth job is not a sixth chat.
 - Regular Staff and Orca (https://regularstaff.com/docs/regular-staff-and-orca): Get a Manager that runs the agents for you, checks their work and learns how you like it. You judge the result.
 - Regular Staff and Herdr (https://regularstaff.com/docs/regular-staff-and-herdr): Get finished, checked work in front of you, with no terminals to go through.
@@ -163,7 +163,7 @@ You connect an account once, such as your mail, your calendar or your code, and 
 
 It is as simple as talking to a person in your team. Say what you want, and they work out the rest: from what is there already, such as your earlier mail, and from a question when only you know the answer. Or tell them exactly how you want it done. You do not need a package. See You set it up by talking.
 
-You begin with The Boss, and you can say everything there. Behind it, Managers keep the work going and check it, and Workers do it, so that you do not have to steer each agent. Who does what shows what each one takes off you.
+You begin with The Boss, and you can say everything there. It starts Workers, follows them and checks what they make, so that you do not have to steer each agent. If you want one kind of work to have its own place and taste, add a Manager for it. Who does what says more.
 
 ## The app is designed for a clear head
 
@@ -178,11 +178,11 @@ You answer, and then you do not think about it any more. So one more agent does 
 
 ## The work gets good before you see it
 
-Each kind of work has its own steps. A Manager, or another agent that did not do the work, checks the result and sends it back until it is right. See How the work gets good.
+Each kind of work has its own steps. The Boss, a Manager, or another agent that did not do the work, checks the result and sends it back until it is right. See How the work gets good.
 
 ## They need you less over time, and you keep control
 
-Tell a Manager one time how you want something, in its chat, and it writes that down. It uses it in the next job, also when that job is a little different, and asks you when something is really new.
+Tell The Boss or a Manager one time how you want something, in its chat, and it writes that down. It uses it in the next job, also when that job is a little different, and asks you when something is really new.
 
 Say that guests write to you at all hours. At first, the answers wait for your yes. When you like what you see, you can let the Manager send them, also at 3 in the morning, and look at a few now and then if you want to. You choose what you see and what waits for you, and you can change it any day. See How Regular Staff becomes more autonomous without you losing control.
 
@@ -273,23 +273,23 @@ What one person calls a good answer, another calls too long. Tell a Manager one 
 
 Address: https://regularstaff.com/docs/run-many-workers-at-once
 
-Give out as many jobs as you have. Regular Staff sets no limit on how many Workers run at once, and you do not have to follow each one: a Manager runs them, and only what needs you comes to you.
+Give out as many jobs as you have. Regular Staff sets no limit on how many Workers run at once, and you do not have to follow each one: The Boss runs them, and only what needs you comes to you.
 
-With ten chats, you are the one who keeps ten jobs moving. Here that is the job of a Manager.
+With ten chats, you are the one who keeps ten jobs moving. Here The Boss does that, from the first message. You make and arrange nothing.
 
-## Give them all to a Manager
+## Give them all to The Boss
 
 Say you work on an app, and you have ten things for it. Write them down as they come to mind, in one message:
 
 > Here are ten things for the app. Start all that can run now. Show me each change that people will see, and check the rest yourself.
 
-The Manager starts a Worker for each job, tells it what you want, and checks what comes back. If something is not right, it sends it back, and you never see the first try. You see the changes that you asked to see.
+The Boss starts a Worker for each job, tells it what you want, and checks what comes back. If something is not right, it sends it back, and you never see the first try. You see the changes that you asked to see.
 
 ## They do not get in each other's way
 
 Each Worker has its own copy of your code, so ten can work on the same app at the same time.
 
-Sometimes one job builds on another. "Sign in with Google" needs the signup screen that another Worker is repairing. Then the Manager lets the one wait for the other, and the rest go on. You can also say it yourself: "Start the Google sign-in after the signup button is done." Can two Workers break each other's work? says more.
+Sometimes one job builds on another. "Sign in with Google" needs the signup screen that another Worker is repairing. Then The Boss lets the one wait for the other, and the rest go on. You can also say it yourself: "Start the Google sign-in after the signup button is done." Can two Workers break each other's work? says more.
 
 ## You answer in one place
 
@@ -301,10 +301,10 @@ So ten Workers can cost you a few answers, and not ten conversations.
 
 Each of these makes room for the next ten:
 
-- **Let the Manager check more.** When you say yes to the same kind of thing again and again, hand it over: "Check these yourself from now on." Choose what to review helps you to pick.
+- **Let The Boss check more.** When you say yes to the same kind of thing again and again, hand it over: "Check these yourself from now on." Choose what to review helps you to pick.
 - **Say what must be true at the end, and why.** "Let people reset their password from the app. Today they write to us, and they wait a day." The Worker then finds the way without a question. Write a good Brief has more.
 - **Let the work start by itself.** A bug report or a new mail can start a Worker while you do something else. See Schedules.
-- **Add another line of work.** Your mail or your marketing can have its own Manager, beside the one for your app.
+- **Give a part its own Manager, if you like.** When your app and your mail need different taste, a Manager can look after one of them and remember what you like there.
 - **Add a computer or another AI account.** More machines and AI accounts show how.
 
 ---
@@ -708,7 +708,7 @@ So each kind of work can have its own steps, and each step ends with a result th
 
 ## Somebody else checks
 
-- **The Manager checks.** It knows what the work is for and what you told it before, and compares the result with that.
+- **The Boss or a Manager checks.** It knows what the work is for and what you told it before, and compares the result with that.
 - **Another agent checks.** It did not do the work, so it looks with fresh eyes. It can also be a different AI, such as Codex for the work of Claude.
 - **You check,** where your taste or your decision matters.
 
@@ -1121,13 +1121,13 @@ The change that you look at has already passed your tests. They run as a step of
 
 ## Ask for it in one sentence
 
-Say you have a shop, and you want discount codes. Tell your Manager:
+Say you have a shop, and you want discount codes. Tell The Boss, or a Manager if you have one for the shop:
 
 > Let customers use a discount code when they pay. Run the tests before you show me the change, and repair what fails.
 
 You ask, and the agent does the rest. It finds the command that runs your tests and adds it to the work as a stage of its own.
 
-You can also ask when the work has started. The Manager adds the stage to the steps that are still ahead.
+You can also ask when the work has started. The Boss adds the stage to the steps that are still ahead.
 
 ## What happens then
 
@@ -1143,7 +1143,7 @@ Regular Staff runs the command itself, so "passed" comes from your tests and not
 
 The tests can run three times, with a repair after the first and the second fail. You do nothing in between.
 
-If a test still fails after that, your Manager takes care of it. It gets the error and decides what to do next: help the Worker, try another way, or ask you if only you can decide. If you gave the work to The Boss, it does this.
+If a test still fails after that, The Boss takes care of it. It gets the error and decides what to do next: help the Worker, try another way, or ask you if only you can decide.
 
 ## See what was repaired
 
@@ -1185,7 +1185,7 @@ Ask one time, and a Worker stays with its change until the checks on GitHub pass
 
 ## Ask for it in one sentence
 
-Say you have a shop, and you want customers to choose the day of their delivery. Tell your Manager:
+Say you have a shop, and you want customers to choose the day of their delivery. Tell The Boss:
 
 > Let customers choose a delivery day. Open a pull request, wait for the checks on GitHub, and repair what fails. Merge it when they pass.
 
@@ -1363,7 +1363,7 @@ Open the changed app and use it yourself, on your computer or your phone, before
 
 ## Ask for a link
 
-Say you have a web shop, and paying takes too many steps. Tell your Manager:
+Say you have a web shop, and paying takes too many steps. Tell The Boss:
 
 > Put the whole checkout on one page. When it is ready, give me a link, so that I can try it before it goes in. Put a few test products in the shop.
 
@@ -1406,7 +1406,7 @@ If you always want to try what your customers will see, say it one time:
 
 > For every change that customers can see, give me a link to try it before I approve.
 
-Your Manager writes it down and tells each new Worker. For the faults that a computer can find, let your tests run first: see Tests that run and get repaired.
+The Boss writes it down and tells each new Worker. For the faults that a computer can find, let your tests run first: see Tests that run and get repaired.
 
 ---
 
@@ -1464,7 +1464,7 @@ Say what you want out loud, and your words stand in the message box as text, rea
 
 ## Press the microphone and talk
 
-Say you are out for a walk, and you think of a change to the invoices in your app. Open your Manager on your iPhone, press the microphone in the message box, and talk:
+Say you are out for a walk, and you think of a change to the invoices in your app. Open The Boss on your iPhone, press the microphone in the message box, and talk:
 
 > The invoices need the customer's order number. Put it at the top, next to the date. Some customers do not have one, so leave the line out for them. Show me how it looks before you build it.
 
@@ -1480,7 +1480,7 @@ Your spoken words come after what is already in the box. In the example, you can
 - press the microphone again and add what you forgot,
 - add a photo of an invoice that a customer sent back.
 
-Then send it as any other message. The Manager gets text, and starts on the invoices while you walk on. Talk to an agent shows how your message reaches an agent that is already at work.
+Then send it as any other message. The Boss gets text, and starts on the invoices while you walk on. Talk to an agent shows how your message reaches an agent that is already at work.
 
 ## Speak your reviews too
 
@@ -1655,13 +1655,13 @@ You can run many agents, because you do not have to run each one. Every agent ne
 
 | Agent | What you do not have to do | You meet it when |
 | --- | --- | --- |
-| **The Boss** | Sort the work. Say anything to it, and it finds the right place for it. | You want something. It is your default. |
-| **Manager** | Follow ten agents. It hands out the work for one thing, such as your app, checks what comes back and remembers how you like it. | You talk about that line of work, or it needs a decision from you. |
+| **The Boss** | Run the agents. It starts Workers, checks what comes back and remembers how you like it. It can do this for all your work. | You want something. It is your default. |
+| **Manager**, if you want one | Keep apart what does not belong together. It does what The Boss does, for one thing such as your app, with its own memory of your taste. | You talk about that line of work, or it needs a decision from you. |
 | **Worker** | The work itself. It takes one job to the end, then it is done. | Its result needs you, such as a design. |
 
 ## Each one does something else
 
-More agents do not do the same work twice. A Manager does not need to write code: it reads a short plan or result, and decides. The Worker does the long part, one time, and knows only its own job. You can also give each of them a model that fits. So the same work uses about as much of your plan as in any other app.
+More agents do not do the same work twice. The Boss or a Manager does not need to write code: it reads a short plan or result, and decides. The Worker does the long part, one time, and knows only its own job. You can also give each of them a model that fits. So the same work uses about as much of your plan as in any other app.
 
 ## Your part
 
@@ -1669,13 +1669,13 @@ You say what you want, and you decide what you want to decide. A Manager can che
 
 There are no ranks to go through. You begin with The Boss, and when something needs you, Review opens it with the agent that works on it. You can write to any agent yourself.
 
-You do not need all three to begin. For one task, The Boss can start a Worker itself, without a Manager.
+The Boss and its Workers are all that you need, for one job or for many. Add a Manager when you want one kind of work to have its own place and its own taste. Managers says when that helps.
 
 ## Where to go next
 
 - To give out many jobs at the same time, read Run many Workers at once.
 - To see where you begin, read The Boss.
-- To let go of a whole line of work, read Managers.
+- To keep one kind of work apart, with its own taste, read Managers.
 - To know what an agent does while you are away, read Workers.
 - To see the path of one job, read How work moves.
 
@@ -1685,11 +1685,11 @@ You do not need all three to begin. For one task, The Boss can start a Worker it
 
 Address: https://regularstaff.com/docs/the-boss
 
-The Boss is the one place where you say what you want, however many agents work for you. It answers, or it finds the right place for the work. It is your first Manager and your main one, the Manager of the Managers.
+The Boss is the one place where you say what you want, however many agents work for you. It answers, or it starts Workers, follows them, checks what they make and brings you what needs you. It can run all your work like this, on its own.
 
 ## Why it exists
 
-Each new piece of work first raises a question: which agent gets it? With many agents, that sorting becomes your job, and it grows with each agent that you add. The Boss does it for you, and you speak to one place, with two agents or with twenty.
+Somebody has to give each agent its work, keep it going and check the result. With many agents, that becomes your job, and it grows with each agent that you add. The Boss does it for you, and you speak to one place, with two agents or with twenty.
 
 ## Tell it in your own words
 
@@ -1700,11 +1700,16 @@ The Boss is always first in the sidebar. Open it and say what you want, as it co
 | You say | The Boss |
 | --- | --- |
 | "What is waiting for me today?" | Looks, and answers. |
-| "The signup button does nothing on my phone." | Gives it to the Manager of your app, or starts a Worker itself. |
-| "From now on I want a newsletter every month." | Can make a new Manager for this line of work. |
+| "The signup button does nothing on my phone." | Starts a Worker for it, and checks the repair. |
+| "Here are ten things for the shop." | Starts ten Workers, and brings you only what you want to see. |
+| "From now on I want a newsletter every month." | Starts it each month by itself. |
 | "Keep this idea for later." | Writes it down as an idea. Nobody starts on it. |
 
-It sees all your Managers and Workers, so you can also ask it how things stand. And it can schedule work for later.
+It sees all your agents, so you can also ask it how things stand.
+
+## Add a Manager if you want one
+
+You can leave everything with The Boss. If one part of your work gets large, or needs its own taste, ask for a Manager: "Make a Manager for the newsletter." The Boss then passes that work on, and still sees all of it. So it is also the Manager of your Managers.
 
 ## It keeps your words
 
@@ -1726,7 +1731,17 @@ You can choose the model and the look of The Boss. You cannot delete it or archi
 
 Address: https://regularstaff.com/docs/managers
 
-A Manager is how you run many agents without following them. It looks after one line of work for you, such as your app, your mail or a product launch: it finds the work, hands it out, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
+A Manager gives one kind of work its own place and its own taste, such as your app, your mail or a product launch. You do not need one: The Boss can run all your Workers. Add a Manager when it helps you to keep things apart.
+
+It then does for that work what The Boss does for everything: it finds the work, hands it out, checks it, and learns how you like it. You go into the detail only where you want to.
+
+## When one helps
+
+- **The taste is different.** Your newsletter is warm and funny, and your invoices are short and exact. Each Manager remembers only its own.
+- **You want it apart.** You talk about the launch in one chat and about your mail in another, and each has a page that shows how it goes.
+- **There is a lot of it.** A line of work that goes on for months has somebody who knows all of it.
+
+Ask The Boss: "Make a Manager for the launch in May." It asks you one to three easy questions, and begins. Managers run side by side. For code, there is a package with the steps ready from the start.
 
 ## It learns how you like things
 
@@ -1769,12 +1784,6 @@ A Manager does not need to write code or read all of it. It reads what a Worker 
 ## You can always look
 
 What you must decide comes to Review. For the rest, open the Manager. Its page shows where the work stands. In the sidebar, its Workers are under it, and you can open any of them and step in.
-
-## When to make one
-
-Make one for each part of your work that goes on: your app, your mail, the launch in May. Each one learns its own work, and they run side by side.
-
-Ask The Boss: "Make a Manager for the launch in May." It asks you one to three easy questions, and begins. A single task can go to The Boss itself. For code, there is a package with the steps ready from the start.
 
 ## When the work ends
 
@@ -1861,11 +1870,11 @@ You set up nothing. The Boss or a Manager starts the Worker, and you see it in t
 
 ## How it works
 
-Say you ask for this: "Let people reset their password from the app." A Manager starts a Worker for it.
+Say you ask for this: "Let people reset their password from the app." The Boss starts a Worker for it.
 
 The job is written down as a Ticket, and it is cut into stages. A stage ends with something that you can judge. The type of the Worker sets the stages. A Coder, for example, says what it will change before it writes code.
 
-Each stage can have a Reviewer: you, The Boss or the Manager. You choose the stages that come to you, and a Manager takes the others. So your time goes to the moments where your word counts.
+Each stage can have a Reviewer: you, The Boss or the Manager. You choose the stages that come to you, and The Boss or a Manager takes the others. So your time goes to the moments where your word counts.
 
 In this example, you are the Reviewer of the plan and of the finished change. You read the plan and say yes. The Worker builds the change, checks it and shows you the result.
 
@@ -2078,7 +2087,7 @@ An agent tries your app on a simulated phone, taps through it and repairs what i
 
 ## Ask for it in one sentence
 
-Say you have a recipe app for the iPhone, and people want to keep the recipes they like. Tell your Manager:
+Say you have a recipe app for the iPhone, and people want to keep the recipes they like. Tell The Boss:
 
 > Add a screen for favorite recipes. Build it on my Mac, try it in the iPhone simulator, repair what does not work, and show me pictures of each screen.
 
@@ -2086,7 +2095,7 @@ The simulator is an iPhone in software, made by Apple. It runs your app on the M
 
 ## What the agent does
 
-The Manager starts a Worker on your Mac, and it goes through the app as you would:
+The Boss starts a Worker on your Mac, and it goes through the app as you would:
 
 1. It writes the new screen and builds the app.
 2. It starts the app in the simulator, opens a recipe and taps the heart.
@@ -2127,11 +2136,11 @@ Only this work has to be on the Mac. Your other Workers can run in the cloud, an
 
 ## Have it for each change
 
-When it goes well, tell your Manager:
+When it goes well, tell The Boss:
 
 > From now on, try each change to the app in the simulator before I see it, and show me the pictures.
 
-The Manager writes it down and asks each new Worker for it. If your app has tests of its own, they can run as a step of the work too: see Tests that run and get repaired.
+The Boss writes it down and asks each new Worker for it. If your app has tests of its own, they can run as a step of the work too: see Tests that run and get repaired.
 
 ---
 
@@ -2300,7 +2309,7 @@ If something is wrong, press **Send back**. Say what you saw and what you want t
 
 ## Change it at any time
 
-The easy way is to tell the Manager, in your own words:
+The easy way is to tell The Boss or the Manager, in your own words:
 
 > For screens, show me the plan and the finished screen. Check small fixes yourself. Always ask me before you change stored data.
 
@@ -2314,7 +2323,7 @@ With fewer cards to read, you have room for more work. Run many Workers at once 
 
 Address: https://regularstaff.com/docs/packages
 
-A package is a way of work for a Manager, ready from the start. Coding is the first one. For everything else, tell The Boss what you want, and your Manager works out its own way and gets better with you. You set it up by talking shows how.
+A package is a way of work for a Manager, ready from the start. Coding is the first one. For everything else, tell The Boss what you want, and your staff works out its own way and gets better with you. You set it up by talking shows how.
 
 There is one for code, because good work on code follows much the same steps for everybody. It is only a start. The Manager is yours, and what you tell it changes how it works. A newer version of the package never changes your Manager.
 
@@ -2662,7 +2671,7 @@ Address: https://regularstaff.com/docs/cloud-computers
 
 Give any task or Manager its own computer in the cloud. You ask for it in one sentence, and Regular Staff makes the computer, puts it to sleep when it has nothing to do, and removes it when the task is done.
 
-For example, you tell your Manager: "Let people reset their password. Run this task in the cloud, and show me the plan first." The task gets a computer of its own and works there, and your own computer stays free.
+For example, you tell The Boss: "Let people reset their password. Run this task in the cloud, and show me the plan first." The task gets a computer of its own and works there, and your own computer stays free.
 
 ## What goes on when your computer is off
 
@@ -3294,7 +3303,7 @@ A piece of work uses about as much as it does in any other app that runs the sam
 
 More agents do not mean that the same work is done more than once. Different agents are for different things:
 
-- **A Manager does not write the code.** It reads a plan or a result, which is short, and says yes or sends it back. The long work, such as reading and changing your code, happens one time, in the Worker.
+- **The Boss does not write the code,** and a Manager does not either. It reads a plan or a result, which is short, and says yes or sends it back. The long work, such as reading and changing your code, happens one time, in the Worker.
 - **A Worker has only its own job.** Its chat stays about that one thing. In one long chat for everything, the agent takes all the earlier work along with each new step.
 - **Each one can have the model that fits.** Give the strong model to the hard work, and a smaller one to the rest.
 - **A mistake is found early.** To correct a plan takes a few lines. To build the wrong thing and build it again takes much more.
@@ -3389,7 +3398,7 @@ Regular Staff takes much of that off you:
 
 - Each Worker has one piece of work, written down: what you asked for, what the agent made and what you decided.
 - The work stops only at the stages where you want to look.
-- A Manager writes down how you like things, and checks the stages that you leave to it.
+- The Boss writes down how you like things, starts the agents, and checks the stages that you leave to it.
 - It can also find the work, such as the bugs in the mail from your users and in your error reports.
 - The work can start and go on without you, and it does not have to be code.
 - What needs you from Claude Code and from Codex is in one place, Review.
@@ -3402,7 +3411,7 @@ One thing comes to you at a time, with the point first and the work itself in fr
 
 Yes, and Codex can as well. Subagents help an agent with the task that you gave it, and then they are gone. You still give the task, and you still check the result.
 
-A Manager stays. It looks after a line of work for months, such as your app or your mail. It knows what you told it last week, starts the next job, checks it, and sends it back if it is wrong.
+The Boss stays. It looks after your work for months, and you can add a Manager for one part of it, such as your mail. It knows what you told it last week, starts the next job, checks it, and sends it back if it is wrong.
 
 ## If you use only one or two agents
 
@@ -3482,13 +3491,13 @@ No. Each Worker gets its own copy of your code from GitHub, so neither one write
 
 ## When the changes meet
 
-The two changes meet when they are merged into your code. If both changed the same lines, the second Worker to merge solves the conflict and checks again before it merges. You can also ask the Manager to try the result when both are in.
+The two changes meet when they are merged into your code. If both changed the same lines, the second Worker to merge solves the conflict and checks again before it merges. You can also ask The Boss to try the result when both are in.
 
 ## What to do
 
 If the two jobs share nothing, give out both now.
 
-Only your code is copied, so a database or an account is the same one for both Workers. If the jobs share something, such as one test database or the same screen, tell the Manager to let one wait:
+Only your code is copied, so a database or an account is the same one for both Workers. If the jobs share something, such as one test database or the same screen, tell The Boss to let one wait:
 
 > Add the export button after the new settings page is finished. Both change the same screen.
 
@@ -3539,10 +3548,10 @@ In some projects, a merge publishes by itself: the code goes in, and the website
 ## Choose what waits for you
 
 - **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. Permissions shows how to choose what it can reach.
-- **See each change before it goes in.** Tell your Manager: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
-- **If a merge publishes, tell your Manager.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**.
+- **See each change before it goes in.** Tell The Boss: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
+- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**.
 
-When you add the Coding package, the Manager asks what must always wait for you. That is a good time to say all this.
+When you add the Coding package, its Manager asks what must always wait for you. That is a good time to say all this.
 
 ---
 
@@ -3556,7 +3565,7 @@ Yes, Regular Staff is free. Your agents use the AI plan that you already have.
 
 Regular Staff works with the AI that you already pay for. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
 
-A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. A Manager does not do the work a second time: it reads short results, and the Worker does the long part. Costs and limits says more. If you sign in with an API key, you pay for each use instead of a plan.
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. The Boss does not do the work a second time: it reads short results, and the Worker does the long part. Costs and limits says more. If you sign in with an API key, you pay for each use instead of a plan.
 
 ## What to do
 
@@ -3634,7 +3643,7 @@ Address: https://regularstaff.com/docs/regular-staff-and-coding-apps
 
 With Regular Staff, you run more coding agents and watch less. Agents such as Claude Code and Codex find the work, do it and check each other, like a staff that builds your app with you. You say what you want, and go into the detail where you want to.
 
-One agent in a chat is easy. With ten, you go from chat to chat: read this one, answer that one, tell the third what comes next. The agents are fast, and you have become the slow part. A Manager takes that over.
+One agent in a chat is easy. With ten, you go from chat to chat: read this one, answer that one, tell the third what comes next. The agents are fast, and you have become the slow part. The Boss takes that over, and you can add a Manager for one app.
 
 ## A morning with a staff
 
@@ -3660,7 +3669,7 @@ Meanwhile, three other Workers did three other things. You saw one page and wrot
 
 | You want | What your staff does |
 | --- | --- |
-| Agents that run other agents | A Manager hands out the work, checks it and brings you what needs you. |
+| Agents that run other agents | The Boss or a Manager hands out the work, checks it and brings you what needs you. |
 | Many changes at once | Ten Workers, each on its own copy of your code. |
 | Work in the cloud | A cloud computer for one task, or a server for the whole staff. |
 | To try a change before you say yes | The changed app opens from a link, also on your phone. |
@@ -4084,7 +4093,7 @@ Address: https://regularstaff.com/docs/regular-staff-and-claude-desktop
 
 Regular Staff puts Claude to work as part of a staff. A Manager hands out the jobs, checks what comes back and learns how you like things. You keep your Claude plan, and stop being the one who holds ten chats together.
 
-Claude is good at the work. The part that is left for you is around it: start the next job, read the result, say again what you said last week. That is what a Manager is for.
+Claude is good at the work. The part that is left for you is around it: start the next job, read the result, say again what you said last week. That is what The Boss and your Managers are for.
 
 ## A delete button, done well
 
@@ -4206,20 +4215,20 @@ _Checked on 25 December 2026. What we say about Conductor comes from its [websit
 
 Address: https://regularstaff.com/docs/regular-staff-and-capy
 
-With Regular Staff, you run many agents at once and see only what needs you. A Manager hands out the work, checks it and brings you the few things that are yours to decide. Capy has an agent like this too, called a Captain. In Regular Staff, each job also has set steps from its start, and you choose who approves each one: you, the Manager, another agent or nobody.
+With Regular Staff, you run many agents at once and see only what needs you. The Boss hands out the work, checks it and brings you the few things that are yours to decide. Capy has an agent like this too, called a Captain. In Regular Staff, each job also has set steps from its start, and you choose who approves each one: you, the Manager, another agent or nobody.
 
 ## What Capy is known for, your staff does too
 
 | In Capy | In Regular Staff |
 | --- | --- |
-| [Captains](https://docs.capy.ai/captains) run other agents | Managers find the work, give it to Workers and check what comes back. |
+| [Captains](https://docs.capy.ai/captains) run other agents | The Boss finds the work, gives it to Workers and checks what comes back. Add Managers for parts that you want apart. |
 | A [cloud machine](https://docs.capy.ai/machines) for each thread | Say "run this in the cloud", and the task gets a computer of its own. |
 | A [preview](https://docs.capy.ai/machines#previews) of the app | Ask for a link, and use the changed app on your computer or phone before you approve it. |
 | [Failed checks](https://docs.capy.ai/pull-requests) and conflicts repaired | A Worker stays with its change until the checks on GitHub pass. |
 | An agent that [reviews](https://docs.capy.ai/review) the code | An agent that did not do the work can be the Reviewer of any step, also of the plan. |
 | [Cloud phones](https://docs.capy.ai/cloud-phones) to test an app | An agent taps through your app on a simulated iPhone or Android phone, and repairs what it finds. |
 | [Automations](https://docs.capy.ai/automations) that start work | Work starts at a set time, or when a script sees that something happened. |
-| Rules that a Captain keeps | Your Manager writes down what you tell it, and Self-improving staff can pass it on to every new Worker. |
+| Rules that a Captain keeps | The Boss writes down what you tell it, and Self-improving staff can pass it on to every new Worker. |
 
 ## A certificate for your students
 
@@ -4617,8 +4626,8 @@ Find your word here. The words are in groups, and the first group has the things
 
 ## Who does the work
 
-- **The Boss.** Your first Manager and your main one, the Manager of the Managers. It finds the right place for your work. See The Boss.
-- **Manager.** An agent that looks after one line of work. See Managers.
+- **The Boss.** The agent that you tell what you want. It can run all your Workers, and your Managers if you have some. See The Boss.
+- **Manager.** An agent that you can add for one line of work, with its own memory of what you like. See Managers.
 - **Worker.** An agent that does one piece of work. See Workers.
 
 ## One piece of work

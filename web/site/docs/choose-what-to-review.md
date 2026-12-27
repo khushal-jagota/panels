@@ -53,7 +53,7 @@ If something is wrong, press **Send back**. Say what you saw and what you want t
 
 ## Change it at any time
 
-The easy way is to tell the Manager, in your own words:
+The easy way is to tell The Boss or the Manager, in your own words:
 
 > For screens, show me the plan and the finished screen. Check small fixes yourself. Always ask me before you change stored data.
 

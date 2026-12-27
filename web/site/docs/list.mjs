@@ -59,7 +59,7 @@ export const SEARCH_TITLES = {
   "Your first piece of work": "Give your first task to an AI agent",
   "Who does what": "How to run many AI agents without managing each one",
   "The Boss": "The Boss: the AI agent that runs your other agents",
-  "Managers": "AI agents that manage your other agents",
+  "Managers": "Give one kind of work its own AI Manager",
   "The page of a Manager": "See what your AI agents are doing on one page",
   "Workers": "Workers: one AI agent for each task",
   "The look of your staff": "Give each AI agent its own look",

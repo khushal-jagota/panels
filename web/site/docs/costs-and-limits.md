@@ -13,7 +13,7 @@ A piece of work uses about as much as it does in any other app that runs the sam
 
 More agents do not mean that the same work is done more than once. Different agents are for different things:
 
-- **A Manager does not write the code.** It reads a plan or a result, which is short, and says yes or sends it back. The long work, such as reading and changing your code, happens one time, in the Worker.
+- **The Boss does not write the code,** and a Manager does not either. It reads a plan or a result, which is short, and says yes or sends it back. The long work, such as reading and changing your code, happens one time, in the Worker.
 - **A Worker has only its own job.** Its chat stays about that one thing. In one long chat for everything, the agent takes all the earlier work along with each new step.
 - **Each one can have the model that fits.** Give the strong model to the hard work, and a smaller one to the rest.
 - **A mistake is found early.** To correct a plan takes a few lines. To build the wrong thing and build it again takes much more.

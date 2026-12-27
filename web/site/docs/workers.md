@@ -9,11 +9,11 @@ You set up nothing. [[The Boss]] or a [[Managers|Manager]] starts the Worker, an
 
 ## How it works
 
-Say you ask for this: "Let people reset their password from the app." A Manager starts a Worker for it.
+Say you ask for this: "Let people reset their password from the app." The Boss starts a Worker for it.
 
 The job is written down as a [[Tickets|Ticket]], and it is cut into [[Stages|stages]]. A stage ends with something that you can judge. The type of the Worker sets the stages. A Coder, for example, says what it will change before it writes code.
 
-Each stage can have a [[Reviewers|Reviewer]]: you, The Boss or the Manager. You choose the stages that come to you, and a Manager takes the others. So your time goes to the moments where your word counts.
+Each stage can have a [[Reviewers|Reviewer]]: you, The Boss or the Manager. You choose the stages that come to you, and The Boss or a Manager takes the others. So your time goes to the moments where your word counts.
 
 In this example, you are the Reviewer of the plan and of the finished change. You read the plan and say yes. The Worker builds the change, checks it and shows you the result.
 
