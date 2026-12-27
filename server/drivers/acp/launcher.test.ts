@@ -239,6 +239,10 @@ test('a Chief launch carrying a Ticket is supervised by its conversation, withou
       },
     },
   });
+  vi.mocked(WorkerScratch.create).mockResolvedValueOnce({
+    environment: {},
+    close: async () => {},
+  } as never);
   const chief = {
     ...resolved,
     conversation_id: 'chief-conversation',
@@ -263,7 +267,10 @@ test('a Chief launch carrying a Ticket is supervised by its conversation, withou
       chief,
     );
     expect(order).toEqual(['record', 'spawn', 'custody']);
-    expect(WorkerScratch.create).not.toHaveBeenCalled();
+    expect(WorkerScratch.create).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ owner: 'chief-conversation' }),
+    );
   } finally {
     await launcher.stop();
     await runtime.close();

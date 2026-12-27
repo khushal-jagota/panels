@@ -24,7 +24,8 @@ final class ConnectionsTests: XCTestCase {
             result: { _ in
                 let state = await answers.next()
                 if state == "silent" { throw URLError(.timedOut) }
-                return .init(attemptId: "a1", state: state, accountId: account)
+                let words = state.split(separator: ":", maxSplits: 1).map(String.init)
+                return .init(attemptId: "a1", state: words[0], accountId: account, message: words.count > 1 ? words[1] : nil)
             },
             saveKey: { _ in throw URLError(.badServerResponse) })
         home.ways = { _ in ["github", "key"] }
@@ -60,6 +61,7 @@ final class ConnectionsTests: XCTestCase {
         // A card in Review or the sidebar can open before the list of services is here.
         let github = ConnectRequest(service: "github", name: "GitHub")
         for (results, problem) in [(["waiting", "connected"], String?.none), (["waiting", "timed_out"], ConnectRun.outOfTime), (["failed"], ConnectRun.notFinished),
+                                   (["timed_out:The code ran out."], "The code ran out."), (["not_approved"], ConnectRun.notApproved),
                                    (["waiting", "silent"], ConnectRun.outOfTime)] {
             let run = run(github, results: results)
             XCTAssertEqual(run.phase, .loading)
@@ -73,6 +75,18 @@ final class ConnectionsTests: XCTestCase {
         run.use(.key)
         await wait.value
         XCTAssertNil(run.problem); XCTAssertNotEqual(run.phase, .done)
+    }
+
+    // Risk: a person ends the logins of their own terminals and does not know it, or reads it about another service.
+    func testOnlyAGitHubCodeAsksAboutEveryMachine() {
+        let question = { (service: String, authType: String) in
+            ConnectionAccount(accountId: "a", service: service, serviceName: service, name: nil, authType: authType, permission: "changes",
+                              state: "active", stoppedAt: nil, scripts: []).disconnectQuestion
+        }
+        XCTAssertEqual(question("github", "short_code"), "Disconnect GitHub on every machine? This can also sign out gh in your own terminals.")
+        for (service, authType) in [("github", "api_key"), ("gmail", "oauth2")] {
+            XCTAssertEqual(question(service, authType), "Disconnect for every agent?")
+        }
     }
 
     private static func account(_ id: String, _ name: String, authType: String = "oauth2") -> ConnectionAccount {

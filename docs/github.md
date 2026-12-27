@@ -45,9 +45,13 @@ Regular Staff cannot check these:
 
 ## Sign-in and disconnect
 
-The home runs `gh` to get a short code, and the connect sheet shows it. The home follows the sign-in itself, so the person can close the app. A key works too. The home asks for a login without an end, because it cannot renew one. If GitHub gives a login that ends, the sign-in stops and says so. If `gh` is missing, the home [installs it](conversations.md#install-an-agent). A machine installs it at its first GitHub request.
+The home runs `gh` to get a short code, and the connect sheet shows it. The home follows the sign-in itself, so the person can close the app. A key works too. The home asks for a login without an end, because it cannot renew one. If GitHub gives a login that ends, the sign-in stops and says so. A code that ran out says so, and the person gets a new one. If `gh` is missing, the home [installs it](conversations.md#install-an-agent). A machine installs it at its first GitHub request.
 
-A disconnect stops all access at once. The home then asks GitHub to end the login, and Settings says so if GitHub does not confirm. A transfer that already runs can finish.
+A connection is one login. A sign-in at the home counts on every machine, and a disconnect stops the access on every machine at once. A transfer that already runs can finish.
+
+After a disconnect, the home asks GitHub to end the login from the short code. GitHub can then also end the `gh` logins in the person's own terminals, because they belong to the same program, "GitHub CLI". GitHub does not document this. The question before the disconnect says it. If GitHub does not confirm the end, Settings says so and links to the page where the person can remove "GitHub CLI", which can have the same effect. A key is the person's own, so the home does not end it.
+
+A new sign-in to the same account sends no such request for the old login, because that can end the new one too. The old login leaves the home, but it can stay valid at GitHub.
 
 ## Work that waits
 
