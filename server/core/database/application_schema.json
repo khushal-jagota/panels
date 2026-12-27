@@ -218,7 +218,6 @@
     "CREATE INDEX executor_commands_machine_sequence ON executor_commands(machine_id,command_sequence)",
     "CREATE INDEX executor_commands_machine_waits ON executor_commands(machine_id,command_sequence) WHERE state IN ('waiting','delivered')",
     "CREATE INDEX executor_commands_open ON executor_commands(executor_incarnation,command_sequence) WHERE state IN ('waiting','delivered')",
-    "CREATE INDEX executor_commands_prompts_and_cancels ON executor_commands(operation,conversation_id,turn_number) WHERE operation IN ('write_prompt','cancel_running_turn')",
     "CREATE INDEX executor_incarnations_machine ON executor_incarnations(machine_id,executor_incarnation)",
     "CREATE INDEX idx_conversation_events_answer_operation_id ON conversation_events(conversation_id,json_extract(payload,'$.operation_id'),sequence) WHERE kind IN ('permission_answered','user_input_answered')",
     "CREATE INDEX idx_conversation_events_kind_recipient ON conversation_events(kind, json_extract(payload,'$.recipient.kind'), json_extract(payload,'$.recipient.id'))",
@@ -392,5 +391,5 @@
     "CREATE TRIGGER ticket_search_update_recap AFTER UPDATE OF recap ON tickets\n        WHEN old.recap IS NOT new.recap BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+1 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+1,new.recap FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END",
     "CREATE TRIGGER ticket_search_update_title AFTER UPDATE OF title ON tickets\n        WHEN old.title IS NOT new.title BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+0 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+0,new.title FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END"
   ],
-  "alembicRevision": "ts_20270223_prompt_and_cancel_index"
+  "alembicRevision": "ts_20270222_button_presses"
 }

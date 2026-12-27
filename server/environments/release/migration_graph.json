@@ -441,9 +441,6 @@
     "ts_20270222_button_presses": [
       "ts_20270220_command_approvals"
     ],
-    "ts_20270223_prompt_and_cancel_index": [
-      "ts_20270222_button_presses"
-    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],
