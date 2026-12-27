@@ -1,8 +1,11 @@
 <script lang="ts">
   /** The words of one part, which a person changes where they stand. */
+  import { isTextPicture } from "../../lib/conversation/messageParts";
+  import { withEveryPicture, wordsBetweenPictures } from "../../lib/pictureText";
   import type { PartPath } from "../../lib/proposalCard/partEdit";
   import ErrorLine from "../ErrorLine.svelte";
   import InlineEdit from "../InlineEdit.svelte";
+  import TextWithPictures from "../TextWithPictures.svelte";
   import type { PartEditor } from "./context";
 
   let { edit, path, value, label, options, markdown = false, multiline = false, copy = "" }: {
@@ -18,6 +21,13 @@
     copy?: string;
   } = $props();
   const draft = $derived(edit.draft([...path, copy].join(".")));
+
+  /** Pictures stand in their row. Those before and after the words never come into the editor. */
+  const text = $derived(wordsBetweenPictures(value, isTextPicture));
+  function saveWords(raw: string, replaced: string): Promise<unknown> {
+    const { before, after } = text;
+    return edit.save(path, before + withEveryPicture(raw, replaced, isTextPicture) + after, before + replaced + after);
+  }
 
   async function choose(select: HTMLSelectElement): Promise<void> {
     draft.saving = true;
@@ -39,8 +49,12 @@
       {#each options as option (option)}<option>{option}</option>{/each}
     </select>
     {#if draft.error}<ErrorLine error={draft.error} />{/if}
+  {:else if multiline}
+    <TextWithPictures text={value}>
+      {#snippet words()}<InlineEdit value={text.words} {draft} {markdown} multiline ariaLabel={label} placeholder="–" standsApart={isTextPicture} onSave={saveWords} />{/snippet}
+    </TextWithPictures>
   {:else}
-    <InlineEdit {value} {draft} {markdown} {multiline} ariaLabel={label} placeholder="–" onSave={(raw, replaced) => edit.save(path, raw, replaced)} />
+    <InlineEdit {value} {draft} {markdown} ariaLabel={label} placeholder="–" standsApart={() => false} onSave={(raw, replaced) => edit.save(path, raw, replaced)} />
   {/if}
 </div>
 

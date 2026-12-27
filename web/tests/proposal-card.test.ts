@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { cardRows, type CardValues, type ProposalCard, type ProposalPart } from "../src/lib/proposalCard/layout";
 import { shownAt, withPart, type PartPath } from "../src/lib/proposalCard/partEdit";
+import { withEveryPicture, wordsBetweenPictures } from "../src/lib/pictureText";
 import { fillDesign } from "../src/lib/proposalCard/design";
 import { frameLink, pressedAction } from "../src/lib/proposalCard/frame";
 import { drop } from "../src/lib/settings/proposalEdits";
@@ -94,5 +95,15 @@ describe("a card", () => {
     expect(edited(["flats", 1, "name"], "Paris")).toBe(editable_text.replace("Rome", "Paris"));
     expect(edited(["flats", 0, "rent"], "")).toBe(editable_text.replace("rent\n9", "rent\n"));
     expect([["cost"], ["rows", 0, 1], ["flats", 1, "name"], ["flats", 2, "name"]].map((path) => shownAt(finished, path))).toEqual(["$1,250", "x | y", "Rome", ""]);
+
+    // Risk: an edit of the words loses or rewrites a picture that stands in the row beside them.
+    const isPicture = (address: string) => address.endsWith(".png");
+    const [top, middle, last] = ["![A](<a b.png>)", "![B](b.png \"View\")", "![C](c.png) ![D](d.png)\n\n![E](e.png)\n"];
+    const cut = wordsBetweenPictures(`${top}\n\nOne\n\n${middle}\n\nTwo\n${last}`, isPicture);
+    expect(cut).toEqual({ before: `${top}\n\n`, words: `One\n\n${middle}\n\nTwo`, after: `\n${last}` });
+    expect(wordsBetweenPictures("One\n\n![Page](a.html)", isPicture).words).toBe("One\n\n![Page](a.html)");
+    expect(wordsBetweenPictures("One\n\n    ![Code](a.png)", isPicture).after).toBe("");
+    expect(withEveryPicture(`New ${middle}`, cut.words, isPicture)).toBe(`New ${middle}`);
+    expect(withEveryPicture("New", cut.words, isPicture)).toBe(`New\n\n${middle}`);
   });
 });
