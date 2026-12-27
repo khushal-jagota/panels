@@ -53,8 +53,16 @@ export async function stage_matches(
   if (beforeCheckpoint) {
     // Our FULL checkpoint can change the main file, but cannot change its identity or reset the log.
     if (identity !== beforeCheckpoint.identity || salt !== beforeCheckpoint.salt) return false;
+    // Without a log, our checkpoint had nothing to write, so any change came from another process.
+    if (salt === undefined && version !== beforeCheckpoint.version) return false;
   }
-  if (mark.version === (beforeCheckpoint?.version ?? version)) return true;
+  if (mark.version === (beforeCheckpoint?.version ?? version)) {
+    // The main file is as it was at the copy, so the current log holds every later change. Follow
+    // that log, because a checkpoint during shutdown can change the main file.
+    if (!beforeCheckpoint && salt !== undefined && salt !== mark.salt)
+      await fs.writeFile(path, JSON.stringify({ ...mark, salt }));
+    return true;
+  }
   if (salt === undefined || mark.salt !== salt) return false;
   // A reader of a fully checkpointed database cannot pin this generation through shutdown.
   return beforeCheckpoint !== undefined || walHasUncheckpointedFrames(source);

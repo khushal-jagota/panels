@@ -141,6 +141,23 @@ test('a staged copy shrinks to the stopped database, and logins and the memory c
   writeFileSync(join(folder, 'memory/copy/database.dump'), 'saved');
   writeFileSync(join(folder, 'memory/state.json'), JSON.stringify({ database_password: 'secret' }));
   const db = new BetterSqlite3(database);
+  // A copy made on an empty log follows the log that starts after it, so a checkpoint during
+  // shutdown is no gap.
+  const serving = new BetterSqlite3(database);
+  serving.pragma('wal_checkpoint(TRUNCATE)');
+  const quiet = await stage_database_copy(database, backups);
+  serving.exec("UPDATE rows SET tag='after the copy' WHERE id=2");
+  const held = holdDatabaseSnapshot(database);
+  expect(await stage_matches(database, join(quiet, 'database.sqlite'))).toBe(true);
+  serving.pragma('wal_checkpoint(PASSIVE)');
+  serving.exec("UPDATE rows SET tag='in the shutdown' WHERE id=2");
+  serving.close();
+  held.release();
+  const followed = await create_database_backup(database, backups, 'f'.repeat(40), {
+    staged_copy: quiet,
+  });
+  held.close();
+  expect(bytes(join(followed, 'database.sqlite'))).toBe(bytes(database));
   const hold = holdDatabaseSnapshot(database);
   const staged = await stage_database_copy(database, backups);
   const previousSize = statSync(join(staged, 'database.sqlite')).size;
