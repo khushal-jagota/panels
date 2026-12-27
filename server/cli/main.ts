@@ -2,6 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import type { Writable } from 'node:stream';
+import { with_kept_identity } from '../agent_identity/kept_identity.ts';
 import { create_commands } from './commands.ts';
 import type { CommandResult, Invocation } from './contracts.ts';
 import { CliFailure, MissingResponseValue } from './errors.ts';
@@ -13,6 +14,7 @@ export async function run(
   stdin?: () => Promise<Buffer>,
   write_stderr?: Invocation['write_stderr'],
 ): Promise<CommandResult> {
+  environment = with_kept_identity(environment);
   const stdin_is_terminal = stdin === undefined && process.stdin.isTTY === true;
   stdin ??= async () => {
     const chunks: Buffer[] = [];

@@ -11,7 +11,6 @@
   import { proposalContentIdentity } from "../../../lib/review/proposalState";
   import { ticketSection } from "../../../lib/ticketSection";
   import BriefConfiguration from "../../BriefConfiguration.svelte";
-  import DraftMessage from "../../drafts/DraftMessage.svelte";
   import ProposalCard from "../../proposalCard/ProposalCard.svelte";
   import ResourceState from "../../ResourceState.svelte";
   import WorkerProposalCard from "../../WorkerProposalCard.svelte";
@@ -33,7 +32,7 @@
   <ResourceState shape="block" error={filed.error} loading={filed.isLoading} hasData={card !== undefined} loadingText="Loading proposal...">
     {#if card}
       {#key card.structure}
-        {#if filed.data?.draft}<DraftMessage {ticketId} draftId={filed.data.draft} {card} settled={!waiting} />{:else}<ProposalCard {card} />{/if}
+        <ProposalCard {card} />
       {/key}
       {#if missing.length}
         <p class="page-meta missing" data-files-without-copy>No copy was kept of {missing.join(", ")}. The file can be different now, so it has no link here.</p>

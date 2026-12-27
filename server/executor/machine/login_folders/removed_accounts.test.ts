@@ -9,6 +9,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -317,21 +318,59 @@ async function a_process_that_holds_the_login() {
   writeFileSync(join(m.root, 'of-the-person'), OF_THE_PERSON);
   symlinkSync(join(m.root, 'of-the-person'), join(at[1]!, 'auth.json'));
   const processes: ChildProcess[] = [];
-  for (const [index, folder] of at.entries()) {
-    const script = `${index === 0 ? 'trap "" TERM; ' : ''}echo ready; exec /bin/sleep 600`;
-    // The last number belongs to the Hermes of the person now.
-    const HERMES_HOME = index === 2 ? join(m.root, '.hermes') : folder;
-    const child = spawn('/bin/sh', ['-c', script], {
+  const process_in = async (folder: string, HERMES_HOME = folder, first_command = '') => {
+    mkdirSync(folder, { recursive: true });
+    const child = spawn('/bin/sh', ['-c', `${first_command}echo ready; exec /bin/sleep 600`], {
       env: { HERMES_HOME },
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     onTestFinished(() => void child.kill('SIGKILL'));
     await once(child.stdout, 'data');
     writeFileSync(join(folder, 'gateway.pid'), JSON.stringify({ pid: child.pid }));
-    processes.push(child);
-  }
-  for (const id of ids) m.removed.add(`hermes_agent/${id}`);
+    return child;
+  };
+  const home_of_the_person = join(m.root, '.hermes');
+  for (const [index, folder] of at.entries())
+    // The last number belongs to the Hermes of the person now.
+    processes.push(
+      await process_in(
+        folder,
+        index === 2 ? home_of_the_person : folder,
+        index === 0 ? 'trap "" TERM; ' : '',
+      ),
+    );
   const ended = () => processes.map(({ signalCode }) => signalCode);
+  // A conversation has a home and a process of its own. The person has the one of the first account.
+  const chat = join(at[0]!, 'regular-staff-chats/t_one/chat');
+  const chat_process = await process_in(chat);
+  symlinkSync(join(m.root, 'of-the-person'), join(chat, 'auth.json'));
+  const first = join(m.paths.root, 'agent-chats/hermes_agent/t_one/chat');
+  const first_process = await process_in(first);
+  const person = await process_in(home_of_the_person);
+  // An update of Hermes in a conversation, and one in an added account.
+  const start_file = (name: string) => join(home_of_the_person, 'hermes-agent/.hermes/bin', name);
+  const python = (home: string) => `#!/bin/sh\nexec ${home}/tools/python/bin/python3 "$@"\n`;
+  for (const folder of ['tools', 'hermes-agent/.hermes/bin'])
+    mkdirSync(join(home_of_the_person, folder), { recursive: true });
+  for (const [name, home] of [
+    ['hermes', first],
+    ['hermes-acp', at[1]!],
+  ] as const) {
+    symlinkSync(join(home_of_the_person, 'tools'), join(home, 'tools'));
+    writeFileSync(start_file(name), python(home), { mode: 0o755 });
+  }
+  const operation = 'sign_out';
+  const first_account = { backend_key: 'hermes_agent', account_id: 'hermes_agent', operation };
+  await (await m.catalog.backend_result(operation, first_account as never)).close();
+  expect([first_process, chat_process, person].map(({ signalCode }) => signalCode)).toEqual([
+    'SIGTERM',
+    null,
+    null,
+  ]);
+  expect(readFileSync(start_file('hermes'), 'utf8')).toBe(python(home_of_the_person));
+  expect(statSync(start_file('hermes')).mode & 0o777).toBe(0o755);
+  rmSync(join(m.root, 'calls'), { force: true });
+  for (const id of ids) m.removed.add(`hermes_agent/${id}`);
   await m.minute();
   expect(ended()).toEqual([null, 'SIGTERM', null]);
   expect(at.map((folder) => existsSync(folder))).toEqual([true, false, false]);
@@ -340,6 +379,9 @@ async function a_process_that_holds_the_login() {
   expect(at.map((folder) => existsSync(folder))).toEqual([false, false, false]);
   expect(ended()).toEqual(['SIGKILL', 'SIGTERM', null]);
   expect(m.signed_out()).toEqual([at[2], at[0]]);
+  expect(readFileSync(start_file('hermes-acp'), 'utf8')).toBe(python(home_of_the_person));
+  expect([chat_process, person].map(({ signalCode }) => signalCode)).toEqual(['SIGTERM', null]);
+  expect(readFileSync(join(m.root, 'of-the-person'), 'utf8')).toBe(OF_THE_PERSON);
 }
 
 async function a_sign_out_that_fails() {
