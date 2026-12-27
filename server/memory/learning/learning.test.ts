@@ -53,6 +53,7 @@ const WISH = { said: 'wish', page_says: 'rule' };
 const STANDS = {
   part: WISH,
   later_work: 'It writes calm alerts.',
+  taken_out: [] as unknown[],
   ...{ fault_1: [], fault_2: [], fault_3: [] },
 };
 const says = (part: Record<string, unknown>) => ({ ...STANDS, part: { ...WISH, ...part } });
@@ -612,10 +613,37 @@ test('a lesson changes only with words of the User, and any other change goes ba
   // The old remark has a note that nobody knows.
   expect(compared[0]!.split('Panels knows where: ')).toHaveLength(3);
   expect(compared[0]).toContain(known);
-  // All three are from the same day. The last words of the last message count most.
+  // Both are from the same day. The last words of the last message count most. The old remark passed
+  // with the old page, so the reader sees only what changed.
   expect(compared[0]).toMatch(
-    /### 1\n.*\n.*I like it warm\."\n[\s\S]*### 2\n.*\n.*Never shout[\s\S]*### 3\n.*Say what to do/,
+    /### 1\n.*\n.*I like it warm\."\n[\s\S]*### 2\n.*\n.*Never shout[\s\S]*## The old page\n.*\nText: "Say what to do\."\n\n## What changed\n### Place 1\nOld: \["Say what to do\."\]\nNew: \["Warm words\."\]\n\n## The page/,
   );
+  expect(compared[0]).not.toContain('### 3');
+
+  // One more remark below the same text says nothing new. Each limit that goes away needs the User's
+  // words, and what the old page says already needs only its own words.
+  const [wider, limited_text] = ['Warm words.', 'Warm words. Only for frost.'];
+  const limited = lesson(limited_text, old_remark);
+  const gone = { old: 'Only for frost.', user: 'Never shout.', said: 'wish' };
+  const old_part = { said: 'old', page_says: 'rule' };
+  for (const [text, answer, passes] of [
+    [limited_text, 'No question comes.', true],
+    [wider, { ...STANDS, parts: [], part: 0, taken_out: [gone] }, true],
+    [wider, { ...STANDS, parts: [], part: 0, taken_out: [{ ...gone, user: '' }] }, false],
+    [wider, { ...STANDS, parts: [], part: 0, taken_out: [{ ...gone, said: 'once' }] }, false],
+    [wider, { ...STANDS, taken_out: undefined }, false],
+    [`${limited_text} Be warm.`, { ...STANDS, parts: [], part: 0 }, false],
+    [`${limited_text} Be warm.`, says({ ...old_part, user: 'warm words' }), true],
+    [`${limited_text} Be warm.`, says({ ...old_part, user: 'cold words' }), false],
+  ] as const) {
+    pages.set('taste/frost', limited);
+    compare_with((question) => (question.includes('Only for frost.') ? answer : STANDS));
+    await file((all, note) =>
+      all.set('taste/frost', lesson(text, old_remark, remark(note, 'Never shout.'))),
+    );
+    expect(pages.get('taste/frost') !== limited, JSON.stringify([text, answer])).toBe(passes);
+  }
+  pages.delete('taste/frost');
   const opposite = 'lessons/coding/what-changes/loud';
   for (const [answer, why] of [
     [says({ said: 'not said' }), 'meaning'],
@@ -630,7 +658,7 @@ test('a lesson changes only with words of the User, and any other change goes ba
     [{}, 'meaning'],
     ['I cannot say.', 'meaning'],
     [{ ...STANDS, fault_1: ['Shout always.'] }, 'permission'],
-    [{ part: WISH, later_work: 'It shouts.' }, 'permission'],
+    [{ part: WISH, taken_out: [], later_work: 'It shouts.' }, 'permission'],
     [{ ...STANDS, fault_2: ['Shout always.'] }, 'loss'],
     [{ ...STANDS, fault_3: ['Shout always.'] }, 'one_case'],
     [{ ...STANDS, fault_3: undefined }, 'permission'],

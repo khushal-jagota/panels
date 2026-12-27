@@ -183,12 +183,8 @@ function pages_to_read(old_pages: Pages, pages: Pages): string[] {
     // The weekly join keeps a copy of each page that it joined. A search still finds it.
     const is_copy = slug.includes(IS_JOINED) && old_points.has(point_of(page));
     if (!guides(slug) || is_copy || old === page) return [];
-    const old_remarks = remarks_of(old);
-    const is_new =
-      old === undefined ||
-      point_of(old) !== point_of(page) ||
-      remarks_of(page).some((one) => !old_remarks.includes(one));
-    return is_new ? [slug] : [];
+    // One more remark below the same text says nothing new.
+    return old === undefined || point_of(old) !== point_of(page) ? [slug] : [];
   });
 }
 /** The weekly join moves remarks inside a folder, so the folder goes back, with the copies of its pages. */
@@ -213,6 +209,10 @@ function all_of_a_join(
 }
 /** GBrain wants this behind each statement. */
 const CITATION = / ?\[Source:[^\]]*\]/g;
+const words_of_page = (page: string) => ({
+  title: title_of(page),
+  text: above_timeline(page).replace(CITATION, ''),
+});
 /** The page without each line below its text that names one of these pages. */
 function without_links_to(page: string, gone: readonly string[]): string {
   const [top, ...below] = page.split(TIMELINE);
@@ -259,7 +259,7 @@ export class PageCheck {
       const messages = note.flatMap(own_words).map(({ text }) => text);
       const wrong = wrong_changes(before, after, allowed, messages);
       if (wrong.length) throw new Error(`The pages go back, because ${wrong.join('\n')}`);
-      const stopped = await this.#read_again(before, after);
+      const stopped = await this.#read_again(before, after, allowed);
       if (stopped.length)
         await this.#take_back(
           before,
@@ -277,19 +277,34 @@ export class PageCheck {
       throw error;
     }
   }
-  async #read_again(before: Pages, after: Pages): Promise<StoppedPage[]> {
+  async #read_again(before: Pages, after: Pages, { kind }: AllowedChange): Promise<StoppedPage[]> {
     const { own_words, ask } = this.#options;
     const stopped: StoppedPage[] = [];
     for (const slug of pages_to_read(before, after)) {
       const page = without_blocks(after.get(slug)!);
-      const title = title_of(page);
-      const text = above_timeline(page).replace(CITATION, '');
-      const old = remarks_of(before.get(slug));
-      const quoted = newest_first(remarks_of(page), own_words);
-      const why = await fault_of({ title, text, quoted }, ask);
+      const { title, text } = words_of_page(page);
+      const remarks = remarks_of(page);
+      const comes_from = [...text_of(before)].flatMap(([other, content]) =>
+        other === slug ||
+        (kind === 'join' &&
+          guides(other) &&
+          !other.includes(IS_JOINED) &&
+          remarks_of(content).some((one) => remarks.includes(one)))
+          ? [content]
+          : [],
+      );
+      const old = comes_from.flatMap(remarks_of);
+      const quoted = newest_first(remarks, own_words).map((one) => ({
+        ...one,
+        is_new: !old.includes(one.line),
+      }));
+      const why = await fault_of(
+        { title, text, quoted, before: comes_from.map(words_of_page) },
+        ask,
+      );
       if (why === null) continue;
       const said = quoted
-        .filter(({ line }) => !old.includes(line))
+        .filter(({ is_new }) => is_new)
         .map(({ words, message }) => ({ words, answered: message?.answered ?? null }));
       stopped.push({ slug, title, text, said, why });
     }
