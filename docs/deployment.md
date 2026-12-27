@@ -23,6 +23,14 @@ Before merge, [release prep](../scripts/release-prep/README.md#check-the-selecte
 
 The publisher also checks the committed [iOS review](ios-compatibility.md). GitHub Releases keeps the archives, manifest and evidence permanently. The desktop release stays GitHub's latest release. Machine compatibility checks use [retained baseline archives](../ops/machine-release-baselines.md).
 
+## Daily checks
+
+On staging pull requests, the merged-tree job checks types and approval for test limits. The server and web jobs still count cases before and after the tests. Each passing suite records its inputs for two days.
+
+After a merge, the job summary links to the passing run if the latest pull request run from this repository passed with the same tree, parents, runner image, Node and npm. The server also requires the same released database history and machine protocol baseline. Missing or different evidence runs the suite. Production startup runs independently.
+
+Nightly checks run the server on both supported test runtimes, the web and browser suites, and the native Linux and Mac checks. GitHub reads schedules from the default branch. The native jobs use one staging commit. A successful scheduled run for the same staging and main commits covers both platforms until its record expires in 30 days. Manual checks always run.
+
 ## What a release is
 
 The archives and a manifest hold the server, the built screens, the Node runtime and the machine code for each system. Installation runs no package installer and no source build. They also hold the programs of [the memory](memory.md#how-a-release-gets-the-programs).
