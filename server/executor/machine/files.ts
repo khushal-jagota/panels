@@ -74,7 +74,9 @@ export class FilesService {
       if ('error' in message) request?.reject(worker_error(message.error));
       else request?.resolve(message.value);
     });
-    worker.on('error', (error) => this.seal(error));
+    worker.on('error', (error) =>
+      this.seal(error instanceof Error ? error : new Error(String(error))),
+    );
     worker.on('exit', (code) => {
       if (this.pending.size !== 0 || !this.closed)
         this.seal(new Error(`Executor files worker exited (${code}).`));

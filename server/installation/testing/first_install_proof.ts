@@ -13,7 +13,7 @@ import {
 } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ChildProcesses, OneShotChildren } from '../../lifecycle/owned_processes.ts';
@@ -422,6 +422,16 @@ try {
   if (!historical_api) assert.match(command, / && curl /);
   const private_input = join(base, 'join-credential');
   await writeFile(private_input, credential + '\n', { flag: 'wx', mode: 0o600 });
+  // Only the predecessor needs the original host Node. Fresh Linux joins must work without it.
+  const join_environment =
+    system !== 'linux'
+      ? environment
+      : qualifying
+        ? {
+            ...environment,
+            PATH: dirname(process.env.PREVIOUS_LINUX_NODE!) + ':' + environment.PATH,
+          }
+        : no_node_environment;
   join_attempted = true;
   try {
     await run(
@@ -437,7 +447,7 @@ try {
           ' < "$FIRST_INSTALL_CREDENTIAL"',
       ],
       {
-        ...environment,
+        ...join_environment,
         ...(historical_api ? { GH_TOKEN: process.env.GH_TOKEN } : {}),
         FIRST_INSTALL_CREDENTIAL: private_input,
       },
@@ -487,7 +497,9 @@ try {
             '--value',
           ])
         : await run('process-' + job, ['/bin/launchctl', 'print', `${domain}/${job}`]);
-    const pid = Number(system === 'linux' ? result.trim() : result.match(/\bpid = (\d+)/)?.[1]);
+    const pid: number = Number(
+      system === 'linux' ? result.trim() : result.match(/\bpid = (\d+)/)?.[1],
+    );
     assert.ok(Number.isSafeInteger(pid) && pid > 0, 'Every program needs a running native job');
     pids.push(pid);
   }
