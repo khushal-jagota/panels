@@ -133,6 +133,7 @@ struct ReviewQueueCounts: Codable, Equatable, Sendable {
 /// The entry supplies the heading and destination once for every card on the page.
 struct ReviewQueueEntry: Decodable, Equatable, Sendable {
     let cards: [ReviewItem]
+    private(set) var needsHomeUpdate = false
 
     private enum Keys: String, CodingKey {
         case id, kind, title, recap, cards, identity, sequence, field, skipped
@@ -143,6 +144,12 @@ struct ReviewQueueEntry: Decodable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let entry = try decoder.container(keyedBy: Keys.self)
+        guard entry.contains(.cards) else {
+            // A waiting entry from an older home cannot be shown as an empty page.
+            needsHomeUpdate = true
+            cards = []
+            return
+        }
         let ticket = try entry.decode(String.self, forKey: .kind) == "ticket"
         let ownerKind = ticket ? "ticket" : try entry.decode(String.self, forKey: .ownerKind)
         let ownerID = try entry.decode(String.self, forKey: ticket ? .id : .ownerID)
@@ -215,9 +222,14 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
         try JSONDecoder().decode(ReviewQueueResponse.self, from: data)
     }
 
+    var unavailableReason: String? {
+        if entries.contains(where: \.needsHomeUpdate) { return "Update the home to use Review on this iPhone." }
+        return available ? nil : "Review can’t load right now."
+    }
+
     /// Return nil for an unavailable queue so the phone does not falsely show All clear.
     func reviewResponse(current: Bool) -> ReviewResponse? {
-        guard available else { return nil }
+        guard unavailableReason == nil else { return nil }
         let items = entries.flatMap(\.cards)
         let ticketsWithOtherParts = Set(items.filter { !$0.isProposal }.compactMap(\.owningTicketID))
         return ReviewResponse(items: items,

@@ -350,6 +350,15 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(review.reviewBadge(count: 2, pendingDecisionTickets: ["t_1"]), 2)
         XCTAssertEqual(review.reviewBadge(count: 2, pendingDecisionTickets: ["t_other"]), 1)
 
+        // A home with waiting work but no per-item cards must never say All clear.
+        let olderData = Data(#"{"available":true,"entries":[{"kind":"ticket","id":"a","title":"Pier","messages":[],"proposal":{"field":"plan"}}]}"#.utf8)
+        let older = try ReviewQueueResponse.decode(olderData)
+        XCTAssertNil(older.reviewResponse(current: true))
+        XCTAssertEqual(older.unavailableReason, "Update the home to use Review on this iPhone.")
+        let clear = try ReviewQueueResponse.decode(Data(#"{"available":true,"entries":[]}"#.utf8))
+        XCTAssertNil(clear.unavailableReason)
+        XCTAssertNotNil(clear.reviewResponse(current: true))
+
         let unavailableData = try JSONSerialization.data(withJSONObject: [
             "available": false, "installation_id": NSNull(), "counts": NSNull(), "entries": []
         ])

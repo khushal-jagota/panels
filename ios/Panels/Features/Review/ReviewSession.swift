@@ -376,7 +376,7 @@ private extension ReviewItem {
 
     func update(store: AppStore, savedWork: ReviewSavedWork) {
         let rawQueue = store.reviewQueueResource.value
-        update(review: store.review, unavailable: rawQueue?.available == false, store: store, savedWork: savedWork,
+        update(review: store.review, unavailable: rawQueue?.unavailableReason != nil, store: store, savedWork: savedWork,
                connected: store.followsChanges)
     }
 

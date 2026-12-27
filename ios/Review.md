@@ -8,7 +8,7 @@ A sent answer hides a question in the saved list only when the conversation and 
 
 ## The queue
 
-The server sends `GET /api/review/queue` to every client. `ResourceOwner` saves the response in `LocalStore` for offline use. Review reads the ordered `cards` of each entry and ignores unknown kinds. An unavailable queue shows “Unavailable.” A failed read leaves an open page in place.
+The server sends `GET /api/review/queue` to every client. `ResourceOwner` saves the response in `LocalStore` for offline use. Review reads the ordered `cards` of each entry and ignores unknown kinds. An unavailable queue shows “Unavailable.” If a waiting entry has no cards field, Review says “Update the home to use Review on this iPhone.” A failed read leaves an open page in place.
 
 `ReviewSession` keeps one list of cards on screen. A refresh can add cards only at the bottom, even when the server lists them earlier. A new message has the heading “New message”. A changed title or recap waits until the page opens again.
 

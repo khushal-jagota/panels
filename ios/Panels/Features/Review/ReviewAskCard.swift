@@ -14,8 +14,7 @@ struct ReviewAskCard: View {
     var body: some View {
         ReviewCardFrame {
             if let request = item.keyRequest {
-                ConversationCredentialCard(request: request, drafts: decision.credentialDrafts, readOnly: false,
-                                           requester: item.ownerKind == "chief" ? nil : "From \(InlineMarkdown.label(item.title))")
+                ConversationCredentialCard(request: request, drafts: decision.credentialDrafts, readOnly: false, requester: nil)
                     .disabled(ended != nil)
             } else if item.unknownCard != nil || decision.foundNoAsk {
                 if let words = item.unknownCard?.words {
@@ -103,24 +102,13 @@ struct AgentAskForm: View {
     var optionsMeasured: ((CGFloat) -> Void)?
     @Environment(AppStore.self) private var store
 
-    private var from: String {
-        switch decision.owner {
-        case .ticket: "the task"
-        case .manager: "the Manager"
-        default: RoleName.boss
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: review ? 12 : 4) {
             if decision.state?.waiting == true {
                 if review {
-                    let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
-                    line {
-                        Text(decision.permission == nil ? UserAttentionLabel.answer : decision.permission?.connection?.card?.type == "sign_in" ? decision.permission!.title : UserAttentionLabel.permission)
-                            .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
-                        if decision.owner != .chief { Text("From \(from)").foregroundStyle(PanelsTheme.Web.tertiary) }
-                    }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium)
+                    Text(decision.permission == nil ? UserAttentionLabel.answer : decision.permission?.connection?.card?.type == "sign_in" ? decision.permission!.title : UserAttentionLabel.permission)
+                        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .semibold)
+                        .foregroundStyle(PanelsTheme.Web.secondary)
                 }
 
                 if !review, decision.saved || decision.unconfirmed, let answer = decision.foldedAnswer(banner: store.serverConnection.banner) {

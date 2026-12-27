@@ -77,7 +77,7 @@ struct ReviewView: View {
         } else if session.unavailable || session.loaded {
             ReviewSummaryView(summary: session.summary, workingCount: store.runningWorkerCount ?? 0, isActive: active,
                               waitingLine: ConnectionWait(store.serverConnection.banner).flatMap(savedWork.waiting.goes),
-                              unavailable: session.unavailable) { pass in
+                              unavailableReason: store.reviewQueueResource.value?.unavailableReason) { pass in
                 Haptics.play(.selection)
                 session.startPass(pass)
                 showsSummary = false
