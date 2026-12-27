@@ -63,6 +63,7 @@ export function check_what_travels(): void {
 
 function in_this_process(settings: () => ConnectorSettings): Connector & { starts: number } {
   let runtime: ConnectorRuntime | null = null;
+  const running = new Set<Promise<unknown>>();
   const stop = async () => {
     await runtime?.close();
     runtime = null;
@@ -82,16 +83,24 @@ function in_this_process(settings: () => ConnectorSettings): Connector & { start
         });
         fill!();
       }
-      const answer = await runtime.fetch(
-        new Request('http://localhost' + path, {
-          method,
-          headers: { ...headers, authorization: `Bearer ${ADMIN}` },
-          body,
-        }),
+      const call = Promise.resolve(
+        runtime.fetch(
+          new Request('http://localhost' + path, {
+            method,
+            headers: { ...headers, authorization: `Bearer ${ADMIN}` },
+            body,
+          }),
+        ),
       );
+      running.add(call);
+      const answer = await call.finally(() => running.delete(call));
       return { status: answer.status, body: await answer.text(), refusal: null, unanswered: false };
     },
-    rest: stop,
+    // As the real one: it ends after every running call.
+    rest: async () => {
+      await Promise.allSettled(running);
+      await stop();
+    },
     stop,
   };
 }
@@ -102,6 +111,7 @@ async function check_door(
   sent: string[],
 ): Promise<void> {
   let near = false;
+  let next = replica;
   const logged: DoneAlone[] = [];
   const later: string[] = [];
   const door = new MachineDoor({
@@ -109,7 +119,7 @@ async function check_door(
     home: {
       near: async () => near,
       fault: (error) => error as HomeFault,
-      fetch_copy: async () => replica,
+      fetch_copy: async () => next,
       log_done: async (done) => void logged.push(...done),
     },
   });
@@ -158,6 +168,39 @@ async function check_door(
       message: expect.stringContaining('You get a message when the home is back.'),
     });
     expect(new Set(later).size).toBe(3);
+
+    // Risk: the copy is replaced during a send, and the agent sends it a second time.
+    near = false;
+    const gmail = replica.accounts.find(({ service }) => service === 'gmail')!;
+    const others = replica.accounts.filter((account) => account !== gmail);
+    const same_name = { ...gmail, account_id: 'gmail_other' };
+    const invented = globalThis.fetch;
+    for (const accounts of [others, [...others, same_name]]) {
+      next = replica;
+      // A lease does nothing while the one before it still works, so ask until the copy is there.
+      await vi.waitFor(() => {
+        door.leased('first');
+        expect(door.copied('gmail').accounts).toEqual([gmail]);
+      });
+      logged.length = 0;
+      globalThis.fetch = async (input, init) => {
+        // Not the renewal of the login, which goes out before the send.
+        if (!new Request(input, init).url.includes('gmail.googleapis.com'))
+          return await invented(input, init);
+        globalThis.fetch = invented;
+        next = { ...replica, accounts };
+        door.leased('next');
+        await vi.waitFor(() =>
+          expect(door.copied('gmail').accounts).toEqual(accounts.filter((a) => a === same_name)),
+        );
+        return await invented(input, init);
+      };
+      expect(await door.run(agent, read, never)).toMatchObject({ state: 'done' });
+      await vi.waitFor(() => {
+        door.leased('next');
+        expect(logged).toMatchObject([{ account_id: 'gmail', tool: 'list_labels' }]);
+      });
+    }
   } finally {
     await door.stop();
   }
@@ -267,7 +310,7 @@ export async function check_machine_without_home(): Promise<void> {
       },
     ],
   };
-  const waits = { state: 'failed', code: WAITS_FOR_HOME };
+  const waits = { answer: { state: 'failed', code: WAITS_FOR_HOME } };
   const direct = (service: string) => ({
     account: service,
     tool: null,
@@ -281,7 +324,7 @@ export async function check_machine_without_home(): Promise<void> {
     expect(files.some((text) => text.includes('access'))).toBe(false);
 
     const read = await works.run({ account: 'gmail', tool: 'list_labels', input: {} });
-    expect(read).toMatchObject({ state: 'done' });
+    expect(read).toMatchObject({ answer: { state: 'done' } });
     expect(sent.at(-1)).toContain('Bearer renewed');
     sent.length = 0;
     expect(
@@ -298,7 +341,7 @@ export async function check_machine_without_home(): Promise<void> {
     expect(tools.find(({ tool }) => tool === 'create_label')!.choice).toBe('ask');
 
     await works.keep({ ...replica, dangerous_mode: true });
-    expect(await works.run(direct('airtable'))).toMatchObject({ state: 'done' });
+    expect(await works.run(direct('airtable'))).toMatchObject({ answer: { state: 'done' } });
     expect(await works.run(direct('airtable'), true)).toBeNull();
     expect(sent).toEqual(['api.airtable.com Bearer access']);
     // A new choice is not in the store, so the connector goes on.
