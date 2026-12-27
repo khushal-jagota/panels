@@ -3,7 +3,10 @@
  * sends an alert for each of them, and each row hides a later question of its chat.
  */
 import { expect, vi } from 'vitest';
+import { connection_cards } from '../cards/data.ts';
 import { create_connections } from '../compose.ts';
+import { mark_restored, restore_is_settled, unsettled_restore_of_home } from '../restored.ts';
+import { connection_paths } from '../vault.ts';
 import { InventedConnector } from './invented_connector.ts';
 import type { ConnectionCard } from '../../shared/conversationView.ts';
 import { ConversationStartRequest, PromptDeliveryStarted } from '../../conversation/contracts.ts';
@@ -129,6 +132,20 @@ async function home(chats: number, managers = 0) {
   );
   cleanups.push(() => operations.close({ deadline: monotonic_seconds() + 10 }));
   const { cards, accounts } = operations;
+  const { directory } = connection_paths(config.db_path);
+  const create_card = cards.create.bind(cards);
+  let made = 0;
+  // Each card has a lower ID than the card before it, the worst order for a choice by ID.
+  vi.spyOn(cards, 'create').mockImplementation((tx, wanted, state) => {
+    const { value } = create_card(tx, wanted, state);
+    const card_id = `card-${String(999 - made++)}`;
+    tx.run(
+      "UPDATE connection_cards SET card_id=?,body=json_set(body,'$.card_id',?) WHERE card_id=?",
+      [card_id, card_id, value],
+    );
+    const { event } = connection_cards.tables;
+    return { value: card_id, payloads: [event(connection_cards.read(tx, card_id))] };
+  });
   const chat = (n: number) => `chat-${n}`;
   const ctx = (n: number): RequestContext => ({
     principal: agents[n - 1]!,
@@ -154,6 +171,14 @@ async function home(chats: number, managers = 0) {
         Number(conversation_id.slice('chat-'.length)),
         pending_ask?.kind === 'connection_card' ? pending_ask.card.card.type : pending_ask?.kind,
       ]);
+    });
+  const connect = () =>
+    accounts.connect_with_fields({
+      service: ORCHARD,
+      account_id: null,
+      mcp_address: ADDRESS,
+      auth_type: 'api_key',
+      fields: { apiKey: 'invented-key' },
     });
   const clock = new TestClock(new Date(now * 1000).toISOString());
   return {
@@ -199,29 +224,82 @@ async function home(chats: number, managers = 0) {
       watching = false;
       return [...new Set(history.map((shown) => shown.join()))];
     },
-    sign_in: async (n: number, service = ORCHARD, account_id: string | null = null) => {
-      time += 10;
+    sign_in: async (
+      n: number,
+      service = ORCHARD,
+      account_id: string | null = null,
+      seconds = 10,
+    ) => {
+      time += seconds;
       const asked = await accounts.request_sign_in(ctx(n), service, 'Push the work', account_id);
       if (asked.state !== 'waiting') throw new Error('no sign-in is missing');
       return asked.card_id;
     },
-    connect: () =>
-      accounts.connect_with_fields({
-        service: ORCHARD,
-        account_id: null,
-        mcp_address: ADDRESS,
-        auth_type: 'api_key',
-        fields: { apiKey: 'invented-key' },
-      }),
+    connect,
     disconnect: (account_id: string) => accounts.disconnect(account_id),
     decline: (card_id: string) => operations.permissions.answer(card_id, 'decline'),
+    /** The save of the next change in this chat fails. */
+    fail_save: (n: number) => {
+      const save = core.record_events_transaction.bind(core);
+      const failing = vi.spyOn(core, 'record_events_transaction');
+      failing.mockImplementation(async (id, work) => {
+        if (id !== chat(n)) return await save(id, work);
+        failing.mockRestore();
+        throw new Error('invented save failure');
+      });
+    },
+    /** The server stops after the cards are closed and before the first message. */
+    connect_and_stop: async () => {
+      const stopped = vi.spyOn(cards, 'dispatch').mockRejectedValue(new Error('invented stop'));
+      await connect();
+      stopped.mockRestore();
+    },
+    /** A pause for an update refuses each message, and then it ends. */
+    connect_in_a_pause: async () => {
+      sent.mockRejectedValue(core.write_admission.refusal());
+      await connect();
+      sent.mockReset().mockResolvedValue(new PromptDeliveryStarted());
+      core.write_admission.close('update', 'writes_closed');
+      core.write_admission.reopen('update');
+      await vi.waitFor(() => expect(sent).toHaveBeenCalled());
+      await cards.settled();
+    },
+    /** The chat saved this message before the stop, so its own recovery has it. */
+    chat_has_message: (n: number) =>
+      database.write((tx) =>
+        tx.run(
+          `INSERT INTO messages(message_id,conversation_id,recipient_kind,recipient_id,target,payload,state,attempt_id)
+          SELECT a.sender_message_id,c.conversation_id,'ticket',?,'{}','{}','sending','try'
+          FROM connection_card_delivery_attempts a JOIN connection_cards c USING(card_id)
+          WHERE c.conversation_id=?`,
+          [agents[n - 1]!.id, chat(n)],
+        ),
+      ),
+    /** The next start of the server, as `areas.ts` and the start of the services do it. */
+    next_start: async (restored = false) => {
+      if (restored) await mark_restored(directory);
+      database.write((tx) =>
+        connection_cards.reconcile_deliveries(tx, unsettled_restore_of_home(config.db_path)),
+      );
+      operations.start_checks();
+      await cards.settled();
+      restore_is_settled(directory);
+    },
+    deliveries: () =>
+      database.read((sql) =>
+        sql
+          .all<{ status: string }>(
+            'SELECT status FROM connection_card_delivery_attempts a JOIN connection_cards c USING(card_id) ORDER BY c.rowid',
+          )
+          .map(({ status }) => status),
+      ),
     /** Each chat that heard something, with the words. */
     heard: () => sent.mock.calls.map(([id, content]) => [id, JSON.stringify(content)] as const),
     states: () =>
       database.read((sql) =>
         sql
           .all<{ state: string }>(
-            "SELECT json_extract(body,'$.state') state FROM connection_cards ORDER BY created_at",
+            "SELECT json_extract(body,'$.state') state FROM connection_cards ORDER BY created_at,rowid",
           )
           .map(({ state }) => state),
       ),
@@ -297,8 +375,13 @@ async function home(chats: number, managers = 0) {
 /** Many chats that need one sign-in are one row, one alert and a count of one. */
 async function one_row_and_one_alert(): Promise<void> {
   const h = await home(30);
-  for (let n = 1; n <= 30; n++) await h.sign_in(n);
-  expect({ rows: h.rows(), alerts: h.alerts() }).toEqual({ rows: [[1, 'sign_in']], alerts: [1] });
+  const alerts: number[] = [];
+  for (let n = 1; n <= 30; n++) {
+    // All in the same second, and the home can send an alert after each one.
+    await h.sign_in(n, ORCHARD, null, 0);
+    alerts.push(...h.alerts());
+  }
+  expect({ rows: h.rows(), alerts }).toEqual({ rows: [[1, 'sign_in']], alerts: [1] });
   // Without this, the User and the Managers see 29 idle Workers and no reason.
   expect(await h.needs()).toEqual(Array(30).fill('owner_answer'));
 }
@@ -351,6 +434,52 @@ async function each_chat_hears_the_sign_in(): Promise<void> {
       .sort(),
   ).toEqual(['chat-1', 'chat-2', 'chat-3']);
   expect(h.heard().every(([, words]) => words.includes('is connected'))).toBe(true);
+}
+
+/** Each agent hears the end one time, also after a failed save, a pause or a stop. */
+async function no_agent_stays_idle(): Promise<void> {
+  const waiting = async () => {
+    const h = await home(3);
+    for (const n of [1, 2, 3]) await h.sign_in(n);
+    h.alerts();
+    const heard = () =>
+      h
+        .heard()
+        .map(([id]) => id)
+        .sort();
+    return { ...h, told: heard };
+  };
+  const all = ['chat-1', 'chat-2', 'chat-3'];
+
+  const failed = await waiting();
+  // Chat 1 has the row, so its card is the last.
+  failed.fail_save(1);
+  await expect(failed.connect()).rejects.toThrow('invented save failure');
+  expect(failed.told()).toEqual(['chat-2', 'chat-3']);
+  expect(failed.states()).toEqual(['pending', 'connected', 'connected']);
+  await failed.connect();
+  expect(failed.told()).toEqual(all);
+
+  const paused = await waiting();
+  await paused.next_start();
+  await paused.connect_in_a_pause();
+  expect(paused.told()).toEqual(all);
+
+  const stopped = await waiting();
+  await stopped.connect_and_stop();
+  stopped.chat_has_message(3);
+  expect(stopped.told()).toEqual([]);
+  await stopped.next_start();
+  await stopped.next_start();
+  expect(stopped.told()).toEqual(['chat-1', 'chat-2']);
+  expect(stopped.deliveries()).toEqual(['started', 'started', 'uncertain']);
+
+  const restored = await waiting();
+  await restored.connect_and_stop();
+  await restored.next_start(true);
+  await restored.next_start();
+  expect(restored.told()).toEqual([]);
+  expect(restored.deliveries()).toEqual(['uncertain', 'uncertain', 'uncertain']);
 }
 
 /** The row goes to another chat when its own chat cannot show it. */
@@ -550,6 +679,7 @@ export async function check_shared_sign_in(): Promise<void> {
     await one_row_and_one_alert();
     await later_questions_show();
     await each_chat_hears_the_sign_in();
+    await no_agent_stays_idle();
     await the_row_is_not_lost();
     await decline_counts_for_all();
     await two_sign_ins_are_two_rows();

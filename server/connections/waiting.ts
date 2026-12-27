@@ -33,7 +33,7 @@ export function connection_waits(
     SELECT * FROM (SELECT w.conversation_id,
         CASE json_extract(w.body,'$.card.type') WHEN 'sign_in' THEN w.card_id END
       FROM json_each(?) c CROSS JOIN connection_cards w ON w.conversation_id=c.value
-      WHERE json_extract(w.body,'$.state')='pending' ORDER BY w.created_at,w.card_id)`,
+      WHERE json_extract(w.body,'$.state')='pending' ORDER BY w.created_at,w.rowid)`,
     [named, named],
   );
   for (const { conversation_id, sign_in } of rows) {
@@ -94,7 +94,7 @@ export function first_waiting(
   if (!has_tables(sql)) return null;
   const requests = sql
     .all<{ body: string; created_at: number }>(
-      "SELECT body,created_at FROM connection_key_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,request_id LIMIT 1",
+      "SELECT body,created_at FROM connection_key_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,rowid LIMIT 1",
       [conversation_id],
     )
     .map(({ body, created_at }) => ({

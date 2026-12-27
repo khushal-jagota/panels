@@ -842,6 +842,7 @@ export class ServerServices {
         const background_ready = begin_startup_phase('background services');
         await background.start();
         background_ready();
+        this.credentials.value?.start_deliveries();
         this.connections.value?.start_checks();
         this.cloud_setup.value?.start();
         this.command_approvals.value?.start();
