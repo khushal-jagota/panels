@@ -145,7 +145,7 @@ struct ReviewProposalDock: View {
     private var ready: Bool { actionable && sheet == nil }
     private var answers: KeptAnswers.Summary? {
         guard let ticket = decision.ticket, let proposal = decision.proposal else { return nil }
-        return KeptAnswers.shared.summary(AnswersScope(server: LocalStore.server(api.baseURL), ticketID: ticket.id, proposal: proposal))
+        return KeptAnswers.shared.summary(server: LocalStore.server(api.baseURL), ticketID: ticket.id, proposal: proposal)
     }
     /// A refusal says so where the dock's screen shows it, and the queue says what changed.
     private var error: String? { decision.error == refusal?.note || decision.changed ? nil : decision.error }

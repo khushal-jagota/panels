@@ -260,7 +260,7 @@ struct ReviewFailedRead: Equatable {
             self.manifest = manifest
             self.final = final
             label = manifest.fields.first { $0.id == proposal.field }?.label ?? fallbackLabel
-            let answers = KeptAnswers.shared.summary(AnswersScope(server: server, ticketID: ticket.id, proposal: proposal))
+            let answers = KeptAnswers.shared.summary(server: server, ticketID: ticket.id, proposal: proposal)
             noteAlone = answers.count > 0 ? text ?? "" : nil
             guidance = DecisionGuidance.capture(text: answers.under(text ?? ""), server: server, ticketID: ticket.id, proposal: proposal,
                 loadedServer: note.filesDraft.server, loadedDraftID: note.voiceDraftID)

@@ -376,17 +376,10 @@ struct DecisionNoteActions: View {
     var body: some View {
         let answers = self.answers(), words = answers?.text ?? ""
         VStack(spacing: 10) {
-            if let answers, answers.count > 0 {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(answers.count == 1 ? "1 answer goes with your decision" : "\(answers.count) answers go with your decision")
-                        .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("review.answers")
-                    AnswersText(text: answers.shown)
-                }
-            }
             VStack(alignment: .leading, spacing: 6) {
-                if let attachments, !attachments.attachments.isEmpty || attachments.preparingPhoto {
-                    ConversationAttachmentTray(pieces: attachments.attachments, inPreparation: attachments.filesInPreparation,
+                let hasAnswers = (answers?.count ?? 0) > 0
+                if let attachments, hasAnswers || !attachments.attachments.isEmpty || attachments.preparingPhoto {
+                    ConversationAttachmentTray(answers: hasAnswers ? self.answers : nil, pieces: attachments.attachments, inPreparation: attachments.filesInPreparation,
                         preparing: attachments.preparingDraftPhotos,
                         removeInPreparation: noteEnabled && busyAction == nil ? { attachments.removeInPreparation($0) } : nil,
                         remove: noteEnabled && busyAction == nil ? { index in

@@ -634,7 +634,7 @@ private extension ReviewItem {
         default:
             guard let decision = decisions.loaded(item.id), let proposal = decision.proposal else { return }
             let note = decision.noteAttachments
-            let answers = KeptAnswers.shared.summary(AnswersScope(server: server, ticketID: item.ticketId, proposal: proposal))
+            let answers = KeptAnswers.shared.summary(server: server, ticketID: item.ticketId, proposal: proposal)
             // The same text that comes back keeps its answers itself.
             if answers.changed, notice.newVersion == nil || notice.isNewFiling { note.draft = answers.under(note.draft) }
             if let next = notice.newVersion, let replacement = decisions.loaded(next.id) {

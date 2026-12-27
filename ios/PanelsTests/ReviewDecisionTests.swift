@@ -680,7 +680,9 @@ import UniformTypeIdentifiers
         defer { KeptAnswers.shared.hear(PageAnswers.Message(["form": 0, "hidden": [String](), "title": "", "initial": [[Any]](), "fields": [[Any]]()])!, in: scope, page: "a", name: "") }
         decision.revisionDraft = "Go on"
         let answers = KeptAnswers.shared.summary(scope)
-        XCTAssertEqual(answers.shown, "Answers in “Settings Delete it”:\n- Layout: Cards\n- Name: One\n  Two[U+202E]")
+        XCTAssertEqual(answers.sections, [.init(title: "Settings Delete it", answers: [
+            .init(name: "Layout", words: "Cards"), .init(name: "Name", words: "One\nTwo[U+202E]")
+        ])])
         let draftID = try XCTUnwrap(decision.revisionDraftID)
         let accepted = await decision.approve(try XCTUnwrap(decision.captureApproval(api: api)), api: api)
         XCTAssertTrue(accepted)
@@ -689,6 +691,24 @@ import UniformTypeIdentifiers
         XCTAssertEqual(command.message, "Go on\n\n" + answers.text)
         XCTAssertEqual(command.message, "Go on\n\nAnswers in “Settings Delete it”:\n- Layout: Cards\n- Name: One\n  Two\u{202E}")
         XCTAssertEqual(LocalStore.shared.draft(server: server, id: draftID), "")
+    }
+
+    func testPreviewAndDecisionFollowFoldedCardOrderDespiteLatePages() throws {
+        var proposal = TicketProposal(field: "plan", body: "[First](/z?shown=named)\n\n![Second](/a)", proposedBy: "worker", createdAt: 1, proposalID: 1)
+        XCTAssertEqual(proposal.answerPages, ["/z", "/a"])
+        proposal.card = ProposalCard(structure: [.init(id: "a", kind: .html, label: "A"), .init(id: "z", kind: .html, label: "Z")],
+            design: .object(["layout": .array([.object(["fold": .string("More"), "parts": .array([.string("z")])])])]),
+            values: ["a": .object(["address": .string("/a")]), "z": .object(["address": .string("/z")])], editedAt: nil)
+        let scope = AnswersScope(server: "example", ticketID: "order", proposal: proposal)
+        defer { KeptAnswers.shared.forget(scope) }
+        for (page, part) in [("/a", 1), ("/z", 10), ("/z", 2)] {
+            let message = try XCTUnwrap(PageAnswers.Message(["form": 1, "hidden": [String](), "initial": [[Any]](),
+                "part": part, "title": page, "fields": [["Size", [String(part)]] as [Any]]]))
+            KeptAnswers.shared.hear(message, in: scope, page: page, name: "")
+        }
+        let answers = KeptAnswers.shared.summary(server: "example", ticketID: "order", proposal: proposal)
+        XCTAssertEqual(answers.sections.flatMap(\.answers).map(\.words), ["2", "10", "1"])
+        XCTAssertEqual(answers.text, "Answers in “/z”:\n- Size: 2\n\nAnswers in “/z”:\n- Size: 10\n\nAnswers in “/a”:\n- Size: 1")
     }
 
     func testAPressKeepsTheWordsFromItsStart() {
