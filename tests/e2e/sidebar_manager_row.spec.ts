@@ -68,7 +68,7 @@ async function proveBlackAndWhite(server: ServerHandle, newContext: () => Promis
   await open();
   await choice.focus();
   await page.keyboard.press('Space');
-  for (const selector of [card(calm), head, '.avatar-editor-hero']) await inGrey(selector);
+  for (const selector of [card(calm), head, '.avatar-editor-hero canvas[data-felt]']) await inGrey(selector);
   await inColour(card(bright));
   expect(await editor.locator('.avatar-editor-pick canvas').evaluateAll((tiles) => tiles.every((tile) => getComputedStyle(tile).filter === 'grayscale(1)'))).toBe(true);
   await page.keyboard.press('Escape');
