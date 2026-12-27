@@ -57,6 +57,9 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
     ...(driver.manifest.sign_out && driver.manifest.removal_sign_out?.ends !== 'every_login'
       ? { provider_can_list_login: true }
       : {}),
+    ...(driver.manifest.sign_out_warning
+      ? { sign_out_warning: driver.manifest.sign_out_warning }
+      : {}),
     ...(driver.manifest.accounts === 'several' ? { several_accounts: true } : {}),
     ...(driver.client.offers_add_account ? { offers_add_account: true } : {}),
   };

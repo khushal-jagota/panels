@@ -80,6 +80,8 @@ export const hermes_agent_driver: AgentDriver<null> = {
       arguments: ['auth', 'logout', 'nous'],
       keeps_other_providers: true,
     },
+    // The question before a removal names the agents that stop.
+    sign_out_warning: 'Running Hermes Agent chats of this account stop.',
     removal_sign_out: {
       ends: 'some_logins',
       // NousResearch/hermes-agent: `hermes_cli/auth.py` and `hermes_cli/auth_nous.py`.
