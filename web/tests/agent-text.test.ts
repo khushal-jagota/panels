@@ -188,6 +188,8 @@ describe("text still arriving", () => {
     draw("- one\n\n- two\n\n```ts\nconst a = 1;\n```\n\n* three\n* four\n\nLast words\nare here.\n\n```ts\nconst b = 23;\n```\n\nEnd.");
     expect(coloured("number")).toEqual(["1", "23"]);
     expect(coloured("keyword")).toEqual(["const", "const"]);
+    draw("- one\n\n- two\n\n```ts\nconst a = 1;\n```\n\n* three\n* four\n\nLast words\nare here.\n\n```ts\nconst b = 23;\n```\n\nEnd.\n\n> ```ts\n> const c = 4;\n> ```\n\n- five\n\n  ```ts\n  const d = 5;\n  ```");
+    expect(coloured("number")).toEqual(["1", "23", "4", "5"]);
     draw("Other words.\n\nLast words\n");
     expect(host.textContent).toBe("Other words.\nLast words");
     close();
