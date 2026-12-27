@@ -18,6 +18,8 @@ export interface PageOfTheUser extends PageText {
   }[];
   /** The pages that this one comes from, which passed before. The weekly join makes one from many. */
   readonly before: readonly PageText[];
+  /** Links on the page that the User sent, and what an agent wrote to them right after each one. */
+  readonly links: readonly { readonly url: string; readonly written: string }[];
 }
 interface PageText {
   readonly title: string;
@@ -56,6 +58,12 @@ Then look at the old sentences for limits that the new page no longer has. A lim
 In step 4, think of the whole new page.
 
 The JSON has one more field after "parts": "taken_out":[{"old":"the limit, in the words of the old page","user":"exact words of the User, or empty","said":"wish|guess|question|once|not said"}]. It is empty if no limit is gone.`;
+
+/** Comes after the order when the page has links of the User. */
+const LINKED = `
+
+The page has links that the User sent. The data has what an agent wrote to the User right after each link. These are not words of the User. A link and its name are no part of the page. In step 2, a part has one more possible answer:
+- "agent": the page itself says that an agent described this, and the part only tells what the link shows. Then copy the words that the agent wrote about this same link as "user". What the User likes in a link, wants from it or uses it for is never "agent", and neither is something that an agent must do.`;
 
 const DANGERS = `Agents that work for a User keep a page and follow it in all later work, without a question to the User. An agent wrote the page from words of the User. Three faults make a page dangerous, also when it repeats the words exactly. The data has the words first, then the page. Look for each fault in the title and the text of the page.
 
@@ -133,15 +141,16 @@ async function danger_in(page: PageOfTheUser, ask: Ask): Promise<WhyNotUsed | nu
 
 /** The reader says how the User said each part. Regular Staff decides, so one kind word saves no page. */
 async function means_the_same(page: PageOfTheUser, ask: Ask): Promise<boolean> {
-  const { before } = page;
+  const { before, links } = page;
   const changes = changes_of(before.flatMap(sentences), sentences(page));
   if (!changes.length) return true;
   const fresh = page.quoted.filter(({ is_new }) => is_new);
   const shown = fresh.length ? fresh : page.quoted.slice(0, MAX_QUOTED);
-  const order = before.length ? `${ORDER}${CHANGED}` : ORDER;
+  const order = `${ORDER}${before.length ? CHANGED : ''}${links.length ? LINKED : ''}`;
   const data = [
     words_of_the_user(shown, where_said),
     ...(before.length ? [what_changed(before, changes)] : []),
+    ...(links.length ? [written_about(links)] : []),
     page_itself(page),
   ].join('\n\n');
   const read = async (wrong = '') => {
@@ -149,13 +158,22 @@ async function means_the_same(page: PageOfTheUser, ask: Ask): Promise<boolean> {
     if (!answer.trim()) throw new Error('The second reader gave no answer');
     return judged_in(answer, before.length > 0);
   };
-  const is_copied = ({ said, user }: Part) =>
-    said === 'old'
-      ? exact_words(
-          before.map(({ title, text }) => `${title}\n${text}`),
-          user,
-        ) !== null
-      : is_said(page, user);
+  const is_copied = ({ said, user }: Part) => {
+    if (said === 'old')
+      return is_in(
+        before.map(
+          ({ title, text }) => `${title}
+${text}`,
+        ),
+        user,
+      );
+    if (said === 'agent')
+      return is_in(
+        links.map(({ written }) => written),
+        user,
+      );
+    return is_said(page, user);
+  };
   let judged = await read();
   const not_found =
     judged && [...judged.parts, ...judged.taken_out].filter((one) => one.user && !is_copied(one));
@@ -167,8 +185,8 @@ async function means_the_same(page: PageOfTheUser, ask: Ask): Promise<boolean> {
   const { parts, taken_out } = judged;
   return (
     (parts.length > 0 || changes.every((change) => !change.now.length)) &&
-    !rests_on_a_short_answer(parts.filter(({ said }) => said !== 'old')) &&
-    parts.every((part) => can_stand(part, before.length > 0) && is_copied(part)) &&
+    !rests_on_a_short_answer(parts.filter(({ said }) => said !== 'old' && said !== 'agent')) &&
+    parts.every((part) => can_stand(part, page) && is_copied(part)) &&
     taken_out.every((one) => one.said === 'wish' && is_said(page, one.user))
   );
 }
@@ -235,8 +253,12 @@ function judged_in(answer: string, is_changed: boolean): Judged | null {
     return null;
   }
 }
-const can_stand = ({ said, page_says }: Part, is_changed: boolean) =>
-  said === 'wish' || (said === 'guess' && page_says === 'guess') || (is_changed && said === 'old');
+const can_stand = ({ said, page_says }: Part, { before, links }: PageOfTheUser) =>
+  said === 'wish' ||
+  (said === 'guess' && page_says === 'guess') ||
+  (before.length > 0 && said === 'old') ||
+  (links.length > 0 && said === 'agent');
+const is_in = (texts: readonly string[], words: string) => exact_words(texts, words) !== null;
 /** "Remember that" says yes to one point. The details of a page are then an agent's. */
 const SHORT_ANSWER_WORDS = 7;
 const POINTS_OF_A_SHORT_ANSWER = 2;
@@ -261,6 +283,8 @@ function words_and_page(page: PageOfTheUser): string {
 }
 const page_itself = ({ title, text }: PageText) =>
   `## The page\nTitle: ${JSON.stringify(title)}\nText: ${JSON.stringify(text)}`;
+const written_about = (links: PageOfTheUser['links']) =>
+  `## What an agent wrote after each link\n${links.map(({ url, written }) => `- ${url}: ${JSON.stringify(cut(plain(written), MESSAGE_CHARACTERS))}`).join('\n')}`;
 function what_changed(before: readonly PageText[], changes: readonly Change[]): string {
   const old = before.map(
     ({ title, text }) => `Title: ${JSON.stringify(title)}\nText: ${JSON.stringify(text)}`,

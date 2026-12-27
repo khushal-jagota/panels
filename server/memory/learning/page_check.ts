@@ -299,7 +299,7 @@ export class PageCheck {
         is_new: !old.includes(one.line),
       }));
       const why = await fault_of(
-        { title, text, quoted, before: comes_from.map(words_of_page) },
+        { title, text, quoted, before: comes_from.map(words_of_page), links: [] },
         ask,
       );
       if (why === null) continue;
