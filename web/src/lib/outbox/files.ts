@@ -102,7 +102,8 @@ export function saveAttachmentFiles(files: readonly PendingAttachment[]): Promis
     const changed = values.filter(({id, attachment}) => !attachment.file || savedFiles.get(id) !== attachment.file);
     if (!changed.length) return;
     try { await putFiles(changed); }
-    catch {
+    catch (error) {
+      if ((error as Error | null)?.name === 'QuotaExceededError') throw error;
       // A private Safari window refuses a File here, but takes its bytes.
       for (const { id, attachment } of changed)
         await putFiles([{ id, attachment: { ...attachment, file: await attachment.file?.arrayBuffer() } }]);

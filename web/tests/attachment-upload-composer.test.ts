@@ -435,6 +435,14 @@ it("holds an update only while a file still needs a save that fails", async () =
   transfers.remove(removed);
   await expect(flushFiles()).resolves.toBeUndefined();
   allow();
+  // Full storage would refuse the bytes too, so a large file is not read into memory.
+  allow = refuseFiles("QuotaExceededError");
+  const large = new File(["four"], "large.mp4", { type: "video/mp4" });
+  const read = vi.spyOn(large, "arrayBuffer");
+  transfers.create(large, 4, destination);
+  await expect(flushFiles()).rejects.toThrow("File refused");
+  expect(read).not.toHaveBeenCalled();
+  allow();
 });
 
 // A reload stops every transfer. A sent file whose bytes this tab kept starts again from them;

@@ -7,11 +7,11 @@ export function refuseWrites(): () => void {
   readOnly = true;
   return () => { readOnly = false; };
 }
-let filesRefused = false;
+let fileRefusal: Error | undefined;
 /** A temporary WebKit session aborts a write that holds a File or Blob. */
-export function refuseFiles(): () => void {
-  filesRefused = true;
-  return () => { filesRefused = false; };
+export function refuseFiles(name = "UnknownError"): () => void {
+  fileRefusal = Object.assign(new Error("File refused"), { name });
+  return () => { fileRefusal = undefined; };
 }
 /** The browser closes every open database, as it can at any time. */
 export function closeDatabases(): void { closings++; }
@@ -53,8 +53,11 @@ export function tabStorage(keepWindow = false): Map<string, string> {
         const transaction: any = {objectStore: () => ({
           add(value: any, key: string) {rows.set(key, structuredClone(value)); return answered(key);},
           put(value: any, key = value.key) {
-            if (filesRefused && value?.attachment?.file instanceof Blob) {
-              transaction.error = new Error("File refused");
+            if (fileRefusal && value?.attachment?.file instanceof Blob) {
+              const refusal = fileRefusal;
+              // The request fails first. The transaction has its error only when it aborts.
+              requests++;
+              queueMicrotask(() => { transaction.onerror?.({ target: { error: refusal } }); transaction.error = refusal; requests--; });
               return {};
             }
             rows.set(key, structuredClone(value)); return answered(key);},
