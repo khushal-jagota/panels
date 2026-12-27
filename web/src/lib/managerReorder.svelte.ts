@@ -1,6 +1,6 @@
 import { flushSync, tick } from "svelte";
 import { move, release } from "./motion/engine";
-import { mutateJsonAndWaitForScreen } from "./mutate";
+import { mutateJson, withinScreenWait } from "./mutate";
 import type { WorkspaceRailItem } from "./workspaceRail";
 import { RAIL_TOUCH_HOLD_MS, RAIL_TOUCH_MOVE_TOLERANCE } from "./workspaceRailInteraction";
 
@@ -61,6 +61,17 @@ export function managerReorder(
     announcement = `${item.title}, position ${destination + 1} of ${total}.`;
   }
 
+  // The transport refresh can finish before the sidebar presents the new order.
+  // Releasing the preview early moves the link twice and loses keyboard focus.
+  let waitForOrder = $state.raw<{ id: string; anchor: string; offset: number; done: () => void } | null>(null);
+  $effect(() => {
+    const pending = waitForOrder;
+    if (!pending) return;
+    const { items } = page();
+    const index = items.findIndex(row => row.id === pending.id);
+    if (index >= 0 && items[index + pending.offset]?.id === pending.anchor) pending.done();
+  });
+
   async function save(item: WorkspaceRailItem, index: number) {
     const { items, start } = page();
     const others = items.filter(row => row.id !== item.id);
@@ -71,13 +82,17 @@ export function managerReorder(
     report("");
     position(item, index);
     try {
-      saving = mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(item.id)}/order`, { method: "PATCH", body });
+      saving = mutateJson(`/api/managers/${encodeURIComponent(item.id)}/order`, { method: "PATCH", body })
+        .then(() => withinScreenWait(new Promise<void>(done => {
+          waitForOrder = { id: item.id, anchor: anchor.id, offset: downward ? -1 : 1, done };
+        })));
       await saving;
     } catch (error) {
       announcement = "The Manager order could not be saved.";
       report(error instanceof Error ? error.message : announcement);
     } finally {
       preview = null;
+      waitForOrder = null;
       saving = null;
     }
   }
@@ -283,7 +298,7 @@ export function managerReorder(
     window.addEventListener("resize", cancel, { signal });
     window.addEventListener("keydown", escape, { signal, capture: true });
     window.addEventListener("click", click, { signal, capture: true });
-    return { destroy() { controller.abort(); cancel(); } };
+    return { destroy() { controller.abort(); cancel(); waitForOrder?.done(); } };
   }
   return { attach, display, cancel, checkOrder, get active() { return lifted; }, get announcement() { return announcement; } };
 }
