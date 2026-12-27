@@ -78,7 +78,7 @@ final class ArtifactDockTests: XCTestCase {
         XCTAssertTrue(dockLink.waitForExistence(timeout: 8))
         openTicketFiles()
         app.backButton.tap()
-        XCTAssertTrue(dockLink.waitForExistence(timeout: 8)); skip.tap()
+        XCTAssertTrue(dockLink.waitForExistence(timeout: 8))
         XCTAssertTrue(message.waitForExistence(timeout: 10))
         XCTAssertTrue(html.waitForExistence(timeout: 5)); html.tap()
         XCTAssertTrue(viewer.waitForExistence(timeout: 8))
@@ -96,7 +96,18 @@ final class ArtifactDockTests: XCTestCase {
         html.tap()
         XCTAssertTrue(viewer.waitForExistence(timeout: 8), "The message's viewer opens offline")
         XCTAssertTrue(page.waitForExistence(timeout: 30), "The HTML page falls back to its saved copy")
-        XCTAssertTrue(screenshot.waitForExistence(timeout: 3), "The page's screenshot comes from its copy")
+        // The offline copy can block scripts, including the image's onload handler.
+        // Only the width is set. A loaded square image supplies the matching height.
+        let image = app.webViews.images["Proof image"]
+        let rendered = NSPredicate { _, _ in
+            MainActor.assumeIsolated {
+                guard image.exists else { return false }
+                let frame = image.frame
+                return frame.width > 0 && abs(frame.height - frame.width) < 1
+            }
+        }
+        let loaded = XCTNSPredicateExpectation(predicate: rendered, object: nil)
+        await fulfillment(of: [loaded], timeout: 3)
         XCTAssertFalse(postLanded.exists, "The copy forwards nothing, so the page's write does not land")
         XCTAssertTrue(app.textViews["conversation-input"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["review.markRead"].exists)

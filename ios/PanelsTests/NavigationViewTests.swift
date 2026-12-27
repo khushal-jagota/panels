@@ -310,25 +310,13 @@ final class NavigationViewTests: XCTestCase {
                     "waiting_since": 1, "skipped": false,
                     "skip_mark": ["proposal": ["identity": #"["t_1","plan","plan",2,1]"#, "order": [2, 1]],
                                   "messages": ["conv_worker_1": 7], "asks": ["conv_worker_1": 3]],
-                    "proposal": [
-                        "ticket_id": "t_1", "field": "plan", "title": "Ticket One", "waiting_since": 2,
-                        "proposal_field": "plan", "proposal_id": 1,
-                        "identity": #"["t_1","plan","plan",2,1]"#, "skipped": true,
-                        "skip_mark": ["proposal": ["identity": #"["t_1","plan","plan",2,1]"#, "order": [2, 1]], "messages": [:], "asks": [:]]
-                    ],
-                    "messages": [[
-                        "conversation_id": "conv_worker_1", "address_id": "addr_1", "address_current": true,
-                        "owner_kind": "ticket", "owner_id": "t_1", "title": "Ticket One",
-                        "waiting_since": 1, "latest_sequence": 7, "owner_read_through_sequence": 2,
-                        "recap": "Worker recap", "skipped": false,
-                        "skip_mark": ["proposal": NSNull(), "messages": ["conv_worker_1": 7], "asks": [:]]
-                    ]],
-                    "ask": [
-                        "conversation_id": "conv_worker_1", "address_id": "addr_1",
-                        "owner_kind": "ticket", "owner_id": "t_1", "title": "Ticket One",
-                        "waiting_since": 3, "recap": "Worker recap", "pending_ask": userInputAsk,
-                        "skipped": false,
-                        "skip_mark": ["proposal": NSNull(), "messages": [:], "asks": ["conv_worker_1": 3]]
+                    "recap": "Worker recap", "cards": [
+                        ["kind": "proposal", "identity": "proposal:p", "field": "plan", "proposal_id": 1, "waiting_since": 2, "skipped": true,
+                         "skip_mark": ["proposal": ["identity": #"["t_1","plan","plan",2,1]"#, "order": [2, 1]]]],
+                        ["kind": "message", "identity": "message:conv_worker_1:7", "conversation_id": "conv_worker_1",
+                         "sequence": 7, "waiting_since": 2, "skipped": false, "skip_mark": ["messages": ["conv_worker_1": 7]]],
+                        ["kind": "ask", "identity": "ask:request-1", "conversation_id": "conv_worker_1",
+                         "waiting_since": 3, "pending_ask": userInputAsk, "skipped": false, "skip_mark": ["asks": ["conv_worker_1": 3]]]
                     ]
                 ],
                 [
@@ -336,14 +324,13 @@ final class NavigationViewTests: XCTestCase {
                     "owner_kind": "chief", "owner_id": "chief", "title": "Chief of Staff",
                     "waiting_since": 4, "skipped": false,
                     "skip_mark": ["proposal": NSNull(), "messages": [:], "asks": ["conv_chief_1": 4]],
-                    "message": NSNull(),
-                    "ask": [
+                    "recap": "", "cards": [["kind": "ask", "identity": "ask:cred-1",
                         "conversation_id": "conv_chief_1", "address_id": "addr_chief",
                         "owner_kind": "chief", "owner_id": "chief", "title": "Chief of Staff",
                         "waiting_since": 4, "recap": "", "pending_ask": credentialAsk,
                         "skipped": false,
                         "skip_mark": ["proposal": NSNull(), "messages": [:], "asks": ["conv_chief_1": 4]]
-                    ]
+                    ]]
                 ]
             ]
         ]

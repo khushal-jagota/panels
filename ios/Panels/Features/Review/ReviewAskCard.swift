@@ -5,8 +5,6 @@ struct ReviewAskCard: View {
     let item: ReviewItem
     let isActive: Bool
     @Bindable var decision: ReviewAskDecision
-    let motion: ReviewCardMotion
-    let onSkip: (CGFloat?) -> Void
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.reviewEnded) private var ended
@@ -14,11 +12,10 @@ struct ReviewAskCard: View {
     @Environment(\.openRoute) private var openRoute
 
     var body: some View {
-        ReviewCardFrame(title: item.title, recap: item.recap, recapTarget: item.recapTarget, motion: motion, locked: finished || decision.preparing, onSkip: onSkip,
-                        refresh: { await load() }) {
+        ReviewCardFrame {
             if let request = item.keyRequest {
                 ConversationCredentialCard(request: request, drafts: decision.credentialDrafts, readOnly: false,
-                                           requester: "From \(InlineMarkdown.label(item.title))")
+                                           requester: item.ownerKind == "chief" ? nil : "From \(InlineMarkdown.label(item.title))")
                     .disabled(ended != nil)
             } else if item.unknownCard != nil || decision.foundNoAsk {
                 if let words = item.unknownCard?.words {
@@ -34,15 +31,13 @@ struct ReviewAskCard: View {
                         .buttonStyle(ReviewButtonStyle())
                 }
             } else {
-                AgentAskForm(decision: decision, review: true,
+                AgentAskForm(decision: decision, review: true, alsoWaiting: item.alsoWaiting,
                              current: { !finished && isActive && ended == nil }, reload: load, resolved: finish)
                     .modifier(DecisionForegroundFade())
             }
         } dock: {
             ReviewDock {
                 ReviewDecisionRow {
-                    Button("Skip") { Haptics.play(.tap); onSkip(nil) }
-                        .buttonStyle(ReviewButtonStyle()).disabled(finished || decision.preparing).accessibilityIdentifier("review.skip")
                     if item.keyRequest == nil, decision.unconfirmed {
                         Button("Send again") { Haptics.play(.tap); Task { await decision.sendAgain(api: store.client) } }
                             .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished)
@@ -91,6 +86,7 @@ extension ReviewAskDecision {
 struct AgentAskForm: View {
     @Bindable var decision: ReviewAskDecision
     var review = false
+    var alsoWaiting: [String] = []
     var textLimit: CGFloat = 180
     var recording = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -123,7 +119,7 @@ struct AgentAskForm: View {
                     line {
                         Text(decision.permission == nil ? UserAttentionLabel.answer : decision.permission?.connection?.card?.type == "sign_in" ? decision.permission!.title : UserAttentionLabel.permission)
                             .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
-                        Text("From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
+                        if decision.owner != .chief { Text("From \(from)").foregroundStyle(PanelsTheme.Web.tertiary) }
                     }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium)
                 }
 
@@ -177,12 +173,12 @@ struct AgentAskForm: View {
             }
         }
         .disabled(decision.loaded && ((!decision.available && !decision.unconfirmed) || !current()))
-        .padding(.horizontal, 16)
-        .padding(.vertical, review ? 16 : 8)
+        .padding(.horizontal, review ? 0 : 16)
+        .padding(.vertical, review ? 0 : 8)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         // The question fades while its card folds. Without this it draws over the Working line.
-        .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius, style: .continuous))
-        .panelsCard(PanelsTheme.Web.cardFill, radius: PanelsTheme.Web.cardRadius)
+        .clipShape(RoundedRectangle(cornerRadius: review ? 0 : PanelsTheme.Web.cardRadius, style: .continuous))
+        .background { if !review { Color.clear.panelsCard(PanelsTheme.Web.cardFill, radius: PanelsTheme.Web.cardRadius) } }
         .padding(.horizontal, review ? 0 : ConversationLayout.cardInset)
         .padding(.bottom, review ? 0 : 6)
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
@@ -343,6 +339,10 @@ struct AgentAskForm: View {
                 Text(account).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
             }
             if let reason = card.reason, !reason.isEmpty { InlineProse(reason).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.secondary) }
+            if !alsoWaiting.isEmpty {
+                Text(alsoWaiting.formatted(.list(type: .and)) + (alsoWaiting.count == 1 ? " also waits for this." : " also wait for this."))
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+            }
             ReviewButtonRow {
                 answers(permission)
                 Button("Connect") { Haptics.play(.tap); connecting = store.connectRequest(card) }

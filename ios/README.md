@@ -1308,9 +1308,7 @@ A different server or a new installed build has a separate compatibility state.
 Connection failures do not set this state.
 
 The app reads each ticket’s saved workflow for its fields, stages, and approval
-choices. Review cards come from the server's Review queue (`GET /api/review/queue`). The phone splits each
-entry into one card per purpose, its proposal, each unread run and its ask, each
-with its own identity and timestamp.
+choices. Review cards come from the server's Review queue (`GET /api/review/queue`). Each entry is one page. The page shows its title and optional recap above a separate card for every message, proposal and request. See [Review on iPhone](Review.md).
 
 The `Native iOS` workflow runs the existing Swift host suites and an unsigned iOS
 Simulator build on macOS. It runs when a push to `main` changes `ios/` files, and on manual runs, because GitHub-hosted Mac machines are scarce. A signed device check remains necessary for TestFlight,

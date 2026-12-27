@@ -13,7 +13,7 @@ Review uses the same current conversation as replies. After a Worker restart, re
 
 Everything from one person stands on the page of that person. Each message, proposal, question, permission, sign-in and key request is a card of its own. The oldest card is on top, so the reason stands above the button. There is one rule for all kinds: `cards` of an entry in the queue holds them, so a new kind of thing gets its card on the right page when the server adds it there.
 
-The sidebar, the badge, `panels review` and the counts in Review count pages, new and skipped, and a page is as old as its oldest card. The Lock Screen of the iPhone still counts each kind of thing on a page. The iPhone app also splits a page into its parts, see [What the iPhone app gets](#what-the-iphone-app-gets).
+The sidebar, the badge, `panels review` and the counts in Review count pages, new and skipped, and a page is as old as its oldest card. The Lock Screen of the iPhone still counts each kind of thing on a page. For the native page, see [What the iPhone app gets](#what-the-iphone-app-gets).
 
 The [Ticket rules](tickets.md) decide what qualifies. Done, backlogged and archived Tickets contribute nothing. A block holds proposals and unread messages out of Review and its count. Open questions, permission requests and key requests stay. When the last blocker clears, only undecided proposals and still-unread messages return. A [settled Manager](managers.md) hides its own messages and requests, and the proposals, messages and requests of its Tickets. Nothing is decided. What still waits returns when the Manager is reopened or the Ticket moves to a live Manager or to The Boss.
 
@@ -78,7 +78,7 @@ An ask shows in the same card style as a proposal. A permission ask answers with
 
 If the index is unreliable, Review says “Unavailable.” If a queue refresh fails, the browser keeps the open card and file in place. So it does while the index is unreliable. The final page shows “Unavailable” until a successful read restores the counts and return buttons.
 
-On iPhone, Review and its badge share a snapshot of saved outgoing work. A card that ends elsewhere stays open and in place with its decision off, until the owner leaves it or opens the new version ([iPhone Review](../ios/Review.md#the-queue)). A message that comes in while its card is open shows below in a card of its own, as in the browser, but one reply box serves both.
+On iPhone, Review and its badge share a snapshot of saved outgoing work. A card that ends elsewhere stays open and in place with its decision off, until the owner leaves it or opens the new version ([iPhone Review](../ios/Review.md#the-queue)). Each message has its own reply box and read button. The file viewer uses the controls of the card that opened it.
 
 ## The outbox
 
@@ -97,7 +97,7 @@ Each entry has the server's `scope` in its name. A decision made before the page
 
 ## Skipped cards
 
-The server keeps one skipped list for the owner, and the browser, the desktop app and the iPhone all use it. A skip on one device skips the card on every device, and a card that becomes new again is new on every device. The iPhone skips each of its cards on its own, because it splits a Ticket into cards; see [Review on iOS](../ios/Review.md). The list has no owner part on purpose: Regular Staff has one owner per server.
+The server keeps one skipped list for the owner, and the browser, the desktop app and the iPhone all use it. A skip on one device skips the card on every device, and a card that becomes new again is new on every device. The iPhone joins the marks of the cards that it showed. See [Review on iOS](../ios/Review.md). The list has no owner part on purpose: Regular Staff has one owner per server.
 
 A device sends the mark from the card to `POST /api/review-skips`. The server keeps each skipped request and the latest proposal and message marks. A retry or a skip from another device cannot undo a skip. Each write discards skips for resolved cards. A temporary block preserves skips for the held items. The owner and Chief can skip cards. The server holds at most 500 skips.
 
@@ -111,7 +111,7 @@ Review has two passes. "Review new" shows new cards. "Review skipped" shows skip
 
 A skip remembers the proposal, the newest message in each conversation and the exact request on the card. Only a new proposal, message or request brings the page back, and then the whole page is there, with the cards that were skipped. The reason of the new card can stand in an older one. The server checks each card. After a decision, the browser and desktop app count only the cards that remain, even before the next refresh.
 
-A skip also remembers whether it covered everything on its page. The iPhone can skip one part of a Ticket and leave the others.
+A skip also remembers whether it covered everything on its page. Older iPhone builds can still skip one part.
 
 The queue comes whole, with no windows and no tail reads, so the counts are exact however many cards are skipped. A skipped card that changed is new again on the next read, and the count moves with it.
 
@@ -131,9 +131,9 @@ The server keeps the places in `review_places` and sends the queue in this order
 
 ## What the iPhone app gets
 
-The released iPhone app shows one part for each kind on its own screen: the proposal, the unread messages and the newest question. The server keeps the fields for it in each entry (`proposal`, `messages`, `message` and `ask`), beside `cards`, and it keeps the skip of one part. So the app works as before. An app that splits a page can show more screens than the badge counts. It shows a second question after the first one is answered.
+The iPhone reads the heading and ordered `cards` of each entry. It ignores unknown card kinds. Each message and request has its own identity. The phone finishes an individual message with `finished_sequences` and a zero `through_sequence`. It can send a read point with a reply to the oldest message. For a later message, it saves the individual read when the server accepts the reply.
 
-To show one page for each person, the app must read `cards` in the order of the queue, keep the order while the page is open, finish one message with `finished_sequences` in `POST /api/conversation/conversations/:id/owner-read`, and skip with the `skip_mark` of each card that it showed. When no older app is left, the old fields can go.
+The server still sends the old fields (`proposal`, `messages`, `message` and `ask`) for installed builds that split pages. The Lock Screen keeps those counts.
 
 ## Where it shows up
 

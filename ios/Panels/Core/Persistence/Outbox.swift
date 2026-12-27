@@ -72,7 +72,7 @@ import os
         var waiting = WaitingDecisions(kinds: (try? store.outgoing.waitingKinds(server: server)) ?? [])
         for saved in ((try? store.outgoing.allSummaries(server: server)) ?? []) where saved.state == PendingWork.State.waiting.rawValue {
             // A message to The Boss marks nothing read.
-            if saved.sentFromReview { if saved.ownerReadThroughSequence == 0 { waiting.messages += 1 } else { waiting.replies += 1 } }
+            if saved.sentFromReview { if saved.ownerReadThroughSequence == 0 && saved.finishedSequence == nil { waiting.messages += 1 } else { waiting.replies += 1 } }
             else if saved.kind == PendingWork.Kind.askAnswer.rawValue, work(server, id: saved.id)?.reviewAskWaitingSince != nil { waiting.answers += 1 }
         }
         return waiting
@@ -479,7 +479,7 @@ import os
             let replacement = PendingWork(id: nextID, created: .now, kind: .message, owner: work.owner, message: next, draftID: work.draftID,
                 priorMessageIDs: (work.priorMessageIDs ?? []) + [id],
                 refusedConversationID: original?.conversationID ?? work.refusedConversationID,
-                notificationName: work.notificationName)
+                finishedSequence: work.finishedSequence, notificationName: work.notificationName)
             var capturedDraft: OutgoingStore.DraftCapture?
             if let recovery = work.rejectedPhotoDraft {
                 let capture = try store.outgoing.captureDraft(server: server, id: recovery.id)
@@ -860,7 +860,7 @@ import os
         guard let conversationID = work.readConversationID, let through = work.readThroughSequence else { return }
         do {
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
-            _ = try await api.markConversationRead(conversationID, through: through)
+            _ = try await api.markConversationRead(conversationID, through: through, finished: work.finishedSequence)
             try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
         } catch is OutgoingStore.StoreError {
         } catch { await settleFailure(Self.classify(error), id: work.id, server: server) }

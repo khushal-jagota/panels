@@ -42,7 +42,7 @@ final class ReviewMessagesTests: XCTestCase {
         let input = app.textViews["conversation-input"].firstMatch
         input.tap()
         input.typeText("Sent on the first tap")
-        app.buttons["Send message"].tap()
+        app.buttons["Send message"].firstMatch.tap()
         XCTAssertTrue(message.waitForNonExistence(timeout: 5))
         let heldAfterSend = try await refreshIsHeld()
         XCTAssertTrue(heldAfterSend, "The card leaves before the unread response")
@@ -51,7 +51,7 @@ final class ReviewMessagesTests: XCTestCase {
         let writes = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         let replies = writes.filter { $0["owner_read_through_sequence"] != nil }
         XCTAssertEqual(replies.count, 1)
-        XCTAssertEqual(replies.first?["owner_read_through_sequence"] as? Int, 3)
+        XCTAssertEqual(replies.first?["owner_read_through_sequence"] as? Int, 2)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Review after one Send tap while refresh is held"
         shot.lifetime = .keepAlways

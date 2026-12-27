@@ -9,6 +9,39 @@ final class ReviewQueueTests: XCTestCase {
     private let chiefMessage = ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 3, conversationId: "chief", ownerKind: "chief", ownerId: "chief")
     private let ask = ReviewItem(reviewItemType: "ask", title: "Manager", waitingSince: 4, conversationId: "manager", ownerKind: "manager", ownerId: "m")
 
+    func testOneWorkerWithFourCardsCountsOnce() throws {
+        let data = Data(#"""
+        {"available":true,"entries":[{"kind":"ticket","id":"a","title":"Pier","recap":"Ready",
+          "stage":"plan","waiting_since":1,"skipped":false,"skip_mark":{},"messages":[],"cards":[
+          {"kind":"message","identity":"message:c:4","conversation_id":"c","sequence":4,"waiting_since":1,"skipped":true,"skip_mark":{"messages":{"c":4}}},
+          {"kind":"proposal","identity":"proposal:p","ticket_id":"a","field":"plan","proposal_id":1,"waiting_since":2,"skipped":false,"skip_mark":{"proposal":{"identity":"p","order":[2,1]}}},
+          {"kind":"future"},
+          {"kind":"ask","identity":"ask:first","conversation_id":"c","request_id":"first","waiting_since":3,"skipped":false,"skip_mark":{"asks":{"first":3}}},
+          {"kind":"ask","identity":"ask:second","conversation_id":"c","request_id":"second","waiting_since":3,"skipped":false,"skip_mark":{"asks":{"second":3}}}
+        ]}]}
+        """#.utf8)
+        let cards = try XCTUnwrap(ReviewQueueResponse.decode(data).reviewResponse(current: true)).items
+        XCTAssertEqual(cards.map(\.reviewItemType), ["message", "proposal", "ask", "ask"])
+        XCTAssertEqual(Set(cards.map(\.id)).count, 4)
+        XCTAssertEqual(ReviewQueue().counts(cards).newCount, 1)
+        XCTAssertEqual(ReviewQueue().counts(cards).skippedCount, 0)
+
+        var queue = ReviewQueue()
+        queue.startPass(.new, in: cards)
+        reconcile(&queue, cards)
+        XCTAssertEqual(queue.page, cards)
+        var late = cards[0]
+        late.cardIdentity = "message:c:7"
+        late.latestOwnerMessageSequence = 7
+        reconcile(&queue, [late] + cards.dropLast())
+        XCTAssertEqual(queue.page, cards + [late])
+        XCTAssertEqual(queue.notices[cards[3].id]?.ending, .gone)
+        queue.resolve(cards[1]); queue.finishExit(cards[1])
+        reconcile(&queue, [late, cards[0], cards[2]])
+        XCTAssertEqual(queue.page, [cards[0], cards[2], cards[3], late])
+        XCTAssertEqual(queue.arrivals, [late.id])
+    }
+
     func testSwipeBelongsToTheStripOrToOneWebTouch() throws {
         let rect = CGRect(x: 20, y: 80, width: 300, height: 60)
         let inside = CGPoint(x: 30, y: 90)
@@ -150,7 +183,7 @@ final class ReviewQueueTests: XCTestCase {
         let all = [proposal, ticketMessage, chiefMessage]
         queue.startPass(.new, in: all); reconcile(&queue, all)
         func skip(_ item: ReviewItem) {
-            queue.pendingSkips = queue.pendingSkips.skipping(item, at: 1, whole: queue.skipsWholeEntry(item, in: all))
+            queue.pendingSkips = queue.pendingSkips.skipping(item, at: 1, whole: true)
             queue.skip(item); reconcile(&queue, all)
         }
         skip(proposal)
@@ -161,16 +194,16 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertNil(queue.shown)
 
         let skippedOnly = queue.counts(all)
-        XCTAssertEqual([skippedOnly.headline, skippedOnly.detail], ["3 skipped.", "Nothing new."])
+        XCTAssertEqual([skippedOnly.headline, skippedOnly.detail], ["2 skipped.", "Nothing new."])
         XCTAssertEqual(skippedOnly.passes, [.skipped])
         var changed = chiefMessage; changed.latestOwnerMessageSequence = 5
         let afterChange = [proposal, ticketMessage, changed]
         XCTAssertEqual(queue.counts(afterChange).newCount, 1)
-        XCTAssertTrue(queue.hidden(changed))
+        XCTAssertFalse(queue.waiting(afterChange).contains(changed))
         let both = queue.counts(afterChange)
-        XCTAssertEqual([both.headline, both.detail], ["3 to review.", "1 new, 2 skipped."])
+        XCTAssertEqual([both.headline, both.detail], ["2 to review.", "1 new, 1 skipped."])
         XCTAssertEqual(both.passes, [.new, .skipped])
-        XCTAssertEqual(both.otherPass(from: .new)?.title, "Review skipped (2)")
+        XCTAssertEqual(both.otherPass(from: .new)?.title, "Review skipped (1)")
         XCTAssertEqual(both.otherPass(from: .skipped)?.title, "Review new")
         let fresh = ReviewQueue().counts([proposal, ask])
         XCTAssertEqual([fresh.headline, fresh.detail], ["2 new.", "Ready to review."])
@@ -184,15 +217,13 @@ final class ReviewQueueTests: XCTestCase {
         let newer = ReviewItem(reviewItemType: "proposal", ticketId: "b", field: "plan", title: "B", waitingSince: 5, proposalID: 1, serverSkipped: false)
         queue.pendingSkips = ReviewSkipList()
         let window = [replaced, skippedMsg, skippedChief, newer]
-        XCTAssertEqual(queue.counts(window), ReviewSummary(newCount: 2, skippedCount: 2))
+        XCTAssertEqual(queue.counts(window), ReviewSummary(newCount: 2, skippedCount: 1))
         queue.startPass(.new, in: window)
         reconcile(&queue, window)
         XCTAssertEqual(queue.shown?.id, replaced.id)
-        XCTAssertEqual(window.filter { !queue.hidden($0) }.map(\.id), [replaced.id, newer.id])
+        XCTAssertEqual(queue.waiting(window).map(\.id), [replaced.id, skippedMsg.id, newer.id])
         queue.startPass(.skipped, in: window); reconcile(&queue, window)
-        XCTAssertEqual(window.filter { !queue.hidden($0) }.map(\.id), [skippedMsg.id, skippedChief.id])
-        XCTAssertEqual(queue.shown?.id, skippedMsg.id)
-        queue.skip(skippedMsg); reconcile(&queue, window)
+        XCTAssertEqual(queue.waiting(window).map(\.id), [skippedChief.id])
         XCTAssertEqual(queue.shown?.id, skippedChief.id)
     }
 
@@ -286,7 +317,7 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(queue.shown?.id, proposal.id)
         XCTAssertEqual(queue.notice?.newVersion, next, "The newest one")
         XCTAssertEqual(queue.notice?.isNewFiling, true)
-        queue.openNewVersion(); reconcile(&queue, [chiefMessage, next])
+        queue.openNewVersion(proposal); reconcile(&queue, [chiefMessage, next])
         XCTAssertEqual(queue.shown?.id, next.id)
         XCTAssertNil(queue.notice)
     }
@@ -409,8 +440,10 @@ final class ReviewQueueTests: XCTestCase {
         func update(_ review: ReviewResponse?, unavailable: Bool = false) {
             session.update(review: review, unavailable: unavailable, store: store, savedWork: ReviewSavedWork(), connected: true)
         }
-        update(ReviewResponse(items: [proposal, chiefMessage]))
+        update(ReviewResponse(items: [proposal, ticketMessage, chiefMessage, ask]))
         session.startPass(.new)
+        XCTAssertEqual(session.upcoming(3).map(\.id), [proposal.id, ticketMessage.id, chiefMessage.id, ask.id],
+                       "A second card on the open page must not displace either offline read")
         update(nil)
         update(ReviewResponse(items: []), unavailable: true)
         XCTAssertEqual(session.shown?.id, proposal.id)
@@ -418,7 +451,7 @@ final class ReviewQueueTests: XCTestCase {
         update(ReviewResponse(items: [chiefMessage]))
         XCTAssertEqual(session.notice?.item.id, proposal.id)
         XCTAssertNil(session.noticeLine, "Nothing false while the home is asked")
-        XCTAssertEqual(session.upcoming(3).map(\.id), [proposal.id, chiefMessage.id])
+        XCTAssertEqual(session.upcoming(3).map(\.id), [proposal.id, ticketMessage.id, chiefMessage.id])
     }
 
     /// Risk: a half-typed reply goes away with a message that was read on another device.

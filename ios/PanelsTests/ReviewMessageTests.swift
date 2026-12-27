@@ -313,7 +313,7 @@ import XCTest
         }
     }
 
-    func testOfflineQueueAndMessagesSavedBeforeUpdate() async throws {
+    func testOfflineQueueKeepsMessagesSeparate() async throws {
         let api = makeAPI()
         let stub = ReviewMessageProtocol.state
         stub.reset()
@@ -322,9 +322,9 @@ import XCTest
         {"available":true,"installation_id":"old","entries":[
           {"kind":"conversation","id":"c","address_id":"a","owner_kind":"chief","owner_id":"chief",
            "title":"Chief","waiting_since":1,"skipped":false,"skip_mark":{"messages":{"c":7},"asks":{}},
-           "message":{"conversation_id":"c","address_id":"a","address_current":true,"owner_kind":"chief",
-             "owner_id":"chief","title":"Chief","waiting_since":1,"latest_sequence":7,
-             "owner_read_through_sequence":2,"recap":"Saved","skipped":false,"skip_mark":{"messages":{"c":7},"asks":{}}}}]}
+           "recap":"Saved","cards":[
+             {"kind":"message","identity":"message:c:5","conversation_id":"c","waiting_since":1,"sequence":5,"skipped":false,"skip_mark":{"messages":{"c":5}}},
+             {"kind":"message","identity":"message:c:7","conversation_id":"c","waiting_since":2,"sequence":7,"skipped":false,"skip_mark":{"messages":{"c":7}}}]}]}
         """#.utf8)
         let saved = try ReviewQueueResponse.decode(queue)
         let review = try XCTUnwrap(saved.reviewResponse(current: false))
@@ -333,7 +333,7 @@ import XCTest
         {"events":[{"sequence":5,"kind":"message_to_owner","payload":{"text":"Saved text"}},
                    {"sequence":6,"kind":"agent_message","payload":{"text":"Internal"}}]}
         """#.utf8)
-        let key = try api.url("/api/conversation/conversations/c/events", query: [.init(name: "after", value: "2")])
+        let key = try api.url("/api/conversation/conversations/c/events", query: [.init(name: "after", value: "0")])
         try LocalStore.shared.put(server: LocalStore.server(api.baseURL), kind: "cache", id: key.absoluteString, data: page)
         stub.offline = true
         let decision = ReviewMessageDecision()
@@ -349,7 +349,7 @@ import XCTest
         let work = ReviewSavedWork()
         session.update(review: review, store: app, savedWork: work, connected: false)
         session.startPass(.new)
-        XCTAssertEqual(session.shown?.latestOwnerMessageSequence, 7)
+        XCTAssertEqual(session.page.map(\.messageSequence), [5, 7])
         let delivery = ReviewRequestGate("owner-read")
         stub.hold(send: delivery)
         defer { delivery.release.signal() }
@@ -360,17 +360,59 @@ import XCTest
             resolved.fulfill()
         }, feedback: { XCTAssertTrue($0) })
         await fulfillment(of: [resolved, delivery.started], timeout: 3)
-        var remaining = card
-        remaining.ownerReadThroughSequence = 5
+        let remaining = review.items[1]
         XCTAssertEqual(session.shown, remaining, "The message that this phone never read still waits")
         let server = LocalStore.server(api.baseURL)
-        XCTAssertEqual(Outbox.shared.entries(server).first?.readThroughSequence, 5)
+        XCTAssertEqual(Outbox.shared.entries(server).first?.finishedSequence, 5)
         session.update(review: .init(items: [remaining]), store: app, savedWork: work, connected: true)
         XCTAssertEqual(session.cards, [remaining], "The applied mark changes nothing on the phone")
         delivery.release.signal()
         let deadline = ContinuousClock.now + .seconds(3)
         while stub.bodies.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(stub.bodies.first?["through_sequence"] as? Int, 5)
+        XCTAssertEqual(stub.bodies.first?["through_sequence"] as? Int, 0)
+        XCTAssertEqual(stub.bodies.first?["finished_sequences"] as? [Int], [5])
+    }
+
+    func testNewerReplyFinishesOnlyAfterAcceptanceAndKeepsOlderDraft() async throws {
+        let api = makeAPI()
+        let stub = ReviewMessageProtocol.state
+        stub.reset()
+        defer { clean(api) }
+        var first = item()
+        first.cardIdentity = "message:c:2"
+        first.latestOwnerMessageSequence = 2
+        var last = item()
+        last.hasOlderMessage = true
+        last.cardIdentity = "message:c:66"
+        last.latestOwnerMessageSequence = 66
+        let older = ReviewMessageDecision(), newer = ReviewMessageDecision()
+        await older.load(item: first, api: api)
+        older.composer.draft = "Keep"
+        older.composer.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt")]
+        await newer.load(item: last, api: api)
+        XCTAssertEqual(newer.messages.map(\.sequence), [66])
+        XCTAssertTrue(newer.composer.attachments.isEmpty)
+        XCTAssertEqual(newer.composer.draft, "")
+        newer.present(through: 66)
+        newer.composer.draft = "Send"
+        let held = ReviewRequestGate("reply")
+        stub.hold(send: held)
+        defer { held.release.signal() }
+        let sent = await newer.send()?.value
+        XCTAssertEqual(sent, true)
+        await fulfillment(of: [held.started], timeout: 3)
+        let server = LocalStore.server(api.baseURL)
+        XCTAssertEqual(Outbox.shared.entries(server).map(\.kind), [.message])
+        held.release.signal()
+        let deadline = ContinuousClock.now + .seconds(4)
+        while stub.bodies.count < 2, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(stub.bodies.first?["owner_read_through_sequence"])
+        XCTAssertEqual(stub.bodies.last?["finished_sequences"] as? [Int], [66])
+        XCTAssertEqual(ReviewSavedWork.cards([first, last], decisions: Outbox.shared.reviewSummaries(server)), [first])
+        let reopened = ReviewMessageDecision()
+        await reopened.load(item: first, api: api)
+        XCTAssertEqual(reopened.composer.draft, "Keep")
+        XCTAssertEqual(reopened.composer.attachments.first?.fileName, "note.txt")
     }
 
     func testRefusedReplyKeepsDraftAttachmentAndRetryBoundaryAcrossRecreation() async throws {
@@ -953,12 +995,20 @@ import XCTest
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
         defer { clean(api) }
-        let item = ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")
+        var item = ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")
+        item.requestID = "request-2"
         let decision = ReviewAskDecision()
         await decision.load(item: item, api: api, viewFreshAt: Date())
         XCTAssertTrue(decision.foundNoAsk)
         XCTAssertFalse(decision.available)
         XCTAssertNil(decision.error)
+
+        // A different question from the same conversation cannot supply this card.
+        ReviewMessageProtocol.state.ask = true
+        await decision.load(item: item, api: api, viewFreshAt: Date())
+        XCTAssertTrue(decision.foundNoAsk)
+        XCTAssertNil(decision.userInput)
+        XCTAssertFalse(decision.available)
     }
     func testHistoricalConversationCannotSendAndKeepsExactID() async throws {
         let api = makeAPI()

@@ -19,7 +19,7 @@ struct ReviewUnreadMessage: Decodable, Identifiable, Sendable {
     }
 }
 
-private struct ReviewUnreadRun: Decodable, Sendable {
+fileprivate struct ReviewUnreadRun: Decodable, Sendable {
     let ownerReadThroughSequence: Int
     let messages: [ReviewUnreadMessage]
 }
@@ -77,12 +77,28 @@ extension APIClient {
     }
 }
 
+/// All cards in one conversation read the same list. Share only an in-flight read.
+@MainActor final class ReviewMessageReads {
+    private var pending: [URL: Task<ReviewUnreadRun, Error>] = [:]
+
+    fileprivate func read(_ id: String, api: APIClient) async throws -> ReviewUnreadRun {
+        let key = try api.url("/api/conversation/conversations/\(id)/unread-messages")
+        if let task = pending[key] { return try await task.value }
+        let task = Task { try await api.reviewMessages(id) }
+        pending[key] = task
+        defer { pending[key] = nil }
+        return try await task.value
+    }
+}
+
 @MainActor @Observable final class ReviewMessageDecision {
     let composer: ComposerDraft
     @ObservationIgnored private let savedWork: ((String) -> [PendingWork])?
     @ObservationIgnored private let refreshSavedWork: (String) -> Void
-    init(composer: ComposerDraft = ComposerDraft(), savedWork: ((String) -> [PendingWork])? = nil,
+    private let reads: ReviewMessageReads
+    init(composer: ComposerDraft = ComposerDraft(), reads: ReviewMessageReads = ReviewMessageReads(), savedWork: ((String) -> [PendingWork])? = nil,
          refreshSavedWork: @escaping (String) -> Void = { _ in }) {
+        self.reads = reads
         self.composer = composer
         self.savedWork = savedWork
         self.refreshSavedWork = refreshSavedWork
@@ -91,8 +107,16 @@ extension APIClient {
         if let savedWork { return savedWork(server) }
         guard let id = item?.conversationId else { return [] }
         let summaries = (try? LocalStore.shared.outgoing.replySummaries(server: server, conversationID: id)) ?? []
-        guard let latest = summaries.last else { return [] }
+        guard let latest = summaries.last(where: { matches($0.finishedSequence ?? $0.ownerReadThroughSequence) }) else { return [] }
         return [Outbox.shared.work(server, id: latest.id)].compactMap { $0 }
+    }
+    private func matches(_ sequence: Int?) -> Bool {
+        guard let exact = item?.messageSequence else { return sequence != nil }
+        return sequence == exact
+    }
+    private var draftID: String {
+        let base = "review-message:\(item?.conversationId ?? "")"
+        return item?.messageSequence.map { "\(base):\($0)" } ?? base
     }
     private(set) var messages: [ReviewUnreadMessage] = []
     var loaded = false
@@ -113,7 +137,7 @@ extension APIClient {
     private(set) var loadedMark: Int?
     /// When the read behind the messages started.
     private var readStarted: ContinuousClock.Instant?
-    func isCurrent(for item: ReviewItem) -> Bool { loaded && loadedMark == item.ownerReadThroughSequence }
+    func isCurrent(for item: ReviewItem) -> Bool { loaded && (item.messageSequence == through || loadedMark == item.ownerReadThroughSequence) }
     var through: Int { messages.last?.sequence ?? 0 }
     /// The newest message that was there when the card opened.
     private var openedThrough: Int?
@@ -157,7 +181,6 @@ extension APIClient {
         stateChange.schedule(fact?.nextMessageState(after: .now, hasFiles: false)) { [weak self] in self?.refreshAttempt() }
         if let attempt, returnedWords != nil, let message = attempt.message,
            composer.draft.isEmpty, composer.attachments.isEmpty {
-            let draftID = "review-message:\(message.conversationId ?? "")"
             let draft = try? LocalStore.shared.record(server: server, kind: "draft", id: draftID)
             if let completed = attempt.completed, let draft, draft.updatedAt > completed { return }
             restoreDraft(from: message)
@@ -186,7 +209,7 @@ extension APIClient {
     }
     /// Sends the reply that possibly arrived once more, after a tap. A new draft in the box stays.
     func sendAgain(onSave: @escaping (Int) -> Void) async {
-        guard let api, let unconfirmed, let through = attempt?.message?.ownerReadThroughSequence, !busy else { return }
+        guard let api, let unconfirmed, let through = attempt?.finishedSequence ?? attempt?.message?.ownerReadThroughSequence, !busy else { return }
         composer.sending = true; sendError = nil
         defer { composer.sending = false }
         guard let next = await Outbox.shared.retry(unconfirmed.id, api: api) else {
@@ -199,7 +222,7 @@ extension APIClient {
     /// This presentation can leave on its own save. A restored reply can only close
     /// a card if it covers the entire unread run, including the latest queue facts.
     var acceptedReplyThrough: Int? {
-        guard let attempt, !needsAction, let bound = attempt.message?.ownerReadThroughSequence else { return nil }
+        guard let attempt, !needsAction, let bound = attempt.finishedSequence ?? attempt.message?.ownerReadThroughSequence else { return nil }
         if attempt.id == locallySavedReply?.id { return bound }
         let latest = max(through, item?.latestOwnerMessageSequence ?? 0)
         return latest > 0 && bound >= latest ? bound : nil
@@ -222,23 +245,23 @@ extension APIClient {
         let started = ContinuousClock.now
         refreshSavedWork(LocalStore.server(api.baseURL))
         if !loaded {
-            composer.restore(owner: owner, api: api, draftID: "review-message:\(id)")
+            composer.restore(owner: owner, api: api, draftID: draftID)
         }
         let incoming: [ReviewUnreadMessage]
         var note: String?
         do {
-            let run = try await api.reviewMessages(id)
+            let run = try await reads.read(id, api: api)
             guard !Task.isCancelled else { return }
             // The phone's own reply or read mark can still be on its way to the server.
             loadedMark = max(run.ownerReadThroughSequence, item.ownerReadThroughSequence)
-            incoming = run.messages.filter { $0.sequence > item.ownerReadThroughSequence }
+            incoming = run.messages.filter { $0.sequence > item.ownerReadThroughSequence && matches($0.sequence) }
         } catch {
             guard !Task.isCancelled else { return }
             loadedMark = nil
             note = ServerReadFailure.note(error)
             self.error = note
             if !messages.isEmpty { return }
-            incoming = api.savedReviewMessages(id, after: item.ownerReadThroughSequence)
+            incoming = api.savedReviewMessages(id, after: item.ownerReadThroughSequence).filter { matches($0.sequence) }
             guard !incoming.isEmpty else {
                 // A failed refresh cannot confirm an empty read-ahead.
                 loaded = false
@@ -266,7 +289,7 @@ extension APIClient {
             let server = LocalStore.server(api.baseURL)
             refreshSavedWork(server)
             attemptID = saved(server).last {
-                $0.message?.conversationId == id && $0.message?.ownerReadThroughSequence != nil
+                $0.message?.conversationId == id && matches($0.finishedSequence ?? $0.message?.ownerReadThroughSequence)
             }?.id
             refreshAttempt()
             if let attempt, !needsAction, let message = attempt.message {
@@ -292,7 +315,7 @@ extension APIClient {
               loaded, !messages.isEmpty, !historical, destinationIsCurrent(), !busy, !accepted,
               !composer.preparingPhoto, !composer.hasPendingVoice else { return nil }
         let refused = returnedWords == nil ? nil : attempt
-        let through = refused?.message?.ownerReadThroughSequence ?? presentedThrough ?? 0
+        let through = item.messageSequence ?? refused?.message?.ownerReadThroughSequence ?? presentedThrough ?? 0
         let server = LocalStore.server(api.baseURL)
         let text = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !composer.attachments.isEmpty else { return nil }
@@ -318,9 +341,9 @@ extension APIClient {
             }
             let messageID = UUID().uuidString
             var message = ConversationSend(conversationId: id, content: content,
-                senderMessageId: messageID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: through)
+                senderMessageId: messageID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: item.hasOlderMessage ? nil : through)
             message.mode = "steer"
-            let work = PendingWork(id: messageID, created: .now, kind: .message, owner: owner, message: message)
+            let work = PendingWork(id: messageID, created: .now, kind: .message, owner: owner, message: message, finishedSequence: item.hasOlderMessage ? item.messageSequence : nil)
             do {
                 try Outbox.shared.enqueue(work, api: api)
                 didSaveReply(messageID, revision: revision, server: server, through: through, onSave: onSave)
@@ -339,10 +362,23 @@ extension APIClient {
         composer.draft = message.content.compactMap(\.text).joined(separator: "\n")
         composer.attachments = message.content.filter { $0.piece != "text" }
     }
+    func finishMessage(_ item: ReviewItem, sequence: Int, api: APIClient) throws {
+        try Outbox.shared.enqueue(PendingWork(id: UUID().uuidString, created: .now, kind: .markRead, owner: item.owner,
+            readConversationID: item.conversationId, readThroughSequence: 0, finishedSequence: sequence), api: api)
+        if let owner = item.owner { composer.moveToMessageBox(of: owner) }
+    }
+
     func markRead(through: Int) async -> Bool {
         await settled()
         guard let api, let id = item?.conversationId, through > 0, !busy, !accepted else { return false }
-        do { try await Outbox.shared.enqueueMarkRead(owner: item?.owner, conversationID: id, through: through, api: api); return true }
+        do {
+            if let item, let sequence = item.messageSequence {
+                try finishMessage(item, sequence: sequence, api: api)
+            } else {
+                try await Outbox.shared.enqueueMarkRead(owner: item?.owner, conversationID: id, through: through, api: api)
+            }
+            return true
+        }
         catch { self.error = error.localizedDescription; return false }
     }
     func clearAcceptedDraft() {
