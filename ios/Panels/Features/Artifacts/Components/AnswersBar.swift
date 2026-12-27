@@ -154,7 +154,9 @@ private struct AnswersView: View {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 10) {
                 ForEach(section.answers.indices, id: \.self) { index in
                     let answer = section.answers[index]
-                    if index > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
+                    if index > 0 {
+                        Rectangle().fill(PanelsTheme.Web.border).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+                    }
                     let name = Text(answer.name).foregroundStyle(PanelsTheme.Web.tertiary)
                     let words = Text(answer.words).fontWeight(.medium)
                     if typeSize.isAccessibilitySize {

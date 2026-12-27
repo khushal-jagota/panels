@@ -647,7 +647,11 @@ struct ConversationAttachmentTray: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                if let answers { AnswersTile(current: answers).padding(.leading, 6) }
+                if let answers {
+                    AnswersTile(current: answers)
+                        .padding(.leading, 6)
+                        .padding([.top, .trailing], remove == nil || pieces.isEmpty ? 0 : AttachmentRemoval.clearance)
+                }
                 ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
                     ConversationAttachmentTile(piece: piece, preparing: preparing && piece.piece == "image", conversationText: conversationText, remove: remove.map { action in { action(index) } })
                 }
@@ -696,6 +700,7 @@ struct ComposerReason: View {
 }
 
 private struct AttachmentRemoval: ViewModifier {
+    static let clearance: CGFloat = 8
     let name: String
     let remove: (() -> Void)?
     func body(content: Content) -> some View {
@@ -712,7 +717,7 @@ private struct AttachmentRemoval: ViewModifier {
                     .accessibilityLabel("Remove \(name)")
                 }
             }
-            .padding(.top, remove == nil ? 0 : 8).padding(.trailing, remove == nil ? 0 : 8)
+            .padding([.top, .trailing], remove == nil ? 0 : Self.clearance)
     }
 }
 
