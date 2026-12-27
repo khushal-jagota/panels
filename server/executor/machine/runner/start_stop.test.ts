@@ -469,6 +469,11 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
     expect(review.workspace_folder).toBe(folder);
     expect(review.role_materials!.role_text).toContain('change nothing in it');
     expect(review.role_materials!.role_text).not.toContain('Workers commit');
+    // A sub-agent works there too, and it does not get the task of the Worker.
+    const subagent = await launch([['PLAN_ACTOR', 'subagent']]);
+    expect(subagent.workspace_folder).toBe(folder);
+    expect(subagent.role_materials!.role_text).toContain('next to the Worker that asked for you');
+    expect(subagent.role_materials!.role_text).not.toContain('Workers commit');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

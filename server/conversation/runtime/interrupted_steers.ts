@@ -13,6 +13,7 @@ import {
 import { PromptQueueReason } from '../contracts.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { TurnToken } from '../backends/contracts.ts';
+import { release_proven_stop } from './cancellations.ts';
 import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from './configuration.ts';
 import type { Message } from './contracts.ts';
 import { discarded_row, uncertain_row } from './messages.ts';
@@ -68,6 +69,8 @@ export async function settle_cancelled_steers(
             await return_steer(host, state, turn, String(steer_id), discard);
         } else if (reason !== 'cancel_turn_no_longer_active')
           await doubt_unproven_steers(host, state, turn);
+        // After the returned steers, so that no later message passes them.
+        release_proven_stop(host, state, command.command_id);
       } finally {
         lease.release();
         release_unread_steers(state, command.command_id);
