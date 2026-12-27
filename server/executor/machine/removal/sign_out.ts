@@ -1,4 +1,6 @@
 /** Before a machine leaves, each added account signs out there, and its login folder goes. */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { backend_executable_path } from '../../../conversation/snapshot/environment.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import type { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
@@ -14,6 +16,7 @@ import { create_machine_catalog } from '../catalog/production.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { KeptWorkItem } from '../../wire.generated.ts';
 import { failure_detail } from '../failure_detail.ts';
+import { CHAT_FOLDERS } from '../login_folders/chat_folders.ts';
 import { login_folders_on_disk } from '../login_folders/delete.ts';
 import type { AddedAccount } from '../login_folders/index.ts';
 import { remove_login } from '../login_folders/remove_login.ts';
@@ -68,7 +71,8 @@ async function with_added_accounts(
   }) => Promise<void>,
 ): Promise<void> {
   const { paths, environment, child_processes } = options;
-  if (login_folders_on_disk(paths.root).length === 0) return;
+  if (login_folders_on_disk(paths.root).length === 0 && !existsSync(join(paths.root, CHAT_FOLDERS)))
+    return;
   // The catalog closes them when it stops, and the search for unsaved work comes after it.
   const one_shot_children = new OneShotChildren(child_processes);
   const host = create_machine_adapter_host({
@@ -168,6 +172,13 @@ async function sign_out_and_delete(
         refused ??= error;
       }
     }
+    // The folder of a conversation goes later, and no process may write there again.
+    for (const chat of host.private_chats())
+      try {
+        await chat.stop();
+      } catch (error) {
+        refused ??= error;
+      }
   });
   if (refused !== undefined) throw refused;
   if (failed.length)

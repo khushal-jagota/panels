@@ -287,6 +287,7 @@ private struct BackendMachineList: View {
         model.dropFailure(backend.backend)
         let driver = store.drivers?.driver(backend.backend)
         sheet = .signIn(.init(row: backend, action: action, machines: machines(backend, action), ticked: ticked,
-                              offersAddAccount: driver?.showsAddAccount() == true, providerCanListLogin: driver?.providerCanListLogin == true))
+                              offersAddAccount: driver?.showsAddAccount() == true, providerCanListLogin: driver?.providerCanListLogin == true,
+                              signOutWarning: driver?.signOutWarning))
     }
 }
