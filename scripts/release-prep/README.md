@@ -30,6 +30,24 @@ For a confirmed runner or checkout interruption on the current release pull requ
 
 If a package has expired, retry its build so every dependent check gets the new package. A different head, merge tree or check selection needs fresh qualification. Never retry publication to fix first-install files.
 
+## Check the selected release
+
+From a checkout with the selected commit, use the same receipt check as the publisher.
+Each command reads GitHub without changing it. Stop if it fails.
+
+1. When GitHub has prepared the test merge, save the candidate. Use the pull request number and the full SHA selected for release.
+2. After qualification succeeds, keep the resulting receipt with the review. It includes the head, test merge, checks, run, attempt and exact packages.
+3. After approval, use the approved file. The last command prints the head for `--match-head-commit` only if the approved receipt still matches. Wait for all required checks before merging.
+
+```sh
+check=server/environments/release/testing/check_promotion.py
+python3 "$check" pin NUMBER FULL_SHA > candidate.json
+python3 "$check" ready candidate.json > review.json
+python3 "$check" verify review.json
+```
+
+On main the publisher matches the merged tree, checks each ZIP against its own record and verifies the uploaded hashes before making the release public. No extra download is needed for routine releases.
+
 ## Withdraw a release
 
 A first install reads `newest.json`, or the file of one commit, from the permanent release `installation-files`. It does not see a pre-release mark on the release itself. Withdraw a release in this order:
@@ -102,7 +120,7 @@ Create a mode-0700 .release-checks folder in the checkout. In a private Linux ne
 - `live_updater_paths.py` lists the paths that live's update, lifecycle and Mac runtime code names, and reports which are absent from the candidate tree. Name each absent path. Build outputs and runtime state are expected.
 - `sidecar_open.mjs` opens a copy of the metrics sidecar with a checkout's `Store`.
 - `desktop_compare.py` compares a tested and a published signed desktop ZIP. Only `package.json` (the version) may differ inside `app.asar`.
-- `verify_publication_assets.py` compares the permanent release ZIPs with audited Actions digests, the installed upgrade inputs, and the Darwin signing transition. It reads downloaded files and makes no GitHub changes. Run it with the release proof directory and an output JSON path.
+- For a separate investigation, `verify_publication_assets.py` compares the permanent release ZIPs with audited Actions digests, the selected installed upgrade inputs, and the Darwin signing transition. It reads downloaded files and makes no GitHub changes. Run it with the release proof directory and an output JSON path.
 - `claude_mcp_launch_check.mjs` launches Claude once. It uses the installed Claude default unless `MODEL` specifies a choice. With `MCP=1`, it also reports the status of the historical `panels mcp` command. The current CLI lacks that command, so check the Claude answer separately.
 - `bc` is not on VPS 1. Time with Python.
 
