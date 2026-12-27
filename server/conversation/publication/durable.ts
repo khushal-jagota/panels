@@ -5,7 +5,7 @@ import { model_notice_is_held } from '../record/data/model_notice.ts';
 
 interface DurableRow {
   conversation_id: string;
-  owner_read_through_sequence: number | null;
+  owner_read_through_sequence: number;
   latest_owner_message: number | null;
   unread_urgent_message: number | null;
   latest_turn_ending: string | null;
@@ -16,8 +16,7 @@ interface DurableRow {
 
 const durable_facts_sql = (conversations: string) =>
   'SELECT f.conversation_id,f.latest_owner_message,f.latest_turn_ending,f.has_live_background_task,f.turn_starting,f.continues_on_newer_model,' +
-  'CASE WHEN f.latest_owner_message IS NULL THEN NULL ELSE (SELECT o.owner_read_through_sequence ' +
-  'FROM conversations o WHERE o.conversation_id=f.conversation_id) END AS owner_read_through_sequence,' +
+  'f.read_through AS owner_read_through_sequence,' +
   '(SELECT MAX(u.sequence) FROM conversation_events u WHERE u.conversation_id=f.conversation_id ' +
   `AND u.kind='${USER_MESSAGE}' AND u.sequence>f.read_through ` +
   "AND json_extract(u.payload,'$.urgent')) AS unread_urgent_message " +
@@ -26,8 +25,11 @@ const durable_facts_sql = (conversations: string) =>
   `e.conversation_id=c.conversation_id AND e.kind='${USER_MESSAGE}') AS latest_owner_message,` +
   // The last turn failed when no work started after its ending. A walk back over all events reads
   // every tool event at startup, so each kind asks its index for its own newest event.
+  // This index holds the ending, so no event is read. SQLite picks another index by itself.
   "(SELECT json_extract(e.payload,'$.ending') FROM conversation_events e " +
+  'INDEXED BY conversation_event_boundary ' +
   "WHERE e.conversation_id=c.conversation_id AND e.kind='turn_ended' " +
+  "AND e.kind IN ('prompt','turn_ended') " +
   'AND e.sequence>COALESCE((SELECT MAX(sequence) FROM conversation_events s WHERE ' +
   "s.conversation_id=c.conversation_id AND s.kind='prompt'),0) " +
   'AND e.sequence>COALESCE((SELECT MAX(sequence) FROM conversation_events s WHERE ' +
@@ -46,7 +48,7 @@ function durable_facts(
   return rows.map((row) => ({
     conversation_id: row.conversation_id,
     durable: {
-      message_for_owner: unreadMessage(row.latest_owner_message, row.owner_read_through_sequence!),
+      message_for_owner: unreadMessage(row.latest_owner_message, row.owner_read_through_sequence),
       unread_urgent_message:
         row.unread_urgent_message === null
           ? null

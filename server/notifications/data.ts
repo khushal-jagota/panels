@@ -28,6 +28,7 @@ import {
   ticket_attention_flags,
 } from './attention.ts';
 import type { TicketAttentionRow } from './attention.ts';
+import { workflows_from_rows } from '../worker_types/store.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
 import { decide_notification } from './logic/policy.ts';
 import { queue_intent } from './apns_data.ts';
@@ -160,25 +161,30 @@ export function prune_missing_subjects(sql: TransactionSql): void {
 }
 export function reconcile_attention(sql: TransactionSql): void {
   prune_missing_subjects(sql);
-  // A flag that rises here belongs to the newest event, so an old event makes no late alert.
-  const newest_event_at = new Map(
+  const conversations = current_attention(
+    sql,
     sql
-      .all<{ conversation_id: string; occurred_at: number }>(
-        `SELECT c.conversation_id,COALESCE(e.created_at,c.created_at) AS occurred_at
-         FROM conversations c LEFT JOIN conversation_events e
-           ON e.conversation_id=c.conversation_id AND e.sequence=c.latest_sequence`,
-      )
-      .map((row) => [row.conversation_id, row.occurred_at]),
+      .all<{ conversation_id: string }>('SELECT conversation_id FROM conversations')
+      .map((row) => row.conversation_id),
   );
-  const conversations = current_attention(sql, newest_event_at.keys());
+  // A flag that rises here belongs to the newest event, so an old event makes no late alert.
+  // Only a flag that changed asks for it, because it reads an event of the conversation.
+  const newest_event_at = (conversation_id: string | null) =>
+    sql.get<{ occurred_at: number }>(
+      `SELECT COALESCE(e.created_at,c.created_at) AS occurred_at
+       FROM conversations c LEFT JOIN conversation_events e
+         ON e.conversation_id=c.conversation_id AND e.sequence=c.latest_sequence
+       WHERE c.conversation_id=?`,
+      [conversation_id],
+    )?.occurred_at;
+  const workflow = workflows_from_rows();
   const desired: Parameters<typeof reconcile_source_attention>[1][number][] = [];
   for (const row of sql.all<TicketAttentionRow>(`${TICKET_ATTENTION_ROWS} ORDER BY tickets.id`)) {
     const conversation = conversations.get(row.conversation_id ?? '');
-    const conversation_at = newest_event_at.get(row.conversation_id ?? '');
     const parked = row.pending_proposal
       ? (JSON.parse(row.pending_proposal) as { created_at: number })
       : null;
-    const flags = ticket_attention_flags(row, conversation);
+    const flags = ticket_attention_flags(row, conversation, workflow(row));
     for (const [notification_type, active] of Object.entries(flags))
       desired.push({
         subject_kind: 'ticket',
@@ -186,13 +192,12 @@ export function reconcile_attention(sql: TransactionSql): void {
         notification_type,
         conversation,
         active,
-        occurred_at:
-          ['awaiting_reply', 'awaiting_answer', 'errored'].includes(notification_type) &&
-          conversation_at
-            ? conversation_at
-            : notification_type === 'awaiting_approval' && parked
-              ? Math.max(parked.created_at, row.updated_at)
-              : row.updated_at,
+        occurred_at: () =>
+          (['awaiting_reply', 'awaiting_answer', 'errored'].includes(notification_type) &&
+            newest_event_at(row.conversation_id)) ||
+          (notification_type === 'awaiting_approval' && parked
+            ? Math.max(parked.created_at, row.updated_at)
+            : row.updated_at),
       });
   }
   for (const row of sql.all<{
@@ -216,7 +221,7 @@ export function reconcile_attention(sql: TransactionSql): void {
         notification_type,
         conversation,
         active,
-        occurred_at: newest_event_at.get(row.conversation_id ?? '') ?? 0,
+        occurred_at: () => newest_event_at(row.conversation_id) ?? 0,
       });
   }
   reconcile_source_attention(sql, desired);

@@ -51,7 +51,7 @@ export function record_attention(
   subject_id: string,
   notification_type: string,
   active: boolean,
-  now: number,
+  changed_at: number | (() => number),
   gate = true,
   conversation?: ConversationAttention,
   connection_permission_ask = false,
@@ -102,6 +102,7 @@ export function record_attention(
     }
   }
   notice_after_commit(sql, ATTENTION_CHANGED);
+  const now = typeof changed_at === 'number' ? changed_at : changed_at();
   let generation = prior?.generation ?? 0;
   if (gate && subject_kind === 'ticket' && notification_type === 'awaiting_approval')
     capture_gate(sql, { ticket_id: subject_id, active, now });
@@ -162,7 +163,10 @@ export function forget_notification_subject(
       subject_id,
     ]);
 }
-export const TICKET_ATTENTION_ROWS = `SELECT tickets.*,
+// Not every column, because a start reads this row of every Ticket.
+export const TICKET_ATTENTION_ROWS = `SELECT tickets.id,tickets.stage,tickets.worker_type,
+    tickets.workflow_json,tickets.pending_proposal,tickets.ceiling_holder,tickets.conversation_id,
+    tickets.updated_at,tickets.is_backlogged,tickets.integrity_error_reason,
   (SELECT m.settled FROM managers m WHERE m.id=tickets.manager_id) parent_settled,
   (SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') step_attempt_state,
   EXISTS(SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id
@@ -190,8 +194,9 @@ export type TicketAttentionFlags = Record<
 export function ticket_attention_flags(
   row: TicketAttentionRow,
   conversation: ConversationAttention | undefined,
+  workflow = workflow_from_row(row),
 ): TicketAttentionFlags {
-  const stage = workflow_from_row(row).stages.find((s) => s.id === row.stage);
+  const stage = workflow.stages.find((s) => s.id === row.stage);
   const ticket_status = derive_ticket_status({
     has_pending_proposal: row.pending_proposal !== null,
     step_attempt_state: row.step_attempt_state,
@@ -324,11 +329,25 @@ export function reconcile_attention(
     subject_id: string;
     notification_type: string;
     active: boolean;
-    occurred_at: number;
+    occurred_at: () => number;
     conversation?: ConversationAttention;
   }[],
 ): void {
-  for (const row of desired)
+  // Nearly every kind is off and stays off, which writes nothing. One read finds them all.
+  const off = new Set(
+    sql
+      .all<{ subject_kind: string; subject_id: string; notification_type: string }>(
+        `SELECT subject_kind,subject_id,notification_type FROM notification_attention_state
+         WHERE active=0`,
+      )
+      .map((row) => JSON.stringify([row.subject_kind, row.subject_id, row.notification_type])),
+  );
+  for (const row of desired) {
+    if (
+      !row.active &&
+      off.has(JSON.stringify([row.subject_kind, row.subject_id, row.notification_type]))
+    )
+      continue;
     record_attention(
       sql,
       row.subject_kind,
@@ -339,4 +358,5 @@ export function reconcile_attention(
       true,
       row.conversation,
     );
+  }
 }

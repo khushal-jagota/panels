@@ -333,6 +333,10 @@ test('neither a write with an open question nor a start walks the history of a c
     ),
   );
   expect(walks).toEqual([]);
+  // A start where nothing changed reads no event. One for each conversation took seconds.
+  f.statements.clear();
+  f.saved((tx) => reconcile_attention(f.noted(tx)));
+  expect([...f.statements].filter((read) => read.includes('conversation_events'))).toEqual([]);
 });
 
 // Risk: after the upgrade dropped the mark for a failure that the User saw, the first start can

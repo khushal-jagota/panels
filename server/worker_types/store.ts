@@ -463,3 +463,12 @@ export function workflow_from_json(raw: string): TicketWorkflowDefinition {
 export function workflow_from_row(row: { workflow_json: string }): TicketWorkflowDefinition {
   return workflow_from_json(row.workflow_json);
 }
+/** For a read of every Ticket: many share one saved workflow, so each different one is checked once. */
+export function workflows_from_rows(): typeof workflow_from_row {
+  const known = new Map<string, TicketWorkflowDefinition>();
+  return (row) => {
+    const workflow = known.get(row.workflow_json) ?? workflow_from_row(row);
+    known.set(row.workflow_json, workflow);
+    return workflow;
+  };
+}
