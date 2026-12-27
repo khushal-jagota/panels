@@ -100,6 +100,7 @@ export type MessageContent = MessagePiece[];
  */
 export type StoredMessageContent = { text: string } | { content: MessagePiece[] };
 
+import type { PendingAsk } from '../../../../server/shared/navigation.ts';
 import type { Principal } from '../../../../server/shared/identity.ts';
 export type { Principal };
 
@@ -242,6 +243,8 @@ export type ConversationView = {
   pending_messages: PendingMessage[];
   pending_permission_ask: PendingPermissionAsk | null;
   pending_user_input: PendingUserInput | null;
+  /** Every question that waits, oldest first. The two above hold only the newest of each kind. */
+  open_questions: Extract<PendingAsk, { kind: "permission" | "user_input" }>[];
 };
 
 /** One earlier conversation of the same owner, as the record lists it.

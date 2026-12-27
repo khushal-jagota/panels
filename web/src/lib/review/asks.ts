@@ -1,22 +1,20 @@
 import type { ReviewAskItem } from '../navigation/contracts';
-import type { ConversationView } from '../conversation/wire';
-import { workspaceAddress } from '../workspaceAddress';
-
-export function reviewAskHref(item: ReviewAskItem): string {
-  const owner = item.owner_kind === 'chief' ? { kind: 'chief' as const } : { kind: item.owner_kind, id: item.owner_id };
-  return workspaceAddress(owner, undefined, item.conversation_id);
-}
+import type { ConversationView, PendingPermissionAsk, PendingUserInput } from '../conversation/wire';
 
 /**
- * The one ask the card draws. A conversation can wait on a permission and a question at once, and
- * the queue names the newest. The card draws that kind while the conversation still holds it.
+ * The question or permission of one card. The queue leaves out one that is too large, and only the
+ * conversation knows whether the agent still waits for it.
  */
 export function shownAsk(
-  item: Pick<ReviewAskItem, 'pending_ask'>,
-  view: Pick<ConversationView, 'pending_permission_ask' | 'pending_user_input'> | null,
-) {
-  const permission = view?.pending_permission_ask ?? null;
-  const userInput = view?.pending_user_input ?? null;
-  const questionFirst = userInput !== null && item.pending_ask?.kind === 'user_input';
-  return questionFirst || !permission ? { permission: null, userInput } : { permission, userInput: null };
+  item: Pick<ReviewAskItem, 'ask_kind' | 'request_id' | 'pending_ask'>,
+  view: Pick<ConversationView, 'open_questions' | 'is_running'> | null,
+): { permission: PendingPermissionAsk | null; userInput: PendingUserInput | null; open: boolean } {
+  const held = view?.open_questions.find((ask) =>
+    (ask.kind === 'permission' ? ask.ask_id : ask.request_id) === item.request_id);
+  const ask = held ?? item.pending_ask;
+  return {
+    permission: ask?.kind === 'permission' ? ask : null,
+    userInput: ask?.kind === 'user_input' ? ask : null,
+    open: held !== undefined,
+  };
 }

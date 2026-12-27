@@ -32,11 +32,11 @@ function pageAddress(href: string | null): string | null {
 const addressOf = (link: Element | null): string | null =>
   link && pageAddress(resolveMarkdownHref(link.getAttribute("href") ?? "", link.baseURI));
 
-/** The links of the open proposal and of the newest message. */
+/** The links of the open proposal and of the messages. */
 function likelyLinks(): PageLink[] {
   const messages = [...document.querySelectorAll("[data-conversation-thread]")]
     .map((thread) => [...thread.querySelectorAll('[data-conversation-row="agent_message"]')].at(-1));
-  const places = [...document.querySelectorAll('[data-artifact-origin="proposal"], .review-message-said:last-child'), ...messages];
+  const places = [...document.querySelectorAll('[data-artifact-origin="proposal"], .review-message-run'), ...messages];
   return places.flatMap((place) => [...place?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []]).filter((link) => addressOf(link));
 }
 

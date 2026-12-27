@@ -1,11 +1,16 @@
-import type { NavigationReviewItem } from '../navigation/contracts';
+import type { NavigationReviewItem, ReviewMessageItem } from '../navigation/contracts';
 import { workspaceAddress } from '../workspaceAddress';
-import { reviewAskHref } from './asks';
-import { reviewMessageHref } from './messages';
+
+type Owner = Pick<ReviewMessageItem, 'owner_kind' | 'owner_id'>;
+const ownerOf = ({ owner_kind, owner_id }: Owner) =>
+  owner_kind === 'chief' ? { kind: 'chief' as const } : { kind: owner_kind, id: owner_id };
+
+export const reviewConversationHref = (item: Owner & { conversation_id: string }): string =>
+  workspaceAddress(ownerOf(item), undefined, item.conversation_id);
 
 /** The claims have no page of their own. */
 export function reviewItemHref(item: NavigationReviewItem): string | null {
   if (item.review_item_type === 'claims') return null;
-  if (item.review_item_type === 'ticket') return workspaceAddress({ kind: 'ticket', id: item.ticket_id });
-  return item.review_item_type === 'ask' ? reviewAskHref(item) : reviewMessageHref(item);
+  const { conversation_id } = item;
+  return conversation_id === null ? workspaceAddress(ownerOf(item)) : reviewConversationHref({ ...item, conversation_id });
 }

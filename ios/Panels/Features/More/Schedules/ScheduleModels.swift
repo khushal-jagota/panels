@@ -141,6 +141,22 @@ struct WatchList: Decodable, Sendable {
     let reads: [Reads]
 }
 
+// Older homes omit timing. A null timing means the home can edit the interval.
+enum ScriptTiming: Decodable, Sendable {
+    case unsupported, interval, scheduled(SavedSchedule.Timing)
+
+    init(from decoder: Decoder) throws {
+        self = .scheduled(try SavedSchedule.Timing(from: decoder))
+    }
+}
+
+extension KeyedDecodingContainer {
+    func decode(_ type: ScriptTiming.Type, forKey key: Key) throws -> ScriptTiming {
+        guard contains(key) else { return .unsupported }
+        return try decodeIfPresent(type, forKey: key) ?? .interval
+    }
+}
+
 struct WatchScript: Decodable, Sendable, Identifiable {
     struct TicketName: Decodable, Sendable { let title: String }
     struct Broken: Decodable, Sendable {
@@ -170,7 +186,7 @@ struct WatchScript: Decodable, Sendable, Identifiable {
     }
     let lastAt: Double?
     let completedAt: Double?
-    let timing: SavedSchedule.Timing?
+    let timing: ScriptTiming
     let usage: Usage?
     let everySeconds: Int
     let services: [String]
@@ -186,14 +202,20 @@ struct WatchScript: Decodable, Sendable, Identifiable {
 
 /// The words of `server/watches/logic/display.ts`, in the time zone of this iPhone.
 extension WatchScript {
+    var schedule: SavedSchedule.Timing? {
+        if case .scheduled(let value) = timing { return value }
+        return nil
+    }
+
     var change: ScheduleChange? {
         guard completedAt == nil else { return nil }
-        return ScheduleChange(kind: "script", id: id, times: timing?.times, once: timing?.once,
-                              everyMinutes: timing == nil ? everySeconds / 60 : nil)
+        var change = ScheduleChange(kind: "script", id: id, times: schedule?.times, once: schedule?.once)
+        if case .interval = timing { change.everyMinutes = everySeconds / 60 }
+        return change
     }
 
     func line(now: Date = .now, zone: TimeZone = .current) -> String {
-        var parts = [(timing?.line ?? Self.capitalized(cadence)) + "."]
+        var parts = [(schedule?.line ?? Self.capitalized(cadence)) + "."]
         if completedAt != nil { parts.append("Done.") }
         if broken != nil { parts.append("Broken") }
         else if on, let waitsUntil, waitsUntil > now.timeIntervalSince1970 {
@@ -256,7 +278,7 @@ extension WatchScript {
         }
     }
     private var cadence: String {
-        if let timing { return timing.cadence + ", " + timing.zone }
+        if let schedule { return schedule.cadence + ", " + schedule.zone }
         let minutes = (everySeconds + 30) / 60
         for (size, name) in [(1440, "day"), (60, "hour")] where minutes % size == 0 {
             return minutes == size ? "every \(name)" : "every \(minutes / size) \(name)s"
@@ -309,6 +331,7 @@ struct ScheduleChange: Encodable, Sendable {
     var everyMinutes: Int?
     enum CodingKeys: String, CodingKey { case kind, id, revision, on, times, once, everyMinutes = "every_minutes" }
 
+    var canEditTime: Bool { times != nil || everyMinutes != nil }
     var rowID: String { kind + ":" + id }
 }
 

@@ -87,6 +87,7 @@ import {
   PromptDiscardedEventPayload,
 } from '../../events.ts';
 import { PromptDeliveryRefusedEventPayload, type ConversationEventPayload } from '../../events.ts';
+import { finish_owner_messages } from './read_mark.ts';
 import { conversation_account } from './run_choice.ts';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -97,12 +98,13 @@ interface ConversationRow extends Omit<
   account_id: string | null;
   identity_environment_variables: string;
   composer_catalog: string;
+  owner_finished_sequences: string;
 }
 interface EventRow extends Omit<StoredConversationEvent, 'payload'> {
   payload: string;
 }
 const EVENT_COLUMNS = 'conversation_id,sequence,kind,payload,created_at';
-function record(row: ConversationRow): ConversationRecord {
+function record({ owner_finished_sequences: _, ...row }: ConversationRow): ConversationRecord {
   return new ConversationRecord({
     ...row,
     account_id: conversation_account(row),
@@ -793,10 +795,7 @@ export class ConversationStore
       );
     }
     if (options.owner_read_through_sequence != null) {
-      tx.run(
-        'UPDATE conversations SET owner_read_through_sequence=MAX(owner_read_through_sequence,?) WHERE conversation_id=?',
-        [options.owner_read_through_sequence, conversation_id],
-      );
+      finish_owner_messages(tx, conversation_id, { through: options.owner_read_through_sequence });
     }
     this.#participate(tx, conversation_id, written);
     return written;
@@ -874,10 +873,7 @@ export class ConversationStore
         .map((row) => row.sequence);
       if (owner_sequences.length > 0) {
         const through = options.owner_read_through_sequence ?? Math.max(...owner_sequences);
-        tx.run(
-          'UPDATE conversations SET owner_read_through_sequence=MAX(owner_read_through_sequence,?) WHERE conversation_id=?',
-          [through, conversation_id],
-        );
+        finish_owner_messages(tx, conversation_id, { through });
       }
       if (options.told_stages)
         apply(tx, 'stages_told', options.told_stages.ticket_id, {
@@ -906,16 +902,20 @@ export class ConversationStore
   advance_owner_read_through_sequence(
     conversation_id: string,
     through_sequence: number,
+    finished_sequences: readonly number[] = [],
   ): ConversationRecord | null {
     if (through_sequence < 0) {
       throw new Error('through_sequence must be non-negative');
     }
     return this.#write((tx) => {
-      tx.run(
-        'UPDATE conversations SET owner_read_through_sequence=MAX(owner_read_through_sequence,MIN(?,latest_sequence)) ' +
-          'WHERE conversation_id=?',
-        [through_sequence, conversation_id],
+      const latest = tx.get<{ latest_sequence: number }>(
+        'SELECT latest_sequence FROM conversations WHERE conversation_id=?',
+        [conversation_id],
       );
+      finish_owner_messages(tx, conversation_id, {
+        through: Math.min(through_sequence, latest?.latest_sequence ?? 0),
+        sequences: finished_sequences,
+      });
       const row = tx.get<ConversationRow>('SELECT * FROM conversations WHERE conversation_id=?', [
         conversation_id,
       ]);

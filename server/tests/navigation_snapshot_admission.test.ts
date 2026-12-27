@@ -28,6 +28,8 @@ import { registerArea } from '../core/authority/register.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import type { CurrentViewSnapshot } from '../shared/navigation.ts';
+import { finish_owner_messages } from '../conversation/record/data/read_mark.ts';
+import { USER_MESSAGE } from '../shared/conversation.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import type { ReviewQueueTicketEntry } from '../navigation/views/review_queue_contracts.ts';
 import {
@@ -566,9 +568,24 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
     };
     add(2, 'user_input_requested', form);
     expect(waiting()?.ask?.pending_ask).toStrictEqual({ kind: 'user_input', ...form });
+    expect(waiting()?.cards).toMatchObject([
+      { kind: 'ask', request_id: 'request-1' },
+      { kind: 'ask', request_id: 'request-2' },
+    ]);
     f.held.inputs.delete('request-2');
     add(3, 'user_input_answered', { request_id: 'request-2', answers: [] });
     expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-1' } } });
+    // Distinct risk: a newer message that the User finished first comes back, or takes the older one
+    // with it. Everything else on the page stays, in the order in which it came.
+    add(4, USER_MESSAGE, { text: 'First' });
+    add(5, USER_MESSAGE, { text: 'Second' });
+    const shown = () =>
+      waiting()?.cards.map((card) => (card.kind === 'message' ? card.sequence : card.kind));
+    expect(shown()).toEqual([4, 5, 'ask']);
+    f.database.write((tx) =>
+      finish_owner_messages(tx, 'ticket-conversation', { through: 0, sequences: [5] }),
+    );
+    expect(shown()).toEqual([4, 'ask']);
   } finally {
     await f.app.close();
     f.navigation.close();
@@ -921,13 +938,13 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     });
     skip([chief({ messages: { actual: 1 } }, 2)]);
     const snapshot = (await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot;
-    expect(snapshot.content.counts.review).toBe(3);
+    expect(snapshot.content.counts.review).toBe(2);
     expect(f.database.read(review_body)).toMatchObject({
-      total: 3,
+      total: 2,
+      skipped: 0,
       cards: [
-        { kind: 'chief', waits: ['message'], waiting_since: 10 },
+        { kind: 'chief', waits: ['message', 'question'], waiting_since: 10 },
         { kind: 'ticket', waits: ['proposal'], waiting_since: 20 },
-        { kind: 'chief', waits: ['question'], waiting_since: 30 },
       ],
     });
     expect(state()).toMatchObject({ 'chief:chief:message:': true, 'chief:chief:question': false });
@@ -952,6 +969,8 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
       'chief:chief:message:': false,
       'chief:chief:question': true,
     });
+    // Risk: a new message on a skipped page waits without the earlier one that explains it.
+    expect(f.database.read(review_body)).toMatchObject({ total: 2, skipped: 1 });
 
     // Risk: a command moves some of its cards and then refuses, or a moved card comes back wrong.
     const move = (
@@ -964,10 +983,10 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     expect(state()[proposalKey]).toBe(true);
     move('new', ticketCard, chiefCard);
     expect(Object.values(state())).toEqual([false, false, false]);
-    expect(f.database.read(review_body)).toMatchObject({ total: 3, skipped: 0 });
+    expect(f.database.read(review_body)).toMatchObject({ total: 2, skipped: 0 });
     move('skipped', ticketCard, chiefCard);
     expect(Object.values(state())).toEqual([true, true, true]);
-    expect(f.database.read(review_body)).toMatchObject({ total: 3, skipped: 3 });
+    expect(f.database.read(review_body)).toMatchObject({ total: 2, skipped: 2 });
 
     // Risk: a place outlives its wait or its pile, or a refused order changes some cards.
     const order = (cards: string[], at_ms = 60_000) =>
@@ -978,8 +997,8 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
         .cards.map(
           ({ kind, waits, placed }) => `${kind} ${waits.join()}${placed ? ' placed' : ''}`,
         );
-    const oldestFirst = ['chief message', 'ticket proposal', 'chief question'];
-    const ticketFirst = ['ticket proposal placed', 'chief message', 'chief question'];
+    const oldestFirst = ['chief message,question', 'ticket proposal'];
+    const ticketFirst = ['ticket proposal placed', 'chief message,question'];
     expect(shown()).toEqual(oldestFirst);
     order([ticket.id]);
     expect(shown()).toEqual(ticketFirst);
@@ -990,11 +1009,7 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     expect(() => order(['chief', 't_gone'])).toThrow('t_gone');
     expect(shown()).toEqual(ticketFirst);
     order(['chief']);
-    expect(shown()).toEqual([
-      'chief message placed',
-      'chief question placed',
-      'ticket proposal placed',
-    ]);
+    expect(shown()).toEqual(['chief message,question placed', 'ticket proposal placed']);
     order([]);
     expect(shown()).toEqual(oldestFirst);
     order([ticket.id]);

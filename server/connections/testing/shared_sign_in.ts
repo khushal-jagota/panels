@@ -159,18 +159,24 @@ async function home(chats: number, managers = 0) {
       .filter(({ edge }) => edge.notification_type === 'awaiting_answer')
       .map(({ edge }) => agents.findIndex(({ id }) => id === edge.subject_id) + 1);
   };
-  /** Each row of Review that asks: the chat, and the question that it shows. */
+  /** Each card of Review that asks: the chat, and the question that it shows. */
   const rows = (): [number, string | undefined][] =>
     database.read((sql) => {
       const queue = read_review_queue(sql);
       if (!queue.available) throw new Error('Review is unavailable');
-      const asks = queue.entries.flatMap(({ ask }) => (ask ? [ask] : []));
-      expect(queue.counts.new_cards).toBe(asks.length);
-      expect(review_body(sql).total).toBe(asks.length);
-      return asks.map(({ conversation_id, pending_ask }) => [
-        Number(conversation_id.slice('chat-'.length)),
-        pending_ask?.kind === 'connection_card' ? pending_ask.card.card.type : pending_ask?.kind,
-      ]);
+      expect(review_body(sql).total).toBe(queue.entries.length);
+      return queue.entries.flatMap(({ cards }) =>
+        cards.flatMap((card): [number, string | undefined][] => {
+          if (card.kind !== 'ask') return [];
+          const { conversation_id, ask_kind, pending_ask } = card;
+          return [
+            [
+              Number(conversation_id.slice('chat-'.length)),
+              pending_ask?.kind === 'connection_card' ? pending_ask.card.card.type : ask_kind,
+            ],
+          ];
+        }),
+      );
     });
   const connect = () =>
     accounts.connect_with_fields({
@@ -186,6 +192,13 @@ async function home(chats: number, managers = 0) {
     agents,
     rows,
     alerts,
+    /** The others who wait for the same sign-in, as each card of Review names them. */
+    names: () =>
+      database.read((sql) =>
+        read_review_queue(sql).entries.flatMap(({ cards }) =>
+          cards.flatMap((card) => (card.kind === 'ask' ? [card.also_waiting] : [])),
+        ),
+      ),
     asks: () =>
       database.read((sql) =>
         read_review_queue(sql).entries.flatMap(({ ask }) => (ask ? [ask] : [])),
@@ -197,11 +210,12 @@ async function home(chats: number, managers = 0) {
         const value = record(sql, key);
         return project({ kind: key[0], id: key[1], value } as NavigationRecord).value;
       }),
-    /** It grows for each conversation that is published again. */
+    /** It grows for each Ticket's conversation that is published again. */
     revisions: () =>
       database.read((sql) =>
         sql.all(
-          'SELECT conversation_id,revision FROM signal_publication_values ORDER BY conversation_id',
+          'SELECT conversation_id,revision FROM signal_publication_values WHERE conversation_id!=? ORDER BY conversation_id',
+          [chat(chats + managers)],
         ),
       ),
     restart: () => {
@@ -396,27 +410,29 @@ async function later_questions_show(): Promise<void> {
     for (const n of [1, 2, 3]) await h.sign_in(n);
     h.alerts();
     await h[ask](1);
-    // The sign-in stays in Review, and its move to another chat is not news.
-    expect([h.rows(), h.alerts()]).toEqual([
-      expect.arrayContaining([
-        [1, shown],
-        [2, 'sign_in'],
-      ]),
-      [1],
-    ]);
+    // The sign-in stays on the page of the chat that asked first, above the question.
+    const first = [
+      [1, 'sign_in'],
+      [1, shown],
+    ];
+    expect([h.rows(), h.alerts()]).toEqual([first, [1]]);
     await h[ask](3);
-    expect([h.rows().length, h.alerts()]).toEqual([3, [3]]);
+    expect([h.rows(), h.alerts()]).toEqual([[...first, [3, shown]], [3]]);
   }
   // One chat alone shows the sign-in again after its question, and the next question alerts too.
   const h = await home(1);
   await h.sign_in(1);
   h.alerts();
   h.turn_question(1);
-  expect([h.rows(), h.alerts()]).toEqual([[[1, 'permission']], [1]]);
+  const both = [
+    [1, 'sign_in'],
+    [1, 'permission'],
+  ];
+  expect([h.rows(), h.alerts()]).toEqual([both, [1]]);
   h.turn_question(1, false);
   expect([h.rows(), h.alerts()]).toEqual([[[1, 'sign_in']], []]);
   h.turn_question(1);
-  expect([h.rows(), h.alerts()]).toEqual([[[1, 'permission']], [1]]);
+  expect([h.rows(), h.alerts()]).toEqual([both, [1]]);
 }
 
 /** The one sign-in wakes each chat that waits, one time. */
@@ -518,12 +534,14 @@ async function the_row_is_not_lost(): Promise<void> {
     leave();
     expect([h.rows(), h.alerts()]).toEqual([[[next, 'sign_in']], []]);
   }
-  // A Manager whose chats neither have nor get the row publishes nothing.
+  // Only the chat with the row is published again, because its card names the others who wait.
   h.settle(6, false);
   const published = h.revisions();
+  expect(h.names()).toEqual([['Ticket 5']]);
   settle(false);
-  expect(h.revisions()).toEqual(published);
+  expect(h.names()).toEqual([['Ticket 2', 'Ticket 5']]);
   settle(true);
+  expect(h.names()).toEqual([['Ticket 5']]);
   expect(h.revisions()).toEqual(published);
   h.settle(6, true);
   expect([h.rows(), h.alerts()]).toEqual([[[5, 'sign_in']], []]);
@@ -576,8 +594,9 @@ async function two_sign_ins_are_two_rows(): Promise<void> {
   const three = [1, 3, 4].map((n) => [n, 'sign_in']);
   expect([h.rows(), h.alerts()]).toEqual([three, [1, 3, 4]]);
   const gmail = await h.sign_in(1, 'gmail');
-  // Chat 1 alone needs Gmail, so chat 2 takes the sign-in that both wait for.
-  expect(h.rows().map(([n]) => n)).toEqual(expect.arrayContaining([1, 2, 3, 4]));
+  // Chat 1 asked first for both of its sign-ins.
+  expect(h.rows().map(([n]) => n)).toEqual([1, 1, 3, 4]);
+  expect(h.names()).toEqual([['Ticket 2'], [], [], []]);
   expect(h.alerts()).toEqual([]);
   await h.decline(gmail);
   expect(h.states().filter((state) => state === 'declined')).toHaveLength(1);
@@ -592,13 +611,11 @@ async function a_restart_keeps_the_row(): Promise<void> {
   h.turn_question(1);
   h.alerts();
   h.restart();
-  expect(h.rows()).toEqual(
-    expect.arrayContaining([
-      [1, 'permission'],
-      [2, 'sign_in'],
-    ]),
-  );
-  expect([h.rows().length, h.alerts()]).toEqual([2, []]);
+  const both = [
+    [1, 'sign_in'],
+    [1, 'permission'],
+  ];
+  expect([h.rows(), h.alerts()]).toEqual([both, []]);
   h.turn_question(1, false);
   h.restart();
   expect([h.rows(), h.alerts()]).toEqual([[[1, 'sign_in']], []]);

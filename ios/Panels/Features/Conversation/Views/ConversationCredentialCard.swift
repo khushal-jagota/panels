@@ -232,36 +232,33 @@ struct ConversationCredentialCard: View {
 
 extension ConversationCredentialCard {
     @ViewBuilder fileprivate func threadItem(_ current: ConversationBody, draft: CredentialRequestDraft, open: Binding<Bool>) -> some View {
-        let provider = current.provider ?? "API"
-        if current.state != "pending" {
-            let label = CredentialRequestEntry.outcome(current)
+        let pending = current.state == "pending"
+        let failed = current.delivery?.status == "refused"
+        let line = ConversationItemLine(mark: .icon(.key), status: pending ? .waiting : .done,
+                                        label: pending ? UserAttentionLabel.key : CredentialRequestEntry.outcome(current),
+                                        preview: pending ? CredentialRequestEntry.title(current) : current.provider,
+                                        ended: failed ? "Not delivered" : nil, failed: failed)
+        ConversationItemRow(line: line, open: open) {
             VStack(alignment: .leading, spacing: 4) {
-                ConversationItemRow(line: .init(mark: .icon(.key), label: label, preview: provider))
-                if let note = CredentialRequestEntry.deliveryNote(current) {
-                    Text(note.text).panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
-                        .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.Item.system).padding(.leading, 24)
-                }
-                if !readOnly, current.delivery?.status == "refused" {
-                    Button(draft.busy ? "Sending…" : "Retry delivery") {
-                        keyWrite(draft) { await draft.act(.retryDelivery, current, row: request, using: store.client) }
-                    }
-                    .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
-                    .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44).padding(.leading, 24)
-                    .disabled(draft.busy)
-                }
-                if let error = draft.error { errorText(error).padding(.leading, 24) }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                if readOnly {
-                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: UserAttentionLabel.key, preview: "\(provider) API key"))
+                if let use = current.use, !use.isEmpty { ConversationItemWords { InlineProse(use) } }
+                if pending {
+                    if readOnly { ConversationItemWords(current.name ?? line.words) }
+                    else { threadForm(current, draft: draft) }
                 } else {
-                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: UserAttentionLabel.key, preview: CredentialRequestEntry.title(current)),
-                                        open: open, note: current.use) {
-                        threadForm(current, draft: draft)
+                    ConversationItemWords(CredentialRequestEntry.settledLine(current))
+                    if let note = CredentialRequestEntry.deliveryNote(current) {
+                        Text(note.text).conversationMetadata()
+                            .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.Item.system).padding(.leading, 24)
                     }
+                    if !readOnly, failed {
+                        Button(draft.busy ? "Sending…" : "Retry delivery") {
+                            keyWrite(draft) { await draft.act(.retryDelivery, current, row: request, using: store.client) }
+                        }
+                        .conversationMetadata().foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44).padding(.leading, 24)
+                        .disabled(draft.busy)
+                    }
+                    if let error = draft.error { errorText(error).padding(.leading, 24) }
                 }
-                if readOnly, let use = current.use, !use.isEmpty { InlineProse(use).font(ConversationTypography.body).conversationNote() }
             }
         }
     }
