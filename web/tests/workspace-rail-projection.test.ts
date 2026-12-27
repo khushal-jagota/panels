@@ -146,6 +146,16 @@ describe("manager rail projection", () => {
     motion.freeze(false);
     await tick();
     expect(presented.rail).toEqual(stabilizeWorkspaceRail(updated, frozen));
+    // A page can arrive mid-drag with a new neighbor and a new Worker on an existing card.
+    const adjacent = buildWorkspaceRail([], [item("new-parent", { tickets: [card("incoming")] }), item("neighbor")]);
+    motion.freeze(true, true);
+    motion.update({rail:adjacent, settledOpen:false, scrollPublication:{publicationId:2, windows:[]}});
+    await tick();
+    expect(presented.rail.items.map(row => row.id)).toEqual(["new-parent", "neighbor"]);
+    expect(presented.rail.items[0].tickets.map(row => row.id)).toEqual(["a"]);
+    motion.freeze(false);
+    await tick();
+    expect(presented.rail.items[0].tickets.map(row => row.id)).toEqual(["incoming"]);
     motion.dispose();
 
   });

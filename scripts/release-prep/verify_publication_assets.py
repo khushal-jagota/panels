@@ -1,7 +1,7 @@
 """Verify downloaded GitHub Release assets against the qualified Actions and signing receipts.
 
 Usage: python3 -I verify_publication_assets.py DIRECTORY OUT_JSON
-DIRECTORY also holds release-assets.json, qualified/qualified.json, the installed-upgrade
+DIRECTORY also holds release-assets.json, qualified/qualified.json, selected installed-upgrade
 artifacts, and qualified-mac-runtime.actions.zip downloaded by the Mac runtime artifact ID.
 """
 import hashlib
@@ -45,6 +45,9 @@ artifacts = {artifact["id"]: artifact for artifact in audit["artifacts"]}
 sha = qualified["source_sha"]
 assert sha == audit["build_run"]["source_sha"] == publication["manifest"]["app_sha"]
 assert qualified["head"] == audit["qualified_pull_head"]
+assert qualified["checks"] == audit["release_checks"]
+assert qualified["inputs"] == audit["check_inputs"]
+assert qualified["attempts"] == audit["job_attempts"]
 assert qualified["run"] == audit["build_run"]["run_id"]
 assert qualified["attempt"] == audit["build_run"]["run_attempt"]
 assert release["targetCommitish"] == sha
@@ -82,7 +85,10 @@ for asset_name, key, member in (
     payloads[asset_name] = {"actions_id": original_id, "archive_sha256": actual,
                             "zip_sha256": published_hashes[asset_name]}
 
-for name in ("build", "mac-home-build", "machine-compatibility-linux", "machine-compatibility-darwin"):
+reports = ["build", "mac-home-build"]
+if "machine-compatibility" in qualified["checks"]:
+    reports += ["machine-compatibility-linux", "machine-compatibility-darwin"]
+for name in reports:
     artifact = artifacts[qualified["artifacts"][name]]
     assert int(qualified["run"]) == artifact["workflow_run"]["id"], name
     assert artifact["digest"] == "sha256:" + published_hashes[name + ".zip"], name
@@ -104,15 +110,17 @@ assert re.fullmatch(r"[A-Z0-9]{10}", signing["team"])
 assert re.fullmatch(r"[0-9a-f-]{36}", signing["notarization_id"])
 
 test_inputs = {}
-for platform, keys, home, machine in (
-    ("linux", ("app", "build", "linux-executor"), actions["archive_sha256"],
+for platform, check, home, machine in (
+    ("linux", "linux-upgrade", actions["archive_sha256"],
      actions["linux_executor"]["archive_sha256"]),
-    ("darwin", ("mac-home", "mac-home-build", "mac"), actions["mac_home"]["archive_sha256"],
+    ("darwin", "mac-upgrade", actions["mac_home"]["archive_sha256"],
      signing["qualified_archive_sha256"]),
 ):
+    if check not in qualified["checks"]:
+        continue
     tested = read(f"installed-upgrade/installed-upgrade-{platform}/qualification-inputs.json")["candidate"]
     assert tested["sha"] == sha and tested["native_build_run"] == qualified["run"], platform
-    assert list(map(int, tested["artifact_ids"])) == [qualified["artifacts"][key] for key in keys], platform
+    assert list(map(int, tested["artifact_ids"])) == qualified["inputs"][check], platform
     assert tested["home_sha256"] == home and tested["machine_sha256"] == machine, platform
     test_inputs[platform] = tested
 

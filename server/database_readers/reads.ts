@@ -1,13 +1,20 @@
 /** The reads that a reader thread can run, by name. Each one is a plain function of a read-only
  * connection and its input: it takes no fact from memory, because an edit cannot reach a reader. */
 import { read_attachment_hints } from '../conversation/views/attachment_hints.ts';
+import { read_opening, read_view_page } from '../conversation/views/opening.ts';
 import type { ReadAccess, ReadSql } from '../core/database/contracts.ts';
 import { read_ticket_list } from '../tickets/list_read.ts';
 import { read_manager_workspace } from '../managers/views.ts';
+import { read_schedules } from '../schedules/read.ts';
+import { read_idle_agents } from '../watches/idle_agents.ts';
 import { read_versions } from '../resource_versions/read.ts';
 
 const reads = {
+  schedules: read_schedules,
+  idle_agents: read_idle_agents,
   attachment_hints: read_attachment_hints,
+  conversation_opening: read_opening,
+  conversation_page: read_view_page,
   ticket_list: read_ticket_list,
   resource_versions: read_versions,
   manager_workspace: read_manager_workspace,

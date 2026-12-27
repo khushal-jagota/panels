@@ -62,11 +62,13 @@ Settings → Packages shows the official packages first, then the search and all
 
 ## Schedules
 
-A Manager or The Boss can schedule a note to itself or a new [Ticket](tickets.md). Each controls its own schedules through the API or [command line](cli.md). No review applies to the schedule. The User can see schedules for active Managers and The Boss in Settings.
+In Settings, Schedules, the User can see reminders, Worker starts, [scripts](watches.md) and [chart updates](measures.md) together. The User can change a time, see the last result and check cost, or pause a schedule. Only the User can reverse a User pause. A time change keeps the switch as it was.
+
+A Manager or The Boss can schedule a note to itself or start a [Worker](tickets.md) directly. Each controls its own schedules through the API or [command line](cli.md). A plain reminder uses no script or model. Normal permissions and reviews apply to any work that starts.
 
 A schedule runs once or at selected local times every day or on selected weekdays. The time zone follows local clock changes. A missing time moves forward by the clock change. A repeated time runs once, at its first occurrence.
 
-The clock records each result and the next time together. After downtime it takes only the latest missed run per schedule. Each schedule keeps only its latest undelivered wake and its latest undelivered failure notice. The [mover](needs.md) delivers the note or a failure notice. To check a condition in a connected service, a Manager can use a [script](watches.md). For another condition, it schedules a wake and checks it on receipt.
+The clock records each result and the next time together. After downtime it takes only the latest missed run per schedule. Each schedule keeps only its latest undelivered wake and its latest undelivered failure notice. The [mover](needs.md) delivers the note or a failure notice. For a conditional wake, a script can check idle work or a connected account before sending a finding. Scripts run separately so a slow check keeps the clock free. The script can remember what it reported and stop on success.
 
 An edit applies after the latest due run. A time change keeps a waiting note. If the note changes before delivery, the run shows as skipped.
 

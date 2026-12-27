@@ -96,6 +96,9 @@ test('replay joins live publication without a hole and bounded views and page co
   const dock = conversation_view_frames(runtime, id, 'focus', false, null, []);
   await dock.next();
   await dock.return(undefined);
+  // Risk: opening a long conversation in the main line stops every screen and agent. The error for an
+  // old page position also loses its class between threads. Gap: no test opened one on a reader.
+  const run = vi.spyOn(readers, 'run');
   during_replay = true;
   const frames = (async function* () {
     for await (const frame of conversation_view_frames(
@@ -121,13 +124,33 @@ test('replay joins live publication without a hole and bounded views and page co
         [clip]: { kind: 'video' },
       }),
     );
-    const run = vi.spyOn(readers, 'run');
-    readers.seal();
+    expect(run.mock.calls.map(([name, , lane]) => [name, lane])).toContainEqual([
+      'conversation_opening',
+      'conversation',
+    ]);
+    const position = {
+      projection_version: 0,
+      lens: 'full',
+      scope: { kind: 'timeline', key: null },
+      order: { sequence: 1, slot: 0 },
+    } as const;
+    const old_page = await readers.run(
+      'conversation_page',
+      { conversation_id: id, lens: 'full', cursor: position, direction: 'older', stopped: false },
+      'conversation',
+    );
+    expect(JSON.parse(old_page.toString())).toEqual({ stale: expect.any(String) });
+    run.mockClear();
     expect(await attachment_size(runtime, id, photo.stored_file_id)).toEqual({
       width: 720,
       height: 480,
     });
     expect(run).not.toHaveBeenCalled();
+    run.mockImplementation((name, ...rest) =>
+      name === 'attachment_hints'
+        ? Promise.reject(new Error('The reader stopped'))
+        : Reflect.apply(DatabaseReaders.prototype.run, readers, [name, ...rest]),
+    );
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       for (let i = 0; i < 2; i++) {

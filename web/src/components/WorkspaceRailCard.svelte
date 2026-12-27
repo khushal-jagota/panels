@@ -1,6 +1,6 @@
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { createRailPreviewInput, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import { shownRailFocus, focusVisibleGroups } from "../lib/railFocus.svelte";
   import type { WorkspaceTicketGroup } from "../lib/workspaceRail";
@@ -19,7 +19,8 @@
   import { staffWorking } from "../lib/crew/words";
   import { conversationSignalKind, type ConversationSignal } from "../lib/conversationSignal";
   import TicketGroups from "./TicketGroups.svelte";
-  let { suppressBackgroundPreview=false, id, href, ticketHref, title, colour = null, chief = false, signal = undefined, conversationId = null, selected, selectedTicketId, groups, workingTickets = null, onSelect, onTicket, onHover, onWorkerHover, onLeave }: {
+  let { reordering = false, suppressBackgroundPreview=false, id, href, ticketHref, title, colour = null, chief = false, signal = undefined, conversationId = null, selected, selectedTicketId, groups, workingTickets = null, onSelect, onTicket, onHover, onWorkerHover, onLeave }: {
+    reordering?: boolean;
     suppressBackgroundPreview?: boolean;
     id: string;
     href: string; ticketHref: (id: string) => string;
@@ -46,7 +47,18 @@
   let focused = $state(false);
   const lit = $derived(selected || pointed || focused || signal?.message_for_owner === true);
 
-  let bare = $derived(focusVisibleGroups(groups, shownRailFocus()).length === 0);
+  // A new message can reveal a hidden Worker in Focus. Keep its place fixed during a drag.
+  const visible = $derived(focusVisibleGroups(groups, shownRailFocus()));
+  const held = $derived(reordering && shownRailFocus() === 1
+    ? untrack(() => new Set(visible.flatMap(group => group.cards.map(row => row.id)))) : null);
+  const shown = $derived.by(() => {
+    if (!held) return visible;
+    return groups.flatMap(group => {
+      const cards = group.cards.filter(row => held?.has(row.id));
+      return cards.length ? [{ ...group, cards }] : [];
+    });
+  });
+  let bare = $derived(shown.length === 0);
   const head = createRailPreviewInput((target, immediate) => onHover(target, immediate), () => onLeave());
   const input = () => head;
   onDestroy(() => head.dispose());
@@ -55,7 +67,7 @@
 <section role="presentation" data-rail-motion={`card:${id}`} class="manager-card" data-avatar-gaze class:chief class:selected class:bare data-manager={chief ? undefined : id} style:--rail-mark-yours={colour ? colourStep(colour, "fill") : null} style:--rail-mark-yours-lit={colour ? colourStep(colour, "light") : null}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class="identity" data-has-preview use:sidebarHeader={{large, marked: !!colour, crewed: !!workingTickets?.length, title, onPlace: (next) => placement = next}} onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
-    <a class="item-head" data-signal={kind} class:lit class:marked={!!colour} {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
+    <a class="item-head" aria-keyshortcuts={chief ? undefined : "Alt+ArrowUp Alt+ArrowDown"} data-signal={kind} class:lit class:marked={!!colour} {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
       {#if large}
         <span class="dye" aria-hidden="true" transition:sceneFade data-fill={selected || !wideLayout.current ? 2 : pointed || focused ? 1 : 0}
           style:--paint={colourStep(family, "lit")} style:--art-color={colourStep(family,"light")}
@@ -88,7 +100,7 @@
       {/if}
     </a>
   </div>
-  <TicketGroups {groups} {selectedTicketId} {ticketHref} {onTicket} {onWorkerHover} {onLeave} />
+  <TicketGroups groups={shown} {selectedTicketId} {ticketHref} {onTicket} {onWorkerHover} {onLeave} />
 </section>
 </div>
 <style>

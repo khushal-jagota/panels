@@ -1,7 +1,17 @@
 ---
-description: An agent that looks after one line of work, so that you can work at a higher level.
+description: An optional extra. Give one kind of work its own place, its own memory and its own taste.
 ---
-A Manager looks after one line of work for you, such as your app, your mail or a product launch. It finds the work, hands it out, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
+A Manager gives one kind of work its own place and its own taste, such as your app, your mail or a product launch. You do not need one: [[The Boss]] can run all your [[Workers]]. Add a Manager when it helps you to keep things apart.
+
+It then does for that work what The Boss does for everything: it finds the work, hands it out, checks it, and learns how you like it. You go into the detail only where you want to.
+
+## When one helps
+
+- **The taste is different.** Your newsletter is warm and funny, and your invoices are short and exact. Each Manager remembers only its own.
+- **You want it apart.** You talk about the launch in one chat and about your mail in another, and each has a page that shows how it goes.
+- **There is a lot of it.** A line of work that goes on for months has somebody who knows all of it.
+
+Ask The Boss: "Make a Manager for the launch in May." It asks you one to three easy questions, and begins. Managers run side by side. For code, there is a [[Packages|package]] with the steps ready from the start.
 
 ## It learns how you like things
 
@@ -27,7 +37,7 @@ Say you tell the Manager of your app: "Sharing a page is too hard. Fix it. Show 
 4. That Worker hands in a plan. The Manager reads it, finds that it forgot the short link, and sends it back.
 5. You see the finished change.
 
-You wrote what you wanted and you judged what you care about. The rest went between the Manager and its Workers.
+Two agents worked, and one mistake was found and repaired before you saw anything. You wrote what you wanted and you judged what you care about. The rest went on without you.
 
 ## Who checks the work
 
@@ -37,15 +47,13 @@ The ones that matter to you come to you. Say which ones, as in "Show me the desi
 
 You can also let a Manager start the work and finish it without you. [[How Regular Staff becomes more autonomous without you losing control]] shows how.
 
+## It does not do the work twice
+
+A Manager does not need to write code or read all of it. It reads what a Worker hands in, which is short, and decides. The long part happens one time, in the Worker. So its part is the smaller one, and it can save the larger one: a wrong plan that it sends back is never built. [[Costs and limits]] says more.
+
 ## You can always look
 
 What you must decide comes to [[Review]]. For the rest, open the Manager. Its page shows where the work stands. In the sidebar, its Workers are under it, and you can open any of them and step in.
-
-## When to make one
-
-Make one for each part of your work that goes on: your app, your mail, the launch in May. Each one learns its own work, and they run side by side.
-
-Ask [[The Boss]]: "Make a Manager for the launch in May." It asks you one to three easy questions, and begins. A single task can go to The Boss itself. For code, there is a [[Packages|package]] with the steps ready from the start.
 
 ## When the work ends
 

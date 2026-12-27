@@ -9,7 +9,7 @@ import { create_scheduled_ticket } from './tickets.ts';
 import type { ScheduleResult } from './contracts.ts';
 
 const due = `FROM manager_schedules s LEFT JOIN managers m ON s.actor_kind='manager' AND m.id=s.actor_id
- WHERE (${active}) AND s.next_at<=?`;
+ WHERE (${active}) AND s.paused_by IS NULL AND s.next_at<=?`;
 
 function failure_reason(error: unknown) {
   if (!(error instanceof PlannerError)) return 'An internal error stopped the run.';

@@ -650,6 +650,7 @@ export interface NavigationReviewTicketItem {
   ticket_id: string;
   title: string;
   waiting_since: number;
+  recap: string;
   proposal: NavigationReviewProposalItem | null;
   messages: Array<ReviewMessageItem>;
   ask: ReviewAskItem | null;

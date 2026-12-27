@@ -161,7 +161,8 @@ const INSTALLED = [
 ];
 const RELEASE_COPIES = ['app', 'machine/runtime'];
 
-function holds_work(home: StartedHome, mark: UnfinishedInstallation): boolean {
+/** A home that ran holds logs and locks, which no installer makes. `null`: the database is not compared. */
+export function holds_work(home: StartedHome, mark: UnfinishedInstallation | null): boolean {
   const { root } = home;
   const start_files = home_start_files(home)
     .filter((file) => file.inside_home && !file.update_job)
@@ -169,7 +170,11 @@ function holds_work(home: StartedHome, mark: UnfinishedInstallation): boolean {
   const pending = readdirSync(root);
   for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
     if (!start_files.includes(name) && !INSTALLED.some((entry) => entry.test(name))) return true;
-    if (name === 'data/planner.db' && database_digest(join(root, name)) !== mark.database_sha256)
+    if (
+      mark &&
+      name === 'data/planner.db' &&
+      database_digest(join(root, name)) !== mark.database_sha256
+    )
       return true;
     if (!RELEASE_COPIES.includes(name) && lstatSync(join(root, name)).isDirectory())
       pending.push(...readdirSync(join(root, name)).map((child) => join(name, child)));

@@ -31,7 +31,7 @@ it("shows the new name of a Ticket and a Manager after a change check, and reads
     client, children: ((renderer: never) => row(renderer, props)) as unknown as Snippet,
   } }).body;
   const message = (kind: "ticket" | "manager", id: string) => draw(AgentMessageItem, {
-    lens: "team", direction: "received", principal: { kind, id }, content: [], conversationId: "c",
+    direction: "received", principal: { kind, id }, content: [], conversationId: "c",
   });
   const chat = () => [
     message("ticket", "t_1"),

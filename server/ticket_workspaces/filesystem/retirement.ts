@@ -482,7 +482,13 @@ async function cleanup_pass(
           reason = 'Ticket is active';
         else if (
           !(await entry_stat(join(path, OWNERSHIP_FILE))) &&
-          !(await checkouts(path)).length
+          // Before day seven only Panels' own checkout or a build cache can change the answer.
+          // The walk through every served file waits until the folder can go.
+          ((!expired &&
+            !state.is_backlogged &&
+            !output?.isDirectory() &&
+            !(await entry_stat(join(ticket_worktree(path), '.git')))) ||
+            !(await checkouts(path)).length)
         ) {
           served_files = true;
           reason = expired ? null : 'Ticket artifacts remain for seven days';

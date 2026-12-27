@@ -1,7 +1,7 @@
 // The facts of a Mac that setup needs.
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { homedir, release as kernelRelease, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { INSTALLED_NAMES } from '../installation_names';
 import type { System } from './system';
 
@@ -14,8 +14,8 @@ export const mac: System = {
 /** Machine code that a join installed for another home. */
 export const JOINED_MACHINE_ROOT = join(homedir(), INSTALLED_NAMES.mac_joined_machine_data_folder.newest);
 /** What the release's join refuses to replace: `mac_installation_paths` in server/executor/machine/platform.ts. */
-export const JOIN_PATHS = [
-  JOINED_MACHINE_ROOT,
+export const joinPaths = () => [
+  join(homedir(), INSTALLED_NAMES.mac_joined_machine_data_folder.newest),
   join(homedir(), INSTALLED_NAMES.mac_joined_machine_program_folder.newest),
   join(homedir(), 'Applications', INSTALLED_NAMES.mac_joined_machine_app.newest),
   join(homedir(), 'Library/LaunchAgents', `${INSTALLED_NAMES.mac_joined_machine_job.newest}.plist`),
@@ -56,4 +56,50 @@ export function portInStartFile(service: string, folder: string): string | null 
 /** True for any entry at the path, a broken link included. */
 export function present(path: string): boolean {
   try { lstatSync(path); return true; } catch { return false; }
+}
+
+/** The folders in a home that its start files are links to. Their names stand in no file. */
+const START_FILE_FOLDERS = ['agents', 'update-agent'];
+/** Each start file of a home or of machine code holds at least one of these. */
+const START_FILE_WORDS = ['PLAN_', 'panels-launcher', ...[
+  INSTALLED_NAMES.home_service, INSTALLED_NAMES.mac_joined_machine_job, INSTALLED_NAMES.mac_home_folder,
+  INSTALLED_NAMES.mac_joined_machine_program_folder, INSTALLED_NAMES.machine_update_job_prefix,
+].flatMap(({ newest, earlier }) => [newest, ...earlier])];
+
+/** Like `present`, but it throws when the system does not say. */
+function isThere(path: string): boolean {
+  try { lstatSync(path); return true; } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
+    throw error;
+  }
+}
+const namesIn = (folder: string): string[] => isThere(folder) ? readdirSync(folder) : [];
+
+/**
+ * Whether this account can hold a home, a part of one, a removal that did not end, or machine code.
+ * Also true when the app may not look. Only a home knows all homes, and none is here to ask.
+ */
+export function canHoldRegularStaff(root: string): boolean {
+  const starts = [basename(root), INSTALLED_NAMES.installer_hidden_folder_prefix.newest];
+  const command = join(homedir(), INSTALLED_NAMES.command.newest);
+  const startFiles = join(homedir(), 'Library/LaunchAgents');
+  try {
+    return namesIn(dirname(root)).some((name) => starts.some((start) => name.startsWith(start)))
+      || [...joinPaths(), command].some(isThere)
+      || namesIn(startFiles).some((name) => startsRegularStaff(join(startFiles, name)));
+  } catch { return true; }
+}
+
+function startsRegularStaff(path: string): boolean {
+  const info = lstatSync(path);
+  // The jobs of a home are links into its folder. To open one there can make macOS ask the person.
+  if (info.isSymbolicLink()) {
+    const target = readlinkSync(path);
+    return START_FILE_FOLDERS.includes(basename(dirname(target))) || START_FILE_WORDS.some((word) => `${path} ${target}`.includes(word));
+  }
+  if (!info.isFile()) return false;
+  // A binary file keeps a text as ASCII, or as UTF-16 when the text has other letters.
+  const bytes = readFileSync(path);
+  return START_FILE_WORDS.some((word) => path.includes(word) || bytes.includes(word)
+    || bytes.includes(Buffer.from(word, 'utf16le').swap16()));
 }
