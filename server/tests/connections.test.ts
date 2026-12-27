@@ -21,6 +21,7 @@ import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { check_sign_in_faults } from '../connections/testing/sign_in_faults.ts';
+import { check_shared_sign_in } from '../connections/testing/shared_sign_in.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
@@ -1213,6 +1214,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   await check_sign_in_faults();
+  await check_shared_sign_in();
   check_what_travels();
   await check_machine_without_home();
   // Risk: the connector changes a login after a move of the home copied it, or never works again.

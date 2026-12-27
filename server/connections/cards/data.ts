@@ -4,6 +4,7 @@ import { connection_card_snapshot } from '../../conversation/record/codec.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { RequestCards, encoded } from '../../request_cards/delivery.ts';
 import type { CardRow } from '../../request_cards/delivery.ts';
+import { review_takes_questions_of } from '../../managers/supervisors.ts';
 import { card_words } from './logic/card_words.ts';
 import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
 
@@ -56,6 +57,24 @@ export function pending_cards(
       AND conversation_id=coalesce(?,conversation_id)
       ORDER BY created_at,card_id`,
     [conversation_id],
+  );
+}
+export interface PendingSignIn {
+  readonly card_id: string;
+  readonly conversation_id: string;
+  readonly service: string;
+  readonly known_account_id: string | null;
+  /** Review can show a question of this conversation. */
+  readonly is_live: number;
+}
+export function pending_sign_ins(sql: ReadSql): PendingSignIn[] {
+  return sql.all<PendingSignIn>(
+    `SELECT w.card_id,w.conversation_id,json_extract(w.body,'$.card.service') service,
+        (SELECT a.account_id FROM connection_accounts a
+          WHERE a.account_id=json_extract(w.body,'$.card.account_id')) known_account_id,
+        ${review_takes_questions_of('w.conversation_id')} is_live
+      FROM connection_cards w WHERE json_extract(w.body,'$.state')='pending'
+        AND json_extract(w.body,'$.card.type')='sign_in' ORDER BY w.created_at,w.card_id`,
   );
 }
 /** Cards that wait, or whose agent can still use its "Allow once". */

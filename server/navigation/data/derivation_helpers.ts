@@ -135,7 +135,13 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
   if (!is_complete_attention(current))
     throw new Error('Signal attention requires exact complete facts');
   // The clients read the flags. Only the shown question goes out, as the record's pending ask.
-  const { open_questions: _, unread_urgent_message: __, ...flags } = current;
+  const {
+    open_questions: _,
+    unread_urgent_message: __,
+    review_ask: ___,
+    waiting_sign_ins: ____,
+    ...flags
+  } = current;
   return {
     current: flags,
     durable: {
@@ -145,6 +151,11 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
   };
 }
 
+/** False while another conversation has the row of the sign-in that this one waits for. */
+export function asksInReview(sql: ReadSql, id: string): boolean {
+  return !!published_attention(sql, [id]).get(id)?.review_ask;
+}
+
 interface WaitingAsk {
   identity: string;
   created_at: number;
@@ -152,14 +163,16 @@ interface WaitingAsk {
 }
 
 export function pendingAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const ask = openTurnAsk(sql, id) ?? connectionAsk(sql, id);
+  const review_ask = published_attention(sql, [id]).get(id)?.review_ask;
+  const sign_in_row = review_ask?.kind === 'sign_in' ? review_ask.card_id : null;
+  const ask = openTurnAsk(sql, id) ?? connectionAsk(sql, id, sign_in_row);
   if (ask && Buffer.byteLength(JSON.stringify(ask.body)) > PENDING_ASK_MAXIMUM_BYTES)
     ask.body = null;
   return ask;
 }
 
-function connectionAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const waiting = first_waiting(sql, id);
+function connectionAsk(sql: ReadSql, id: string, sign_in_row: string | null): WaitingAsk | null {
+  const waiting = first_waiting(sql, id, sign_in_row);
   if (waiting === null) return null;
   const { created_at } = waiting;
   return 'card' in waiting
