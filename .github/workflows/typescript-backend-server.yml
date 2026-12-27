@@ -94,9 +94,6 @@ jobs:
             imports) cases=(tests/owner_send_repeat.test.ts environments/release/testing/check_home_imports.test.ts) ;;
             upgrades) cases=(tests/owner_send_repeat.test.ts environments/release/testing/check_home_imports.test.ts environments/updates/installer/schema_steps.test.ts) ;;
           esac
-          # Database tests wait for the disk at each write, and a slow disk can hold them for seconds.
-          TMPDIR=$(mktemp -d /dev/shm/server-suite.XXXXXX)
-          export TMPDIR
           node node_modules/vitest/vitest.mjs run "${cases[@]}" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/server-vitest.json"
       - name: Check server test ceiling
         if: github.event_name == 'pull_request'
