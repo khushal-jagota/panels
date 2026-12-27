@@ -6,7 +6,7 @@
   import { queries } from "../lib/queryCatalogue";
   import { queryClient } from "../lib/queryClient";
   import { openMonth, openWrapped } from "../lib/wrapped/month.svelte";
-  import { PICTURES } from "../lib/wrapped/pictures";
+  import { INVITE, PICTURES } from "../lib/wrapped/pictures";
   import type { Player } from "../lib/wrapped/player";
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
@@ -30,7 +30,8 @@
           import("../lib/wrapped/player"), fetchJson<WrappedPage>(`/api/wrapped/${month}`), older().catch(() => undefined),
         ]);
         if (closed) return;
-        player = await playWrapped(dialog, page, PICTURES, close, { older: before });
+        const { seed, ...story } = page;
+        player = await playWrapped(dialog, { ...story, casting: { seed, own: page.staff } }, PICTURES, close, { older: before, film: true, words: INVITE });
         if (closed) player.away();
       } catch (error) { failure = error; }
     })();

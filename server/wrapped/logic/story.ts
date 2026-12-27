@@ -172,7 +172,7 @@ export function as_read(story: Story, facts: MonthFacts): string {
 
 const TILES = 6;
 /** The page as the home saves it. The person can delete a Ticket later, and the page still opens. */
-export function finished_page(story: Story, facts: MonthFacts): WrappedPage {
+export function finished_page(story: Story, facts: MonthFacts, seed: number): WrappedPage {
   const say = (text: string) => fill(text, facts);
   const fact_of = (id: string) => facts.facts.find((fact) => fact.id === id)!;
   const [finished] = facts.numbers;
@@ -180,6 +180,7 @@ export function finished_page(story: Story, facts: MonthFacts): WrappedPage {
     month: facts.month,
     name: facts.name,
     staff: facts.staff,
+    seed,
     opening: say(story.opening),
     ending: say(story.ending),
     screens: story.screens.map((screen) => ({

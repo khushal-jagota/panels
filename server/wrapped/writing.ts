@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import type { AgentAnswer } from '../drivers/core/question.ts';
 import type { MonthFacts, WrappedPage } from './contracts.ts';
 import { as_read, faults_of, finished_page, read_story, without_faults } from './logic/story.ts';
@@ -28,5 +29,5 @@ export async function write_page(
   const faults = faults_of(story, facts);
   if (faults.length > 0) story = await story_of(recipe(facts, { answer: story, faults }));
   const good = without_faults(story, facts);
-  return good && { page: finished_page(good, facts), tokens };
+  return good && { page: finished_page(good, facts, randomInt(1, 10_000)), tokens };
 }

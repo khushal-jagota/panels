@@ -77,6 +77,8 @@ export interface WrappedPage {
   month: string;
   name: string;
   staff: Cast[];
+  /** Chance orders the staff and picks the guests from this, so an old page keeps its cast. */
+  seed: number;
   opening: string;
   ending: string;
   screens: (Screen & { draws: Record<string, unknown>; lead: Cast | null })[];
