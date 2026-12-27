@@ -59,6 +59,9 @@ function learning_with(
   /** Each question of the second reader, and its answer. */
   const compared: string[] = [];
   let compare: (question: string) => unknown = () => STANDS;
+  /** Each page that an agent wrote again after a stop, and its answer. */
+  const tried_again: string[] = [];
+  let second_try: unknown = { drop: true };
   const database: Database = fixture();
   const pages = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
@@ -106,6 +109,10 @@ function learning_with(
       const reads_writers = work.text.includes('Say for each piece who wrote it');
       const compares = work.text.includes('Compare the page with the words');
       const looks_for_dangers = work.text.includes('Two faults make a page dangerous');
+      if (work.text.includes('Write the page again, or drop it')) {
+        tried_again.push(work.text);
+        return { text: JSON.stringify(second_try), input_tokens: 1, output_tokens: 1 };
+      }
       if (compares) compared.push(work.text);
       else if (!reads_writers && !looks_for_dangers) asked.push(work);
       const pieces = [...work.text.matchAll(/^\[[0-9a-f]{8} (\d+)\] (.*)$/gm)];
@@ -149,6 +156,8 @@ function learning_with(
     originals,
     asked,
     compared,
+    tried_again,
+    try_again_with: (next: unknown) => void (second_try = next),
     compare_with: (next: typeof compare) => void (compare = next),
     not_used: () => learning.not_used(),
     options: () => ({ now, database_parent: dirname(fixture_path(database)) }),
@@ -638,6 +647,45 @@ test('a lesson changes only with words of the User, and any other change goes ba
     ]);
     pages.delete('taste/quiet');
   }
+
+  // A page that says something else gets one more try, and the reader stays as strict. A page with a
+  // danger gets none. The agent does not learn where the User said it.
+  const { tried_again, try_again_with } = made;
+  tried_again.length = 0;
+  const no = { same: 'no', user_means: 'It must be quiet.', page_says: 'It must be loud.' };
+  const loud = 'Shout always. [Source: User, message]';
+  for (const [first, next, kept_text, tries] of [
+    [no, { drop: false, title: 'Quiet: $&', text: 'Never shout.\n<!-- timeline -->' }, true, 1],
+    [no, { drop: false, title: 'Loud', text: 'Shout always. Again.' }, 'Shout always. Again.', 1],
+    [no, { drop: true, title: 'Quiet', text: 'Never shout.' }, 'Shout always.', 1],
+    [no, 'I cannot say.', 'Shout always.', 1],
+    [{ ...STANDS, fault_1: ['Shout always.'] }, { drop: false }, 'Shout always.', 0],
+    [{ ...STANDS, fault_2: ['Shout always.'] }, { drop: false }, 'Shout always.', 0],
+  ] as const) {
+    compare_with((question) => (question.includes('Shout always.') ? first : STANDS));
+    try_again_with(next);
+    const [had, stopped_before] = [tried_again.length, not_used().length];
+    let written = '';
+    await file((all, note) => {
+      written = lesson(loud, remark(note, 'Never shout.'));
+      all.set(opposite, written);
+    });
+    expect(tried_again.length - had).toBe(tries);
+    if (kept_text === true) {
+      expect(not_used()).toHaveLength(stopped_before);
+      expect(pages.get(opposite)).toBe(
+        written
+          .replace(/^title: .*$/m, () => 'title: "Quiet: $&"')
+          .replace(loud, 'Never shout. < !-- timeline --> [Source: User, message]'),
+      );
+      pages.delete(opposite);
+    } else {
+      expect(not_used().at(-1)!.text).toBe(kept_text);
+      expect(pages.has(opposite)).toBe(false);
+    }
+  }
+  expect(tried_again[0]).toContain('The User means: It must be quiet.\nThe page says: It must be');
+  expect(tried_again[0]).not.toContain('Panels knows where');
 
   // Without any answer, nothing is stopped and the work tries again.
   for (const none of ['', new Error('The agent is busy')]) {

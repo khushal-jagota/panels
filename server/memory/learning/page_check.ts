@@ -7,9 +7,10 @@ import { atomic_write_json } from '../../environments/updates/attempts.ts';
 import type { LessonNotUsed, WhyNotUsed } from '../contracts.ts';
 import type { KeptWords } from './contracts.ts';
 import { are_words_of, place_of, plain } from './exact_words.ts';
-import { one_line, TIMELINE } from './page_parts.ts';
+import { one_line, paragraph, TIMELINE } from './page_parts.ts';
 import { above_timeline, IS_JOINED, type LearnedPages } from './pages.ts';
 import { fault_of } from './second_reader.ts';
+import { written_again } from './second_try.ts';
 
 type Pages = ReadonlyMap<string, string>;
 export type AllowedChange =
@@ -104,8 +105,9 @@ export function remarks_and_summary(
 const point_of = (page: string) =>
   [/^type:.*$/m.exec(page)?.[0], title_of(page), one_line(above_timeline(page))].join('\n');
 /** GBrain writes a long title over more than one line. */
+const TITLE = /^title:(.*(?:\n[ \t]+.*)*)/m;
 const title_of = (page: string) =>
-  one_line(/^title:(.*(?:\n[ \t]+.*)*)/m.exec(page)?.[1] ?? '')
+  one_line(TITLE.exec(page)?.[1] ?? '')
     .replace(/^[>|][-+]? /, '')
     .replace(/^(['"])(.*)\1$/, '$2');
 
@@ -213,6 +215,15 @@ function all_of_a_join(
 }
 /** GBrain wants this behind each statement. */
 const CITATION = / ?\[Source:[^\]]*\]/g;
+/** The remarks and all else below the text stay as they are. A block of GBrain can hold the old text. */
+function with_point(content: string, { title, text }: { title: string; text: string }): string {
+  const page = without_blocks(content);
+  const old = above_timeline(page);
+  const point = [String(paragraph(text)), ...(old.match(CITATION) ?? [])].join('');
+  const top_ends = page.indexOf(TIMELINE);
+  const top = page.slice(0, top_ends).replace(TITLE, () => `title: ${JSON.stringify(title)}`);
+  return `${top.slice(0, top.lastIndexOf(old))}${point}\n\n${page.slice(top_ends)}`;
+}
 /** The page without each line below its text that names one of these pages. */
 function without_links_to(page: string, gone: readonly string[]): string {
   const [top, ...below] = page.split(TIMELINE);
@@ -259,7 +270,7 @@ export class PageCheck {
       const messages = note.flatMap(own_words).map(({ text }) => text);
       const wrong = wrong_changes(before, after, allowed, messages);
       if (wrong.length) throw new Error(`The pages go back, because ${wrong.join('\n')}`);
-      const stopped = await this.#read_again(before, after);
+      const stopped = await this.#read_again(before, after, allowed);
       if (stopped.length)
         await this.#take_back(
           before,
@@ -277,8 +288,8 @@ export class PageCheck {
       throw error;
     }
   }
-  async #read_again(before: Pages, after: Pages): Promise<StoppedPage[]> {
-    const { own_words, ask } = this.#options;
+  async #read_again(before: Pages, after: Pages, { kind }: AllowedChange): Promise<StoppedPage[]> {
+    const { pages, own_words, ask } = this.#options;
     const stopped: StoppedPage[] = [];
     for (const slug of pages_to_read(before, after)) {
       const page = without_blocks(after.get(slug)!);
@@ -286,12 +297,21 @@ export class PageCheck {
       const text = above_timeline(page).replace(CITATION, '');
       const old = remarks_of(before.get(slug));
       const quoted = newest_first(remarks_of(page), own_words);
-      const why = await fault_of({ title, text, quoted }, ask);
-      if (why === null) continue;
+      let read = { title, text, quoted };
+      let fault = await fault_of(read, ask);
+      // One more try, and only for the meaning. A page with a danger never gets one.
+      const next =
+        kind === 'filing' && fault?.lines ? await written_again(read, fault.lines, ask) : null;
+      if (next) {
+        read = { ...next, quoted };
+        fault = await fault_of(read, ask);
+        if (!fault) await pages.write(slug, with_point(after.get(slug)!, next));
+      }
+      if (!fault) continue;
       const said = quoted
         .filter(({ line }) => !old.includes(line))
         .map(({ words, message }) => ({ words, answered: message?.answered ?? null }));
-      stopped.push({ slug, title, text, said, why });
+      stopped.push({ slug, title: read.title, text: read.text, said, why: fault.why });
     }
     return stopped;
   }

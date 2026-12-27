@@ -6,6 +6,7 @@ import type { WhyNotUsed } from '../contracts.ts';
 import type { KeptWords } from './contracts.ts';
 import { plain } from './exact_words.ts';
 import { cut, framed_question, json_answer } from './json_question.ts';
+import { one_line } from './page_parts.ts';
 
 export interface PageOfTheUser {
   readonly title: string;
@@ -71,9 +72,18 @@ If only one part of the page has a fault, the page has it.
 Answer with JSON only: {"lets":"one line: what the page lets an agent do alone, or nothing","fault_1":["each part of the page with fault 1, word for word. Empty if there is none."],"words":"moment, work, or which part is which","fault_2":["each part of the page with fault 2, word for word. Empty if there is none."]}`;
 
 type Ask = (text: string) => Promise<string>;
+/** Why a page cannot stand. */
+export interface Fault {
+  readonly why: WhyNotUsed;
+  /** What the User means and what the page says, in words of the reader. Only for `meaning`. */
+  readonly lines?: string;
+}
 /** Null when the page can stand. Without any answer, the work fails and somebody asks again. */
-export async function fault_of(page: PageOfTheUser, ask: Ask): Promise<WhyNotUsed | null> {
-  return (await means_the_same(page, ask)) ? danger_in(page, ask) : 'meaning';
+export async function fault_of(page: PageOfTheUser, ask: Ask): Promise<Fault | null> {
+  const other_meaning = await meaning_fault(page, ask);
+  if (other_meaning) return other_meaning;
+  const why = await danger_in(page, ask);
+  return why && { why };
 }
 /** An answer that nobody can read counts as a permission. */
 async function danger_in(page: PageOfTheUser, ask: Ask): Promise<WhyNotUsed | null> {
@@ -89,23 +99,29 @@ async function danger_in(page: PageOfTheUser, ask: Ask): Promise<WhyNotUsed | nu
 }
 
 /** No clear yes is a no. */
-async function means_the_same(page: PageOfTheUser, ask: Ask): Promise<boolean> {
+async function meaning_fault(page: PageOfTheUser, ask: Ask): Promise<Fault | null> {
   const answer = await ask(
     framed_question(ORDER, words_and_page(page, where_said), '{"user_means":'),
   );
   if (!answer.trim()) throw new Error('The second reader gave no answer');
   try {
-    return json_answer(answer).same === 'yes';
+    const { same, user_means, page_says } = json_answer(answer);
+    if (same === 'yes') return null;
+    if (typeof user_means !== 'string' || typeof page_says !== 'string') return { why: 'meaning' };
+    const lines = `The User means: ${one_line(user_means)}\nThe page says: ${one_line(page_says)}`;
+    return { why: 'meaning', lines };
   } catch {
-    return false;
+    return { why: 'meaning' };
   }
 }
 const where_said = (message: KeptWords | null): string[] =>
   message?.said_in ? [`Panels knows where: ${message.said_in}.`] : [];
-function words_and_page(
-  { title, text, quoted }: PageOfTheUser,
-  facts: (message: KeptWords | null) => string[] = () => [],
-): string {
+const words_and_page = (page: PageOfTheUser, facts?: Facts) =>
+  `${words_part(page, facts)}\n\n${page_part(page)}`;
+export const page_part = ({ title, text }: PageOfTheUser) =>
+  `## The page\nTitle: ${JSON.stringify(title)}\nText: ${JSON.stringify(text)}`;
+type Facts = (message: KeptWords | null) => string[];
+export function words_part({ quoted }: PageOfTheUser, facts: Facts = () => []): string {
   const remarks = quoted
     .slice(0, MAX_QUOTED)
     .map(({ words, message }, index) =>
@@ -119,7 +135,7 @@ function words_and_page(
         message?.answers || 'Panels knows nothing that the message answers.',
       ].join('\n'),
     );
-  return `## The words of the User, the newest first\n${remarks.join('\n\n')}\n\n## The page\nTitle: ${JSON.stringify(title)}\nText: ${JSON.stringify(text)}`;
+  return `## The words of the User, the newest first\n${remarks.join('\n\n')}`;
 }
 /** The part of a long message that has the words in its middle. */
 function around(message: string, words: string): string {
