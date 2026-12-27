@@ -63,7 +63,7 @@ export interface ShortCodeAttempt {
   poll(): Promise<
     | { readonly state: 'waiting' }
     /** `message` is for the person, when there is more to say than that it failed. */
-    | { readonly state: 'failed'; readonly message?: string }
+    | { readonly state: 'failed' | 'timed_out' | 'not_approved'; readonly message?: string }
     /** `person` is needed only if the connector gets no copy, because nothing else knows the name. */
     | { readonly state: 'approved'; readonly login: string; readonly person?: string }
   >;
@@ -117,6 +117,8 @@ export interface ServiceProgram {
     start(entered: Readonly<Record<string, string>> | null): Promise<ShortCodeAttempt>;
     /** Ends a login of the short code at the service. False: the service did not confirm it. */
     end(login: string): Promise<boolean>;
+    /** `end` can also end the other logins of the person, so a new sign-in leaves the old one alone. */
+    readonly end_can_end_others?: true;
   };
   readonly for_the_home_only?: ForTheHomeOnly;
 }

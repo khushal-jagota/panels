@@ -43,7 +43,8 @@ export function askWaitingSince(
   )
     return null;
   const conversation = record(sql, ['conversation', conversationId]);
-  if (!conversation?.attention?.current?.awaiting_answer) return null;
+  if (!conversation?.attention?.current?.awaiting_answer || !conversation.asks_in_review)
+    return null;
   return typeof conversation.latest_ask_at === 'number'
     ? conversation.latest_ask_at
     : Number.MAX_SAFE_INTEGER;

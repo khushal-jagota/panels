@@ -135,7 +135,7 @@ private struct ConnectionAccountSections: View {
                 Button("Add account", action: addAccount).frame(maxWidth: .infinity).foregroundStyle(PanelsTheme.text)
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             }
-            ConnectionRemoveButton(title: "Disconnect", question: "Disconnect for every agent?", action: removal) {
+            ConnectionRemoveButton(title: "Disconnect", question: account.disconnectQuestion, action: removal) {
                 do { if try await !store.client.disconnect(account.accountId) { store.connectionCatalog.loginNotEnded = true } }
                 catch let error as APIError where error.status == 404 {}
             } onRemoved: {

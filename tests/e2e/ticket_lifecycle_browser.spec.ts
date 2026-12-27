@@ -109,7 +109,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await api.post(server, `/api/tickets/${sibling.id}/backlog`, {});
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(server.base + `/#/workspace/item/${item.id}`);
-  const children = page.locator(`[data-manager-children="manager:${item.id}"]`);
+  const children = page.locator(`[data-manager-children="manager:${item.id}"]:not([data-page-copy] *)`);
   const backlogGroup = children.locator('[data-workspace-group="backlog"]');
   await backlogGroup.locator('.group-head').click();
   await expect(backlogGroup.locator('.group-head')).toHaveAttribute('aria-expanded', 'true');
@@ -161,7 +161,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await api.patch(server, `/api/tickets/${ticketId}`, { ceiling_holder: { kind: 'owner', id: 'owner' } });
   const parked = (await api.get(server, path)).pending_proposal;
   expect(parked.proposal_id).not.toBe(before.pending_proposal.proposal_id);
-  await backlogGroup.locator('.group-head').click();
+  // The group is open, as the person left it.
   await expect(deferredRow).toContainText(replaced);
   await page.route(bodies, (route) => route.fulfill({ status: 500, body: '{}' }));
   await deferredRow.click();

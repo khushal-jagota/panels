@@ -110,6 +110,7 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
   private readonly pending_writes: PendingWrite[] = [];
   private readonly active_writes = new Set<Deferred<void>>();
   private cli: Query | null = null;
+  private access_change: symbol | null = null;
   private info: Record<string, unknown> | null = null;
   private owned_process: OwnedProcess | null = null;
   private stream_closed: Deferred<void> | null = null;
@@ -664,17 +665,28 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
     );
     if (!applied.completed) throw new Error('claude did not confirm the reasoning effort change');
   }
-  async change_access(access: ClaudeAccess): Promise<void> {
+  async change_access(resolve_access: () => Promise<ClaudeAccess>): Promise<void> {
     const cli = this.cli;
     if (cli === null || this.cleanup_started)
       throw new Error('Not connected. Call connect() first.');
+    const id = Symbol();
+    this.access_change = id;
+    const deadline = monotonic_seconds() + CLAUDE_CHANGE_ACCESS_TIMEOUT_SECONDS;
+    const current = () => this.access_change === id && monotonic_seconds() < deadline;
     const change = async () => {
+      const access = await resolve_access();
+      if (!current()) return;
       // To ask first, the sandbox comes before the mode, so no command runs free in between.
       await cli.applyFlagSettings(access_settings(access, this.options.cwd!));
-      await cli.setPermissionMode(access_mode(access)!);
+      if (current()) await cli.setPermissionMode(access_mode(access)!);
     };
-    const changed = await observe_promise(change(), CLAUDE_CHANGE_ACCESS_TIMEOUT_SECONDS * 1000);
-    if (!changed.completed) throw new Error('claude did not confirm its new access');
+    try {
+      const changed = await observe_promise(change(), CLAUDE_CHANGE_ACCESS_TIMEOUT_SECONDS * 1000);
+      if (!changed.completed || !current())
+        throw new Error('claude did not confirm its new access');
+    } finally {
+      if (this.access_change === id) this.access_change = null;
+    }
   }
   disconnect(options?: StopOptions): Promise<void> {
     if (this.disconnect_task === null) {

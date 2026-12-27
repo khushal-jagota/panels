@@ -450,7 +450,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
 
         private var placeBeforeField: ConversationThreadListLayout.Anchor?
 
-        private var editedField: (id: String, cell: ConversationThreadCell, field: UITextField)? {
+        private var editedField: (id: String, cell: ConversationThreadCell, field: UIView)? {
             for case let cell as ConversationThreadCell in view.visibleCells {
                 if let id = cell.shows?.id, let field = cell.contentView.editedField { return (id, cell, field) }
             }
@@ -640,8 +640,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
 }
 
 private extension UIView {
-    var editedField: UITextField? {
-        if let field = self as? UITextField { return field.isFirstResponder ? field : nil }
+    /// A field of several lines is a `UITextView`. So is text that only a selection can hold.
+    var editedField: UIView? {
+        if self is UITextField || (self as? UITextView)?.isEditable == true { return isFirstResponder ? self : nil }
         return subviews.lazy.compactMap(\.editedField).first
     }
 }

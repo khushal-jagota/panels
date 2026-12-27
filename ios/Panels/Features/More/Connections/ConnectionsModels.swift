@@ -38,6 +38,12 @@ struct ConnectionAccount: Codable, Sendable, Identifiable, Equatable {
     var id: String { accountId }
     var isStopped: Bool { state == "signed_out" }
     var label: String { name ?? serviceName }
+    /// The same words as on the web. The end of a login from a GitHub code can reach the other logins of the person.
+    var disconnectQuestion: String {
+        service == "github" && authType == "short_code"
+            ? "Disconnect GitHub on every machine? This can also sign out gh in your own terminals."
+            : "Disconnect for every agent?"
+    }
 }
 struct ConnectionAccounts: Codable, Sendable { @ReadableRows var accounts: [ConnectionAccount] }
 
@@ -229,7 +235,22 @@ struct ConnectionSetup: Codable, Sendable, Equatable {
     let service: String
     let keyWays: [KeyWay]
     let clientFields: [ConnectionSetupField]
+    /// One step for a person who makes an own ID and secret. The home writes the words, for the web too.
+    struct Step: Codable, Sendable, Equatable {
+        struct Page: Codable, Sendable, Equatable { let label: String; let address: String }
+        /// `**` stands around the words that the person sees on the page of the service.
+        let text: String
+        var page: Page? = nil
+        var copy: String? = nil
+        var afterCopy: String? = nil
+        var fields = false
+        var help: String? = nil
+    }
     let returnAddress: String
+    /// A home from before these steps sends none.
+    var steps: [Step]? = nil
+    /// Why the person cannot make an own ID and secret here.
+    var setupProblem: String? = nil
     let savedSetups: [Saved]
 }
 struct ConnectionSignIn: Codable, Sendable, Equatable {
