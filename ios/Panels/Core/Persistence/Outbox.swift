@@ -383,6 +383,7 @@ import os
         case ("uncertain", _), ("discarded", nil):
             try await store.writeOutgoing(server: server) {
                 try $0.finishReplyResult(server: server, id: id, uncertain: result.outcome == "uncertain")
+                if result.outcome == "discarded" { try $0.reopenPage(server: server, id: id) }
             }
         case ("delivered", _):
             try await store.writeOutgoing(server: server) { try $0.confirmDelivered(server: server, ids: [id]) }

@@ -54,7 +54,7 @@
 <div class="manager-card-slot">
 <section role="presentation" data-rail-motion={`card:${id}`} class="manager-card" data-avatar-gaze class:chief class:selected class:bare data-manager={chief ? undefined : id} style:--rail-mark-yours={colour ? colourStep(colour, "fill") : null} style:--rail-mark-yours-lit={colour ? colourStep(colour, "light") : null}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class="identity" data-has-preview use:sidebarHeader={{large, marked: !!colour, title, onPlace: (next) => placement = next}} onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
+  <div class="identity" data-has-preview use:sidebarHeader={{large, marked: !!colour, crewed: !!workingTickets?.length, title, onPlace: (next) => placement = next}} onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
     <a class="item-head" data-signal={kind} class:lit class:marked={!!colour} {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
       {#if large}
         <span class="dye" aria-hidden="true" transition:sceneFade data-fill={selected || !wideLayout.current ? 2 : pointed || focused ? 1 : 0}
@@ -68,7 +68,7 @@
         <span class="item-name">{linkLabels(title)}</span>
         {#if speech && workingTickets}<span class="crew-words">{staffWorking(workingTickets.length)}</span>{/if}
       </span>
-      <span class="signal">
+      <span class="signal" class:speech>
         {#if speech}
           <span bind:this={marks} class="marks" role="img" aria-hidden={!kind} aria-label={kind === "message" ? "Unread message" : kind === "working" ? "Working" : undefined}
             data-conversation-id={kind ? conversationId : undefined} data-conversation-signal={kind}>
@@ -124,12 +124,6 @@
 
   @container (width <= 290px){.identity:not(:global([data-stacked])) .item-head{--tail-x:calc(var(--space-7) + var(--space-5) + var(--space-1))}}
   .identity:global([data-wrapped]):not(:global([data-stacked])) .item-head{--speech-shift:calc(var(--space-3) * -1);--speech-size:var(--space-6)}
-  @media (min-width:721px) {
-   .identity .item-head{--tail-x:44.8px;--tail-y:5px}
-   .identity:global([data-stacked]) .item-head{--tail-x:45.6px}
-   /* The mark ends 2px before the name, which starts at 76px. */
-   @container (width <= 290px){.identity:global([data-wrapped]):not(:global([data-stacked])) .item-head{--tail-x:46px;--speech-shift:0px}}
-  }
   .letter,.own{position:absolute;left:var(--speech-left);top:var(--tail-y);width:28px;aspect-ratio:26/19;opacity:0;
    filter:drop-shadow(0 1px 1.5px rgb(0 0 0 / 40%))}
   .letter{display:block;overflow:visible;scale:.84;transform-origin:12% 94%;
@@ -151,6 +145,15 @@
    transition:--speech-print-strength var(--timing-state-duration) var(--timing-ease);
    mask-image:radial-gradient(ellipse calc(var(--space-6) + var(--space-2)) calc(var(--space-5) + var(--space-1)) at calc(var(--speech-left) + var(--speech-size)/2 - var(--space-2)) calc(var(--tail-y) + var(--space-3)),rgb(0 0 0 / var(--speech-print-strength)) 60%, black 100%)}
   :is([data-signal="working"],[data-signal="message"]) .print{--speech-print-strength:0%}
+  @media (min-width:721px) {
+   .identity:global([data-large]):not(:global([data-stacked])) .item-name{line-height:19px;text-wrap:balance}
+   .dye{z-index:-2}
+   .signal.speech{inset:0;width:auto;height:auto;z-index:-1}
+   :is(.letter,.own){left:62px;top:auto;bottom:50px;width:29px;rotate:14deg;transform-origin:center}
+   @container (width <= 290px){:is(.letter,.own){left:51px;bottom:43px}}
+   .identity:global([data-stacked]) :is(.letter,.own){left:53px;top:10px;bottom:auto}
+   .print{mask-image:none}
+  }
   @media (prefers-reduced-motion:reduce){
    .letter,.own,.print{transition:none!important}
   }

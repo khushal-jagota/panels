@@ -17,11 +17,11 @@ import type { RefusedPromptRowBody } from "../src/lib/conversation/view/contract
 import { tabStorage } from "./support/tabStorage";
 import LiveConversationWithQueryClient from "./fixtures/LiveConversationWithQueryClient.svelte";
 
-const drawnFate = vi.hoisted(() => ({ conversationId: null as string | null }));
+const drawnFate = vi.hoisted(() => ({ conversationId: null as string | null, page: undefined as OwnerSendBody["answers_page"] }));
 vi.mock("../src/lib/conversation/ownerSend", async (original) => ({
   ...(await original<typeof import("../src/lib/conversation/ownerSend")>()),
   readOwnerSend: vi.fn(async (_owner, message_id) => ({ message_id, conversation_id: drawnFate.conversationId, outcome: "refused",
-    refusal_reason: "backend_did_not_start", refusal_code: null, reason: "gone", conversation_removed: drawnFate.conversationId === null }))
+    ...(drawnFate.page && { answers_page: drawnFate.page }), refusal_reason: "backend_did_not_start", refusal_code: null, reason: "gone", conversation_removed: drawnFate.conversationId === null }))
 }));
 
 type ServerComponent = (renderer: unknown, props: Record<string, unknown>) => void;
@@ -203,5 +203,17 @@ describe("sending again a message that was not delivered", () => {
     drawnFate.conversationId = "c1";
     expect(await sentAgain("exists", { ...model, accountId: undefined }, { conversationId: "c1" })).toEqual(["claude", "acc_work", "small"]);
     drawnFate.conversationId = null;
+
+    // Risk: a retry goes out as plain text, so the page can get a second answer that disagrees.
+    drawnFate.page = { sequence: 5, place: 0, fields: [["Size", ["Small"]]] };
+    const answerAgain = vi.fn(async (_body: OwnerSendBody) => ({ fate: "started" }) as unknown as DeliveredMessage);
+    const id = `answer_${expected}`;
+    void render(LiveConversationWithQueryClient, {
+      props: { persistenceKey: id, label: "Manager", uploadOwner: { kind: "manager", id }, sendMessage: answerAgain }
+    }).body;
+    drawn.tryAgain!();
+    await vi.waitFor(() => expect(answerAgain).toHaveBeenCalledOnce());
+    expect(answerAgain.mock.calls[0]![0]).toMatchObject({ reconciles_sequence: 7, answers_page: drawnFate.page });
+    drawnFate.page = undefined;
   });
 });

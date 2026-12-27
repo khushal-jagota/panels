@@ -641,6 +641,8 @@ export type OwnerSendOutcome = {
   conversation_removed: boolean | null;
   /** Present when only a new conversation can continue. A retry cannot succeed. */
   saved_session_missing?: true;
+  /** The page that a refused or uncertain message answers. A retry must name it again. */
+  answers_page?: OwnerSendBody["answers_page"];
 };
 
 /** A request the server answered with a refusal of the request itself.

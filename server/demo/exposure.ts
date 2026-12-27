@@ -25,6 +25,7 @@ const reads = new Set([
   '/api/tickets',
   '/api/tickets/:ticket_id/workspace',
   '/api/tickets/:ticket_id/workspace/fields/:field',
+  '/api/tickets/:ticket_id/workspace/filed-proposals/:conversation_id/:sequence',
   '/api/managers',
   '/api/managers/:item_id/workspace',
   '/api/managers/:item_id/workspace-content',

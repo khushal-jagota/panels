@@ -137,6 +137,16 @@ export function require_unanswered(sql: ReadSql, conversation_id: string, page: 
   if (!in_doubt || JSON.stringify(answer) !== JSON.stringify(page.fields))
     throw new PlannerError('page_answered', 'this page has its answer already', {});
 }
+/** The page that this message answers, while the page still has that answer. */
+export function page_answered_by(sql: ReadSql, message_id: string): AnsweredPage | null {
+  const row = sql.get<MessagePageKey & { answers: string }>(
+    'SELECT sequence,place,answers FROM conversation_message_pages WHERE message_id=?',
+    [message_id],
+  );
+  return row
+    ? { sequence: row.sequence, place: row.place, fields: JSON.parse(row.answers) as PageAnswers }
+    : null;
+}
 /** The agent never got this message, so its page takes an answer again. */
 export function drop_page_answers(tx: TransactionSql, message_id: string): void {
   tx.run('UPDATE conversation_message_pages SET answers=NULL,message_id=NULL WHERE message_id=?', [

@@ -66,6 +66,19 @@ export class FifoLock {
     }
   }
 }
+/** One lock for each name, for as long as someone uses it. */
+export class NamedFifoLocks {
+  readonly #locks = new Map<string, FifoLock>();
+  async run<T>(name: string, work: () => T | Promise<T>): Promise<T> {
+    const lock = this.#locks.get(name) ?? new FifoLock();
+    this.#locks.set(name, lock);
+    try {
+      return await lock.run(work);
+    } finally {
+      if (!lock.locked) this.#locks.delete(name);
+    }
+  }
+}
 export interface SavedMessages {
   queue(): readonly Message[];
   /** Also the messages of an archived agent. */

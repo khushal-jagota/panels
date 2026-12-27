@@ -137,7 +137,7 @@ test('a staged copy shrinks to the stopped database, and logins and the memory c
   const mark = join(root, 'connections/restored');
   expect([count(), existsSync(mark)]).toEqual([1, true]);
 
-  // Risk: a stop after the new database is in place loses the mark, and an email goes out again.
+  // Risk: a stop after the new database is in place loses the mark, and an answered card asks again.
   const rows = () => {
     const opened = new BetterSqlite3(database);
     const found = opened.prepare('SELECT count(*) FROM rows').pluck().get();

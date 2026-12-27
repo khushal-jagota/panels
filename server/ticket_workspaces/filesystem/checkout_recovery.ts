@@ -1,7 +1,7 @@
 /** What the main checkout and each further one share when they come back from origin. */
 import { join, resolve } from 'node:path';
 import type { ProjectRepository, RecoveredMove, WorkspaceOptions } from '../contracts.ts';
-import { inspect_workspace_safety } from './safety.ts';
+import { has_unpublished_commits, inspect_workspace_safety } from './safety.ts';
 import { entry_stat, git } from './shared.ts';
 
 export async function validate_clone(
@@ -67,7 +67,7 @@ export async function recover_published_checkout(
   const { branch, revision } = move;
   if ((await git(destination, ['check-ref-format', '--branch', branch], options)).returncode)
     throw new Error('Published Ticket branch is invalid.');
-  const { reason, advertised_refs } = await inspect_workspace_safety(
+  const { reason, origin_commits } = await inspect_workspace_safety(
     root,
     undefined,
     new Set(),
@@ -81,14 +81,14 @@ export async function recover_published_checkout(
     options,
   );
   if (local.returncode === 0) {
-    const remote_revisions = [...new Set(advertised_refs.get(destination)?.values() ?? [])];
-    if (!remote_revisions.length) throw new Error('Cannot verify the destination Ticket branch.');
-    const unpublished = await git(
-      destination,
-      ['rev-list', '-n', '1', branch, '--not', ...remote_revisions],
-      options,
-    );
-    if (unpublished.returncode || unpublished.stdout.trim())
+    const published = origin_commits.get(destination);
+    if (!published) throw new Error('Cannot verify the destination Ticket branch.');
+    const tip = await git(destination, ['rev-parse', `refs/heads/${branch}`], options);
+    if (
+      tip.returncode ||
+      (await has_unpublished_commits(destination, [tip.stdout.trim()], published, options)) !==
+        false
+    )
       throw new Error('The destination has unpublished work on the Ticket branch.');
   }
   if ((await git(destination, ['switch', '-C', branch, revision], options)).returncode)

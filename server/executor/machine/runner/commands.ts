@@ -24,7 +24,7 @@ import type {
 } from '../../wire.generated.ts';
 import { note_asks_first } from '../../../ticket_workspaces/filesystem/shared.ts';
 import { MachineChildAdmissionRefused } from './contracts.ts';
-import type { MachineRunningChild } from './contracts.ts';
+import type { MachineRunningChild, WaitingNotice } from './contracts.ts';
 import type { MachineCommandDependencies, MachineCommandWork } from './command_contracts.ts';
 import { selection_change_from_wire } from '../../../conversation/logic/run_choice.ts';
 import { CHILD_START_FAILED, outcome, outcome_detail, same_wire } from './logic/outcomes.ts';
@@ -72,8 +72,11 @@ function answer_application(
 }
 // Drivers without session instructions receive the notice on the first
 // accepted message. A refused steer must leave it available for retry.
-function with_notice(child: MachineRunningChild, content: ReturnType<typeof native_content>) {
-  return child.notice ? prefix_message_content_text(content, child.notice.text, '\n\n') : content;
+function with_notice(
+  notice: WaitingNotice | undefined,
+  content: ReturnType<typeof native_content>,
+) {
+  return notice ? prefix_message_content_text(content, notice.text, '\n\n') : content;
 }
 async function invoke(
   dependencies: MachineCommandDependencies,
@@ -90,12 +93,13 @@ async function invoke(
       const selection_change = selection_change_from_wire(args, child);
       const previous = child.active_turn;
       const turn = command.turn!;
+      const notice = child.notice;
       invoking();
       child.active_turn = turn;
       try {
         const result = await child.native.write_prompt(
           turn as NativeTurn,
-          with_notice(child, native_content(args.content)),
+          with_notice(notice, native_content(args.content)),
           {
             sender_label: args.sender_label,
             sender_content: native_content(args.sender_content),
@@ -105,7 +109,7 @@ async function invoke(
             automatic_compaction: args.automatic_compaction,
           },
         );
-        if (result.composed_content_delivered) child.notice?.delivered();
+        if (result.composed_content_delivered) notice?.delivered();
         if (selection_change !== null) {
           child.model = selection_change.model;
           child.reasoning_effort = selection_change.reasoning_effort;
@@ -125,9 +129,10 @@ async function invoke(
       if (dependencies.state.admission_stopped)
         throw new MachineChildAdmissionRefused('executor is quiescing');
       invoking();
+      const notice = child.notice;
       const result = await child.native.steer(
         native_turn(child, command.turn!),
-        with_notice(child, native_content(args.content)),
+        with_notice(notice, native_content(args.content)),
         {
           sender_content: args.sender_content == null ? null : native_content(args.sender_content),
           sender_label: args.sender_label,
@@ -141,7 +146,7 @@ async function invoke(
           refusal_detail: recorded_failure_detail(result.refusal_detail),
         };
       if (result instanceof BackendSteerAccepted && result.composed_content_delivered)
-        child.notice?.delivered();
+        notice?.delivered();
       return {
         kind: result instanceof BackendSteerAccepted ? 'steer_accepted' : 'steer_uncertain',
         composed_content_delivered: result.composed_content_delivered,
