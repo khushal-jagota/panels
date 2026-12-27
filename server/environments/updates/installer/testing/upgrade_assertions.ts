@@ -2236,6 +2236,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270226_wrapped_months() {
+    // No release before this one makes a page, so each month is still open.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS months FROM wrapped_months'),
+      expected: { months: 0 },
+    };
+  },
   ts_20270225_finished_messages(tx) {
     // The messages that the User read before the update stay read, and no other one becomes read.
     tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,owner_read_through_sequence,created_at)

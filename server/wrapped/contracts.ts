@@ -1,0 +1,103 @@
+/** One month of a home, as the numbers that its own records give. */
+export type SceneKind =
+  | 'hits'
+  | 'crowd'
+  | 'towers'
+  | 'windows'
+  | 'skyline'
+  | 'clock'
+  | 'shelf'
+  | 'papers'
+  | 'sign'
+  | 'grid'
+  | 'calendar'
+  | 'stamp'
+  | 'spotlight'
+  | 'pile';
+export interface Cast {
+  name: string;
+  character: string;
+  eyes: string;
+  colour: string;
+}
+export interface Fact {
+  id: string;
+  /** True as it stands. The writer can say no more than this. */
+  says: string;
+  /** The only numbers and names that a screen can show. */
+  values: Record<string, string>;
+  /** The number and its words on the last page. */
+  tile: [string, string];
+  scenes: SceneKind[];
+  /** What the picture draws. The writer does not see it. */
+  draws: Record<string, unknown>;
+  cast?: Cast;
+  /** What the person wrote about it, with the day. */
+  heard?: string[];
+  /** Values that are private names. The writer does not see them, and a shared picture says these words. */
+  hidden?: Record<string, string>;
+}
+/** What a page calls itself and its staff. Another kind of page can use the same writer. */
+export interface Setting {
+  title(name: string): string;
+  staff: string;
+  scenes?: Partial<Record<SceneKind, string>>;
+}
+export interface MonthFacts {
+  month: string;
+  name: string;
+  staff: Cast[];
+  facts: Fact[];
+  titles: string[];
+  said: string[];
+  numbers: { label: string; value: string }[];
+}
+
+/** What the writer returns. Its numbers are names of values. */
+export interface Line {
+  size: 'title' | 'turn' | 'note';
+  text: string;
+}
+export interface Screen {
+  fact: string;
+  scene: SceneKind;
+  lines: Line[];
+  /** For the five rows of `hits`. */
+  remarks?: string[];
+}
+export interface Story {
+  opening: string;
+  screens: Screen[];
+  type: { name: string; because: string[]; turn: string };
+  ending: string;
+}
+
+/** A finished month, with every number filled in. The player in the web app draws it. */
+export interface WrappedPage {
+  month: string;
+  name: string;
+  staff: Cast[];
+  opening: string;
+  ending: string;
+  screens: (Screen & { draws: Record<string, unknown>; lead: Cast | null })[];
+  type: Story['type'];
+  tiles: [string, string][];
+}
+
+export type WrappedProblem = 'signed_out' | 'usage_limit' | 'no_agent' | 'little' | 'failed';
+export interface WrappedMonth {
+  month: string;
+  name: string;
+  /** The kind of person that the page names. Null: nobody made this month yet. */
+  type: string | null;
+  /** About how many tokens the month needs. Null for a finished month. */
+  tokens: number | null;
+}
+export interface WrappedView {
+  /** The month that ended, when it has enough to tell and nobody made it yet. */
+  offer: WrappedMonth | null;
+  /** The newest month first. */
+  months: WrappedMonth[];
+  running: { month: string; name: string; step: 'counting' | 'writing' } | null;
+  failed: { month: string; name: string; problem: WrappedProblem; agent: string | null } | null;
+}

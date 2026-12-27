@@ -40,6 +40,7 @@ export const codex_manifest: DriverManifest = {
     small_model_family: 'luna',
     middle_model_family: 'sol',
     works_without_other_tools: true,
+    tokens_beside_question: 9_000,
   },
   status_recipe: {
     executable_name: 'codex',

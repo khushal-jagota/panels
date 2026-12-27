@@ -1,0 +1,32 @@
+# Your month, wrapped
+
+At the start of a month, a card in the sidebar offers a page about the month that ended. A press makes it in about a minute. The page is full screen: a cover, up to eight screens, the type of person that the month shows, and a last page. Each screen can become a picture to share. Nothing leaves the home by itself.
+
+## What makes the page true
+
+1. **The home counts.** `server/wrapped/data.ts` reads the month with fixed queries and makes a list of facts. Each fact is a true sentence, its values by name, and the scenes that can show it. A fact with too little behind it is not in the list.
+2. **An agent writes.** `server/wrapped/recipe.ts` is the whole question: the voice, the scenes, the facts and some words of the User. The agent answers with JSON, and it uses no tools. It names a value, for example `{at_once.most}`, and never writes a number.
+3. **An editor reads.** The same agent gets the draft again, as a sharp editor who sees it for the first time.
+4. **The home checks.** `server/wrapped/logic/story.ts` refuses a number that the agent wrote, a quotation that is not in the facts, and a line that is too long. One repair is possible. A screen that still has a fault goes. If too little stays, the page is not shown.
+
+The home fills in the values and saves the finished page in `wrapped_months`. A page stays the same when its Tickets go.
+
+## What stays out
+
+`server/wrapped/logic/private.ts` drops each message and each title about health, money, mail, keys, family, religion, politics, holidays and sleep. This occurs before the question is made, so the agent does not see them. No fact tells when the User works or rests. The word list is English.
+
+## Which months
+
+A month has a page if it has ended and has five facts or more. With less, there is no card. The day starts at midnight where the User is. Settings, Wrapped shows each finished page, and the months of the last year that can still be made.
+
+## Which agent, and what it costs
+
+The Boss's own agent and model write the page. If that agent is signed out or cannot answer without tools, the next one that can takes its place. The question has at most 60 titles and 60 lines of the User, so a home with 5,000 Tickets costs the same as one with 80. The card shows an estimate from the length of the question. `tokens_beside_question` in the manifest of a driver holds what one question costs beside its own text.
+
+## The screens
+
+`web/src/lib/wrapped/player.ts` plays a page. It knows nothing about the home. It takes the finished page and the two pictures, so another page can use it with its own words and colors. `scenes.ts` draws the scenes, and `looks.ts` gives each month its own colors, extras and parcel. The fonts are Abril Fatface and Figtree.
+
+## The iPhone app
+
+It does not show this yet. It must show the same card in its sidebar, with the same words and steps, from `GET /api/wrapped`. The press sends `POST /api/wrapped/<month>`. The page must play full screen, with a tap for the next screen, a swipe, a close button, and the system share sheet for a picture. Settings needs the shelf of months.
