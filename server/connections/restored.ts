@@ -11,7 +11,7 @@ export async function mark_restored(directory: string): Promise<void> {
 }
 /**
  * Before the database is replaced, so a stop right after that leaves the mark. A new computer has no
- * folder yet, and its database can still hold a draft that went out. Returns the undo.
+ * folder yet, and its database can still hold a card for an action that was done. Returns the undo.
  */
 export async function mark_before_restore(directory: string): Promise<() => void> {
   const had_folder = existsSync(directory);
