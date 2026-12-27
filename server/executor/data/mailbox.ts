@@ -163,6 +163,15 @@ function insert(
   link_message_command(tx, command.command_id, operation(command));
   return decode_json(body, 'MailboxCommand');
 }
+/** The machine wrote the skills of a start to its disk, and nothing reads their text from an answered start. */
+const FORGET_SKILL_TEXT =
+  ",command_json=json_replace(command_json,'$.child_command.arguments.canonical_skill_snapshot.sources',json('[]'))";
+function without_skill_text(command: WireValue<'ChildCommand'>): WireValue<'ChildCommand'> {
+  const start = command.arguments;
+  if (start.kind !== 'start') return command;
+  const canonical_skill_snapshot = { ...start.canonical_skill_snapshot, sources: [] };
+  return { ...command, arguments: { ...start, canonical_skill_snapshot } };
+}
 export function insert_child_command(
   tx: TransactionSql,
   command: WireValue<'ChildCommand'>,
@@ -175,7 +184,11 @@ export function insert_child_command(
     require_incarnation_owner(tx, command.arguments.source.executor_incarnation, machine_id);
   const existing = read_command_row(tx, command.command_id);
   if (existing !== null) {
-    if (!equivalent(existing.command.child_command, command))
+    const kept = existing.command.child_command;
+    if (
+      !equivalent(kept, command) &&
+      !(existing.state === 'finished' && equivalent(kept, without_skill_text(command)))
+    )
       throw new ExecutorValidationError('command identity reused with different content');
     return existing.command;
   }
@@ -1348,7 +1361,7 @@ export function record(
       continue;
     }
     tx.run(
-      "UPDATE executor_commands SET state='finished',outcome_json=?,finished_at_ms=? WHERE command_id=?",
+      `UPDATE executor_commands SET state='finished',outcome_json=?,finished_at_ms=?${command?.operation === 'start' ? FORGET_SKILL_TEXT : ''} WHERE command_id=?`,
       [outcome_json(value), now, value.command_id],
     );
     if (command != null && outcome != null)
