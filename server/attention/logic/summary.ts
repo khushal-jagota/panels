@@ -237,23 +237,26 @@ export function build_summary(
     figures(events, gates, current_period, evidence),
     figures(events, gates, previous_period, evidence),
   );
-  const groups = new Map<string, Destination>();
   const within = (e: AttentionEvent): boolean =>
     previous_period.start_at <= e.occurred_at && e.occurred_at < current_period.end_at;
   const overlaps = (g: GateInterval): boolean =>
     (g.closed_at ?? now) > previous_period.start_at &&
     (g.opened_at ?? g.observed_since) < current_period.end_at;
-  for (const event of events.filter(within)) {
-    const id = group_key(event.destination, request.group_by);
-    if (!groups.has(id)) groups.set(id, event.destination);
-  }
-  for (const gate of gates.filter(overlaps)) {
-    const id = group_key(gate.destination, request.group_by);
-    if (!groups.has(id)) groups.set(id, gate.destination);
-  }
+  const by_destination = (item: AttentionEvent | GateInterval) =>
+    group_key(item.destination, request.group_by);
+  const events_by_group = Map.groupBy(events.filter(within), by_destination);
+  const gates_by_group = Map.groupBy(gates.filter(overlaps), by_destination);
+  const groups = new Set([...events_by_group.keys(), ...gates_by_group.keys()]);
   const labels = new Map(evidence.destinations.map((item) => [key(item.kind, item.id), item]));
   const rows: SummaryRow[] = [];
-  for (const [id, source] of groups) {
+  for (const id of groups) {
+    const group_events = events_by_group.get(id) ?? [];
+    const group_gates = gates_by_group.get(id) ?? [];
+    const destinations = [
+      ...group_events.map((e) => e.destination),
+      ...group_gates.map((g) => g.destination),
+    ];
+    const source = destinations[0]!;
     const [kind, identifier] = JSON.parse(id) as [string, string];
     const label = labels.get(id);
     const direct = kind === source.kind && identifier === source.id;
@@ -264,12 +267,6 @@ export function build_summary(
           (direct ? source.title : `${kind[0]!.toUpperCase()}${kind.slice(1)} ${identifier}`));
     const url =
       kind === 'unattributed' ? null : label !== undefined ? label.url : direct ? source.url : null;
-    const group_events = events.filter((e) => group_key(e.destination, request.group_by) === id);
-    const group_gates = gates.filter((g) => group_key(g.destination, request.group_by) === id);
-    const destinations = [
-      ...group_events.filter(within).map((e) => e.destination),
-      ...group_gates.filter(overlaps).map((g) => g.destination),
-    ];
     const numbers = comparison(
       figures(group_events, group_gates, current_period, evidence),
       figures(group_events, group_gates, previous_period, evidence),

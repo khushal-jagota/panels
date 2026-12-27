@@ -105,7 +105,14 @@ beforeEach(async () => {
   registerArea(
     app,
     { prefix: '/api/navigation/view', routes: navigation.routes },
-    { database, config, clock, signalAuthority: producer, live_subscriptions: subscriptions },
+    {
+      database,
+      config,
+      clock,
+      changes,
+      signalAuthority: producer,
+      live_subscriptions: subscriptions,
+    },
   );
   await app.ready();
   await navigation.start();
@@ -524,8 +531,42 @@ test('a scope change on an open navigation subscription answers with a rescope, 
   expect(repeat).toMatchObject({ windows: [], upserts: [] });
   expect(repeat.window_order).toHaveLength(1);
 
-  const blocker = create(database, { title: 'Blocker' });
+  // A revision that changes nothing in this view waits for the next patch or for the heartbeat.
+  let read = 3;
   const free = create(database, { title: 'Free' });
+  const edit = async (title: string) => {
+    const change = { edit: { title }, principal: OWNER, now, title_max_chars: 200 };
+    database.write((tx) => apply(tx, 'edit', free.id, change));
+    changes.emit();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return database.read((sql) =>
+      String(sql.get<{ revision: number }>('SELECT revision FROM navigation_meta')!.revision),
+    );
+  };
+  const revision = await edit('First');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15_000);
+  changes.emit();
+  while ((await client.next(++read)).kind === 'change');
+  expect(await client.next(read)).toMatchObject({
+    kind: 'checkpoint',
+    data: { coverage: { revision } },
+  });
+  await edit('Second');
+  database.write((tx) => {
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    );
+    create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) });
+  });
+  changes.emit();
+  while ((await client.next(++read)).kind === 'change');
+  clock.mockRestore();
+  expect(await client.next(read)).toMatchObject({
+    kind: 'patch',
+    data: { previous_coverage: { revision } },
+  });
+
+  const blocker = create(database, { title: 'Blocker' });
   // 520 more Tickets go past the 512 records of a page read.
   database.write((tx) => {
     for (const table of ['records', 'view_index', 'view_memberships']) {
@@ -545,7 +586,6 @@ test('a scope change on an open navigation subscription answers with a rescope, 
     upserts: Array<{ kind: string; id: string; value: { group?: string } }>;
     windows: CurrentViewSnapshot['content']['windows'];
   };
-  let read = 3;
   let scope = 3;
   /** The next frame of the asked scope that holds rows, past change signals and checkpoints. */
   const rows = async (): Promise<Rows> => {
