@@ -1,7 +1,9 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { prepareAgentText } from "../src/lib/markdown/agentText";
 import { repairStreamingText } from "../src/lib/markdown/streamingText";
 import { parseMarkdown } from "../src/lib/markdownPipeline";
+import { createManagedMarkdownSurface } from "../src/lib/managedMarkdown";
 import type { MarkdownTreeNode } from "../src/lib/markdown/contracts";
 import { isManagedFile, resolveMarkdownHref, targetFromHref } from "../src/lib/filePreview";
 
@@ -21,6 +23,32 @@ function elements(node: MarkdownTreeNode, tag: string): MarkdownTreeNode[] {
   };
   (node.children ?? []).forEach(walk);
   return found;
+}
+
+
+function streamed() {
+  document.body.insertAdjacentHTML("beforeend", '<div class="chat-thread"><article class="chat-a c2-streaming"><div></div></article></div>');
+  const host = document.body.lastElementChild!.querySelector<HTMLElement>("article > div")!;
+  const surface = createManagedMarkdownSurface(host, { mode: "read-only", linksStay: true });
+  return { host, close: () => { surface.destroy(); host.closest(".chat-thread")!.remove(); }, draw: (source: string) => surface.update({ source, emptyText: "", depth: 0, visited: [] }) };
+}
+/** Chart and control identities count up for each mount. */
+const drawn = (host: HTMLElement) => host.innerHTML.replace(/\b(chat-|bits-|c)\d+\b/g, "$1N");
+
+const PIECES = [
+  "The desk counts each box. It writes a list.\nThe list is short\nand clear.\n\n",
+  "## Shelf `box_1`\n\n", "### Tight heading\nText under it with src/desk/list.ts:12 in it.\n\n",
+  "- one\n- two\n\n", "- three\n\n- four\n\n", "* star\n\n", "1. first\n- inner\n- inner two\n2. second\n\n", "3. third\n\n", "Steps:\n2) two\n\n", "3) three\n\n",
+  "12", " boxes left\n\n", "1", ". late item\n\n", "-", " late bullet\n\n", "- item\n\n  its second paragraph\n\n",
+  "```ts\nconst a = 1;\n\nconst b = 2;\n```\n\n", "```\nopen fence\n\nText in it\n\n", "~~~\nother\n~~~\n\n", "````\n```\n\nInside\n````\n\n", "    indented code\n\n    more\n\n",
+  "| a | b |\n|---|:-:|\n| 1 | long words in a cell |\n\n", "> quoted. Next.\n> more\n\n", "> - quoted item\n\n",
+  "<div>\nraw\n</div>\n\n", "<!-- open\n\nstill open\n\n", "-->\n\n", "Title\n===\n\n", "***\n\n",
+  "See [the note](https://example.test/a) and **bold", " words** here.\n\n", "A [ref] and a note[^1].\n\n", "[ref]: https://example.test/ref\n\n", "[^1]: The note.\n\n",
+  "- [ ] open task\n- [x] done task\n\n", "Look at t_abcd2345 and `t_abcd2345`.\n\n", "\n\n", "\u00a0\nText after a hard space\n\n", "Windows line\r\n\r\nNext line\r\n\r\n",
+];
+
+function random(seed: number): () => number {
+  return () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 }
 
 describe("line breaks in agent text", () => {
@@ -119,7 +147,31 @@ describe("text still arriving", () => {
     expect(repairStreamingText("Open [the design](/files/tick")).toBe("Open the design");
     expect(repairStreamingText("| a | b |\n|---|---|\n| 1 | 2 |\n| 3 ")).toBe("| a | b |\n|---|---|\n| 1 | 2 |");
     expect(repairStreamingText("```ts\nconst a = 1;")).toBe("```ts\nconst a = 1;\n```");
-  });
+    // Risk: the blocks that stay in the page differ from the text drawn whole, for example a list that goes on after a blank line.
+    for (let seed = 1; seed <= 12; seed++) {
+      const next = random(seed * 7919);
+      const source = Array.from({ length: 14 }, () => PIECES[Math.floor(next() * PIECES.length)]).join("");
+      const live = streamed();
+      for (let end = 0; end < source.length;) {
+        end = Math.min(source.length, end + 1 + Math.floor(next() * 24));
+        live.draw(source.slice(0, end));
+        const whole = streamed();
+        whole.draw(source.slice(0, end));
+        expect(drawn(live.host), JSON.stringify(source.slice(0, end))).toBe(drawn(whole.host));
+        whole.close();
+      }
+      live.close();
+    }
+    const { host, draw, close } = streamed();
+    draw("- one\n\n- two\n\n```ts\nconst a = 1;\n```\n\n* three\n* four\n\nLast words\nare");
+    const kept = [host.querySelector("ul"), host.querySelector("pre")];
+    draw("- one\n\n- two\n\n```ts\nconst a = 1;\n```\n\n* three\n* four\n\nLast words\nare here.");
+    expect(host.querySelector("ul") === kept[0] && host.querySelector("pre") === kept[1]).toBe(true);
+    expect([...host.querySelectorAll("ul")].map((list) => list.classList.contains("cv-list-spaced"))).toEqual([true, false]);
+    draw("Other words.\n\nLast words\n");
+    expect(host.textContent).toBe("Other words.\nLast words");
+    close();
+  }, 30_000);
 
   it("drops a bold mark with nothing in it yet, which would otherwise draw a rule", () => {
     expect(repairStreamingText("- **")).toBe("- ");

@@ -3,6 +3,7 @@ import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { expect, test } from 'vitest';
 import { fixture, fixture_path, create, advance } from './ticket_fixture.ts';
+import { sign_in_failure } from '../conversation/record/data/sign_in_failure.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
 import {
   ResolvedConversationStart,
@@ -56,7 +57,10 @@ test('delivered prompt existence searches only the requested conversation across
   const observed_read = <T>(work: (sql: ReadSql) => T): T =>
     read((sql) =>
       work({
-        all: sql.all.bind(sql),
+        all<Row>(query: string, parameters?: SqlParameters): Row[] {
+          plans.push(...sql.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, parameters));
+          return sql.all<Row>(query, parameters);
+        },
         get<Row>(query: string, parameters?: SqlParameters): Row | undefined {
           plans.push(...sql.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, parameters));
           return sql.get<Row>(query, parameters);
@@ -78,6 +82,24 @@ test('delivered prompt existence searches only the requested conversation across
       'USING INDEX sqlite_autoindex_conversation_events_1 (conversation_id=?)',
     );
   }
+
+  // Without the index name, each of these reads every event of the conversation.
+  plans.length = 0;
+  const observed = new ConversationStore(observed_database, { is_memory_notice: () => true });
+  expect(observed.last_refusal('requested')).toBeNull();
+  expect(observed.open_turn_holds_only_memory_notices('requested')).toBe(true);
+  observed_read((sql) => {
+    const tx = sql as TransactionSql;
+    expect(sign_in_failure(sql, 'requested')).toBeNull();
+    expect(observed.read_answer_events_in_transaction(tx, 'requested', 'answer')).toEqual([]);
+    expect(
+      observed.record_background_task_ended_in_transaction(tx, 'requested', 'task', 'run'),
+    ).toBeNull();
+  });
+  const searches = plans.filter(({ detail }) => detail.includes('conversation_events'));
+  expect(searches).toHaveLength(6);
+  for (const { detail } of searches)
+    expect(detail).toContain('INDEX conversation_event_kind (conversation_id=? AND kind=?');
 });
 
 // A failed participant must roll back source rows, sequence allocation, lifecycle and receipts
