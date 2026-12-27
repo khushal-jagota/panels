@@ -26,12 +26,22 @@ interface IndexedHit extends Hit {
   index: SearchIndex;
 }
 
-const CHIEF_CONVERSATIONS = `
+/** The identity is stored behind a long role text, so this opens only a conversation with a hit that
+ * the catalog does not give to a Ticket or a Manager. */
+const chief_conversations = (indexes: readonly SearchIndex[]) => `
   SELECT conversation_id, 'chief', 'chief', '${CHIEF_LABEL}' FROM agents
     WHERE agent_key='${CHIEF_AGENT_KEY}' AND conversation_id IS NOT NULL
   UNION
   SELECT conversation_id, 'chief', 'chief', '${CHIEF_LABEL}' FROM conversations
-    WHERE EXISTS (
+    WHERE conversation_id IN (${indexes
+      .map(
+        (index) => `SELECT d.conversation_id FROM ${index}
+          CROSS JOIN conversation_search_documents d ON d.id=${index}.rowid
+          WHERE ${index} MATCH @match`,
+      )
+      .join(' UNION ')})
+      AND conversation_id NOT IN (SELECT conversation_id FROM conversation_history_catalog)
+      AND EXISTS (
       SELECT 1 FROM json_each(CASE WHEN json_valid(identity_environment_variables)
                                   THEN identity_environment_variables ELSE '[]' END)
       WHERE json_extract(value,'$[0]')='PLAN_ACTOR' AND json_extract(value,'$[1]')='chief'
@@ -45,9 +55,9 @@ const MANAGER_CONVERSATIONS = `
     JOIN conversation_history_catalog h ON h.owner_kind='manager' AND h.owner_id=m.id
     WHERE (@caller_id IS NULL OR m.id=@caller_id)`;
 
-function scope_sql(scope: ReturnType<typeof searchScope>): string {
+function scope_sql(scope: ReturnType<typeof searchScope>, indexes: readonly SearchIndex[]): string {
   const personal = scope.chief
-    ? [CHIEF_CONVERSATIONS, MANAGER_CONVERSATIONS].join(' UNION ')
+    ? [chief_conversations(indexes), MANAGER_CONVERSATIONS].join(' UNION ')
     : scope.managers
       ? MANAGER_CONVERSATIONS
       : '';
@@ -82,12 +92,12 @@ function search_filters(query: SearchQuery): string {
 }
 
 function ranked_sql(
-  scope: string,
+  scope: ReturnType<typeof searchScope>,
   filters: string,
   index: SearchIndex,
   position: 'start' | 'anchor' | 'continue',
 ): string {
-  return `WITH ${scope}
+  return `WITH ${scope_sql(scope, [index])}
     SELECT ${hit_columns},bm25(${index},1,0) AS score
     FROM ${index}
     CROSS JOIN conversation_search_documents d ON d.id=${index}.rowid
@@ -113,13 +123,20 @@ function ranked_sql(
     LIMIT @limit`;
 }
 
-function newest_sql(scope: string, filters: string, query: SearchQuery): string {
+function newest_sql(
+  scope: ReturnType<typeof searchScope>,
+  filters: string,
+  query: SearchQuery,
+): string {
   const exact = `SELECT rowid,1 FROM ${EXACT_MESSAGE_INDEX} WHERE ${EXACT_MESSAGE_INDEX} MATCH @match`;
   const hits = query.match.include_stems
     ? `${exact} UNION ALL
       SELECT rowid,0 FROM ${STEMMED_MESSAGE_INDEX} WHERE ${STEMMED_MESSAGE_INDEX} MATCH @match`
     : exact;
-  return `WITH ${scope},
+  const indexes: SearchIndex[] = query.match.include_stems
+    ? [EXACT_MESSAGE_INDEX, STEMMED_MESSAGE_INDEX]
+    : [EXACT_MESSAGE_INDEX];
+  return `WITH ${scope_sql(scope, indexes)},
     hits(id,exact_match) AS (${hits}),
     matches(id,exact_match) AS (SELECT id,max(exact_match) FROM hits GROUP BY id)
     SELECT ${hit_columns},matches.exact_match
@@ -137,12 +154,11 @@ function search_hits(
   query: SearchQuery,
 ): IndexedHit[] | null {
   const visible = searchScope(caller);
-  const scope = scope_sql(visible);
   let match = query.match.expression;
   if (visible.ticket !== null) {
     const keys = database
       .prepare<unknown[], { key: string }>(
-        `WITH ${scope} SELECT DISTINCT hex(conversation_id) AS key FROM scope`,
+        `WITH ${scope_sql(visible, [])} SELECT DISTINCT hex(conversation_id) AS key FROM scope`,
       )
       .all({ caller_id: caller.id });
     if (!keys.length) return [];
@@ -164,7 +180,7 @@ function search_hits(
   const filters = search_filters(query);
   if (query.sort === 'newest') {
     return database
-      .prepare<unknown[], Hit & { exact_match: number }>(newest_sql(scope, filters, query))
+      .prepare<unknown[], Hit & { exact_match: number }>(newest_sql(visible, filters, query))
       .all(parameters)
       .map(({ exact_match, ...hit }) => ({
         ...hit,
@@ -181,7 +197,7 @@ function search_hits(
     // supplies a score or scope.
     for (const index of indexes) {
       const row = database
-        .prepare<unknown[], RankedHit>(ranked_sql(scope, filters, index, 'anchor'))
+        .prepare<unknown[], RankedHit>(ranked_sql(visible, filters, index, 'anchor'))
         .get(parameters);
       if (row) {
         after = { score: row.score, index };
@@ -196,7 +212,7 @@ function search_hits(
     if (index === EXACT_MESSAGE_INDEX && after?.index === STEMMED_MESSAGE_INDEX) continue;
     const position = after?.index === index ? 'continue' : 'start';
     const rows = database
-      .prepare<unknown[], RankedHit>(ranked_sql(scope, filters, index, position))
+      .prepare<unknown[], RankedHit>(ranked_sql(visible, filters, index, position))
       .all({ ...parameters, score: after?.score, limit: parameters.limit - hits.length });
     hits.push(...rows.map(({ score: _score, ...hit }) => ({ ...hit, index })));
     if (hits.length === parameters.limit) break;
