@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { AcpCatalog } from '../acp/catalog.ts';
 import { acp_runtime } from '../acp/runtime.ts';
-import { is_sign_in_error } from '../acp/sign_in_error.ts';
+import { is_login_refusal } from '../acp/sign_in_error.ts';
 import { maki_driver } from './driver.ts';
 
 function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] {
@@ -23,7 +23,7 @@ function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, str
 }
 
 function sign_in_error(error: unknown): string | null {
-  return is_sign_in_error(error)
+  return is_login_refusal(error)
     ? `${error.message} Check the provider on this machine with \`maki auth login\`.`
     : null;
 }

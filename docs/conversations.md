@@ -40,6 +40,8 @@ The home lets a person select an installed agent with an enabled model unless th
 
 OpenCode manages its own connections and sign-in. The web picker shows the provider icon beside its name on the left. The compact pill pairs that icon with the selected model name.
 
+OpenCode and OpenCode Go each need their own login for an automatic model choice. A named model stays available without that login. If there is no permitted default or saved choice, the picker leaves the model empty and a start says “Choose a model first”.
+
 Each backend is a driver package under `server/drivers/`. Its manifest declares names, icons, provider homes, and required tools. The server uses those facts without a native factory. Each machine builds the live registry and owns its provider probes, sign-in, allowance, and model catalog. An unavailable machine or provider never falls back to server execution. The web and iPhone apps read driver labels and icons through `GET /api/drivers`.
 
 Regular Staff passes basic system variables and the selected profile to each driver. Version checks and model discovery receive no provider keys from the server. They can still use the CLI’s saved login. Conversations also receive the driver’s declared settings and their own Regular Staff identity.
@@ -194,6 +196,8 @@ Root must own this file and its directory. Only root can write to them. Do not u
 ### Sign-in and sign-out
 
 A driver's manifest can declare how its agent signs in and out. One shared engine on each machine reads that declaration (`server/drivers/sign_in/engine.ts`). To sign in, it runs the agent's own login command out of sight, or asks the agent over ACP. It shows the link and code that the agent gives. When the agent asks for a pasted code or address, the person pastes it in Regular Staff and the engine hands it back. Claude can also finish in the browser while the code field is open. In both cases the engine reads the agent’s status again to confirm the account. A few agents need a terminal for their login. The engine gives them one through the system `script` tool. To sign out, the engine runs the agent's logout command, asks the agent over ACP, or removes the login files that the manifest names. Codex keeps its own app-server sign-in, and only its sign-out comes from the engine.
+
+Maki, Kimi Code CLI and OpenCode confirm sign-in when their dedicated login command succeeds. Maki and Kimi Code CLI keep the current login on a temporary provider error, such as a rate limit or a lost connection. An explicit refusal still means signed out.
 
 On the selected machine, both OpenCode login commands and logout use the same storage settings as discovery and conversations. On isolated installations, the driver checks the private provider directory and all four XDG storage locations before each attempt. If a check fails, the command does not start. Existing credentials stay in place.
 

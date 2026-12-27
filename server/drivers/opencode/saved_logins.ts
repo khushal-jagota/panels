@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
@@ -74,4 +74,45 @@ export function copy_logins(environment: Readonly<NodeJS.ProcessEnv>, target: st
     copy.close();
   }
   return true;
+}
+
+/** The free models are available even without a login for their service. */
+export function allow_default(model: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
+  const provider = model.split('/')[0];
+  if (provider !== 'opencode' && provider !== 'opencode-go') return true;
+  try {
+    const path = database_path(env);
+    const saved = read_database(path, (db) =>
+      Boolean(
+        db.prepare('SELECT 1 FROM credential WHERE integration_id = ? LIMIT 1').get(provider),
+      ),
+    );
+    if (saved) return true;
+    // Once migrated, an old file cannot undo a later sign-out.
+    const legacy = join(path, '..', 'auth.json');
+    if (
+      saved === null &&
+      existsSync(legacy) &&
+      Object.hasOwn(JSON.parse(readFileSync(legacy, 'utf8')), provider)
+    )
+      return true;
+    const config = join(env.XDG_CONFIG_HOME || join(env.HOME!, '.config'), 'opencode');
+    for (const file of [
+      join(config, 'opencode.json'),
+      env.OPENCODE_CONFIG_DIR && join(env.OPENCODE_CONFIG_DIR, 'opencode.json'),
+      env.OPENCODE_CONFIG,
+    ]) {
+      if (!file || !existsSync(file)) continue;
+      const settings = JSON.parse(readFileSync(file, 'utf8'));
+      // The service uses "public" for anonymous access.
+      const configured =
+        settings.providers?.[provider]?.settings?.apiKey ??
+        settings.provider?.[provider]?.options?.apiKey;
+      if (typeof configured === 'string' && configured.trim() && configured !== 'public')
+        return true;
+    }
+  } catch {
+    // An unreadable login cannot authorize an automatic choice.
+  }
+  return false;
 }

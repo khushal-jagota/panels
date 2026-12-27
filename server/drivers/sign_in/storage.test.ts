@@ -92,6 +92,21 @@ async function check_model_list_copy(environment: NodeJS.ProcessEnv, database: s
   expect(JSON.parse(String(logins[1]!.value))).toMatchObject({ access: 'invented', refresh: '' });
   expect(rows(copy!, 'SELECT * FROM migration')).toHaveLength(1);
   expect(rows(copy!, 'SELECT * FROM session_v2')).toEqual([]);
+  const env = { XDG_DATA_HOME: join(folder, '..') };
+  expect(catalog.allow_default!('opencode/big-pickle', env)).toBe(false);
+  expect(catalog.allow_default!('anthropic/model', env)).toBe(true);
+  const db = new DatabaseSync(database);
+  db.exec("UPDATE credential SET integration_id='opencode-go' WHERE id='cred_key'");
+  db.close();
+  expect(catalog.allow_default!('opencode-go/model', env)).toBe(true);
+  expect(catalog.allow_default!('opencode/model', env)).toBe(false);
+  const legacy = { XDG_DATA_HOME: cwd };
+  mkdirSync(join(cwd, 'opencode'));
+  const file = join(cwd, 'opencode/auth.json');
+  writeFileSync(file, '{"opencode":{}}');
+  expect(catalog.allow_default!('opencode/model', legacy)).toBe(true);
+  writeFileSync(join(cwd, 'opencode/opencode.db'), 'broken');
+  expect(catalog.allow_default!('opencode/model', legacy)).toBe(false);
 }
 
 async function check_opencode_storage() {
@@ -150,7 +165,7 @@ async function check_opencode_storage() {
       const legacy = join(home, 'legacy-flag');
       if (machine === 'legacy') writeFileSync(legacy, '');
       await engine.start();
-      await expect.poll(() => engine.read()?.state).not.toBe('pending');
+      await expect.poll(() => engine.read()?.state).toBe('confirmed');
       expect(readFileSync(decoy, 'utf8')).toBe('untouched');
       expect(readFileSync(marker, 'utf8')).toBe('login');
       const older = machine === 'legacy';

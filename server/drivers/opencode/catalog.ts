@@ -4,10 +4,11 @@ import { check_each_model } from '../acp/model_list.ts';
 import type { AcpCatalog } from '../acp/catalog.ts';
 import { configuration, OpencodeIsolationRefused, sign_in_error } from './configuration.ts';
 import { opencode_driver } from './driver.ts';
-import { copy_logins } from './saved_logins.ts';
+import { allow_default, copy_logins } from './saved_logins.ts';
 
 export const catalog: AcpCatalog = {
   driver: opencode_driver,
+  allow_default,
   launch_args: ['acp'],
   no_models: 'OpenCode offered no models. Check your provider setup with `opencode models`.',
   refusal: 'OpenCode could not read every model. Check your provider setup with `opencode models`.',
