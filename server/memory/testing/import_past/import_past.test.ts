@@ -480,6 +480,8 @@ test('keys and passwords go away, and names, commits and pictures stay', () => {
     'sign in with password Vq7tRm2LpX9w',
     'postgres://me:pa55word@host/db',
     'the token a1B2c3D4e5F6g7H8i9',
+    'here is the key WEATHER_API_KEY=wk_qRstUVwx-abCdEfGhIj',
+    'http://localhost:1455/callback?code=abcdefghijklmnop&scope=email',
   ])
     expect(without_secrets(secret).found, secret).toBe(1);
 });

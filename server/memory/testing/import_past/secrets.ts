@@ -10,6 +10,7 @@ const SHAPES: readonly RegExp[] = [
   /\beyJ[\w-]{10,}\.[\w-]{10,}(?:\.[\w-]*)?/g,
   /\b(?:npm|hf|jina|pypi|dop_v1|shpat|re|phc|phx|lin_api|ntn|secret|gbrain|tskey|cfut|vcp|sbp)[-_](?=[\w-]*\d)[A-Za-z0-9_-]{20,}/g,
   /\b\d{8,10}:AA[\w-]{30,}/g,
+  /\bak_[A-Za-z0-9_-]{16,}/g,
 ];
 /** The part before the value stays, so that the sentence can be read. */
 const NAMED: readonly RegExp[] = [
@@ -18,6 +19,10 @@ const NAMED: readonly RegExp[] = [
   // A key or a password that stands after its name with only a space.
   /((?:\bpass(?:word|wd|phrase|code)|\bkey|\btoken|\bsecret)["'`*]*\s+(?:is\s+)?["'`*]*)((?=[^\s"'`]*\d)(?=[^\s"'`]*[a-z])(?=[^\s"'`]*[A-Z])[\w.~!@#$%^&*+=-]{10,})/g,
   /(\b(?:key|token|secret)["'`*]*\s+(?:is\s+)?["'`*]*)((?=[\w-]*\d)[\w-]{40,})/gi,
+  // The name of a variable says that this is a key, so its value needs no number.
+  /(\b(?:[A-Z0-9]+_)*(?:KEY|TOKEN|SECRET|PASSWORD|PASS)["'`]?\s*[:=]\s*["'`]?)((?=[^\s"'`]*[a-z])(?=[^\s"'`]*[A-Z0-9])[\w.~+/=-]{12,})/g,
+  // The code in the address of a sign-in.
+  /([?&#](?:code|state|access_token|refresh_token|id_token|token|key|api_key|signature|sig|client_secret)=)([\w.~%+/-]{12,})/gi,
   /((?:password|passwd|passphrase|secret|token|api[ _-]?key|auth[ _-]?key|access[ _-]?key)["'`]?\s*(?:is\s*:?|[:=])\s*["'`]?)((?=[^\s"'`]*\d)[^\s"'`,;)<>]{8,})/gi,
 ];
 /** A picture or a packed page also looks random, but no key is so long. */
