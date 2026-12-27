@@ -227,7 +227,7 @@
   let measuredRailWidth = $state(272);
   // An open bottom card leaves the update card its height.
   let railStatusHeight = $state(0);
-  let resizing = $state(false);
+  let drag = $state.raw<{ pointer: number; offset: number } | null>(null);
   const railHidden = $derived(stageSidebar.hidden);
   let pageElement = $state<HTMLElement | null>(null);
   let pageFrame = $state<HTMLElement | null>(null);
@@ -402,12 +402,19 @@
     saveRailWidth(preferenceStorage(), railWidth);
   }
   function resizePointer(event: PointerEvent): void {
+    if (drag || event.button !== 0 || !railElement) return;
     event.preventDefault();
     const grip = event.currentTarget as HTMLElement;
-    grip.setPointerCapture(event.pointerId); resizing = true;
+    grip.setPointerCapture(event.pointerId);
+    drag = { pointer: event.pointerId, offset: event.clientX - railElement.getBoundingClientRect().width };
   }
   function resizeMove(event: PointerEvent): void {
-    if (resizing && shellElement) setWidth(event.clientX - shellElement.getBoundingClientRect().left);
+    if (drag?.pointer === event.pointerId) railWidth = clampRailWidth(event.clientX - drag.offset);
+  }
+  function finishResize(event: PointerEvent): void {
+    if (drag?.pointer !== event.pointerId) return;
+    drag = null;
+    saveRailWidth(preferenceStorage(), railWidth);
   }
   function resizeKey(event: KeyboardEvent): void {
     const currentWidth = railWidth ?? railElement?.getBoundingClientRect().width ?? measuredRailWidth;
@@ -516,7 +523,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onpointerout={readPageAhead} onfocusin={readPageAhead} oncontextmenu={openRowMenu} onpointerdowncapture={(event) => { lastPointerType = event.pointerType; }}>
     <div class="board-workspace-wrap">
-      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
+      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing={drag !== null} class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
         {#if wideLayout.current}<StageSeams colour={seamColour} />{/if}
         <StageTopCard {reviewCount} {unreachable} />
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
@@ -558,7 +565,7 @@
           </StageBottomCard>
         </section>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-        <div tabindex="0" class="rail-grip" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" aria-valuemin={RAIL_MIN_WIDTH} aria-valuemax={RAIL_MAX_WIDTH} aria-valuenow={Math.round(measuredRailWidth)} onpointerdown={resizePointer} onpointermove={resizeMove} onpointerup={() => resizing = false} onpointercancel={() => resizing = false} onlostpointercapture={() => resizing = false} onkeydown={resizeKey} ondblclick={() => setWidth(null)}></div>
+        <div tabindex="0" class="rail-grip" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" aria-valuemin={RAIL_MIN_WIDTH} aria-valuemax={RAIL_MAX_WIDTH} aria-valuenow={Math.round(measuredRailWidth)} onpointerdown={resizePointer} onpointermove={resizeMove} onpointerup={finishResize} onpointercancel={finishResize} onlostpointercapture={finishResize} onkeydown={resizeKey} ondblclick={() => setWidth(null)}></div>
         <!-- The page's place in the window. The page and its copies move in it: a phone's pages (lib/phone), and the page swipe of the Mac app. -->
         <div class="page-frame" data-page-frame bind:this={pageFrame} inert={phoneSidebarOpen}>
         <section
@@ -692,11 +699,10 @@
   .settled-none { margin:0; padding:2px 9px var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); }
   /* Without its own compositing layer, Chromium squashes the grip with the page and can keep
    * stale page fragments visible for seconds after some page changes. */
-  .rail-grip { position:absolute; top:var(--window-top-row); bottom:0; left:var(--rail-width); width:9px; z-index:20; transform:translateX(-4px); will-change:transform; cursor:col-resize; background:transparent; border:0; padding:0; touch-action:none; }
+  .rail-grip { position:absolute; top:var(--window-top-row); bottom:0; left:var(--rail-width); width:9px; z-index:20; transform:translateX(-4px); will-change:transform; cursor:col-resize; user-select:none; background:transparent; border:0; padding:0; touch-action:none; }
   .rail-grip::after { content:""; position:absolute; top:50%; left:50%; width:var(--space-1); height:var(--space-6); transform:translate(-50%,-50%) scaleY(var(--rail-grip-rest-scale)); border-radius:var(--radius-pill); background:var(--border-color); opacity:0; pointer-events:none; transition:opacity var(--motion-base) var(--motion-ease),background var(--motion-base) var(--motion-ease),transform var(--motion-enter) var(--motion-ease); }
   .rail-grip:hover::after,.rail-grip:focus-visible::after,.resizing .rail-grip::after { opacity:1; transform:translate(-50%,-50%) scaleY(1); }
   .resizing .rail-grip::after { background:var(--text-strong); }
-  .resizing { user-select:none; cursor:col-resize; }
   .rail-status { flex:none; padding:0 var(--stage-gap); }
   .settled-item { height:calc(100% - var(--rail-row-gap)); }
   .settled-row { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; height:100%; padding:5px 9px; margin:0; border-radius:var(--radius-md); font-size:var(--type-row); line-height:20px; cursor:pointer; }

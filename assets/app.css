@@ -3614,7 +3614,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .chat-a .markdown ul ul ul { list-style-type: square; }
 .chat-thread .chat-a .markdown ol ol { list-style-type: lower-alpha; }
 .chat-thread .chat-a .markdown li::marker { color: var(--cv-t3); }
-.chat-thread .chat-a .markdown :is(ul, ol):has(> li > p) > li + li { margin-block-start: var(--cv-gap-paragraph); }
+.chat-thread .chat-a .markdown .cv-list-spaced > li + li { margin-block-start: var(--cv-gap-paragraph); }
 
 .chat-thread .chat-a .markdown :not(pre) > code {
   font-size: var(--cv-type-code);
@@ -4309,6 +4309,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* A Manager rises edge to edge. As a picture card its picture covers the fill, so the edge, the
      press and the held look are drawn on the picture. */
   :is(#key, .identity) { transition:var(--key-motion), margin-bottom var(--timing-move-duration) var(--timing-ease); }
+  :is(#key, .identity)[data-large][data-visible] { transition:var(--key-motion), margin-bottom var(--timing-move-duration) var(--timing-ease), height var(--timing-move-duration) var(--timing-ease); }
   .identity:hover:not(:has(> [aria-current])) { overflow:visible; }
   .identity:has(.dye) { --key-step:rgb(255 255 255 / 0%); --key-shadow:var(--key-card-shadow); }
   .identity:has(.dye):is(:hover, [data-key="down"]):not(:has(> [aria-current])) { background:var(--key-card-fill); }
