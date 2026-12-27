@@ -1,5 +1,5 @@
 /** The addresses that a file link, and the page behind it, name. */
-import { managed_href } from '../catalog/links.ts';
+import { managed_href } from '../catalog/managed_href.ts';
 
 /** Only the path of an address is used. Every request goes to the caller's own Panels home. */
 const HOME = 'http://home';

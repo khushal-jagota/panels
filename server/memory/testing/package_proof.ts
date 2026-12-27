@@ -497,6 +497,22 @@ note(
   (await Promise.all([0, 1, 2, 3].map((n) => save(m, n)))).every(Boolean) &&
     (await Promise.all([4, 5, 6, 7].map((n) => save(m, n)))).every(Boolean),
 );
+const raw = { slug: 'notes/note-0', source: 'invented' };
+const invented = 'ghp_' + 'Ab34'.repeat(9);
+const stored = await use(m, 'put_raw_data', {
+  ...raw,
+  data: { lines: [invented, 'NAME_API_KEY=OnlyLettersHere', 'keep this line'] },
+});
+const original = await use(m, 'get_raw_data', raw);
+note(
+  'A Worker keeps the words around keys in raw data',
+  !stored.is_error &&
+    !original.is_error &&
+    original.text.includes('keep this line') &&
+    original.text.includes('[secret removed]') &&
+    !original.text.includes(invented) &&
+    !original.text.includes('OnlyLettersHere'),
+);
 note('Search', (await use(m, 'search', { query: 'result first' })).text.includes('note-'));
 await use(m, 'put_page', {
   slug: 'people/lorna-pell',
