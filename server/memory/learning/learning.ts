@@ -1,3 +1,4 @@
+import { question_group } from '../agents/agents.ts';
 import { dirname } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
@@ -162,7 +163,7 @@ export class Learning {
       this.#find_work(ready);
       const work = this.#queue.next(this.#now);
       if (!work.length) return;
-      await Promise.all(work.map((one) => this.#try(one, ready)));
+      await Promise.all(work.map((one) => question_group.run(one, () => this.#try(one, ready))));
       if (
         work.some((one) => one.state === 'file' && one.kind !== 'remove') &&
         !this.#closed &&

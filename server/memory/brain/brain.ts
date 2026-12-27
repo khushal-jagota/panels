@@ -359,11 +359,7 @@ export class Brain {
     const silent = sizes.find((_, index) => !answers[index]);
     if (silent) throw new SilentModel(silent);
   }
-  #gbrain(
-    postgres: MemoryPostgres,
-    { search, answers }: BrainSettings,
-    models: ChosenModels | null,
-  ): GBrain {
+  #gbrain(postgres: MemoryPostgres, { search, answers }: BrainSettings): GBrain {
     const { programs, folder, children, home_environment } = this.#options;
     return new GBrain({
       program: programs!.gbrain,
@@ -374,7 +370,6 @@ export class Brain {
       home_environment,
       answers,
       search,
-      models,
     });
   }
 
@@ -425,7 +420,7 @@ export class Brain {
         source_ports: {},
       });
     } else if (version === null) await postgres.create_database();
-    const gbrain = (running.gbrain = this.#gbrain(postgres, settings, null));
+    const gbrain = (running.gbrain = this.#gbrain(postgres, settings));
     const init = ['init', '--no-embedding', '--non-interactive', '--json'];
     if (restored) {
       // The setup refuses a database whose record still names the old page folder.
@@ -483,7 +478,7 @@ export class Brain {
   async #configure(running: RunningBrain, settings: BrainSettings): Promise<void> {
     const are_first_models = settings.models !== null && running.models === null;
     const models = (running.models = settings.models ?? running.models);
-    const gbrain = (running.gbrain = this.#gbrain(running.postgres, settings, models));
+    const gbrain = (running.gbrain = this.#gbrain(running.postgres, settings));
     const wanted: Record<string, string> = {
       'memory.auto_writeback': 'off',
       [CLAIMS_SWITCH]: String(settings.suggests_claims),
@@ -580,11 +575,7 @@ export class Brain {
   async #change_search_service(running: RunningBrain, settings: BrainSettings): Promise<void> {
     const service = settings.search?.service ?? null;
     try {
-      const without_key = this.#gbrain(
-        running.postgres,
-        { ...settings, search: null },
-        running.models,
-      );
+      const without_key = this.#gbrain(running.postgres, { ...settings, search: null });
       await without_key.allow_search_data(service !== null);
       if (service !== null) await running.gbrain.move_search_data(service, 'prepare');
       this.#update_state({ applied_search_service: service, applied_search_key: null });

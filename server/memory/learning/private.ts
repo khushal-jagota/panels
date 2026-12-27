@@ -69,6 +69,7 @@ async function find_private(
   texts: readonly string[],
   ask: (text: string) => Promise<string>,
   check: (text: string) => Promise<string>,
+  reconsidered: Set<string>,
 ): Promise<PrivateWords[]> {
   const parts: string[] = [''];
   const seen = new Set<string>();
@@ -105,32 +106,52 @@ async function find_private(
       const why = text_of(one.about);
       if (!words || !finders(words).length || !PRIVATE_KINDS.has(why))
         throw new Error('Invalid private entry');
-      all.push({ words });
+      if (!reconsidered.has(words) && !all.some((one) => one.words === words)) all.push({ words });
     }
   }
   if (!all.length) return all;
-  const around = all.map(({ words }, index) => {
-    const text = parts.find((part) => part.search(finders(words)[0]!) >= 0) ?? '';
-    const at = text.search(finders(words)[0]!);
-    return `### ${index + 1}\nWords: ${JSON.stringify(words)}\nThe text around them: ${JSON.stringify(at < 0 ? '' : text.slice(Math.max(0, at - 400), at + words.length + 300))}`;
+  const candidates = all.map(({ words }) => {
+    const match = finders(words)[0]!;
+    const text = parts.find((part) => part.search(match) >= 0) ?? '';
+    const at = text.search(match);
+    const around = at < 0 ? '' : text.slice(Math.max(0, at - 400), at + words.length + 300);
+    const start = text.lastIndexOf('\n', at) + 1;
+    const line = text.slice(start).split('\n')[0]!;
+    const before = text.slice(0, start).trimEnd().split('\n').at(-1) ?? '';
+    const boundary = !line.startsWith('### ') && before.length > 0;
+    return { words, around, line, boundary };
   });
-  const checked = await check(
-    framed_question(PRIVATE_CHECK, `# ${title}\n\n${around.join('\n\n')}`, '{"private":'),
-  );
-
-  const { private: good } = json_answer(checked);
-  if (!Array.isArray(good)) throw new Error('The model gave no checked list');
-  const numbers = new Set((good as unknown[]).map(Number));
-  for (const n of numbers)
-    if (!Number.isInteger(n) || n < 1 || n > all.length)
-      throw new Error('Invalid private selection');
-  return all.filter((_, index) => numbers.has(index + 1));
+  const decide = async (rows: { words: string; around: string }[]) => {
+    const list = rows.map(
+      ({ words, around }, index) =>
+        `### ${index + 1}\nWords: ${JSON.stringify(words)}\nThe text around them: ${JSON.stringify(around)}`,
+    );
+    const checked = await check(
+      framed_question(PRIVATE_CHECK, '# ' + title + '\n\n' + list.join('\n\n'), '{"private":'),
+    );
+    const { private: good } = json_answer(checked);
+    if (!Array.isArray(good)) throw new Error('The model gave no checked list');
+    const numbers = new Set((good as unknown[]).map(Number));
+    for (const n of numbers)
+      if (!Number.isInteger(n) || n < 1 || n > rows.length)
+        throw new Error('Invalid private selection');
+    return numbers;
+  };
+  const yes = await decide(candidates);
+  for (const [index, { words, around, line, boundary }] of candidates.entries()) {
+    if (yes.has(index + 1) || reconsidered.has(words) || !line.includes(words)) continue;
+    if (!boundary && !/(?:^|\n)\s*(?:>|```)|\bpasted\b/i.test(around)) continue;
+    reconsidered.add(words);
+    if ((await decide([{ words, around: line }])).has(1)) yes.add(index + 1);
+  }
+  return all.filter((_, index) => yes.has(index + 1));
 }
 const text_of = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 
 export type Ask = (size: 'small' | 'middle', text: string) => Promise<string>;
 export async function cleaned<T>(value: T, title: string, ask: Ask): Promise<T> {
   let empty = 0;
+  const reconsidered = new Set<string>();
   for (let round = 0; round < PRIVATE_ROUNDS; round++) {
     const texts: string[] = [];
     function visit(part: unknown): void {
@@ -148,6 +169,7 @@ export async function cleaned<T>(value: T, title: string, ask: Ask): Promise<T> 
       texts,
       (text) => ask('small', text),
       (text) => ask('middle', text),
+      reconsidered,
     );
     const next = without_private(value, more);
     empty = next === value || JSON.stringify(next) === JSON.stringify(value) ? empty + 1 : 0;

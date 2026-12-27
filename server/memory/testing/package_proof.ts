@@ -274,7 +274,7 @@ const night_with = async (program: string) => {
   process.env.PLAN_CLAUDE_EXECUTABLE = program;
   const driver = BUILT_IN_DRIVERS.find((one: any) => one.driver_kind === 'claude');
   let has_models = true;
-  let gbrain_starts_claude = true;
+  let one_question_driver = true;
   const snapshot = () => ({
     backend_key: 'claude',
     installed: true,
@@ -294,7 +294,7 @@ const night_with = async (program: string) => {
       machine_catalog: () => null,
       backend_snapshots: { retained: snapshot },
       driver_of: () =>
-        gbrain_starts_claude
+        one_question_driver
           ? driver
           : {
               ...driver,
@@ -389,7 +389,7 @@ const night_with = async (program: string) => {
     await until(async () => (await from()).length > 0, 120);
     const tokens = await memory.front.tokens();
     note('The token count', (tokens?.day ?? 0) > 0, tokens);
-    gbrain_starts_claude = false;
+    one_question_driver = false;
     await memory.front.change({ ...choices, only_my_taste: true });
     await memory.settled();
     await memory.front.use_for_learning('put_page', page(308));

@@ -33,6 +33,7 @@ import type { AgentWork } from '../agents/agents.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import { TAKEN_BACK } from './taken_back.ts';
+import { cleaned } from './private.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
 import {
@@ -706,6 +707,38 @@ test('private readings finish before authorship and hold only the unfinished ite
   expect(proposal_text('<img src="' + image + '">')).toBe(
     '<img src="data:image/png;base64,[a picture or a font]">',
   );
+  const questions = async (src: string) => {
+    let count = 0;
+    const file = {
+      path: 'plants.html',
+      text: proposal_text('<p>Flowers</p><img src="' + src + '">'),
+    };
+    await cleaned({ files: [[file]] }, 'Flowers', async () => {
+      count++;
+      return '{"private":[]}';
+    });
+    return count;
+  };
+  expect(await questions(image)).toBe(await questions('flower.png'));
+  let checks = 0;
+  const mixed = await cleaned(
+    '> Product manual\nMy ankle ached.\nI cannot stand this list.',
+    'List',
+    async (size, text) => {
+      if (size === 'small')
+        return JSON.stringify({
+          private: ['My ankle ached.', 'I cannot stand this list.']
+            .filter((words) => text.includes(words))
+            .map((words) => ({ about: 'state', words })),
+        });
+      checks++;
+      return JSON.stringify({
+        private: !text.includes('Product manual') && text.includes('My ankle ached.') ? [1] : [],
+      });
+    },
+  );
+  expect(mixed).toBe('> Product manual\n[…].\nI cannot stand this list.');
+  expect(checks).toBe(3);
   const started: string[] = [];
   const details = Array.from({ length: 20 }, (_, i) => 'detail' + (100 + i));
   const { database, pages, originals, asked, state, work_after } = learning_with(

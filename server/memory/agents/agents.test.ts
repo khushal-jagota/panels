@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { AgentAnswerRefused, type AgentQuestion } from '../../drivers/core/question.ts';
-import { MemoryAgents, type MemoryAgentsOptions } from './agents.ts';
+import { cleaned } from '../learning/private.ts';
+import { MemoryAgents, question_group, type MemoryAgentsOptions } from './agents.ts';
 
 const key = parse_backend_instance_id;
 /** Invented agents, each with its list of models. An agent with no answer is at its limit. */
@@ -20,7 +21,7 @@ function agents(
       answers?: boolean | string[];
       signed_out?: boolean;
       keeps_its_tools?: boolean;
-      /** GBrain can start it. Null when the server has no key for it. */
+      /** A one-question driver. Null when the server has no key for it. */
       key?: string | null;
       asked_with?: (tools: AgentQuestion['tools']) => void;
     }
@@ -86,7 +87,7 @@ test('each of two agents answers for its own model, also when both models have o
     second: { models: ['shared-1'], signed_out: true },
     third: { models: ['other-1'] },
     fourth: { models: ['tiny-4'], answers: true, key: 'secret' },
-    fifth: { models: ['tiny-5'], key: null },
+    fifth: { models: ['tiny-5'], answers: true, key: null },
   });
   try {
     const { models, problem } = await memory.models({
@@ -111,15 +112,14 @@ test('each of two agents answers for its own model, also when both models have o
       ['first', 'shared-1'],
       ['second', 'shared-1'],
     ]);
-    // GBrain starts an agent itself only when the agent needs no key of the server.
+    // Both kinds of driver use the same question limit.
     const { models: started } = await memory.models({
       small: { backend_key: key('fourth'), model_id: 'tiny-4' },
       middle: { backend_key: key('fifth'), model_id: 'tiny-5' },
     });
-    expect(started).toMatchObject({
-      small: { name: 'tiny-4', program: null },
-      middle: { program: { argv: ['fifth', '--once'] } },
-    });
+    expect(started?.small).toEqual({ name: 'tiny-4' });
+    expect(started?.middle).toEqual({ name: 'tiny-5' });
+    expect((await ask('tiny-5')).body.choices[0].message.content).toBe('from fifth');
     expect((await ask('tiny-4')).body.choices[0].message.content).toBe('from fourth');
     const checked = (middle: string, model_id: string) =>
       memory.check({
@@ -148,6 +148,7 @@ test('an agent that works in the memory has only the commands and the skills', a
   mkdirSync(join(folder, 'skills'));
   writeFileSync(join(folder, 'skills/ingest.md'), 'How to file.');
   writeFileSync(join(folder, 'secret'), 'A secret.');
+  const turns: object[] = [];
   let given: AgentQuestion['tools'];
   let active = 0,
     peak = 0;
@@ -171,6 +172,7 @@ test('an agent that works in the memory has only the commands and the skills', a
           return;
         }
         if (tools) given = tools;
+        else turns.push(question_group.getStore()!);
         started.resolve();
         await finish.promise;
         active--;
@@ -185,10 +187,22 @@ test('an agent that works in the memory has only the commands and the skills', a
       { size: 'middle', text: 'File it.', uses_memory: true, signal: AbortSignal.timeout(5000) },
     );
     await started.promise;
-    const batch = Array.from({ length: 20 }, () =>
-      memory.run(
-        { small: null, middle: { backend_key: key('first'), model_id: null } },
-        { size: 'middle', text: 'Read.', uses_memory: false, signal: AbortSignal.timeout(5000) },
+    const workers = Array.from({ length: 8 }, (_, id) => ({
+      id,
+      state: 'done',
+      text: Array.from({ length: 12 }, (_, part) => part + ' Garden notes. '.repeat(1900)).join(
+        '\n',
+      ),
+    }));
+    const batch = workers.map((worker) =>
+      question_group.run(worker, () =>
+        cleaned(worker, 'Garden', async (size, text) => {
+          await memory.run(
+            { small: { backend_key: key('first'), model_id: 'large-1' }, middle: null },
+            { size, text, uses_memory: false, signal: AbortSignal.timeout(5000) },
+          );
+          return JSON.stringify({ private: [] });
+        }),
       ),
     );
     const call = async (name: string, input: object, pass = given!.pass) => {
@@ -231,6 +245,8 @@ test('an agent that works in the memory has only the commands and the skills', a
     finish.resolve();
     await Promise.all([running, ...batch]);
     expect(peak).toBe(4);
+    expect(turns.length).toBeGreaterThan(100);
+    expect(new Set(turns.slice(3, 11)).size).toBe(8);
     expect(await call('list_commands', {})).toBe(403);
     nested = true;
     const choice = { backend_key: key('first'), model_id: 'large-1' };

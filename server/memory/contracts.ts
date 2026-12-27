@@ -316,15 +316,6 @@ export interface ModelChoices {
 export interface AgentModel {
   /** Its name at the private address. */
   readonly name: string;
-  /** Present when another program can start this agent for one question. */
-  readonly program: {
-    readonly driver_kind: string;
-    /** The full name of the model. */
-    readonly model: string;
-    readonly argv: readonly string[];
-    /** Where the agent keeps its login, when the home names a place for it. */
-    readonly home: readonly [string, string] | null;
-  } | null;
 }
 export interface ChosenModels {
   readonly small: AgentModel;
