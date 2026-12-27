@@ -99,6 +99,8 @@ export interface OwnWords {
 export interface KeptWords extends OwnWords {
   /** The title of the Ticket and its Project, or the name of the Manager. Null when nobody knows it. */
   readonly said_in: string | null;
+  /** The Brief of the Ticket, as it is now. It can show that two names mean one thing. */
+  readonly brief: string | null;
 }
 /** Exact words of one message, with who wrote them. */
 export interface Piece {

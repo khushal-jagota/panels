@@ -113,8 +113,8 @@ export class LearningQueue {
         "SELECT kind,subject_id,moment FROM learning_work WHERE note=? AND kind IN ('ticket','day') LIMIT 1",
         [note],
       );
-      const said_in = work ? said_in_work(sql, work) : null;
-      return (JSON.parse(row.own_words) as OwnWords[]).map((one) => ({ ...one, said_in }));
+      const place = work ? said_in_work(sql, work) : { said_in: null, brief: null };
+      return (JSON.parse(row.own_words) as OwnWords[]).map((one) => ({ ...one, ...place }));
     });
   }
   /** What an agent wrote to the User after each of these links. The User can send a link in one talk and speak about it in another. */

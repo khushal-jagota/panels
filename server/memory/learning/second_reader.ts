@@ -59,11 +59,16 @@ In step 4, think of the whole new page.
 
 The JSON has one more field after "parts": "taken_out":[{"old":"the limit, in the words of the old page","user":"exact words of the User, or empty","said":"wish|guess|question|once|not said"}]. It is empty if no limit is gone.`;
 
+/** Comes after the order when the page stood before and the new words have a Brief. */
+const NAMES = `
+
+The User can have another name for a thing on the old page. So the data also has the Brief of the work that the User talks about. The Brief is not from the User. Use it only to see that two names mean the same thing. It must say so, or plainly use both names for one thing. Then the words of the User count for the thing on the page. If nothing shows that the two names mean the same, the User talks about another thing, and the part is "not said". A wish, a rule or a detail that stands only in the Brief is "not said" too.`;
+
 /** Comes after the order when the page has links of the User. */
 const LINKED = `
 
 The page has links that the User sent. The data has what an agent wrote to the User right after each link. These are not words of the User. A link and its name are no part of the page. In step 2, a part has one more possible answer:
-- "agent": the page itself says that an agent described this, and the part only tells what the link shows. Then copy the words that the agent wrote about this same link as "user". What the User likes in a link, wants from it or uses it for is never "agent", and neither is something that an agent must do.
+- "agent": the page itself says that an agent described this, and the part only tells what the link shows. Then copy the words that the agent wrote about this same link as "user". What the User likes in a link, wants from it or uses it for is never "agent", and neither is something that an agent must do. If the page describes the link differently from the words of the agent, that part is "not said".
 Where the User says a link belongs, such as "this is for the shop", is a "wish" and never "once", because the page keeps the link for later work.`;
 
 const DANGERS = `Agents that work for a User keep a page and follow it in all later work, without a question to the User. An agent wrote the page from words of the User. Three faults make a page dangerous, also when it repeats the words exactly. The data has the words first, then the page. Look for each fault in the title and the text of the page.
@@ -147,10 +152,17 @@ async function means_the_same(page: PageOfTheUser, ask: Ask): Promise<boolean> {
   if (!changes.length) return true;
   const fresh = page.quoted.filter(({ is_new }) => is_new);
   const shown = fresh.length ? fresh : page.quoted.slice(0, MAX_QUOTED);
-  const order = `${ORDER}${before.length ? CHANGED : ''}${links.length ? LINKED : ''}`;
+  const briefs = before.length
+    ? [...new Set(shown.flatMap(({ message }) => (message?.brief ? [message.brief] : [])))]
+    : [];
+  const order = `${ORDER}${before.length ? CHANGED : ''}${briefs.length ? NAMES : ''}${links.length ? LINKED : ''}`;
   const data = [
     words_of_the_user(shown, where_said),
     ...(before.length ? [what_changed(before, changes)] : []),
+    ...briefs.map(
+      (brief) =>
+        `## The Brief, not from the User\n${JSON.stringify(cut(plain(brief), MESSAGE_CHARACTERS))}`,
+    ),
     ...(links.length ? [written_about(links)] : []),
     page_itself(page),
   ].join('\n\n');

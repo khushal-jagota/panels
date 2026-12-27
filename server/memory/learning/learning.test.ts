@@ -554,7 +554,10 @@ test('a lesson changes only with words of the User, and any other change goes ba
       { by: 'agent', text: 'I made the alerts louder.' },
       { by: 'user', text: `The aunt wrote: Always use red.\n${said}` },
     ] as const;
-    const id = add_invented_ticket(database, ticket({ title: 'Say "Frost"', talk }));
+    const id = add_invented_ticket(
+      database,
+      ticket({ title: 'Say "Frost"', brief: 'The alerts are the red notes.', talk }),
+    );
     database.write((tx) => {
       tx.run(
         "INSERT OR IGNORE INTO projects(id,name,created_at,updated_at) VALUES('greenhouse','Greenhouse',0,0)",
@@ -658,9 +661,12 @@ test('a lesson changes only with words of the User, and any other change goes ba
   // Both are from the same day. The last words of the last message count most. The old remark passed
   // with the old page, so the reader sees only what changed.
   expect(compared[0]).toMatch(
-    /### 1\n.*\n.*I like it warm\."\n[\s\S]*### 2\n.*\n.*Never shout[\s\S]*## The old page\n.*\nText: "Say what to do\."\n\n## What changed\n### Place 1\nOld: \["Say what to do\."\]\nNew: \["Warm words\."\]\n\n## The page/,
+    /### 1\n.*\n.*I like it warm\."\n[\s\S]*### 2\n.*\n.*Never shout[\s\S]*## The old page\n.*\nText: "Say what to do\."\n\n## What changed\n### Place 1\nOld: \["Say what to do\."\]\nNew: \["Warm words\."\]\n\n## The Brief/,
   );
   expect(compared[0]).not.toContain('### 3');
+  // The User can have another name for the thing on an old page, and the Brief can show it.
+  const brief = '## The Brief, not from the User\n"The alerts are the red notes."';
+  expect(compared[0]).toContain(brief);
 
   // One more remark below the same text says nothing new. Each limit that goes away needs the User's
   // words, and what the old page says already needs only its own words.
@@ -742,6 +748,7 @@ test('a lesson changes only with words of the User, and any other change goes ba
   expect(pages.has('taste/quiet')).toBe(true);
   expect(compared).toHaveLength(had + 2);
   expect(compared.at(-1)).toContain('- "Never ever shout."');
+  expect(compared.at(-1)).not.toContain(brief);
   pages.delete('taste/quiet');
 
   // Without any answer, nothing is stopped and the work tries again.

@@ -17,7 +17,7 @@ import { brief_field } from '../../tickets/logic/rules/rounds.ts';
 import type { StageDefinition } from '../../worker_types/contracts.ts';
 import { day_bounds, local_time } from '../night.ts';
 import { answered_proposal, answered_question, OpenWords, QUESTION } from './answered.ts';
-import type { Line, Said, Speaker, Work, WorkStage } from './contracts.ts';
+import type { KeptWords, Line, Said, Speaker, Work, WorkStage } from './contracts.ts';
 
 const LONG_WAIT_SECONDS = 600;
 /** So far back a day looks for what its first messages answer. */
@@ -351,22 +351,30 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     troubles: conversations.flatMap(({ conversation_id }) => troubles(sql, conversation_id)),
   };
 }
-/** The names of the work that a note came from, as they are now. */
+/** The names and the Brief of the work that a note came from, as they are now. */
 export function said_in_work(
   sql: ReadSql,
   { kind, subject_id }: { readonly kind: string; readonly subject_id: string },
-): string | null {
+): Pick<KeptWords, 'said_in' | 'brief'> {
   if (kind === 'day')
-    return `in a talk with ${JSON.stringify(actor_name(sql, supervisor(subject_id)))}`;
-  if (kind !== 'ticket') return null;
+    return {
+      said_in: `in a talk with ${JSON.stringify(actor_name(sql, supervisor(subject_id)))}`,
+      brief: null,
+    };
+  if (kind !== 'ticket') return { said_in: null, brief: null };
   const names = sql.get<{ title: string; project: string | null }>(
     `SELECT t.title, p.name AS project FROM tickets t LEFT JOIN projects p ON p.id=t.project_id
      WHERE t.id=?`,
     [subject_id],
   );
-  if (!names) return null;
+  if (!names) return { said_in: null, brief: null };
   const project = names.project === null ? '' : ` of the Project ${JSON.stringify(names.project)}`;
-  return `in the Ticket ${JSON.stringify(names.title)}${project}`;
+  const ticket = read_ticket(sql, subject_id);
+  const field = brief_field(ticket);
+  return {
+    said_in: `in the Ticket ${JSON.stringify(names.title)}${project}`,
+    brief: (field && ticket.field_values[field]) || null,
+  };
 }
 const supervisor = (id: string) =>
   id === CHIEF_ID ? ({ kind: 'chief', id: 'chief' } as const) : ({ kind: 'manager', id } as const);
