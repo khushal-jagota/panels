@@ -2,7 +2,7 @@ import { both, slab } from "./draw";
 
 /** What the film needs from the hidden copy of the pages. */
 export type Reel = { count: number; seconds: (page: number) => number; paint: (page: number, at: number, onto: HTMLCanvasElement) => void };
-const WIDE = 1080, HIGH = 1920, RATE = 30, SLIDE = .45;
+const WIDE = 1080, HIGH = 1920, RATE = 30, SLIDE = .45, MOST_HELD = 60, NO_ANSWER_MS = 150, STOPPED_MS = 20_000;
 const FORM = { codec: "avc1.640028", width: WIDE, height: HIGH, bitrate: 5_000_000, framerate: RATE } as const;
 export const canFilm = async () => typeof VideoEncoder !== "undefined" && (await VideoEncoder.isConfigSupported(FORM).catch(() => ({ supported: false }))).supported === true;
 
@@ -17,6 +17,20 @@ export async function film(reel: Reel, shown: HTMLCanvasElement, progress: (part
   encoder.configure({ ...FORM, avc: { format: "avc" } });
   // A timer waits a full second when the tab is hidden. A message does not.
   const line = new MessageChannel(), rest = () => new Promise<void>((done) => { line.port1.onmessage = () => done(); line.port2.postMessage(0); });
+  // Safari holds some pictures and gives none back until it gets more. So the number that may wait grows when the encoder is silent.
+  let may_wait = 6, given = 0, heard = performance.now();
+  const silent = () => { if (parts.length > given) { given = parts.length; heard = performance.now(); } return performance.now() - heard; };
+  async function room() {
+    for (;;) {
+      await rest(); if (broken || stopped()) return; const silence = silent(), held = encoder.encodeQueueSize; if (held <= may_wait) return;
+      if (may_wait < MOST_HELD && silence > NO_ANSWER_MS) { may_wait = held + 2; return; }
+      if (silence > STOPPED_MS) throw new Error("The encoder stopped");
+    }
+  }
+  async function finish() {
+    let done = false; heard = performance.now(); const end = encoder.flush().then(() => { done = true; });
+    const watch = (async () => { while (!done) { await new Promise((next) => setTimeout(next, 500)); if (silent() > STOPPED_MS && !done) throw new Error("The encoder did not finish"); } })(); await Promise.race([end, watch]);
+  }
   const lengths = Array.from({ length: reel.count }, (_, i) => Math.round(reel.seconds(i) * RATE)), all = lengths.reduce((sum, n) => sum + n, 0); let n = 0;
   try {
     for (let page = 0; page < reel.count; page++) for (let k = 0; k < lengths[page]; k++, n++) {
@@ -25,9 +39,9 @@ export async function film(reel: Reel, shown: HTMLCanvasElement, progress: (part
       if (slide < 1) p.drawImage(two, -.28 * slide * WIDE, 0); p.drawImage(one, (1 - slide) * WIDE, 0);
       if (k === lengths[page] - 1) two.getContext("2d")!.drawImage(one, 0, 0);
       const frame = new VideoFrame(shown, { timestamp: Math.round(n * 1e6 / RATE), duration: Math.round(1e6 / RATE) }); encoder.encode(frame, { keyFrame: n % (RATE * 2) === 0 }); frame.close();
-      if (n % 6 === 0) progress(n / all); do await rest(); while (encoder.encodeQueueSize > 6);
+      if (n % 6 === 0) progress(n / all); await room();
     }
-    await encoder.flush(); if (broken) throw broken; if (!setup) throw new Error("The browser gave no setup for the video"); return mp4(parts, setup);
+    await finish(); if (broken) throw broken; if (!setup) throw new Error("The browser gave no setup for the video"); return mp4(parts, setup);
   } finally { if (encoder.state !== "closed") encoder.close(); line.port1.close(); }
 }
 
