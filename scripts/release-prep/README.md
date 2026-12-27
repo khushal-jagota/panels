@@ -30,6 +30,17 @@ For a confirmed runner or checkout interruption on the current release pull requ
 
 If a package has expired, retry its build so every dependent check gets the new package. A different head, merge tree or check selection needs fresh qualification. Never retry publication to fix first-install files.
 
+## Check upgrades on staging
+
+Every qualification runs the installer test on current staging with the candidate added to the released database formats. If staging changes, rerun **Check staging upgrades** to repeat the test and its dependent qualification check.
+
+After publication, refresh the pinned history for pull requests in a separate change to staging. Staging pushes and scheduled checks already read the latest history.
+
+```sh
+git fetch origin main
+git rev-parse origin/main > server/environments/updates/installer/testing/release_history.txt
+```
+
 ## Withdraw a release
 
 A first install reads `newest.json`, or the file of one commit, from the permanent release `installation-files`. It does not see a pre-release mark on the release itself. Withdraw a release in this order:

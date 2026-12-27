@@ -60,6 +60,34 @@ jobs:
           node scripts/check-test-inventory.mjs --list web
           node scripts/check-test-inventory.mjs --list server
 
+  staging-upgrade:
+    name: Check staging upgrades
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      staging_sha: ${{ steps.history.outputs.staging_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Add the candidate to staging's copy of the release history
+        id: history
+        run: |
+          git switch --detach origin/staging
+          echo "staging_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git rev-parse origin/main "$GITHUB_SHA" > server/environments/updates/installer/testing/release_history.txt
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Upgrade used homes through startup and rollback
+        run: |
+          scripts/dev npm --prefix server ci
+          scripts/dev npm --prefix server run test -- environments/updates/installer/schema_steps.test.ts \
+            -t 'upgrades used release databases' --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/upgrade.json"
+          jq -e '.numPassedTests == 1' "$RUNNER_TEMP/upgrade.json"
+
   linux:
     needs: inventory
     if: github.event_name != 'push'
@@ -401,13 +429,23 @@ jobs:
 
   release-gate:
     name: Release qualification
-    needs: [inventory, linux, mac, linux-executor, machine-compatibility-linux, machine-compatibility-darwin, linux-upgrade, mac-upgrade, server-suite, web-suite, mac-join, first-install-linux, first-install-mac]
+    needs: [inventory, staging-upgrade, linux, mac, linux-executor, machine-compatibility-linux, machine-compatibility-darwin, linux-upgrade, mac-upgrade, server-suite, web-suite, mac-join, first-install-linux, first-install-mac]
     if: ${{ !cancelled() && github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Check that the tested staging commit is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED: ${{ needs.staging-upgrade.outputs.staging_sha }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/staging" --jq .sha)
+          if [[ -z "$TESTED" || "$TESTED" != "$current" ]]; then
+            echo "::error::Staging changed or has no upgrade result. Rerun Check staging upgrades."
+            exit 1
+          fi
       - name: Require every build and exactly the selected checks
         env:
           RESULTS: ${{ toJSON(needs) }}
