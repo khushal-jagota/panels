@@ -1,4 +1,5 @@
 /** A page has the access of the agent that wrote it. This is the one place that says which. */
+import { ASKING_MANAGER_ENV } from '../agent_identity/subagents.ts';
 import { posix } from 'node:path';
 import { address_names, file_address } from '../files/cli/links.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
@@ -69,13 +70,18 @@ export const key_of = ({ kind, id }: PageWriter) => (kind === 'chief' ? kind : `
 /** For whom a conversation was made. It also names a reviewer's Ticket. */
 function keys_of(identity: string): string[] {
   const named = new Map(JSON.parse(identity) as [string, string][]);
-  const [actor, ticket, manager] = ['PLAN_ACTOR', 'PLAN_TICKET_ID', 'PLAN_MANAGER_ID'].map((name) =>
-    named.get(name),
-  );
+  const [actor, ticket, manager, asking_manager] = [
+    'PLAN_ACTOR',
+    'PLAN_TICKET_ID',
+    'PLAN_MANAGER_ID',
+    ASKING_MANAGER_ENV,
+  ].map((name) => named.get(name));
+  const of_chief = actor === 'subagent' && !ticket && !asking_manager;
   return [
     ...(ticket ? [key_of({ kind: 'ticket', id: ticket })] : []),
-    ...(actor === 'chief' ? [key_of({ kind: 'chief', id: '' })] : []),
+    ...(actor === 'chief' || of_chief ? [key_of({ kind: 'chief', id: '' })] : []),
     ...(actor === 'manager' && manager ? [key_of({ kind: 'manager', id: manager })] : []),
+    ...(asking_manager ? [key_of({ kind: 'manager', id: asking_manager })] : []),
   ];
 }
 

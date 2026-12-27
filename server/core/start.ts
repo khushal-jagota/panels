@@ -246,6 +246,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         services.cloud,
         services.cloud_setup,
         services.command_approvals,
+        services.subagents,
         services.agent_sign_ins,
         services.environments,
       ])

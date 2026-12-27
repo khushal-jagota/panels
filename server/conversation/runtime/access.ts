@@ -18,7 +18,10 @@ const newest_change = new WeakMap<
 export const access_now = (
   host: { readonly options: Pick<ConversationCoreOptions, 'access_at_start'> },
   state: ConversationState,
-): StartAccess => host.options.access_at_start?.(state.record.backend_key) ?? { free: false };
+): StartAccess =>
+  host.options.access_at_start?.(state.record.backend_key, state.record.conversation_id) ?? {
+    free: false,
+  };
 
 export const dangerous_mode_is_on = (host: {
   readonly options: Pick<ConversationCoreOptions, 'dangerous_mode'>;

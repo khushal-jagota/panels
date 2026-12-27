@@ -14,6 +14,7 @@ import {
   writeFileSync,
   readFileSync,
   symlinkSync,
+  chmodSync,
   rmSync,
   renameSync,
   readdirSync,
@@ -831,15 +832,34 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     mkdirSync(join(path, 'logs'));
     writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
     const states = new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]);
+    // A walk through every served file on each pass would fail at this folder.
+    const deep = join(path, 'artifacts', 'deep');
+    mkdirSync(deep);
+    chmodSync(deep, 0o000);
     expect(await cleanup_local_workspaces(dirname(path), states, 1, options)).toEqual({
       removed: [],
       skipped: [{ path, reason: 'Ticket artifacts remain for seven days' }],
     });
+    chmodSync(deep, 0o700);
+    // On day seven the walk still finds a checkout, and then nothing goes.
+    mkdirSync(join(deep, '.git'));
+    const held = await cleanup_local_workspaces(dirname(path), states, RETENTION_SECONDS, options);
+    expect(held.removed).toEqual([]);
+    expect(readFileSync(join(path, 'artifacts', 'evidence.txt'), 'utf8')).toBe('review evidence');
+    rmSync(join(deep, '.git'), { recursive: true });
     expect(
       await cleanup_local_workspaces(dirname(path), states, RETENTION_SECONDS, options),
     ).toEqual({ removed: [path], skipped: [] });
     expect(readdirSync(path)).toEqual(['logs']);
     expect(readFileSync(join(path, 'logs', 'tools.md'), 'utf8')).toBe('- a problem');
+    // A published checkout goes on the first pass, also from a folder without a marker.
+    const { remote } = await published_project({ 'tracked.txt': 'published' });
+    const checkout = join(path, 'worktree');
+    await command(dirname(path), ['clone', '-q', remote, checkout]);
+    expect(await cleanup_local_workspaces(dirname(path), states, 1, options)).toEqual({
+      removed: [checkout],
+      skipped: [],
+    });
   },
 );
 

@@ -42,9 +42,9 @@ export type PendingAttachment = {
   notice?: string;
   /** Memory only: never included by the persistence serializer. */
   file?: File;
-  /** Browser-local raster preview; never persisted. */
+  /** Raster preview. A `blob:` address is never persisted. */
   previewUrl?: string;
-  /** Browser-local video, for the sent message's first frame; never persisted. */
+  /** Video for the sent message's first frame. A `blob:` address is never persisted. */
   localVideoUrl?: string;
   /** A picture's or video's size as this browser shows it, read from the file at attach
    *  time. It goes out with the upload piece, so the sent message keeps this box. */

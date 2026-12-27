@@ -390,7 +390,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       const arrival_folder =
         ticket_id !== null
           ? ticket_folder(this.options.paths.ticket_folders, ticket_id)
-          : entry.owner.kind === 'conversation' || entry.owner.kind === 'reviewer'
+          : ['conversation', 'reviewer', 'subagent'].includes(entry.owner.kind)
             ? null
             : prepared.localized_start.workspace_folder;
       const child = await this.options.workspace_lock.run(async () => {

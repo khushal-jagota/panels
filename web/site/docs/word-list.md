@@ -14,8 +14,8 @@ Find your word here. The words are in groups, and the first group has the things
 
 ## Who does the work
 
-- **The Boss.** Your first Manager and your main one, the Manager of the Managers. It finds the right place for your work. See [[The Boss]].
-- **Manager.** An agent that looks after one line of work. See [[Managers]].
+- **The Boss.** The agent that you tell what you want. It can run all your Workers, and your Managers if you have some. See [[The Boss]].
+- **Manager.** An agent that you can add for one line of work, with its own memory of what you like. See [[Managers]].
 - **Worker.** An agent that does one piece of work. See [[Workers]].
 
 ## One piece of work

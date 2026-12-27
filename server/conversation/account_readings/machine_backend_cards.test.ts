@@ -1,3 +1,7 @@
+import {
+  a_broken_wire_value_is_refused_with_its_reason,
+  the_wire_schema_is_valid,
+} from '../../executor/testing/wire_schema.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import { mark } from '../../agent_sign_ins/data.ts';
 import { add_account } from '../../agent_accounts/index.ts';
@@ -813,6 +817,8 @@ test('a machine without control support receives no backend command', async () =
 
 // A machine reply must not turn a failed action into an HTTP success or an invalid status.
 test('backend relay admits only the statuses its provider control protocol defines', async () => {
+  the_wire_schema_is_valid();
+  a_broken_wire_value_is_refused_with_its_reason();
   let status = 200;
   const relay = new HomeBackendControlRelay(
     {

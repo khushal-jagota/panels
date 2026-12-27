@@ -37,6 +37,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 ## Talking to an agent
 
 - [Conversations](conversations.md): the path into an agent.
+- [Sub-agents that Regular Staff starts](subagents.md): how an agent gives a part of its work to an agent of any program.
 - [Connections](connections.md): accounts of outside services that every agent can use, and what each one allows.
 - [Cloud computers](cloud-computers.md): the life of the computer that one Ticket or Manager has in the cloud.
 - [Agent sign-ins of the home](agent-sign-ins.md): one sign-in for agents on machines that have none.

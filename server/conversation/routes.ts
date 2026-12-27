@@ -179,7 +179,7 @@ export function unassociated_send(runtime: ConversationHttpRuntime, conversation
   const actor = new Map(record?.identity_environment_variables ?? []).get('PLAN_ACTOR');
   if (
     associated ||
-    (actor !== undefined && ['worker', 'reviewer', 'chief', 'manager'].includes(actor))
+    (actor !== undefined && ['worker', 'reviewer', 'subagent', 'chief', 'manager'].includes(actor))
   )
     throw new HttpError(409, 'employee conversations accept messages only through Send Message');
 }
