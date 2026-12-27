@@ -66,6 +66,9 @@ jobs:
         run: node server/environments/release/machine_wire_against_main.ts
       - name: Check the generated schema seed
         run: node server/core/database/tools/generate_seed.ts --check
+      - name: Include new releases on staging and scheduled runs
+        if: github.event_name == 'push' || github.event_name == 'schedule'
+        run: git rev-parse origin/main > server/environments/updates/installer/testing/release_history.txt
       - name: Check foundation behavior
         run: |
           cd server

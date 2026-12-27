@@ -25,6 +25,17 @@ For a confirmed runner or checkout interruption on the current release pull requ
 
 If a package has expired, retry its build so every dependent check gets the new package. A different head, merge tree or check selection needs fresh qualification. Never retry publication to fix first-install files.
 
+## Check upgrades on staging
+
+**Check staging upgrades** runs once alongside the builds. It tests staging with the candidate added to the released database formats. Read the result in the run summary. A failure does not block publication. If the check fails, fix the upgrade on staging before refreshing the history.
+
+After publication, refresh the pinned history for pull requests in a separate change to staging. Staging pushes and scheduled checks already read the latest history.
+
+```sh
+git fetch origin main
+git rev-parse origin/main > server/environments/updates/installer/testing/release_history.txt
+```
+
 ## Check the selected release
 
 From a checkout with the selected commit, use the same receipt check as the publisher.

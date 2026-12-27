@@ -9,13 +9,15 @@ A release pull request into `main` builds and checks the packages. The [check li
 ```text
 staging PR → server and web suites
 staging push → server, web and browser suites + production startup
-PR into main → native builds and startup checks + selected checks
+PR into main → staging upgrade report + native builds and startup checks + selected checks
 merged main → match the checked record → sign and check Mac package → publish
 ```
 
 During a burst of staging merges, each workflow finishes its active run and keeps only the last push to enter its queue. The desktop build also checks for an existing build of the latest staging commit. Pull requests and releases run separately.
 
 A retry keeps the successful jobs in the same run. Each package check records the IDs and SHA-256 hashes of the ZIPs it read. The final receipt matches them to successful builds and records the attempt for each job. A replacement package needs fresh results from its consumers. The [retry procedure](../scripts/release-prep/README.md#retry-an-interrupted-release-check) keeps the two platforms independent.
+
+The daily upgrade test reads [pinned release history](../server/environments/updates/installer/testing/release_history.txt). A new release cannot change that input for open pull requests. Staging pushes and scheduled server checks include the latest releases. Before publication, a separate job tests staging with the proposed release added. Its report does not affect qualification.
 
 Before merge, [release prep](../scripts/release-prep/README.md#check-the-selected-release) compares the selected tree with the pull request and test merge. The same receipt check runs before approval, immediately before merge and on main. The publisher verifies the uploaded package and evidence hashes while the release is still a draft.
 
