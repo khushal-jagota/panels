@@ -91,6 +91,11 @@ export interface OwnWords {
   /** Only the text that it answers. */
   readonly answered: string | null;
 }
+/** Own words from the database, with the work that they were said in. */
+export interface KeptWords extends OwnWords {
+  /** The title of the Ticket and its Project, or the name of the Manager. Null when nobody knows it. */
+  readonly said_in: string | null;
+}
 /** Exact words of one message, with who wrote them. */
 export interface Piece {
   readonly text: string;

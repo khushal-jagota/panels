@@ -25,8 +25,10 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Tickets (https://regularstaff.com/docs/tickets): One job, written down, with what you asked and what was decided.
 - Stages (https://regularstaff.com/docs/stages): The steps of a piece of work. The ones that matter to you come to you, and the rest go on.
 - Tests that run and get repaired (https://regularstaff.com/docs/tests-that-run-and-get-repaired): Each change is tested and repaired before it reaches you.
+- Failed checks on GitHub get repaired (https://regularstaff.com/docs/failed-checks-on-github-get-repaired): A Worker stays with its change until the checks on GitHub pass.
 - Reviewers (https://regularstaff.com/docs/reviewers): Choose which results come to you, and who takes care of the rest.
 - Review (https://regularstaff.com/docs/review): What matters comes to you here, when you are needed. All else goes on without you.
+- See the change running (https://regularstaff.com/docs/see-the-change-running): Open the changed app from a link and use it yourself, before the change goes into your code.
 - Talk to an agent (https://regularstaff.com/docs/talk-to-an-agent): Write to any agent at any time, also while it works.
 - Speak your messages (https://regularstaff.com/docs/speak-your-messages): Talk, and your words stand in the message box as text, ready to send.
 - Answer with a press (https://regularstaff.com/docs/answer-with-a-press): You see the choices and press the one you want, and the agent goes on with it.
@@ -34,6 +36,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - One job across several repositories (https://regularstaff.com/docs/one-job-across-several-repositories): Ask once, and one Worker makes the whole change, in your app and in its server.
 - Ship a change to your code (https://regularstaff.com/docs/ship-a-change-to-your-code): Take one change from a sentence to merged code, with two decisions from you.
 - Find and fix a bug (https://regularstaff.com/docs/find-and-fix-a-bug): Your staff finds the bugs, puts the worst first and repairs them.
+- Test your iPhone or Android app (https://regularstaff.com/docs/test-your-iphone-or-android-app): An agent tries your app on a simulated phone and repairs what it finds.
 - Start a large piece of work (https://regularstaff.com/docs/start-a-large-piece-of-work): Turn one big idea into finished parts, without splitting it yourself.
 - Write a good Brief (https://regularstaff.com/docs/write-a-good-brief): Say what you want and why, in your own words. Your staff writes the rest.
 - Choose what to review (https://regularstaff.com/docs/choose-what-to-review): Put your attention where it counts, and let the rest go on without you.
@@ -77,6 +80,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Regular Staff and Claude desktop (https://regularstaff.com/docs/regular-staff-and-claude-desktop): Keep Claude, and get a staff around it that hands out the work, checks it and learns how you like it.
 - Regular Staff and ChatGPT with Codex (https://regularstaff.com/docs/regular-staff-and-chatgpt-with-codex): Keep Codex and your ChatGPT plan, and get a staff around it that hands out the work, checks it and learns how you like it.
 - Regular Staff and Conductor (https://regularstaff.com/docs/regular-staff-and-conductor): Get a staff that takes a wish from idea to finished page, so that you judge the result and not each line.
+- Regular Staff and Capy (https://regularstaff.com/docs/regular-staff-and-capy): A Manager that runs your agents, in the cloud and on your Mac, with steps that you can approve from the first job.
 - Regular Staff and T3 Code (https://regularstaff.com/docs/regular-staff-and-t3-code): Get a Manager that steers the agents for you, so that a sixth job is not a sixth chat.
 - Regular Staff and Orca (https://regularstaff.com/docs/regular-staff-and-orca): Get a Manager that runs the agents for you, checks their work and learns how you like it. You judge the result.
 - Regular Staff and Herdr (https://regularstaff.com/docs/regular-staff-and-herdr): Get finished, checked work in front of you, with no terminals to go through.
@@ -1430,6 +1434,60 @@ Choose what to review helps you to pick what you still want to see yourself. Shi
 
 ---
 
+# Failed checks on GitHub get repaired
+
+Address: https://regularstaff.com/docs/failed-checks-on-github-get-repaired
+
+Ask one time, and a Worker stays with its change until the checks on GitHub pass. If one fails, the Worker repairs the cause and pushes again. You do not have to go back to GitHub to see if something is red.
+
+## Ask for it in one sentence
+
+Say you have a shop, and you want customers to choose the day of their delivery. Tell your Manager:
+
+> Let customers choose a delivery day. Open a pull request, wait for the checks on GitHub, and repair what fails. Merge it when they pass.
+
+A pull request is the change, ready to go into your code. To merge it is to put it in.
+
+## What the checks are
+
+Many projects have checks that GitHub runs each time a change is pushed. They build the app and test it on GitHub's own computers. Many people call this CI, short for continuous integration.
+
+Those computers are not set up like yours, so they find faults that yours does not show.
+
+## What happens then
+
+1. The Worker builds the choice of the day, pushes it and opens the pull request. Then it stops.
+2. Regular Staff looks at GitHub about once a minute. This uses no AI, so the wait costs you no tokens.
+3. A check fails. The Worker wakes, hears which one it is, and reads the error: GitHub's computer is in another time zone, and there the delivery is one day early.
+4. The Worker repairs how the shop counts the days, and pushes again.
+5. The checks run again, and all pass. The Worker wakes and merges the change.
+
+A customer in another country now gets the right day too, and you did nothing in between.
+
+## When another change was first
+
+While the checks run, another change can go into your code. If both changed the same lines, GitHub cannot merge the new one. The Worker wakes for this too. It brings the two together, pushes, and waits for the checks again.
+
+## See the change before it goes in
+
+You choose what happens when everything passes. To look first, say:
+
+> When the checks pass, show me the change before you merge it.
+
+It then comes to you in Review, and GitHub has already tested it.
+
+## When a check hangs
+
+If there is no result after two hours, the Worker wakes and hears which checks are not finished. It can then find out why, or wait again.
+
+## Before and after the push
+
+Your tests can also run before the change leaves the Worker. Tests that run and get repaired shows how. Use both if you like: the first finds most faults early, and GitHub has the last word.
+
+For the checks on GitHub, connect your account in Connections. Ship a change to your code takes one change from the first sentence to the merge.
+
+---
+
 # Reviewers
 
 Address: https://regularstaff.com/docs/reviewers
@@ -1551,6 +1609,61 @@ When you open Review, you see how many cards are new and how many you skipped. *
 ## When you want fewer cards
 
 Let a Manager review more of the stages. The work goes on, and you read less. Choose what to review says which ones.
+
+---
+
+# See the change running
+
+Address: https://regularstaff.com/docs/see-the-change-running
+
+Open the changed app and use it yourself, on your computer or your phone, before the change goes into your code. You click through it as your customers will, and you know if it feels right.
+
+## Ask for a link
+
+Say you have a web shop, and paying takes too many steps. Tell your Manager:
+
+> Put the whole checkout on one page. When it is ready, give me a link, so that I can try it before it goes in. Put a few test products in the shop.
+
+That is all you do. A Worker builds the new checkout in its own copy of your code and starts the shop from that copy. The Boss puts up the link, and the Worker brings it to you with its result.
+
+If a Worker is already busy with a change, you can ask it in its chat: "Give me a link to try this."
+
+## Try it
+
+The result comes to you in Review. Press the link:
+
+- **On your computer,** the shop opens inside Regular Staff. **Open outside** opens it in your browser.
+- **On your phone,** the shop opens in the browser. Most customers buy on a phone, so try it there too.
+
+It is the real shop with the new checkout in it, and not a picture. Put a product in the basket, type an address, and go through to the end. Your main code is still as it was.
+
+## Say what felt wrong
+
+You see things in use that no plan shows. On your phone, the keyboard covers the **Pay** button. Write it in the note and press **Send back**:
+
+> On my phone, the keyboard covers the Pay button when I type my address. Keep the button in view, and give me a link to try it again.
+
+The Worker repairs it, and the next result has a link too. You try the same steps again.
+
+## When it is right
+
+Press **Approve**, and the work goes on to bring the change into your code. Ship a change to your code shows each step from the first sentence to the merge.
+
+## What you can open like this
+
+Everything that runs in a browser: a website, a shop, a web app, or a tool that only your team uses.
+
+The link opens on your own devices. Link them one time, as Your other devices shows, and you can try each change where you are.
+
+A link works while the app behind it runs, and it closes when the work is done. If you want to look again before that, ask the Worker for a fresh link.
+
+## Ask for it every time
+
+If you always want to try what your customers will see, say it one time:
+
+> For every change that customers can see, give me a link to try it before I approve.
+
+Your Manager writes it down and tells each new Worker. For the faults that a computer can find, let your tests run first: see Tests that run and get repaired.
 
 ---
 
@@ -1906,6 +2019,71 @@ When you approve it, the Debugger starts a Coder, the type of Worker that builds
 When the change is in your code, try your own steps again. Your users have the fix only after you release.
 
 If you do not know how to try it before a release, ask the Manager. If the bug is still there, tell the Manager what you did and what you saw this time.
+
+---
+
+# Test your iPhone or Android app
+
+Address: https://regularstaff.com/docs/test-your-iphone-or-android-app
+
+An agent tries your app on a simulated phone, taps through it and repairs what it finds. You get a version that was already used once, with pictures of each screen.
+
+## Ask for it in one sentence
+
+Say you have a recipe app for the iPhone, and people want to keep the recipes they like. Tell your Manager:
+
+> Add a screen for favorite recipes. Build it on my Mac, try it in the iPhone simulator, repair what does not work, and show me pictures of each screen.
+
+The simulator is an iPhone in software, made by Apple. It runs your app on the Mac.
+
+## What the agent does
+
+The Manager starts a Worker on your Mac, and it goes through the app as you would:
+
+1. It writes the new screen and builds the app.
+2. It starts the app in the simulator, opens a recipe and taps the heart.
+3. It opens the favorites and takes a picture. The recipe is there, but its long name covers the button to remove it.
+4. It repairs the screen, builds the app again and repeats the same taps.
+5. It takes new pictures, and now the name and the button both fit.
+
+You did not have to find the covered button, describe it or send a screenshot.
+
+## Say what to try
+
+The agent tries what you ask for. Name the cases that matter to your users:
+
+- **Another phone.** "Try it on the smallest iPhone too."
+- **Another look.** "Show me each screen in dark mode and with large text."
+- **An empty start.** "Show me the favorites before anyone saved a recipe."
+- **A whole path.** "Sign up as a new user, save a recipe, close the app and open it again."
+
+You can ask for a film of it too.
+
+## Look at the result
+
+The change comes to you in Review with its pictures. Look at them as a user of your app. If the heart is too small, press **Send back** and write "Make the heart larger". The Worker changes it, tries it again and brings you new pictures.
+
+When you like it, press **Approve**. Then try it on your own phone before you release it.
+
+## Android too
+
+For an Android app, ask in the same way: "Try it in the Android emulator." The emulator is Google's Android phone in software. An agent can install your app in it, use it and take pictures.
+
+One Mac can do both. The emulator also runs on Linux, and it is fastest on a computer of your own.
+
+## What your Mac needs
+
+The agent uses the free tools of the companies that make the phones: Xcode from Apple for the iPhone, and Android Studio from Google for Android. Install the one for your app, and the agent works with it.
+
+Only this work has to be on the Mac. Your other Workers can run in the cloud, and everything still comes to you in one place. More machines shows how to link your Mac.
+
+## Have it for each change
+
+When it goes well, tell your Manager:
+
+> From now on, try each change to the app in the simulator before I see it, and show me the pictures.
+
+The Manager writes it down and asks each new Worker for it. If your app has tests of its own, they can run as a step of the work too: see Tests that run and get repaired.
 
 ---
 
@@ -3463,6 +3641,21 @@ Meanwhile, three other Workers did three other things. You saw one page and wrot
 - **More than code.** The same staff answers your users, writes the news of the release and plans the launch.
 - **You are never far away.** Open any Worker, see each step and write to it while it works.
 
+## Everything around the code
+
+| You want | What your staff does |
+| --- | --- |
+| Agents that run other agents | A Manager hands out the work, checks it and brings you what needs you. |
+| Many changes at once | Ten Workers, each on its own copy of your code. |
+| Work in the cloud | A cloud computer for one task, or a server for the whole staff. |
+| To try a change before you say yes | The changed app opens from a link, also on your phone. |
+| An app tested on a phone | An agent taps through your app in the iPhone simulator or the Android emulator. |
+| Checks that pass | A Worker repairs what fails, also when a check fails later on GitHub. |
+| A second pair of eyes | Another agent reads the change and sends it back if it is not right. |
+| Pull requests | The Worker opens the pull request, and you find it on the Worker's page. |
+| Work that starts by itself | Schedules for a time, and a watch for something that happens. |
+| Agents that know your project | A Manager writes down how you like it, and uses it in the next job. |
+
 ## An app that keeps your head clear
 
 What needs you comes one card at a time in Review, with the design, the plan or the result in front of you. The rest stays quiet. That is why you can add an agent without one more chat to follow. How Regular Staff reduces cognitive load shows how it looks.
@@ -3479,6 +3672,7 @@ Start on your Mac. Add a server in the cloud, and the app sets it up for you. Li
 | Claude desktop | You want to work with Claude yourself, in chat and in code. |
 | ChatGPT with Codex | You want to steer Codex yourself, next to your other chats. |
 | Conductor | You want to read each change yourself, line by line. |
+| Capy | Your engineering team wants to share its agents. |
 | T3 Code | You like to steer each agent yourself. |
 | Orca | You want to edit the code yourself, beside the agent. |
 | Herdr | You live in the terminal. |
@@ -3990,6 +4184,57 @@ Start on your Mac. Add a server in the cloud for day and night, or a one-off clo
 Regular Staff is free, and runs Claude Code, Codex and other agents on your own account. Install it, and give it one change that you can judge by looking at it.
 
 _Checked on 25 December 2026. What we say about Conductor comes from its [website](https://www.conductor.build/) and its [docs](https://www.conductor.build/docs). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Capy
+
+Address: https://regularstaff.com/docs/regular-staff-and-capy
+
+Regular Staff gives you a Manager that hands out the work, checks it and brings you what needs you. Capy has an agent like this too, called a Captain. In Regular Staff, each job also has set steps from its start, and you choose who approves each one: you, the Manager, another agent or nobody.
+
+## What Capy is known for, your staff does too
+
+| In Capy | In Regular Staff |
+| --- | --- |
+| [Captains](https://docs.capy.ai/captains) run other agents | Managers find the work, give it to Workers and check what comes back. |
+| A [cloud machine](https://docs.capy.ai/machines) for each thread | Say "run this in the cloud", and the task gets a computer of its own. |
+| A [preview](https://docs.capy.ai/machines#previews) of the app | Ask for a link, and use the changed app on your computer or phone before you approve it. |
+| [Failed checks](https://docs.capy.ai/pull-requests) and conflicts repaired | A Worker stays with its change until the checks on GitHub pass. |
+| An agent that [reviews](https://docs.capy.ai/review) the code | An agent that did not do the work can be the Reviewer of any step, also of the plan. |
+| [Cloud phones](https://docs.capy.ai/cloud-phones) to test an app | An agent taps through your app on a simulated iPhone or Android phone, and repairs what it finds. |
+| [Automations](https://docs.capy.ai/automations) that start work | Work starts at a set time, or when a script sees that something happened. |
+| Rules that a Captain keeps | Your Manager writes down what you tell it, and Self-improving staff can pass it on to every new Worker. |
+
+## A certificate for your students
+
+You have a website with online courses. You add the Coding package, and write to your Manager:
+
+> Give students a certificate when they finish a course. Show me the plan, and let me try it before it goes in.
+
+1. **The plan.** A Worker plans to give the certificate after the last video. You did not say when, so that is a fair guess. But your courses end with a test. You press **Send back** and write: "After the test, not after the last video." Nothing is built yet.
+2. **The check.** The Worker builds it. The Manager opens a certificate with a long name, sees that the end of the name is cut off, and sends it back.
+3. **The result.** You open the link, pass a test and get your certificate. The name fits. You approve it, and it goes into your code.
+
+You wrote two messages and tried one page. In Capy, you can [ask for a plan first](https://docs.capy.ai/async-work#ask-for-a-plan-first), and it asks you before it merges, unless you told it to go ahead. Here, the plan and the finished change are steps of the job from the start, and for each one you choose who says yes.
+
+## Then ten jobs at once
+
+Now one Worker makes the videos load faster, and another repairs the login. A second Manager answers the mail from your students, with the account that you connected.
+
+Each job stops at the steps that you kept, and the Managers check the others. What needs you, from all of them, comes one card at a time in Review. **More agents. Less to watch.**
+
+## Who Capy is for
+
+[Capy](https://capy.ai/) is made for engineering teams. A team shares its Captains, and [writes to them in Slack](https://docs.capy.ai/integrations/slack).
+
+**Choose Capy** if your engineering team wants to share its agents and steer them together from Slack.
+
+**Choose Regular Staff** if you want a staff of your own, and want to judge plans and results.
+
+You can use both: Capy for the code of your team, and your staff for your own projects, your mail and the rest. Regular Staff is free, and runs agents such as Claude Code and Codex on the AI plan that you have. Install it, and ask for the thing that your users miss most.
+
+_Checked on 27 December 2026. What we say about Capy comes from its [website](https://capy.ai/) and its [docs](https://docs.capy.ai/). It changes often, so check there for what is new._
 
 ---
 
