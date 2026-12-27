@@ -2,6 +2,13 @@ name: Prove historical machine compatibility
 
 on:
   workflow_call:
+    outputs:
+      tested:
+        value: ${{ jobs.compatibility.outputs.tested }}
+      attempt:
+        value: ${{ jobs.compatibility.outputs.attempt }}
+      artifact_id:
+        value: ${{ jobs.compatibility.outputs.artifact_id }}
     inputs:
       system: {required: true, type: string}
       candidate_artifact_id: {required: true, type: string}
@@ -16,6 +23,10 @@ defaults:
 
 jobs:
   compatibility:
+    outputs:
+      tested: ${{ steps.packages.outputs.tested }}
+      attempt: ${{ github.run_attempt }}
+      artifact_id: ${{ steps.proof.outputs.artifact-id }}
     name: Historical machine compatibility (${{ inputs.system }})
     runs-on: ${{ inputs.system == 'linux' && 'ubuntu-24.04' || 'macos-15' }}
     timeout-minutes: 40
@@ -46,6 +57,7 @@ jobs:
         if: inputs.system == 'darwin'
         run: brew install icu4c pkgconf
       - name: Download the candidate and prove historical compatibility
+        id: packages
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -56,7 +68,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/machine-compatibility/tmp"
           export TMPDIR="$RUNNER_TEMP/machine-compatibility/tmp"
           npm ci --prefix server
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ARTIFACT_ID/zip" > "$RUNNER_TEMP/machine-compatibility/candidate.zip"
+          python3 server/environments/release/testing/release_inputs.py compatibility "$RUNNER_TEMP/machine-compatibility" "$CANDIDATE_ARTIFACT_ID"
           node --input-type=module <<'REQUEST'
           import { writeFileSync } from 'node:fs';
           const root = process.env.RUNNER_TEMP;
@@ -69,6 +81,7 @@ jobs:
             node server/environments/release/machine_compatibility_main.ts "$RUNNER_TEMP/machine-compatibility/request.json"
           fi
       - name: Preserve compatibility evidence
+        id: proof
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

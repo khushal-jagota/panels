@@ -42,11 +42,10 @@ export function step_opener_key(ticket_id: string, attempt_id: number): string {
   return `step_opener:${ticket_id}:${attempt_id}`;
 }
 
-export const STEP_ATTEMPT_STATES = ['queued', 'active', 'waiting'];
-
 export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
   const needs: DerivedNeed[] = [];
-  if (facts.open_attempt !== null && STEP_ATTEMPT_STATES.includes(facts.open_attempt.state))
+  // An errored attempt keeps its needs, so a turn that takes it up again repeats none of them.
+  if (facts.open_attempt !== null)
     needs.push({
       need_key: step_opener_key(facts.ticket_id, facts.open_attempt.attempt_id),
       kind: 'step_opener',
@@ -68,11 +67,7 @@ export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
       summary: `Ticket \`${facts.ticket_id}\` (${facts.title}) filed a proposal for \`${facts.parked_field}\`.`,
     });
   // The compaction need lasts while the attempt is open, so a sent notice stays done.
-  if (
-    facts.open_attempt !== null &&
-    (facts.open_attempt.state === 'active' || facts.open_attempt.state === 'waiting') &&
-    facts.open_attempt.compacted_through_sequence !== null
-  )
+  if (facts.open_attempt !== null && facts.open_attempt.compacted_through_sequence !== null)
     needs.push({
       need_key: `memory_notice:${facts.ticket_id}:${facts.open_attempt.attempt_id}:${facts.open_attempt.compacted_through_sequence}`,
       kind: 'memory_notice',

@@ -2,6 +2,11 @@ name: Qualify an installed release
 
 on:
   workflow_call:
+    outputs:
+      tested:
+        value: ${{ jobs.upgrade.outputs.tested }}
+      attempt:
+        value: ${{ jobs.upgrade.outputs.attempt }}
     inputs:
       replay_from: {required: false, type: string}
       replay_to: {required: false, type: string}
@@ -20,6 +25,9 @@ defaults:
 
 jobs:
   upgrade:
+    outputs:
+      tested: ${{ steps.packages.outputs.tested }}
+      attempt: ${{ github.run_attempt }}
     name: Installed release upgrade (${{ inputs.system }})
     runs-on: ${{ inputs.system == 'linux' && 'ubuntu-24.04' || 'macos-15' }}
     timeout-minutes: 75
@@ -35,6 +43,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Prepare a clean account, previous release and immutable candidate packages
+        id: packages
         env:
           GH_TOKEN: ${{ github.token }}
           REPLAY_FROM: ${{ inputs.replay_from }}

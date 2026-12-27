@@ -258,6 +258,8 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await page.mouse.move(-5, -5);
       const paint = () => avatar.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
       await page.emulateMedia({ reducedMotion: 'reduce' });
+      // The media change repaints the portrait at rest on the next frame.
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
       const rest = await paint();
       await row.hover();
       await expect(panel).toHaveClass(/visible/);
@@ -282,6 +284,38 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(page.locator('[data-block-id="milestones"]:not([data-supplementary])')).toBeInViewport();
       await page.mouse.move(-5, -5);
       await expect.poll(avatarOpacity).toBe('1');
+      // Only browser input can prove that a drag keeps the Worker and does not follow the link.
+      const neighbor = await api.post(server, '/api/managers', { title: 'Garden', project_id: project.id });
+      const other = page.locator(`.manager-card[data-manager="${neighbor.id}"] .item-head`);
+      await expect(other).toBeVisible();
+      const list = page.locator('.active-work-scroll');
+      const positions = () => list.locator('[data-manager]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-manager')));
+      const drag = async () => {
+        const start = (await other.boundingBox())!;
+        const end = (await head.boundingBox())!;
+        await page.mouse.move(start.x + 50, start.y + 20);
+        await page.mouse.down();
+        await page.mouse.move(end.x + 50, end.y + 10, { steps: 6 });
+        await expect.poll(positions).toEqual([neighbor.id, item.id]);
+      };
+      const place = page.url();
+      await drag();
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      await expect.poll(positions).toEqual([item.id, neighbor.id]);
+      await drag();
+      const saved = page.waitForResponse(r => r.url().endsWith(`/managers/${neighbor.id}/order`) && r.ok());
+      await page.mouse.up();
+      expect((await saved).request().postDataJSON()).toEqual({ before: item.id });
+      await expect(row).toBeVisible();
+      expect(page.url()).toBe(place);
+      await expect.poll(async () => (await api.get(server, '/api/managers?detail=summary')).managers[0].id).toBe(neighbor.id);
+      await page.mouse.move(-5, -5);
+      const restored = page.waitForResponse(r => r.url().endsWith(`/managers/${neighbor.id}/order`) && r.ok());
+      await other.press('Alt+ArrowDown');
+      expect((await restored).request().postDataJSON()).toEqual({ after: item.id });
+      await expect.poll(positions).toEqual([item.id, neighbor.id]);
+      await expect(other).toBeFocused();
       await row.click({ button: 'right' });
       await expect(rowMenu.locator('[data-page-action="backlog"]')).toBeVisible();
       expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', 'backlog', 'move', 'starting-branch', 'cleanup', 'delete']);

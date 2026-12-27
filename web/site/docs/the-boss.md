@@ -1,11 +1,11 @@
 ---
-description: Your first Manager and your main one, the Manager of the Managers.
+description: One place to say what you want, however many agents work for you.
 ---
-The Boss is your first Manager and your main one, the Manager of the Managers. It is your default: say what you want, and it answers, or it finds the right place for the work.
+The Boss is the one place where you say what you want, however many agents work for you. It answers, or it starts [[Workers]], follows them, checks what they make and brings you what needs you. It can run all your work like this, on its own.
 
 ## Why it exists
 
-Each new piece of work first raises a question: which agent gets it? With many agents, that sorting becomes your job. The Boss does it for you.
+Somebody has to give each agent its work, keep it going and check the result. With many agents, that becomes your job, and it grows with each agent that you add. The Boss does it for you, and you speak to one place, with two agents or with twenty.
 
 ## Tell it in your own words
 
@@ -16,11 +16,16 @@ The Boss is always first in the sidebar. Open it and say what you want, as it co
 | You say | The Boss |
 | --- | --- |
 | "What is waiting for me today?" | Looks, and answers. |
-| "The signup button does nothing on my phone." | Gives it to the [[Managers\|Manager]] of your app, or starts a [[Workers\|Worker]] itself. |
-| "From now on I want a newsletter every month." | Can make a new Manager for this line of work. |
+| "The signup button does nothing on my phone." | Starts a [[Workers\|Worker]] for it, and checks the repair. |
+| "Here are ten things for the shop." | Starts ten Workers, and brings you only what you want to see. |
+| "From now on I want a newsletter every month." | Starts it each month by itself. |
 | "Keep this idea for later." | Writes it down as an idea. Nobody starts on it. |
 
-It sees all your Managers and Workers, so you can also ask it how things stand. And it can [[Schedules|schedule]] work for later.
+It sees all your agents, so you can also ask it how things stand.
+
+## Add a Manager if you want one
+
+You can leave everything with The Boss. If one part of your work gets large, or needs its own taste, ask for a [[Managers|Manager]]: "Make a Manager for the newsletter." The Boss then passes that work on, and still sees all of it. So it is also the Manager of your Managers.
 
 ## It keeps your words
 

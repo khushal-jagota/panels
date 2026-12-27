@@ -16,6 +16,11 @@ import { assert_release_execution } from './process.ts';
 import { validate_app_manifest, validate_app_sha, validate_app_tree } from './identity.ts';
 import { resolved_path } from '../paths.ts';
 import { execve } from './posix.ts';
+import {
+  COMMAND_ENTRYPOINT,
+  COMMANDS_FROM_SOURCE,
+  write_bundled_command,
+} from './bundled_command.ts';
 
 export async function validate_public_cli_entrypoint(root: string, input: string): Promise<void> {
   if (!input || isAbsolute(input) || input.split('/').includes('..'))
@@ -55,6 +60,15 @@ export async function write_app_entrypoints(
     darwin_loader_environment +
     '\n';
   assert_release_execution(execution);
+  // A build without its packages has no bundler, and its command starts from the source.
+  const bundled =
+    input === COMMAND_ENTRYPOINT &&
+    (await is_file(join(root, 'server/node_modules/esbuild/package.json')));
+  const start_bundled = bundled
+    ? `case "\${1-}" in --help) source_only=;; ${COMMANDS_FROM_SOURCE.join('|')}|-*) source_only=1;; *) source_only=;; esac\n` +
+      `[ -n "$source_only" ] || exec ${node} "$root/server/cli/start_bundled_command.mjs" ${await write_bundled_command(root)} "$@"\n`
+    : '';
+  assert_release_execution(execution);
   await mkdir(join(root, 'bin'), { recursive: true });
   assert_release_execution(execution);
   await writeFile(
@@ -62,6 +76,7 @@ export async function write_app_entrypoints(
     prefix +
       'export PLAN_APP_ROOT="$root"\n' +
       'export PATH="$root/node/bin:$PATH"\n' +
+      start_bundled +
       `PLAN_APP_SHA=$(${node} -e 'const m=require(process.argv[1]);if(!/^[0-9a-f]{40}$/.test(m.app_sha))throw Error("Invalid application revision");process.stdout.write(m.app_sha)' "$root/manifest.json")\n` +
       'export PLAN_APP_SHA\n' +
       `exec "$root"/${shell_quote(input)} "$@"\n`,

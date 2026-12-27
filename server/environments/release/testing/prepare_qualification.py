@@ -14,6 +14,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+from release_inputs import record_inputs
+
 ROOT = Path(os.environ["FIRST_INSTALL_ROOT"])
 FEED = ROOT / "feed"
 REPO = os.environ["GITHUB_REPOSITORY"]
@@ -170,6 +172,8 @@ def main():
     else:
         ids = [os.environ[name] for name in ["HOME_ARTIFACT_ID", "HOME_BUILD_ARTIFACT_ID", "MACHINE_ARTIFACT_ID"]]
     manifest, home_digest, machine, boot = actions_build(ids, FEED)
+    if not manual:
+        record_inputs(zip(ids, [FEED / SERVER_ASSET, FEED / "metadata.zip", FEED / "machine.zip"], strict=True))
     sha = manifest["app_sha"]
     if manual:
         verify_run_commit(candidate_run, sha)

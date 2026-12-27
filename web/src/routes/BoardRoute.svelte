@@ -7,6 +7,7 @@
   import { phoneTopButton } from "../lib/phone/topButton.svelte";
   import PhoneTopButton from "../components/phone/PhoneTopButton.svelte";
   import { registerEscapeCloser } from "../lib/keyboard/layer.svelte";
+  import { managerReorder } from "../lib/managerReorder.svelte";
   import { workspaceRailWash } from "../lib/workspaceRailWash";
   import { viewWindow } from "../lib/navigation/views/owner";
   import { createLongList, holdTopRow } from "../lib/longList/longList";
@@ -188,6 +189,11 @@
   const drawnParents = $derived(renderedRailWindow('rail_parents'));
   const drawnSettled = $derived(renderedRailWindow('settled'));
   const managersPaged = $derived((drawnParents?.total ?? 0) > LIST_WINDOW_ROWS);
+  const reorder = managerReorder(
+    () => ({ items: rail.items, start: drawnParents?.first_position ?? 0, total: drawnParents?.total ?? rail.items.length }),
+    on => motion.freeze(on, on), dismissHover, error => settleError = error,
+  );
+  const reorderManagers = reorder.attach;
   let managerList: ReturnType<typeof createLongList> | undefined;
   $effect(() => {
     if (!managersPaged || !railScroll) return;
@@ -214,10 +220,14 @@
   $effect(() => {
     const next = {rail:everyRowDrawn ? desiredRail : firstRailRows(desiredRail, FIRST_DRAW_ROWS), settledOpen:requestedSettledOpen,
       scrollPublication:{publicationId:displayedPublication?.publicationId ?? null,windows:workspace?.viewWindows ?? []}};
-    untrack(() => motion.update(next));
+    const parents = parentWindow;
+    untrack(() => {
+      if (reorder.active) reorder.checkOrder(next.rail.items, parents?.first_position ?? 0, parents?.total ?? next.rail.items.length);
+      motion.update(next);
+    });
   });
   function freezeRows(event: PointerEvent, leaving: boolean): void {
-    if (event.pointerType === "touch") return;
+    if (event.pointerType === "touch" || reorder.active) return;
     const target = (leaving ? event.relatedTarget : event.target) as HTMLElement | null;
     // A hold during the first draw stops the list at its first rows.
     motion.freeze(everyRowDrawn && Boolean(target?.closest?.(".worker-row")));
@@ -256,6 +266,11 @@
   });
   knowTicketManagers((id) => workspace?.rawTicketsById.get(id)?.value.manager_id ?? null);
   const phoneSidebarOpen = $derived(phonePlace.layer === "sidebar");
+  $effect(() => {
+    // A new layout makes the measured drop positions invalid.
+    void [railHidden, phoneSidebarOpen, shownRailFocus(), drawer];
+    untrack(reorder.cancel);
+  });
   $effect(() => registerEscapeCloser(() => {
     if (phonePlace.layer !== "sidebar") return false;
     closeSidebar();
@@ -330,7 +345,7 @@
     hoverVisible = false;
   });
   function enterHover(value: HoverIntent, immediate = false): void {
-    if (restoringFocus) return;
+    if (restoringFocus || reorder.active) return;
     hover.enter(value, immediate);
   }
   setPageWorkerPreview((target, id) => {
@@ -533,11 +548,12 @@
           <div class="rail-work">
           <ResourceState shape="block" layout="fill" loading={!workspace} hasData={Boolean(workspace)} loadingText="Loading workspace...">
           <div class="rail-work">
-            <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll class:paged={managersPaged} bind:this={railScroll}>
-            <WorkspaceRailCard id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? CHIEF_LABEL} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} workingTickets={crews.of("chief")} onSelect={() => openHash(chiefHref)} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? CHIEF_LABEL,holder:{ kind:"chief", id:"chief" }}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+            <span class="order-status" role="status">{reorder.announcement}</span>
+            <div use:reorderManagers role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll class:paged={managersPaged} bind:this={railScroll}>
+            <WorkspaceRailCard reordering={reorder.active} id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? CHIEF_LABEL} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} workingTickets={crews.of("chief")} onSelect={() => openHash(chiefHref)} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? CHIEF_LABEL,holder:{ kind:"chief", id:"chief" }}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {#if managersPaged}<LongListGap rows={drawnParents?.first_position ?? 0} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={navigation.retry} />{/if}
-            {#each rail.items as item (item.id)}
-              <WorkspaceRailCard id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} workingTickets={crews.of(item.id)} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+            {#each reorder.display(rail.items) as item (item.id)}
+              <WorkspaceRailCard reordering={reorder.active} id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} workingTickets={crews.of(item.id)} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
               {#if archiveFailures.has(item.id)}<ErrorLine error={archiveFailures.get(item.id)} />{/if}
             {/each}
             {#if managersPaged}<LongListGap rows={Math.max(0, (drawnParents?.total ?? 0) - (drawnParents?.first_position ?? 0) - rail.items.length)} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={navigation.retry} />{/if}
@@ -681,6 +697,14 @@
     animation:rail-fade-top linear both, rail-fade-bottom linear both;
     animation-timeline:scroll(self), scroll(self);
     animation-range:0 var(--rail-edge-fade), calc(100% - var(--rail-edge-fade)) 100%; }
+  .order-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .active-work-scroll:global([data-reordering]) { position:relative; overflow-anchor:none; cursor:grabbing; touch-action:none; }
+  .active-work-scroll:global([data-reordering]) :global(.manager-card-slot) { pointer-events:none; }
+  .active-work-scroll :global(.manager-card-slot[data-lifted]) {
+    position:relative; z-index:5; will-change:transform; border-radius:var(--rail-bubble-radius);
+    box-shadow:0 6px 22px rgb(0 0 0 / 24%); touch-action:none;
+  }
+  .active-work-scroll :global([data-lifted][data-outside]) { opacity:.55; }
   .active-work-scroll::-webkit-scrollbar { display:none; }
   @property --rail-fade-top { syntax:"<length>"; inherits:false; initial-value:0px; }
   @property --rail-fade-bottom { syntax:"<length>"; inherits:false; initial-value:0px; }

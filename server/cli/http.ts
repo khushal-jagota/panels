@@ -9,7 +9,6 @@ import { isIP, type Socket } from 'node:net';
 import { request as http_request, type ClientRequest } from 'node:http';
 import { request as https_request, type RequestOptions } from 'node:https';
 import { gunzipSync, inflateSync, brotliDecompressSync } from 'node:zlib';
-import { HttpsProxyAgent } from 'https-proxy-agent';
 import { rates_proxy_for } from '../conversation/usage/proxy.ts';
 import { parse_numeric_json, stringify_numeric_json } from '../core/http/numeric_json.ts';
 import {
@@ -256,7 +255,9 @@ async function read_request(
     selected === null ? null : new URL(selected.includes('://') ? selected : 'http://' + selected);
   const tls = certificate_options(env);
   const tunnel =
-    proxy !== null && url.protocol === 'https:' ? new HttpsProxyAgent(proxy, tls) : null;
+    proxy !== null && url.protocol === 'https:'
+      ? new (await import('https-proxy-agent')).HttpsProxyAgent(proxy, tls)
+      : null;
   const endpoint = proxy !== null && tunnel === null ? new URL(proxy.href) : new URL(url.href);
   const outgoing: Record<string, string> = {
     Accept: '*/*',

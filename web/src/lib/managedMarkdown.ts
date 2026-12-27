@@ -68,6 +68,8 @@ export function rendersInWindows(text: string): boolean {
   return text.length >= MARKDOWN_WORKER_THRESHOLD && !LIVE_PAGE_LINE.test(text);
 }
 
+/** `standsApart` names the pictures that a row beside the text shows. The text keeps a link to each. */
+type EditableOptions = { mode: "editable"; standsApart?: (address: string) => boolean };
 type ManagedMarkdownMode = "read-only" | "editable";
 
 const EDITABLE_CARET_GUARD = "\u200b";
@@ -111,17 +113,17 @@ export function createManagedMarkdownSurface(
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: "editable" }
+  options: EditableOptions
 ): EditableManagedMarkdownSurface;
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; linksStay?: boolean; mediaLinksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: ManagedMarkdownMode; standsApart?: EditableOptions["standsApart"]; linkedMedia?: MessageMedia; linksStay?: boolean; mediaLinksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface | EditableManagedMarkdownSurface {
   const mode = options.mode;
   const previews = new Map<HTMLElement, MountedPreview>();
   const imageObservers = new Map<HTMLImageElement, () => void>();
-  const codeBlocks = new Map<HTMLElement, () => void>();
+  const codeBlocks = new Map<HTMLElement, ReturnType<typeof presentCodeBlock>>();
   let destroyed = false;
   let observer: MutationObserver | null = null;
   let observerConnected = false;
@@ -213,8 +215,10 @@ export function createManagedMarkdownSurface(
         unmountPreviewsIn(root.lastChild!);
         root.lastChild!.remove();
       }
+      const keptBlocks = new Set(codeBlocks.keys());
       mountRenderedPreviews(rendered, input.depth, input.visited, input.baseHref);
       root.append(...rendered.childNodes);
+      for (const [frame, block] of codeBlocks) if (!keptBlocks.has(frame)) block.placeColours();
     } else {
       if (kept) return false;
       cancelReadOnlyWork();
@@ -320,6 +324,17 @@ export function createManagedMarkdownSurface(
     return guard;
   }
 
+  /** One thing in the text for the caret. It is saved as the source that it stands for. */
+  function atomicSlot(sourceToken: string | null, referenceIdentifier: string | null, ...content: Node[]): HTMLSpanElement {
+    const slot = document.createElement("span");
+    slot.contentEditable = "false";
+    slot.dataset.markdownAtomicSlot = "true";
+    if (sourceToken) slot.dataset.markdownSourceToken = sourceToken;
+    if (referenceIdentifier) slot.dataset.markdownReferenceIdentifier = referenceIdentifier;
+    slot.append(...content);
+    return slot;
+  }
+
   function unmountPreview(preview: MountedPreview): void {
     if (preview.unmounted) return;
     preview.unmounted = true;
@@ -332,7 +347,7 @@ export function createManagedMarkdownSurface(
     for (const preview of [...previews.values()]) unmountPreview(preview);
     for (const stop of imageObservers.values()) stop();
     imageObservers.clear();
-    for (const stop of codeBlocks.values()) stop();
+    for (const block of codeBlocks.values()) block.stop();
     codeBlocks.clear();
   }
 
@@ -343,8 +358,8 @@ export function createManagedMarkdownSurface(
     for (const [image, stop] of imageObservers) {
       if (element.contains(image)) { stop(); imageObservers.delete(image); }
     }
-    for (const [frame, stop] of codeBlocks) {
-      if (element.contains(frame)) { stop(); codeBlocks.delete(frame); }
+    for (const [frame, block] of codeBlocks) {
+      if (element.contains(frame)) { block.stop(); codeBlocks.delete(frame); }
     }
   }
 
@@ -395,8 +410,8 @@ export function createManagedMarkdownSurface(
         });
       }
       if (presentsCodeBlocks(host)) for (const pre of Array.from(root.querySelectorAll<HTMLElement>("pre"))) {
-        const { frame, stop } = presentCodeBlock(pre);
-        codeBlocks.set(frame, stop);
+        const block = presentCodeBlock(pre);
+        codeBlocks.set(block.frame, block);
       }
     }
     const chatMedia = mode === "read-only" && presentsCodeBlocks(host);
@@ -412,6 +427,14 @@ export function createManagedMarkdownSurface(
       const label = isImage
         ? renderedTarget.getAttribute("alt") || href
         : renderedTarget.textContent || href;
+      if (isImage && options.standsApart?.(href)) {
+        if (withinLink(renderedTarget, root)) { renderedTarget.replaceWith(label); continue; }
+        const link = document.createElement("a");
+        link.href = href;
+        link.textContent = renderedTarget.getAttribute("alt")?.trim() || "Picture";
+        renderedTarget.replaceWith(caretGuard("before"), atomicSlot(sourceToken, referenceIdentifier, link), caretGuard("after"));
+        continue;
+      }
       const resolvedHref = resolveMarkdownHref(href, baseHref);
       if (!isImage && resolvedHref !== href) renderedTarget.setAttribute("href", resolvedHref);
       const target = targetFromHref(resolvedHref, label);
@@ -429,7 +452,7 @@ export function createManagedMarkdownSurface(
       }
       const live = isImage && !chatMedia && LIVE_PAGE_ADDRESS.test(href);
       const resolved = resolvePreview(target);
-      const staysLink = options.linksStay ? resolved.kind !== "audio" : options.mediaLinksStay && (resolved.kind === "image" || resolved.kind === "video");
+      const staysLink = options.linksStay ? resolved.kind !== "audio" : (options.mediaLinksStay || options.standsApart) && (resolved.kind === "image" || resolved.kind === "video");
       if (staysLink && !isImage && target.kind !== "external-link") {
         renderedTarget.setAttribute("href", resolved.previewHref ?? resolved.href);
         continue;
@@ -465,17 +488,11 @@ export function createManagedMarkdownSurface(
         }
         continue;
       }
-      const slot = document.createElement("span");
+      const slot = mode === "editable" ? atomicSlot(sourceToken, referenceIdentifier) : document.createElement("span");
       slot.className = "file-preview-slot";
       const previewKind = resolved.kind;
       if (previewKind === "image" || previewKind === "video") slot.dataset.mediaSlot = "";
       if (mode === "editable") {
-        slot.contentEditable = "false";
-        slot.dataset.markdownAtomicSlot = "true";
-        if (sourceToken) slot.dataset.markdownSourceToken = sourceToken;
-        if (referenceIdentifier) {
-          slot.dataset.markdownReferenceIdentifier = referenceIdentifier;
-        }
         renderedTarget.replaceWith(caretGuard("before"), slot, caretGuard("after"));
       } else {
         renderedTarget.replaceWith(slot);

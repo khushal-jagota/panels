@@ -75,7 +75,7 @@
   </OfficeStep>
 
 <style>
-  .looks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--tone-secondary); font: 14px/20px var(--font-ui); }
+  .looks { display: flex; align-items: baseline; gap: 6px; margin: 0; color: var(--tone-secondary); font: 14px/20px var(--font-ui); }
   .git { --tone-secondary: var(--office-card-secondary); display: grid; justify-items: start; gap: 12px; padding: 14px 16px; border-radius: 12px; background: var(--surface-1); color: var(--tone-primary); }
   .git p { margin: 0; color: var(--tone-secondary); font: 14px/21px var(--font-ui); }
   .git b { color: var(--tone-primary); font-weight: 500; }

@@ -2,8 +2,16 @@ name: First server and machine installation
 
 on:
   workflow_call:
+    outputs:
+      tested:
+        value: ${{ jobs.install.outputs.tested }}
+      attempt:
+        value: ${{ jobs.install.outputs.attempt }}
     inputs:
-      use_release_packages: {type: boolean, default: false}
+      runner: {type: string, required: false}
+      home_artifact_id: {type: string, required: false}
+      home_build_artifact_id: {type: string, required: false}
+      machine_artifact_id: {type: string, required: false}
   workflow_dispatch:
     inputs:
       replay_from: {description: "Earlier native release build run ID, or a published server- release tag (optional)", type: string}
@@ -26,7 +34,7 @@ on:
         type: string
 
 concurrency:
-  group: first-install-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
+  group: first-install-${{ inputs.runner }}-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -176,12 +184,15 @@ jobs:
       replay_to: ${{ inputs.replay_to }}
 
   install:
+    outputs:
+      tested: ${{ steps.packages.outputs.tested }}
+      attempt: ${{ github.run_attempt }}
     if: github.event_name != 'workflow_dispatch' || (!inputs.prove_server_setup && !inputs.prove_cloud_computer && !inputs.prove_linux_systems && inputs.replay_from == '' && inputs.replay_to == '')
     name: Full bootstrap and second machine (${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15]
+        runner: ${{ fromJSON(inputs.runner && format('["{0}"]', inputs.runner) || '["ubuntu-24.04","macos-15"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
     defaults:
@@ -230,25 +241,17 @@ jobs:
           node server/node_modules/playwright/cli.js install chromium
           printf 'seconds=%s\n' "$((SECONDS-browser_setup_started))" > "$FIRST_INSTALL_ROOT/evidence/browser-setup-time.txt"
       - name: Use the home archive, build receipt, and machine archive from this release
-        if: inputs.use_release_packages
+        id: packages
+        if: inputs.runner
         env:
           GH_TOKEN: ${{ github.token }}
+          HOME_ID: ${{ inputs.home_artifact_id }}
+          BUILD_ID: ${{ inputs.home_build_artifact_id }}
+          MACHINE_ID: ${{ inputs.machine_artifact_id }}
         run: |
-          set -euo pipefail
-          if [ "$RUNNER_OS" = Linux ]; then
-            home_package=panels-app
-            home_build=panels-publication-build
-            machine_package=panels-linux-executor
-          else
-            home_package=panels-mac-home
-            home_build=panels-mac-home-build
-            machine_package=panels-mac-runtime
-          fi
-          gh run download "$GITHUB_RUN_ID" -n "$home_package" -D "$FIRST_INSTALL_ROOT/build/server"
-          gh run download "$GITHUB_RUN_ID" -n "$home_build" -D "$FIRST_INSTALL_ROOT/build/server"
-          gh run download "$GITHUB_RUN_ID" -n "$machine_package" -D "$FIRST_INSTALL_ROOT/build/machine"
+          python3 server/environments/release/testing/release_inputs.py install "$FIRST_INSTALL_ROOT/build" "$HOME_ID" "$BUILD_ID" "$MACHINE_ID"
       - name: Build the native packages for a standalone first-install rehearsal
-        if: ${{ !inputs.use_release_packages }}
+        if: ${{ !inputs.runner }}
         run: |
           set -euo pipefail
           umask 077
@@ -299,7 +302,7 @@ jobs:
           BUILD
           printf 'seconds=%s\n' "$((SECONDS-build_started))" > "$FIRST_INSTALL_ROOT/evidence/build-time.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.event_name == 'workflow_dispatch' && !inputs.use_release_packages
+        if: github.event_name == 'workflow_dispatch' && !inputs.runner
         with:
           name: first-install-packages-${{ matrix.runner }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -312,7 +315,7 @@ jobs:
       - name: Run the full install command and join a second machine instance
         run: node server/installation/testing/first_install_proof.ts
       - name: Probe two synthetic versions on a standalone Mac rehearsal
-        if: runner.os == 'macOS' && !inputs.use_release_packages
+        if: runner.os == 'macOS' && !inputs.runner
         env:
           PANELS_NATIVE_HOME_TEST: "1"
           NATIVE_EVIDENCE: ${{ runner.temp }}/first-install-proof/evidence/native-update
