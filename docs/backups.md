@@ -14,7 +14,7 @@ An update needs a way back when it changes the database, including the first mac
 
 An update copy uses the local format `panels-update-v1`. Restore checks the recorded database length and the managed file manifest. It cannot detect a change that leaves the database the same size. There is no database digest or full database health check in an update, including automatic rollback. Silent disk damage can go unnoticed. Nightly and on-demand backups still check SQLite integrity, hash the database and use `panels-backup-v2`.
 
-After the home answers, the installer keeps the latest usable update copy separately from the three verified backups. Nightly and on-demand backups also trim older update copies when no update or recovery is pending. Copies that fail validation stay for investigation. Use a release that understands the local format to restore it. Earlier releases ignore these copies and refuse to restore them.
+After the home answers, the installer keeps the latest usable update copy separately from the three verified backups. Nightly and on-demand backups also trim older update copies when no update or recovery is pending. A return after a failed update does not overwrite the original database. It stays beside the restored one as `<database>.before-<snapshot>`, with its log. If the restored copy is damaged, that file is the second way back: stop the service, then open it with a release that knows its revision. The nightly backup removes it when it removes the copy of that snapshot. Until then a failed update can need the space of two more databases. Copies that fail validation stay for investigation. Use a release that understands the local format to restore it. Earlier releases ignore these copies and refuse to restore them.
 
 ## Restore
 

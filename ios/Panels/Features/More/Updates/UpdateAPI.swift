@@ -124,7 +124,6 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
 
     func cover(_ status: PanelsUpdateStatus?, connected: Bool, now: Date = .now) -> PanelsUpdateCover? {
         guard let status, status.writePauseReason != "move" else { return nil }
-        if connected, status.attempt?.state == "preparing", status.writesAdmitted == true { return nil }
         let copy = status.copy
         let starting = starting(status)
         if let attempt = status.attempt, attempt.state == "failed", !starting,

@@ -153,7 +153,7 @@ extension PanelsUpdateStatus {
 
     func sidebarCard(busy: Bool) -> SidebarCard? {
         let progress: SidebarCard.Phase = busy || state == "updating" ? .running("Updating…") : .rest
-        if state == "failed" || (state != "updating" && machineFailure != nil) {
+        if state == "failed" || machineFailure != nil {
             let machine = state == "failed" ? nil : machineFailure
             let retry = machine?.canRetry ?? canRetryServer
             return SidebarCard(id: "failure", kind: .problem, size: .large, picture: "cant-reach",

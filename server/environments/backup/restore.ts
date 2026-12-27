@@ -19,6 +19,7 @@ import {
   check_snapshot,
   snapshot_version,
   missing,
+  set_aside_path,
 } from './evidence.ts';
 
 async function exists(path: string): Promise<boolean> {
@@ -101,6 +102,26 @@ async function restore_managed_files(
   }
 }
 
+/**
+ * Keeps the database that a failed update leaves, in case its copy is damaged. A link leaves no moment
+ * without a database. A return that starts again keeps the first one.
+ */
+async function set_aside(database: string, aside: string): Promise<boolean> {
+  if (!(await exists(database))) return false;
+  try {
+    if (!(await exists(aside))) await fs.link(database, aside);
+    return (await file_identity(database)) === (await file_identity(aside));
+  } catch (error) {
+    // The return must go on, even on a disk without links.
+    console.warn('The database of the failed update could not be kept', error);
+    return false;
+  }
+}
+async function file_identity(path: string): Promise<string> {
+  const { dev, ino } = await fs.stat(path, { bigint: true });
+  return `${dev}:${ino}`;
+}
+
 export async function restore_database_snapshot(
   snapshot: string,
   destinationDatabase: string,
@@ -137,9 +158,13 @@ export async function restore_database_snapshot(
     }
     if (options.failed_update) await fsync_path(temporary);
     // The step above can close the last connection to the database, which removes these files.
+    const aside = set_aside_path(destination, snapshot);
+    const kept = !!options.failed_update && (await set_aside(destination, aside));
     for (const suffix of ['-wal', '-shm']) {
       const original = destination + suffix;
-      if (await exists(original)) sidecars.push({ original, old: sibling(original, 'old') });
+      // The log holds the last changes of the database that is set aside.
+      const old = kept && suffix === '-wal' ? aside + suffix : sibling(original, 'old');
+      if (await exists(original)) sidecars.push({ original, old });
     }
     const unmark = await mark_before_restore((await managed_file_roots(destination)).connections);
     try {
@@ -152,7 +177,7 @@ export async function restore_database_snapshot(
       throw error;
     }
     if (options.failed_update) await fsync_path(dirname(destination));
-    for (const { old } of sidecars) await fs.rm(old, { force: true });
+    for (const { old } of sidecars) if (old !== aside + '-wal') await fs.rm(old, { force: true });
   } finally {
     for (const path of [temporary, temporary + '-wal', temporary + '-shm'])
       await fs.rm(path, { force: true });

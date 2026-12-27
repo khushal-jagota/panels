@@ -173,9 +173,37 @@ test('a staged copy shrinks to the stopped database, and logins and the memory c
   expect(await check_snapshot(snapshot)).toBeDefined();
   expect(readdirSync(join(snapshot, 'files/memory'))).toEqual(['database.dump']);
   writeFileSync(join(folder, 'memory/copy/database.dump'), 'later');
+  // The database of the failed update stays, with a log that the new release did not write back. A
+  // return that stops halfway and starts again keeps that one, not its own copy.
+  const failed = new BetterSqlite3(database);
+  failed.exec("UPDATE rows SET tag='by the failed update' WHERE id=2");
+  const left = ['', '-wal'].map((suffix) => readFileSync(database + suffix));
+  failed.close();
+  ['', '-wal'].forEach((suffix, index) => writeFileSync(database + suffix, left[index]!));
+  const aside = database + '.before-' + basename(snapshot);
+  const move = fs.rename;
+  const stopping = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (to === database) throw new Error('stopped halfway');
+    await move(from, to);
+  });
+  try {
+    await expect(
+      restore_database_snapshot(snapshot, database, { live_stopped: true, failed_update: true }),
+    ).rejects.toThrow('stopped halfway');
+  } finally {
+    stopping.mockRestore();
+  }
+  expect(readFileSync(database + '-wal').equals(left[1]!)).toBe(true);
   await restore_database_snapshot(snapshot, database, { live_stopped: true, failed_update: true });
   expect(readFileSync(join(folder, 'memory/copy/database.dump'), 'utf8')).toBe('later');
   expect(readdirSync(join(folder, 'memory'))).not.toContain('load-copy');
+  await restore_database_snapshot(snapshot, database, { live_stopped: true, failed_update: true });
+  expect(bytes(database)).toBe(bytes(join(snapshot, 'database.sqlite')));
+  const original = new BetterSqlite3(aside);
+  expect(original.prepare('SELECT tag FROM rows WHERE id=2').pluck().get()).toBe(
+    'by the failed update',
+  );
+  original.close();
   await restore_database_snapshot(snapshot, database, { live_stopped: true });
   expect(readFileSync(join(folder, 'memory/copy/database.dump'), 'utf8')).toBe('saved');
   expect(readdirSync(join(folder, 'memory'))).toContain('load-copy');
@@ -346,6 +374,9 @@ test('a changed update image cannot be restored or displace verified backups', a
   const attempt = join(dirname(database), 'update-attempt.json');
   const barrier = join(dirname(database), 'update-barrier.json');
   writeFileSync(attempt, JSON.stringify({ state: 'installing', backup: pending }));
+  const asides = [pending, latest].map((copy) => database + '.before-' + basename(copy));
+  for (const path of asides) writeFileSync(path, 'invented');
+  writeFileSync(asides[0] + '-wal', 'invented');
   await capture();
   expect(existsSync(pending)).toBe(true);
   writeFileSync(barrier, 'pending');
@@ -355,11 +386,14 @@ test('a changed update image cannot be restored or displace verified backups', a
   );
   await capture();
   expect(existsSync(pending)).toBe(true);
+  expect(existsSync(asides[0]!)).toBe(true);
   rmSync(barrier);
   writeFileSync(attempt, JSON.stringify({ state: 'failed', backup: pending }));
   await capture();
   expect(existsSync(pending)).toBe(false);
   expect(existsSync(latest)).toBe(true);
+  expect(asides.map((path) => existsSync(path))).toEqual([false, true]);
+  expect(existsSync(asides[0] + '-wal')).toBe(false);
 });
 
 test('only the nightly backup checks database integrity and alarms', async () => {

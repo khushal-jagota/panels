@@ -272,7 +272,7 @@ export async function create_database_backup(
     if (version !== undefined) {
       const current = { path: snapshot, created: metadata.created_at, managed, version };
       await apply_retention(root, await verified_snapshots(root, { current }));
-      await prune_failed_updates(root, dirname(source));
+      await prune_failed_updates(root, source);
     }
     return snapshot;
   } catch (error) {

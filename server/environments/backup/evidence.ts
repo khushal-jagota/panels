@@ -196,14 +196,28 @@ export async function retain_update_snapshot(root: string, snapshot: string) {
   await apply_retention(root, updates, undefined, undefined, 1);
 }
 
-export async function prune_failed_updates(root: string, dataDirectory: string) {
+/** The database that a failed update left, beside the restored one. */
+export function set_aside_path(database: string, snapshot: string): string {
+  return `${database}.before-${basename(snapshot)}`;
+}
+
+export async function prune_failed_updates(root: string, database: string) {
+  const data = dirname(database);
   const updates = await inventory(root, 'update');
-  if (updates.length < 2) return;
+  const set_aside = (await readdir(data)).filter((name) =>
+    name.startsWith(basename(set_aside_path(database, ''))),
+  );
   // Check after listing so a later installer can only publish a copy outside this inventory.
-  const { marker, record } = read_update_files(dataDirectory);
+  const { marker, record } = read_update_files(data);
   if (marker !== null || record === 'unreadable') return;
   if (record && record.state !== 'done' && record.state !== 'failed') return;
-  await apply_retention(root, updates, undefined, undefined, 1);
+  if (updates.length > 1) await apply_retention(root, updates, undefined, undefined, 1);
+  // A database that was set aside goes with the copy that replaced it.
+  const copies = new Set(await readdir(root));
+  for (const name of set_aside) {
+    const copy = name.replace(/-wal$/, '').slice(basename(set_aside_path(database, '')).length);
+    if (!copies.has(copy)) await rm(join(data, name), { force: true });
+  }
 }
 
 async function inventory(
