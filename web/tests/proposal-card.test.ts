@@ -1,3 +1,5 @@
+// @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { cardRows, type CardValues, type ProposalPart } from "../src/lib/proposalCard/layout";
 import { fillDesign } from "../src/lib/proposalCard/design";
@@ -61,5 +63,14 @@ describe("a card", () => {
     const kinds = (kind: "text" | "number") => addShape({}, kind, new Set()).proposal.structure!.map((one) => one.kind);
     expect([kinds("text"), kinds("number")]).toEqual([["text"], ["text", "number"]]);
     expect(drop(addShape({}, "text", new Set()).proposal, "text")).toEqual({});
+
+    // One value of the app decides for the HTML of an agent too, so these files hold no color of their own.
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8") as string;
+    const tokens = read("../../assets/tokens.css");
+    const names = JSON.parse(read("../src/lib/proposalCard/frameNames.json")) as Record<string, string>;
+    const parts = ["frameParts", "fold"].map((name) => read(`../src/lib/proposalCard/${name}.css`)).join("\n");
+    expect(parts.replace(/url\("[^"]*"\)/g, "").match(/#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(/gi)).toBeNull();
+    const used = [...parts.matchAll(/var\(--([\w-]+)/g)].map(([, name]) => name!).filter((name) => name !== "at");
+    expect([...Object.values(names), ...used.map((name) => names[name] ?? `--${name}`)].filter((token) => !tokens.includes(`  ${token}:`))).toEqual([]);
   });
 });

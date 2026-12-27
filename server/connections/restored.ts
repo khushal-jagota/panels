@@ -1,6 +1,7 @@
 import { existsSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { connection_paths } from './vault.ts';
 
 /** A restore leaves this file for the next start, because the home does not run during a restore. */
 const RESTORED_MARK = 'restored';
@@ -27,6 +28,9 @@ export async function mark_before_restore(directory: string): Promise<() => void
 export function unsettled_restore(directory: string): number | null {
   const mark = statSync(join(directory, RESTORED_MARK), { throwIfNoEntry: false });
   return mark ? mark.mtimeMs / 1000 : null;
+}
+export function unsettled_restore_of_home(database_path: string): number | null {
+  return unsettled_restore(connection_paths(database_path).directory);
 }
 export function restore_is_settled(directory: string): void {
   rmSync(join(directory, RESTORED_MARK), { force: true });

@@ -7,6 +7,8 @@ struct ConnectionsView: View {
     @State private var search = ""
     @State private var lit = false
     @State private var chip: String?
+    @State private var openKey: String?
+    @Environment(PageFrame.self) private var frame: PageFrame?
     @State private var shown = Self.firstRows
     private static let firstRows = 5
     private var accounts: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
@@ -20,7 +22,7 @@ struct ConnectionsView: View {
             if dangerousMode.value != nil {
                 Section { ConnectionsDangerousModeRow(editor: editor) }.listRowBackground(PanelsTheme.raised)
             }
-            ConnectionKeysSection()
+            ConnectionKeysSection(open: $openKey)
             addService
         }
         .scrollDismissesKeyboard(.immediately)
@@ -34,7 +36,11 @@ struct ConnectionsView: View {
             _ = await (list, mode, services)
         }
         .task(id: catalog.showsStopped && accounts.value != nil) { await lightStopped() }
-        .onDisappear { catalog.loginNotEnded = false }
+        .onDisappear {
+            catalog.loginNotEnded = false
+            // A secret does not stay in a page out of sight.
+            if let frame, frame.place != .settings { openKey = nil }
+        }
         .onChange(of: store.baseURL) { _, _ in editor.resetError(); connecting = nil }
         .sheet(item: $connecting) { ConnectSheet($0, store: store) }
     }
@@ -71,7 +77,10 @@ struct ConnectionsView: View {
             } else {
                 ConnectionPlaceholderRows(count: 4, error: accounts.error, words: "Could not load your connections.") { await accounts.refreshNow() }
             }
-        } header: { SettingsHeading("Connected") }.listRowBackground(PanelsTheme.raised)
+        } header: { SettingsHeading("Connected") } footer: {
+            Text("Sign in once, and agents on every machine can use it. Disconnect signs them all out.")
+                .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+        }.listRowBackground(PanelsTheme.raised)
     }
 
     @ViewBuilder private var addService: some View {
@@ -152,7 +161,7 @@ struct LoginNotEndedNote: View {
     var body: some View {
         if store.connectionCatalog.loginNotEnded {
             Section {
-                Text("GitHub is disconnected here, but GitHub did not confirm that the login ended. Remove \"GitHub CLI\" [on GitHub](https://github.com/settings/applications).")
+                Text("GitHub is disconnected here, but GitHub did not confirm that the login ended. Remove \"GitHub CLI\" [on GitHub](https://github.com/settings/applications). That can also sign out gh in your own terminals.")
                     .font(.subheadline).foregroundStyle(PanelsTheme.muted)
             }.listRowBackground(PanelsTheme.raised)
         }

@@ -63,8 +63,9 @@
   <div class="connections" bind:this={page}>
     <section>
       <h2>Connected</h2>
+      <p class="about">Sign in once, and agents on every machine can use it. Disconnect signs them all out.</p>
       {#if $loginNotEnded}
-        <p class="not-ended" role="alert">{$loginNotEnded.name} is disconnected here, but {$loginNotEnded.name} did not confirm that the login ended. Remove "{$loginNotEnded.login}" <a href={$loginNotEnded.page} target="_blank" rel="noreferrer">on {$loginNotEnded.name} ↗</a>.</p>
+        <p class="not-ended" role="alert">{$loginNotEnded.name} is disconnected here, but {$loginNotEnded.name} did not confirm that the login ended. Remove "{$loginNotEnded.login}" <a href={$loginNotEnded.page} target="_blank" rel="noreferrer">on {$loginNotEnded.name} ↗</a>.{#if $loginNotEnded.also}{" "}{$loginNotEnded.also}{/if}</p>
       {/if}
       {#if connections.isError && !connections.data}
         <div class="note" role="alert"><span>Could not load your connections.</span><Button disabled={connections.isFetching} onclick={() => void connections.refetch()}>Try again</Button></div>
@@ -143,7 +144,8 @@
   .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .act, .meta { font-size:var(--type-small); color:var(--tone-tertiary); }
   .empty, .note { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:42px; margin:0; padding:0 var(--space-4); font-size:var(--type-row); color:var(--tone-tertiary); }
-  .not-ended { margin:0 0 var(--space-2); padding:0 var(--space-4); font-size:var(--type-row); color:var(--tone-secondary); }
+  .about, .not-ended { margin:0 0 var(--space-2); padding:0 var(--space-4); font-size:var(--type-row); color:var(--tone-secondary); }
+  .about { color:var(--tone-tertiary); }
   .not-ended a { color:var(--tone-strong); }
   @media (max-width:720px) { .chips button { min-height:34px; } }
   @media (prefers-reduced-motion:reduce) { .results { animation:none; } .chips button { transition:none; } }

@@ -74,6 +74,8 @@ struct TicketView: View {
         .modifier(KeepsPagePlace())
         .scrollDismissesKeyboard(.interactively)
         .modifier(DecisionNoteInSight(focused: decision.noteFocused))
+        // The chat over this page edits the same note, and this page does not appear again when it closes.
+        .onChange(of: frame?.openChat == nil) { _, closed in if closed { decision.noteAttachments.reloadDraft() } }
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar { if frame?.openChat == nil { ToolbarItem(placement: .topBarTrailing) { ticketMenu } } }
         // Beside the page, the Sidebar shows the way back. A task from a Review card returns to that card.

@@ -12,7 +12,7 @@ final class ConnectionsTests: XCTestCase {
             .init(key: key, label: key, inputType: "text", required: true, secret: secret, placeholder: nil, description: nil)
         }
         return .init(service: "gmail", keyWays: [], clientFields: [field("client_id", secret: false), field("client_secret", secret: true)],
-                     returnAddress: "https://home.example/return", savedSetups: saved)
+                     returnAddress: "https://home.example/return", steps: (1...6).map { .init(text: "Step \($0)", fields: $0 == 5) }, savedSetups: saved)
     }
     /// "silent" is a home that does not answer.
     @MainActor private func run(_ request: ConnectRequest, results: [String], saved: [ConnectionSetup.Saved] = [], account: String? = nil,
@@ -24,7 +24,8 @@ final class ConnectionsTests: XCTestCase {
             result: { _ in
                 let state = await answers.next()
                 if state == "silent" { throw URLError(.timedOut) }
-                return .init(attemptId: "a1", state: state, accountId: account)
+                let words = state.split(separator: ":", maxSplits: 1).map(String.init)
+                return .init(attemptId: "a1", state: words[0], accountId: account, message: words.count > 1 ? words[1] : nil)
             },
             saveKey: { _ in throw URLError(.badServerResponse) })
         home.ways = { _ in ["github", "key"] }
@@ -60,6 +61,7 @@ final class ConnectionsTests: XCTestCase {
         // A card in Review or the sidebar can open before the list of services is here.
         let github = ConnectRequest(service: "github", name: "GitHub")
         for (results, problem) in [(["waiting", "connected"], String?.none), (["waiting", "timed_out"], ConnectRun.outOfTime), (["failed"], ConnectRun.notFinished),
+                                   (["timed_out:The code ran out."], "The code ran out."), (["not_approved"], ConnectRun.notApproved),
                                    (["waiting", "silent"], ConnectRun.outOfTime)] {
             let run = run(github, results: results)
             XCTAssertEqual(run.phase, .loading)
@@ -73,6 +75,18 @@ final class ConnectionsTests: XCTestCase {
         run.use(.key)
         await wait.value
         XCTAssertNil(run.problem); XCTAssertNotEqual(run.phase, .done)
+    }
+
+    // Risk: a person ends the logins of their own terminals and does not know it, or reads it about another service.
+    func testOnlyAGitHubCodeAsksAboutEveryMachine() {
+        let question = { (service: String, authType: String) in
+            ConnectionAccount(accountId: "a", service: service, serviceName: service, name: nil, authType: authType, permission: "changes",
+                              state: "active", stoppedAt: nil, scripts: []).disconnectQuestion
+        }
+        XCTAssertEqual(question("github", "short_code"), "Disconnect GitHub on every machine? This can also sign out gh in your own terminals.")
+        for (service, authType) in [("github", "api_key"), ("gmail", "oauth2")] {
+            XCTAssertEqual(question(service, authType), "Disconnect for every agent?")
+        }
     }
 
     private static func account(_ id: String, _ name: String, authType: String = "oauth2") -> ConnectionAccount {
@@ -173,21 +187,46 @@ final class ConnectionsTests: XCTestCase {
     @MainActor func testAGoogleSetupComesBackWithoutItsSecret() async throws {
         let first = run(gmail, results: ["not_approved"])
         await first.loadSetup()
-        first.move(to: 3)
+        first.move(to: 5)
+        XCTAssertEqual(first.step, 4); XCTAssertFalse(first.canMoveOn, "The boxes are empty")
         first.client = ["client_id": "invented-id", "client_secret": "invented-secret"]
+        XCTAssertTrue(first.canMoveOn)
+        first.move(to: 5)
+        XCTAssertEqual(first.step, 5)
         let stored = defaults.persistentDomain(forName: suite)!.values.compactMap { $0 as? Data }.map { String(decoding: $0, as: UTF8.self) }.joined()
         XCTAssertTrue(stored.contains("invented-id"))
         XCTAssertFalse(stored.contains("invented-secret"))
 
         let next = run(gmail, results: ["connected"])
         await next.loadSetup()
-        XCTAssertEqual(next.step, 3)
+        XCTAssertEqual(next.step, 4, "The person pastes the secret again")
         XCTAssertEqual(next.client, ["client_id": "invented-id"])
         XCTAssertFalse(next.canConfirm)
         next.client["client_secret"] = "invented-secret"
         await next.signIn { _ in .returned }
         XCTAssertEqual(next.phase, .done)
         XCTAssertEqual(run(gmail, results: [""]).step, 0, "A finished setup leaves nothing behind")
+    }
+
+    // The home writes the steps. One from before that sends none, and another one can send fewer than the phone remembers.
+    @MainActor func testTheStepsComeFromTheHome() async throws {
+        func opened(_ more: String) async throws -> ConnectRun {
+            let json = #"{"service":"gmail","key_ways":[],"client_fields":[],"return_address":"https://home.example/return","saved_setups":[]\#(more)}"#
+            let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
+            let setup = try decoder.decode(ConnectionSetup.self, from: Data(json.utf8))
+            GoogleSetupDraft(step: 5).save(GoogleSetupDraft.key(server: "home", service: "gmail"), in: defaults)
+            let home = ConnectRun.Home(setup: { _ in setup }, start: { _ in throw URLError(.badURL) }, result: { _ in throw URLError(.badURL) }, saveKey: { _ in throw URLError(.badURL) })
+            let run = ConnectRun(gmail, server: "home", home: home, defaults: defaults)
+            await run.loadSetup()
+            return run
+        }
+        let old = try await opened("")
+        XCTAssertEqual(old.setupProblem, "Update Regular Staff on your home first. Then connect Gmail here.")
+        let refused = try await opened(#","steps":[],"setup_problem":"Use https.""#)
+        XCTAssertEqual(refused.setupProblem, "Use https.")
+        let short = try await opened(#","steps":[{"text":"Paste **here**:","page":null,"copy":"https://home.example","after_copy":"Then go on.","fields":true,"help":null}],"setup_problem":null"#)
+        XCTAssertNil(short.setupProblem); XCTAssertEqual(short.step, 0)
+        XCTAssertEqual(short.steps, [.init(text: "Paste **here**:", copy: "https://home.example", afterCopy: "Then go on.", fields: true)])
     }
 
     func testTheListPutsKnownServicesFirst() {
@@ -282,7 +321,7 @@ final class ConnectionsTests: XCTestCase {
         let card = #"{"kind":"connection_card","card_id":"cc1","state":"pending","words":{"title":"Needs a new thing","line":"Later","detail":null,"settled":null},"delivery":null,"card":{"type":"not_yet_made","reason":{"deep":1}}}"#
         let ask = try APIClient.decoder().decode(ViewPendingAsk.self, from: Data(#"{"kind":"connection_card","card":\#(card)}"#.utf8))
         XCTAssertEqual(ask.unknownCard?.words?.title, "Needs a new thing")
-        XCTAssertEqual(ask.unknownCard?.text, "Needs a new thing\nLater")
+        XCTAssertEqual(ask.unknownCard?.shownText, "Needs a new thing\nLater")
         XCTAssertNil(ask.state)
         XCTAssertEqual(ask.unknownCard?.isConnectionAsk, false)
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase

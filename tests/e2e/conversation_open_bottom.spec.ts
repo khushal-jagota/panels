@@ -550,6 +550,18 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   await page.waitForTimeout(800);
   expect.soft(Math.abs((await fromBottom()) - left), 'scroll-during-open: the reader stays there').toBeLessThanOrEqual(2);
   await captureIfFailed(page, testInfo, errors, 'scroll-during-open');
+
+  // Risk: a group of tool lines comes back open and empty, because its lines are read only on a press.
+  errors = testInfo.errors.length;
+  const live = page.locator('[data-conversation-thread]:not([data-page-copy] *)');
+  await live.locator('[data-conversation-work-group] .cv-item-row').last().click();
+  const line = live.locator('[data-conversation-work-expanded="true"]').getByText('Read the viewport');
+  await expect(line).toBeVisible();
+  await page.evaluate((id) => { location.hash = `#/workspace/${id}`; }, long.id);
+  await dockReady(page);
+  await page.goBack();
+  await expect.soft(line, 'back-to-open-group: the opened group shows its lines').toBeVisible({ timeout: WAIT_MS });
+  await captureIfFailed(page, testInfo, errors, 'back-to-open-group');
   await page.close();
 
   errors = testInfo.errors.length;
