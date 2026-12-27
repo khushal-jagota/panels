@@ -14,7 +14,7 @@
   import { isClosedPage } from "../../lib/proposalCard/filedHtml";
   import { askOutside } from "../../lib/outsideLink.svelte";
   import { readAnswersMessage, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
-  import { hearAnswers } from "../../lib/htmlAnswersKept.svelte";
+  import { hearAnswers, placeAnswers } from "../../lib/htmlAnswersKept.svelte";
   import { markRunning, stoppedThePage } from "../../lib/proposalCard/runMark";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
@@ -234,11 +234,15 @@
     locked = answers !== null;
   });
 
+  const answersScope = () => place?.closest<HTMLElement>("[data-answers-scope]")?.dataset.answersScope;
+  // Frames of one card mount in the order of the card.
+  $effect(() => { const scope = answersScope(); if (scope) untrack(() => placeAnswers(scope, id)); });
+
   function hear(event: MessageEvent): void {
     if (!frame || event.source !== frame.contentWindow) return;
     if (answers && readAnswersMessage(event.data)) return lock();
     // Only a proposal that waits for a decision has somewhere to send answers.
-    const scope = place?.closest<HTMLElement>("[data-answers-scope]")?.dataset.answersScope;
+    const scope = answersScope();
     if (scope && hearAnswers(scope, id, name, event.data, say, closedPage !== null)) return;
     if (closedPage && event.data?.panels === "waits") return say({ panels: "page", ...closedPage });
     // A closed page ended itself, and the page around it opens it again without its scripts.

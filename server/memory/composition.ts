@@ -76,7 +76,7 @@ export function create_memory(context: MemoryContext): Memory {
     return { ...found, available_models };
   };
   const folder = new MemoryFolder(config.db_path);
-  const programs = shipped_programs(folder);
+  const programs = shipped_programs(folder, context.announce);
   const brain = new Brain({
     folder,
     gbrain_version: shipped_gbrain_version(),

@@ -1,7 +1,9 @@
 // The finished package with its memory, in one new folder of its own. Invented text only.
 // It starts the real server of the package with private folders, and uses the memory with the pass of a
 // Worker. It installs nothing, opens no window, and uses free ports. It stops only what it starts.
-// Use: <package>/node/bin/node package-proof.ts <package> <new work folder> [path of a signed-in claude]
+// The packed programs of this system come from the given file, over HTTP on this computer.
+// Use: <package>/node/bin/node package-proof.ts <package> <new work folder> <packed programs> [path of a signed-in claude]
+import { createHash } from 'node:crypto';
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
   closeSync,
@@ -15,12 +17,15 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer as create_http_server } from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
-const [app, work, claude] = [
+import { pathToFileURL } from 'node:url';
+const [app, work, packed_programs, claude] = [
   realpathSync(process.argv[2]!),
   resolve(process.argv[3]!),
-  process.argv[4],
+  readFileSync(process.argv[4]!),
+  process.argv[5],
 ];
 if (existsSync(work)) throw new Error('The work folder must not exist.');
 mkdirSync(work, { recursive: true });
@@ -61,6 +66,37 @@ console.log(
     : '',
 );
 
+const RELEASE = JSON.parse(readFileSync(join(app, 'server/memory/release.json'), 'utf8')).programs;
+const PUBLIC_FILE = RELEASE.files[`${process.platform}-${process.arch}`];
+const one_byte_changed = Buffer.from(packed_programs);
+one_byte_changed[one_byte_changed.length >> 1]! ^= 1;
+let sends = one_byte_changed;
+let loses_the_line = false;
+/** The first byte of each request. */
+const requests: number[] = [];
+const files = create_http_server((request, response) => {
+  const from = Number(/^bytes=(\d+)-$/.exec(request.headers.range ?? '')?.[1] ?? 0);
+  requests.push(from);
+  response.writeHead(from ? 206 : 200, {
+    'content-length': sends.length - from,
+    ...(from && { 'content-range': `bytes ${from}-${sends.length - 1}/${sends.length}` }),
+  });
+  if (!loses_the_line) return void response.end(sends.subarray(from));
+  loses_the_line = false;
+  response.write(sends.subarray(0, sends.length >> 1), () => response.destroy());
+}).listen(0, '127.0.0.1');
+await new Promise((r) => files.once('listening', r));
+/** The package stays as it is. Only this one address goes to this computer. */
+const own_answer = join(work, 'own-answer.mjs');
+writeFileSync(
+  own_answer,
+  `const real = globalThis.fetch;
+globalThis.fetch = (address, init) =>
+  real(String(address) === ${JSON.stringify(`${RELEASE.address}/${PUBLIC_FILE.name}`)}
+    ? 'http://127.0.0.1:${(files.address() as AddressInfo).port}/' : address, init);
+`,
+);
+
 interface Home {
   readonly root: string;
   readonly memory: string;
@@ -92,6 +128,7 @@ const environment = ({ root }: Home, port: number) => ({
   OPENAI_API_KEY: 'false-key',
   PLAN_APP_ROOT: app,
   PLAN_SHOW_SELF_IMPROVING_STAFF: '1',
+  NODE_OPTIONS: `--import=${pathToFileURL(own_answer)}`,
   PLAN_CONFIG_PATH: join(root, 'config.yaml'),
   PLAN_DB_PATH: database_of({ root } as Home),
   PLAN_PORT: String(port),
@@ -445,7 +482,54 @@ writeFileSync(join(m.memory, 'choices.json'), JSON.stringify(choices));
 await start(m);
 const programs = () =>
   existsSync(join(m.memory, 'programs')) ? readdirSync(join(m.memory, 'programs')) : [];
-const was_cut_off = await until(() => programs().includes('.unfinished'), 30, 1);
+const packed_folder = join(m.memory, 'packed-programs');
+const packed = () => (existsSync(packed_folder) ? readdirSync(packed_folder) : []);
+/** The file is gone, nothing of it was unpacked or started, and the memory says why it is off. */
+const refused = async (asked: number) => {
+  const { activity, problem } = await view(m);
+  const seen = {
+    ...{ activity, problem: problem?.kind, packed: packed(), unpacked: programs() },
+    ...{ started: left(), requests: requests.length },
+  };
+  const ok =
+    activity === 'off' &&
+    problem?.kind === 'programs_are_damaged' &&
+    [packed(), programs(), left()].every((all) => all.length === 0) &&
+    requests.length === asked;
+  return [ok, seen] as const;
+};
+const is_damaged = async () => (await view(m)).problem?.kind === 'programs_are_damaged';
+const is_the_file = (file: Buffer) =>
+  createHash('sha256').update(file).digest('hex') === PUBLIC_FILE.sha256;
+note(
+  'The given file is the one that the package names, and one byte of its copy differs',
+  is_the_file(packed_programs) &&
+    !is_the_file(one_byte_changed) &&
+    one_byte_changed.length === PUBLIC_FILE.bytes,
+  `${PUBLIC_FILE.bytes} bytes`,
+);
+await until(is_damaged, 60);
+note(
+  'A download with one changed byte is deleted, and nothing of it starts',
+  ...(await refused(1)),
+);
+// The home looks each minute if the memory can start.
+await new Promise((r) => setTimeout(r, 65_000));
+note('No new download starts by itself', ...(await refused(1)));
+mkdirSync(packed_folder, { recursive: true });
+writeFileSync(join(packed_folder, `${PUBLIC_FILE.sha256}.tar.zst`), one_byte_changed);
+await send(m, 'POST', '/memory/try-again');
+await until(async () => packed().length === 0 && (await is_damaged()), 60);
+note('The same for a file that changed on the disk later', ...(await refused(1)));
+sends = packed_programs;
+loses_the_line = true;
+await send(m, 'POST', '/memory/try-again');
+const was_cut_off = await until(() => programs().includes('.unfinished'), 60, 1);
+note(
+  '"Try again" downloads it, and goes on after a lost line',
+  requests.length === 3 && requests[1] === 0 && requests[2]! > 0,
+  requests,
+);
 m.server!.kill('SIGKILL');
 note(
   'A sudden stop in the middle of the unpacking',

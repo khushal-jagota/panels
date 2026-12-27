@@ -3,7 +3,7 @@
    * It keeps the draft's files under `draftKey`, so a reply keeps its uploads when its card is
    * drawn again.
    */
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import Composer from "./Composer.svelte";
   import type { ComposerAttachment } from "./composer/attachments";
   import { byteSizeText } from "../../lib/byteSize";
@@ -34,6 +34,7 @@
     attachmentUnavailable,
     attachmentDisabled = false,
     attachmentsHidden = false,
+    beforeAttachments,
     voice,
     send
   }: {
@@ -56,6 +57,7 @@
     attachmentUnavailable?: string;
     attachmentDisabled?: boolean;
     attachmentsHidden?: boolean;
+    beforeAttachments?: Snippet;
     voice?: {
       state: VoiceCaptureState;
       available: boolean;
@@ -142,6 +144,7 @@
   {sentAttachmentNames}
   {held}
   attachments={uploads}
+  {beforeAttachments}
   attachmentProgress={uploadProgress}
   attachmentsDisabled={attachmentDisabled || attachmentsHidden}
   addHidden={Boolean(attachmentUnavailable) || attachmentsHidden}
