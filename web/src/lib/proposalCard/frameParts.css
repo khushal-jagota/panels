@@ -11,6 +11,13 @@ button {
   font-weight: var(--weight-button);
   transition: var(--key-motion);
 }
+p:has(> button + button) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: none;
+}
 button.quiet {
   background: none;
   color: var(--tone-secondary);
@@ -94,7 +101,7 @@ form[data-answers] button[name]:has(> b):has(> small) {
   line-height: 20px;
   text-align: left;
 }
-form[data-answers] button[name]:has(> b):has(> small) + button {
+form[data-answers] button[name]:has(> b):has(> small) + button:not(p > *) {
   margin-top: 8px;
 }
 form[data-answers] button[name]:has(> small) > b {
@@ -194,6 +201,9 @@ textarea {
   display: block;
   width: 100%;
 }
+p:has(> :is(input, textarea, progress, meter), > label > :is(input, textarea)) {
+  max-width: none;
+}
 textarea {
   min-height: 64px;
   resize: vertical;
@@ -212,9 +222,9 @@ select:not([multiple], [size]) {
     linear-gradient(to top right, transparent calc(50% - 0.8px), var(--quiet) calc(50% - 0.6px) calc(50% + 0.6px), transparent calc(50% + 0.8px)),
     linear-gradient(to top left, transparent calc(50% - 0.8px), var(--quiet) calc(50% - 0.6px) calc(50% + 0.6px), transparent calc(50% + 0.8px));
   background-position:
-    right 15px center,
-    right 10.5px center;
-  background-size: 5px 5px;
+    right 14.5px center,
+    right 11.5px center;
+  background-size: 3.5px 3.5px;
   background-repeat: no-repeat;
 }
 :is(input, textarea)::placeholder {

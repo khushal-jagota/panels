@@ -24,7 +24,7 @@ export function count_range(
 
 /** The parts that the sealed frame draws (`web/src/lib/proposalCard/frameParts.css`). */
 export const BASIC_PARTS = `Plain HTML already has the look of Regular Staff, in light and dark. Write these plain, and choose no colour, size or edge for them:
-- Buttons: <button>, class="main" for the one main thing, class="quiet" for a small one, class="danger" for one that deletes. disabled is off. aria-busy="true" shows that it works. aria-pressed on a row of buttons switches a view.
+- Buttons: <button>, class="main" for the one main thing, class="quiet" for a small one, class="danger" for one that deletes. disabled is off. aria-busy="true" shows that it works. aria-pressed on a row of buttons switches a view. Put a row of buttons in a <p>.
 - Fields: <label>Name <input></label>, textarea, select, checkbox, radio, <input type="checkbox" role="switch">, <input type="range">. For a wrong value: aria-invalid="true", with a <small> after it that says why.
 - A fold that opens into a card: <details><summary>Costs <small>3 lines</small></summary>...</details>.
 - Also h1 to h4, p, small, a, lists, table, progress, meter, blockquote, code, pre, kbd, mark, fieldset. class="n" on th and td is a column of numbers.
