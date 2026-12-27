@@ -51,8 +51,12 @@
   // A count arrives before its rows: a window asks for rows only once it knows it has some.
   const answered = (window: ViewWindow | undefined) => window !== undefined && (window.total === 0 || window.request.limit > 0);
   const isLong = (window: ViewWindow | undefined) => (window?.total ?? 0) > LIST_WINDOW_ROWS;
-  // A long group shows a part of the server's order, so it keeps that order.
-  const folder = (window: ViewWindow | undefined) => ({ tickets: window?.request.child_filter === "done" || isLong(window) ? windowRows(window) : windowRows(window).sort(workItemTicketOrder), total: window?.total ?? 0, window });
+  // A group that only waits for the row of a new Worker is not in part. Its shape must not change for that moment.
+  const isInPart = (window: ViewWindow | undefined) => window !== undefined && answered(window) && window.members.length < window.total
+    && (window.first_position > 0 || window.members.length < window.request.limit || navigation?.owner.isCut(window.request) === true);
+  const scrolls = (window: ViewWindow | undefined) => isLong(window) || isInPart(window);
+  // A group that scrolls shows a part of the server's order, so it keeps that order.
+  const folder = (window: ViewWindow | undefined) => ({ tickets: window?.request.child_filter === "done" || scrolls(window) ? windowRows(window) : windowRows(window).sort(workItemTicketOrder), total: window?.total ?? 0, window });
   let groups = $derived(ticketsCardGroups<WorkItemTicketFacts, ViewWindow>(
     groupWindows.map(({ key, window }) => ({ key, ...folder(window) })), folder(backlogWindow), folder(doneWindow)));
   let countsKnown = $derived(backlogWindow !== undefined && doneWindow !== undefined
@@ -68,6 +72,15 @@
     ["done", ticketsCardWindow(owner, "done", doneWindow?.total ?? 0, isShown("done"), starts.done)] as const,
   ]));
   $effect(() => { navigation?.owner.setDemand(demand, { windows: [...requests.values()] }); });
+  // When the whole group fits again, it starts at its first row.
+  const given: Record<string, number> = {};
+  $effect(() => {
+    for (const { key, window } of groups) {
+      const limit = window?.request.limit ?? 0;
+      if (window && limit > (given[key] ?? limit) && limit >= window.total) starts[key] = 0;
+      given[key] = limit;
+    }
+  });
   // The card now asks for its own windows, so the ones read ahead for its page can go.
   $effect(() => { releasePageAhead(navigation); });
   onDestroy(() => navigation?.owner.setDemand(demand, undefined));
@@ -120,7 +133,7 @@
             <span class="page-meta" data-group-count>{group.total}</span>
           </button>
           <div class="page-fold" class:open inert={!open} id={`tickets-${scope}-${group.key}`} use:fold={{ open, onclosed: () => { closing[group.key] = false; starts[group.key] = 0; } }}>
-            {#if isLong(group.window) && isShown(group.key)}
+            {#if scrolls(group.window) && isShown(group.key)}
               <LongList class="group-body group-area" aria-label={group.label} role="group" rows={group.tickets} first={group.window?.first_position ?? 0} total={group.total}
                 limit={LIST_WINDOW_ROWS} answered={group.window?.request.start ?? 0} rowHeight={TICKET_ROW_HEIGHT} failed={navigation?.selectors.unavailable}
                 key={(ticket) => ticket.id} row={ticketRow} ask={(start) => ask(group, start)} onretry={() => navigation?.retry()} />

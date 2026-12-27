@@ -10,6 +10,8 @@ import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts';
 import { forgetKeptConversation, keepConversation, keptConversation } from './keptConversations';
 export const READER_ITEMS = 300;
 export const READER_BODY_BYTES = 512 * 1024;
+// The phone has the same limit: `pagesAtOnce` in ConversationModel.swift.
+const QUIET_PAGES_AT_ONCE = 3;
 const timeline: ViewHistoryScope = { kind: 'timeline', key: null };
 const byteSizes = new WeakMap<ConversationViewItem, number>();
 function scopeKey(scope: ViewHistoryScope): string { return `${scope.kind}:${scope.key ?? ''}`; }
@@ -48,6 +50,15 @@ export class ConversationViewReader {
     private newestReadWitness: ConversationViewItem | null | undefined = undefined;
     /** The way in which the timeline could not load more, until it can. */
     failedHistory = $state<'older' | 'newer' | null>(null);
+    /**
+     * Quiet turns share one line, so a page of them fills no space. These are the pages in a row
+     * that added only quiet turns; at the limit, the chat waits for the User to move.
+     */
+    private quietPages = $state.raw({ older: 0, newer: 0 });
+    waitsForMove(direction: 'older' | 'newer'): boolean { return this.quietPages[direction] >= QUIET_PAGES_AT_ONCE; }
+    readOn(direction: 'older' | 'newer'): void {
+        if (this.waitsForMove(direction)) this.quietPages = { ...this.quietPages, [direction]: 0 };
+    }
     trouble = $state(false);
     loading = $state(false);
     restoring = $state(false);
@@ -692,7 +703,12 @@ export class ConversationViewReader {
                 if (!active()) return false;
                 if (!sameScope(page.scope, scope)) throw new Error('Conversation view scope changed');
                 this.accept(page, replace || cursor === null, direction);
-                if (scope.kind === 'timeline') this.failedHistory = null;
+                if (scope.kind === 'timeline') {
+                    this.failedHistory = null;
+                    const quiet = this.lens !== 'full' && page.items.every(item => item.kind === 'turn');
+                    this.quietPages = replace || cursor === null ? { older: 0, newer: 0 }
+                        : { ...this.quietPages, [direction]: quiet ? this.quietPages[direction] + 1 : 0 };
+                }
                 this.failedPageReads.delete(failureKey);
                 this.updateTrouble();
                 this.acquireReadWitness(page, readCheckpoint, cursor === null);

@@ -53,6 +53,7 @@ const LOGIN_NAMES = [
 /** What keeps an added account apart from the first one, beside its folder. */
 const ONLY_ADDED: Record<string, RegExp[]> = {
   factory_droid: [/^FACTORY_DISABLE_KEYRING=1$/m],
+  hermes_agent: [/^HERMES_DISABLE_LAZY_INSTALLS=1$/m, /^  adopt_external_logins: false$/m],
   oh_my_pi: [/^OMP_AUTH_ENCRYPT=0$/m, /^HOME=.+agent-accounts\/oh_my_pi\/acc_\w+\/home$/m],
 };
 
@@ -69,7 +70,7 @@ async function check(driver: LoadedExecutorDriver) {
   writeFileSync(
     executable,
     `#!/bin/sh
-{ env; echo "argv $*"; cat "$HERMES_HOME/auth.json"; } 2>/dev/null > "${calls}/$$"
+{ env; echo "argv $*"; cat "$HERMES_HOME/config.yaml" "$HERMES_HOME/auth.json"; } 2>/dev/null > "${calls}/$$"
 [ "$1" = --version ] && echo "${version}" && exit 0
 exit 1
 `,
@@ -209,6 +210,8 @@ process.exit(1);`,
   mkdirSync(join(person, 'agent'), { recursive: true });
   for (const file of ['.env', 'agent/agent.db', 'settings'])
     writeFileSync(join(person, file), 'of the person');
+  for (const part of ['installs', 'tools'])
+    mkdirSync(join(root, '.hermes', part), { recursive: true });
   try {
     for (const account_id of ACCOUNTS) {
       const folder = join(executor_root, 'agent-accounts', instance_id, account_id);

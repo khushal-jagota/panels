@@ -42,6 +42,11 @@ export interface DriverManifest {
   /** Absent: the program has no modes here, and it can ask. */
   readonly access?: DriverAccess;
   readonly launcher_environment_names: readonly string[];
+  /**
+   * Settings that every conversation starts with, whichever agent it runs, because each agent can
+   * also start this program from its shell.
+   */
+  readonly conversation_environment?: Readonly<Record<string, string>>;
   /** Variables with these prefixes are the driver's own and never stored per environment. */
   readonly reserved_environment_prefixes?: readonly string[];
   /** The oldest CLI that has a native feature Panels consumes. No floor: no check. */

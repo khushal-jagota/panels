@@ -1277,7 +1277,7 @@ struct ConversationTailWaits {
 
     func applyHeldChange(_ result: ConversationHeldChange, senderID: String) {
         if result.discarded == true || result.fate == "suppressed" { leaveQueue(senderID) }
-        if result.discarded == true { setNote(senderID, ConversationItemPresentation.discardedNote) }
+        if result.discarded == true { discardedLater(senderID) }
         else if result.fate == "suppressed", !outgoing.contains(where: { $0.id == senderID }) {
             composer.sendError = ConversationDelivery.suppressedNote(result.reason)
         } else if let fate = result.fate {
@@ -1686,7 +1686,7 @@ struct ConversationTailWaits {
                 refusedLater(senderID, note: ConversationDelivery.refusalNote(body?.reason, detail: body?.refusalDetail),
                     savedSessionMissing: body?.savedSessionMissing == true)
             case "prompt_uncertain": uncertainLater(senderID)
-            case "prompt_discarded": setNote(senderID, ConversationItemPresentation.discardedNote)
+            case "prompt_discarded": discardedLater(senderID)
             default: break
             }
         }
@@ -1713,7 +1713,7 @@ struct ConversationTailWaits {
             switch receipt.fate {
             case "prompt_uncertain": uncertainLater(receipt.senderMessageId)
             case "prompt_refused": refusedLater(receipt.senderMessageId, note: "Not delivered")
-            case "prompt_discarded": setNote(receipt.senderMessageId, ConversationItemPresentation.discardedNote)
+            case "prompt_discarded": discardedLater(receipt.senderMessageId)
             default: break
             }
         }
@@ -1734,6 +1734,14 @@ struct ConversationTailWaits {
         let reopened = (try? store.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true
         let marked = savedSessionMissing && (try? store.outgoing.markSavedSessionMissing(server: server, id: senderID, note: note)) == true
         if reopened || marked { syncOutbox() }
+    }
+    private func discardedLater(_ senderID: String) {
+        setNote(senderID, ConversationItemPresentation.discardedNote)
+        guard let api = composer.persistenceAPI else { return }
+        let server = LocalStore.server(api.baseURL)
+        guard (try? store.outgoing.summary(server: server, id: senderID))?.answersPage != nil else { return }
+        try? store.outgoing.reopenPage(server: server, id: senderID)
+        pages.readSent(server: server, conversationID: conversationID, store: store)
     }
     private func uncertainLater(_ senderID: String) {
         guard let api = composer.persistenceAPI, let saved = outgoing.first(where: { $0.id == senderID })?.saved,

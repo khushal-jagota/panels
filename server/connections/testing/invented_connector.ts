@@ -1,16 +1,14 @@
-/** Stands in for the connector in tests and in a test copy. It opens no connection. */
-import { copyFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+/** Stands in for the connector in tests. It opens no connection. */
 import type { Connector, ConnectorSettings } from '../connector/process.ts';
 
-export type ConnectorAnswer = Awaited<ReturnType<Connector['call']>>;
-export interface InventedAction {
+type ConnectorAnswer = Awaited<ReturnType<Connector['call']>>;
+interface InventedAction {
   readonly name: string;
   readonly operationType: string;
   readonly description: string;
   readonly inputSchema: object;
 }
-export const answer_of = (value: unknown): ConnectorAnswer => ({
+const answer_of = (value: unknown): ConnectorAnswer => ({
   ...{ status: 200, refusal: null, unanswered: false },
   body: JSON.stringify({ success: true, data: value }),
 });
@@ -40,7 +38,6 @@ export class InventedConnector implements Connector {
   /** Runs one time, after the connector made the list of its logins and before the home gets it. */
   after_list: (() => Promise<unknown>) | null = null;
   private made = 0;
-  private files = 0;
   private key: string | null = null;
   readonly settings: () => ConnectorSettings;
   constructor(settings: () => ConnectorSettings) {
@@ -52,7 +49,7 @@ export class InventedConnector implements Connector {
   async rest() {
     await this.stop();
   }
-  protected actions(): readonly InventedAction[] {
+  private actions(): readonly InventedAction[] {
     return [
       ['list_notes', 'read'],
       ['list_conversations', 'read'],
@@ -60,17 +57,16 @@ export class InventedConnector implements Connector {
       ['unlabelled', 'destructive'],
     ].map(([name, operationType]) => ({
       ...{ name: name!, operationType: operationType!, description: name! },
-      // Rules that refuse each input. They come from an outside server, so the home must not use them.
-      inputSchema: { type: 'object', not: {} },
+      inputSchema: { type: 'object' },
     }));
   }
   /** What the service answers to an action that it does. */
-  protected async done(path: string, input: Record<string, unknown>): Promise<ConnectorAnswer> {
+  private async done(path: string, input: Record<string, unknown>): Promise<ConnectorAnswer> {
     return answer_of({ done: path, sent: input });
   }
   async call(
     _origin: string | null,
-    { method, path, headers, body, file }: Parameters<Connector['call']>[1],
+    { method, path, headers, body }: Parameters<Connector['call']>[1],
   ): Promise<ConnectorAnswer> {
     this.key ??= this.settings().encryption_key;
     const sent = body === null ? {} : JSON.parse(body);
@@ -87,13 +83,6 @@ export class InventedConnector implements Connector {
       path.startsWith('/v1/')
         ? answer_of(value)
         : { ...answer_of(null), body: JSON.stringify(value) };
-    if (path === '/api/files') {
-      const folder = join(this.settings().directory, 'files');
-      const fileId = String(++this.files).padStart(32, '0');
-      mkdirSync(folder, { recursive: true });
-      copyFileSync(file!.path, join(folder, fileId));
-      return data({ fileId });
-    }
     if (path.startsWith('/api/oauth/configs/')) {
       this.client = sent.clientId;
       return data({});

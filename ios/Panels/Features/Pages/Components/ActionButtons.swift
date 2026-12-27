@@ -21,7 +21,12 @@ struct ActionButtons: View {
                 Haptics.play(.success)
                 AccessibilityNotification.Announcement("\(answer.done): \(answer.what)").post()
             }
-            .onChange(of: presses.box?.step) { _, step in if case .failed = step { Haptics.play(.error) } }
+            .onChange(of: presses.box?.step) { _, step in
+                switch step {
+                case .failed, .changed: Haptics.play(.error)
+                default: break
+                }
+            }
     }
 
     private func connect() {
@@ -49,7 +54,7 @@ struct ActionButtons: View {
                 .accessibilityLabel(Text(verbatim: action.label))
                 .accessibilityValue(answer?.done ?? (runs ? "Working" : ""))
                 .accessibilityIdentifier("action-button-\(action.name)")
-                .popover(isPresented: presses.opens { $0.action == action && !$0.place.isDrawn }, arrowEdge: .top) { ActionBox(presses: presses) }
+                .popover(isPresented: presses.opens { $0.action.name == action.name && !$0.place.isDrawn }, arrowEdge: .top) { ActionBox(presses: presses) }
             }
         }
     }
@@ -129,6 +134,11 @@ private struct ActionBox: View {
             HStack(spacing: 12) {
                 Text(reason).foregroundStyle(PanelsTheme.error).modifier(BoxWords())
                 Button("Try again") { presses.go("") }.buttonStyle(ActionButtonStyle()).fixedSize()
+            }
+        case .changed(let reason, let said):
+            VStack(alignment: .leading, spacing: 8) {
+                Text(reason).foregroundStyle(PanelsTheme.error).modifier(BoxWords())
+                if !said.isEmpty { Text(verbatim: said).textSelection(.enabled).modifier(BoxWords()).accessibilityIdentifier("action-kept-answer") }
             }
         case .asks, .runs:
             let runs = box.step == .runs
