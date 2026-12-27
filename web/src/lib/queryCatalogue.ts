@@ -120,7 +120,7 @@ export const queries = {
   memory: () => ({...jsonQuery<import("./memory/memory").MemoryView>(["memory"], "/api/memory"), retry: false}),
   claims: () => ({...jsonQuery<import("./memory/memory").ClaimsView>(["claims"], "/api/memory/claims"), retry: false}),
   lessonsNotUsed: () => jsonQuery<{ lessons: readonly import("../../../server/memory/contracts").LessonNotUsed[] }>(["memory", "not-used"], "/api/memory/learning/not-used"),
-  workingTexts: () => jsonQuery<{ texts: readonly import("../../../server/memory/contracts").WorkingText[] }>(["memory", "working-texts"], "/api/memory/working-texts"),
+  workingText: () => jsonQuery<import("../../../server/memory/contracts").WorkingText>(["memory", "working-text"], "/api/memory/working-text"),
   memorySources: () => jsonQuery<import("../../../server/memory_sources/contracts").MemorySourcesView>(["memory-sources"], "/api/memory/sources"),
   memoryTokens: () => ({...jsonQuery<import("./memory/memory").MemoryTokensView>(["memory-tokens"], "/api/memory/tokens"), retry: false}),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),

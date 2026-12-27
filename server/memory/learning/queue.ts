@@ -8,21 +8,11 @@ import type { OwnWords } from './contracts.ts';
  * - version: a new version of the guidance of a stage. An edit of the User becomes a note.
  * - guidance: the guidance of a stage, on the day after its lessons changed.
  * - advice: the model and effort for a Worker type, on the day after a remark about it.
- * - working_text: how the User wants to be worked with, for all or for one Manager, on the day after
- *   a remark about it.
  * - join and remove: the skill of GBrain for idea pages, each week and each month.
  * - day_end: finds what a new day brings.
  */
 export type WorkKind =
-  | 'ticket'
-  | 'day'
-  | 'version'
-  | 'guidance'
-  | 'advice'
-  | 'working_text'
-  | 'join'
-  | 'remove'
-  | 'day_end';
+  'ticket' | 'day' | 'version' | 'guidance' | 'advice' | 'join' | 'remove' | 'day_end';
 export interface QueuedWork {
   readonly kind: WorkKind;
   readonly subject_id: string;

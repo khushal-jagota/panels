@@ -106,7 +106,6 @@ import { waiting_claims_step } from './ts_20270218_waiting_claims.ts';
 import { phone_message_keys_step } from './ts_20270219_phone_message_keys.ts';
 import { message_pages_step } from './ts_20270220_message_pages.ts';
 import { lessons_not_used_step } from './ts_20270220_lessons_not_used.ts';
-import { working_texts_step } from './ts_20270222_working_texts.ts';
 import { manager_frames_step } from './ts_20270221_manager_frames.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
@@ -286,7 +285,6 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   manager_frames_step,
   agent_access_step,
   command_approvals_step,
-  working_texts_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

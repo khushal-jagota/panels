@@ -98,7 +98,7 @@ type ChoicesBody = Parameters<MemoryService['change']>[0] & {
 export function create_memory_routes({
   front: memory,
   learning,
-  working_texts,
+  working_text,
 }: Memory): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     const caller = (request: FastifyRequest) => services.identity(request).principal;
@@ -134,20 +134,15 @@ export function create_memory_routes({
       only_the_user(request);
       return { lessons: learning.not_used() };
     });
-    app.get('/memory/working-texts', (request) => {
+    app.get('/memory/working-text', (request) => {
       only_the_user(request);
-      return { texts: working_texts.list() };
+      return working_text.read();
     });
-    app.put(
-      '/memory/working-texts/:whose',
-      { schema: { body: WORKING_TEXT_SCHEMA } },
-      (request) => {
-        only_the_user(request);
-        const { whose } = request.params as { whose: string };
-        working_texts.change(whose, request.body as WorkingTextChange);
-        return { texts: working_texts.list() };
-      },
-    );
+    app.put('/memory/working-text', { schema: { body: WORKING_TEXT_SCHEMA } }, (request) => {
+      only_the_user(request);
+      working_text.change(request.body as WorkingTextChange);
+      return working_text.read();
+    });
     app.post('/memory/allow-removal', async (request) => {
       only_the_user(request);
       learning.allow_removal();

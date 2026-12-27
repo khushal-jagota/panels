@@ -1063,13 +1063,6 @@ const assertions: Record<string, UpgradeAssertion> = {
       })),
     };
   },
-  ts_20270222_working_texts() {
-    // Nobody learned a text before the update.
-    return {
-      read: (sql) => sql.get('SELECT count(*) AS texts FROM working_texts'),
-      expected: { texts: 0 },
-    };
-  },
   ts_20270218_waiting_claims() {
     // The switch is off after the update, so no claim waits.
     return {

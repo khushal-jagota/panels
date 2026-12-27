@@ -7,7 +7,6 @@ import { TIMELINE } from './page_parts.ts';
 const LIST_SIZE = 100;
 /** The weekly join keeps a copy of each page that went into another one here, with its old type. */
 export const IS_JOINED = '/_merged/';
-export const PAGES_OF_MANAGERS = 'taste/managers/';
 const GUIDING_FOLDERS = ['lessons/', 'taste/', 'guidance/', 'worker-types/'];
 const READS_AT_ONCE = 8;
 const PENDING_ASKS = 10;
@@ -52,7 +51,7 @@ export class LearnedPages {
     const page = JSON.parse(text) as { content: string; revision: string };
     return { ...page, content: page.content.replace(FENCE, '$2') };
   }
-  /** The newest first, without the copies that the weekly join keeps. The taste for one Manager comes only from its own folder. */
+  /** The newest first, without the copies that the weekly join keeps. */
   async list(type: PageType, folder: string, changed_after?: number): Promise<string[]> {
     const slugs = await this.#slugs({
       type,
@@ -61,11 +60,7 @@ export class LearnedPages {
         ? {}
         : { updated_after: new Date(changed_after * 1000).toISOString() }),
     });
-    return slugs.filter(
-      (slug) =>
-        !slug.includes(IS_JOINED) &&
-        (folder.startsWith(PAGES_OF_MANAGERS) || !slug.startsWith(PAGES_OF_MANAGERS)),
-    );
+    return slugs.filter((slug) => !slug.includes(IS_JOINED));
   }
   async #slugs(filter: Readonly<Record<string, string>>): Promise<string[]> {
     const slugs: string[] = [];

@@ -326,7 +326,6 @@ export interface ChosenModels {
   readonly small_model_takes_facts: boolean;
 }
 
-/** One saved text about how the User wants an agent to work with them. */
 export interface WorkingTextVersion {
   readonly version: number;
   readonly saved_at: number;
@@ -340,12 +339,8 @@ export interface WaitingWorkingText {
   /** Why the memory wrote it, or why it did not go into use. */
   readonly reason: string;
 }
-/** The text for The Boss and all Managers, or the part for one of them. */
+/** How the User wants The Boss and all Managers to work with them. */
 export interface WorkingText {
-  /** The ID of a Manager or of The Boss, or `everyone`. */
-  readonly whose: string;
-  /** Null for everyone. */
-  readonly name: string | null;
   /** In use now. Empty when there is none. */
   readonly text: string;
   readonly locked: boolean;

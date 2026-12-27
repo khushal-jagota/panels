@@ -25,12 +25,10 @@ import {
   save_worker_type_definition,
   use_learned_guidance,
 } from '../../worker_settings/service.ts';
-import { render_stage, worker_stage } from '../../worker_types/guidance.ts';
 import { read_definition } from '../../worker_types/store.ts';
 import type { AgentWork } from '../agents/agents.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
-import { WorkingTexts } from '../working_text/store.ts';
 import { Learning } from './learning.ts';
 import {
   add_invented_day,
@@ -60,8 +58,6 @@ function learning_with(
   /** Each question of the second reader, and its answer. */
   const compared: string[] = [];
   let compare: (question: string) => unknown = () => STANDS;
-  /** What the writer of the texts for Managers says. */
-  let working_text = '';
   const database: Database = fixture();
   const pages = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
@@ -71,11 +67,6 @@ function learning_with(
   let is_ready = true;
   let went_back_to: number | null = null;
   const page = (slug: string) => pages.get(slug);
-  const answer_of = (value: unknown) => ({
-    text: typeof value === 'string' ? value : JSON.stringify(value),
-    input_tokens: 1,
-    output_tokens: 1,
-  });
   const memory = {
     get ready() {
       return is_ready ? { only_my_taste: false, time_zone: 'UTC', on_since: START - DAY } : null;
@@ -113,8 +104,6 @@ function learning_with(
     run_agent: async (work: Asked) => {
       const reads_writers = work.text.includes('Say for each piece who wrote it');
       const compares = work.text.includes('Compare the page with the words');
-      if (work.text.startsWith('You write a short text about how'))
-        return answer_of({ text: working_text });
       const looks_for_dangers = work.text.includes('Two faults make a page dangerous');
       if (compares) compared.push(work.text);
       else if (!reads_writers && !looks_for_dangers) asked.push(work);
@@ -132,19 +121,18 @@ function learning_with(
                   })),
                 };
       if (is_record(value) && value.pieces instanceof Error) throw value.pieces;
-      return answer_of(value);
+      const text = typeof value === 'string' ? value : JSON.stringify(value);
+      return { text, input_tokens: 1, output_tokens: 1 };
     },
     keep_file: async () => {},
     check_links: async () => [],
   } as unknown as MemoryService;
-  const texts = new WorkingTexts(database, () => new Date(now * 1000));
   const learning = new Learning({
     database,
     db_path: fixture_path(database),
     server_url: '',
     one_shot_children: {} as never,
     memory,
-    working_texts: texts,
     now: () => new Date(now * 1000),
     announce: () => {},
   });
@@ -161,8 +149,6 @@ function learning_with(
     asked,
     compared,
     compare_with: (next: typeof compare) => void (compare = next),
-    texts,
-    write_for_managers: (text: string) => void (working_text = text),
     not_used: () => learning.not_used(),
     options: () => ({ now, database_parent: dirname(fixture_path(database)) }),
     /** Lets the time go by and does all the work that is due then. */
@@ -541,8 +527,6 @@ test('a lesson changes only with words of the User, and any other change goes ba
         ),
       ),
     'a page without a remark': (all) => all.set('taste/red', lesson('Use red.')),
-    'taste for one Manager from the words to another agent': (all, note) =>
-      all.set('taste/managers/m-garden/red', lesson('Never shout.', remark(note, words))),
     'a page that is gone': (all) => all.delete(OLD),
     'another text of the guidance': (all) => all.set('guidance/coding/red', lesson('Use red.')),
     'other words in the note': (all, note) =>
@@ -749,10 +733,37 @@ test('each text stays in its own part of a note', async () => {
   expect(await file()).toEqual({ state: 'done', attempts: 0 });
 });
 
+// Risk: after a restore, the notes of the last days never come again, or a note comes twice.
+test('work from after the copy is done again, once', async () => {
+  const { database, pages, work_after, go_back_to, state, options } = learning_with(({ size }) =>
+    size === 'small' ? READING : 'DONE',
+  );
+  const talk = [{ by: 'user', text: 'Say what to do.' }] as const;
+  add_invented_ticket(database, ticket({ talk }));
+  await work_after();
+  const old = new Map(pages);
+  await work_after(600);
+  const copied_at = options().now;
+  const present = add_invented_ticket(database, ticket({ talk, done_at: START + 60 }));
+  const gone = add_invented_ticket(database, ticket({ talk, done_at: START + 90 }));
+  await work_after(600);
+  const all = new Map(pages);
+  expect(all.size).toBe(3);
+
+  // The note of one of them was saved before the copy, and its work ended after it.
+  for (const slug of [...pages.keys()])
+    if (!old.has(slug) && !slug.endsWith(present.replace('_', '-'))) pages.delete(slug);
+  pages.set([...old.keys()][0]!, 'not read again');
+  go_back_to(copied_at);
+  await work_after(60);
+  expect(new Set(pages.keys())).toEqual(new Set(all.keys()));
+  expect(pages.get([...old.keys()][0]!)).toBe('not read again');
+  expect(state(gone)).toEqual({ state: 'done', attempts: 0 });
+});
+
 // Risk: what the User says after the end of a Ticket, or to a Manager that is settled on the same day, is
 // lost. Or one Ticket gets two notes, so one remark counts twice.
-// Risk: after a restore, the notes of the last days never come again, or a note comes twice.
-test('work is read once, in its one note, also after a restore or with later words', async () => {
+test('words after the end of the work are read once, in the one note of the work', async () => {
   let files = false;
   const { database, pages, asked, work_after, state } = learning_with(({ size, text }) => {
     if (size === 'small') return READING;
@@ -787,8 +798,6 @@ test('work is read once, in its one note, also after a restore or with later wor
   expect(first![1]).toMatch(/> Say what to do\.[^]+> The words are too small\./);
   // GBrain itself makes no facts from a page with this field.
   for (const [, text] of [first!, day!]) expect(text).toMatch(NO_FACTS);
-  const own_folders = asked.flatMap(({ text }) => text.match(/`taste\/managers\/.*?`/g) ?? []);
-  expect(new Set(own_folders)).toEqual(new Set(['`taste/managers/m-garden/{short name}`']));
   expect(day![1]).toMatch(/A Manager wrote to the User: "Beds or pots\?"\n\n> Plan the beds\./);
   const small = () => asked.filter(({ size }) => size === 'small').length;
   const before = small();
@@ -805,36 +814,7 @@ test('work is read once, in its one note, also after a restore or with later wor
   await work_after(DAY);
   expect(small()).toBe(before + 1);
   expect(notes()).toHaveLength(2);
-
-  await close();
-  await a_restore_reads_once();
 });
-async function a_restore_reads_once() {
-  const { database, pages, work_after, go_back_to, state, options } = learning_with(({ size }) =>
-    size === 'small' ? READING : 'DONE',
-  );
-  const talk = [{ by: 'user', text: 'Say what to do.' }] as const;
-  add_invented_ticket(database, ticket({ talk }));
-  await work_after();
-  const old = new Map(pages);
-  await work_after(600);
-  const copied_at = options().now;
-  const present = add_invented_ticket(database, ticket({ talk, done_at: START + 60 }));
-  const gone = add_invented_ticket(database, ticket({ talk, done_at: START + 90 }));
-  await work_after(600);
-  const all = new Map(pages);
-  expect(all.size).toBe(3);
-
-  // The note of one of them was saved before the copy, and its work ended after it.
-  for (const slug of [...pages.keys()])
-    if (!old.has(slug) && !slug.endsWith(present.replace('_', '-'))) pages.delete(slug);
-  pages.set([...old.keys()][0]!, 'not read again');
-  go_back_to(copied_at);
-  await work_after(60);
-  expect(new Set(pages.keys())).toEqual(new Set(all.keys()));
-  expect(pages.get([...old.keys()][0]!)).toBe('not read again');
-  expect(state(gone)).toEqual({ state: 'done', attempts: 0 });
-}
 
 // Risk: an agent changes what a Worker reads before the User agreed, changes a locked text, takes the
 // edit of another agent for the taste of the User, or undoes an edit with an older text. After the
@@ -842,15 +822,13 @@ async function a_restore_reads_once() {
 test('learned guidance waits for the User, keeps what they locked, and reads their edits', async () => {
   const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };
   let while_it_writes = () => {};
-  const learning = learning_with(({ size, text }) => {
+  const { database, pages, asked, work_after, options } = learning_with(({ size, text }) => {
     if (size === 'small') return READING;
     if (text.includes('the line DONE')) return 'DONE';
     while_it_writes();
     while_it_writes = () => {};
     return { ...written, used: ['lessons/coding/what-changes/flow'], hard_facts: 'Use git.' };
   });
-  const { database, pages, asked, work_after, options, texts } = learning;
-  learning.write_for_managers('Talk softly.');
   const stage = () =>
     database
       .read((sql) => read_definition(sql, 'coding'))
@@ -900,8 +878,6 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await work_after(DAY);
   expect(stage()).toEqual(before);
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
-  // The same day brings the text for The Boss and the Managers, and it waits too.
-  expect(texts.list()).toMatchObject([{ whose: 'everyone', waiting: { text: 'Talk softly.' } }]);
   expect(last_question()).not.toContain('A copy from a join.');
   expect(last_question()).toContain(
     `## taste/colors\n### Remarks\n${quiet}\n${shiny}\n\n### Summary\n---\ntype: lesson\ntitle: "Alerts"\n---\n\nBright colors.\n${link}`,
@@ -930,10 +906,6 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     instructions: 'Use git.',
     version: 4,
   });
-  // The Worker reads the learned text with its limit, before the rules that somebody wrote.
-  expect(render_stage(worker_stage(stage())).join('\n')).toMatch(
-    /Show the flow\.\n\nThe text above was learned[^]+no right to spend money[^]+Use git\./,
-  );
 
   await work_after(DAY);
   edit({ learned: 'Show the flow. My own line.' }, { kind: 'chief', id: 'chief' });

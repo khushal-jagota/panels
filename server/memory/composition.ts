@@ -31,7 +31,7 @@ import { Memory } from './memory.ts';
 import { PINNED } from './release_files.ts';
 import { MemorySearch } from './search/search.ts';
 import { MemoryService } from './service.ts';
-import { WorkingTexts } from './working_text/store.ts';
+import { WorkingTextStore } from './working_text/store.ts';
 
 export interface MemoryContext {
   readonly config: Config;
@@ -87,7 +87,7 @@ export function create_memory(context: MemoryContext): Memory {
     activity_changed: context.announce,
   });
   const now = () => new Date();
-  const working_texts = new WorkingTexts(database, now);
+  const working_text = new WorkingTextStore(database, now);
   const front = new MemoryService({
     folder,
     brain,
@@ -122,7 +122,7 @@ export function create_memory(context: MemoryContext): Memory {
       database.read((sql) =>
         sql.get('SELECT 1 FROM tickets WHERE id=? AND without_memory=1', [id]),
       ) !== undefined,
-    working_text: (caller, still_has) => working_texts.for_agent(caller, still_has),
+    working_text: (caller, still_has) => working_text.for_agent(caller, still_has),
     reads_conversations_of: (caller, id) =>
       database.read((sql) => searchesConversationsOf(sql, caller, id)),
     save_waiting_claims: (claims) => database.write((tx) => write_claims_card(tx, claims)),
@@ -135,9 +135,9 @@ export function create_memory(context: MemoryContext): Memory {
     server_url,
     one_shot_children,
     memory: front,
-    working_texts,
+    working_text,
     now,
     announce: context.announce,
   });
-  return new Memory(front, learning, working_texts);
+  return new Memory(front, learning, working_text);
 }
