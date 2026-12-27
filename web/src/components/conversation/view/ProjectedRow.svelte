@@ -95,8 +95,10 @@
       return () => { abort.abort(); deferred = null; };
   });
   $effect(() => {
-      const reference = reader.status?.live_tool_progress;
-      if (row?.kind !== 'tool_call' || !openRows.has(row.toolCallId) || reader.status?.live_tool_key !== row.toolCallId || !reference) {
+      // The status changes for each streamed word, so only an open tool call follows it.
+      const reference = row?.kind === 'tool_call' && openRows.has(row.toolCallId) && reader.status?.live_tool_key === row.toolCallId
+          ? reader.status.live_tool_progress : null;
+      if (!reference) {
           progress = null;
           return;
       }

@@ -38,7 +38,7 @@ export function filed_proposal(
     !field ||
     (!is_present && (pending !== null || is_ended_round(ticket, field))) ||
     sql.get(
-      `SELECT 1 FROM ticket_conversations c JOIN conversation_events e USING(conversation_id)
+      `SELECT 1 FROM ticket_conversations c JOIN conversation_events e INDEXED BY conversation_event_kind USING(conversation_id)
        WHERE c.ticket_id=? AND e.kind='proposal_filed' AND json_extract(e.payload,'$.ticket_id')=c.ticket_id
          AND json_extract(e.payload,'$.field_label')=? AND (e.created_at,e.rowid)>(?,?) LIMIT 1`,
       [ticket_id, field_label, row!.created_at, row!.at],
