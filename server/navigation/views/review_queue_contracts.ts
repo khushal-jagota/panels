@@ -109,6 +109,7 @@ export interface ReviewQueueConversationEntry {
   owner_id: string;
   project_id: string | null;
   title: string;
+  recap: string;
   waiting_since: number;
   /** The position that The Boss gave the entry, before every entry with none. */
   place: number | null;

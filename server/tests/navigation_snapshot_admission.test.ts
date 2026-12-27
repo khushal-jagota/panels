@@ -28,6 +28,8 @@ import { registerArea } from '../core/authority/register.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import type { CurrentViewSnapshot } from '../shared/navigation.ts';
+import { finish_owner_messages } from '../conversation/record/data/read_mark.ts';
+import { USER_MESSAGE } from '../shared/conversation.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import type { ReviewQueueTicketEntry } from '../navigation/views/review_queue_contracts.ts';
 import {
@@ -573,6 +575,17 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
     f.held.inputs.delete('request-2');
     add(3, 'user_input_answered', { request_id: 'request-2', answers: [] });
     expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-1' } } });
+    // Distinct risk: a newer message that the User finished first comes back, or takes the older one
+    // with it. Everything else on the page stays, in the order in which it came.
+    add(4, USER_MESSAGE, { text: 'First' });
+    add(5, USER_MESSAGE, { text: 'Second' });
+    const shown = () =>
+      waiting()?.cards.map((card) => (card.kind === 'message' ? card.sequence : card.kind));
+    expect(shown()).toEqual([4, 5, 'ask']);
+    f.database.write((tx) =>
+      finish_owner_messages(tx, 'ticket-conversation', { through: 0, sequences: [5] }),
+    );
+    expect(shown()).toEqual([4, 'ask']);
   } finally {
     await f.app.close();
     f.navigation.close();

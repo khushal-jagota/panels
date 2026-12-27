@@ -39,7 +39,7 @@ Use `panels machine models MACHINE_ID` to see the enabled models on that machine
 
 `panels agent list` names each conversation in the “agents working” count, even for Done Tickets and Tickets under settled Managers. It shows the Ticket, Manager, or Chief with its machine and current activity (`starting`, `working`, `waiting_for_you`, or `background`). Each row includes a background task count. The command lists each task and its age when known. Regular Staff cannot tell how long a task went without progress. Use `--json` for the response from `GET /api/navigation/view/working-agents`.
 
-**Review is one read.** `review` lists one row per [web Review card](review.md), in the [order of Review](review.md#the-order-that-the-boss-sets). The total includes skipped cards. Each row says why it waits. If the source is unreliable, the command reports that Review is unavailable.
+**Review is one read.** `review` lists one row for each [page of Review](review.md), so one for each person, in the [order of Review](review.md#the-order-that-the-boss-sets). The total includes skipped pages. Each row says why it waits. If the source is unreliable, the command reports that Review is unavailable.
 
 **A show is a header and parts.** The caller names the parts to expand. The Ticket header leads with its need, Stage, review plan, next review and active blockers. `manager show` gives the purpose, the recap, the count of Tickets by need, and the page's read and edit commands.
 

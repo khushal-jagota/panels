@@ -365,6 +365,7 @@ function buildEntry(
     project_id:
       ownerKind === 'manager' && typeof owner.project_id === 'string' ? owner.project_id : null,
     title,
+    recap,
     waiting_since: rank,
     place: null,
     ...wholeEntry(cards),

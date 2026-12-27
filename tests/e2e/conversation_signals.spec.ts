@@ -431,7 +431,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await card.locator('[data-review-mark-read]').click();
   const read = await readResponse;
   await expectResponse(read.ok(), true, read);
-  expect(reads).toEqual([{ through_sequence: displayedBound }]);
+  expect(reads).toEqual([{ through_sequence: 0, finished_sequences: [displayedBound] }]);
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(displayedBound);
   await expect(reviewFront(page).locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
