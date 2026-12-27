@@ -361,6 +361,7 @@ export class ConnectionOperations {
     this.timer.unref();
     this.copies.start();
     run();
+    cards.start_deliveries();
     void cards
       .shield_operation(() => cards.tell_unknown_outcomes())
       .catch((error: unknown) =>

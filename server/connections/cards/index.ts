@@ -183,8 +183,13 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
     end: (body: ConnectionCardRowBody) => void,
   ): Promise<void> {
     const { database, core } = this.runtime;
-    const next = (sql: ReadSql): PendingSignIn | undefined => {
-      const same = pending_sign_ins(sql).filter(is_same);
+    const next = (
+      sql: ReadSql,
+      failed: ReadonlyMap<string, unknown>,
+    ): PendingSignIn | undefined => {
+      const same = pending_sign_ins(sql).filter(
+        (card) => !failed.has(card.card_id) && is_same(card),
+      );
       const published = published_attention(
         sql,
         same.map(({ conversation_id }) => conversation_id),
@@ -196,26 +201,29 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
       return same.find((card) => !has_row(card)) ?? same[0];
     };
     await this.shield_operation(async () => {
-      const ended: { card_id: string; attempt: string | null }[] = [];
+      const ended: { card: string; attempt_id: string | null }[] = [];
+      const failed = new Map<string, unknown>();
       for (;;) {
-        const card = database.read(next);
+        const card = database.read((sql) => next(sql, failed));
         if (!card) break;
         const { card_id } = card;
-        const attempt = await core.record_events_transaction(card.conversation_id, (tx) => {
-          const body = connection_cards.read(tx, card_id);
-          if (body.state !== 'pending') return { value: null, payloads: [] };
-          end(body);
-          return this.tell_agent(tx, body, message);
-        });
-        ended.push({ card_id, attempt });
+        try {
+          const attempt_id = await core.record_events_transaction(card.conversation_id, (tx) => {
+            const body = connection_cards.read(tx, card_id);
+            if (body.state !== 'pending') return { value: null, payloads: [] };
+            end(body);
+            return this.tell_agent(tx, body, message);
+          });
+          ended.push({ card: card_id, attempt_id });
+        } catch (error) {
+          failed.set(card_id, error);
+        }
       }
       // After the last card, because an agent that hears it can ask again at once.
-      const told = await Promise.allSettled(
-        ended.map(({ card_id, attempt }) => this.dispatch(card_id, attempt)),
-      );
-      for (const result of told)
-        if (result.status === 'rejected')
-          console.error('an agent did not hear the end of a sign-in', result.reason);
+      await this.dispatch_each(ended);
+      const [error, ...others] = failed.values();
+      for (const other of others) console.error('a card of a sign-in did not end', other);
+      if (error !== undefined) throw error;
     });
   }
   async close_for_account(account_id: string, message: string): Promise<void> {
