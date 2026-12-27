@@ -7,10 +7,13 @@ A release is built and checked once as sealed packages for Linux and Apple Silic
 A release pull request into `main` builds and checks the packages. The release Ticket [selects extra checks](../scripts/release-prep/README.md#choose-checks-for-the-release-pull-request) from the risks since the last release, and the pull request states that choice even when none apply. A change to installs, updates, packages or stored data selects the installed upgrade on each affected platform. A failed or skipped selection blocks publication.
 
 ```text
-staging PR or push → server and web suites
+staging PR → server and web suites
+staging push → server, web and browser suites + production startup
 PR into main → native builds and startup checks + selected checks
 merged main → match the checked record → sign and check Mac package → publish
 ```
+
+During a burst of staging merges, each workflow finishes its active run and keeps only the last push to enter its queue. The desktop build also checks for an existing build of the latest staging commit. Pull requests and releases run separately.
 
 The publisher also checks the committed [iOS review](ios-compatibility.md). GitHub Releases keeps the archives, manifest and evidence permanently. The desktop release stays GitHub's latest release. Machine compatibility checks use [retained baseline archives](../ops/machine-release-baselines.md).
 
