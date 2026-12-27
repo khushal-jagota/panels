@@ -736,6 +736,8 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   await openConversationLayer(page);
   await expect(card).toHaveAttribute('data-credential-state', 'pending', { timeout: WAIT_MS });
   await expect(page.locator(`[data-conversation-box] ${cardSelector}`)).toHaveCount(0);
+  await expect(card.locator('input')).toHaveCount(0);
+  await card.locator('button.cv-item-row').click();
   // Three captures share this connected case; no repeated backend or state matrix.
   for (const [label, width, height] of [
     ['desktop', 1280, 900],
