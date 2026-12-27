@@ -446,8 +446,9 @@ export function derive(
     let children: number, conversations: number;
     if (id === 'workspace') {
       children = sql.get<{ value: number }>('SELECT COUNT(*) AS value FROM tickets')!.value;
+      // Without the name, SQLite reads and parses every address row of the home.
       conversations = sql.get<{ value: number }>(
-        "SELECT COUNT(DISTINCT json_extract(value,'$.conversation_id')) AS value FROM navigation_records WHERE kind='address'",
+        "SELECT COUNT(DISTINCT json_extract(value,'$.conversation_id')) AS value FROM navigation_records INDEXED BY navigation_address_conversation WHERE kind='address'",
       )!.value;
     } else {
       const split = id.indexOf(':'),
