@@ -1,3 +1,4 @@
+import { changedFiles, checkScope } from './check-scope.mjs';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 
@@ -18,7 +19,8 @@ function inputs() {
         pr.head.repo.full_name !== repo) return;
   } else if (event !== 'push' || payload.before !== base || payload.ref !== 'refs/heads/staging') return;
 
-  const key = [suite, tree, base, head, image, process.version,
+  const scope = checkScope(changedFiles(base, tree))[suite];
+  const key = [suite, scope, tree, base, head, image, process.version,
     execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim()];
   if (suite === 'server') {
     const main = git('rev-parse', 'origin/main');
@@ -26,7 +28,7 @@ function inputs() {
     if (main !== pinned) return;
     key.push(main);
   }
-  return { head, name: key.join('-') };
+  return { head, scope, name: key.join('-') };
 }
 
 function previous({ head, name }) {
@@ -42,6 +44,12 @@ function previous({ head, name }) {
 try {
   const proof = inputs();
   if (proof && event === 'pull_request') {
+    // A full retry also covers the original selection recorded for the staging push.
+    const scope = Number(process.env.GITHUB_RUN_ATTEMPT) > 1 ? 'all' : proof.scope;
+    const message = `Selected ${suite} checks: ${scope}`;
+    console.log(message);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n');
+    appendFileSync(output, `scope=${scope}\n`);
     writeFileSync(`${process.env.RUNNER_TEMP}/${suite}-proof.txt`, proof.name + '\n');
     appendFileSync(output, `name=${proof.name}\n`);
   } else if (proof) {

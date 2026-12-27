@@ -29,6 +29,10 @@ On staging pull requests, the merged-tree job checks types and approval for test
 
 After a merge, the job summary links to the passing run if the latest pull request run from this repository passed with the same tree, parents, runner image, Node and npm. The server also requires the same released database history and machine protocol baseline. Missing or different evidence runs the suite. Production startup runs independently.
 
+[Check selection](../scripts/check-scope.mjs) compares the test merge with its base. Documentation, site files, tests and a few independent app changes can run smaller suites. Server imports, repeated message delivery, site generation, types, test limits and early counts still run. The job summary names the selected scope. Deletions, renames, shared changes and unknown inputs get all checks. A push without matching evidence also runs everything.
+
+For all three suites on the same pull request revision, open **TypeScript backend checkpoint** in Actions and choose **Re-run all jobs**, or run `gh run rerun RUN_ID`. On a retry, each restarted suite runs in full. Retrying failed jobs alone restarts only those jobs and their dependents.
+
 Nightly checks run the server on both supported test runtimes, the web and browser suites, and the native Linux and Mac checks. GitHub reads schedules from the default branch. The native jobs use one staging commit. A successful scheduled run for the same staging and main commits covers both platforms until its record expires in 30 days. Manual checks always run.
 
 ## What a release is

@@ -303,7 +303,7 @@
   {/if}
 {/snippet}
 
-<section inert={stepHeader.inert && !ended} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step || ended ? undefined : ""} data-artifact-origin="proposal" data-answers-scope={answersScope} data-mode="pending" data-field={proposal.field}>
+<section inert={stepHeader.inert && !ended} class="worker-proposal" class:page-card-inset={!step && !composerOnly} class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step || ended ? undefined : ""} data-artifact-origin="proposal" data-answers-scope={answersScope} data-mode="pending" data-field={proposal.field}>
   {#if !composerOnly && !step}
   <div class="proposal-line" data-proposal-header>
     <h2>{newVersion ? "New version – " : ""}{fieldLabelFor(lifecycle, proposal.field)}</h2>
@@ -321,8 +321,8 @@
   {/if}
 </section>
 <style>
-  .worker-proposal { --decision-button-height:var(--button-main-height); padding:var(--page-card-pad); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
-  .worker-proposal.composer-only { padding:0; background:none; box-shadow:none; border:0; border-radius:0; }
+  .worker-proposal { --decision-button-height:var(--button-main-height); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); }
+  .worker-proposal.composer-only { background:none; box-shadow:none; border-radius:0; }
   .worker-proposal.composer-only > .revision { margin-top:0; }
   /* The header of a Ticket page's step: the stage at the left, its Reviewer key at the right. */
   .proposal-line { display:flex; align-items:stretch; justify-content:space-between; gap:var(--space-2); min-height:var(--button-main-height); margin:calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0; }
@@ -379,10 +379,11 @@
   .revision[hidden] { display:none; }
   :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
   @media (max-width:720px) {
+    :is(.worker-proposal, .step-content):has(> .revision) > .revision { grid-column:1 / -1; }
     :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
   }
   /* The picker's own trigger is hidden here, so its empty line must not add height. */
   .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }
-  .worker-proposal.in-step { background:none; box-shadow:none; padding:0; border:0; }
+  .worker-proposal.in-step { background:none; box-shadow:none; }
   .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:0 var(--control-pad) var(--cv-s4); }
 </style>

@@ -100,7 +100,7 @@
   }
   .chat-att.video { max-width: 280px; }
   .chat-att-kind { width: 32px; height: 32px; background: transparent; color: var(--cv-quiet-ink); }
-  .chat-att.file > .chat-att-kind { width: 16px; }
+  .chat-att.file > .chat-att-kind { width: auto; }
   .chat-att-thumb { position: relative; flex: none; display: grid; place-items: center; overflow: hidden; width: 64px; height: 48px; border-radius: var(--cv-r-sm); background: var(--cv-raised); }
   .chat-att-thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .chat-att-thumb svg { position: relative; width: 20px; height: 20px; padding: 4px; fill: var(--cv-primary-ink); border-radius: 50%; background: var(--cv-primary-fill); }

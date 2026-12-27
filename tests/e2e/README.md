@@ -10,7 +10,7 @@ After the server and Playwright dependencies are installed, check discovery from
 
 ## Running
 
-The `browser` job in `.github/workflows/typescript-backend.yml` runs on staging pull requests, staging pushes, the nightly schedule and manual runs. The job lists the Chromium tests in its log and run summary. On a pull request, the required web check waits for both web and browser tests. A matching result on a staging push links back to the tested pull request. Run them on hosted CI, not on the VPS. To run them on a development machine:
+The `browser` job in `.github/workflows/typescript-backend.yml` runs on staging pull requests, staging pushes, the nightly schedule and manual runs. The job lists the Chromium tests in its log and run summary. For changes outside browser coverage the summary says `Selected browser checks: none`. On a pull request, the required web check waits for both web and browser tests. A matching result on a staging push links back to the tested pull request. Run them on hosted CI, not on the VPS. To run them on a development machine:
 
 ```sh
 npm ci --prefix server
