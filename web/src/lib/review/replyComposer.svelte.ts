@@ -2,16 +2,15 @@ import { onDestroy, tick, untrack } from 'svelte';
 import { flushDrafts } from "../outbox/drafts";
 import { canPost } from "../outbox/messageSender";
 import { get } from 'svelte/store';
-import { connectionStatus, LIVE_FEED_RETRY_MS, onConnected } from '../liveSocket';
+import { connectionStatus, onConnected } from '../liveSocket';
 import { NOT_SENT_UNREACHABLE } from '../connectionSign';
 import { messageDraftKey, textDraft } from '../conversation/composerDraft';
 import { mintSentMessageId } from '../conversation/outgoing';
 import { watchReplyRecovery } from './replyRecovery.svelte';
+import { watchQueue, type QueueWatch } from './queueWatch';
 import { messageUploads } from "../conversation/sentMessages/parts";
 import type { SentMessage } from '../conversation/sentMessages/fate';
 import { sentMessageLedgerFor, type SentMessageLedger } from '../conversation/sentMessages/ledger.svelte';
-import { ConversationViewReader } from '../conversation/view/reader.svelte';
-import { heldPromptLenses } from '../conversation/lens';
 import { rememberSentAttachments } from '../conversation/localSentMedia';
 import type { SendOwner } from '../conversation/ownerSend';
 import { attachmentTransfersFor, openAttachmentDraft, publishAttachmentDraft, removeDraftUploads } from '../conversation/attachmentUploads/uploads';
@@ -19,7 +18,7 @@ import { editUploads, importMessageFiles, resumeDraftUploads } from '../conversa
 import { saveAttachmentFiles } from '../outbox/files';
 import { attachmentUploadAdapter } from '../conversation/attachmentUploads/adapter';
 import type { PendingAttachment, UploadDestination } from '../conversation/attachmentUploads/contracts';
-import { messageContentText, readConversation, type SentMessagePiece } from '../conversation/wire';
+import { messageContentText, type SentMessagePiece } from '../conversation/wire';
 
 /** A reply home has taken: accepted, held for a busy agent, or delivered. */
 function homeHasIt(reply: SentMessage): boolean {
@@ -69,7 +68,7 @@ export class ReviewReplyComposer {
   #saving = $state(0);
   #watchReplies: (() => void) | null = null;
   #watchQueue: (() => void) | null = null;
-  #refreshQueue?: () => Promise<void>;
+  #queue?: QueueWatch;
   #draft: ReturnType<typeof textDraft>;
   returnedNote = $state<string>();
   uploadDestination: UploadDestination = $state({ kind: 'chief', id: 'chief', expected_conversation_id: null });
@@ -212,7 +211,9 @@ export class ReviewReplyComposer {
       this.#watchQueue = $effect.root(() => {
         $effect(() => {
           const id = this.uploadDestination.expected_conversation_id;
-          return untrack(() => this.#observeQueue(id));
+          if (id === null) return;
+          const queue = this.#queue = untrack(() => watchQueue(id, this.#ledger));
+          return () => { this.#queue = undefined; queue.close(); };
         });
       });
       if (!this.ready) void this.#restore(scope.signal);
@@ -229,68 +230,6 @@ export class ReviewReplyComposer {
       this.#unsubscribe?.();
       this.#watchQueue?.();
       this.#disposeIfIdle();
-    };
-  }
-
-  #observeQueue(id: string | null): (() => void) | undefined {
-    if (id === null) return;
-
-    const scope = new AbortController();
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let watching = false;
-    let reading = false;
-    let requested = false;
-    const refresh = async () => {
-      requested = true;
-      if (reading || scope.signal.aborted) return;
-      reading = true;
-      try {
-        while (requested && !scope.signal.aborted) {
-          requested = false;
-          const view = await readConversation(id);
-          if (scope.signal.aborted) return;
-          // The queue tells the ledger which replies the agent's queue holds.
-          void this.#ledger.apply({ kind: 'view', conversationId: id, drawn: new Set(), held: view.held_prompts, pending: view.pending_messages,
-            shownInLenses: prompt => heldPromptLenses(prompt, 'owner') });
-          if (!watching) {
-            watching = true;
-            void reader.connect().catch(() => undefined);
-          }
-        }
-      } catch {
-        scheduleRetry();
-      } finally {
-        reading = false;
-      }
-    };
-    const scheduleRetry = () => {
-      if (scope.signal.aborted || retry !== undefined) return;
-      retry = setTimeout(() => {
-        retry = undefined;
-        void refresh();
-      }, LIVE_FEED_RETRY_MS);
-    };
-
-    // A subscription can start with the same revision after a change while away.
-    // Read again on its first frame, then only when the queue changes or a turn ends.
-    let revision: number | undefined;
-    let turn: string | null = null;
-    const reader = new ConversationViewReader(id, 'full', false, frame => {
-      const status = reader.status;
-      if (!frame || !status) return;
-      if (frame === 'first' || revision !== status.waiting_messages_revision || (turn !== null && turn !== status.turn_key)) {
-        void refresh();
-      }
-      revision = status.waiting_messages_revision;
-      turn = status.turn_key;
-    });
-    this.#refreshQueue = refresh;
-    void refresh();
-    return () => {
-      this.#refreshQueue = undefined;
-      scope.abort();
-      clearTimeout(retry);
-      reader.close();
     };
   }
 
@@ -348,7 +287,7 @@ export class ReviewReplyComposer {
       && reply.request?.conversation_id === this.uploadDestination.expected_conversation_id) {
       this.#updateUploadDestination(reply.conversationId);
     }
-    void this.#refreshQueue?.();
+    this.#queue?.refresh();
     this.#disposeIfIdle();
   }
 

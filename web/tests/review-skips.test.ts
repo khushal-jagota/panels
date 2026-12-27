@@ -516,6 +516,8 @@ describe('projectWebReviewQueue', () => {
 
     const mixed = { ...ticket, cards: [proposalCard, skippedMessage] };
     const beforeRefresh = { ...response, entries: [mixed] };
+    // Without it, Review stays on a page where only a skipped part is left, and says Refresh.
+    expect([...projectWebReviewQueue(beforeRefresh, emptyOutbox()).cards[0].skippedParts]).toEqual(['message:c1:5']);
     const decisions = new Set([decisionIdentity('t1', 1)]);
     expect(projectWebReviewQueue(beforeRefresh, emptyOutbox()).summary).toEqual({ new: 1, skipped: 0 });
     const decided = projectWebReviewQueue(beforeRefresh, emptyOutbox({ decisions }));
