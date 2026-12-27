@@ -27,6 +27,8 @@ import {
   recapPreview,
   safeReason,
   storedWorkflow,
+  waitingAsks,
+  waitingMessages,
 } from './derivation_helpers.ts';
 import type { Row, DerivationContext } from './derivation_helpers.ts';
 export interface DerivedRoot {
@@ -72,7 +74,8 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
     );
     if (agent?.conversation_id) add('conversation', agent.conversation_id);
   } else if (table === 'projects') add('project', id);
-  else if (table === 'worker_types')
+  else if (table === 'worker_types' && !hasColumn(sql, 'tickets', 'workflow_json'))
+    // A Ticket with its own workflow copy shows nothing of this row.
     for (const ticket of sql.all<{ id: string }>(
       'SELECT id FROM tickets WHERE worker_type=? ORDER BY id',
       [id],
@@ -337,11 +340,8 @@ export function derive(
       'latest_agent_activity_at',
     ])
       value[key] = c[key];
-    value.first_unread_owner_message_at =
-      sql.get<{ created_at: number }>(
-        `SELECT created_at FROM conversation_events WHERE conversation_id=? AND kind='${USER_MESSAGE}' AND sequence>? ORDER BY sequence LIMIT 1`,
-        [id, c.owner_read_through_sequence],
-      )?.created_at ?? null;
+    value.waiting_messages = waitingMessages(sql, id);
+    value.first_unread_owner_message_at = value.waiting_messages[0]?.created_at ?? null;
     value.latest_owner_message_sequence =
       sql.get<{ sequence: number }>(
         `SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='${USER_MESSAGE}' ORDER BY sequence DESC LIMIT 1`,
@@ -356,6 +356,7 @@ export function derive(
       value.pending_ask = ask?.body ?? null;
       value.pending_ask_identity = ask?.identity ?? null;
       value.latest_ask_at = ask?.created_at;
+      value.waiting_asks = value.asks_in_review ? waitingAsks(sql, id) : [];
     }
     value.latest_ask_at ??=
       sql.get<{ created_at: number }>(

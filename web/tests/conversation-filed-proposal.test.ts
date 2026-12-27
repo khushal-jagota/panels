@@ -6,6 +6,7 @@ import { render } from "svelte/server";
 import { describe, expect, it, vi } from "vitest";
 import ConversationTranscript from "../src/components/conversation/ConversationTranscript.svelte";
 import FiledProposal from "../src/components/conversation/items/FiledProposal.svelte";
+import { transcriptWithOpenLine } from "./support/openedLine";
 import { rowForBody } from "../src/lib/conversation/view/presentation";
 
 const read = vi.hoisted(() => ({ data: undefined as unknown }));
@@ -13,10 +14,10 @@ const filed = vi.hoisted(() => ({ data: undefined as unknown }));
 vi.mock("@tanstack/svelte-query", async (actual) => ({ ...(await actual<object>()),
   createQuery: (options: () => { queryKey: string[] }) => options().queryKey.includes("filed-proposal") ? filed : read }));
 
-function line(text?: string): string {
+function line(text?: string, transcript = ConversationTranscript): string {
   const row = rowForBody({ key: "e4", source_sequence: 4, created_at: 4 },
     { kind: "proposal_filed", ticket_id: "t_synthetic", ticket_title: "Search", field_label: "Plan", ...(text ? { text } : {}) });
-  return render(ConversationTranscript, {
+  return render(transcript, {
     props: { lens: "focus", conversationId: "c", projectedItems: [{ kind: "row", key: row.key, row, behindTheFoldOf: null }] },
   }).body;
 }
@@ -44,7 +45,8 @@ describe("a filed proposal in the chat", () => {
     expect(saved).toContain("Proposed Plan");
     expect(saved).toContain('aria-expanded="false"');
     expect(saved).not.toContain("href=");
-    expect(line()).toContain('href="#/workspace/t_synthetic"');
+    expect(line()).not.toContain("href=");
+    expect(line(undefined, transcriptWithOpenLine())).toContain('href="#/workspace/t_synthetic"');
 
     const waiting = opened(4);
     expect(waiting).toContain("data-send-back");

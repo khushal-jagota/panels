@@ -33,7 +33,7 @@ struct SidebarWorkers: View {
                 Text(title).panelsScaledFont(size: 14).multilineTextAlignment(.leading)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                TicketActivityMark(mark: mark, colour: PanelsTheme.Web.accent)
+                TicketActivityMark(mark: mark)
             }
             .foregroundStyle(on ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow)
             .padding(.leading, 10).padding(.trailing, 8).padding(.vertical, 4)

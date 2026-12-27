@@ -67,6 +67,7 @@ export const opencode_driver: AgentDriver<null> = {
     // Below the data root, the login is in `opencode/opencode.db`, or in `opencode/auth.json` for OpenCode 1.
     accounts: 'several',
     launcher_environment_names: ['PLAN_OPENCODE_EXECUTABLE', 'OPENCODE_CONFIG'],
+    shared_service_arguments: ['serve', '--service'],
     reserved_environment_prefixes: ['OPENCODE_'],
     account_install: {
       kind: 'npm',
@@ -89,6 +90,7 @@ export const opencode_driver: AgentDriver<null> = {
     home_sign_in: opencode_home_program,
     sign_in: {
       kind: 'command',
+      confirm_model_prefix: 'openai/',
       // Without `--standalone`, OpenCode 2 leaves a background service running after its login.
       arguments: ['auth', 'login', 'openai', '--method', 'chatgpt-headless', '--standalone'],
       // OpenCode 1, the `opencode-ai` package.

@@ -1685,7 +1685,7 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
     };
     const reading = relay.snapshot(codex, { account_id: codex, refresh: true });
     const signal = await asked.promise;
-    expect(limits.map(({ ms }) => ms)).toEqual([18_000]);
+    expect(limits.map(({ ms }) => ms)).toEqual([55_000]);
     const [limit] = limits;
     await during();
     list = answers;
@@ -1744,6 +1744,7 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
     await control('sign_in_start');
     await cut_off(async () => {
       environment.outcomes.set(standing, recorded('Logged in using ChatGPT'));
+      list = answers;
       writeFileSync(approved, '');
       // The sign-in's own 60 s starts when it asks for the card.
       await vi.waitFor(() => expect(limits.map(({ ms }) => ms)).toContain(60_000), 10_000);
@@ -1864,7 +1865,7 @@ exec ${process.execPath} ${agent}
     const reading = relay.snapshot(backend, { account_id: backend, refresh: true });
     await vi.waitFor(() => expect(readFileSync(pid, 'utf8')).toMatch(/\n/), 10_000);
     const process_id = Number(readFileSync(pid, 'utf8'));
-    limits.find(({ ms }) => ms === 18_000)!.end();
+    limits.find(({ ms }) => ms === 55_000)!.end();
     const card = await reading;
     await vi.waitFor(() => expect(() => process.kill(process_id, 0)).toThrow('ESRCH'), 10_000);
     rmSync(pid);

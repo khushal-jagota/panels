@@ -31,6 +31,7 @@ import type { ReviewConversation } from '../shared/ticketWorkspace.ts';
 import { reviewedStage } from '../shared/agentReviewer.ts';
 import { filed_card, filed_texts_for_agents, live_pages } from './data/filed_texts.ts';
 import { isDeepStrictEqual } from 'node:util';
+import { without_part_marks } from './logic/proposal_parts/plain_text.ts';
 import { stage_before } from './logic/rules/rounds.ts';
 import { stage_line } from './logic/rules/stage_changes.ts';
 import { stage_owner_label } from '../worker_types/guidance.ts';
@@ -152,7 +153,12 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
       ? { worker_error_detail: ticket.step_attempt.error_detail }
       : {}),
     conversation_id: ticket.conversation_id,
-    field_values: { ...ticket.field_values },
+    field_values: Object.fromEntries(
+      Object.entries(ticket.field_values).map(([field, value]) => [
+        field,
+        without_part_marks(ticket.id, value),
+      ]),
+    ),
     field_approvals: Object.fromEntries(
       Object.entries(ticket.field_approvals).map(([field, approval]) => [
         field,
@@ -162,7 +168,11 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     pending_proposal:
       ticket.pending_proposal === null
         ? null
-        : { ...ticket.pending_proposal, proposal_id: ticket.proposal_id },
+        : {
+            ...ticket.pending_proposal,
+            body: without_part_marks(ticket.id, ticket.pending_proposal.body),
+            proposal_id: ticket.proposal_id,
+          },
     created_at: ticket.created_at,
     updated_at: ticket.updated_at,
   };

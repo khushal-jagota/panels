@@ -3,14 +3,21 @@ name: Desktop app
 # drives it with Playwright under a virtual display against a test server. On a
 # push or a manual run, a Mac also signs, notarizes and staples it. A push to main
 # publishes it as a GitHub Release. A manual run makes three private proof builds, or
-# only the signed GBrain Helper (ops/runbooks/gbrain-update.md).
+# only the signed GBrain Helper (ops/runbooks/gbrain-update.md). For staging,
+# desktop-staging.yml calls this file each night.
 on:
   pull_request:
     branches: [staging, feature/server-and-machine-code, feature/mac-fixes]
     paths: ['desktop/**', 'web/**', 'server/**', 'assets/**', 'static/**', 'tests/e2e/**', '.github/workflows/desktop.yml']
   push:
-    branches: [staging, main]
+    branches: [main]
     paths: ['desktop/**', 'web/**', 'server/**', 'assets/**', 'static/**', 'tests/e2e/**', '.github/workflows/desktop.yml']
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to build
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       private_feed_url:
@@ -38,6 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -118,6 +126,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:

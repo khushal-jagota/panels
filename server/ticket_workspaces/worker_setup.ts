@@ -28,13 +28,19 @@ export function read_worker_setup(sql: ReadSql, ticket_id: string): WorkerSetup 
 
 /** A workspace is registered only once its copy is complete, so a failed one does not count. */
 function is_first_copy(sql: ReadSql, ticket_id: string, machine_id: string): boolean {
-  const repository_url = (ticket: string) =>
-    `(SELECT r.repository_url FROM project_repositories r JOIN tickets t ON r.project_id=t.project_id WHERE t.id=${ticket} AND r.ticket_use='main')`;
+  const repository_url =
+    "(SELECT r.repository_url FROM project_repositories r JOIN tickets t ON r.project_id=t.project_id WHERE t.id=? AND r.ticket_use='main')";
+  // The Tickets are compared by rowid, so indexes answer it. A read of the project of each Ticket
+  // with a workspace loaded thousands of large rows inside the write transaction.
   return (
     sql.get(
-      `SELECT 1 WHERE ${repository_url('?')} IS NOT NULL AND NOT EXISTS (` +
-        'SELECT 1 FROM ticket_workspace_conversations w JOIN conversations c ON c.conversation_id=w.conversation_id ' +
-        `WHERE c.machine_id=? AND ${repository_url('w.ticket_id')}=${repository_url('?')})`,
+      `SELECT 1 WHERE ${repository_url} IS NOT NULL AND NOT EXISTS (` +
+        'SELECT 1 FROM ticket_workspace_conversations w ' +
+        'CROSS JOIN conversations c ON c.conversation_id=w.conversation_id ' +
+        'CROSS JOIN tickets t ON t.id=w.ticket_id ' +
+        'WHERE c.machine_id=? AND t.rowid IN (' +
+        'SELECT o.rowid FROM project_repositories r CROSS JOIN tickets o ON o.project_id=r.project_id ' +
+        `WHERE r.ticket_use='main' AND r.repository_url=${repository_url}))`,
       [ticket_id, machine_id, ticket_id],
     ) !== undefined
   );

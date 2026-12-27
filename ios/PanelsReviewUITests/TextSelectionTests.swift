@@ -121,8 +121,12 @@ final class TextSelectionTests: XCTestCase {
         let swipeEnd = card.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: card.frame.width * 0.12, dy: swipeY))
         swipeStart.press(forDuration: 0.05, thenDragTo: swipeEnd)
+        XCTAssertTrue(readable("Historical message", in: app).waitForExistence(timeout: 8), "Swipe skips the whole page")
+        app.buttons["review.skip"].tap()
+        XCTAssertTrue(app.buttons["review.return"].waitForExistence(timeout: 8))
+        app.openReviewCards()
         let unread = readable("First unread message", in: app)
-        XCTAssertTrue(unread.waitForExistence(timeout: 8), "The ordinary Review swipe must remain available")
+        XCTAssertTrue(unread.waitForExistence(timeout: 8))
         copy(unread, in: app, capture: "review-message-system-menu")
         let reply = app.textViews["conversation-input"].firstMatch
         paste(into: reply, expected: "First unread message", in: app)

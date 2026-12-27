@@ -3,13 +3,15 @@ description: The newest things that you can do with Regular Staff.
 ---
 What you can do now, with the newest first.
 
-## 26 December 2026
+## 27 December 2026
 
 ### Your accounts, your computers
 
 - **Connect an account once, and every agent has it.** Your mail, your calendar, your shop, your code on GitHub: more than 1,700 services. You choose what asks you first. See [[Connections]].
+- **Choose how each agent program works.** Claude Code and Codex go ahead by themselves. You can also let them check themselves, or ask you first. See [[Permissions]].
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". See [[Cloud computers]].
 - **Use two accounts of the same AI side by side,** such as two of Claude or two of Codex. You choose which one does the work. See [[Several accounts]].
+- **Put your staff on more kinds of Linux.** A current Ubuntu, Debian or Fedora works. See [[More machines]].
 - **Work goes on when your main computer is off.** The agents on your other machines can still use your connected accounts. See [[More machines]].
 
 ### Your staff does more by itself
@@ -28,6 +30,10 @@ What you can do now, with the newest first.
 - **Keep it on your phone.** The browser version fits a phone, opens full screen from the Home Screen, and tells you when something needs you. See [[Android phone]].
 - **Speak your messages.** Say it out loud, and it stands in the message box as text. See [[Speak your messages]].
 - **Choose the look of your staff,** and how much color you see. You can also order real stickers of them. See [[The look of your staff]].
+
+### After this update
+
+**If your code is on GitHub**, connect it one time. Open **Settings**, then **Connections**, and press **Connect** at GitHub, or **Sign in again** if GitHub is there already. Then every agent on every computer can open your code and push to it.
 
 ## 23 December 2026
 

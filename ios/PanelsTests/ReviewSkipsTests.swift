@@ -256,12 +256,14 @@ final class ReviewSkipsTests: XCTestCase {
         saved.offline = true
         let app = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
         let session = makeSession(saved)
-        let shown = message("a-c", latest: 3)
+        var shown = message("a-c", latest: 3)
+        shown.cardIdentity = "message:a-c:3"
         session.update(review: review([shown]), store: app, savedWork: ReviewSavedWork(), connected: true)
         session.startPass(.new)
         session.messageDecisions.decision(for: shown, savedWork: ReviewSavedWork()).present(through: 3)
-        let arrived = message("a-c", latest: 4)
-        session.update(review: review([arrived]), store: app, savedWork: ReviewSavedWork(), connected: true)
+        var arrived = message("a-c", latest: 4)
+        arrived.cardIdentity = "message:a-c:4"
+        session.update(review: review([shown, arrived]), store: app, savedWork: ReviewSavedWork(), connected: true)
         XCTAssertEqual(session.shown?.id, shown.id)
 
         session.skip(shown, store: app)

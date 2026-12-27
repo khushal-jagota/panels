@@ -71,6 +71,8 @@
   const shownOption = $derived(options.find((option) => option.value === shown));
   const moves = $derived(choice !== from);
   const takesNote = $derived(noteKey !== undefined && moves && choice !== "owner" && choice !== "none");
+  /** The height of all that stands around the list of models: the choice, the model line, Change and the note. */
+  const aroundModels = $derived(128 + (moves ? 46 : 0) + (takesNote ? 54 : 0));
 
   function show(): void {
     onopen?.();
@@ -172,8 +174,9 @@
 
 {#if open}
   <div {id} class="review-move popover-panel" class:wide={options.length > 2} role="dialog" aria-modal="true" aria-label={`Who reviews ${stageLabel}`} tabindex="-1" popover="manual"
+    style:--reviewer-list-room={`calc(var(--panel-room) - ${aroundModels}px)`}
     data-ceiling-picker-panel bind:this={panel} {onkeydown} in:popoverIn={{ phone: { from: { ...SHEET_AWAY, scale: 0.96 } } }} out:popoverOut={{ phone: SHEET_AWAY }}
-    {@attach floatingPanel(key, start ? "bottom-start" : "bottom-end", () => panel?.querySelector<HTMLInputElement>("input:checked, input")?.focus({ preventScroll: true }), 560)}>
+    {@attach floatingPanel(key, start ? "bottom-start" : "bottom-end", () => panel?.querySelector<HTMLInputElement>("input:checked, input")?.focus({ preventScroll: true }), 470)}>
     <div class="choice" role="radiogroup" aria-label="Reviewer" style:--places={options.length + 1} style:--place={place} class:four={options.length > 2} class:none={place < 0}>
       <!-- No key: a changed Manager keeps the radio, and the focus with it. -->
       {#each [...options, { value: agent, label: "Agent" }] as option, at}

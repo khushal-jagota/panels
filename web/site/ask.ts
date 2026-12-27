@@ -18,7 +18,7 @@ async function copy(text: string): Promise<boolean> {
 export function add_ask_button(): void {
   const query = encodeURIComponent(MESSAGE), float = document.createElement("div");
   float.className = "float";
-  float.innerHTML = `<div class="ask up right"><span class="peek"><canvas aria-hidden="true"></canvas></span><span class="coins"><span class="coin">${CLAUDE}</span><span class="coin">${GPT}</span></span>${TICK}
+  float.innerHTML = `<div class="ask up right"><span class="peek"><felt-face><canvas aria-hidden="true"></canvas></felt-face></span><span class="coins"><span class="coin">${CLAUDE}</span><span class="coin">${GPT}</span></span>${TICK}
 <button class="ask-b" type="button" aria-haspopup="menu" aria-expanded="false"><span class="ask-l" aria-live="polite"><span>Ask AI</span><span aria-hidden="true">Copied</span></span></button>
 <div class="ask-m" role="menu" aria-label="Ask AI">
 <a role="menuitem" tabindex="-1" target="_blank" rel="noopener" href="https://claude.ai/new?q=${query}"><span class="claude" style="display:contents">${CLAUDE}</span>Claude</a>

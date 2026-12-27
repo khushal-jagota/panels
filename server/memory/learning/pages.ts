@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { is_record } from '../../core/records.ts';
 import type { MemoryService } from '../service.ts';
 import { TIMELINE } from './page_parts.ts';
+import { TAKEN_BACK } from './taken_back.ts';
 
 const LIST_SIZE = 100;
 /** The weekly join keeps a copy of each page that went into another one here, with its old type. */
@@ -100,7 +101,16 @@ export class LearnedPages {
         pages.set(slug, content);
     return pages;
   }
+  /**
+   * Takes away a page that was not there before the agent. It goes away empty, so a new one can take
+   * its address: see `taken_back.ts`.
+   */
   async remove(slug: string): Promise<void> {
+    if ((await this.#read(slug)) === null) return;
+    // GBrain removes the remarks of a page only when a save asks for it.
+    await this.write(slug, TAKEN_BACK, { drop_timeline: true }).catch((problem: unknown) => {
+      console.error(`The page ${slug} goes away, but its address is not free`, problem);
+    });
     const present = await this.#read(slug);
     if (present === null) return;
     await this.#ask('delete_page', {
@@ -120,12 +130,17 @@ export class LearnedPages {
       });
     await this.write(slug, content);
   }
-  async write(slug: string, content: string): Promise<void> {
+  async write(
+    slug: string,
+    content: string,
+    more: { readonly drop_timeline?: true } = {},
+  ): Promise<void> {
     const present = await this.#read(slug);
     if (present?.content === content) return;
     const page = {
       slug,
       content,
+      ...more,
       request_id: randomUUID(),
       ...(present ? { expected_revision: present.revision } : {}),
     };

@@ -33,6 +33,7 @@ export const codex_manifest: DriverManifest = {
     starts_with: 'full_access',
   },
   launcher_environment_names: ['OPENAI_API_KEY'],
+  shared_service_arguments: ['app-server', '--managed-daemon'],
   install: { release_check: true, darwin_path_executable: true },
   account_install: { kind: 'npm', package: '@openai/codex', tells_progress: true },
   memory: {

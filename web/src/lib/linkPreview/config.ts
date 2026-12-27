@@ -7,6 +7,8 @@ export const LEAVE_MS = 90;
 export const GAP = 6;
 export const OUTDENT = 4;
 export const MARGIN = 8;
+export const CURSOR_GAP = 16;
+export const EDGE = 12;
 
 // The row is 300 px wide, less its padding.
 export const PICTURE_FRAME = { width: 292, height: 150 };

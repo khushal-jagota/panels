@@ -2,11 +2,27 @@ import type { App, BrowserWindow } from 'electron';
 import type { DesktopUpdateRun } from './updates/contracts';
 import { DESKTOP_UPDATE_URL, UPDATE_PAGE_READY_MS } from './updates/configuration';
 
-/** The first window on Linux. It is open while the workspace prepares, so a start always shows. */
+/** The opening page. Linux shows it at once, so a start always shows. */
 export interface EarlyWindow {
   open(): void;
   /** False after the person closed the window or chose another page. */
   waiting(): boolean;
+}
+
+/** A Mac shows the opening page only for a home that takes longer than this. */
+const OPENING_PAGE_MS = 1_000;
+
+/**
+ * Prepare a page, with the opening page in the window while that is slow. Null: the person closed
+ * the opening page or chose another page, so the prepared page must not open.
+ */
+export async function withOpeningPage<T>(early: EarlyWindow, prepare: () => Promise<T>): Promise<T | null> {
+  let shown = false;
+  const timer = setTimeout(() => { shown = true; early.open(); }, OPENING_PAGE_MS);
+  try {
+    const prepared = await prepare();
+    return shown && !early.waiting() ? null : prepared;
+  } finally { clearTimeout(timer); }
 }
 
 /** How long the system gets to answer a request to bring a window forward. */
@@ -17,13 +33,17 @@ export async function openFirstWindow(
   update: DesktopUpdateRun,
   open: (url: string, resume?: () => void) => void,
   prepareWorkspace: () => Promise<string>,
-  early?: EarlyWindow,
+  early: EarlyWindow,
+  platform = process.platform,
 ): Promise<void> {
-  const restored = update.current();
-  if (restored) open(DESKTOP_UPDATE_URL, update.resume);
-  if (restored || !early) {
-    const workspace = await prepareWorkspace();
-    if (!restored) open(workspace);
+  if (update.current()) {
+    open(DESKTOP_UPDATE_URL, update.resume);
+    await prepareWorkspace();
+    return;
+  }
+  if (platform !== 'linux') {
+    const workspace = await withOpeningPage(early, prepareWorkspace);
+    if (workspace !== null) open(workspace);
     return;
   }
   early.open();

@@ -1,13 +1,18 @@
 {
   "oldest_supported_build": 36,
   "decision": "compatible",
-  "contract_sha256": "55b7252a7af80fbe92017becd8f66a866a197fc8353969c7cee31cd1408ebe5c",
+  "contract_sha256": "d29d01c1ff8f986a79d87ba85e7e384a6bdcf9f339c5e339cc85414d52397844",
   "internal_testflight": {
     "group": "Team",
-    "build": 36,
-    "expires_at": "2027-03-23T04:27:11Z",
-    "read_at": "2026-12-27T01:21:03Z",
-    "external_groups": [{"name": "External Testers", "testers": 0}]
+    "build": 37,
+    "expires_at": "2027-03-27T09:31:44Z",
+    "read_at": "2026-12-27T17:27:56Z",
+    "external_groups": [
+      {
+        "name": "External Testers",
+        "testers": 0
+      }
+    ]
   },
-  "evidence": "Compared e35f1ec530e22355489e7fed12e1de57b5ea9b18 and 05c73719595538d7c6bf2329e0f1733efa27df6d on fresh private homes. Simulated builds 36 and 37 read Review and a workspace, approved, sent with a delivered outcome and received snapshots on connection and reconnect. Build 35 received 426 without a decision or send and received no socket frames. The compared responses add account, Review, cloud and notification fields and remove no observed fields. Keep floor 36 and home level 2. Update the home first. The probe excludes native draft retention, device behavior and push delivery."
+  "evidence": "On fresh private homes at 6f5022fe2a6d6668236cdf3b832d3e59400dd961 and 5c74d2b586d16f68bb986b769ef48068ece59ade, simulated builds 36 to 38 read Review and a workspace, approved, sent with a delivered outcome and received snapshots on connection and reconnect. Build 35 got 426 with no recorded decision, send or socket frames. The new home adds Review cards, recap and open_questions, formats older filings as headings and links, and accepts schedule controls. Both homes delivered inline and linked replies from 2010eddd2588111acc44e67691fbfe8f565660d6. Only the new home left messages 2 and 4 unread after answering 3. Update the home before build 38. No device, draft persistence or Apple delivery check."
 }

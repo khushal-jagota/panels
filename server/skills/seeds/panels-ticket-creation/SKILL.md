@@ -45,7 +45,7 @@ If the User wants something checked at a stage, add it to `stage_review_question
 
 Each stage before Done has one Reviewer: the User, the supervisor, an agent, or None. With None, Regular Staff accepts the proposal by itself. At least one stage needs a review. A Paired stage always needs the User.
 
-Choose the User for what they must decide, see or try. Choose the supervisor for the other stages that need judgment.
+Choose the User for what they must decide, see or try. Choose an agent that did not do the work to check that it is right. Choose the supervisor to judge the intent and the bigger picture. Avoid reviews that duplicate tests.
 
 Set `stage_reviewers` with each stage ID except Done:
 

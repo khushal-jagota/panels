@@ -45,6 +45,7 @@ struct ConversationSend: Codable, Sendable {
     let senderMessageId: String
     let sentAtUnixMilliseconds: Int64
     var ownerReadThroughSequence: Int? = nil
+    var ownerFinishedSequences: [Int]? = nil
     /// A resend names the refused row it sends again, so the view folds that row away.
     var reconcilesSequence: Int? = nil
     /// The name on the alert that this message answers. Home then tells this iPhone of a late refusal.
@@ -99,7 +100,7 @@ struct AnsweredPage: Codable, Equatable, Sendable {
 extension ConversationSend {
     enum CodingKeys: String, CodingKey {
         case conversationId, content, senderLabel, mode, backendKey, accountId, model, reasoningEffort
-        case senderMessageId, sentAtUnixMilliseconds, ownerReadThroughSequence, reconcilesSequence, notificationName, answersPage
+        case senderMessageId, sentAtUnixMilliseconds, ownerReadThroughSequence, ownerFinishedSequences, reconcilesSequence, notificationName, answersPage
     }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -115,6 +116,7 @@ extension ConversationSend {
         senderMessageId = try c.decode(String.self, forKey: .senderMessageId)
         sentAtUnixMilliseconds = try c.decode(Int64.self, forKey: .sentAtUnixMilliseconds)
         ownerReadThroughSequence = try c.decodeIfPresent(Int.self, forKey: .ownerReadThroughSequence)
+        ownerFinishedSequences = try c.decodeIfPresent([Int].self, forKey: .ownerFinishedSequences)
         reconcilesSequence = try c.decodeIfPresent(Int.self, forKey: .reconcilesSequence)
         notificationName = try c.decodeIfPresent(String.self, forKey: .notificationName)
         answersPage = try c.decodeIfPresent(AnsweredPage.self, forKey: .answersPage)
@@ -131,6 +133,7 @@ extension ConversationSend {
         try c.encode(senderMessageId, forKey: .senderMessageId)
         try c.encode(sentAtUnixMilliseconds, forKey: .sentAtUnixMilliseconds)
         try c.encodeIfPresent(ownerReadThroughSequence, forKey: .ownerReadThroughSequence)
+        try c.encodeIfPresent(ownerFinishedSequences, forKey: .ownerFinishedSequences)
         try c.encodeIfPresent(reconcilesSequence, forKey: .reconcilesSequence)
         try c.encodeIfPresent(notificationName, forKey: .notificationName)
         try c.encodeIfPresent(answersPage, forKey: .answersPage)

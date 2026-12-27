@@ -1,3 +1,4 @@
+import { a_released_command_answers_as_its_source } from './release/testing/bundled_command.ts';
 import { LINUX_HOME } from './release/contracts.ts';
 import {
   mkdir,
@@ -288,6 +289,7 @@ const result=JSON.stringify({pid:process.pid,cwd:process.cwd(),db:process.env.PL
 }, 15_000);
 
 test('installed launcher runs nightly backup and applied maintenance on private data', async () => {
+  await a_released_command_answers_as_its_source();
   await fixture(async (f) => {
     const app = join(f.root, 'app');
     const file = async (name: string, text: string, mode = 0o644) => {
@@ -405,4 +407,4 @@ test('installed launcher runs nightly backup and applied maintenance on private 
     await expect(stat(expired)).rejects.toMatchObject({ code: 'ENOENT' });
     expect((await stat(snapshot)).isDirectory()).toBe(true);
   });
-}, 20_000);
+}, 60_000);

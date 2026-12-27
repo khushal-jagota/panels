@@ -15,7 +15,11 @@ The agent sets a schedule. A schedule can run one time, every day or on the week
 
 A new [[Workers|Worker]] starts the job. In the example, a new Worker looks for broken links each Monday at 9.
 
-Sometimes there is a check to make first: "On Fridays, if there are new bug reports, start on the worst one." For this, the schedule can send the Manager or The Boss a note instead. It reads the note, checks, and decides what to do. The app calls this a **Manager wake**.
+A reminder can wake the Manager with a note. For a job that depends on what happened, ask for a check first.
+
+> On Fridays, if there are new bug reports, start work on the worst one.
+
+A [[Scripts that watch for you|script]] can read the reports and ask a small AI which needs attention. If there are no new reports, the Manager stays asleep.
 
 ## Each run starts from what you asked
 
@@ -29,15 +33,19 @@ If the result is not what you meant, tell the agent that set the schedule. It ca
 
 ## See your schedules
 
-Agents can set schedules too, and you see all of them in Settings, Schedules. Each one shows when it runs next and how the last run went.
+Open **Settings**, then **Schedules**. Under each Manager or The Boss you see notes, Worker starts, scripts and chart updates. Each shows when it runs and how the last run went. Open **Details** for more information, such as why a check failed.
 
-To change or stop a schedule, or to see the whole saved job, tell the Manager or The Boss that set it. The page itself only shows them.
+Use the switch to pause future runs. The last result stays visible. Only you can turn it back on. **Edit** changes the time in the saved time zone or the minutes between checks. A time change leaves the switch as it was.
+
+For a one-time reminder or Worker start, **Edit** also changes the date. If the time passed while the switch was off, set a new date and time before you turn it on. Otherwise, the run is skipped.
+
+For a different job or different weekdays, tell the Manager or The Boss that set it. Edit chart sources in Measures.
 
 ## Let it go on without you
 
 In the example, the Worker fixes the broken links and shows you the changes in [[Review]]. When you trust the work, tell the Manager: "Check the link fixes yourself, and tell me only if something is strange." Then the job runs each Monday, and you do nothing.
 
-A new run needs the last one to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
+A direct Worker start needs the last Worker to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
 
 ## When you do not know the time
 
@@ -52,4 +60,4 @@ Run your agents [[Does my computer have to stay on?|in the cloud]], and each sch
 - **Time zone.** Each schedule follows the clock of one time zone, also when the clocks change for summer. Say yours if you travel.
 - **Every month.** Ask for a weekly note, and let the Manager check the date. A schedule itself repeats by day or by weekday, and not by month.
 - **A failed run.** The Manager or The Boss that set the schedule gets a notice with the reason. Settings shows the reason too.
-- **One-time schedules.** After it runs, it leaves the list.
+- **One-time schedules.** After a successful reminder or Worker start, the schedule leaves the list. A script that finishes shows **Done**. After three failed attempts, a one-time check stops. Its agent gets a notice. To try again, use **Edit** to set a new date and time, then turn the switch on.

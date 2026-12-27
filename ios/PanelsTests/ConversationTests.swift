@@ -324,6 +324,11 @@ struct StubUploads {
         let neutral = ["Permission request", "Question"]
         let waiting = ["Needs your permission", "Needs your answer"]
         XCTAssertEqual(try labels(json), waiting)
+        XCTAssertTrue(model.showsWaitingRequest(in: model.rows))
+        XCTAssertFalse(model.showsWaitingRequest(in: Array(model.rows.prefix(1))), "Keep the status until the newest request appears")
+        let permissionOnly = json.replacingOccurrences(of: #""pending_user_input":{"kind":"user_input","request_id":"q1","row_key":"q","source_sequence":2}"#, with: #""pending_user_input":null"#)
+        XCTAssertEqual(try labels(permissionOnly), ["Needs your permission", "Question"])
+        XCTAssertTrue(model.showsWaitingRequest(in: model.rows), "The permission line already gives the status")
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs your answer"])
         XCTAssertEqual(try labels(json), waiting)
         let stale = json.replacingOccurrences(of: "current", with: "stale")
@@ -479,7 +484,7 @@ struct StubUploads {
 
     func testProjectionUnwrapsInlineBodyAndKeepsDeferredReference() throws {
         let page = try APIClient.decoder().decode(ConversationPage.self, from: Data(Self.page.utf8))
-        XCTAssertEqual(page.items.first?.body?.value?.text, "Hello")
+        XCTAssertEqual(page.items.first?.body?.value?.shownText, "Hello")
         XCTAssertEqual(page.items.first?.id, "message-1")
         XCTAssertEqual(page.items.last?.body?.reference?.bodyId, "long")
         XCTAssertEqual(page.older?.order.sequence, 7)
@@ -706,6 +711,8 @@ struct StubUploads {
                        team.page.items.filter { $0.kind == "row" }.map(\.key))
         XCTAssertEqual(model.rows.filter { $0.body?.kind.hasPrefix("proposal_") == true }.map(\.text),
                        ["Proposed What Changes", "Sent back Brief"])
+        let filed = try XCTUnwrap(model.rows.first { $0.body?.kind == "proposal_filed" }?.filedProposal(in: "chat"))
+        XCTAssertGreaterThan(filed.sequence, 0)
         let focus = try await open(.focus)
         let keys = focus.page.items.filter { $0.kind == "row" }.map(\.key)
         XCTAssertEqual(model.rows.compactMap(\.item).filter { $0.kind == "row" }.map(\.key), keys)
@@ -837,7 +844,7 @@ struct StubUploads {
         let unknown = #"{"items":[{"kind":"row","key":"e1","order":{"sequence":1,"slot":0},"body":{"kind":"inline","value":{"kind":"prompt","content":[{"piece":"text","text":"Kept"}]}}},{"kind":"future_kind","key":"e2","order":{"sequence":2,"slot":0},"body":7}],"older":null}"#
         let page = try APIClient.decoder().decode(ConversationPage.self, from: Data(unknown.utf8))
         XCTAssertEqual(page.items.map(\.key), ["e1", "e2"])
-        XCTAssertEqual(page.items.last?.body?.value?.text, ConversationItem.unsupportedText)
+        XCTAssertEqual(page.items.last?.body?.value?.shownText, ConversationItem.unsupportedText)
     }
     /// The phone's tool-call wording must match web/tests/tool-call-presentation.test.ts, the
     /// Swift port's only check.
@@ -862,6 +869,7 @@ struct StubUploads {
         // A search that exits 1 with no output found nothing; one that said why failed.
         XCTAssertEqual(said(try call("bash -lc 'rg -n \"rate|limit\" server/share'", "execute", "/w", "", "failed"))[2], "No matches")
         XCTAssertEqual(said(try call("rg x missing/", "execute", "/w", "rg: missing/: No such file or directory", "failed"))[2], "Failed")
+        XCTAssertFalse(ConversationToolPresentation.line(try call("rg x", "execute", "/w", "", "failed")).failed)
         XCTAssertEqual(said(try call("go test ./...", "execute", "/w", nil, "running"))[0], "Running")
         XCTAssertTrue(ConversationToolPresentation.line(try call("Task", "think", #"{"description":"Find the flaky test"}"#, "ok")).subagent)
 
@@ -983,9 +991,9 @@ struct StubUploads {
         let staff = ConversationItemPresentation.messageReceived(body, name: "The Boss")
         XCTAssertEqual(staff.label, "Message")
         XCTAssertEqual(staff.preview, "from The Boss")
-        XCTAssertNil(staff.ended)
+        XCTAssertEqual(staff.ended, "Not confirmed")
         let accepted = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt"}"#.utf8))
-        XCTAssertEqual(staff, ConversationItemPresentation.messageReceived(accepted, name: "The Boss"))
+        XCTAssertEqual(ConversationItemPresentation.messageReceived(accepted, name: "The Boss").label, "Message received")
         body.workerStep = .init(decisions: [], brief: "Start", briefAttachments: [])
         let step = ConversationRow(id: "step", text: "Start", own: false, note: nil, body: body)
         XCTAssertNil(step.drawnNote)
@@ -2053,13 +2061,13 @@ struct StubUploads {
             ["kind": "agent_message", "content": [["piece": "text", "text": String(repeating: "x", count: 700_000)]]]))
         await service.setBody(body)
         await model.loadBody(try XCTUnwrap(model.items.first { $0.key == "large" }), using: service)
-        XCTAssertEqual(model.expandedBodies["large"]?.text.count, 700_000)
+        XCTAssertEqual(model.expandedBodies["large"]?.shownText.count, 700_000)
         XCTAssertEqual(model.rows.first { $0.id == "large" }?.text.count, 700_000)
         XCTAssertEqual(model.items.map(\.key), ["earlier", "large", "second"])
         XCTAssertNil(model.error)
         await model.loadBody(try XCTUnwrap(model.items.last), using: service)
         XCTAssertEqual(Set(model.expandedBodies.keys), ["second"], "Only one oversized expansion remains decoded")
-        XCTAssertEqual(model.expandedBodies["second"]?.text.count, 700_000)
+        XCTAssertEqual(model.expandedBodies["second"]?.shownText.count, 700_000)
         model.setVisibleRows(["earlier"])
         XCTAssertTrue(model.expandedBodies.isEmpty)
         XCTAssertEqual(model.rows.last?.text, "Read message")
@@ -2123,7 +2131,7 @@ struct StubUploads {
         _ = model.beginTail()
         await service.releaseBody()
         await bodyRead.value
-        XCTAssertEqual(model.expandedBodies[target.key]?.text, "Expanded words")
+        XCTAssertEqual(model.expandedBodies[target.key]?.shownText, "Expanded words")
         XCTAssertNil(model.error)
     }
 

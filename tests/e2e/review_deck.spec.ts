@@ -20,6 +20,7 @@ import {
   WAIT_MS,
   type ServerHandle,
 } from './support/fixtures.ts';
+import { ease } from '../../web/src/lib/motion/timings.ts';
 import { post } from './support/conversation.ts';
 
 /** A leaving page goes left by this part of its width, under the next one (DEPTH_SHIFT). */
@@ -357,7 +358,11 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   const front = reviewFront(page);
   await expect(front.locator('[data-review-count]')).toHaveText('3');
   const moves = await page.evaluateHandle(() => {
-    type Sample = { at: number; left: number; leaving: boolean };
+    type Sample = {
+      at: number; left: number; leaving: boolean;
+      /** How far the entry is, from 0 to 1: at the last frame, and at the moment of the read. */
+      entry?: { width: number; frame: number; live: [number, number] };
+    };
     const cards = new Map<Element, Sample[]>();
     const read = (node: Element): Sample => ({
       at: performance.now(),
@@ -369,9 +374,25 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
     // A key or a click runs in its own task, between two frames.
     const skip = (node: Element, samples: Sample[]) => {
       samples.push(read(node));
+      const entry = node.getAnimations().find((animation) =>
+        (animation.effect as KeyframeEffect).getKeyframes().some((frame) => 'transform' in frame));
+      // On a slow page the entry can end before the click.
+      const started = entry ? Number(entry.startTime) : -Infinity;
+      const duration = entry ? Number(entry.effect!.getComputedTiming().duration) : 1;
       const observer = new MutationObserver(() => {
         observer.disconnect();
-        queueMicrotask(() => samples.push(read(node)));
+        queueMicrotask(() => {
+          const from = performance.now();
+          const sample = read(node);
+          const part = (time: number) => (time - started) / duration;
+          sample.entry = {
+            width: node.clientWidth,
+            frame: part(Number(document.timeline.currentTime)),
+            // The clock of WebKit has steps of 1 ms.
+            live: [part(from - 1), part(performance.now() + 1)],
+          };
+          samples.push(sample);
+        });
       });
       observer.observe(node, { attributeFilter: ['data-deck-leaving'] });
       skipped = true;
@@ -419,7 +440,14 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
     if (index === 2) {
       const start = samples.findLast(frame => !frame.leaving)!;
       if (drew(samples.filter(sample => !sample.leaving), 'the Skip midway')) expect(start.left, 'Skip is pressed while the card still arrives').toBeGreaterThan(rest + 2);
-      expect(exit[0].left, 'the card keeps its position at Skip').toBeCloseTo(start.left, 0);
+      // The entry goes on under the Skip. Until the next frame, Chromium gives the place of the last frame and WebKit the live place.
+      const entry = exit[0].entry!;
+      const place = (part: number) => rest + entry.width * (1 - ease(part));
+      const off = Math.min(
+        Math.abs(exit[0].left - place(entry.frame)),
+        Math.max(0, exit[0].left - place(entry.live[0]), place(entry.live[1]) - exit[0].left),
+      );
+      expect(off, 'the card goes on from its place at Skip').toBeLessThan(1);
     }
     if (drew(exit, 'the card midway')) expect(exit.some(frame => frame.left < rest - 2 && frame.left > away + 2), action).toBe(true);
     expect(exit.at(-1)!.left, action).toBeCloseTo(away, 0);
@@ -486,7 +514,12 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await expect(message.locator('[data-review-mark-read]')).toBeEnabled();
   await proposeAsWorker(server, form, '<form data-answers><button name="Layout" value="Tabs">Tabs</button> <button name="Layout" value="Cards">Cards</button></form>');
   await front.frameLocator('iframe.sp-frame').getByRole('button', { name: 'Cards' }).click();
-  await expect(front.locator('[data-answers-go]')).toHaveText(/Goes with your decision\s*Layout\s*Cards/);
+  const answers = front.locator('.chat-attachments [data-answers-tile]');
+  await expect(answers).toHaveText(/Layout\s*Cards/);
+  await answers.click();
+  await expect(page.locator('[data-media-viewer] [data-answers-sheet]')).toHaveText(/Layout\s*Cards/);
+  await page.keyboard.press('Escape');
+  await expect(answers).toBeFocused();
   await expect(message).toBeVisible();
   expect((await accept.boundingBox())!.y).toBeGreaterThan((await message.boundingBox())!.y);
   await captureSuccess(page, 'late-parts-5-form.png');
@@ -561,6 +594,8 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   const open = async () => {
     await reviewFront(page).locator('a[href*="proof.md"]').first().click();
     await expect(file.locator('[data-send-back]')).toBeVisible();
+    // The file waits for its content before it fades in, and nothing moves while it waits.
+    await page.waitForFunction(() => !document.querySelector('[data-artifact-waiting]') && !document.documentElement.hasAttribute('data-artifact-viewer-fade'));
     await settleAnimations(page);
   };
   await open();

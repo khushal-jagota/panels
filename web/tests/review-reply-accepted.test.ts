@@ -27,8 +27,8 @@ it('ends a queued reply at acceptance and keeps it as held in the ledger', async
   const page = textDraft(messageDraftKey({ kind: 'chief', id: 'chief' }));
   page.text = 'Use Postgres, please.';
   expect(composer.text).toBe(page.text);
-  await composer.send(3);
-  await vi.waitFor(() => expect(composer.accepted).toEqual({ through: 3 }));
+  await composer.send(0, [3]);
+  await vi.waitFor(() => expect(composer.accepted).toEqual({ through: 0, finished: [3] }));
   expect(page.text).toBe('');
   expect(composer.replies).toEqual([]);
   expect(composer.sending).toBe(false);

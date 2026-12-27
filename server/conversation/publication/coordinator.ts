@@ -1,5 +1,6 @@
 import { activity_holds_work, conversation_activity } from '../activity.ts';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Database, TransactionSql } from '../../core/database/contracts.ts';
 import type { CurrentAuthority } from '../../shared/navigation.ts';
 import {
@@ -151,13 +152,9 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
     };
   }
 
-  private sign_in_rows(tx: TransactionSql): SignInRows {
-    return sign_in_rows(tx, (id) => open_questions(tx, id, this.turn?.(id) ?? null).length > 0);
-  }
-
   /**
-   * A change in one conversation can move the row of a sign-in to another one, where nothing
-   * changed. That one is published again too.
+   * A change in one conversation can move a sign-in to the page of another one, or change who waits
+   * there. That one is published again too.
    */
   private publish_moved_sign_ins(tx: TransactionSql): SignInRows {
     const changed = tx
@@ -171,11 +168,10 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
       ![...connection_waits(tx, changed).values()].some(({ sign_ins }) => sign_ins.length > 0)
     )
       return NO_SIGN_IN_ROWS;
-    const sign_ins = this.sign_in_rows(tx);
-    for (const [id, { review_ask }] of persistence.published_attention(tx, sign_ins.waiting)) {
-      const had = review_ask?.kind === 'sign_in' ? review_ask.card_id : undefined;
-      if (had !== sign_ins.rows.get(id)) persistence.mark_changed(tx, id);
-    }
+    const sign_ins = sign_in_rows(tx);
+    for (const [id, had] of persistence.published_attention(tx, sign_ins.waiting))
+      if (!isDeepStrictEqual(had.review_sign_ins, sign_ins.rows.get(id) ?? []))
+        persistence.mark_changed(tx, id);
     return sign_ins;
   }
 
@@ -198,7 +194,7 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
           tx,
           facts.map((row) => row.conversation_id),
         );
-        const sign_ins = this.sign_in_rows(tx);
+        const sign_ins = sign_in_rows(tx);
         for (const { conversation_id, durable } of facts) {
           const attention = this.attention(tx, conversation_id, sign_ins, { durable, waits })!;
           const value = new ConversationSignalPublicationV1({

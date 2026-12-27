@@ -13,7 +13,7 @@ import { read_presence } from '../../executor/home_presence_store.ts';
 import { judge_presence } from '../../executor/logic/presence.ts';
 import { MACHINE_AWAY_DIAGNOSIS, empty_machine_snapshot } from '../../executor/catalog_relay.ts';
 import { backend_card_state } from '../backend_state.ts';
-import { account_json, snapshot_json, type BackendCard } from './presentation.ts';
+import { loading_card, account_json, snapshot_json, type BackendCard } from './presentation.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from './contracts.ts';
 
 /** Each account of a program as one machine last said, also when there is only one. */
@@ -35,6 +35,7 @@ export function account_cards(
     : read_machine(sql, machine_id).name;
   return list_accounts(sql, program).map((account) =>
     account_json(account, card, {
+      loading: runtime.machine_catalog(machine_id)?.reading?.(program, account.account_id),
       snapshot: readings.get(account.account_id)?.snapshot ?? null,
       machine_too_old,
       state,
@@ -60,13 +61,19 @@ export function picker_cards(
   );
   // A cloud computer has the sign-in of the home, and none of the accounts of a person.
   const from_home = uses_home_sign_ins(sql, machine_id);
-  return cards.map((card) => ({
-    ...card,
-    used_in_conversation: used.has(card.backend_key),
-    ...(!from_home && list_accounts(sql, card.backend_key).length > 1
-      ? { accounts: account_cards(runtime, sql, machine_id, card, state) }
-      : {}),
-  }));
+  const source = runtime.machine_catalog(machine_id);
+  return cards.map((saved) => {
+    const card = source?.reading?.(saved.backend_key, saved.backend_key)
+      ? loading_card(saved)
+      : saved;
+    return {
+      ...card,
+      used_in_conversation: used.has(card.backend_key),
+      ...(!from_home && list_accounts(sql, card.backend_key).length > 1
+        ? { accounts: account_cards(runtime, sql, machine_id, card, state) }
+        : {}),
+    };
+  });
 }
 
 export function backend_resource_key(

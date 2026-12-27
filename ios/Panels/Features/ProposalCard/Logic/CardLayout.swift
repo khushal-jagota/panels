@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// The rules are the ones of `web/src/lib/proposalCard/layout.ts`.
 struct DrawnPart: Equatable {
@@ -70,6 +71,47 @@ enum CardRow: Equatable {
         if !item["columns"].isNull { return item["columns"].array.flatMap(listed).map(partID) }
         if !item["fold"].isNull { return item["parts"].array.map(partID) }
         return [partID(item)]
+    }
+}
+
+extension TicketProposal {
+    /// Include folded parts even when their views have not opened this time.
+    var answerPages: [String] {
+        guard let card else { return answerLinks(body) }
+        return ["design"] + CardRow.rows(card).flatMap(\.answerPages)
+    }
+}
+
+private func answerLinks(_ source: String) -> [String] {
+    ArtifactMarkdownBlock.parse(source).filter { $0.kind != .code }.flatMap { block in
+        block.inlineText(baseURL: nil).runs.compactMap { run in
+            (run.link ?? run.imageURL)?.path(percentEncoded: true)
+        }
+    }
+}
+
+private extension CardRow {
+    var answerPages: [String] {
+        switch self {
+        case .part(let part): part.answerPages
+        case .facts(let parts), .fold(_, let parts): parts.flatMap(\.answerPages)
+        case .columns(let columns): columns.joined().flatMap(\.answerPages)
+        }
+    }
+}
+
+private extension DrawnPart {
+    var answerPages: [String] {
+        switch part.kind {
+        case .html, .file: [value["address"].text]
+        case .text, .anything: answerLinks(value.text)
+        case .table: value.cardRows.joined().flatMap(answerLinks)
+        case .items: value.cardItems.flatMap {
+            let item = DrawnItem(part.parts ?? [], $0)
+            return (item.title?.answerPages ?? []) + item.rows.flatMap(\.answerPages)
+        }
+        default: []
+        }
     }
 }
 

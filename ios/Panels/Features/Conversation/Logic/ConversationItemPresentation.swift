@@ -26,8 +26,8 @@ struct ConversationItemLine: Equatable {
     var displayLabel: String { InlineMarkdown.label(label) }
     var displayPreview: String? { previewLiteral ? preview : preview.map(InlineMarkdown.label) }
     var ended: String? = nil
-    /// Goes to more lines instead of losing words.
-    var wraps = false
+    var failed = false
+    var words: String { [displayLabel, displayPreview, ended].compactMap { $0 }.joined(separator: " ") }
 }
 
 struct ConversationStatusLine: Equatable {
@@ -76,22 +76,24 @@ enum ConversationItemPresentation {
         let status = body.kind == "background_task_ended" ? (body.taskStatus ?? "completed") : body.taskStatus
         return ConversationItemLine(mark: .icon(subagent ? .agent : .background), status: status == nil && !gone ? .running : .done,
             label: subagent ? ConversationToolPresentation.subagentLabel : "Background task",
-            preview: body.taskDescription, ended: taskEnding(status))
+            preview: body.taskDescription, ended: taskEnding(status), failed: status == "failed" || status == "timed_out")
     }
 
     static func messageSent(_ body: ConversationBody, name: String) -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.message), label: "Message sent", preview: "to \(name)",
-            ended: body.deliveryFailure?.isEmpty == false ? "Failed" : nil)
+        let failed = body.deliveryFailure?.isEmpty == false
+        return ConversationItemLine(mark: .icon(.message), label: "Message sent", preview: "to \(name)",
+                                    ended: failed ? "Failed" : nil, failed: failed)
     }
 
     static func messageReceived(_ body: ConversationBody, name: String) -> ConversationItemLine {
         let outcome: String? = switch body.kind {
         case "prompt_refused": "Not delivered"
+        case "prompt_uncertain": "Not confirmed"
         case "prompt_discarded": "Discarded"
         default: nil
         }
-        return ConversationItemLine(mark: .icon(.message), label: "Message",
-            preview: "from \(name)", ended: outcome)
+        return ConversationItemLine(mark: .icon(.message), label: outcome == nil ? "Message received" : "Message",
+            preview: "from \(name)", ended: outcome, failed: body.kind == "prompt_refused")
     }
 
     static func sentFailureSentence(_ failure: String?) -> String? {
@@ -110,12 +112,11 @@ enum ConversationItemPresentation {
     }
 
     static func stepFailure(_ body: ConversationBody) -> String {
-        let reason = switch body.reason {
+        switch body.reason {
         case "backend_did_not_start": "The task did not start"
         case "model_resolution_failed": "The task’s model is unavailable"
         default: ConversationDelivery.refusalText(body.reason)
         }
-        return undeliveredLine(Undelivered.note("Not delivered", reason)).words
     }
 
     static func stepDecision(_ decision: ConversationBody.StepDecision) -> ConversationItemLine {
@@ -127,7 +128,7 @@ enum ConversationItemPresentation {
 
     static func proposal(_ body: ConversationBody) -> ConversationItemLine {
         let mark: ConversationItemIconName = body.kind == "proposal_filed" ? .ticket : body.decision == "approve" ? .check : .sendBack
-        return ConversationItemLine(mark: .icon(mark), label: body.text, preview: body.ticketTitle)
+        return ConversationItemLine(mark: .icon(mark), label: body.shownText, preview: body.ticketTitle)
     }
 
     static func workerStep(_ opener: ConversationBody.WorkerStep, lens: ConversationLens, failed: Bool = false)
@@ -184,7 +185,7 @@ enum ConversationItemPresentation {
             else if body.answerFate == "unconfirmed" { "Not confirmed" }
             else { nil }
         return ConversationItemLine(mark: .icon(permission ? .shield : .question), status: waiting ? .waiting : .done,
-                                    label: label, preview: preview, ended: ended)
+                                    label: label, preview: preview, ended: ended, failed: body.state == "failed")
     }
 
     static func permissionAnswerLabel(_ answered: String?) -> String {
@@ -202,7 +203,7 @@ enum ConversationItemPresentation {
         let machine = machine ?? "the machine"
         var lines: [String] = []
         if body.kind == "user_input" {
-            if body.questions?.count ?? 0 > 1 { lines += body.questions!.map(\.question) }
+            lines += body.questions?.map(\.question) ?? []
             if let answers = body.answers?.flatMap(\.answers), !answers.isEmpty { lines.append(answers.joined(separator: ", ")) }
             if body.state == "failed" { lines.append(body.failureDetail ?? "The answer could not be delivered.") }
         }

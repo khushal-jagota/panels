@@ -48,8 +48,6 @@ export interface AppBuildOptions {
 }
 export interface ReleaseBuildDependencies {
   readonly public_cli_entrypoint: string;
-  /** The packed programs of an earlier build with the same pinned files. They take minutes to make. */
-  readonly packed_programs?: string;
 }
 export interface ReleaseExecution {
   readonly child_processes: OwnedChildProcesses;

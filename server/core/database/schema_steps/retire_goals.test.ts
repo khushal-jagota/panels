@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { afterEach, it } from 'vitest';
 import BetterSqlite3 from 'better-sqlite3';
 import { applySchemaSteps, createDatabaseFromSeed } from '../index.ts';
-import { application_schema_seed } from '../admission.ts';
 import { SCHEMA_STEPS } from './contracts.ts';
 import { retire_goals_step } from './ts_20261203_retire_goals.ts';
+import { chief_manager_step } from './ts_20270206_chief_manager.ts';
 import { BASELINE_SEED } from './testing/steps.ts';
 import { prepare_document } from '../../../pages/logic/documents.ts';
 import {
@@ -24,6 +24,11 @@ const retire_goals_index = SCHEMA_STEPS.findIndex(
   (step) => step.revision === retire_goals_step.revision,
 );
 const before = SCHEMA_STEPS.slice(0, retire_goals_index);
+/** The page of The Boss has its place from this step on. */
+const through_chief_manager = SCHEMA_STEPS.slice(
+  0,
+  SCHEMA_STEPS.findIndex((step) => step.revision === chief_manager_step.revision) + 1,
+);
 const checklist = (id: string, states: string[]) => ({
   type: 'checklist',
   id,
@@ -197,15 +202,15 @@ it('keeps every goal as files, gives each Manager its checklist headline, and dr
   }
 
   assert.deepEqual(export_goal_files(path, '2026-12-03').length, 5);
-  const outcome = applySchemaSteps(path, SCHEMA_STEPS, {
-    head_revision: SCHEMA_STEPS.at(-1)!.revision,
-    expected_statements: application_schema_seed.statements,
+  const outcome = applySchemaSteps(path, through_chief_manager, {
+    head_revision: chief_manager_step.revision,
+    expected_statements: null,
     refuse_pending: false,
     baseline: BASELINE_SEED,
   });
   assert.deepEqual(
     outcome.applied,
-    SCHEMA_STEPS.slice(retire_goals_index).map((step) => step.revision),
+    through_chief_manager.slice(retire_goals_index).map((step) => step.revision),
   );
   remove_goal_files(path);
 

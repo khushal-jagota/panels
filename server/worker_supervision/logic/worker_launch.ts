@@ -1,5 +1,6 @@
 /** A Worker launch is named by its role identity, never by an inherited environment. */
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
+import { SUBAGENT_ID_ENV } from '../../agent_identity/subagents.ts';
 
 export function worker_ticket_id(resolved_start: ResolvedConversationStart): string | null {
   const identity = new Map(resolved_start.role_materials?.identity_environment_variables ?? []);
@@ -18,6 +19,8 @@ export function scratch_owner(resolved_start: ResolvedConversationStart): string
     case 'chief':
     case 'reviewer':
       return resolved_start.conversation_id;
+    case 'subagent':
+      return identity.get(SUBAGENT_ID_ENV) || null;
     default:
       return null;
   }

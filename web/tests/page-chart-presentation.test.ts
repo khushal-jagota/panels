@@ -1,4 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
+import {calendarDayText} from '../src/lib/calendarDay';
 import {chartData,hasDateAxis,chartHeadline,chartTone,comparisonText,missingReadingText,figureNote,readingSuffix,formatReading,formatTrimmedReading,formatAxisTick,inspectedReading,hasWholeAxis,measureHeadlineLabel,frameDays,chartWeeks} from '../src/lib/charts/presentation';
 import {mergeParts,type ChartPart} from '../src/lib/pageKit/chartParts';
 import {roundTop} from '../src/lib/charts/components/bar-chart';
@@ -9,6 +10,13 @@ const value=(date:string,quantity:number|null):MeasureValue=>({date,measure_id:'
 describe('page charts',()=>{
  it('keeps signed fractional corrections, final gaps and dated reference paths',()=>{
   const data=chartData({...chart,reference:[{date:'2026-10-01',value:-10},{date:'2026-10-03',value:10}]},[value('2026-10-01',-4.25),value('2026-10-02',-8.5),value('2026-10-03',null)],'all');
+  for(const point of data){
+   const day=new Date(point.key+'T12:00:00Z');
+   const label=day.toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone:'UTC'});
+   expect([point.label,point.axisLabel]).toEqual([label,label]);
+   expect(calendarDayText(point.key,{year:'numeric'})).toBe(day.toLocaleDateString(undefined,{year:'numeric',timeZone:'UTC'}));
+  }
+  expect(calendarDayText('unknown')).toBe('unknown');
   expect(data.map(d=>d.values.actual)).toEqual([-4.25,-8.5,undefined]);
   expect(data.map(d=>d.values.target)).toEqual([-10,0,10]);
   expect(data.map(d=>d.position)).toEqual([0,.5,1]);

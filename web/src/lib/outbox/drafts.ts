@@ -133,9 +133,13 @@ function writeDraft(key: string, value: Draft): Promise<void> {
   return put(draftPrefix(key) + value.id, value.words || value.files.length || value.edit ? value : undefined);
 }
 
+/** A `blob:` address ends with its page. The address of a file on the server stays. */
+export function withoutLocalMedia(field: string, entry: unknown): unknown {
+  return field === "file" || (["previewUrl", "localVideoUrl"].includes(field) && String(entry).startsWith("blob:")) ? undefined : entry;
+}
+
 function snapshot(draft: Draft): Draft {
-  return JSON.parse(JSON.stringify(draft, (field, entry) =>
-    ["file", "previewUrl", "localVideoUrl"].includes(field) ? undefined : entry));
+  return JSON.parse(JSON.stringify(draft, withoutLocalMedia));
 }
 
 /** A withdrawal from another conversation must not replace the current words. */

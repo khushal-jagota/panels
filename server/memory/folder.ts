@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { atomic_write_json } from '../environments/updates/attempts.ts';
+import { INSTALLED_NAMES } from '../installation/names.ts';
 import type { MacSourceChoices, MemoryChoices, MemoryState } from './contracts.ts';
 
 const new_state = (): MemoryState => ({
@@ -53,6 +54,10 @@ export class MemoryFolder {
   /** The programs of the release that ran last, unpacked. */
   get programs() {
     return join(this.root, 'programs');
+  }
+  /** Each file as it came. Apart from the unpacked ones, because the backup takes the first of those. */
+  get packed_programs() {
+    return join(this.root, INSTALLED_NAMES.memory_packed_programs_folder.newest);
   }
   get logs() {
     return join(this.root, 'logs');

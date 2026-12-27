@@ -1,13 +1,11 @@
 <script lang="ts">
-  import type { ConversationLens } from "../../../lib/conversation/lens";
   import ConversationItem from "./ConversationItem.svelte";
-  import MessagePieces from "../MessagePieces.svelte";
+  import MessageWords from "./MessageWords.svelte";
   import { principalName } from "./principalName.svelte";
   import { messageContentText, type MessagePiece, type SentMessagePiece } from "../../../lib/conversation/wire";
   import type { ViewPrincipal } from "../../../lib/conversation/view/contracts";
 
-  let { lens, direction, principal, senderLabel = "", content, conversationId, failure = null, outcome = null, ...attributes }: {
-    lens: ConversationLens;
+  let { direction, principal, senderLabel = "", content, conversationId, failure = null, outcome = null, ...attributes }: {
     direction: "received" | "sent";
     principal: ViewPrincipal | null | undefined;
     senderLabel?: string;
@@ -18,26 +16,19 @@
     [attribute: `data-${string}`]: string | undefined;
   } = $props();
 
-  let open = $state(false);
   const name = principalName(() => principal, () => senderLabel);
 </script>
 
-{#snippet body()}
-  <MessagePieces {content} {conversationId} />
-  {#if failure}<p class="cv-agent-message-failure" data-conversation-message-failure>{failure}</p>{/if}
-{/snippet}
-
 {#snippet details()}
-  <div class="cv-item-words">{@render body()}</div>
+  <MessageWords {content} {conversationId} />
+  {#if failure}<p class="cv-item-words cv-agent-message-failure" data-conversation-message-failure>{failure}</p>{/if}
 {/snippet}
 
 <ConversationItem icon="message" label={direction === "sent" ? "Message sent" : outcome ? "Message" : "Message received"}
   preview={`${direction === "received" ? "from" : "to"} ${name.current}`}
-  ended={direction === "sent" ? (failure ? "Failed" : null) : outcome}
-  note={lens === "full" ? null : body} details={lens === "full" ? details : undefined}
-  {open} onToggle={() => (open = !open)}
-  copyText={() => messageContentText(content)} {...attributes} />
+  ended={direction === "sent" ? (failure ? "Failed" : null) : outcome} failed={failure !== null && outcome !== "Discarded"}
+  {details} copyText={() => messageContentText(content)} {...attributes} />
 
 <style>
-  .cv-agent-message-failure { margin: var(--cv-s2) 0 0; color: var(--cv-system-ink); }
+  p.cv-agent-message-failure { color: var(--cv-system-ink); }
 </style>

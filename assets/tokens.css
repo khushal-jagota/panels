@@ -787,6 +787,9 @@
   --type-body: 14px;
   --type-row: 13.5px;
   --type-small: 12.5px;
+  /* The small page of answers beside the files of a note. A press opens it at reading size. */
+  --type-answers-tile: 7.5px;
+  --type-answers-tile-name: 10.5px;
   --weight-body: 400;
   --weight-small: 450;
   --weight-needs-you: 500;
@@ -933,9 +936,6 @@
   --cv-hover-ink: #ffffff;
   --cv-quiet-ink: #bdbdbd;
   --cv-narration-ink: #c4c4c4;
-  --cv-narration-code-ink: #dcdcdc;
-  --cv-narration-compact-ink: #b4b4b4;
-  --cv-leading-narration-compact: 22px;
   --cv-list-marker: #8f8f8f;
   --cv-inline-code-surface: #232323;
   --cv-inline-code-ink: #e0e0e0;
@@ -1259,8 +1259,6 @@
   --cv-hover-ink: #000000;
   --cv-quiet-ink: #564d42;
   --cv-narration-ink: #534b40;
-  --cv-narration-code-ink: #38312a;
-  --cv-narration-compact-ink: #5b5246;
   --cv-list-marker: #857d6d;
   --cv-inline-code-surface: var(--paper-well);
   --cv-inline-code-ink: #2c261f;
