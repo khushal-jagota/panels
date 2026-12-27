@@ -15,7 +15,7 @@ import {
   executor_socket_path,
   expand_executor_path,
   python_executor_root,
-} from './platform.ts';
+} from './root_paths.ts';
 export {
   MACHINE_AWAY_AFTER_SECONDS,
   MAX_WORKSPACE_STATES_BYTES,

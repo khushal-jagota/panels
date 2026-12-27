@@ -23,6 +23,8 @@ The archives and a manifest hold the server, the built screens, the Node runtime
 
 All four packages (the home and the machine code, for Linux and the Mac) get their files from one step, `export_app` in `server/environments/release/build.ts`. It exports the whole commit, removes the iPhone app and the tests (`unused_in_packages`), installs the server dependencies and builds the web app. After that, each system only adds its own native files, start files and signed launcher. No list of folders decides what a Mac gets.
 
+The build of the home and of the Linux machine code also bundles the `panels` command into one file, `server/cli/bundled_command.mjs`, so that a short command starts fast. `bin/panels` starts it only if its digest matches. If the file is missing, damaged or from another build, the command runs from its source. `serve`, `restart`, `stalls`, `environment` and `executor` always run from the source.
+
 The host supplies the system libraries in the release's runtime contract, media tools such as `ffprobe`, and credentials. Credentials, data and logs stay outside the release, so replacing the app does not replace them. A home without `ffprobe` still takes pictures and videos, without their size, and the message box says how to install it. Conversations use owner-maintained agent CLIs that an app update does not change ([Conversations](conversations.md)).
 
 The release holds no agent. An older release carried Claude Code and Codex, and [the update keeps those copies](conversations.md#agents-from-an-older-release).
