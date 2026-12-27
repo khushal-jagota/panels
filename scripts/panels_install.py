@@ -74,9 +74,8 @@ def host_target() -> str:
     if pair == ("Linux", "x86_64"):
         return "linux"
     raise ValueError(
-        "Regular Staff does not run on this computer. It runs on a Mac with Apple Silicon, and on "
-        + LINUX_SYSTEMS_IN_WORDS
-        + " with an Intel or AMD processor."
+        "Regular Staff needs a Mac with Apple Silicon or a Linux computer with an "
+        "Intel or AMD x86-64 processor."
     )
 
 
@@ -456,9 +455,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
     else:
         if shutil.which("systemctl") is None:
             raise ValueError(
-                "Regular Staff needs systemd, and this Linux system does not have it. It runs on "
-                + LINUX_SYSTEMS_IN_WORDS
-                + "."
+                "Regular Staff needs systemd. This Linux system does not have the systemctl command."
             )
         if _run("systemctl", "--user", "show-environment", check=False).returncode:
             raise ValueError(

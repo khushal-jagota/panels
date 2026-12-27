@@ -120,6 +120,15 @@ class HostNode(unittest.TestCase):
                  patch.object(panels_install.platform, "mac_ver", return_value=("15.0", (), "")), \
                  patch.object(Path, "resolve", return_value=Path(limit)) as resolved, \
                  patch.object(panels_install.socket, "socket"):
+                with patch.object(panels_install.platform, "machine", return_value="unsupported"):
+                    with self.assertRaisesRegex(ValueError, "Apple Silicon.*Linux"):
+                        panels_install.host_target()
+                with patch.object(panels_install.shutil, "which", return_value=None):
+                    with self.assertRaisesRegex(ValueError, "needs systemd"):
+                        panels_install.preflight(args, "linux")
+                join_args = argparse.Namespace(command="join", root=home / "new", service="proof", port=18767)
+                panels_install.preflight(join_args, "linux")
+                self.assertFalse(join_args.root.exists())
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
                         panels_install.preflight(args, target)
@@ -160,7 +169,6 @@ class HostNode(unittest.TestCase):
         self.join_uses_only_the_packaged_node()
 
     def join_uses_only_the_packaged_node(self) -> None:
-        import argparse
         with tempfile.TemporaryDirectory(prefix="panels-join-node-") as temporary:
             # The system resolves /var on a Mac.
             place = Path(temporary).resolve()
@@ -184,14 +192,11 @@ class HostNode(unittest.TestCase):
                 "schema_version": 1, "platform": "linux", "architecture": "x86_64",
                 "role": "executor", "application_revision": revision,
             }))
-            args = argparse.Namespace(command="join", root=place / "new", service="proof", port=8767)
             node(own, "echo v26.1.0")
             host = node(system, "echo v26.2.0")
             packaged = payload / "node/bin"
             with patch.dict(os.environ, {"PATH": f"{own}:{system}:/usr/bin:/bin"}), \
                  patch.object(panels_install, "SYSTEM_PROGRAM_FOLDERS", str(system)):
-                panels_install.preflight(args, "linux")
-                self.assertFalse(args.root.exists())
                 with self.assertRaisesRegex(ValueError, "no executable Node"):
                     panels_install.linux_executor_node(payload, revision)
                 bundled = node(packaged, "echo v22.24.0")
