@@ -339,7 +339,11 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   });
   const key = parse_backend_instance_id('letta');
   const runtime = create_backend_runtime({ database: cards, config, now: () => new Date() });
-  const resources = new BackendPickerResources({ ...runtime, backend_ids: [key] });
+  const resources = new BackendPickerResources({
+    ...runtime,
+    backend_ids: [key],
+    machine_catalog: () => relay,
+  });
   const saved = () =>
     cards.read((sql) =>
       resources.capture(sql, {} as FastifyRequest, '/api/conversation/backends')!,
@@ -373,10 +377,18 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
       withdraw_waiting: vi.fn(),
     },
   );
-  await relay.snapshot(key, { account_id: key });
+  const reading = relay.snapshot(key, { account_id: key });
+  const pending = saved();
+  await reading;
   const good = saved();
+  expect(pending.revision).not.toBe(good.revision);
   const body = async (resource: typeof good) =>
     JSON.parse(JSON.stringify(await resource.read())).backends[0];
+  expect((await body(pending)).readiness).toMatchObject({
+    selectable: false,
+    reason: 'Loading models…',
+    models: { loading: true },
+  });
   const initial = await body(good);
   expect(initial.readiness).toMatchObject({
     selectable: true,
@@ -385,7 +397,11 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   });
   expect(initial.readiness.models.last_good_at).toBeTruthy();
   observing = true;
-  await relay.snapshot(key, { account_id: key, refresh: true });
+  const refreshing = relay.snapshot(key, { account_id: key, refresh: true });
+  const visible = await body(saved());
+  expect(visible.available_models).toEqual(initial.available_models);
+  expect(visible.readiness.selectable).toBe(true);
+  await refreshing;
   expect(await client.next(3)).toMatchObject({ seq: 4, sub: null, kind: 'change' });
   observing = false;
   const updated = saved();

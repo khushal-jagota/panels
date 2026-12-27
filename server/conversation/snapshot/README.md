@@ -31,7 +31,7 @@ and catalog reader. A driver with a minimum protocol version can reuse the probe
 The machine checks the version and login together. Model discovery and update lookup can
 then run together. An outstanding update lookup uses the same follow-up as reasoning levels.
 Settings waits for the advisory. A versioned picker reads the saved change from the live signal.
-On reconnect the home checks one backend at a time. At most three card requests per machine
+On reconnect the home queues the saved accounts. At most three card requests per machine
 can run together, including interactive refreshes. A forced setup read after install or sign-in
 supersedes a previous refresh. It cannot start or cancel a sign-in.
 
@@ -42,19 +42,24 @@ profile, account, executable or version prevent reuse. A confirmed sign-out clea
 The home supplies readiness on every card, including cards from older executors. It requires
 an installed agent, an enabled model and no confirmed sign-out. Models never prove login.
 
-The apps wait 25 seconds for the model list, and each part below them ends earlier. One
-card's version, identity and models share 18 seconds on their machine. The home waits 19
-seconds for that card. The two `/backends` reads answer 20 seconds after the request arrived.
-A read that a limit cut off never replaces a card and never counts as a read. The last good
-card stays, marked as failed, and the next read asks the agent again. With no card yet, the
-home saves an empty one with that mark, and asks again after its usual minute. An update and a sign-in
-read a card without the shared limit: each step has its own.
+The apps wait 25 seconds. The home answers both model routes within 20 seconds.
+After 18 seconds the picker stops waiting for the machine. The home reports
+`readiness.models.loading` only while the account has an active read. A second request
+or Refresh joins that read. A saved compatible list stays selectable. The machine has
+55 seconds for the card, including a 30 second model probe. The home waits up to 60
+seconds for the machine and saves its result. The live revision tells open pickers to
+read the answer. Settings follows the read without another forced refresh.
+
+A failed request keeps the last good card with a warning. Without a saved card the home
+records the failure without a read time. Refresh can try immediately. An ordinary request
+can try again after a minute. A change of login replaces an older read. Sign-in and update
+requests have their own step limits.
 
 OpenCode and Antigravity give the reasoning levels of one selected model at a time. If the levels
 need more than half a second, the machine answers with the names, and the card says
 `model_read: "pending"`. The same agent process reads the levels. The home then makes one ordinary
 read, which waits for that process. A second `pending` causes no third read. Both reads share the
-home's limit for the first one. The level read ends 14 seconds after the card read started, so 4
+home's limit for the first one. The level read ends at least 4 seconds before the card deadline, so 4
 seconds remain to stop the agent. A newer read, an update or a sign-in check stops it first. An
 update and a sign-in check wait for the whole answer.
 

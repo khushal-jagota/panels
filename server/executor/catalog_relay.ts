@@ -12,7 +12,7 @@ import {
   machine_takes_accounts,
 } from './machine_drivers.ts';
 import { MACHINE_CODE_OLD } from '../ticket_workspaces/start_failures.ts';
-import { signed_in_accounts } from '../agent_accounts/index.ts';
+import { account_is_removed, signed_in_accounts } from '../agent_accounts/index.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { home_answers_for } from '../agent_sign_ins/index.ts';
 import { card_from_home } from '../cloud/offered_cards.ts';
@@ -49,7 +49,6 @@ type Mailbox = Pick<
   'put_model_list_request' | 'wait_result' | 'withdraw_waiting'
 >;
 interface CatalogRead {
-  readonly refresh: boolean;
   /** Set for the one ordinary read that collects the rest of a card with names only. */
   readonly follow_up: boolean;
   readonly controller: AbortController;
@@ -162,25 +161,14 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     }
     if (kept !== null && !refresh) {
       if (!this.tasks.has(task) && this.card_is_old(backend_key, account_id))
-        this.start_read(backend_key, account_id, false);
+        this.start_read(backend_key, account_id, !!kept.models_failed);
       return kept;
     }
-    if (refresh && options.after_change) {
+    if (refresh && (options.after_change || this.tasks.get(task)?.follow_up)) {
       this.tasks.get(task)?.controller.abort(cancelled());
       this.tasks.delete(task);
     }
-    let active = this.shared_read(task, refresh);
-    if (active && refresh && !active.refresh) {
-      try {
-        await observe_executor_wait(active.promise, signal);
-      } catch (error) {
-        if (!active.controller.signal.aborted) throw error;
-        if (signal?.aborted) throw signal.reason ?? cancelled();
-      }
-      this.admit();
-      active = this.shared_read(task, refresh);
-    }
-    const pending = active ?? this.start_read(backend_key, account_id, refresh);
+    const pending = this.tasks.get(task) ?? this.start_read(backend_key, account_id, refresh);
     try {
       const result = await observe_executor_wait(pending.promise, signal);
       // Settings asks for update information. Versioned pickers receive the saved change live.
@@ -201,13 +189,9 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       throw error;
     }
   }
-  /** The rest of an older read cannot answer a refresh, so a refresh ends it. */
-  private shared_read(task: string, refresh: boolean): CatalogRead | undefined {
-    const active = this.tasks.get(task);
-    if (!active?.follow_up || !refresh) return active;
-    active.controller.abort(cancelled());
-    this.tasks.delete(task);
-    return undefined;
+  reading(backend_key: string, account_id: string): boolean {
+    const active = this.tasks.get(task_key(backend_key, account_id));
+    return !!active && !active.follow_up && !active.controller.signal.aborted;
   }
   private card_is_old(backend_key: BackendInstanceId, account_id: string): boolean {
     const { read_at, refresh_failure } = this.database.read((sql) =>
@@ -225,16 +209,23 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     this.admit();
     const task = task_key(backend_key, account_id);
     const controller = new AbortController();
-    const by_ms = follow_up_by_ms ?? performance.now() + MODEL_LIST_LIMIT_SECONDS * 1000;
+    let by_ms = follow_up_by_ms;
     // Only the machine's own answer to this command counts. A saved card can still say `pending`.
     let names_only = false;
     const promise = this.with_slot(controller.signal, () =>
-      this.read(backend_key, account_id, refresh, controller.signal, by_ms, (snapshot) => {
-        names_only = snapshot.model_read === 'pending' || !!snapshot.advisory_pending;
-      }),
+      this.read(
+        backend_key,
+        account_id,
+        refresh,
+        controller.signal,
+        (by_ms ??= performance.now() + MODEL_LIST_LIMIT_SECONDS * 1000),
+        (snapshot) => {
+          names_only = snapshot.model_read === 'pending' || !!snapshot.advisory_pending;
+        },
+      ),
     );
     const follow_up = follow_up_by_ms !== undefined;
-    const pending = { refresh, follow_up, controller, promise };
+    const pending = { follow_up, controller, promise };
     this.tasks.set(task, pending);
     this.operations.add(promise);
     const discard = () => {
@@ -301,6 +292,11 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       const wait_seconds = Math.max(0, (by_ms - performance.now()) / 1000);
       const result = await this.mailbox.wait_result(command.command_id, wait_seconds, { signal });
       aborted(signal);
+      if (
+        account_id !== backend_key &&
+        this.database.read((sql) => account_is_removed(sql, account_id))
+      )
+        return empty_machine_snapshot(backend_key);
       if (result === null) {
         timed_out = true;
         failure = 'The machine did not answer in time.';
@@ -449,25 +445,18 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     );
     return [backend_key, ...added];
   }
-  private connection = 0;
   connected(): void {
     if (this.closed) return;
     const driver_kinds = this.database.read((sql) => machine_driver_kinds(sql, this.machine_id));
-    const connection = ++this.connection;
     for (const task of this.tasks.values()) task.controller.abort(cancelled());
     this.tasks.clear();
-    const refresh = async () => {
-      for (const backend of machine_backend_ids(driver_kinds)) {
-        for (const account_id of this.read_accounts(backend)) {
-          if (this.closed || this.connection !== connection || !this.presence.is_present()) return;
-          if (this.tasks.has(task_key(backend, account_id))) continue;
-          // A recent saved card still needs the machine's file and account freshness checks.
-          const old = this.card_is_old(backend, account_id);
-          await this.start_read(backend, account_id, old).promise.catch(() => {});
-        }
+    // Use the same three slots as interactive reads so one slow start cannot block the rest.
+    for (const backend of machine_backend_ids(driver_kinds)) {
+      for (const account_id of this.read_accounts(backend)) {
+        if (!this.presence.is_present()) return;
+        this.start_read(backend, account_id, this.card_is_old(backend, account_id));
       }
-    };
-    void refresh();
+    }
   }
   stop(options: StopOptions): Promise<void> {
     this.shutdown_deadline = Math.min(this.shutdown_deadline ?? options.deadline, options.deadline);

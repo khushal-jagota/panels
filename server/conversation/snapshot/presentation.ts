@@ -105,14 +105,23 @@ export function snapshot_json(
         : identity?.status === 'unknown' && identity.detail
           ? 'unconfirmed'
           : 'unknown';
-  const reason = !snapshot.installed
-    ? `${name} is not installed.`
-    : state === 'signed_out'
-      ? (identity?.detail ?? `${name} is not signed in.`)
-      : !models.some(enabled)
-        ? `${name} has no available models on this machine.`
-        : null;
   const failure = card?.refresh_failure?.reason;
+  const failed_read =
+    failure ??
+    (snapshot.models_failed
+      ? (snapshot.diagnoses.at(-1) ??
+        'The agent did not answer in time, or its model list could not be read.')
+      : null);
+  const reason =
+    failure && !card?.read_at
+      ? failure
+      : !snapshot.installed
+        ? `${name} is not installed.`
+        : state === 'signed_out'
+          ? (identity?.detail ?? `${name} is not signed in.`)
+          : !models.some(enabled)
+            ? (failed_read ?? `${name} has no available models on this machine.`)
+            : null;
   const first = card?.read_at?.toISOString() ?? null;
   const login_time =
     snapshot.login_good_at ?? (state !== 'unknown' && !snapshot.login_failed ? first : null);
@@ -127,9 +136,8 @@ export function snapshot_json(
         ? (identity?.detail ?? null)
         : null);
   const model_reason =
-    failure ??
-    (snapshot.models_failed ||
-    (snapshot.installed && !snapshot.available_models.length && state !== 'signed_out')
+    failed_read ??
+    (snapshot.installed && !snapshot.available_models.length && state !== 'signed_out'
       ? 'The agent did not answer in time, or its model list could not be read.'
       : null);
   return {
@@ -221,7 +229,21 @@ export function snapshot_json(
   };
 }
 export type BackendCard = ReturnType<typeof snapshot_json>;
+/** Loading belongs to the live request and must never survive a restart. */
+export function loading_card(card: BackendCard) {
+  const reason = 'Loading models…';
+  return {
+    ...card,
+    refresh_failure: null,
+    readiness: {
+      ...card.readiness,
+      reason: card.readiness.selectable ? null : reason,
+      models: { ...card.readiness.models, loading: true, reason, stale: false },
+    },
+  };
+}
 interface AccountReading {
+  readonly loading?: boolean;
   /** Null: this machine never answered for the account. A sign-in always gets an answer. */
   readonly snapshot: BackendSnapshot | null;
   /** The name of a machine whose code cannot run an added account. */
@@ -238,8 +260,9 @@ export function account_json(
 ) {
   const { account_id } = account;
   const { snapshot, state, machine_id } = reading;
-  const card =
+  const value =
     account_id === program.backend_key ? program : added_account_card(account_id, program, reading);
+  const card = reading.loading ? loading_card(value) : value;
   const usage = state.read_account_usage(program.backend_key, machine_id, account_id);
   const models = snapshot ? state.models_of_account(snapshot, machine_id, account_id) : [];
   return {
