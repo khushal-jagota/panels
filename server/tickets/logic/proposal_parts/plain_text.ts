@@ -1,4 +1,5 @@
 /** The plain text form of a proposal in parts: Markdown for older apps, search and notices. */
+import { whole_reference } from './addresses.ts';
 import { with_addresses } from './card.ts';
 import {
   is_one_text,
@@ -46,6 +47,29 @@ function part_text(part: SimplePart, value: PartValue, link: (path: string) => s
     case 'html':
       return `[Open the HTML](${link(value as string)})`;
   }
+}
+
+const FIRST_MARK = /^\s*===[ \t]*([\w-]+)[ \t]*=*[ \t]*(?:\r?\n|$)/;
+/** True for a text in parts that the stage does not have. A `===` line further down is content. */
+export function has_unknown_parts(structure: ProposalStructure, text: string): boolean {
+  const first = FIRST_MARK.exec(text)?.[1];
+  return is_one_text(structure) && first !== undefined && first !== structure[0]!.id;
+}
+const MARK_OR_CODE =
+  /^ {0,3}(`{3,}|~{3,})[^]*?(?:^ {0,3}\1[`~]*[ \t]*$|$(?![^]))|^===[ \t]*([\w-]+)[ \t]*=*[ \t]*$|^---[ \t]+([\w-]+)[ \t]*$|^@(\S+\.\w+)[ \t]*$/gm;
+/** What a reader sees of a text in parts that lost its card. Some Tickets hold such a text. */
+export function without_part_marks(ticket_id: string, text: string): string {
+  if (!FIRST_MARK.test(text)) return text;
+  const name = (id: string) => id[0]!.toUpperCase() + id.slice(1).replace(/[-_]/g, ' ');
+  return text.replace(MARK_OR_CODE, (whole, _fence, part, inner, file) => {
+    if (part) return `### ${name(part)}\n`;
+    if (inner) return `**${name(inner)}**\n`;
+    if (!file) return whole;
+    // Only a file of the Ticket has an address. HTML that stood in the text has none.
+    return file.startsWith('artifacts/')
+      ? `[Open the file](${whole_reference(ticket_id, file)})`
+      : `\`${file}\``;
+  });
 }
 
 export function plain_text(
