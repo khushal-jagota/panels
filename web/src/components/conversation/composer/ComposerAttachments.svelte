@@ -1,14 +1,17 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { attachmentKindLabel, attachmentDisplayName, type ComposerAttachment } from "./attachments";
   import { byteSizeText } from "../../../lib/byteSize";
   import type { PendingAttachment } from "../../../lib/conversation/attachmentUploads/contracts";
-  let { attachments, inputDisabled, onChooseAgain, onRetry, onRemove, uploadProgress }: {
+  let { attachments, inputDisabled, onChooseAgain, onRetry, onRemove, uploadProgress, first }: {
     attachments: readonly ComposerAttachment[];
     inputDisabled: boolean;
     onChooseAgain: () => void;
     onRetry: (upload: PendingAttachment) => void;
     onRemove: (attachment: ComposerAttachment) => void;
     uploadProgress: (upload: PendingAttachment) => string;
+    /** Stands before the files. */
+    first?: Snippet;
   } = $props();
   // Transfers change in place. Give each keyed tile fresh display values when the
   // draft republishes its list, but pass the original transfer to Retry and Remove.
@@ -24,8 +27,9 @@
   }
 </script>
 
-{#if attachments.length > 0}
+{#if attachments.length > 0 || first}
   <div class="chat-attachments" data-conversation-attachments aria-label="Attached and waiting to send">
+    {@render first?.()}
     {#each tiles as item (item.id)}
       {@const uploadFailed = (item.phase === "failed" || item.phase === "interrupted")}
       <div
