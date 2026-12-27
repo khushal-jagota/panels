@@ -9,6 +9,7 @@
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
+  import { openPage } from "../lib/proposalCard/openPages.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import { navigationWorkingAgentCount, reviewProposalDetailMatches, reviewProposalIdentity } from "../lib/navigation/presentation";
   import { navigationApplication } from "../lib/navigation/application.svelte";
@@ -640,12 +641,15 @@
   });
   $effect(() => () => { reviewSeams.show(null); });
   let wasCovered = false;
+  /** The file viewer has a page of the card itself, which goes back to its place. A new card would lose it. */
+  let hasPageOfCard = false;
   $effect.pre(() => {
     const isCovered = Boolean(artifact.shown);
     untrack(() => {
-      if (wasCovered && !isCovered) coverEpoch += 1;
+      if (wasCovered && !isCovered && (!hasPageOfCard || deck.layerExit === "under")) coverEpoch += 1;
       if (!wasCovered && isCovered) {
         layerOpening += 1;
+        hasPageOfCard = openPage(artifact.shown!) !== undefined;
         partsBeforeFile = new Set(cardParts.map(({ id }) => id));
       }
       wasCovered = isCovered;

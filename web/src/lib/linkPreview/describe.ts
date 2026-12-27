@@ -86,7 +86,7 @@ function screenPreview(hash: string, context: LinkContext): LinkPreview {
   const file = targetFromPreviewHref(hash);
   if (file) return fileRow(file, context);
   const { name, params, workspace } = parseShellDestination(hash);
-  if (workspace?.openFile) {
+  if (workspace?.openFile && workspace.openFile.kind !== "live-page") {
     return workspace.openFile.kind === "app-preview" ? appRow(workspace.openFile.href, context) : fileRow(workspace.openFile, context);
   }
   const selection = workspace?.selection;

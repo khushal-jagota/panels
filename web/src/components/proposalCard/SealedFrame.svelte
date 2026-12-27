@@ -5,7 +5,7 @@
   import type { VirtualElement } from "@floating-ui/dom";
   import { appearance } from "../../lib/appearance.svelte";
   import { panelsOrigin } from "../../lib/appPreview";
-  import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
+  import { forgetPage, pageTarget, pressOpensPage, type OpenPage } from "../../lib/proposalCard/openPages.svelte";
   import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameStart, frameThemeCss, isWholePage, readFrameMessage, type FrameAct, type FramePress } from "../../lib/proposalCard/frame";
   import { guessedHeight } from "../../lib/proposalCard/guessedHeight";
   import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
@@ -19,7 +19,7 @@
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, address = id, html, title: name, read, isClosed = () => isClosedPage(address), files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, onpicture, inside, scale = 1, onsay, onstop, answers = null }: {
+  let { id, address = id, html, title: name, read, isClosed = () => isClosedPage(address), files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, onpicture, inside, scale = 1, onsay, onstop, answers = null, file = address, bar }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     title: string;
@@ -56,6 +56,10 @@
     onstop?: (why: string) => void;
     /** What was sent from the page. Its forms show it and take no other answer. */
     answers?: AnswerFields | null;
+    /** The file that the viewer names. Other HTML has none. */
+    file?: string;
+    /** What stands under the page while the viewer shows it. */
+    bar?: Snippet;
   } = $props();
   const title = $derived(name || "HTML");
 
@@ -75,13 +79,12 @@
   let stopped = $state("");
   let height = $state<number | null>(null);
   let whole = $state(false);
+  /** The file viewer shows the page. */
   let full = $state(false);
   let place = $state<HTMLDivElement>();
   let box = $state<HTMLDivElement>();
   let frame = $state<HTMLIFrameElement>();
-  let closeButton = $state<HTMLButtonElement>();
   let link = $state<HTMLAnchorElement>();
-  let opener: HTMLElement | null = null;
   /** It stays true at the height of the cut, because a page can measure its own window. */
   let tall = $state(false);
   const cut = $derived(part && !scrolls && !whole && tall);
@@ -134,6 +137,8 @@
   });
 
   let wholePage = false;
+  /** A page with its own document brings its own margins. */
+  let hasMargins = $state(true);
   let gone = false;
   let answered = false;
   /** Says that a person pressed in the frame. The first one is from our own script in the frame,
@@ -176,7 +181,8 @@
     const answer = new Promise<void>((resolve) => { settle = resolve; });
     if (html === null) source = new URL(address, panelsOrigin()).href;
     else {
-      wholePage = inText && isWholePage(html);
+      hasMargins = isWholePage(html);
+      wholePage = inText && hasMargins;
       const theme = themeCss(appearance.theme);
       const holds = wholePage ? "page" : part || inside !== undefined ? "part" : "design";
       if (isClosed()) closedPage = { ...frameStart(theme, holds), inside: inside ?? "", html };
@@ -254,7 +260,11 @@
       if (presses || !event.ports[0]) return;
       presses = event.ports[0];
       presses.onmessage = ({ data }: MessageEvent<FramePress>) => {
-        if (data.close) return closeFull();
+        if (data.close) {
+          // The page under the viewer hears no key of the frame.
+          if (full) window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+          return;
+        }
         if (navigator.userActivation?.isActive === false) return;
         if (data.act !== undefined) {
           // On the page of an agent that asks first, each press asks.
@@ -305,7 +315,7 @@
     const target = frameLink(href, { origins: [location.origin, panelsOrigin()], files });
     if (!target || !link || (target.kind === "page" && !direct)) return;
     if (target.kind === "outside" && closedPage) return askOutside(target.href);
-    if (target.kind === "page") closeFull();
+    if (target.kind === "page" && openInApp) return openInApp(new URL(target.href, location.href));
     link.href = target.href;
     if (target.kind === "outside") link.target = "_blank";
     else link.removeAttribute("target");
@@ -341,53 +351,47 @@
   /** The answer that a person pressed in the HTML a moment ago. The writer of the HTML cannot say it. */
   export const pressedAnswer = (): AnswerPress | null => (answerPress && within(1000, answerPress.at) ? answerPress : null);
 
-  let stopEscape = () => {};
-  export async function openFull(): Promise<void> {
-    if (!box || (!part && page === null && closedPage === null)) return;
-    turn?.first();
-    opener = document.activeElement as HTMLElement | null;
-    if (place) kept = place.offsetHeight;
-    // The top layer, so that no card around it can cut it. The frame does not move in the page.
-    box.setAttribute("popover", "manual");
-    box.showPopover();
-    full = true;
-    stopEscape = registerEscapeCloser(() => { closeFull(); return true; });
-    await tick();
-    closeButton?.focus();
+  /** Leads to a page of the app from the viewer. */
+  let openInApp: ((url: URL) => void) | null = null;
+  const opened: OpenPage = {
+    target: untrack(() => pageTarget(file, name)),
+    enter(slot, open) {
+      if (!box) return;
+      turn?.first();
+      if (!full && place) kept = place.offsetHeight;
+      openInApp = open;
+      full = true;
+      move(slot);
+    },
+    leave(slot) {
+      // The next viewer can take the page before the one before it lets go.
+      if (!box || box.parentElement !== slot) return;
+      full = false;
+      openInApp = null;
+      if (place && !gone) move(place);
+      freeLater();
+    },
+    refresh() { stop(); run(); },
+    get bar() { return bar; },
+  };
+  /** Only `moveBefore` keeps the page as it is. Any other move loads it again, and then it gets back
+   *  the answers that were kept. */
+  function move(to: HTMLElement): void {
+    const from = to.firstChild;
+    try { to.moveBefore(box!, from); } catch {
+      to.insertBefore(box!, from);
+      if (placed) opened.refresh();
+    }
   }
-  function closeFull(): void {
-    if (!full) return;
-    full = false;
-    stopEscape();
-    box?.hidePopover();
-    box?.removeAttribute("popover");
-    opener?.focus();
-    freeLater();
-  }
-  onDestroy(() => stopEscape());
-  /** The buttons of the card must not act while the HTML covers it. */
-  function onKeydown(event: KeyboardEvent): void {
-    if (!full || event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    closeFull();
-  }
+  export const openPage = (event: MouseEvent): void => pressOpensPage(event, opened);
+  onDestroy(() => { forgetPage(opened); if (full) box?.remove(); });
 </script>
 
 <svelte:window onmessage={hear} onblur={onBlur} onfocusin={onFocusin} onfocusout={(event) => { left = { from: event.target as HTMLElement, at: performance.now() }; }}
   onkeydown={(event) => { if (event.key === "Tab" && !event.defaultPrevented) tabbedAt = performance.now(); }} />
 
 <div bind:this={place} class:fills={inside !== undefined} style:min-height={kept ? `${kept}px` : undefined}>
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_static_element_interactions -->
-  <div class="sp-html" bind:this={box} data-part={part || undefined} data-scrolls={scrolls || undefined} data-more={cut && !full ? "" : undefined} onkeydown={onKeydown}
-    role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={full ? title : undefined}>
-    {#if full}
-      <div class="sp-bar"><span>{title}</span>
-        <button bind:this={closeButton} type="button" class="sp-close" aria-label="Close" title="Close" onclick={closeFull}>
-          <svg class="sp-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
-        </button>
-      </div>
-    {/if}
+  <div class="sp-html" bind:this={box} data-part={part || undefined} data-scrolls={scrolls || undefined} data-more={cut && !full ? "" : undefined} data-in-viewer={full || undefined} data-has-margins={hasMargins || undefined}>
     {#if stopped || failure}
       <div class="sp-stopped" class:held={part} data-frame-stopped style:min-height={part ? `${expected}px` : undefined}>
       {#if part && (failure || stopped === "did not answer")}
@@ -422,10 +426,10 @@
   .fills .sp-frame { display:block; max-width:none; transform-origin:0 0; }
   .waits { opacity:0; }
   /* Some of the page stays beside the window, so that a person can always scroll past it. */
-  .sp-html[data-scrolls]:not(:popover-open) :is(.sp-frame, .waiting, .held) { max-height:70svh; }
+  .sp-html[data-scrolls]:not([data-in-viewer]) :is(.sp-frame, .waiting, .held) { max-height:70svh; }
   .waiting { box-sizing:border-box; display:flex; flex-direction:column; gap:14px; overflow:hidden; padding:20px; border-radius:8px; background:var(--skeleton-block); }
   .held { display:grid; place-items:center; border-radius:8px; background:var(--skeleton-block); }
   .waiting.over { position:absolute; inset:0 0 auto; }
   .waiting .skeleton-line:first-child { height:16px; margin-bottom:6px; }
-  .sp-html:popover-open .waiting { position:absolute; inset:52px 20px 20px; height:auto !important; max-width:1040px; margin:0 auto; }
+  .sp-html[data-in-viewer] .waiting { position:absolute; inset:20px; height:auto !important; }
 </style>
