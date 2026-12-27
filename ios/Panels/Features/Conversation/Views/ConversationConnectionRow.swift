@@ -20,61 +20,26 @@ struct ConversationConnectionRow: View {
     var body: some View {
         if let card = body_.card, let words = body_.words {
             let waits = body_.state == "pending"
-            let line = ConversationItemLine(mark: body_.state == "allowed_by_dangerous_mode" ? .icon(.shield) : card.isCommand ? .icon(.exec) : card.isKnown ? .service(card.service, card.serviceName) : .icon(.panels), status: waits ? .waiting : .done,
-                                            label: label(card, words), preview: preview(card, words), wraps: true)
-            VStack(alignment: .leading, spacing: 4) {
-                if !card.isKnown {
-                    ConversationItemRow(line: line)
-                    if waits { note(ConnectionCard.elsewhere, color: PanelsTheme.Item.system) }
-                } else if card.type == "sign_in", waits, !readOnly {
-                    ConversationItemRow(line: line, open: .constant(true), note: card.reason) {
-                        buttons {
-                            Button("Decline") { press { try await store.client.answerConnectionCard(row.cardId ?? "", answer: "decline") } }
-                                .buttonStyle(ThreadKeyButtonStyle()).accessibilityIdentifier("connection-decline")
-                            Button("Connect") { Haptics.play(.press); connecting = store.connectRequest(card) }
-                                .buttonStyle(ThreadKeyButtonStyle(primary: true)).accessibilityIdentifier("connection-connect")
-                        }
+            let failed = body_.delivery?.status == "refused"
+            let mark: ConversationItemMark = if failed { .icon(.info) }
+                else if body_.state == "allowed_by_dangerous_mode" { .icon(.shield) }
+                else if card.isCommand { .icon(.exec) }
+                else if card.isKnown { .service(card.service, card.serviceName) }
+                else { .icon(.panels) }
+            let line = ConversationItemLine(mark: mark, status: waits ? .waiting : .done,
+                                            label: label(card, words), preview: preview(card, words),
+                                            ended: failed ? "Not delivered" : nil, failed: failed)
+            ConversationItemRow(line: line, open: $open) {
+                VStack(alignment: .leading, spacing: 4) {
+                    details(card, words, waits: waits, fallback: line.words)
+                    if card.isKnown, failed, !readOnly {
+                        note("The result did not reach the agent.", color: PanelsTheme.PageKit.attention)
+                        Button("Retry delivery") { press { try await store.client.retryConnectionDelivery(row.cardId ?? "") } }
+                            .buttonStyle(ThreadKeyButtonStyle()).padding(.leading, 24)
                     }
-                } else if card.type == "permission_change" {
-                    ConversationItemRow(line: line, open: $open) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ConversationItemWords(words.detail ?? "")
-                            if body_.state == "changed", !readOnly {
-                                buttons {
-                                    Button("Undo") { press { try await store.client.undoConnectionChange(row.cardId ?? "") } }
-                                        .buttonStyle(ThreadKeyButtonStyle()).accessibilityIdentifier("connection-undo")
-                                }
-                            }
-                        }
-                    }
-                } else if let text = card.text {
-                    ConversationItemRow(line: line, open: $open) {
-                        ConversationItemWords {
-                            PanelsSelectableTextWrapper(text: HiddenCharacters.visible(text), monospaced: true)
-                        }
-                    }
-                } else {
-                    let details = [words.detail, words.line].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
-                    let fields = ConnectionRequestData(card).fields
-                    if details.isEmpty, fields.isEmpty { ConversationItemRow(line: line) }
-                    else {
-                        ConversationItemRow(line: line, open: $open) {
-                            ConversationItemWords {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    if !details.isEmpty { PanelsSelectableTextWrapper(text: details) }
-                                    ConnectionRequestFields(fields) { PanelsSelectableTextWrapper(text: $0) }
-                                }
-                            }
-                        }
-                    }
+                    if let tooLate { note(tooLate, color: PanelsTheme.PageKit.attention) }
+                    if let error = action.error { note(error, color: PanelsTheme.error) }
                 }
-                if card.isKnown, body_.delivery?.status == "refused", !readOnly {
-                    note("The result did not reach the agent.", color: PanelsTheme.PageKit.attention)
-                    Button("Retry delivery") { press { try await store.client.retryConnectionDelivery(row.cardId ?? "") } }
-                        .buttonStyle(ThreadKeyButtonStyle()).padding(.leading, 24)
-                }
-                if let tooLate { note(tooLate, color: PanelsTheme.PageKit.attention) }
-                if let error = action.error { note(error, color: PanelsTheme.error) }
             }
             .disabled(action.busy)
             .accessibilityElement(children: .contain).accessibilityIdentifier("connection-card")
@@ -84,8 +49,45 @@ struct ConversationConnectionRow: View {
         }
     }
 
+    @ViewBuilder private func details(_ card: ConnectionCard, _ words: ConnectionCardWords, waits: Bool, fallback: String) -> some View {
+        if !card.isKnown {
+            ConversationItemWords(words.detail ?? words.line ?? words.title)
+            if waits { note(ConnectionCard.elsewhere, color: PanelsTheme.Item.system) }
+        } else if card.type == "sign_in", waits, !readOnly {
+            ConversationItemWords(card.reason ?? words.line ?? words.title)
+            buttons {
+                Button("Decline") { press { try await store.client.answerConnectionCard(row.cardId ?? "", answer: "decline") } }
+                    .buttonStyle(ThreadKeyButtonStyle()).accessibilityIdentifier("connection-decline")
+                Button("Connect") { Haptics.play(.press); connecting = store.connectRequest(card) }
+                    .buttonStyle(ThreadKeyButtonStyle(primary: true)).accessibilityIdentifier("connection-connect")
+            }
+        } else if card.type == "permission_change" {
+            ConversationItemWords(words.detail ?? fallback)
+            if body_.state == "changed", !readOnly {
+                buttons {
+                    Button("Undo") { press { try await store.client.undoConnectionChange(row.cardId ?? "") } }
+                        .buttonStyle(ThreadKeyButtonStyle()).accessibilityIdentifier("connection-undo")
+                }
+            }
+        } else if let text = card.text {
+            ConversationItemWords { PanelsSelectableTextWrapper(text: HiddenCharacters.visible(text), monospaced: true) }
+        } else {
+            let details = [words.detail, words.line].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+            let fields = ConnectionRequestData(card).fields
+            ConversationItemWords {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !details.isEmpty { PanelsSelectableTextWrapper(text: details) }
+                    else if fields.isEmpty { PanelsSelectableTextWrapper(text: fallback) }
+                    ConnectionRequestFields(fields) { PanelsSelectableTextWrapper(text: $0) }
+                }
+            }
+        }
+    }
+
     private func label(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String {
         switch card.type {
+        case "sign_in": words.settled ?? "Needs a sign-in"
+        case "cloud_setup": words.settled ?? "Needs a setup"
         case "permission_change": words.title
         case "action", "script", "command": words.settled ?? UserAttentionLabel.permission
         default: words.settled ?? words.title
@@ -93,6 +95,8 @@ struct ConversationConnectionRow: View {
     }
     private func preview(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String? {
         switch card.type {
+        case "sign_in": card.serviceName
+        case "cloud_setup": words.title
         case "permission_change": words.settled ?? words.line
         case "action", "script", "command": words.title
         default: words.settled == nil ? words.line : nil
