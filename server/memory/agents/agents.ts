@@ -151,29 +151,18 @@ export class MemoryAgents {
     const { address, key } = await this.#open();
     return { address, key };
   }
-  #active = 0;
-  readonly #waiting: Array<() => void> = [];
-  /** One pool for all parts of all Workers, including questions from GBrain. */
-  async #limited(signal: AbortSignal, start: () => Promise<AgentAnswer>): Promise<AgentAnswer> {
-    signal.throwIfAborted();
-    if (this.#active < MAX_QUESTIONS) this.#active++;
-    else await new Promise<void>((resolve) => this.#waiting.push(resolve));
-    try {
-      signal.throwIfAborted();
-      return await start();
-    } finally {
-      const next = this.#waiting.shift();
-      if (next) next();
-      else this.#active--;
-    }
-  }
+  readonly #questions = new Questions(MAX_QUESTIONS);
+  // A filer can wait for GBrain to ask a question of its own.
+  readonly #filers = new Questions(MAX_QUESTIONS - 1);
   run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
-    return this.#limited(work.signal, () =>
-      this.#run(choices, {
-        ...work,
-        signal: AbortSignal.any([work.signal, AbortSignal.timeout(AGENT_LIMIT_SECONDS * 1000)]),
-      }),
-    );
+    const start = () =>
+      this.#questions.run(work.signal, () =>
+        this.#run(choices, {
+          ...work,
+          signal: AbortSignal.any([work.signal, AbortSignal.timeout(AGENT_LIMIT_SECONDS * 1000)]),
+        }),
+      );
+    return work.uses_memory ? this.#filers.run(work.signal, start) : start();
   }
   /** Starts one agent, waits for its last words and ends it. */
   async #run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
@@ -277,12 +266,34 @@ export class MemoryAgents {
       model_id: question.model,
     };
     mkdirSync(folder, { recursive: true });
-    return this.#limited(question.signal, async () =>
+    return this.#questions.run(question.signal, async () =>
       ask_agent(await this.#options.machine(), backend_key, {
         ...question,
         model: model_id,
         folder,
       }),
     );
+  }
+}
+
+class Questions {
+  readonly #limit: number;
+  constructor(limit: number) {
+    this.#limit = limit;
+  }
+  #active = 0;
+  readonly #waiting: Array<() => void> = [];
+  async run(signal: AbortSignal, start: () => Promise<AgentAnswer>): Promise<AgentAnswer> {
+    signal.throwIfAborted();
+    if (this.#active < this.#limit) this.#active++;
+    else await new Promise<void>((resolve) => this.#waiting.push(resolve));
+    try {
+      signal.throwIfAborted();
+      return await start();
+    } finally {
+      const next = this.#waiting.shift();
+      if (next) next();
+      else this.#active--;
+    }
   }
 }

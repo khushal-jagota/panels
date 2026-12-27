@@ -152,6 +152,9 @@ test('an agent that works in the memory has only the commands and the skills', a
   let active = 0,
     peak = 0;
   const started = Promise.withResolvers<void>();
+  let nested = false;
+  const busy = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   const { memory } = agents(folder, {
     first: {
@@ -159,6 +162,14 @@ test('an agent that works in the memory has only the commands and the skills', a
       answers: true,
       asked_with: async (tools) => {
         peak = Math.max(peak, ++active);
+        if (nested) {
+          if (tools) {
+            if (active === 3) busy.resolve();
+            await release.promise;
+          }
+          active--;
+          return;
+        }
         if (tools) given = tools;
         started.resolve();
         await finish.promise;
@@ -221,6 +232,25 @@ test('an agent that works in the memory has only the commands and the skills', a
     await Promise.all([running, ...batch]);
     expect(peak).toBe(4);
     expect(await call('list_commands', {})).toBe(403);
+    nested = true;
+    const choice = { backend_key: key('first'), model_id: 'large-1' };
+    const choices = { small: choice, middle: choice };
+    const filings = Array.from({ length: 4 }, () =>
+      memory.run(choices, {
+        size: 'middle',
+        text: 'Write.',
+        uses_memory: true,
+        signal: AbortSignal.timeout(5000),
+      }),
+    );
+    await busy.promise;
+    try {
+      expect(await memory.check(choices)).toBeNull();
+      expect(peak).toBe(4);
+    } finally {
+      release.resolve();
+      await Promise.all(filings);
+    }
   } finally {
     await memory.stop();
     rmSync(folder, { recursive: true, force: true });

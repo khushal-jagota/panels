@@ -699,6 +699,9 @@ test('a filing retries only unfinished points and checks every quotation', async
 
 // Risk: a private value survives in a raw copy or a slow reading stops other work.
 test('private readings finish before authorship and hold only the unfinished item', async () => {
+  expect(proposal_text('<script type="text/plain">' + 'a_b-'.repeat(500_000) + '</script>')).toBe(
+    '<script type="text/plain">[packed data]</script>',
+  );
   const image = 'data:image/png;base64,' + 'AbC1'.repeat(8000);
   expect(proposal_text('<img src="' + image + '">')).toBe(
     '<img src="data:image/png;base64,[a picture or a font]">',

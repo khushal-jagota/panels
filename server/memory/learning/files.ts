@@ -10,10 +10,12 @@ import { read_filed_file } from '../../tickets/proposal_files.ts';
 import type { WorkProposal } from './contracts.ts';
 
 export const proposal_text = (text: string) =>
-  text.replace(
-    /(data:[\w.+/-]+(?:;[\w=.-]+)*;base64,)[A-Za-z0-9+/=%\s]+/gi,
-    '$1[a picture or a font]',
-  );
+  text
+    .replace(
+      /(data:[\w.+/-]+(?:;[\w=.-]+)*;base64,)[A-Za-z0-9+/=%\s]+/gi,
+      '$1[a picture or a font]',
+    )
+    .replace(/[A-Za-z0-9+/_=-]{500,}/g, '[packed data]');
 
 const TEXTS = new Set(['.html', '.md', '.txt', '.svg']);
 export function read_proposal_files(
