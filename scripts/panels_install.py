@@ -429,10 +429,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
                 f"--port {other} after the word home in the command."
             )
     if args.command == "join" and target == "linux":
-        node = shutil.which("node")
-        if node is None:
-            raise ValueError("Linux executor join requires host Node 22 >=22.18.0.")
-        require_linux_join_node(_run(node, "--version").stdout)
+        linux_join_node()
     if target == "darwin":
         if int(platform.mac_ver()[0].split(".")[0]) < 15:
             raise ValueError("Update this Mac to macOS 15 or newer.")
@@ -916,6 +913,10 @@ def extract_bootstrap(archive: Path, destination: Path, digest: str, command: st
         packed.extractall(destination, members=members, filter=safe_member)
 
 
+# The same folders as HOST_PATH in server/environments/release/admission.ts.
+SYSTEM_PROGRAM_FOLDERS = "/usr/local/bin:/usr/bin:/bin"
+
+
 def linux_release() -> dict[str, str]:
     try:
         return platform.freedesktop_os_release()
@@ -998,20 +999,42 @@ def check_linux_contract(contract: dict[str, Any]) -> None:
                 f"This system does not have the library {library}, which Regular Staff needs."
             ) from error
     for executable in contract["external_executables"]:
-        if shutil.which(executable, path="/usr/local/bin:/usr/bin:/bin") is None:
+        if shutil.which(executable, path=SYSTEM_PROGRAM_FOLDERS) is None:
             raise ValueError(
                 f"This system does not have the program {executable}, which Regular Staff needs."
             )
 
 
-def require_linux_join_node(version: str) -> None:
-    match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", version.strip())
-    if (
-        match is None
-        or int(match.group(1)) != 22
-        or (int(match.group(2)), int(match.group(3))) < (18, 0)
-    ):
-        raise ValueError("Linux executor join requires host Node 22 >=22.18.0.")
+def linux_join_node() -> Path:
+    """The first fitting Node in a system folder. One in a person's folder can go away with an update."""
+    found: list[str] = []
+    seen: list[Path] = []
+    for folder in SYSTEM_PROGRAM_FOLDERS.split(":"):
+        candidate = shutil.which("node", path=folder)
+        if candidate is None or (node := Path(candidate).resolve(strict=True)) in seen:
+            continue
+        seen.append(node)
+        try:
+            version = _run(str(node), "--version").stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            found.append(f"{candidate} does not say its version.")
+            continue
+        match = re.fullmatch(r"v22\.(\d+)\.\d+", version)
+        if match and int(match[1]) >= 18:
+            return node
+        found.append(f"{candidate} is {version or 'without a version'}, which does not fit.")
+    own = shutil.which("node")
+    if own is not None and Path(own).resolve() not in seen:
+        found.append(
+            f"{own} does not count, because it is not in a system folder. nvm, for example, "
+            "installs Node for one person only."
+        )
+    raise ValueError(
+        "This computer needs Node.js 22, version 22.18 or newer, in /usr/local/bin or /usr/bin. "
+        + " ".join(found or ["No Node.js was found."])
+        + " Install Node.js 22 for the whole computer, for example with the packages from "
+        "https://github.com/nodesource/distributions. Then run the command again."
+    )
 
 
 def linux_executor_node(payload: Path, revision: str) -> Path:
@@ -1042,12 +1065,7 @@ def linux_executor_node(payload: Path, revision: str) -> Path:
         != ("linux", "x86_64", "executor", revision)
     ):
         raise ValueError("Linux executor target or revision differs from the approved release.")
-    found = shutil.which("node")
-    if found is None:
-        raise ValueError("Linux executor join requires host Node 22 >=22.18.0.")
-    node = Path(found).resolve(strict=True)
-    require_linux_join_node(_run(str(node), "--version").stdout)
-    return node
+    return linux_join_node()
 
 
 def mac_executor_node(payload: Path, revision: str) -> Path:
