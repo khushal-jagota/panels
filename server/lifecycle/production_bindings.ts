@@ -73,15 +73,16 @@ export function compose_production_backends(
     context.database.read((sql) =>
       configured_conversation_execution_refusal(context.database, sql, id),
     );
+  const executor = context.executor;
+  // Every backend shares this one, because the core reads the retained runs once for each factory.
+  const child_factory =
+    executor == null
+      ? () => {
+          throw new Error('Machine execution is unavailable');
+        }
+      : new LocaleBackendChildFactory(context.database, executor.as_factory()).as_factory();
   const entries = prepared.registry.list().map((entry): RegistryEntry => {
     if (entry.kind !== 'live') return entry;
-    const executor = context.executor;
-    const child_factory =
-      executor == null
-        ? () => {
-            throw new Error('Machine execution is unavailable');
-          }
-        : new LocaleBackendChildFactory(context.database, executor.as_factory()).as_factory();
     return {
       ...entry,
       instance: { ...entry.instance, child_factory, supervises_local_launches: false },

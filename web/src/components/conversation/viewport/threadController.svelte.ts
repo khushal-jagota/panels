@@ -7,7 +7,6 @@ import {
   type SentMessage,
 } from '../../../lib/conversation/sentMessages/fate';
 import { compareItems, type ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
-import { selectThreadOutput } from '../../../lib/conversation/threadOutput';
 import { streamTravelFits, type LatestPlacementIntent } from './placement';
 import { SENT_MESSAGE_TOP_GAP_PIXELS } from './viewportConfiguration';
 
@@ -100,7 +99,7 @@ export class ThreadController {
     this.previous = this.exits.retain(next, previous, () => {
       this.revision++;
     });
-    return { everyItem, items, runSteps, slots: orderTurns(this.previous), liveOutput: selectThreadOutput(reader) };
+    return { everyItem, items, runSteps, slots: orderTurns(this.previous) };
   }
 
   get history() {

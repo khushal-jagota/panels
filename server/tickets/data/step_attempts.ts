@@ -12,6 +12,7 @@
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { read_safe_backend_failure } from '../../conversation/backends/safe_failures.ts';
+import { PROMPT_OUTCOMES } from '../../conversation/record/data/sender.ts';
 import { read_machine } from '../../machines/data.ts';
 import { worker_step_message_id_for_attempt } from '../../runtime/worker_memory.ts';
 import { read_start_failure } from '../../ticket_workspaces/start_failures.ts';
@@ -192,8 +193,9 @@ function opener_delivery(sql: ReadSql, row: AttemptRow): string {
   return (
     opener_message_state(sql, row) ??
     (sql.get(
-      'SELECT 1 FROM ticket_conversations c JOIN conversation_events e USING(conversation_id) ' +
-        "WHERE c.ticket_id=? AND e.kind='prompt' AND json_extract(e.payload,'$.sender_message_id')=?",
+      'SELECT 1 FROM ticket_conversations c JOIN conversation_events e INDEXED BY conversation_owner_sender_message USING(conversation_id) ' +
+        `WHERE c.ticket_id=? AND e.${PROMPT_OUTCOMES} AND e.kind='prompt' ` +
+        "AND json_extract(e.payload,'$.sender_message_id')=?",
       [row.ticket_id, row.opener_message_id],
     )
       ? 'delivered'
