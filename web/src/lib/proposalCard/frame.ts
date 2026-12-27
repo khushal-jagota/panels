@@ -1,6 +1,9 @@
 /** The sealed page that holds HTML of an agent or an author. It has no login, no storage and no
  *  view of Panels. All that it says is a message, which the page reads with care. */
 import baseCss from "./insideFrame.css?raw";
+import partsCss from "./frameParts.css?raw";
+import foldCss from "./fold.css?raw";
+import names from "./frameNames.json";
 import script from "./insideFrame.js?raw";
 import type { AnswerPress } from "../htmlAnswers";
 import { parseShellDestination } from "../shellDestination";
@@ -12,19 +15,16 @@ export const FRAME_SEAL = "allow-scripts allow-forms";
 const FRAME_POLICY = "default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss: data: blob:; form-action 'none'";
 export const FRAME_HEIGHT_LIMIT = 20_000;
 
-const TOKENS = {
-  link: "--link-ink", "link-underline": "--link-underline", "link-hover": "--link-hover-block", "link-hover-ink": "--link-hover-ink",
-  strong: "--tone-strong", text: "--tone-primary", quiet: "--tone-tertiary", line: "--border-color",
-  fill: "--surface-input-hover", page: "--page-card-fill", accent: "--tone-strong",
-  good: "--accent-done", bad: "--accent-error",
-  "series-1": "--chart-series-sky", "series-2": "--chart-series-orange",
-  "series-3": "--chart-series-teal", "series-4": "--chart-series-violet",
-} as const;
+/** The app tokens that the styles of the parts use. */
+const PART_TOKENS = [...new Set([...(partsCss + foldCss).matchAll(/var\((--[\w-]+)/g)].map(([, token]) => token!))]
+  .filter((token) => token !== "--at" && !(token.slice(2) in names));
 
 /** The colours of the page as a style rule. The names are the ones that the guide gives a writer. */
 export function frameThemeCss(theme: "light" | "dark", wholePage = false, root: Element = document.documentElement): string {
   const page = getComputedStyle(root);
-  const colours = Object.entries(TOKENS).map(([name, token]) => `--${name}:${page.getPropertyValue(token).trim()};`);
+  const given = [...Object.entries(names).map(([name, token]) => [`--${name}`, token] as const),
+    ...(wholePage ? [] : PART_TOKENS.map((token) => [token, token] as const))];
+  const colours = given.map(([name, token]) => `${name}:${page.getPropertyValue(token).trim()};`);
   const knob = theme === "light" ? "#fff" : "var(--strong)";
   return `@layer panels{:root{${wholePage ? "" : `color-scheme:${theme}!important;`}--panels-knob:${knob};${colours.join("")}}}`;
 }
@@ -36,8 +36,8 @@ const WHOLE_PAGE_CSS = "body{display:flow-root}";
 
 /** What stands before the HTML of the writer. */
 export const frameStart = (themeCss: string, holds: "part" | "design" | "page"): { attributes: string; styles: string } => ({
-  attributes: holds === "part" ? "" : ` data-panels-${holds}`,
-  styles: `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss}}</style>`,
+  attributes: (holds === "part" ? "" : ` data-panels-${holds}`) + (holds === "page" ? "" : " data-panels-parts"),
+  styles: `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss + foldCss + partsCss}}</style>`,
 });
 
 export function frameDocument(html: string, themeCss: string, holds: "part" | "design" | "page"): string {

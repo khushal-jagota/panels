@@ -1,3 +1,5 @@
+import { BASIC_PARTS } from '../logic/proposal_parts/kinds.ts';
+
 /** What `panels structure schema` prints. An author reads only this before the first structure. */
 export const STRUCTURE_EXAMPLE = {
   structure: [
@@ -86,16 +88,14 @@ DESIGN 2, draw the card yourself:
     {{number}}                              inside a row, picture or item: 1, 2, 3
     <part name="demo"></part>               a part in its standard look, for example an html part. Its label is not in it.
   The section of a table shows each column that has words, and each picture shows its caption. An alt text does not count.
-  Plain h1, h2, p, small, table, button, input and select already look like Regular Staff. Write them plain. Add CSS only for
-  what they cannot do. The card is the frame: put no box, border, band or shadow around your content or around a part,
+${BASIC_PARTS.replace(/^/gm, '  ')}
+  The card is the frame: put no box, border, band or shadow around your content or around a part,
   no outer padding and no page background. Give each kind of content its own size: one thing large, the text at 14px,
   labels in small. A large number always has its label above it: <small>Visitors each day</small><h1>1,240</h1>.
   Start everything at the left edge. Set widths only for columns, not for text, controls and tables. Parts beside each
   other have no space of their own, so give the columns a gap.
   Separate with space. A hairline is only for a list.
-  Colours, which follow light and dark: var(--strong) for what matters most, var(--text), var(--quiet), var(--line) for a
-  hairline, var(--fill) behind a chosen item, var(--good) and var(--bad) for a result, var(--series-1) to var(--series-4)
-  in a chart. A picture of a real thing, such as a shop sign, has its own colours. Set all of them.
+  A picture of a real thing, such as a shop sign, has its own colours. Set all of them.
   Make it work at 340 pixels wide, and use the space when it is 720 pixels wide.
   Scripts work. A mark cannot stand in a script or in onclick: put it in data-value="{{reason}}" and read that attribute
   there. Other files load over https only, and no form is sent. A link opens another site or a file on the card.
@@ -119,8 +119,8 @@ const TASTE = `WHAT MAKES A CARD GOOD
      without it.
   7. Put the proof beside the claim: the picture beside the change, the source beside the number.
   8. If the reader can choose, let them press the choice. Put <form data-answers> in the design with one button for each
-     option, for example {{#options}}<button name="Take" value="{{name}}">{{name}}</button>{{/options}}. Give the
-     buttons an edge of 1px var(--line), so that they look like buttons. Say what an approval without a press means.
+     option, for example {{#options}}<button name="Take" value="{{name}}">{{name}}</button>{{/options}}.
+     Say what an approval without a press means.
   Then look at each picture and ask: what do I see first, and is it the decision? What can go? Does the phone still
   have the same order? Correct the design until the answers are good. Two rounds are normal.`;
 
