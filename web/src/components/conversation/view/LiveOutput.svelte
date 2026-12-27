@@ -3,6 +3,8 @@
   import type { ThreadOutput } from '../../../lib/conversation/threadOutput';
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from "../../../lib/conversation/diagnosticExpiry";
   import MessagePieces from '../MessagePieces.svelte';
+  import { placeInTranscript } from '../../../lib/conversation/openedRows';
+  import ConversationItem from '../items/ConversationItem.svelte';
   import { setContext, untrack } from 'svelte';
   import { markdownLinkHrefs } from '../../../lib/markdownPipeline';
   import { targetFromHref } from '../../../lib/filePreview';
@@ -10,6 +12,8 @@
   import type { LinkedMedia } from '../../../lib/conversation/view/contracts';
   // Streamed text has no recorded row yet. Resolve new links before publishing this version.
   const media: LinkedMedia = {};
+  // One name for every live text, so an opened one stays open when the next text starts.
+  placeInTranscript(() => ({ conversationId: reader.id, rowKey: 'live' }));
   setContext(messageMedia, () => media);
   async function prepareMedia(value: string, signal: AbortSignal) {
       for (const href of markdownLinkHrefs(value)) {
@@ -76,8 +80,8 @@
       if (timer !== null) clearTimeout(timer);
   });
 </script>
-{#if expired}<p class="c2-live-expired" role="status">{DIAGNOSTIC_EXPIRED_MESSAGE}</p>{/if}
+{#if expired}<ConversationItem icon="info" label={DIAGNOSTIC_EXPIRED_MESSAGE}/>{/if}
 {#if firstTextPending && !text}<span class="c2-live-pending" aria-busy="true" data-conversation-live-output-pending></span>{/if}
-{#if text}<article class="chat-a c2-streaming" data-conversation-row="streaming" data-conversation-stream-arrival={arriving ? "true" : "false"}><MessagePieces content={[{ piece: 'text', text }]} conversationId={reader.id} growing/></article>{/if}
-<style>.c2-live-pending { display: none; }
-.c2-live-expired { margin: 0; color: var(--cv-t3); font-family: var(--cv-font); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); }</style>
+{#snippet words()}<div class="cv-item-words"><MessagePieces content={[{ piece: 'text', text }]} conversationId={reader.id} growing/></div>{/snippet}
+{#if text}<ConversationItem icon="edit" status="running" label="Writing" preview={text.trimStart().split("\n", 1)[0]} details={words} data-conversation-row="streaming" data-conversation-stream-arrival={arriving ? "true" : "false"}/>{/if}
+<style>.c2-live-pending { display: none; }</style>

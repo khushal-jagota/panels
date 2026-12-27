@@ -7,7 +7,7 @@ on:
   push:
     branches: [staging]
   schedule:
-    - cron: '17 */4 * * *'
+    - cron: '37 0 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -17,6 +17,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   server-suite:
@@ -24,7 +25,7 @@ jobs:
     uses: ./.github/workflows/typescript-backend-server.yml
 
   web-suite:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    if: github.event_name != 'workflow_dispatch'
     uses: ./.github/workflows/development-tools.yml
 
   browser:

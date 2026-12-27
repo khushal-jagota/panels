@@ -602,6 +602,8 @@ export interface BackendChild {
     request_id: string,
     options?: { answer_id?: string | null; turn_token?: TurnToken | null },
   ): Promise<AnswerFate>;
+  /** The next stop also ends running work. Without this, the work can get a short time to end. */
+  end_work?(): void;
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;
 }
 export interface BackendChildFactory {

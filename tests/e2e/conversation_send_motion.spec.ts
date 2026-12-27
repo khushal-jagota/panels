@@ -365,6 +365,8 @@ test('Latest goes down to the newest line in one move, draining the answer room'
   const start = 'I will check the trail map first.';
   await news({ kind: 'AgentMessageDelta', text_delta: start });
   await expect(live).toContainText(start, { timeout: WAIT_MS });
+  await live.locator('button.cv-item-row').click();
+  await settleAnimations(page);
   await atBottom();
 
   // Release it as the wheel bubbles past the thread, after input but before Chromium delivers

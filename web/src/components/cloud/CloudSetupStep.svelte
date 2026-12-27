@@ -14,7 +14,7 @@
 
 {#if waits && !asked.isPending}
   <div class="step-card" data-cloud-setup-step>
-    {#if asked.data?.card}<ConnectionCard card={asked.data.card} />
+    {#if asked.data?.card}<ConnectionCard onPage card={asked.data.card} />
     {:else}<CloudSetupCard task={ticket.title} agent={ticket.employee_backend} />{/if}
   </div>
 {/if}

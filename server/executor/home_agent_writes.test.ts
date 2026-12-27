@@ -436,12 +436,46 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     ),
   );
   const rows = made.database.read((sql) => list_schedules(sql, actor));
+  const script = {
+    id: 's1',
+    name: 'Water',
+    owner: 'manager',
+    services: [],
+    every_seconds: 300,
+    last_good_at: 300,
+    news_at: null,
+    on: true,
+    usage: { calls: 1, models: ['sample'], cost_usd: 0.001 },
+  };
+  const chart = {
+    id: 'c1',
+    name: 'Water',
+    local_time: '09:00',
+    zone: 'UTC',
+    on: true,
+    revision: 7,
+    last_at: null,
+  };
+  const reads: Record<string, unknown> = {
+    '/api/schedules': rows,
+    '/api/schedules/list/charts': [chart],
+    '/api/watches': { groups: [{ manager: 'Garden', scripts: [script] }], reads: [] },
+  };
+  const changed: unknown[] = [];
   const app = Fastify();
   const scope = install_request_lifetime(app);
   const seen: unknown[] = [];
   app.patch('/api/probe', async (request) => {
     seen.push(request.body);
     return { ok: true };
+  });
+  app.post('/api/schedules/edit/control', async (request) => {
+    changed.push(request.body);
+    return { ok: true };
+  });
+  app.post('/api/watches/Trial', async (request) => {
+    changed.push(request.body);
+    return { ...script, name: 'Trial', tested: false };
   });
   await app.ready();
   made.writes.app = app;
@@ -490,8 +524,8 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     presence: {} as GatewayOptions['presence'],
     client: {
       async read(request) {
-        expect(request.path).toBe('/api/schedules');
-        return agent_response_json(200, JSON.stringify(rows), {
+        expect(Object.hasOwn(reads, request.path)).toBe(true);
+        return agent_response_json(200, JSON.stringify(reads[request.path]), {
           'content-type': 'application/json',
         });
       },
@@ -537,13 +571,47 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       true,
     );
     expect(relayed_at.at(-1)).toBeUndefined();
-    const list = (...flags: string[]) =>
+    const text = 'export default async () => ({})';
+    const schedule = (...args: string[]) =>
       run_schedule_command({
         ...invocation,
-        ...parse(['schedule', 'list', ...flags], create_commands, environment),
+        ...parse(['schedule', ...args], create_commands, environment),
+        stdin: async () => Buffer.from(text),
       });
-    expect((await list()).stdout).toContain('Water · Manager wake');
-    expect(JSON.parse((await list('--json')).stdout)).toEqual(rows);
+    const listed = (await schedule('list')).stdout;
+    expect(listed).toContain('Water · Manager wake');
+    expect(listed).toContain('Water · Chart');
+    expect(listed).toContain('1 call · sample');
+    expect(JSON.parse((await schedule('list', '--json')).stdout)).toEqual([
+      ...rows,
+      { ...script, manager: 'Garden', kind: 'script' },
+      { ...chart, kind: 'chart' },
+    ]);
+    await expect(schedule('off', 'Water')).rejects.toThrow('--kind');
+    await expect(schedule('stop', 'Water')).rejects.toThrow('--kind');
+    await schedule('off', 'Water', '--kind', 'script');
+    await schedule('edit', 'Water', '--id', 's1', '--every', '15');
+    await schedule('edit', 'Water', '--kind', 'chart', '--daily', '--at', '10:00');
+    await schedule('create', 'Trial', '--script', '-', '--every', '5');
+    await schedule(
+      'create',
+      'Trial',
+      '--script',
+      '-',
+      '--weekly',
+      'monday',
+      '--zone',
+      'UTC',
+      '--at',
+      '09:00',
+    );
+    expect(changed).toEqual([
+      { kind: 'script', id: 's1', on: false },
+      { kind: 'script', id: 's1', every_minutes: 15 },
+      { kind: 'chart', id: 'c1', revision: 7, times: ['10:00'] },
+      { create: true, text, every_minutes: 5 },
+      { create: true, text, timing: { weekly: ['monday'], zone: 'UTC', times: ['09:00'] } },
+    ]);
     // Risk: a number in the input of a service call goes out as a marker, and the call fails.
     for (const [method, path] of [
       ['PATCH', '/api/probe'],

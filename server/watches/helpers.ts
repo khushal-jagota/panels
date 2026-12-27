@@ -13,6 +13,7 @@ function wrong_use(message: string): ScriptFailure {
 export default function watch_helpers({ context, call }: ChildKit): ChildHelpers {
   const given = context as LookContext;
   const notes: string[] = [];
+  let finished = false;
   let ticket: Record<string, unknown> | null = null;
   /** The script can catch a fault and read its `code` and `message`. */
   async function ask(operation: string, values: Record<string, unknown>): Promise<unknown> {
@@ -31,6 +32,11 @@ export default function watch_helpers({ context, call }: ChildKit): ChildHelpers
     last_ticket: given.last_ticket,
     read: (account: string, tool: string, input: Record<string, unknown> = {}) =>
       ask('read', { account, tool, input }),
+    idle_agents: (options: { minutes: number }) =>
+      ask('idle_agents', { minutes: options?.minutes }),
+    finish() {
+      finished = true;
+    },
     ask_agent: (question: Record<string, unknown>) => ask('ask_agent', { ...question }),
     async wake(note: string) {
       if (typeof note !== 'string' || !note.trim())
@@ -66,7 +72,7 @@ export default function watch_helpers({ context, call }: ChildKit): ChildHelpers
         if (Buffer.byteLength(memory) > MEMORY_BYTES)
           throw wrong_use(`The memory can have ${MEMORY_BYTES / 1024} KB.`);
       }
-      return { memory, notes, ticket };
+      return { memory, notes, ticket, finished };
     },
   };
 }

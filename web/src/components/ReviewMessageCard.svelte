@@ -168,6 +168,8 @@
   .review-card-utilities{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--space-2);min-width:0}
   .review-card-utilities :global(.review-ticket-decision-line){flex-wrap:wrap;justify-content:flex-end}
   .review-read-row:has(:global(.review-card-main)) .review-card-utilities{margin-right:calc(var(--space-4) - var(--space-2))}
+  /* The title and recap above a card hold their own distance. */
+  :global(.review-page-head + [data-deck-part]) .review-message-card{margin-top:0}
   .review-message-card{margin-top:var(--space-5);padding:var(--space-5);background:var(--surface-2);box-shadow:var(--page-card-lift);border-radius:var(--radius-lg)}
   .review-message-card--reply-only{margin-top:0;padding:0;background:none;box-shadow:none;border-radius:0}
   .review-message-card--reply-only :global(.review-reply){margin-top:0}

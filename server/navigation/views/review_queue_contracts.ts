@@ -45,6 +45,7 @@ export interface ReviewQueueTicketEntry {
   kind: 'ticket';
   id: string;
   title: string;
+  recap: string;
   stage: string;
   manager_id: string | null;
   project_id: string | null;

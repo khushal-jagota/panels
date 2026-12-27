@@ -60,6 +60,39 @@ jobs:
           node scripts/check-test-inventory.mjs --list web
           node scripts/check-test-inventory.mjs --list server
 
+  staging-upgrade:
+    name: Check staging upgrades
+    if: github.event_name != 'push' && github.run_attempt == 1
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Add the candidate to staging's copy of the release history
+        run: |
+          git switch --detach origin/staging
+          echo "Checking staging at $(git rev-parse HEAD) against $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          git rev-parse origin/main "$GITHUB_SHA" > server/environments/updates/installer/testing/release_history.txt
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '26'
+      - name: Upgrade used homes through startup and rollback
+        run: |
+          scripts/dev npm --prefix server ci
+          scripts/dev npm --prefix server run test -- environments/updates/installer/schema_steps.test.ts \
+            -t 'upgrades used release databases' --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/upgrade.json"
+          jq -e '.numPassedTests == 1' "$RUNNER_TEMP/upgrade.json"
+      - name: Report the staging result
+        if: always()
+        run: |
+          echo "Staging upgrade result: ${{ job.status }}. This does not affect release qualification." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "${{ job.status }}" == failure ]]; then
+            echo "::warning::Check staging upgrades failed. Check the installer before refreshing the release history."
+          fi
+
   linux:
     needs: inventory
     if: github.event_name != 'push'

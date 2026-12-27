@@ -1041,11 +1041,15 @@ test('a fresh card admits no command, an old card is read again, and a failed re
     read_at,
     refresh_failure: { failed_at: expect.any(Date), reason: 'The machine did not answer in time.' },
   });
-  // Setup has completed. Its forced read must not join an older forced read.
+  // Refresh joins the pending read. Setup alone replaces it.
+  put.mockClear();
   const held = Promise.withResolvers<unknown>();
   answer = held.promise;
   const earlier = relay.snapshot(key, { account_id: key, refresh: true });
   await Promise.resolve();
+  expect(relay.reading(key, key)).toBe(true);
+  const joined = relay.snapshot(key, { account_id: key, refresh: true });
+  expect(put).toHaveBeenCalledOnce();
   const installed = {
     ...moved,
     version: '2',
@@ -1056,7 +1060,8 @@ test('a fresh card admits no command, an old card is read again, and a failed re
     await relay.snapshot(key, { account_id: key, refresh: true, after_change: true }),
   ).toMatchObject(installed);
   held.resolve({ model_list: moved });
-  await earlier;
+  await Promise.all([earlier, joined]);
+  expect(relay.reading(key, key)).toBe(false);
   expect(relay.retained(key, key)).toMatchObject(installed);
   expect(card().refresh_failure).toBeNull();
   database.write((tx) =>

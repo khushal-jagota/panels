@@ -107,7 +107,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div bind:this={root} onkeydown={keydown} data-conversation-row="credential_request" data-credential-request={current.request_id} data-credential-state={current.state}>
-  <NeedCard {icon} label="Needs a key" name={current.name} reason={current.use} {requester} {readOnly} busy={draft.busy} error={draft.error || null}
+  <NeedCard inChat={requester === null} {icon} label="Needs a key" name={current.name} reason={current.use} {requester} {readOnly} busy={draft.busy} error={draft.error || null}
     settled={outcome && `${current.credential?.reference.name ?? current.name} ${outcome}`} delivery={current.delivery} start={help}
     action={draft.stale ? null : { label: draft.busy ? "Saving…" : draft.saveFailed ? "Retry" : replacement ? "Replace key" : "Save key", disabled: !complete || !draft.name.trim(), press: save }}
     onDecline={() => void send("reject")} onRetry={() => void send("retry-delivery")}>

@@ -716,6 +716,9 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     await this.client?.settled?.();
     while (this.client_settlements.size) await Promise.allSettled([...this.client_settlements]);
   }
+  end_work(): void {
+    this.client?.end_work?.();
+  }
   stop(options?: StopOptions): Promise<void> {
     if (this.stopping === null) {
       const task = this.stop_owned(options);

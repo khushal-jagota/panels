@@ -141,10 +141,12 @@ export function create_machine_catalog(options: {
     key: string,
     probes: BackendProbeEnvironment,
     cards: () => BackendSnapshotService,
+    account_id: string = driver.instance_id,
   ) {
     const { host, manifest, instance_id } = driver;
     const read_login = async (signal: AbortSignal): Promise<SignInReading> => {
       // The read that holds the card can end without an answer. Its older card says nothing here.
+      catalog.cancel_reads(instance_id, account_id);
       const card: BackendSnapshot = await cards().snapshot(instance_id, {
         refresh: true,
         after_change: true,
@@ -228,9 +230,9 @@ export function create_machine_catalog(options: {
   function added_account(backend: string, account_id: string, create: boolean): AddedAccount {
     const driver = options.host.account(backend, account_id, { create });
     const key = account_key(backend, account_id);
-    return added.get(key) ?? make_account(driver, key);
+    return added.get(key) ?? make_account(driver, key, account_id);
   }
-  function make_account(driver: MachineDriver, key: string): AddedAccount {
+  function make_account(driver: MachineDriver, key: string, account_id: string): AddedAccount {
     if (closed) throw new DOMException('Mac catalogs stopped.', 'AbortError');
     // The status commands of a program run with the environment of the account too.
     const probes =
@@ -240,7 +242,7 @@ export function create_machine_catalog(options: {
         driver.host.environment,
         options.host.executable_path,
       );
-    const program = program_source(driver, key, probes, () => cards);
+    const program = program_source(driver, key, probes, () => cards, account_id);
     const cards: BackendSnapshotService = new BackendSnapshotService({
       environment: probes,
       now: options.now,
@@ -274,7 +276,7 @@ export function create_machine_catalog(options: {
     // This looks for a link in the path, so nothing may wait between it and the sign-out.
     const driver = options.host.account_to_sign_out(account);
     if (driver === null) return 'give_up';
-    const { program } = make_account(driver, key);
+    const { program } = make_account(driver, key, account.account_id);
     try {
       const how = await program.source.sign_in!.sign_out_for_removal!();
       // The login is gone here, so another try can tell the provider nothing.

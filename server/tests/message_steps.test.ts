@@ -1084,7 +1084,9 @@ const late_proof = (proof: 'after a restart' | 'at a crash' | 'without a restart
     void b.home.core.interrupt('core', { reason: 'explicit_interrupt' }).catch(() => {});
     const cancel = await b.home.take('cancel_running_turn');
     void b.home.core.force_stop('core', { reason: 'manager_archived' }).catch(() => {});
-    await b.home.prove_stop(await b.home.take('stop'));
+    const stop = await b.home.take('stop');
+    expect(stop.arguments).toEqual({ kind: 'stop', ends_work: true });
+    await b.home.prove_stop(stop);
     if (proof !== 'without a restart') await b.restart('crash');
     await quiet();
     expect([await b.home.waiting(), b.machine.received]).toEqual([['two', 'three'], ['hello']]);
