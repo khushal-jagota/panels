@@ -48,6 +48,7 @@
     type ComposerSendAttempt
   } from "./composer/draftTransaction";
   import { untrack } from "svelte";
+  import { recoverChatDraft } from "../../lib/review/lateDrafts";
   import { textDraft } from "../../lib/conversation/composerDraft";
   import { startedFromSaved } from "../../lib/phone/savedStart";
   import {
@@ -262,6 +263,12 @@
     return Math.max(0, ...pendingUploads.map(upload => upload.id)) + 1;
   }
   let attachments = $derived(pendingUploads);
+  $effect(() => {
+    const key = draftKey;
+    void recoverChatDraft(key).catch(error => {
+      if (!destroyed && key === draftKey) intakeError = error.message;
+    });
+  });
   $effect(() => {
     const key = draftKey;
     const target = destination;

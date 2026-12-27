@@ -24,7 +24,7 @@ export type RowRange = { first: number; last: number };
 export function nextStart(seen: RowRange, { first, count, limit, total }: Pick<LongListView, "first" | "count" | "limit" | "total">): number {
   const end = first + count;
   // One answer can bring fewer rows than the limit, when many lists share the server's budget.
-  const reach = end < total && count > 0 ? count : Math.max(count, limit);
+  const reach = count || limit;
   const spare = Math.max(0, reach - (seen.last - seen.first + 1));
   const near = Math.floor(spare / 4);
   if (count > 0 && (first === 0 || seen.first - near >= first) && (end >= total || seen.last + near < end)) return first;

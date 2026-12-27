@@ -9,6 +9,7 @@
   import { RECAP_AGE_TICK_MS, RECAP_AWAIT_LIMIT_MS } from "../../lib/pageHeader/config";
   import type { RecapTimes } from "../../lib/pageHeader/contracts";
   import { recapAwaitedUntil } from "../../lib/pageHeader/logic/recap";
+  import { kept } from "../../lib/keptPage.svelte";
   import { ageText } from "../../lib/age";
   import { unansweredRecapNote } from "../../lib/recapRequest";
 
@@ -26,7 +27,7 @@
   let note = $state<string | null>(null);
   const shownNote = $derived(unansweredRecapNote({ kind, id }, times.updatedAt) ?? note);
 
-  let expanded = $state(false);
+  const expanded = kept("recap-whole", false);
   let canExpand = $state(false);
   let now = $state(Date.now());
   const written = $derived(Boolean(recap.trim()));
@@ -56,11 +57,11 @@
         <div class:page-recap-arrived={waited && written}
           onfocusin={() => (typing = Boolean(onSave))} onfocusout={() => (typing = false)}>
           {#if onSave}
-            <ClampedText contentKey={recap} moreControl={false} bind:expanded bind:canExpand data-recap>
+            <ClampedText contentKey={recap} moreControl={false} bind:expanded={expanded.value} bind:canExpand data-recap>
               <InlineEdit value={recap} markdown multiline placeholder="+ Add a summary" {onSave} />
             </ClampedText>
           {:else if written}
-            <ClampedText class="manager-workspace-recap" contentKey={recap} moreControl={false} bind:expanded bind:canExpand data-manager-recap>
+            <ClampedText class="manager-workspace-recap" contentKey={recap} moreControl={false} bind:expanded={expanded.value} bind:canExpand data-manager-recap>
               <MarkdownBlock text={recap} quiet="" />
             </ClampedText>
           {/if}
@@ -71,7 +72,7 @@
   {#if !awaited}
     <div class="page-recap-meta">
       {#if written}
-        {#if canExpand}<span><Button variant="ghost" class="page-recap-link" aria-expanded={expanded} data-recap-toggle onclick={() => (expanded = !expanded)}>{expanded ? "Show less" : "Show more"}</Button></span>{/if}
+        {#if canExpand}<span><Button variant="ghost" class="page-recap-link" aria-expanded={expanded.value} data-recap-toggle onclick={() => (expanded.value = !expanded.value)}>{expanded.value ? "Show less" : "Show more"}</Button></span>{/if}
         {#if times.updatedAt !== null}<span data-recap-age>{ageText(times.updatedAt * 1000, now)}</span>{/if}
         {#if stageChanged}<span data-recap-stage-changed>stage changed since</span>{/if}
       {:else if !onSave}

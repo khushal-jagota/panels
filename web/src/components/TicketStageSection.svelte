@@ -4,14 +4,14 @@
   import ReviewerName from "./ReviewerName.svelte";
   import { linkLabels } from "../lib/markdownLinks";
   import { BACKLOGGED, approvalLabel as labelForApproval } from "../../../server/tickets/logic/status_presentation";
-  import type { ComponentProps, Snippet } from "svelte";
+  import { untrack, type ComponentProps, type Snippet } from "svelte";
+  import { kept } from "../lib/keptPage.svelte";
   import "./pageKit/pageList.css";
   import { timingProgress } from "../lib/motion/timings";
   import { card_of_text } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
-  import DraftMessage from "./drafts/DraftMessage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { proposalContentIdentity } from "../lib/review/proposalState";
   import TicketMark from "./TicketMark.svelte";
@@ -68,7 +68,10 @@
   const reviewed = $derived(approval ? (failed ? "Failed" : approval.method !== "auto_accept" && !approval.principal ? "Reviewed" : approval.principal ? approvalLabel : reviewDone(null)) : null);
   const current = $derived(gatingFieldFor(lifecycle, ticketStage) === name);
   const passed = $derived(stageState === "completed" || fieldIsPassedFor(lifecycle, name, ticketStage));
-  let open = $derived(current);
+  const chosen = kept<{ open: boolean; current: boolean; proposal: string | null } | null>(`stage:${untrack(() => name)}`, null);
+  // A proposal that came since the person left opens its stage.
+  if (untrack(() => chosen.value && chosen.value.proposal !== proposalKey)) chosen.value = null;
+  const open = $derived(chosen.value?.current === current ? chosen.value.open : current);
   const bodyId = $props.id();
 
   function keepProse(_node: HTMLElement) {
@@ -85,7 +88,7 @@
     inert={!!proposal && card?.stepHeader.inert}>
     <div class="step-heading">
       <button type="button" class="page-line page-heading step disclosure-row" class:current aria-expanded={open}
-        title={passed ? approvalLabel : null} aria-controls={bodyId} onclick={() => open = !open}>
+        title={passed ? approvalLabel : null} aria-controls={bodyId} onclick={() => chosen.value = { open: !open, current, proposal: proposalKey }}>
         <span class="page-slot">
           {#if live && archived}
             <span role="img" aria-label="Archived" title="Archived"><PageIcon name="box" /></span>
@@ -117,7 +120,7 @@
         {#if proposal}
           <div class="proposal-prose" data-artifact-origin="proposal" data-answers-scope={proposalCard && proposalAnswers(proposalCard.ticketId, proposal)} out:keepProse>
             {#key proposalKey}
-              {#if proposal.draft && ticketId}<DraftMessage {ticketId} draftId={proposal.draft} card={proposal.card} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}
+              <ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />
             {/key}
           </div>
         {/if}
@@ -138,7 +141,7 @@
               <p class="page-meta missing" data-files-without-copy>No copy was kept of {missing.join(", ")}. A link to it can open a newer file, or none.</p>
             {/if}
             <TicketFieldBody {ticketId} {name} {value} {draft} emptyText="Not written yet."
-              approvalLabel={passed && !sentBack && !failed && !approval?.outcome ? approvalLabel : null} editable={passed && !sentBack && !failed} onSave={onSaveValue} onSaveParts={onSaveParts} />
+              approvalLabel={passed && !sentBack && !failed ? approvalLabel : null} editable={passed && !sentBack && !failed} onSave={onSaveValue} onSaveParts={onSaveParts} />
           </div>
         {/if}
         {#if reviews.length}

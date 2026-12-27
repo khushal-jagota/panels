@@ -18,6 +18,8 @@
   import type { ManagerPrincipal } from "../lib/types";
   import type { ViewWindow } from "../lib/navigation/contracts";
   import { navigationWindow } from "../lib/navigation/presentation";
+  import { choicesOn } from "../lib/keptPage.svelte";
+  import { groupsLeft, seeUserGroups } from "../lib/groupsLeft";
   import LongList from "./LongList.svelte";
   let { principal }: { principal: ManagerPrincipal } = $props();
   /** `--cv-s6`, the height of a row in a long group. */
@@ -34,14 +36,18 @@
   const colour = $derived(seamColourOf(chief ? null : principal.id, avatars.data));
   let scope = $derived(`${principal.kind}:${principal.id}`);
   let owner = $derived({ kind: chief ? "chief" as const : "manager" as const, id: principal.id });
-  let opened = $state<Record<string, boolean>>({});
-  let starts = $state<Record<string, number>>({});
+  const page = untrack(() => choicesOn(chief ? "chief" : scope));
+  let opened = $state.raw(untrack(() => groupsLeft(shared, owner)));
+  let starts = $state<Record<string, number>>({ ...page.get("group-starts") as Record<string, number> | undefined });
+  /** Where each long group is scrolled to. */
+  const tops: Record<string, number> = { ...page.get("group-tops") as Record<string, number> | undefined };
+  $effect(() => { page.set("groups", opened); page.set("group-starts", { ...starts }); page.set("group-tops", tops); });
   const isOpen = (key: string) => ticketsCardGroupOpen(key, opened);
   let closing = $state<Record<string, boolean>>({});
   const isShown = (key: string) => isOpen(key) || closing[key] === true;
   function toggle(key: string, open: boolean): void {
     if (open) closing[key] = true;
-    opened[key] = !open;
+    opened = { ...opened, [key]: !open };
   }
 
   let backlogWindow = $derived(navigationWindow(shared, "children", owner, "backlogged"));
@@ -51,12 +57,23 @@
   // A count arrives before its rows: a window asks for rows only once it knows it has some.
   const answered = (window: ViewWindow | undefined) => window !== undefined && (window.total === 0 || window.request.limit > 0);
   const isLong = (window: ViewWindow | undefined) => (window?.total ?? 0) > LIST_WINDOW_ROWS;
-  // A long group shows a part of the server's order, so it keeps that order.
-  const folder = (window: ViewWindow | undefined) => ({ tickets: window?.request.child_filter === "done" || isLong(window) ? windowRows(window) : windowRows(window).sort(workItemTicketOrder), total: window?.total ?? 0, window });
+  // A group that only waits for the row of a new Worker is not in part. Its shape must not change for that moment.
+  const isInPart = (window: ViewWindow | undefined) => window !== undefined && answered(window) && window.members.length < window.total
+    && (window.first_position > 0 || window.members.length < window.request.limit || navigation?.owner.isCut(window.request) === true);
+  const scrolls = (window: ViewWindow | undefined) => isLong(window) || isInPart(window);
+  // A group that scrolls shows a part of the server's order, so it keeps that order.
+  const folder = (window: ViewWindow | undefined) => ({ tickets: window?.request.child_filter === "done" || scrolls(window) ? windowRows(window) : windowRows(window).sort(workItemTicketOrder), total: window?.total ?? 0, window });
   let groups = $derived(ticketsCardGroups<WorkItemTicketFacts, ViewWindow>(
     groupWindows.map(({ key, window }) => ({ key, ...folder(window) })), folder(backlogWindow), folder(doneWindow)));
   let countsKnown = $derived(backlogWindow !== undefined && doneWindow !== undefined
     && groupWindows.every(({ window }) => window !== undefined));
+  // A group that empties and fills again is new, so an earlier choice ends with it.
+  $effect(() => {
+    if (!countsKnown) return;
+    seeUserGroups(shared, owner);
+    const present = Object.entries(opened).filter(([key]) => groups.some((group) => group.key === key));
+    if (present.length < Object.keys(opened).length) opened = Object.fromEntries(present);
+  });
   let settled = $state(false);
   $effect.pre(() => {
     if (!settled && countsKnown && groups.every((group) => !isOpen(group.key) || answered(group.window))) settled = true;
@@ -68,6 +85,15 @@
     ["done", ticketsCardWindow(owner, "done", doneWindow?.total ?? 0, isShown("done"), starts.done)] as const,
   ]));
   $effect(() => { navigation?.owner.setDemand(demand, { windows: [...requests.values()] }); });
+  // When the whole group fits again, it starts at its first row.
+  const given: Record<string, number> = {};
+  $effect(() => {
+    for (const { key, window } of groups) {
+      const limit = window?.request.limit ?? 0;
+      if (window && limit > (given[key] ?? limit) && limit >= window.total) starts[key] = 0;
+      given[key] = limit;
+    }
+  });
   // The card now asks for its own windows, so the ones read ahead for its page can go.
   $effect(() => { releasePageAhead(navigation); });
   onDestroy(() => navigation?.owner.setDemand(demand, undefined));
@@ -119,11 +145,11 @@
             <span class="page-name">{group.label}</span>
             <span class="page-meta" data-group-count>{group.total}</span>
           </button>
-          <div class="page-fold" class:open inert={!open} id={`tickets-${scope}-${group.key}`} use:fold={{ open, onclosed: () => { closing[group.key] = false; starts[group.key] = 0; } }}>
-            {#if isLong(group.window) && isShown(group.key)}
+          <div class="page-fold" class:open inert={!open} id={`tickets-${scope}-${group.key}`} use:fold={{ open, onclosed: () => { closing[group.key] = false; starts[group.key] = 0; tops[group.key] = 0; } }}>
+            {#if scrolls(group.window) && isShown(group.key)}
               <LongList class="group-body group-area" aria-label={group.label} role="group" rows={group.tickets} first={group.window?.first_position ?? 0} total={group.total}
                 limit={LIST_WINDOW_ROWS} answered={group.window?.request.start ?? 0} rowHeight={TICKET_ROW_HEIGHT} failed={navigation?.selectors.unavailable}
-                key={(ticket) => ticket.id} row={ticketRow} ask={(start) => ask(group, start)} onretry={() => navigation?.retry()} />
+                key={(ticket) => ticket.id} row={ticketRow} ask={(start) => ask(group, start)} top={tops[group.key]} onmoved={(top) => { tops[group.key] = top; }} onretry={() => navigation?.retry()} />
             {:else}
               <div class="group-body">
                 {#if groupLoading(group, open)}

@@ -62,6 +62,7 @@ import { packaged_helper_app } from '../../../memory/mac/helper_app.ts';
 import { MacHelper } from '../../../memory/mac/machine.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
 import { RemovedAccounts } from '../login_folders/removed_accounts.ts';
+import { DeletedChatFolders } from '../runner/deleted_chat_folders.ts';
 import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
@@ -493,6 +494,13 @@ export class MachineHostService {
       deleted_manager_folders: new DeletedManagerFolders({
         paths: configuration.paths,
         keeps_folders: () => is_cloud_computer || this.work_folders_are_served(),
+        client: this.client,
+        children: () => this.runner.native_children.retained_children(),
+        warn: console.warn,
+      }),
+      // The home machine runs this too, because these folders are not in the files that it serves.
+      deleted_chat_folders: new DeletedChatFolders({
+        chats: () => adapters.private_chats(),
         client: this.client,
         children: () => this.runner.native_children.retained_children(),
         warn: console.warn,

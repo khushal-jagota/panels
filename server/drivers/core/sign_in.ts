@@ -77,6 +77,8 @@ export type SignOutRecipe =
       readonly answers?: readonly SignInAnswer[];
       /** What the agent prints if the provider did not confirm the sign-out. It can end with code 0. */
       readonly unconfirmed?: RegExp;
+      /** It keeps the logins of other providers. Models in the next list then prove such a login. */
+      readonly keeps_other_providers?: true;
     }
   /** For an agent that signs out one login by its ID. It is over when `saved_logins` finds none. */
   | {

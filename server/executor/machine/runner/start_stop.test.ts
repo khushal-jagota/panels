@@ -17,7 +17,9 @@ import { expect, test, vi } from 'vitest';
 import { setTimeout as pause } from 'node:timers/promises';
 import {
   BackendInitializationTimeout,
+  BackendPromptAccepted,
   BackendSpawnFailed,
+  BackendSteerAccepted,
 } from '../../../conversation/backends/contracts.ts';
 import { git } from '../../../ticket_workspaces/filesystem/shared.ts';
 import { cleanup_local_workspaces } from '../../../ticket_workspaces/filesystem.ts';
@@ -37,10 +39,14 @@ import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
 import { launch_server_folders } from '../server_folders.ts';
 import { old_server_database } from '../testing/old_server.ts';
 import { native_fixture_options } from '../testing/runner_fixture.ts';
+import type { MessageContent } from '../../../conversation/message_content.ts';
+import type { MachineCommandDependencies, MachineCommandWork } from './command_contracts.ts';
+import { dispatch_command } from './commands.ts';
+import { MachineChildState } from './state.ts';
 import { MachineNativeChildren } from './start_stop.ts';
 import { localize_start } from './localization.ts';
 import { agent_home_text } from '../../../agent_homes/agent_home.ts';
-import type { StartRun } from '../../wire.generated.ts';
+import type { ChildCommand, StartRun } from '../../wire.generated.ts';
 import { worker_ticket_id } from '../../../worker_supervision/logic/worker_launch.ts';
 
 vi.mock('node:timers/promises', async (original) => ({
@@ -660,9 +666,75 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     const child = await owner.start(reference, moved_start, invoke);
     expect(await readFile(join(ticket_home, 'artifacts/plan.html'), 'utf8')).toBe('plan');
     expect(child.notice!.text).toBe('Look in earlier-files.');
-    child.notice!.delivered();
-    await vi.waitFor(() => expect(existsSync(join(ticket_home, '.arrival-notice'))).toBe(false));
-    expect(reported).toEqual([{ notice_text: 'Look in earlier-files.' }]);
+    // Risk: a message that is out clears a notice that came after it, and the Worker never hears it.
+    const heard: string[] = [];
+    const out = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const take = async (content: MessageContent) => {
+      heard.push(content.map((part) => ('text' in part ? part.text : '')).join(''));
+      await out[heard.length - 1]?.promise;
+    };
+    Object.assign(child.native, {
+      async write_prompt(_turn: unknown, content: MessageContent) {
+        await take(content);
+        return new BackendPromptAccepted({ composed_content_delivered: true });
+      },
+      async steer(_turn: unknown, content: MessageContent) {
+        await take(content);
+        return new BackendSteerAccepted();
+      },
+    });
+    const send = (kind: 'write_prompt' | 'steer', text: string) =>
+      dispatch_command(
+        {
+          incarnation: 'inc',
+          state: new MachineChildState(),
+          native_children: owner,
+        } as unknown as MachineCommandDependencies,
+        {
+          command_id: text,
+          child: reference,
+          turn: { conversation_id: 'conversation', turn_number: 1 },
+          operation: kind,
+          arguments: {
+            kind,
+            content: [{ text }],
+            sender_content: [{ text }],
+            sender_label: null,
+            sender_message_count: 1,
+          },
+        } as unknown as ChildCommand,
+        new Map(),
+        {} as MachineCommandWork,
+        () => {},
+      );
+    const notice_path = join(ticket_home, '.arrival-notice');
+    const saved = async () => (existsSync(notice_path) ? readFile(notice_path, 'utf8') : null);
+    const first = send('write_prompt', 'first');
+    await vi.waitFor(() => expect(heard).toHaveLength(1));
+    await owner.tell_worker(ticket_id, 'Repository one.');
+    out[0]!.resolve();
+    await first;
+    await vi.waitFor(async () => expect(await saved()).toBe('Repository one.'));
+    const second = send('steer', 'second');
+    await vi.waitFor(() => expect(heard).toHaveLength(2));
+    await owner.tell_worker(ticket_id, 'Repository two.');
+    out[1]!.resolve();
+    await second;
+    await vi.waitFor(async () => expect(await saved()).toBe('Repository two.'));
+    await send('write_prompt', 'third');
+    await vi.waitFor(async () => expect(await saved()).toBeNull());
+    await send('write_prompt', 'fourth');
+    expect(heard).toEqual([
+      'Look in earlier-files.\n\nfirst',
+      'Repository one.\n\nsecond',
+      'Repository two.\n\nthird',
+      'fourth',
+    ]);
+    expect(reported).toEqual([
+      { notice_text: 'Look in earlier-files.' },
+      { notice_text: 'Repository one.' },
+      { notice_text: 'Repository two.' },
+    ]);
     const cloned = child.localized_start;
     expect(events).toEqual(
       process.platform === 'linux'
@@ -822,6 +894,8 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     expect(environment.has('PLAN_TICKET_ARTIFACTS_DIR')).toBe(false);
     expect(environment.get('PLAN_MANAGER_ID')).toBe('m_one');
     expect(worker_ticket_id(remote)).toBeNull();
+    // This start runs another agent, and its shell can start Cline too.
+    expect(environment.get('CLINE_SESSION_BACKEND_MODE')).toBe('local');
 
     writeFileSync(join(home, 'CLAUDE.md'), 'the existing provider workspace');
     writeFileSync(

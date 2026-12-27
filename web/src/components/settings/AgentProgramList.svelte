@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kept } from "../../lib/keptPage.svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import type { AgentAccessResponse } from "../../../../server/agent_access/contracts";
   import Button from "../Button.svelte";
@@ -24,7 +25,7 @@
   let failed = $state<Record<string, string>>({});
   let attempts = 0;
   const latest: Record<string, number> = {};
-  let showsRest = $state(false);
+  const showsRest = kept("programs-not-installed", false);
   let copied = $state<string | null>(null);
 
   const programs = $derived((access.data?.programs ?? []).map(program => withMode(program, chosen[program.program])));
@@ -86,11 +87,11 @@
   <SettingsSection title="Agent programs" note={dangerousMode.data?.enabled ? "Dangerous mode is on. Regular Staff says yes to each question of these programs. Their modes do not change." : "Each program has its own modes. A mode that asks stops mistakes. It is not a wall."}>
     {#each installed as program (program.program)}{@render row(program)}{/each}
     {#if rest.length}
-      <button type="button" class="program-rest" aria-expanded={showsRest} data-settings-row="agents:programs-not-installed" onclick={() => (showsRest = !showsRest)}>
+      <button type="button" class="program-rest" aria-expanded={showsRest.value} data-settings-row="agents:programs-not-installed" onclick={() => (showsRest.value = !showsRest.value)}>
         <span>Not installed</span><span class="program-count">{rest.length} {rest.length === 1 ? "program" : "programs"}</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5.5 6.5 6.5L9 18.5" /></svg>
       </button>
-      {#if showsRest}{#each rest as program (program.program)}{@render row(program)}{/each}{/if}
+      {#if showsRest.value}{#each rest as program (program.program)}{@render row(program)}{/each}{/if}
     {/if}
   </SettingsSection>
 </SettingsRead>

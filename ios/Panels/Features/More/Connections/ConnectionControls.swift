@@ -155,7 +155,7 @@ struct ConnectionRemoveButton: View {
                 guard armed else { armed = true; Haptics.play(.press); return }
                 action.start(remove, onSuccess: onRemoved)
             } label: {
-                Text(armed ? question : title).foregroundStyle(PanelsTheme.error).frame(maxWidth: .infinity).contentTransition(.opacity)
+                Text(armed ? question : title).multilineTextAlignment(.center).foregroundStyle(PanelsTheme.error).frame(maxWidth: .infinity).contentTransition(.opacity)
             }
             .disabled(action.busy)
             .animation(PanelsTiming.state.animation, value: armed)
