@@ -89,9 +89,16 @@ jobs:
         run: git rev-parse origin/main > server/environments/updates/installer/testing/release_history.txt
       - name: Check foundation behavior
         if: steps.proof.outputs.reuse != 'true'
+        env:
+          SCOPE: ${{ steps.proof.outputs.scope }}
         run: |
           cd server
-          node node_modules/vitest/vitest.mjs run --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/server-vitest.json"
+          cases=()
+          case "$SCOPE" in
+            imports) cases=(tests/owner_send_repeat.test.ts environments/release/testing/check_home_imports.test.ts) ;;
+            upgrades) cases=(tests/owner_send_repeat.test.ts environments/release/testing/check_home_imports.test.ts environments/updates/installer/schema_steps.test.ts) ;;
+          esac
+          node node_modules/vitest/vitest.mjs run "${cases[@]}" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/server-vitest.json"
       - name: Check server test ceiling
         if: github.event_name == 'pull_request'
         run: node scripts/check-test-inventory.mjs --vitest server "$RUNNER_TEMP/server-vitest.json"

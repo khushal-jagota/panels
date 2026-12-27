@@ -32,14 +32,15 @@ let revision = 0;
 function answer(request: ViewRequest): ViewFrame {
   const windows = request.windows.map(answered);
   const records = windows.flatMap((window) => window.members.map(({ id }) => ({ kind: "ticket", id, value: {
-    title: id, group: groupOf(window.request), stage: "s", ceiling_holder: { kind: "owner", id: "owner" }, conversation_id: null,
+    title: id, group: groupOf(window.request), stage: "s", awaiting_approval: groupOf(window.request) === "awaiting_approval",
+    awaiting_agent_approval: groupOf(window.request) === "status_awaiting_approval", agent_state: groupOf(window.request) === "agent" ? "setting_up" : "idle", ceiling_holder: { kind: "owner", id: "owner" }, conversation_id: null,
     manager_kind: "manager", manager_id: "m", project_id: null, created_at: 1, updated_at: 1 } })));
   return { event: "snapshot", wire_version: 3, projection_version: 8, view_id: `view-${request.scope_generation}`, scope_generation: request.scope_generation,
     ordering_generation: "o", coverage: { ...continuity, revision: String(++revision) }, content_version: String(revision), mode: "current", authority: authority(),
     content: { records, windows, counts: { running_conversations: 0, out_claims: 0, review: 0, unread: 0, settled: 0 }, working_tickets: [] } } as unknown as ViewFrame;
 }
 
-it("lets the reader reach every Worker of an open group while Settled takes a share of the rows, and keeps each group as it was left", async () => {
+it("lets the reader reach every Worker of an open group while Settled takes a share of the rows, keeps each group as it was left, and sees the sidebar's mark on each heading", async () => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   server.totals = { agent: 30, backlogged: 50, done: 60 };
   const target = document.body.appendChild(document.createElement("div"));
@@ -97,6 +98,20 @@ it("lets the reader reach every Worker of an open group while Settled takes a sh
     // The Ticket that the User closed the group on is gone, and another one needs the User.
     await leaveAndReturn(() => { server.firstTicket = 100; });
     expect(open()).toEqual(["awaiting_approval", "backlog", "done"]);
+
+    const states = ["awaiting_approval", "awaiting_answer", "assigned", "errored", "status_awaiting_approval", "agent"];
+    server.totals = Object.fromEntries(states.map((key) => [key, 1]));
+    server.publish();
+    await settle();
+    for (const head of target.querySelectorAll<HTMLButtonElement>('.group-head[aria-expanded="false"]')) head.click();
+    await settle();
+    /** The drawing and the class that gives its color. */
+    const drawing = (part: Element) => [part.querySelector("svg")?.innerHTML, part.querySelector('[class*="rail-mark-icon--"]')?.className.match(/rail-mark-icon--\w+/)?.[0],
+      part.querySelector(".stage-mark")?.className.match(/stage-mark--[\w-]+/)?.[0]];
+    const marks = (part: string) => Object.fromEntries(states.map((key) => [key, drawing(target.querySelector(`[data-workspace-group="${key}"] ${part}`)!)]));
+    const rows = marks("[data-ticket-id] .page-slot");
+    expect(new Set(Object.values(rows).map(String)).size).toBe(states.length);
+    expect(marks(".group-head .page-slot")).toEqual(rows);
   } finally {
     await unmount(app);
     target.remove();

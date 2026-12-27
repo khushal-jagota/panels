@@ -51,8 +51,14 @@ jobs:
         run: scripts/dev npm --prefix web run check
       - name: Check frontend tools
         if: steps.proof.outputs.reuse != 'true'
+        env:
+          SCOPE: ${{ steps.proof.outputs.scope }}
         run: |
-          scripts/dev npm --prefix web run test:vitest -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/web-vitest.json"
+          cases=()
+          if [[ "$SCOPE" == site ]]; then
+            cases=(tests/website-packages.test.ts)
+          fi
+          scripts/dev npm --prefix web run test:vitest -- "${cases[@]}" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/web-vitest.json"
       - name: Check that the website has the characters and packages of the app
         if: steps.proof.outputs.reuse != 'true'
         run: node web/site/build.mjs --check

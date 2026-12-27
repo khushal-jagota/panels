@@ -47,7 +47,7 @@ import { write_page_types_and_file_store } from './page_types.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { free_port } from '../command.ts';
 import { RecordedProcesses } from './processes.ts';
-import type { ShippedPrograms } from './programs.ts';
+import type { ProgramsDownload, ShippedPrograms } from './programs.ts';
 import { TooLittleRam } from './ram.ts';
 
 /** GBrain got no answer from this model. */
@@ -68,6 +68,8 @@ export interface BrainSettings {
   /** The private address where GBrain asks a model. */
   readonly answers: { readonly address: string; readonly key: string };
   readonly suggests_claims: boolean;
+  /** Ends when the person turns the memory off, so that a download stops at once. */
+  readonly getting_programs?: AbortSignal;
 }
 export interface BrainOptions {
   readonly folder: MemoryFolder;
@@ -131,8 +133,13 @@ export class Brain {
     return this.#activity;
   }
 
+  /** What the first start must download. Null when it is here. */
+  get programs_download(): ProgramsDownload | null {
+    return this.#options.programs?.download ?? null;
+  }
+
   /** Does nothing while GBrain runs. A start without enough RAM stops the whole home from answering. */
-  async check_ram(): Promise<void> {
+  async check_room(): Promise<void> {
     if (this.#running !== null) return;
     const { folder, gbrain_version, free_ram } = this.#options;
     const state = this.#state;
@@ -141,6 +148,7 @@ export class Brain {
     const needed = is_ready ? LATER_START_BYTES : FIRST_START_BYTES;
     const free = await free_ram(needed, this.#closing.signal);
     if (free < needed) throw new TooLittleRam(free, needed);
+    await this.#options.programs?.check_disk();
   }
   /** Starts GBrain, or changes only what differs. After a failure, nothing runs. */
   async run(settings: BrainSettings): Promise<void> {
@@ -317,14 +325,17 @@ export class Brain {
   }
 
   async #start(settings: BrainSettings): Promise<void> {
+    const { getting_programs } = settings;
     const { folder, programs, children } = this.#options;
     if (programs === null) throw new Error('This package has no programs for the memory');
     this.#set_activity('starting');
     folder.make();
     // Programs of a home that ended suddenly still hold RAM.
     await this.#recorded.end_leftovers();
-    await this.check_ram();
-    await programs.unpack(this.#closing.signal);
+    await this.check_room();
+    await programs.unpack(
+      AbortSignal.any([this.#closing.signal, ...(getting_programs ? [getting_programs] : [])]),
+    );
     const postgres = new MemoryPostgres(
       folder,
       programs,

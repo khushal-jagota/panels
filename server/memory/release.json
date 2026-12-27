@@ -1,4 +1,19 @@
 {
+  "programs": {
+    "address": "https://github.com/khushal-jagota/gbrain/releases/download/build-0.60.886.0-4",
+    "files": {
+      "linux-x64": {
+        "name": "memory-programs-0.60.886.0-linux-x64.tar.zst",
+        "sha256": "288556cbd813bb8842ecf4ad8ff63b7eec9c5203013b5b00591b9f6f53cd9ec3",
+        "bytes": 115973652
+      },
+      "darwin-arm64": {
+        "name": "memory-programs-0.60.886.0-darwin-arm64.tar.zst",
+        "sha256": "2ff2c27ae59ea57092b9b9adee34d514a6eeb99fc0b1b70b2570e6c97c80d980",
+        "bytes": 112420523
+      }
+    }
+  },
   "address": "https://github.com/khushal-jagota/gbrain/releases/download/build-0.60.886.0-3",
   "gbrain": {
     "version": "0.60.886.0",
