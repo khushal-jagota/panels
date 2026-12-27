@@ -1,4 +1,6 @@
 /** `hermes acp` leaves a process with the login. It stays for ten minutes after the last chat. */
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -21,6 +23,47 @@ function process_number(home: string): number | null {
     return Number.isInteger(pid) && pid > 1 ? pid : null;
   } catch {
     return null;
+  }
+}
+export class PreviousReading extends Error {
+  constructor() {
+    super(
+      'Hermes Agent still closes its last reading. Try again in some minutes, or update Hermes to 1.1.1 or later.',
+    );
+  }
+}
+const closing = new Map<string, { pid: number; started: string }>();
+async function started(pid: number) {
+  try {
+    const { stdout } = await promisify(execFile)(
+      '/bin/ps',
+      ['-o', 'stat=,lstart=', '-p', String(pid)],
+      { timeout: 2000, env: { LC_ALL: 'C' } },
+    );
+    return stdout.trim().match(/^[^Z\s]\S*\s+(.+)$/)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+export async function before_model_read(account: string) {
+  const prior = closing.get(account);
+  if (!prior) return;
+  if ((await started(prior.pid)) === prior.started) throw new PreviousReading();
+  closing.delete(account);
+}
+/** Keep the process identity after the temporary folder goes away. Never signal that number. */
+export async function finish_model_read(
+  account: string,
+  folder: string,
+  stop: () => Promise<void>,
+) {
+  try {
+    await stop();
+  } catch (error) {
+    const pid = process_number(folder);
+    const start = pid && (await started(pid));
+    if (pid && start) closing.set(account, { pid, started: start });
+    throw error;
   }
 }
 function is_alive(pid: number): boolean {

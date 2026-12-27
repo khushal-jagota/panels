@@ -35,7 +35,7 @@ import type { AnyAgentDriver } from '../core/driver.ts';
 import { home_sign_in_environment, with_home_sign_in } from '../core/home_sign_in.ts';
 
 type Host = Pick<ExecutorDriverHost, 'environment' | 'child_processes' | 'home_sign_in'>;
-type LeftoverHost = Pick<ExecutorDriverHost, 'executable' | 'child_processes'>;
+type LeftoverHost = Pick<ExecutorDriverHost, 'executable' | 'child_processes' | 'environment'>;
 export interface AcpCatalog extends Partial<ModelListRecipe> {
   driver: AnyAgentDriver;
   readonly launch_args:
