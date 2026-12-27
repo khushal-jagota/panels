@@ -83,6 +83,8 @@ A stage without parts and without a design has no look of its own, in a saved Wo
 
 The design and the parts stay on that round of the stage in the Ticket's own workflow, so every reader finds them where a design of an author stands. Nothing changes in the Worker type. After Send back, the next round starts with the same card. New parts need the whole text again. One text without headings takes the place of the parts.
 
+The home refuses a text in parts when the stage has no parts and no card came with it. Some Tickets hold such a text from before that rule. Every reader gets it with headings in place of the `===` lines, from `without_part_marks`. The stored text stays as it is.
+
 The home refuses a design that does not show a filled part, because the Reviewer would not see it. The refusal says what to write. A table, pictures and items need their section or `<part>`. The section must show each column that has words, and each caption, and the `alt` of a picture does not show it. A mark in a comment or in a section that stays closed does not count. The home checks the HTML, not the picture, so it does not see a part that CSS hides. HTML that does not run gives the standard look, as for any design.
 
 Each settled stage records who approved it or whether Panels accepted it automatically. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.

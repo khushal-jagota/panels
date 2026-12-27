@@ -7,6 +7,7 @@ import { live_pages } from '../data/filed_texts.ts';
 import { read_ticket } from '../data/index.ts';
 import type { CardValues } from '../logic/proposal_parts/contracts.ts';
 import { drop_links, linked_files, move_links } from '../logic/proposal_parts/linked_files.ts';
+import { without_part_marks } from '../logic/proposal_parts/plain_text.ts';
 import { is_ended_round } from '../logic/rules/rounds.ts';
 import { read_card } from './views.ts';
 
@@ -49,7 +50,7 @@ export function filed_proposal(
     is_replaced || (sent_back && !sent_back.copies_due) ? linked_files(ticket_id, linked) : [];
   const open = (words: string) => drop_links(ticket_id, words, files_without_copy);
   const body = {
-    value: open(linked),
+    value: without_part_marks(ticket_id, open(linked)),
     proposal_id: pending && !is_replaced ? Number(ticket.proposal_id) : null,
     files_without_copy,
   };

@@ -273,6 +273,7 @@ export function write_ticket_mutation(
       now: clock.nowUnix(),
       expected_stage: body.expected_stage as string | null | undefined,
       read_note: read_note_of(body),
+      card: body.card,
       files: uploads ? sent_files(tx, uploads, ticket_id, body.files) : null,
     });
     return { ...ticket_json(ticket, clock.nowUnix()), filed_stage, filed_parts: parts } as Json;
