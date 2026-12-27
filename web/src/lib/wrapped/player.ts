@@ -134,6 +134,7 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
   const key = (e: KeyboardEvent) => { if (e.metaKey || e.ctrlKey || e.altKey) return; const button = (e.target as Element).closest?.("button"); if (sheet) { if (e.key !== "Escape") return; shut(); } else if (e.key === "Escape") { if (inside) return; away(); } else if (["ArrowRight", "PageDown"].includes(e.key) || ([" ", "Enter"].includes(e.key) && !button)) forward(); else if (["ArrowLeft", "PageUp"].includes(e.key)) back(); else return; e.preventDefault(); e.stopPropagation(); };
   const keys = inside ? root : window; if (!quiet) keys.addEventListener("keydown", key as EventListener); const view = new IntersectionObserver(([one]) => { seen = one.isIntersecting; if (seen) run(); }); if (inside) view.observe(root); document.addEventListener("visibilitychange", run);
   const size = new ResizeObserver(() => { rooms.fill(null); place(); draw(now, t); }); size.observe(root);
-  if (still.matches) t = 99; place(); marks(); draw(0, t); run();
+  if (still.matches) t = 99; else if (inside) t = life = 2.2; // A visitor sees the people at once.
+  place(); marks(); draw(0, t); run();
   return { away: () => away(), hold(i: number, at: number, again = false) { life = at; if (!again) { cancelAnimationFrame(frame); frame = 1; now = i; before = -1; slide = 1; rooms[i] = null; place(); marks(); } draw(i, at); }, count: list.length };
 }
