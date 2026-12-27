@@ -476,8 +476,9 @@
     if (href) window.location.hash = href;
   }
 
-  /** No other part of the card needs the owner. */
-  const lastToAct = (...partIds: string[]) => cardParts.every(({ id, ended }) => partIds.includes(id) || ended);
+  /** No other part of the card needs the owner. In the pass over the new cards, a skipped part does not. */
+  const lastToAct = (...partIds: string[]) =>
+    cardParts.every(({ id, ended }) => partIds.includes(id) || ended || (pass === 'new' && currentCard?.skippedParts.has(id)));
 
   /** The owner is done with a part that ended elsewhere. Alone on the page, it makes room for the next card. */
   function leaveEnded(partId: string): void {
