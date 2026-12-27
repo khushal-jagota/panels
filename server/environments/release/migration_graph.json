@@ -441,8 +441,11 @@
     "ts_20270222_button_presses": [
       "ts_20270220_command_approvals"
     ],
-    "ts_20270223_finished_messages": [
+    "ts_20270223_schedule_controls": [
       "ts_20270222_button_presses"
+    ],
+    "ts_20270224_finished_messages": [
+      "ts_20270223_schedule_controls"
     ],
     "worker_cleanup_recheck": [
       "worker_supervision"

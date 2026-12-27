@@ -2,7 +2,7 @@
 import type { SchemaStepBody } from './contracts.ts';
 
 export const finished_messages_step: SchemaStepBody = {
-  revision: 'ts_20270223_finished_messages',
+  revision: 'ts_20270224_finished_messages',
   apply(tx) {
     tx.run(
       "ALTER TABLE conversations ADD COLUMN owner_finished_sequences TEXT NOT NULL DEFAULT '[]'",

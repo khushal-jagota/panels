@@ -12,7 +12,12 @@ import { ADDED_ACCOUNT_ENV } from '../../worker_supervision/config.ts';
 import { acp_child_environment } from '../acp/environment.ts';
 import { acp_runtime, type AcpConversation } from '../acp/runtime.ts';
 import type { ExecutorDriver, ExecutorDriverHost } from '../core/executor.ts';
-import { stop_background_process } from './background_process.ts';
+import {
+  before_model_read,
+  finish_model_read,
+  PreviousReading,
+  stop_background_process,
+} from './background_process.ts';
 import { bring_sessions, copy_session_store, share_account } from './chat_home.ts';
 import { hermes_agent_driver } from './driver.ts';
 import {
@@ -147,6 +152,7 @@ const { executor: acp_executor, create_instance } = acp_runtime(
     driver: hermes_agent_driver,
     launch_args: ['acp'],
     async environment(env, cwd) {
+      await before_model_read(home(env));
       // session/new writes state.db, so share the machine's provider setup, never its session
       // database.
       const scratch = join(cwd, '.hermes');
@@ -162,7 +168,11 @@ const { executor: acp_executor, create_instance } = acp_runtime(
         ...share_installed_parts(home(env), scratch),
       ];
     },
-    stop_leftover: stop_background_process,
+    environment_error: (error) => (error instanceof PreviousReading ? error.message : null),
+    stop_leftover: (host, env, options) =>
+      finish_model_read(home(host.environment), env.HERMES_HOME!, () =>
+        stop_background_process(host, env, options),
+      ),
     async read_models(session) {
       const { entries, current } = session_models(session, session.sessionId);
       return answer({ models: entries, default_model_id: current, complete: true });

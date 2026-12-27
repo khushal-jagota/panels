@@ -21,9 +21,9 @@ export class SourceScheduleParticipant implements SlotParticipant {
   poll(database: Database, clock: Clock): void {
     if (this.stopped) return;
     const rows = database.read((sql) =>
-      sql.all<{ id: string; local_time: string; created_at: number }>(
+      sql.all<{ id: string; local_time: string; created_at: number; schedule_from: number | null }>(
         // The source of an archived Manager, or of one of its Tickets, rests until a restore.
-        `SELECT s.id,s.local_time,s.created_at FROM measure_sources s
+        `SELECT s.id,s.local_time,s.created_at,s.schedule_from FROM measure_sources s
          LEFT JOIN tickets t ON t.id=s.responsible_ticket_id
          LEFT JOIN managers m ON m.id=COALESCE(t.manager_id,s.responsible_manager_id)
          WHERE s.enabled=1 AND m.archived_at IS NULL ORDER BY s.id`,
@@ -32,7 +32,12 @@ export class SourceScheduleParticipant implements SlotParticipant {
     for (const row of rows) {
       if (this.stopped) break;
       const slot = latest_due_slot(row.local_time, clock.now());
-      if (slot === null || slot.getTime() / 1000 < Math.floor(row.created_at / 60) * 60) continue;
+      if (
+        slot === null ||
+        (row.schedule_from !== null && slot.getTime() / 1000 <= row.schedule_from) ||
+        slot.getTime() / 1000 < Math.floor(row.created_at / 60) * 60
+      )
+        continue;
       try {
         database.write((sql) =>
           admit_scheduled_run(sql, row.id, {

@@ -1,3 +1,12 @@
+<script lang="ts" module>
+  /** What a closed line says while the answer has not reached the agent. */
+  export function undeliveredWord(delivery: RequestDelivery | null): string | null {
+    if (delivery?.status === "queued") return "Not delivered yet";
+    if (delivery?.status === "refused") return "Not delivered";
+    return delivery?.status === "uncertain" ? "Not confirmed" : null;
+  }
+</script>
+
 <script lang="ts">
   import type { RequestDelivery } from "../../../../server/shared/conversationView";
 

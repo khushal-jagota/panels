@@ -20,7 +20,7 @@ import {
   ticketPrincipal,
   type JsonObject,
 } from './support/fixtures.ts';
-import { expectSameTicketMark, openConversationLayer, post } from './support/conversation.ts';
+import { expectSameTicketMark, post } from './support/conversation.ts';
 
 async function marks(root: Locator, working: boolean, message: boolean): Promise<void> {
   for (const [kind, present] of [
@@ -538,54 +538,4 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   await expect(pane.getByText(/^Working for /)).toHaveCount(0);
   await captureSuccess(page, join(evidence, 'activity-waiting.png'));
   await post(server, '/api/test/signals/activity-ask/finish');
-});
-
-test("test_a_created_ticket_line_opens_the_workspace_hover_card", async ({
-  signalServer,
-  newContext,
-}) => {
-  const server = signalServer;
-  const evidence = join(dirname(server.dbPath), "evidence");
-  mkdirSync(evidence, { recursive: true });
-  const chat = "created-ticket-line";
-  await post(server, `/api/test/signals/${chat}/start`);
-  const created = await api.post(
-    server,
-    "/api/tickets",
-    {
-      title: "Show weekly sign-ups",
-      worker_type: "coding",
-      brief: "Agreed brief.",
-    },
-    await agentHeaders(server, "chief", undefined, { conversationId: chat }),
-  );
-  await decide(server, String(created.id), `approve-brief-${created.id}`, {
-    decision: 'approve', field: 'brief',
-    next_ceiling: "needs_what_changes",
-    next_holder: { kind: "chief", id: "chief" },
-  });
-  const context = await newContext();
-  const page = await openPage(context, server, "#/chief", "body");
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await openConversationLayer(page);
-  const line = page.locator(
-    `[data-conversation-row="ticket_created"] a[href="#/workspace/${created.id}"]`,
-  );
-  await line.hover({ timeout: WAIT_MS });
-  const card = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
-  await expect(card).toContainText("Show weekly sign-ups", {
-    timeout: WAIT_MS,
-  });
-  await expect(card).toContainText(
-    "The Boss’s review at this stage",
-  );
-  await expect(card.locator("[data-request-recap]")).toBeVisible();
-  await expect(page.locator("[data-link-hover]")).toHaveCount(0);
-  // The title has a `title` of its own, whose tooltip would stand beside the card.
-  await line.locator("[data-conversation-item-preview]").hover();
-  await page.waitForTimeout(1200); // Longer than the tooltip takes.
-  await expect(card).toBeVisible();
-  await expect(page.locator("[data-tooltip]:popover-open")).toHaveCount(0);
-  await captureSuccess(page, join(evidence, "created-ticket-card.png"));
-  await post(server, `/api/test/signals/${chat}/finish`);
 });

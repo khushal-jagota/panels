@@ -473,7 +473,7 @@ export type BackendSnapshot = {
     selectable: boolean;
     reason: string | null;
     login: BackendRead & { state: string };
-    models: BackendRead;
+    models: BackendRead & { loading?: boolean };
   };
   pending_update?: BackendUpdateResult;
   machine_agent_name?: string | null;
