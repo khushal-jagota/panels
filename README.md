@@ -10,7 +10,7 @@ One home runs the server and keeps the work record in SQLite. The browser app, t
 
 Regular Staff supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Maki, Letta Code, MastraCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid.
 
-It uses your existing agent logins. Your provider's usage limits and billing still apply. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
+Regular Staff is free. It uses your existing agent logins, so you pay only your AI provider, on the plan that you already have. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
 Install each CLI on the machine that runs the agent and sign in as the account that runs it. After setup, refresh Backends in Settings and select the backend and a model. Keep the agent's session files and workspaces in place, or its conversations cannot resume.
 
@@ -48,13 +48,13 @@ root=/absolute/path/to/providers/maki
 )
 ```
 
-Review project settings before you [trust a folder](https://maki.sh/docs/folder-trust/). Maki can write inside the workspace without a prompt.
+Maki works freely inside the workspace of its task. You choose its folders and project settings with [folder trust](https://maki.sh/docs/folder-trust/).
 
 ### MastraCode
 
 Install `mastracode` from npm ([MastraCode](https://code.mastra.ai/headless)) with Node 22.19 or later. Put it on PATH or set `PLAN_MASTRACODE_EXECUTABLE`. Sign in through MastraCode and save your provider credentials there. Set `MASTRA_APP_DATA_DIR` if your installation does not use `~/.local/share/mastracode`. Keep that directory, including `panels-sessions` and `panels-unresolved`.
 
-**Use trusted projects and settings.** Tools that MastraCode already allows can run without approval. The CLI flag `--permission-mode deny` alone allowed a file write in our test.
+**Tool permissions are set in MastraCode.** Regular Staff uses the tools that you allow there. Set them there and not with the CLI flag `--permission-mode deny`, which does not stop file writes on its own.
 
 **Stop leaves queued messages on hold.** The provider can continue after the local session ends. Check provider and tool activity before you start a fresh conversation. Resend only unfinished work.
 
@@ -62,7 +62,7 @@ Install `mastracode` from npm ([MastraCode](https://code.mastra.ai/headless)) wi
 
 Install `@letta-ai/letta-code` 0.34.98 or later ([Letta Code](https://docs.letta.com/platform/cli/headless)). Put `letta` on PATH or set `PLAN_LETTA_EXECUTABLE`. Start Ollama on the same machine and install a model with tool support. Check that `letta model list --backend local` lists its `ollama/` handle. Settings are in `LETTA_CONFIG_DIR` or `~/.letta`, and `OLLAMA_BASE_URL` applies.
 
-**Use trusted workspaces.** Tools that Letta already permits can run without a prompt.
+**Tool permissions are set in Letta.** The tools that you permit there run directly.
 
 **Stop leaves messages on hold.** Letta can acknowledge an interrupt while the model still runs. A restart does not release the hold. Check the provider and local tools before you start a fresh conversation. Send only work that still needs to run.
 
@@ -82,13 +82,13 @@ Install `@github/copilot` ([GitHub Copilot CLI](https://docs.github.com/en/copil
 
 Install `@earendil-works/pi-coding-agent` 1.1.0 or later ([Pi](https://pi.dev/)). Put `pi` on PATH or set `PLAN_PI_EXECUTABLE`. In Pi, use `/login` or [configure a local provider](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/models.md). Check `/model`. Settings are in `PI_CODING_AGENT_DIR` or `~/.pi/agent`.
 
-**Use Pi only where you trust the agent with the machine account's permissions.** [Pi tools can read, write and execute files without a permission prompt](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md).
+**Pi works as it does in your terminal.** Its tools read, write and run files directly, with the permissions of the machine account. [Pi's security page](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md) has the details.
 
 ### Oh My Pi
 
 Install [Oh My Pi](https://github.com/can1357/oh-my-pi) with ACP support. Put `omp` on PATH or set `PLAN_OMP_EXECUTABLE`. In `omp`, use `/login` or configure a local provider in `models.yml`. Check `/model`. Settings are in `~/.omp/agent`, or set `PLAN_OMP_HOME`. Keep it separate from Pi's `PI_CODING_AGENT_DIR`.
 
-**Use Oh My Pi only in trusted workspaces.** Its tool rules can allow commands without a prompt.
+**Tool rules are set in Oh My Pi.** The commands that you allow there run directly.
 
 ### Muse Code
 
