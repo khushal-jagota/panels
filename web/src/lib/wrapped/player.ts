@@ -1,6 +1,7 @@
 import css from "./player.css?raw";
 import { both, clamp, inkOn, keepAwake, loadPictures, loadStaff, out, part, type Who } from "./draw";
 import { cast, nameOf, type Casting } from "./cast";
+import { canFilm, film } from "./film";
 import { MONTHS, type Look, type MonthLook } from "./looks";
 import { parcel } from "./parcel";
 import { pagePicture } from "./picture";
@@ -57,7 +58,7 @@ function pages(data: Wrapped, own: Words, month: MonthLook): Page[] {
   return list;
 }
 
-export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wall: string; you: string }, leave: () => void, more: { older?: { month: string; name: string; open: () => void }; save?: (picture: Blob, name: string) => void; quiet?: boolean; words?: Partial<Words> } = {}): Promise<Player> {
+export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wall: string; you: string }, leave: () => void, more: { older?: { month: string; name: string; open: () => void }; save?: (picture: Blob, name: string) => void; quiet?: boolean; film?: boolean; words?: Partial<Words> } = {}): Promise<Player> {
   const { older, quiet } = more, { data, month } = dressed(named(all, !!quiet)), own = { ...WORDS, ...more.words };
   for (const key of ["kicker", "credit"] as const) own[key] = own[key].replace("{lead}", nameOf(data.staff[0].character));
   const list = pages(data, own, month), still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -100,10 +101,23 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
   let sheet: HTMLElement | null = null, address = "";
   const shut = () => { sheet?.remove(); sheet = null; URL.revokeObjectURL(address); root.querySelector<HTMLElement>(".send")?.focus({ preventScroll: true }); };
   const ledge = (i: number) => ({ address: own.address, credit: own.credit, call: i === 0 || i === list.length - 1 ? own.call : "" });
-  function offer(panel: HTMLElement, blob: Blob, name: string, shown: string, note: string, save: string, close: string) {
+  /** The whole story as a video. The browser of the person makes it, from the same copy as the pictures: without private names. */
+  async function roll(panel: HTMLElement) {
+    const close = `<button class="round" data-shut type="button" aria-label="Back to the page">${icon("M5 5l10 10M15 5 5 15")}</button>`, stopped = () => gone || sheet !== panel, say = (words: string) => { panel.innerHTML = `<p role="alert">${words}</p>${close}`; };
+    panel.innerHTML = `<canvas class="reel"></canvas><p role="status"></p>${close}`; if (!await canFilm()) return say("This browser cannot make a video. Open this page in Chrome, Edge or Safari.");
+    const hidden = Object.assign(document.createElement("div"), { className: "wrapped-hidden" }), status = panel.querySelector("p")!; (document.querySelector(".wrapped")!.parentElement ?? document.body).append(hidden); let made: Blob | null = null;
+    try {
+      const copy = await playWrapped(hidden, all, assets, () => {}, { quiet: true, words: own }), found = hidden.querySelectorAll("section"); let last = -1;
+      made = await film({ count: list.length, seconds: (i) => (i ? Math.max(3.4, list[i].scene.ends * .75 + .7) : 3), paint: (i, at, onto) => { copy.hold(i, i ? at * 1.25 : 2.9 + at, i === last); // The first picture is what people see before it plays, so the cover starts with its people there.
+          last = i; pagePicture(found[i], list[i].look, list[i].scene.class === "over", ledge(i), onto); } },
+        panel.querySelector("canvas")!, (part) => { status.textContent = `Making your video on this computer. ${Math.round(part * 100)}%`; }, stopped); copy.away();
+    } catch (error) { console.error(error); if (!stopped()) say("The video did not work in this browser. Try Chrome, or share a page as a picture."); } finally { hidden.remove(); }
+    if (!made || stopped()) return; const name = `${data.name.toLowerCase().replace(/\s+/g, "-")}-${own.word.toLowerCase()}.mp4`; offer(panel, made, name, `<video src="${address = URL.createObjectURL(made)}" autoplay muted loop playsinline controls></video>`, `${Math.max(1, Math.round(made.size / 1e6))} MB. Nobody gets this until you send it.`, "Save video", close);
+  }
+  function offer(panel: HTMLElement, blob: Blob, name: string, shown: string, note: string, save: string, close: string, more_pills = "") {
     const file = new File([blob], name, { type: blob.type }), can = navigator.canShare?.({ files: [file] });
-    panel.innerHTML = `${shown}<p>${note}</p><div><button type="button" class="pill" data-save>${save}</button>${can ? '<button type="button" class="pill" data-share>Share</button>' : ""}</div>${close}`;
-    panel.onclick = (e) => { const button = (e.target as Element).closest("button"); if (button?.hasAttribute("data-save")) { if (more.save) more.save(blob, name); else Object.assign(document.createElement("a"), { href: address, download: name }).click(); } else if (button?.hasAttribute("data-share")) navigator.share({ files: [file] }).catch(() => {}); else if (button || e.target === panel) shut(); };
+    panel.innerHTML = `${shown}<p>${note}</p><div><button type="button" class="pill" data-save>${save}</button>${can ? '<button type="button" class="pill" data-share>Share</button>' : ""}${more_pills}</div>${close}`;
+    panel.onclick = (e) => { const button = (e.target as Element).closest("button"); if (button?.hasAttribute("data-save")) { if (more.save) more.save(blob, name); else Object.assign(document.createElement("a"), { href: address, download: name }).click(); } else if (button?.hasAttribute("data-share")) navigator.share({ files: [file] }).catch(() => {}); else if (button?.hasAttribute("data-film")) { URL.revokeObjectURL(address); void roll(panel); } else if (button || e.target === panel) shut(); };
     panel.querySelector<HTMLElement>("[data-save]")!.focus({ preventScroll: true });
   }
   async function send() {
@@ -111,7 +125,7 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
     const hidden = Object.assign(document.createElement("div"), { className: "wrapped-hidden" }); (document.querySelector(".wrapped")!.parentElement ?? document.body).append(hidden); let canvas: HTMLCanvasElement;
     try { keepAwake(true); const copy = await playWrapped(hidden, all, assets, () => {}, { quiet: true, words: own }); copy.hold(now, 99); canvas = pagePicture(hidden.querySelectorAll("section")[now], page.look, page.scene.class === "over", ledge(now)); copy.away(); } finally { keepAwake(false); hidden.remove(); }
     const picture = await new Promise<Blob>((done) => canvas.toBlob((made) => done(made!), "image/png")); if (sheet !== panel) return; address = URL.createObjectURL(picture);
-    offer(panel, picture, `${data.name.toLowerCase().replace(/\s+/g, "-")}-${own.word.toLowerCase()}-${now + 1}.png`, `<img src="${address}" alt="This page of your ${data.name}, as a picture">`, "Nobody gets this until you send it.", "Save picture", `<button class="round" data-shut type="button" aria-label="Back to the page">${icon("M5 5l10 10M15 5 5 15")}</button>`);
+    offer(panel, picture, `${data.name.toLowerCase().replace(/\s+/g, "-")}-${own.word.toLowerCase()}-${now + 1}.png`, `<img src="${address}" alt="This page of your ${data.name}, as a picture">`, "Nobody gets this until you send it.", "Save picture", `<button class="round" data-shut type="button" aria-label="Back to the page">${icon("M5 5l10 10M15 5 5 15")}</button>`, more.film ? '<button type="button" class="pill" data-film>Make a video of all pages</button>' : "");
   }
   let from: { x: number; y: number } | null = null, swiped = 0;
   root.addEventListener("pointerdown", (e) => { from = { x: e.clientX, y: e.clientY }; });
