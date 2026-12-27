@@ -4,6 +4,7 @@
 // serves the bundle that ships inside the app and forwards `/api` and `/files` to the one
 // server address. The screens never need that address. Requests reach the server from the
 // native side with no Origin header.
+import { words } from './this_computer/system';
 import { app, net, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
@@ -216,7 +217,7 @@ export async function forward(request: Request, url: URL): Promise<Response> {
   // So check the address that goes out, not the one that came in.
   const target = new URL(`${address}${url.pathname}${url.search}`);
   if (write && isForTheAppAlone(target.pathname))
-    return Response.json({ error: { code: 'agent_forbidden', message: 'Only the Mac app itself can set the home address', detail: {} } }, { status: 403 });
+    return Response.json({ error: { code: 'agent_forbidden', message: `Only the ${words.app} app itself can set the home address`, detail: {} } }, { status: 403 });
   const updateAction = compared === 'update_needed' && target.pathname.startsWith('/api/updates/');
   if (write && compared !== 'same' && !updateAction) return Response.error();
   const headers = new Headers(request.headers);

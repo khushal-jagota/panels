@@ -9,6 +9,8 @@ const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync
 const os = require('node:os');
 const { join } = require('node:path');
 
+// These fixtures describe a Mac even on the Linux test runner.
+Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
 const { ThisMacQuestion } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/question.js'));
 const { canJoinHome, removeSetupLeftovers, ThisMacSetup } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/setup.js'));
 const MARK = 'installation-unfinished.json';
@@ -26,7 +28,7 @@ if (refusal) { console.error('Home setup refused: ' + refusal); process.exitCode
 else console.log('Installed Regular Staff at ' + request.root + '.\\nNext steps: see ops/mac-home/installation.md, After the install.');
 `;
 
-function fixture(t) {
+function fixture(t, system = 'darwin') {
   const folder = realpathSync(mkdtempSync(join(os.tmpdir(), 'this-mac-')));
   const payload = join(folder, 'payload');
   mkdirSync(join(payload, 'node/bin'), { recursive: true });
@@ -37,6 +39,8 @@ function fixture(t) {
   writeFileSync(join(payload, 'server/installation/home_main.ts'), INSTALLER);
   mkdirSync(join(payload, 'server/environments/mac_executor'), { recursive: true });
   writeFileSync(join(payload, 'server/environments/mac_executor/join_main.ts'), INSTALLER.replace('Home setup refused', 'Join refused'));
+  writeFileSync(join(payload, 'manifest.json'), JSON.stringify({ app_sha: 'a'.repeat(40), runtime_contract: { version: 2, system, architecture: 'arm64', role: 'home' } }));
+  writeFileSync(join(payload, 'mac-runtime.json'), JSON.stringify({ application_revision: 'a'.repeat(40), platform: 'darwin', architecture: 'arm64' }));
   const archive = join(folder, 'home.tar.gz');
   execFileSync('/usr/bin/tar', ['-czf', archive, '-C', payload, '.']);
   const zip = join(folder, 'mac-home.zip');
@@ -120,6 +124,10 @@ function fixture(t) {
 }
 
 test('setup hands the checked release to its installer, and shows what the installer refuses', async (t) => {
+  // A correct publication cannot make an archive from another system safe to run.
+  const wrong = fixture(t, 'linux');
+  assert.match((await wrong.setup.start()).problem, /not for this Mac/);
+  assert.equal(wrong.installed(), null);
   const mac = fixture(t);
   assert.deepEqual(await mac.setup.start(), {
     ...mac.setup.view(), phase: 'done', address: 'http://127.0.0.1:45678', detail: 'Starting Regular Staff.', problem: null,
@@ -232,6 +240,22 @@ test('setup opens the server that is active in any folder, or offers the address
   assert.deepEqual(await start(), { phase: 'failed', address: null, problem: 'It moved, but it does not answer there.', moved: undefined });
   assert.equal(mac.requests(), 0, 'setup installs nothing next to a server that moved');
   assert(existsSync(join(mac.root, 'data/planner.db')));
+
+  // The Linux install command leaves the unit when the home is off.
+  const { linux } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/linux.js'));
+  const current = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/system.js'));
+  const units = join(mac.folder, '.config/systemd/user');
+  mkdirSync(units, { recursive: true });
+  const service = 'com.panels.test.setup.service';
+  writeFileSync(join(units, service), `Environment="PLAN_DB_PATH=${mac.root}/data/planner.db"\nEnvironment="PLAN_PORT=48123"\n`);
+  const original = current.system;
+  current.system = { ...linux, check() {} };
+  t.after(() => { current.system = original; });
+  mac.servers[first] = undefined;
+  assert.match((await start()).problem, /off on this computer.*install command/);
+  mac.servers['http://127.0.0.1:48123'] = 'here';
+  assert.equal((await start()).address, 'http://127.0.0.1:48123');
+  assert.equal(mac.requests(), 0);
 });
 
 test('setup refuses a download that a redirect takes off HTTPS', async (t) => {

@@ -31,9 +31,9 @@ export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopAp
   const hook = process.env.PANELS_DESKTOP_MAIN_HOOK;
   const executablePath = createRequire(join(DESKTOP, 'package.json'))('electron') as string;
   const app = await _electron.launch({
+    chromiumSandbox: true,
     executablePath,
-    // The VPS and CI runners have no setuid sandbox helper.
-    args: hook ? ['-r', hook, DESKTOP, '-ApplePersistenceIgnoreState', 'YES'] : [DESKTOP, '--no-sandbox'],
+    args: hook ? ['-r', hook, DESKTOP, '-ApplePersistenceIgnoreState', 'YES'] : [DESKTOP],
     env: {
       ...process.env,
       PANELS_DESKTOP_USER_DATA: userData,
@@ -66,7 +66,7 @@ export async function leaveHello(page: Page): Promise<void> {
 /** First launch always requires the person's explicit choice. This Mac finds the server that already answers. */
 export async function connectThisMac(page: Page): Promise<void> {
   await leaveHello(page);
-  await page.getByRole('button', { name: /^This Mac/ }).click();
+  await page.getByRole('button', { name: process.platform === 'linux' ? /^This computer/ : /^This Mac/ }).click();
   await page.getByRole('button', { name: 'Connect to it', exact: true }).click();
 }
 

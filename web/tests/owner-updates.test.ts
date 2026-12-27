@@ -61,6 +61,9 @@ describe("the update cover and sidebar", () => {
     expect(updatePresentation({ ...base, covered: true }).state).toBeNull();
     // An app too old for its home needs the update card, even with no server update and newer screens waiting.
     expect(updatePresentation({ ...base, status: at("up_to_date"), pageIsBehind: true, appTooOld: true }).state).toBe("app_too_old");
+    const linux = updateCard("app_too_old", undefined, null, false, false);
+    expect(linux.action).toBeUndefined();
+    expect(linux.statusAction).toBeUndefined();
     expect(updateCard("app_too_old", undefined)).toMatchObject({ title: "Update Regular Staff", action: "Update", statusAction: "install" });
     expect(updatePresentation({ ...base, connection: "unreachable" })).toEqual({ state: "unreachable" });
     const press = vi.fn();

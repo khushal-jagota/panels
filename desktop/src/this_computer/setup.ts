@@ -1,9 +1,9 @@
-// Set up Regular Staff on this Mac with no terminal.
+// Set up Regular Staff on this computer with no terminal.
 //
-// This does what scripts/panels_install.py does for `home` on a Mac: find the newest trusted
+// This does what scripts/panels_install.py does for `home`: find the newest trusted
 // release, download it, check its checksum and unpack it. Then the release's own Node runs its
 // own installer, server/installation/home_main.ts, which does the real install and starts the
-// home under launchd. The home keeps running when the app quits.
+// home under the system service manager. The home keeps running when the app quits.
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { connect } from 'node:net';
@@ -11,10 +11,10 @@ import { homedir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { ThisMacSetupView } from '../bridge';
 import { INSTALLED_NAMES } from '../installation_names';
-import { canHoldRegularStaff, installFolderPathTooLong, JOINED_MACHINE_ROOT, joinPaths, mac, macIsTooOld, portInStartFile, present, refuseOldMac } from './mac';
+import { macIsTooOld, present } from './mac';
 import { NotGiven, processRuns, ReleasePackage, removeLeftovers } from './package';
 import { installerEnvironment, REFUSAL, ReleaseRun } from './release_run';
-import { system } from './system';
+import { system, words } from './system';
 
 /** The mark that `server/installation/unfinished.ts` keeps in a folder until its home can start. */
 const UNFINISHED_FILE = 'installation-unfinished.json';
@@ -33,8 +33,8 @@ export interface HomeToJoin {
 
 /** Whether this Mac can work for a home elsewhere: its macOS is new enough, and the account has no home and no machine code. */
 export function canJoinHome(): boolean {
-  return process.platform === 'darwin' && process.arch === 'arm64' && !macIsTooOld()
-    && ![...joinPaths(), mac.root].some(present) && serverNumbers(mac.root).length === 0;
+  return system.supported()
+    && ![...system.joinPaths(), system.root].some(present) && serverNumbers(system.root).length === 0;
 }
 
 /** True only when the system says that nothing listens there. No answer in time is not that. */
@@ -65,7 +65,7 @@ function installTarget(): { root: string; service: string; test: boolean } {
   const root = process.env.PANELS_THIS_MAC_TEST_ROOT;
   const service = process.env.PANELS_THIS_MAC_TEST_SERVICE;
   if (root && service) return { root, service, test: true };
-  return { root: mac.root, service: mac.service, test: false };
+  return { root: system.root, service: system.service, test: false };
 }
 
 /** Remove what a stopped install left. A folder that a running install still uses stays. */
@@ -128,11 +128,12 @@ export class ThisMacSetup {
   async startEarlyDownload(): Promise<void> {
     if (this.tooLateForEarly) return;
     const { root } = installTarget();
-    if (process.platform !== 'darwin' || process.arch !== 'arm64' || macIsTooOld() || installFolderPathTooLong(root)
-      || canHoldRegularStaff(root) || !await nothingListens(this.host.localAddress())) return;
+    if (!system.supported() || system.pathProblem(root)
+      || system.canHold(root) || !await nothingListens(this.host.localAddress())) return;
     // The person can choose during the check.
     if (this.tooLateForEarly) return;
     this.tooLateForEarly = true;
+    try { system.check(); } catch { return; }
     this.releasePackage.startEarly();
   }
 
@@ -196,12 +197,15 @@ export class ThisMacSetup {
       problem ??= moved?.problem ?? null;
     }
     if (problem) throw new Error(problem);
-    refuseOldMac();
+    system.check();
     // Two machine codes in one account would both claim the agents' account skill links.
-    if (!target.test && present(JOINED_MACHINE_ROOT))
-      throw new Error('This Mac already does work for another Regular Staff home. Use another macOS account for this one.');
-    if (serverNumbers(target.root).length > 0)
-      throw new Error('This Mac already has a Regular Staff server in another folder, but it does not answer. Setup does not install a second one next to it.');
+    if (!target.test && system.hasMachine())
+      throw new Error(`This ${words.computer} already does work for another Regular Staff home. Use another ${words.account} account for this one.`);
+    const otherHomes = serverNumbers(target.root);
+    if ([...otherHomes.map(n => '-' + n), ''].some(suffix => system.off(target.service + suffix)))
+      throw new Error('Regular Staff is off on this computer. Run the same install command again to start it.');
+    if (otherHomes.length > 0)
+      throw new Error(`This ${words.computer} already has a Regular Staff server in another folder, but it does not answer. Setup does not install a second one next to it.`);
     const unfinished = holdsUnfinishedSetup(target.root);
     if (unfinished && installerRuns(target.root))
       throw new Error('The last setup is still running. Wait for it to finish, then try again.');
@@ -210,20 +214,20 @@ export class ThisMacSetup {
       throw new Error('The last setup did not finish. Try again to remove what it left and start again.');
     }
     if (present(target.root) && !unfinished)
-      throw new Error('Regular Staff is already installed on this Mac, but it does not answer.');
+      throw new Error(`Regular Staff is already installed on this ${words.computer}, but it does not answer.`);
     // The installer resolves the folder's parent, so measure the path it will use.
     const folder = await realpath(dirname(target.root)).then((parent) => join(parent, basename(target.root)), () => target.root);
-    const tooLong = installFolderPathTooLong(folder);
+    const tooLong = system.pathProblem(folder);
     if (tooLong) throw new Error(tooLong);
     const command = join(homedir(), INSTALLED_NAMES.command.newest);
     const kept = present(command);
     this.set({
       step: 'download',
       kept_command_note: kept
-        ? `This Mac already has a panels command, and it stays. This home's own command is ${join(target.root, 'app/bin/panels')}.`
+        ? `This ${words.computer} already has a panels command, and it stays. This home's own command is ${join(target.root, 'app/bin/panels')}.`
         : null,
     });
-    return this.releasePackage.use('mac_home', undefined, this.abort.signal, async (unpacked) => {
+    return this.releasePackage.use(system.homePackage, undefined, this.abort.signal, async (unpacked) => {
       const environment = await installerEnvironment(this.abort.signal);
       this.abort.signal.throwIfAborted();
       this.set({ step: 'install' });
@@ -245,10 +249,10 @@ export class ThisMacSetup {
 
   /** What scripts/panels_install.py does for `join` on a Mac. The release's own code does the join. */
   private async joinHome(home: HomeToJoin): Promise<Partial<ThisMacSetupView>> {
-    refuseOldMac();
-    if (!canJoinHome()) throw new Error('This Mac already has Regular Staff. One macOS account can serve one home.');
+    system.check();
+    if (!canJoinHome()) throw new Error(`This ${words.computer} already has Regular Staff. One ${words.account} account can serve one home.`);
     this.set({ step: 'download' });
-    return this.releasePackage.use('mac', await home.revision(), this.abort.signal, async (unpacked) => {
+    return this.releasePackage.use(system.machinePackage, await home.revision(), this.abort.signal, async (unpacked) => {
       const environment = await installerEnvironment(this.abort.signal);
       this.abort.signal.throwIfAborted();
       const { archive, release } = unpacked;
@@ -256,7 +260,8 @@ export class ThisMacSetup {
       const grant = await home.grant();
       this.abort.signal.throwIfAborted();
       this.set({ step: 'install' });
-      await this.releaseRun.install('server/environments/mac_executor/join_main.ts', {
+      await this.releaseRun.install(system.joinEntry, {
+        ...system.joinOptions(unpacked.node),
         ...grant,
         archive,
         archive_sha256: release.archiveSha256,
@@ -293,7 +298,7 @@ function serverNumbers(root: string): number[] {
 function installedAddresses(target: { root: string; service: string }): string[] {
   const addresses: string[] = [];
   for (const suffix of [...serverNumbers(target.root).map((number) => `-${number}`), '']) {
-    const port = portInStartFile(`${target.service}${suffix}`, `${basename(target.root)}${suffix}`);
+    const port = system.port(`${target.service}${suffix}`, `${basename(target.root)}${suffix}`);
     if (port) addresses.push(`http://127.0.0.1:${port}`);
   }
   return addresses;
@@ -333,10 +338,15 @@ function plainProblem(error: unknown, signal: AbortSignal): string {
   if (error instanceof NotGiven && error.cause !== undefined) return plainProblem(error.cause, signal);
   const message = error instanceof Error ? error.message : String(error);
   if ((error as NodeJS.ErrnoException)?.code === 'ENOSPC' || message === 'ENOSPC' || /no space left/i.test(message))
-    return 'This Mac does not have enough free disk space. Free some space, then try again.';
+    return `This ${words.computer} does not have enough free disk space. Free some space, then try again.`;
   if (error instanceof TypeError && /^(fetch failed|terminated)$/.test(message))
     return OFFLINE_CODES.has((error.cause as NodeJS.ErrnoException | undefined)?.code ?? '')
-      ? 'The download stopped, because this Mac is offline.'
+      ? `The download stopped, because this ${words.computer} is offline.`
       : 'The download stopped before its end. Check the internet connection, then try again.';
+  if (message.startsWith('The installer stopped unexpectedly') || message.includes(INSTALLED_NAMES.app_temporary_folder_prefix.newest)
+    || /^\/usr\/bin\/(tar|unzip) failed:/.test(message) || (error as NodeJS.ErrnoException)?.code) {
+    console.error('Setup failed', error);
+    return 'Regular Staff could not start the installer. Check that the download can run on this computer and try again.';
+  }
   return message.replace(REFUSAL, '');
 }
