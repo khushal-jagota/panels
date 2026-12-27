@@ -11,6 +11,12 @@ At the start of a month, a card in the sidebar offers a page about the month tha
 
 The home fills in the values and saves the finished page in `wrapped_months`. A page stays the same when its Tickets go.
 
+## Add or change a fact
+
+A fact is one function in `server/wrapped/facts/`. It gets the record of the month and returns a `Fact`, or null if there is too little behind it. Add its call to the list in `month_facts`. The recipe, the check and the last page take it from there. A fact names one of the scenes that exist, so it needs a change in the web app only if it needs a new picture. Finished pages do not change.
+
+Count only from the database of the home. The session logs of an agent are not a source, because Claude Code deletes them after 30 days by default.
+
 ## What stays out
 
 `server/wrapped/logic/private.ts` drops each message and each title about health, money, mail, keys, family, religion, politics, holidays and sleep. This occurs before the question is made, so the agent does not see them. No fact tells when the User works or rests. The word list is English.
