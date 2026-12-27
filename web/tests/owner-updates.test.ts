@@ -148,6 +148,9 @@ describe("the update cover and sidebar", () => {
     expect(desktopUpdateCover({ ...nativeFailed, status: serverDone }, null)?.lead).toBe("");
     expect(desktopUpdateCover({ ...nativeFailed, status: at("failed", { attempt: { ...attempt, state: "failed" } }) }, null)?.lead).toBe("Regular Staff couldn't go back.");
     const active = at("updating", { attempt: { ...attempt, state: "preparing" }, deadline_at: new Date(5000).toISOString() });
+    expect(updateCoverView({ ...cover, status: active })).toBeNull();
+    expect(updateCoverView({ ...cover, status: { ...active, writes_admitted: false } })?.phase).toBe("updating");
+    expect(updateCoverView({ ...cover, status: active, pause: "update" })?.phase).toBe("updating");
     expect(updateCoverView({ ...cover, starting: true })?.phase).toBe("updating");
     const lost = { ...cover, connection: "unreachable" as const };
     expect(updateCoverView({ ...lost, status: active, now: 4999 })?.phase).toBe("updating");

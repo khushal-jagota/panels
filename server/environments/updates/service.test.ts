@@ -11,7 +11,7 @@ import { SUPPORTED_UPDATE_SCHEMA_FLOOR } from './configuration.ts';
 import { UpdateProviderUnavailable } from './contracts.ts';
 import type { MachineUpdateState, PublishedUpdate } from './contracts.ts';
 import { GitHubUpdateProvider } from './provider.ts';
-import { UpdateService, staged_app_path } from './service.ts';
+import { RESTARTED_DETAIL, UpdateService, staged_app_path } from './service.ts';
 import { create_release_staging } from './staging.ts';
 import { UntrustedRelease } from '../release/source.ts';
 import { press_deadline_seconds } from './logic/install_deadline.ts';
@@ -328,6 +328,11 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     await check;
     expect(existsSync(files)).toBe(true);
     expect(attempts.read()).toMatchObject({ attempt_id: second.attempt_id, state: 'preparing' });
+    expect(admission.admits('send')).toBe(true);
+    await service.stop({ deadline: performance.now() + 30_000 });
+    service.start();
+    expect(attempts.read()).toMatchObject({ state: 'failed', detail: RESTARTED_DETAIL });
+    expect(admission.admits('send')).toBe(true);
   } finally {
     await service.stop({ deadline: performance.now() + 30_000 });
     rmSync(root, { recursive: true, force: true });

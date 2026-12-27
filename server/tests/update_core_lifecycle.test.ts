@@ -973,8 +973,21 @@ test('startup puts back the previous app before admission refuses a database an 
 
 test('an accepted queued send drains even when worker readiness polling is disabled', async () => {
   const launched = deferred<void>();
+  const copying = deferred<void>();
+  const finish_copy = deferred<void>();
+  let copies = 0;
   const owned = await owned_server(
     {
+      node_schema_steps_pending: () => true,
+      stage_snapshot: async (database, directory) => {
+        const copy = await stage_database_copy(database, directory);
+        if (++copies === 1) rmSync(join(copy, 'stage.json'));
+        else {
+          copying.resolve();
+          await finish_copy.promise;
+        }
+        return copy;
+      },
       launch: async () => {
         launched.resolve();
         throw new Error('stop after observing the launch');
@@ -987,6 +1000,18 @@ test('an accepted queued send drains even when worker readiness polling is disab
     const first = await (await owned.send('first queued-update turn')).json();
     expect(first.fate).toBe('accepted');
     await owned.delivered('first queued-update turn');
+    const press = () => owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
+    const installed = await press();
+    expect(installed.status).toBe(200);
+    await reached(copying.promise, 'replacing the stale advance copy');
+    expect(await owned.status()).toMatchObject({
+      writes_admitted: true,
+      write_pause_reason: null,
+      attempt: { state: 'preparing' },
+    });
+    expect((await (await press()).json()).attempt.attempt_id).toBe(
+      (await installed.json()).attempt.attempt_id,
+    );
     const second = await (await owned.send('second queued-update turn')).json();
     expect(second.fate).toBe('accepted');
     expect(await owned.outcome('second queued-update turn')).toMatchObject({ outcome: 'pending' });
@@ -998,11 +1023,16 @@ test('an accepted queued send drains even when worker readiness polling is disab
       if (held) pending.resolve();
       return held;
     });
-    expect((await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) })).status).toBe(
-      200,
-    );
-    expect((await owned.status()).attempt.state).toBe('preparing');
+    finish_copy.resolve();
     await reached(pending.promise, 'installer waiting for the queued send');
+    expect(await owned.status()).toMatchObject({
+      writes_admitted: false,
+      write_pause_reason: 'update',
+      attempt: { state: 'preparing' },
+    });
+    expect(core.write_admission.admits('machine')).toBe(true);
+    expect(core.write_admission.admits('write')).toBe(true);
+    expect(copies).toBe(2);
     const refused = await owned.send('new send during cutover');
     expect(refused.status).toBe(503);
     expect(JSON.stringify(await refused.json())).toContain('update');
@@ -1011,6 +1041,7 @@ test('an accepted queued send drains even when worker readiness polling is disab
     expect(await owned.context.core!.held_prompts(first.conversation_id)).toHaveLength(0);
     expect(owned.context.core!.runtime_turn(first.conversation_id)?.token.turn_number).toBe(2);
   } finally {
+    finish_copy.resolve();
     await owned.close();
   }
 });

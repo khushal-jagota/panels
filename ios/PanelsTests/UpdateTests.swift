@@ -135,6 +135,12 @@ import XCTest
         let actions = UpdateActionsState()
         let active = try status(["state": "updating", "deadline_at": "1970-01-01T00:02:00Z"])
         let before = Date(timeIntervalSince1970: 119), after = Date(timeIntervalSince1970: 120)
+        var copying: [String: Any] = ["state": "updating", "writes_admitted": true,
+                                      "attempt": ["attempt_id": "copying", "state": "preparing"]]
+        XCTAssertNil(actions.cover(try status(copying), connected: true))
+        XCTAssertEqual(actions.cover(try status(copying), connected: false)?.phase, .updating)
+        copying["writes_admitted"] = false
+        XCTAssertEqual(actions.cover(try status(copying), connected: true)?.phase, .updating)
         XCTAssertEqual(actions.cover(active, connected: false, now: before)?.phase, .updating)
         XCTAssertEqual(actions.cover(active, connected: false, now: after)?.phase, .late)
         XCTAssertEqual(actions.cover(active, connected: true, now: after)?.phase, .updating)

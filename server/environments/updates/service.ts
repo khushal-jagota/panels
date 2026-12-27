@@ -564,7 +564,6 @@ export class UpdateService {
         } satisfies UpdateConfirmation,
       },
     });
-    this.options.write_admission?.close('update', 'sends_closed');
     this.launch();
     return attempt;
   }
@@ -789,6 +788,8 @@ export class UpdateService {
         staged_copy_seconds = (performance.now() - started) / 1000;
       }
       if (!this.active(incarnation) || !this.owns_attempt(attempt_id, 'preparing')) return;
+      // The reader preserves sends during the copy. Stop new sends before checking for pending ones.
+      this.options.write_admission?.close('update', 'sends_closed');
       // Startup records any undelivered owner messages when the installer restarts the home.
       const send_deadline = AbortSignal.timeout(UPDATE_SEND_DRAIN_SECONDS * 1000);
       while (!send_deadline.aborted && conversation?.has_pending_update_sends()) {
