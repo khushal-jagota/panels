@@ -870,11 +870,21 @@ test('private readings finish before authorship and hold only the unfinished ite
       ? JSON.stringify({ private: text.includes(word) ? [{ about: 'state', words: word }] : [] })
       : '{"private":[1]}';
   expect(await cleaned('Status 🌱', '', search('🌱'))).toBe('Status […]');
-  await expect(
-    cleaned('depresed', '', async (size) =>
-      size === 'small' ? '{"private":[{"words":"depressed","about":"state"}]}' : '{"private":[1]}',
-    ),
-  ).rejects.toThrow('did not match');
+  const mismatch = (confirmed: boolean) => {
+    const checked: string[] = [];
+    const result = cleaned('depresed', '', async (size, text) => {
+      if (size === 'small') return '{"private":[{"words":"depressed","about":"state"}]}';
+      checked.push(text);
+      return confirmed ? '{"private":[1]}' : '{"private":[]}';
+    });
+    return { result, checked };
+  };
+  const declined_match = mismatch(false);
+  await expect(declined_match.result).resolves.toBe('depresed');
+  expect(declined_match.checked[0]).toContain('Words: "depressed"');
+  const confirmed = mismatch(true);
+  await expect(confirmed.result).rejects.toThrow('did not match');
+  expect(confirmed.checked[0]).toContain('Words: "depressed"');
   const lines = 'People on medication see a banner.\nI am on medication since May.';
   const windows: string[] = [];
   const long = '> Pasted text\nI cannot stand this list.' + ' leaf'.repeat(3000);

@@ -128,12 +128,14 @@ async function find_private(
           words,
           line,
           around,
+          matched: true,
           boundary: start > 0,
           key: JSON.stringify([words, line, at - start]),
         };
       }),
     );
-    if (!matches.length) throw new Error('The private words did not match the work');
+    if (!matches.length)
+      return [{ words, line: '', around: '', matched: false, boundary: false, key: '' }];
     return matches.filter(({ key }) => !reconsidered.has(key));
   });
   if (!candidates.length) return [];
@@ -154,7 +156,11 @@ async function find_private(
   const yes = new Set<number>();
   for (let from = 0; from < candidates.length; from += 24)
     for (const n of await decide(candidates.slice(from, from + 24))) yes.add(from + n);
-  for (const [index, { words, around, line, boundary, key }] of candidates.entries()) {
+  for (const [index, { words, around, line, boundary, key, matched }] of candidates.entries()) {
+    if (!matched) {
+      if (yes.has(index + 1)) throw new Error('The private words did not match the work');
+      continue;
+    }
     if (yes.has(index + 1)) continue;
     if (reconsidered.has(key)) continue;
     reconsidered.add(key);
