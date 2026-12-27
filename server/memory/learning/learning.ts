@@ -525,6 +525,7 @@ export class Learning {
     const allowed = new Map<string, { words: string; product: string }[]>(
       folders.map((row) => [row.folder, []]),
     );
+    const unmatched = new Set<string>();
     for (const point of points) {
       const kind = /^Kind: project(?:, project (.*))?$/m.exec(point);
       if (!kind) continue;
@@ -533,19 +534,26 @@ export class Learning {
         (row) => row.name.toLowerCase() === name || row.folder === name || row.id === name,
       );
       const project = match ?? folders.find((row) => row.current);
-      if (!project) continue;
+      if (!project) {
+        unmatched.add(point);
+        continue;
+      }
       for (const words of quotations(point))
         allowed.get(project.folder)!.push({ words, product: match ? '' : name });
     }
     return {
       allowed,
-      folders: folders.map((row) =>
-        JSON.stringify({
-          name: row.name,
-          folder: 'in-projects/' + row.folder + '/',
-          current: !!row.current,
-        }),
-      ),
+      unmatched,
+      folders: [
+        "Use only these saved project folders. If the User speaks of a product that has no folder here, use the folder of the project of this work and name the product in the title. If this work has no project either, leave the thing out and say 'no project' as the reason.",
+        ...folders.map((row) =>
+          JSON.stringify({
+            name: row.name,
+            folder: 'in-projects/' + row.folder + '/',
+            current: !!row.current,
+          }),
+        ),
+      ],
     };
   }
   async #file(work: QueuedWork, ready: Ready): Promise<void> {
@@ -595,7 +603,8 @@ export class Learning {
           })),
         });
       }
-      if (open.length) this.#queue.keep_not_used(note, open);
+      if (open.length)
+        this.#queue.keep_not_used(note, [...this.#queue.without_project(note), ...open]);
       const decisions = json_answer(finished_work(answer.text)).things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
       const left = batch.filter((point) => {
@@ -603,7 +612,21 @@ export class Learning {
         const decision = decisions.find((one) => is_record(one) && one.thing === n);
         if (!decision) return true;
         const project = /^Kind: project\b/m.test(point);
-        if (decision.did === 'left out') return project || tools.refused.size > 0;
+        if (decision.did === 'left out') {
+          if (decision.why === 'no project' && projects.unmatched.has(point)) {
+            const missing = this.#not_filed(note);
+            this.#queue.add_not_used(note, {
+              ...missing,
+              title: 'No project',
+              text: 'There is no saved project for this remark.',
+              said: missing.said.filter((item) =>
+                quotations(point).some((quote) => plain(item.words).includes(quote)),
+              ),
+            });
+            return false;
+          }
+          return project || tools.refused.size > 0;
+        }
         if (decision.did !== 'made' && decision.did !== 'added') return true;
         return (
           !Array.isArray(decision.pages) ||
@@ -621,7 +644,11 @@ export class Learning {
           )
         );
       });
-      remaining.push(...(tools.held.size && !left.length ? batch : left));
+      remaining.push(
+        ...(tools.held.size && !left.length
+          ? batch.filter((point) => !projects.unmatched.has(point))
+          : left),
+      );
       if (start + batch_size < points.length)
         this.#queue.filed(work, this.#now, words, [
           ...remaining,

@@ -77,7 +77,11 @@ function agents(
             description: 'Finds',
             input_schema: {},
           })),
-        use: async (name: string) => ({ is_error: false, text: `${name} was used`, notices: [] }),
+        use: async (name: string, input: { items?: string[] }) => ({
+          is_error: false,
+          text: input.items?.join(' ') ?? `${name} was used`,
+          notices: [],
+        }),
         skills_folder: join(question_folder, 'skills'),
       },
     } as unknown as MemoryAgentsOptions,
@@ -227,6 +231,14 @@ test('an agent that works in the memory has only the commands and the skills', a
     };
     const ok = (text: string) => ({ isError: false, content: [{ type: 'text', text }] });
     expect(await call('use_command', { name: 'search', input: {} })).toEqual(ok('search was used'));
+    expect(
+      await call('use_command', {
+        name: 'search',
+        input: {
+          items: ['@\u2060fern', 'fern@\u2060example.org', 'https://example.org/@\u2060fern'],
+        },
+      }),
+    ).toEqual(ok('@fern fern@example.org https://example.org/@fern'));
     expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
     for (const path of ['../secret', 'skills/../../secret', join(folder, 'secret')])
       expect(await call('read_skill', { path })).toMatchObject({ isError: true });

@@ -823,7 +823,9 @@ test('a filing retries only unfinished points and checks every quotation', async
       slug: 'taste/lists',
       content: lesson('Lists.', remark(NOTE_LINK.exec(text)![0], 'Use lists.')),
     });
-    return 'DONE';
+    return (
+      JSON.stringify({ things: [{ thing: 1, did: 'left out', why: 'no project' }] }) + '\nDONE'
+    );
   });
   const orphan = add_invented_ticket(
     missing.database,
@@ -831,6 +833,11 @@ test('a filing retries only unfinished points and checks every quotation', async
   );
   missing.database.write((tx) => tx.run('UPDATE tickets SET project_id=NULL WHERE id=?', [orphan]));
   for (const wait of [0, 60, 600, 3600, 14400]) await missing.work_after(wait);
+  expect(missing.state(orphan)).toMatchObject({ state: 'done' });
+  expect(missing.not_used()[0]?.title).toBe('No project');
+  expect(missing.asked.find((one) => one.use)?.text).toContain(
+    'Use only these saved project folders.',
+  );
   expect(missing.pages.has('taste/lists')).toBe(false);
   expect(missing.not_used().flatMap((item) => item.said)).toMatchObject([{ words: 'Use lists.' }]);
 });
