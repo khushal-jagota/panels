@@ -11,18 +11,16 @@ struct ReviewProposalCard: View {
     /// Set when the proposal stopped waiting while on screen.
     let notice: ReviewNotice?
     @Binding var cardHeight: CGFloat
-    let motion: ReviewCardMotion
-    let onSkip: (CGFloat?) -> Void
     /// Holds the card from the moment its decision is saved, while a sheet still closes.
     let onHold: () -> Void
     /// The Reviewer sheet closed, so the card follows the queue again.
     var onReviewerClosed: () -> Void = {}
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
     @Environment(AppStore.self) private var store
-    @State private var sheet: DecisionSheet?
+    @Binding var sheet: DecisionSheet?
+    let pinned: Bool
     @Binding var busyAction: String?
     @State private var appeared = false
-    private var recap: String? { decision.ticket?.recap ?? store.presentation?.ticketsById[item.ticketId]?.recap }
     /// A notice or a refusal of a proposal that no longer waits turns the decision off.
     private var actionable: Bool { notice == nil && decision.ready }
     /// The connection banner explains a loss, and the card reads again when the server returns.
@@ -31,9 +29,13 @@ struct ReviewProposalCard: View {
         return decision.failureNote(contact: store.client.serverConnection?.contact)
     }
     private var stamp: String? { store.ticketStamp(item.ticketId) }
+    var dock: ReviewProposalDock {
+        ReviewProposalDock(isActive: isActive, savedWork: savedWork, decision: decision, refusal: refusal, notice: notice,
+                           sheet: $sheet, busyAction: $busyAction, onHold: onHold, onReviewerClosed: onReviewerClosed, onResolve: onResolve)
+    }
+
     var body: some View {
-        ReviewCardFrame(title: decision.ticket?.title ?? item.title, recap: recap, recapTarget: item.recapTarget, inline: true, motion: motion,
-                        locked: busyAction != nil || decision.busy, onSkip: onSkip, refresh: { await refresh() }) {
+        ReviewCardFrame {
             VStack(alignment: .leading, spacing: 14) {
                 if let olderHome = decision.olderHome, refusal?.shown(on: decision.ticket)?.homeTooOld != true {
                     ReviewInlineNote(tone: .info, title: olderHome)
@@ -68,8 +70,7 @@ struct ReviewProposalCard: View {
             }
             .opacity(busyAction != nil ? 0.4 : 1)
         } dock: {
-            ReviewProposalDock(isActive: isActive, savedWork: savedWork, decision: decision, refusal: refusal, notice: notice,
-                               sheet: $sheet, busyAction: $busyAction, onHold: onHold, onReviewerClosed: onReviewerClosed, onResolve: onResolve)
+            if !pinned { dock }
         }
         .modifier(ProseLinkNavigation(dock: .reviewProposal(itemID: item.id)))
         .onDisappear { decision.choosingReviewer = false }

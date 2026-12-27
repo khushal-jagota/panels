@@ -184,8 +184,14 @@ struct ReviewFailedRead: Equatable {
     }
     var revisionDraftID: String? { noteAttachments.voiceDraftID }
     private var takesRefused = false
+    var holdsPreviousDraft = false
     private func restoreDrafts(api: APIClient, ticket: TicketDetail, proposal: TicketProposal, discard: Bool = false) {
-        noteAttachments.restoreNote(api: api, ticket: ticket, proposal: proposal, discard: discard, takesRefused: takesRefused)
+        if holdsPreviousDraft && !takesRefused {
+            let id = DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: proposal) + ":guidance"
+            noteAttachments.restore(owner: .ticket(ticket.id), api: api, draftID: id)
+        } else {
+            noteAttachments.restoreNote(api: api, ticket: ticket, proposal: proposal, discard: discard, takesRefused: takesRefused)
+        }
         takesRefused = false
     }
     /// The card opens with a refused decision. Its proposal takes the note, now or once it is
@@ -534,6 +540,7 @@ struct ReviewFailedRead: Equatable {
               saved.conversationID != nil,
               saved.conversationID == item.conversationId,
               let bound = saved.ownerReadThroughSequence else { return false }
+        if let sequence = saved.finishedSequence { return sequence == item.messageSequence }
         return item.unreadRunIsCovered(through: bound)
     }
     /// A stale window can outlive delivery and a relaunch. A receipt must identify the exact
@@ -544,7 +551,7 @@ struct ReviewFailedRead: Equatable {
                 guard item.keyRequest == nil else { return true }
                 return !decisions.contains { saved in
                     guard saved.kind == "askAnswer", saved.conversationID == item.conversationId else { return false }
-                    guard let id = item.pendingAsk?.askIdentity, let savedID = saved.askID else { return saved.state == "waiting" }
+                    guard let id = item.requestID ?? item.pendingAsk?.askIdentity, let savedID = saved.askID else { return saved.state == "waiting" }
                     return savedID == id && !saved.comesBack(now: now)
                 }
             }
@@ -558,17 +565,16 @@ struct ReviewFailedRead: Equatable {
                          waits: (ReviewItem) -> Bool? = { _ in nil }, settled: (ProposalVersion) -> String? = { _ in nil },
                          known: Bool = false, shown: String? = nil, now: Date = .now,
                          note: (String) -> SavedNote? = { _ in nil }) -> [ReviewRefusal] {
-        // Only the conversation's latest reply or read counts: a newer action or a later read
-        // point settles it.
-        var lastAction: [String: OutgoingStore.Summary] = [:]
-        for saved in decisions where ["message", "markRead"].contains(saved.kind) {
-            guard let conversation = saved.conversationID else { continue }
-            if lastAction[conversation].map({ $0.sequence < saved.sequence }) ?? true { lastAction[conversation] = saved }
-        }
         let replies = live.compactMap { item -> ReviewRefusal? in
-            guard item.isMessage, let conversation = item.conversationId, let saved = lastAction[conversation], saved.comesBack(now: now),
-                  let bound = saved.ownerReadThroughSequence,
-                  bound > item.ownerReadThroughSequence || (saved.kind == "message" && bound == 0) else { return nil }
+            guard item.isMessage, let conversation = item.conversationId else { return nil }
+            let last = decisions.last { saved in
+                guard ["message", "markRead"].contains(saved.kind), saved.conversationID == conversation else { return false }
+                if let sequence = saved.finishedSequence { return sequence == item.messageSequence }
+                guard let bound = saved.ownerReadThroughSequence else { return false }
+                if let sequence = item.messageSequence { return bound >= sequence }
+                return bound > item.ownerReadThroughSequence || (saved.kind == "message" && bound == 0)
+            }
+            guard let saved = last, saved.comesBack(now: now) else { return nil }
             return ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt, isReply: saved.kind == "message")
         }
         func refusal(_ saved: OutgoingStore.Summary, _ item: ReviewItem, text: String? = nil) -> ReviewRefusal {

@@ -101,9 +101,12 @@ struct ReviewSummary: Equatable, Sendable {
 /// keeps its decision until that view answers.
 struct ReviewQueue: Equatable, Sendable {
     private(set) var summary = true
-    private(set) var pinned: ReviewItem?
+    private(set) var page: [ReviewItem] = []
+    private(set) var notices: [String: ReviewNotice] = [:]
+    private(set) var arrivals: Set<String> = []
+    var pinned: ReviewItem? { page.first }
+    var notice: ReviewNotice? { pinned.flatMap { notices[$0.id] } }
     private(set) var leaving: ReviewItem?
-    private(set) var notice: ReviewNotice?
     private(set) var skipped: Set<String> = []
     /// The server does not know the cards of refused decisions, so the skip holds for this run.
     private(set) var setAside: Set<String> = []
@@ -146,24 +149,25 @@ struct ReviewQueue: Equatable, Sendable {
 
     var shown: ReviewItem? {
         guard !summary else { return nil }
-        return leaving ?? notice?.item ?? pinned
+        return pinned
     }
 
     func isSkipped(_ item: ReviewItem) -> Bool {
         item.isReturned ? setAside.contains(item.id) : item.serverSkipped || pendingSkips.isSkipped(item)
     }
 
-    func hidden(_ item: ReviewItem) -> Bool {
-        if skipped.contains(item.id) { return true }
-        switch pass {
-        case .new: return isSkipped(item)
-        case .skipped: return !passSkippedIDs.contains(item.id)
+    func waiting(_ cards: [ReviewItem]) -> [ReviewItem] {
+        let newPages = Set(cards.lazy.filter { !isSkipped($0) }.map(\.historyKey))
+        return cards.filter { item in
+            if skipped.contains(item.id) { return false }
+            return pass == .new ? newPages.contains(item.historyKey) : passSkippedIDs.contains(item.id)
         }
     }
 
     func counts(_ cards: [ReviewItem]) -> ReviewSummary {
-        let skippedCount = cards.filter(isSkipped).count
-        return ReviewSummary(newCount: cards.count - skippedCount, skippedCount: skippedCount)
+        let pages = Dictionary(grouping: cards, by: \.historyKey)
+        let skippedCount = pages.values.filter { $0.allSatisfy(isSkipped) }.count
+        return ReviewSummary(newCount: pages.count - skippedCount, skippedCount: skippedCount)
     }
 
     mutating func reconcile(_ live: [ReviewItem], refusals: [ReviewRefusal], moved: (ReviewItem) -> MovedReviewer?,
@@ -183,17 +187,16 @@ struct ReviewQueue: Equatable, Sendable {
         let newRefusals = refusals.filter { !seenRefusals.contains($0.refusalID) }
         // A refusal that lands during an exit is next once the exit ends.
         if leaving != nil { return }
-        if holding, let current = shown {
-            if let reviewer = moved(current) {
-                notice = ReviewNotice(item: current, ending: .moved(reviewer))
-                pinned = nil
+        if holding, shown != nil {
+            for current in page {
+                if let reviewer = moved(current) { notices[current.id] = ReviewNotice(item: current, ending: .moved(reviewer)) }
             }
             return
         }
         seenRefusals.formUnion(refusals.map(\.refusalID))
         if summary { return }
         for refusal in newRefusals {
-            if refusal.item.id == shown?.id {
+            if page.contains(where: { $0.id == refusal.item.id }) {
                 if refusal.decision != nil { readBeforeRefusal = refusal.item.id }
             } else if !returned.contains(refusal.item.id) {
                 skipped.remove(refusal.item.id)
@@ -201,29 +204,38 @@ struct ReviewQueue: Equatable, Sendable {
             }
         }
         returned.removeAll { id in !cards.contains { $0.id == id } }
-        defer { if readBeforeRefusal != shown?.id { readBeforeRefusal = nil } }
-        if let current = notice {
-            if let back = cards.first(where: { $0.id == current.item.id }) { notice = nil; pinned = back; return }
-            notice = ReviewNotice(item: current.item, ending: ending(of: current.item, in: cards, moved: moved))
-            return
-        }
-        if let current = pinned {
-            if let fresh = cards.first(where: { $0.id == current.id }), !skipped.contains(current.id) { pinned = fresh; return }
-            // The User's own act on this phone, also on another page, leaves the card at once. It
-            // hides the card from `live` before the server's queue drops it.
-            let own = actedHere(current) || current.isReturned || (window ?? live).contains { $0.id == current.id }
-            if !own {
-                let ending = ending(of: current, in: cards, moved: moved)
-                // The queue can answer before the live view.
-                if ending == .gone, current.isProposal, unsettled(current) { return }
-                notice = ReviewNotice(item: current, ending: ending)
-                pinned = nil
-                return
+        let previous = page.first?.historyKey
+        let fresh = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
+        var kept: [ReviewItem] = []
+        for current in page {
+            if let updated = fresh[current.id] {
+                notices[current.id] = nil
+                kept.append(updated)
+            } else if actedHere(current) || current.isReturned || (window ?? live).contains(where: { $0.id == current.id }) {
+                notices[current.id] = nil
+            } else {
+                let result = ending(of: current, in: cards, moved: moved)
+                if result != .gone || !current.isProposal || !unsettled(current) {
+                    notices[current.id] = ReviewNotice(item: current, ending: result)
+                }
+                kept.append(current)
             }
         }
-        pinned = returned.first.flatMap { id in cards.first { $0.id == id } } ?? cards.first { !hidden($0) }
-        returned.removeAll { $0 == pinned?.id }
-        if pinned == nil { showSummary() }
+        page = kept
+        if page.isEmpty {
+            let first = returned.first.flatMap { fresh[$0] } ?? waiting(cards).first
+            guard let first else { showSummary(); return }
+            arrivals = []
+            page = cards.filter { $0.historyKey == first.historyKey && !skipped.contains($0.id) }
+        } else {
+            let ids = Set(page.map(\.id))
+            let added = cards.filter { $0.historyKey == previous && !ids.contains($0.id) && !skipped.contains($0.id) }
+            arrivals.formUnion(added.map(\.id))
+            page += added
+        }
+        let open = Set(page.map(\.id))
+        returned.removeAll { open.contains($0) }
+        if let id = readBeforeRefusal, !open.contains(id) { readBeforeRefusal = nil }
     }
 
     private func ending(of item: ReviewItem, in cards: [ReviewItem], moved: (ReviewItem) -> MovedReviewer?) -> ReviewEnding {
@@ -231,15 +243,15 @@ struct ReviewQueue: Equatable, Sendable {
         return moved(item).map(ReviewEnding.moved) ?? .gone
     }
 
-    mutating func openNewVersion() {
-        guard let next = notice?.newVersion else { return }
-        notice = nil; pinned = next
-        skipped.remove(next.id)
-        returned.removeAll { $0 == next.id }
+    mutating func dismiss(_ item: ReviewItem) {
+        page.removeAll { $0.id == item.id }
+        notices[item.id] = nil
+        arrivals.remove(item.id)
     }
 
-    func skipsWholeEntry(_ item: ReviewItem, in cards: [ReviewItem]) -> Bool {
-        cards.filter { $0.historyKey == item.historyKey && $0.id != item.id && !$0.isReturned }.allSatisfy(isSkipped)
+    mutating func openNewVersion(_ item: ReviewItem) {
+        guard let next = notices[item.id]?.newVersion else { return }
+        for old in page where notices[old.id]?.newVersion?.id == next.id { dismiss(old) }
     }
 
     mutating func replacePendingSkips(_ list: ReviewSkipList) {
@@ -251,12 +263,12 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     mutating func showSummary() {
-        summary = true; pinned = nil; notice = nil; leaving = nil
+        summary = true; page = []; notices = [:]; arrivals = []; leaving = nil
         returned = []; readBeforeRefusal = nil
     }
 
     mutating func skip(_ item: ReviewItem, reopens: Bool = false) {
-        guard shown?.id == item.id else { return }
+        guard page.contains(where: { $0.id == item.id }) else { return }
         if reopens {
             readBeforeRefusal = nil
             returned.insert(item.id, at: 0)
@@ -264,12 +276,11 @@ struct ReviewQueue: Equatable, Sendable {
             skipped.insert(item.id)
             if item.isReturned { setAside.insert(item.id) }
         }
-        if notice?.item.id == item.id { notice = nil }
-        if pinned?.id == item.id { pinned = nil }
+        dismiss(item)
     }
 
     mutating func resolve(_ item: ReviewItem, coverage: Coverage = .card) {
-        guard let shown, shown.id == item.id, leaving == nil else { return }
+        guard let shown = page.first(where: { $0.id == item.id }), leaving == nil else { return }
         leaving = item
         handled[item.id] = coverage
         // The messages that the owner has not seen are the next card.
@@ -279,10 +290,16 @@ struct ReviewQueue: Equatable, Sendable {
         }
     }
 
+    // Only an action here ends the page. A skip on another device cannot move it.
+    mutating func advancePastSkippedCards() {
+        guard pass == .new, !page.isEmpty, page.allSatisfy(isSkipped) else { return }
+        for card in page { dismiss(card) }
+    }
+
     mutating func finishExit(_ item: ReviewItem) {
         guard leaving?.id == item.id else { return }
-        if let leaving, pinned?.id == leaving.id { pinned = nil }
-        if let leaving, notice?.item.id == leaving.id { notice = nil }
+        dismiss(item)
+        advancePastSkippedCards()
         leaving = nil
     }
 
@@ -290,8 +307,9 @@ struct ReviewQueue: Equatable, Sendable {
         summary = false
         skipped = []
         pass = next
-        passSkippedIDs = next == .skipped ? Set(cards.filter(isSkipped).map(\.id)) : []
-        pinned = nil; notice = nil
+        let groups = Dictionary(grouping: cards, by: \.historyKey)
+        passSkippedIDs = next == .skipped ? Set(groups.values.filter { $0.allSatisfy(isSkipped) }.flatMap { $0.map(\.id) }) : []
+        page = []; notices = [:]; arrivals = []; leaving = nil
         returned = []; readBeforeRefusal = nil
     }
 }
@@ -325,12 +343,10 @@ private extension ReviewItem {
     @ObservationIgnored private var moved: (ReviewItem) -> MovedReviewer? = { _ in nil }
     @ObservationIgnored private var unsettled: (ReviewItem) -> Bool = { _ in false }
     @ObservationIgnored private var actedHere: (ReviewItem) -> Bool = { _ in false }
-    /// The Worker that the User deleted or put in the backlog from the card's own menu.
-    @ObservationIgnored private var putAwayTicket: String?
     @ObservationIgnored private var server: String?
     /// How the card with this ID ended, read from the home. No text means that the read failed.
-    private var reason: (cardID: String, text: String?)?
-    @ObservationIgnored private var readingReason: String?
+    private var reasons: [String: String] = [:]
+    @ObservationIgnored private var readingReasons: Set<String> = []
     @ObservationIgnored private let skipStores: (AppStore, ReviewSkipStore.Name) -> ReviewSkipStore
     @ObservationIgnored private var skipStore: ReviewSkipStore?
     @ObservationIgnored private var skipScope: (server: String, name: ReviewSkipStore.Name)?
@@ -341,6 +357,12 @@ private extension ReviewItem {
 
     private(set) var exits = 0
     var shown: ReviewItem? { queue.shown }
+    var page: [ReviewItem] { queue.page }
+    private(set) var presented: Set<String> = []
+    func present(_ ids: [String]) { presented.formUnion(ids) }
+    var shownMessages: [ReviewItem] {
+        page.filter { $0.isMessage && presented.contains($0.id) && queue.notices[$0.id] == nil }
+    }
     var notice: ReviewNotice? { queue.notice }
     var summary: ReviewSummary {
         var summary = queue.counts(cards)
@@ -354,7 +376,7 @@ private extension ReviewItem {
 
     func update(store: AppStore, savedWork: ReviewSavedWork) {
         let rawQueue = store.reviewQueueResource.value
-        update(review: store.review, unavailable: rawQueue?.available == false, store: store, savedWork: savedWork,
+        update(review: store.review, unavailable: rawQueue?.unavailableReason != nil, store: store, savedWork: savedWork,
                connected: store.followsChanges)
     }
 
@@ -380,7 +402,7 @@ private extension ReviewItem {
         var asks: [ReviewRefusal] = []
         for item in window where item.isAsk && item.keyRequest == nil {
             guard let conversation = item.conversationId,
-                  let latest = decided.last(where: { $0.kind == "askAnswer" && $0.conversationID == conversation }),
+                  let latest = decided.last(where: { $0.kind == "askAnswer" && $0.conversationID == conversation && (item.requestID == nil || item.requestID == $0.askID) }),
                   latest.comesBack(now: .now), let work = Outbox.shared.work(server, id: latest.id), let answer = work.askAnswer else { continue }
             let matches = (item.pendingAsk?.askIdentity).map { $0 == answer.request.id }
                 ?? (item.waitingSince != ReviewItem.unknownAskTime && work.reviewAskWaitingSince == item.waitingSince)
@@ -415,9 +437,8 @@ private extension ReviewItem {
             decisions.isMovingReviewer(item.id) || connected && view.flatMap { presentation?.waitsForOwner(item, in: $0) } == true
         }
         let archived = store.archives.leaving
-        actedHere = { [weak self, askDecisions] item in
+        actedHere = { [askDecisions] item in
             if case .manager(let id) = item.owner, archived.contains(id) { return true }
-            if let ticket = item.owningTicketID, ticket == self?.putAwayTicket { return true }
             return ReviewSavedWork.cards([item], decisions: decided).isEmpty || askDecisions.loaded(item.id)?.settledKey(item) == true
         }
         loaded = review != nil
@@ -488,43 +509,62 @@ private extension ReviewItem {
     private func reconcile() {
         refreshRefusals()
         // A queue that is missing or unavailable is empty, and that says nothing about the card.
-        let held = !loaded || unavailable || shown.map { decisions.holdsCard($0.id) } ?? false
+        let held = !loaded || unavailable || page.contains { decisions.holdsCard($0.id) }
         queue.reconcile(live, refusals: refusals, moved: moved,
             window: window, holding: held, actedHere: actedHere, unsettled: unsettled)
+        for notice in queue.notices.values {
+            if let next = notice.newVersion { decisions.decision(for: next).holdsPreviousDraft = true }
+        }
+        presented.formIntersection(page.map(\.id))
         cards = queue.cards(live, refusals: refusals)
-        if shown?.owningTicketID != putAwayTicket { putAwayTicket = nil }
     }
 
     func skip(_ item: ReviewItem, store: AppStore) {
-        guard shown?.id == item.id else { return }
-        if notice != nil {
-            keepWords()
-            queue.skip(item)
-            reconcile()
-            return
-        }
+        guard page.contains(where: { $0.id == item.id }) else { return }
         refreshRefusals()
-        let reopens = queue.readBeforeRefusal == item.id && returnedDecisions[item.id] != nil
-        if item.isReturned || reopens {
-            queue.skip(item, reopens: reopens)
-            if reopens { exits += 1 }
-            reconcile()
-            return
+        keepWords()
+        let visible = page.filter { presented.contains($0.id) || $0.id == item.id }
+        let active = visible.filter { !$0.isReturned && queue.notices[$0.id] == nil }
+        if var combined = active.first {
+            combined.skipMark = active.reduce(ReviewSkipWireMarks()) { $0.merged($1.effectiveSkipMark) }
+            let whole = page.allSatisfy { visible.contains($0) || queue.isSkipped($0) }
+            let now = Date.now.timeIntervalSince1970
+            if let skipStore {
+                skipStore.enqueue(combined, at: now, whole: whole)
+                queue.pendingSkips = skipStore.pendingList
+            } else {
+                queue.pendingSkips = queue.pendingSkips.skipping(combined, at: now, whole: whole)
+            }
         }
-        let current = window.first { $0.id == item.id } ?? item
-        let whole = queue.skipsWholeEntry(current, in: cards)
-        // The queue can already hold a message that arrived after the card read its run.
-        let shown = item.isMessage ? messageDecisions.skipThrough(item.id) : nil
-        if let skipStore {
-            skipStore.enqueue(current, at: Date.now.timeIntervalSince1970, whole: whole, messagesThrough: shown)
-            queue.pendingSkips = skipStore.pendingList
-        } else {
-            queue.pendingSkips = queue.pendingSkips.skipping(current, at: Date.now.timeIntervalSince1970, whole: whole, messagesThrough: shown)
+        for card in visible {
+            queue.skip(card, reopens: queue.readBeforeRefusal == card.id && returnedDecisions[card.id] != nil)
+            if card.isMessage { messageDecisions.drop(card.id) }
         }
-        queue.skip(item)
-        if item.isMessage { messageDecisions.drop(item.id) }
+        exits += 1
         reconcile()
         sendSkips(store: store)
+    }
+
+    func markAllRead(_ messages: [ReviewItem], api: APIClient) {
+        for item in messages {
+            guard presented.contains(item.id), let decision = messageDecisions.loaded(item.id),
+                  !decision.composer.sending, let sequence = item.messageSequence else { continue }
+            do {
+                try decision.finishMessage(item, sequence: sequence, api: api)
+                queue.resolve(item)
+                queue.finishExit(item)
+            } catch { decision.error = error.localizedDescription }
+        }
+        reconcile()
+    }
+
+    func close(_ item: ReviewItem) {
+        guard let notice = queue.notices[item.id] else { return }
+        keepWords(notice)
+        if notice.newVersion != nil { queue.openNewVersion(item) }
+        else { queue.dismiss(item) }
+        queue.advancePastSkippedCards()
+        reconcile()
     }
 
     func resolve(_ item: ReviewItem, coverage: ReviewQueue.Coverage = .card) { queue.resolve(item, coverage: coverage) }
@@ -533,52 +573,55 @@ private extension ReviewItem {
         guard queue.leaving?.id == item.id else { return }
         if item.isMessage { messageDecisions.drop(item.id) }
         queue.finishExit(item)
-        exits += 1
+        if page.isEmpty { exits += 1 }
         reconcile()
     }
 
     /// The line of the ended card. It stays empty while the home is asked.
     var noticeLine: String? {
         guard let notice else { return nil }
+        return noticeLine(for: notice)
+    }
+
+    func noticeLine(for notice: ReviewNotice) -> String? {
         switch notice.ending {
         case .moved(let reviewer): return "\(reviewer.name) reviews this now."
         case .newVersion: return notice.isNewFiling ? "The Worker filed a new version." : "This waits for you again."
-        case .gone: return reason.flatMap { $0.cardID == notice.item.id ? $0.text ?? ReviewNotice.notWaiting : nil }
+        case .gone: return reasons[notice.item.id]
         }
     }
 
     private func readReason(api: APIClient) {
-        guard let notice, notice.ending == .gone else { return }
-        let item = notice.item
-        guard readingReason != item.id, reason?.cardID != item.id || reason?.text == nil else { return }
-        readingReason = item.id
-        Task {
-            let text = await api.howEnded(item)
-            if readingReason == item.id { readingReason = nil }
-            if self.notice?.item.id == item.id { reason = (item.id, text) }
+        let reads = ReviewMessageReads()
+        reasons = reasons.filter { queue.notices[$0.key] != nil }
+        for notice in queue.notices.values where notice.ending == .gone {
+            let item = notice.item
+            guard reasons[item.id] == nil, readingReasons.insert(item.id).inserted else { continue }
+            Task {
+                let text = await api.howEnded(item, reads: reads)
+                readingReasons.remove(item.id)
+                if queue.notices[item.id] != nil { reasons[item.id] = text ?? ReviewNotice.notWaiting }
+            }
         }
-    }
-
-    func openNewVersion(_ item: ReviewItem) {
-        guard shown?.id == item.id else { return }
-        keepWords()
-        queue.openNewVersion()
-        // Also when the open card waits again by now: it left the screen for the new version.
-        exits += 1
-        reconcile()
     }
 
     /// The card's own menu deleted its Worker or put it in the backlog.
     func putAway(_ ticketID: String) {
-        if let item = notice?.item, item.owningTicketID == ticketID { keepWords(); queue.skip(item); exits += 1 }
-        else { putAwayTicket = ticketID }
+        guard shown?.owningTicketID == ticketID else { return }
+        keepWords()
+        for item in page { queue.skip(item) }
+        exits += 1
         reconcile()
     }
 
     /// The User leaves an ended card. The new version takes the note when it opens
     /// (`DecisionGuidance.restoreNote`). Other words go to the message box of their agent, unsent.
     private func keepWords() {
-        guard let notice, let server else { return }
+        for notice in queue.notices.values { keepWords(notice) }
+    }
+
+    private func keepWords(_ notice: ReviewNotice) {
+        guard let server else { return }
         let item = notice.item
         switch item.reviewItemType {
         case "message":
@@ -594,7 +637,13 @@ private extension ReviewItem {
             let answers = KeptAnswers.shared.summary(AnswersScope(server: server, ticketID: item.ticketId, proposal: proposal))
             // The same text that comes back keeps its answers itself.
             if answers.changed, notice.newVersion == nil || notice.isNewFiling { note.draft = answers.under(note.draft) }
-            if notice.newVersion == nil { note.moveToMessageBox(of: .ticket(item.ticketId)) }
+            if let next = notice.newVersion, let replacement = decisions.loaded(next.id) {
+                replacement.holdsPreviousDraft = false
+                if let newProposal = replacement.proposal {
+                    _ = DecisionGuidance.restoreNote(server: server, ticketID: item.ticketId, proposal: newProposal)
+                    replacement.noteAttachments.reloadDraft()
+                }
+            } else { note.moveToMessageBox(of: .ticket(item.ticketId)) }
         }
     }
 
@@ -615,18 +664,18 @@ private extension ReviewItem {
     }
 
     func presents(_ item: ReviewItem, at presentation: Int) -> Bool {
-        exits == presentation && shown?.id == item.id
+        exits == presentation && page.contains { $0.id == item.id }
     }
 
     func upcoming(_ count: Int) -> [ReviewItem] {
-        let shown = self.shown, newVersion = notice?.newVersion
-        // A new version takes the note as it loads, so it loads only once the User opens it.
-        let waiting = cards.filter { !queue.hidden($0) && $0.id != shown?.id && $0.id != newVersion?.id }
-        return Array(((shown.map { [$0] } ?? []) + waiting).prefix(count))
+        // The open page takes one slot, even when it has several cards.
+        let open = Set(page.map(\.id))
+        let waiting = queue.waiting(cards).filter { !open.contains($0.id) }
+        return page + waiting.prefix(max(0, page.isEmpty ? count : count - 1))
     }
 
     func retainLoaded() {
-        let ids = Set(cards.map(\.id)).union([shown?.id].compactMap { $0 })
+        let ids = Set(cards.map(\.id)).union(page.map(\.id))
         decisions.retain(ids)
         messageDecisions.retain(ids)
         askDecisions.retain(ids)
@@ -657,11 +706,18 @@ private extension ReviewItem {
         decisions[item.id] = decision
         return decision
     }
+    func load(_ items: [ReviewItem], savedWork: ReviewSavedWork, api: APIClient, shownAt: ContinuousClock.Instant? = nil) async {
+        let reads = ReviewMessageReads()
+        for item in items {
+            guard !Task.isCancelled else { return }
+            let decision = decision(for: item, savedWork: savedWork)
+            await decision.load(item: item, api: api, shownAt: shownAt, reads: reads)
+        }
+    }
     func loaded(_ id: String) -> ReviewMessageDecision? { decisions[id] }
     func refreshAttempts() { for decision in decisions.values { decision.refreshAttempt() } }
     func retain(_ ids: Set<String>) { decisions = decisions.filter { ids.contains($0.key) } }
     func drop(_ id: String) { decisions[id] = nil }
-    func skipThrough(_ id: String) -> Int { decisions[id]?.skipThrough ?? 0 }
 }
 
 @MainActor final class ReviewAskDecisions {

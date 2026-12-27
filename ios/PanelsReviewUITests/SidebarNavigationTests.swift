@@ -26,7 +26,6 @@ final class SidebarNavigationTests: XCTestCase {
         app.openReviewCards()
         let skip = app.buttons["review.skip"]
         XCTAssertTrue(skip.waitForExistence(timeout: 8))
-        skip.tap()
         let message = app.readableText("First unread message")
         XCTAssertTrue(message.waitForExistence(timeout: 8))
         let artifact = app.links.matching(NSPredicate(format: "label CONTAINS %@", "proof.html")).firstMatch
@@ -47,8 +46,8 @@ final class SidebarNavigationTests: XCTestCase {
         app.openDestination("sidebar-review")
         let summary = app.readableText("review.summary.headline")
         XCTAssertTrue(summary.waitForExistence(timeout: 8))
-        XCTAssertEqual(summary.readableContent, "3 to review.")
-        XCTAssertEqual(app.readableText("review.summary.detail").readableContent, "2 new, 1 skipped.")
+        XCTAssertEqual(summary.readableContent, "2 new.")
+        XCTAssertEqual(app.readableText("review.summary.detail").readableContent, "Ready to review.")
         XCTAssertFalse(app.buttons["File actions"].exists)
         capture(app, "review-retained-artifact-cleared")
 

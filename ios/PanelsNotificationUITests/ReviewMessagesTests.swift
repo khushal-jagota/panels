@@ -37,7 +37,7 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertTrue(approve.waitForExistence(timeout: 10))
         let message = app.readableText("First unread message")
 
-        XCTAssertFalse(message.exists, "The message is a card of its own")
+        XCTAssertTrue(message.waitForExistence(timeout: 8), "The message and proposal share one page")
         let note = app.textFields["review.revision"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 8))
         note.tap(); note.typeText("Keep this decision note")
@@ -45,19 +45,9 @@ final class ReviewMessagesTests: XCTestCase {
         tapReviewGutter(app)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "An inert Review tap must end editing")
         let skip = app.buttons["review.skip"]
-        skip.tap()
-        XCTAssertTrue(message.waitForExistence(timeout: 12))
-        XCTAssertFalse(approve.exists)
         let otherPass = app.buttons["review.otherPass"]
-        XCTAssertTrue(otherPass.waitForExistence(timeout: 5))
-        XCTAssertEqual(otherPass.label, "Review skipped (1)")
-        capture(app, "review-top-bar-skipped-pass")
-        app.openDestination("sidebar-review")
-        XCTAssertTrue(back.waitForExistence(timeout: 10))
-        back.tap()
-        XCTAssertTrue(message.waitForExistence(timeout: 12))
-        XCTAssertFalse(approve.exists)
-        let reply = app.textViews["conversation-input"].firstMatch
+        let replies = app.textViews.matching(identifier: "conversation-input")
+        let reply = replies.element(boundBy: 1)
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         reply.tap(); reply.typeText("Keep this Review reply")
         tapReviewGutter(app)
@@ -77,9 +67,19 @@ final class ReviewMessagesTests: XCTestCase {
         skip.tap()
         let historical = app.readableText("Historical message")
         XCTAssertTrue(historical.waitForExistence(timeout: 8))
+        XCTAssertFalse(approve.exists)
+        XCTAssertFalse(message.exists)
+        XCTAssertTrue(otherPass.waitForExistence(timeout: 5))
+        XCTAssertEqual(otherPass.label, "Review skipped (1)")
+        capture(app, "review-top-bar-skipped-pass")
+        app.openDestination("sidebar-review")
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        back.tap()
+        XCTAssertTrue(historical.waitForExistence(timeout: 8))
+        XCTAssertFalse(approve.exists)
         skip.tap()
         XCTAssertTrue(summary.waitForExistence(timeout: 8))
-        XCTAssertEqual(summary.readableContent, "3 skipped.")
+        XCTAssertEqual(summary.readableContent, "2 skipped.")
         XCTAssertEqual(app.readableText("review.summary.detail").readableContent, "Nothing new.")
         XCTAssertEqual(back.label, "Review skipped")
         XCTAssertFalse(app.buttons["review.returnSkipped"].exists)
@@ -92,18 +92,18 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertEqual(note.value as? String, "Keep this decision note")
         XCTAssertFalse(otherPass.exists, "Nothing new: the skipped pass offers no other pass")
         capture(app, "review-skipped-pass")
+        XCTAssertEqual(reply.value as? String, "Keep this Review reply")
         approve.tap()
         XCTAssertTrue(message.waitForExistence(timeout: 8))
-        XCTAssertFalse(approve.exists)
-        let markRead = app.buttons["review.markRead"]
-        XCTAssertTrue(markRead.waitForExistence(timeout: 8))
-        markRead.tap()
+        XCTAssertTrue(approve.waitForNonExistence(timeout: 8))
+        app.buttons["review.actions"].tap()
+        app.buttons["Mark all read"].tap()
         XCTAssertTrue(historical.waitForExistence(timeout: 10))
         XCTAssertTrue(message.waitForNonExistence(timeout: 8))
         let (data, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/writes")!)
         let writes = try JSONSerialization.jsonObject(with: data) as! [Any]
         XCTAssertEqual(writes.first as? String, "approve")
-        XCTAssertEqual(writes.compactMap { ($0 as? [String: Any])?["through_sequence"] as? Int }, [3])
+        XCTAssertEqual(writes.flatMap { ($0 as? [String: Any])?["finished_sequences"] as? [Int] ?? [] }.sorted(), [2, 3])
     }
 
     @MainActor func testUnreadReplyRefusalQueueAndHistoricalNavigation() async throws {
@@ -145,13 +145,23 @@ final class ReviewMessagesTests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         input.tap()
         input.typeText("Reply kept after refusal")
-        app.buttons["Send message"].tap()
+        app.buttons["Send message"].firstMatch.tap()
         let retry = app.buttons["Try again"]
         XCTAssertTrue(retry.waitForExistence(timeout: 8))
-        XCTAssertEqual(input.value as? String, "Reply kept after refusal")
-        input.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-        input.typeText(" corrected")
-        app.buttons["Send message"].tap()
+        // The refusal returns below the message that stayed on screen.
+        let replies = app.textViews.matching(identifier: "conversation-input")
+        let returned = replies.element(boundBy: 1)
+        XCTAssertTrue(returned.waitForExistence(timeout: 5))
+        XCTAssertEqual(input.value as? String, "")
+        XCTAssertEqual(returned.value as? String, "Reply kept after refusal")
+        XCTAssertTrue(returned.isEnabled)
+        returned.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        returned.typeText(" corrected")
+        app.buttons["Send message"].firstMatch.tap()
+        XCTAssertTrue(app.readableText("First unread message").waitForNonExistence(timeout: 8))
+        let mark = app.buttons["review.markRead"].firstMatch
+        XCTAssertTrue(mark.waitForExistence(timeout: 8))
+        mark.tap()
         XCTAssertTrue(app.buttons["review.approve"].waitForExistence(timeout: 12))
         let skip = app.buttons["review.skip"]
         XCTAssertTrue(skip.waitForExistence(timeout: 8))
@@ -168,6 +178,7 @@ final class ReviewMessagesTests: XCTestCase {
         let writes = try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
         let sends = writes.filter { $0["sender_message_id"] != nil }
         XCTAssertEqual(sends.count, 2)
+        XCTAssertEqual(sends.compactMap { $0["owner_finished_sequences"] as? [Int] }, [[2], [2]])
         XCTAssertEqual((sends.last?["content"] as? [[String: Any]])?.first?["text"] as? String, "Reply kept after refusal corrected")
     }
 

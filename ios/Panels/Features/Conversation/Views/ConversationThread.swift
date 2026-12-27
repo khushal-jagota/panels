@@ -192,7 +192,9 @@ struct ConversationThread: View {
         let hidden = model.hiddenWorkTurn
         let firstWorkRow = hidden.flatMap { turn in layout.shown.first { $0.item?.turnKey == turn.key }?.id }
         let wait = waitLine(layout.shown)
+        let requestShown = !unknown && model.showsWaitingRequest(in: layout.shown)
         for row in layout {
+            if requestShown, row.presentation == .turn, row.item?.settled != true { continue }
             if model.lens != .focus, let turn = hidden, row.id == firstWorkRow {
                 entries.append(.init(id: "~head|" + row.id, gap: layout.gapAbove[row.id] ?? 0, content: .workHead(turn, activityUnknown: unknown)))
             }

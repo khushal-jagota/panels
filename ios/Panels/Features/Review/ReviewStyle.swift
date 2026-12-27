@@ -70,29 +70,18 @@ struct DecisionForegroundFade: ViewModifier {
     }
 }
 
-/// Reports once the end of the content is above the scroll fade, while `watched`.
-struct ReviewSeenToItsEnd: ViewModifier {
-    let watched: Bool
-    let seen: () -> Void
-    @Environment(\.decisionScrollBottom) private var bottom
-    @State private var end: CGFloat?
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { end = $0 }
-            .onChange(of: watched && end != nil && bottom != nil && end! <= bottom! - ReviewStyle.contentFadeHeight, initial: true) { _, now in
-                if now { seen() }
-            }
-    }
-}
-
 /// A continuous opaque surface below the scroll fade, above the keyboard and home indicator.
 struct ReviewDock<Content: View>: View {
     @ViewBuilder let content: Content
+    @Environment(\.inReviewCard) private var inline
     var body: some View {
-        VStack(spacing: 10) { content }
-            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 12)
-            .frame(maxWidth: .infinity)
-            .background(PanelsTheme.Web.surface.ignoresSafeArea(.container, edges: .bottom))
+        if inline { VStack(spacing: 10) { content } }
+        else {
+            VStack(spacing: 10) { content }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 12)
+                .frame(maxWidth: .infinity)
+                .background(PanelsTheme.Web.surface.ignoresSafeArea(.container, edges: .bottom))
+        }
     }
 }
 
@@ -117,8 +106,9 @@ struct ReviewEnded {
 extension ReviewSession {
     /// What stands in place of the card's buttons once it no longer waits.
     func ended(_ item: ReviewItem, leave: @escaping (_ opensNewVersion: Bool) -> Void) -> ReviewEnded? {
-        guard let notice, notice.item.id == item.id else { return nil }
-        return ReviewEnded(line: noticeLine, button: notice.button) { leave(notice.newVersion != nil) }
+        guard let notice = queue.notices[item.id] else { return nil }
+        let button = notice.newVersion == nil && page.count > 1 ? "Close" : notice.button
+        return ReviewEnded(line: noticeLine(for: notice), button: button) { leave(notice.newVersion != nil) }
     }
 }
 
