@@ -9,16 +9,16 @@ import { address_names } from './cli/links.ts';
 import { ARTIFACTS_DIRECTORY } from './logic/ticket_folder.ts';
 import { resolveChiefFile, resolveFile } from './logic/paths.ts';
 
-/** A file below `/files/` that this agent can read, or null. */
+/** A file below `/files/` that this agent can read, or null. A file above `most_bytes` stays unread. */
 export async function read_file_for_agent(
   database: Database,
   db_path: string,
   agent: Principal,
   address: string,
   most_bytes = Infinity,
-): Promise<Buffer | null> {
+): Promise<Buffer | 'too_large' | null> {
   const read = async (path: string) =>
-    (await stat(path)).size > most_bytes ? null : readFile(path);
+    (await stat(path)).size > most_bytes ? 'too_large' : readFile(path);
   const [family, ...names] = address_names(address);
   try {
     if (family === 'chief') return await read(resolveChiefFile(db_path, names.join('/')));

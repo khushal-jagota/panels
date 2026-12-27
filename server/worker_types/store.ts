@@ -206,6 +206,9 @@ function saved_stage(raw: unknown): StageDefinition {
     return fail('stage structure must be a list of parts', { stage: rest.id });
   if (design !== undefined && !record(design))
     return fail('stage design must be an object', { stage: rest.id });
+  // Homes that ran the code of `staging` can hold an email part. No release has it, so this
+  // stage takes one text again, and the Ticket has the readable email as its text.
+  const has_email = structure?.some((part) => record(part) && part.kind === 'draft');
   return {
     ...stage(rest),
     ...(review_note === undefined ? {} : { review_note: text(review_note, 'review note') }),
@@ -213,7 +216,7 @@ function saved_stage(raw: unknown): StageDefinition {
       ? {}
       : { review_note_by: text(review_note_by, 'review note author') }),
     ...(repeats === undefined ? {} : { repeats: text(repeats, 'first round') }),
-    ...(structure === undefined ? {} : { structure }),
+    ...(structure === undefined || has_email ? {} : { structure }),
     ...(design === undefined ? {} : { design }),
   };
 }

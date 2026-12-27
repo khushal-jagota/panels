@@ -393,7 +393,7 @@ final class OutgoingStore {
         }).filter {
             if $0.possiblyArrived { return true }
             guard !$0.refused, !$0.resultKnown else { return false }
-            return try $0.sentFromReview || startedConversation(server, $0.id)
+            return try $0.sentFromReview || $0.answersPage != nil || startedConversation(server, $0.id)
         }
     }
     func failedReplies(server: String) throws -> [Summary] {
@@ -406,6 +406,13 @@ final class OutgoingStore {
             guard let row = try metadata(server, id), row.state == "sent" else { return }
             row.replyOutcomeKnown = true
             if uncertain { Self.markUncertain(row) }
+        }
+    }
+    /// Someone took the message out of the queue, so its page takes an answer again.
+    func reopenPage(server: String, id: String) throws {
+        try transaction(server) {
+            guard let row = try metadata(server, id), row.answersPage != nil else { return }
+            row.answersPage = nil
         }
     }
     /// The home recorded these messages. Each one that possibly arrived is settled now.

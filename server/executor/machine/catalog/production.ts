@@ -173,6 +173,10 @@ export function create_machine_catalog(options: {
               return JSON.stringify([path, probes.modified_time_ms?.(path)]);
             },
             child_processes: options.child_processes,
+            // The person can have started the process of the first account.
+            before_sign_out: async () => {
+              if (key !== instance_id) await driver.executor.stop_leftover?.(host);
+            },
             read_login,
           });
     return {
@@ -377,7 +381,10 @@ export function create_machine_catalog(options: {
       }
     },
     backend_request,
-    end_account: ({ program, account_id }) => end_account(account_key(program, account_id)),
+    async end_account(account) {
+      await end_account(account_key(account.program, account.account_id));
+      await options.host.stop_leftover(account);
+    },
     sign_out_account,
     backend_ids: sources.map(({ instance_id }) => instance_id),
     on_failure: options.on_failure,
@@ -439,11 +446,13 @@ const without_sign_in_of_home = (
 });
 function with_sign_in(
   source: ExecutorCatalogSource,
-  manifest: Pick<DriverManifest, 'sign_in' | 'status_recipe'>,
+  manifest: Pick<DriverManifest, 'sign_in' | 'sign_out' | 'status_recipe'>,
   engine: SignInEngine | null,
 ): ExecutorCatalogSource {
   if (engine === null) return source;
   const recipe = manifest.sign_in;
+  const keeps_other_providers =
+    manifest.sign_out?.kind === 'command' && manifest.sign_out.keeps_other_providers;
   if (
     recipe &&
     !manifest.status_recipe.identity_arguments &&
@@ -466,6 +475,12 @@ function with_sign_in(
           if (
             card.identity &&
             (card.identity.status !== 'unknown' || login.status !== 'unauthenticated')
+          )
+            return card;
+          if (
+            login.status === 'unauthenticated' &&
+            keeps_other_providers &&
+            card.available_models.length
           )
             return card;
           return {

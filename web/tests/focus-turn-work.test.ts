@@ -156,17 +156,15 @@ describe("Full keeps each run of tool calls behind one summary", () => {
     expect(html).not.toContain('data-conversation-row="tool_call"');
   });
 
-  it("says what a closed run did from the server's count, before any call is at hand", () => {
+  it("says what a closed run did and a failure in words, from the server's count before any call is at hand", () => {
     const html = draw({ expanded: false, lens: "full", calls: false, summary: { kinds: [{ kind: "execute", count: 2 }], failed_count: 1 } });
     expect(html).toContain("Ran 2 commands");
     expect(html).toContain("1 failed");
     expect(html).not.toContain("2 tool calls");
-  });
-
-  it("says a failure in words, so a closed run never hides it", () => {
-    const html = draw({ expanded: false, lens: "full", failed: true });
-    expect(html).toContain("1 failed");
-    expect(html).toContain('data-conversation-work-failed="true"');
+    // A closed run never hides a failure, also when its calls are here.
+    const held = draw({ expanded: false, lens: "full", failed: true });
+    expect(held).toContain("1 failed");
+    expect(held).toContain('data-conversation-work-failed="true"');
   });
 
   it("says the step that is running now, in the present tense", () => {

@@ -9,7 +9,10 @@ import Observation
         case drawn(CGRect)
         var isDrawn: Bool { self != .typical }
     }
-    enum Step: Equatable { case asks, runs, done(PressAnswer), failed(String, said: String) }
+    enum Step: Equatable { case asks, runs, done(PressAnswer), failed(String, said: String)
+        /// The button is another one now, so this box cannot press it.
+        case changed(String, said: String)
+    }
     /// The box at a button.
     struct Box: Equatable {
         let action: SavedButton
@@ -56,7 +59,7 @@ import Observation
             let said = answer.trimmingCharacters(in: .whitespacesAndNewlines)
             if box.action.ask == nil || !said.isEmpty { run(box, said) }
         case .failed(_, let said): run(box, said)
-        case .runs, .done: break
+        case .runs, .done, .changed: break
         }
     }
 
@@ -72,7 +75,7 @@ import Observation
         Task {
             defer { running = nil }
             do {
-                let said = try await send(pressed.action, PressBody(pressId: pressed.pressID, answer: answer))
+                let said = try await send(pressed.action, PressBody(pressId: pressed.pressID, answer: answer, action: pressed.action.saved))
                 done = (pressed.action, said)
                 next.step = .done(said)
                 box = pressed.place.isDrawn && said.opensChat != true ? next : nil
@@ -85,7 +88,8 @@ import Observation
             } catch {
                 // The home keeps its answer to a press ID, so only a press without an answer uses it again.
                 if !ServerReadFailure(error).cannotReach && !ServerActionFailure.mayBeDone(error) { next.pressID = UUID().uuidString }
-                next.step = .failed(ServerActionFailure.message(error), said: answer)
+                let reason = ServerActionFailure.message(error)
+                next.step = (error as? APIError)?.isChangedButton == true ? .changed(reason, said: answer) : .failed(reason, said: answer)
                 box = next
             }
         }

@@ -67,6 +67,7 @@ export interface SignInEngineHost {
   executable_stamp?(): string;
   readonly child_processes: OwnedChildProcesses;
   read_login(signal: AbortSignal): Promise<SignInReading>;
+  before_sign_out?(): Promise<void>;
   readonly platform?: NodeJS.Platform;
   now?(): Date;
   readonly bounds?: Partial<SignInEngineBounds>;
@@ -893,6 +894,7 @@ export class SignInEngine implements DriverSignInController {
       if (this.session !== null && this.waiting(this.session))
         await this.settle(this.session, 'ended', 'The sign-in was cancelled by sign-out.');
       try {
+        await this.host.before_sign_out?.();
         await this.run_sign_out(this.host.manifest.sign_out!);
       } catch (error) {
         // A refused environment must never start a status probe or count as a logout.
