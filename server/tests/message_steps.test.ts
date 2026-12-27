@@ -134,6 +134,46 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
     await b.settle();
     expect(b.machine.received.join()).toMatch(/^queue.*steer.*send_now$/s);
   },
+  // A start does not restore the state of a closed run. The next use of its conversation does.
+  async 'sent to a conversation whose run is closed'(b, how) {
+    const close_run = async () => {
+      const killed = b.home.core.kill('core');
+      await b.home.prove_stop(await b.home.take('stop'));
+      await killed;
+      expect(b.home.open_runs()).toBe(0);
+    };
+    await first_turn(b);
+    await close_run();
+    await b.restart(how);
+    expect(b.home.core.conversations.has('core')).toBe(false);
+    expect(await b.home.waiting()).toEqual([]);
+    await b.home.send('two');
+    await b.home.answer(await b.home.take('write_prompt'), PROMPT_ACCEPTED);
+    await until(() => expect(b.home.status('two')).toBe('delivered'));
+    // The new run is open, so this start restores it with its turn.
+    await b.restart(how);
+    expect(b.home.turn_is_open()).toBe(true);
+    await b.home.end();
+    await until(() => expect(b.home.turn_is_open()).toBe(false));
+    await close_run();
+    await b.restart(how);
+    expect(b.home.core.conversations.has('core')).toBe(false);
+    await b.home.send('three');
+    await until(() => expect(b.home.commands('write_prompt')).toBe(3));
+    await b.restart(how);
+    expect(await b.home.waiting()).toEqual(['three']);
+    await b.settle();
+    await close_run();
+    await b.restart(how);
+    await b.home.send('four');
+    await b.home.answer(await b.home.take('write_prompt'), PROMPT_ACCEPTED);
+    await until(() => expect(b.home.status('four')).toBe('delivered'));
+    const stopped = b.home.core.interrupt('core', { reason: 'explicit_interrupt' });
+    await b.home.answer(await b.home.take('cancel_running_turn'), { unread_steers: [] });
+    await stopped;
+    expect(b.home.turn_is_open()).toBe(false);
+    expect(b.machine.received).toEqual(['hello', 'two', 'three', 'four']);
+  },
   async 'waiting behind a turn'(b, how) {
     await running_turn(b);
     await b.home.send('two');

@@ -22,6 +22,7 @@ import {
 import type { WireValue } from '../../executor/contracts.ts';
 import { text_message_content } from '../message_content.ts';
 import { Deferred } from '../../core/deferred.ts';
+import { ScriptedMachine } from '../testing/scripted_machine.ts';
 import { retained_open_runs } from './remote.ts';
 import {
   for_every_built_in_backend,
@@ -164,6 +165,110 @@ test('retained-run admission drops explicit rejections and propagates programmin
   }
 });
 
+// Risk: a start that skips closed runs forgets work that an update must wait for, or the next use of
+// a skipped conversation misses its saved run.
+async function expect_closed_runs_to_wait_for_their_next_use(): Promise<void> {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const first = setup();
+  const with_work = ['background', 'queued', 'stop-unproven', 'stopping', 'uncertain'];
+  first.database.write((tx) => {
+    for (const id of ['core', 'proven', ...with_work])
+      tx.run(
+        `INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at)
+          VALUES(?,'codex','model','/synthetic','full',0)`,
+        [id],
+      );
+    tx.run(
+      "INSERT INTO conversation_lifecycle_facts VALUES('core','turn','3',3,'turn','completed',NULL)",
+    );
+    for (const [id, state] of [
+      ['queued', 'waiting'],
+      ['uncertain', 'uncertain'],
+      ['proven', 'delivered'],
+    ])
+      tx.run(
+        `INSERT INTO messages (message_id,conversation_id,recipient_kind,recipient_id,target,state,queue_order,attempt_id,payload)
+          VALUES('sent',?,'conversation',?,'{}',?,1,'attempt',?)`,
+        [id, id, state, JSON.stringify({ text: 'Synthetic' })],
+      );
+    for (const [id, outcome] of [
+      ['stop-unproven', 'uncertain'],
+      ['proven', 'succeeded'],
+    ]) {
+      tx.run(
+        `INSERT INTO conversation_turn_cancellations
+          (id,conversation_id,turn_number,child_id,operation,reason,requested_at_ms,outcome)
+          VALUES(?,?,3,'gone','cancel','explicit_interrupt',1,?)`,
+        [`stop-${id}`, id, outcome],
+      );
+      tx.run(
+        "INSERT INTO conversation_lifecycle_facts VALUES(?,'attempt','cancel:3',3,'cancel','unknown',?)",
+        [id, `stop-${id}`],
+      );
+    }
+    tx.run(
+      "INSERT INTO conversation_background_tasks VALUES('background','task','Synthetic task')",
+    );
+  });
+  const reference = (conversation_id: string) => ({
+    conversation_id,
+    executor_incarnation: 'earlier',
+    child_id: `child-${conversation_id}`,
+  });
+  const closed = ['core', 'proven', ...with_work].map(
+    (conversation_id) =>
+      new RetainedBackendRun({
+        reference: reference(conversation_id),
+        turn: { conversation_id, turn_number: 3 },
+        delivery_uncertain: false,
+        retirement_confirmed: conversation_id !== 'stopping',
+        stop_requested: conversation_id === 'stopping',
+      }),
+  );
+  const scripted = ScriptedMachine.prototype.factory;
+  vi.spyOn(ScriptedMachine.prototype, 'factory').mockImplementation(function (
+    this: ScriptedMachine,
+    create,
+  ) {
+    const factory = scripted.call(this, create);
+    const started = factory.retained_runs;
+    return Object.assign(factory, {
+      retained_runs: () => {
+        const runs = started();
+        const taken = new Set(runs.map((run) => run.reference.conversation_id));
+        return [...runs, ...closed.filter((run) => !taken.has(run.reference.conversation_id))];
+      },
+    });
+  });
+  const f = setup({ restart_of: first.database, binds_session_cursor: true });
+  try {
+    expect([...f.core.conversations.keys()].sort()).toEqual(with_work);
+    expect(f.core.has_pending_update_sends()).toBe(true);
+    expect(f.core.update_interrupted_work()).not.toEqual([]);
+    expect(f.core.conversations.get('stop-unproven')!.stop_hold).toEqual({ interrupted_turn: 3 });
+    expect(f.core.conversations.get('stopping')).toMatchObject({
+      retained_child_reference: reference('stopping'),
+      child_is_quarantined: true,
+    });
+    for (const id of ['core', 'proven'])
+      expect(f.core.conversation_state(id)).toMatchObject({
+        last_ended_turn_token: { conversation_id: id, turn_number: 3 },
+        retained_child_reference: null,
+        child_is_quarantined: false,
+        stop_hold: null,
+        running_turn: null,
+      });
+    expect(await f.send()).toBeInstanceOf(PromptDeliveryStarted);
+    expect(f.core.runtime_turn('core')).not.toBeNull();
+    await f.core.kill('core');
+    expect(f.core.runtime_turn('core')).toBeNull();
+    expect(await f.send('two', 'second')).toBeInstanceOf(PromptDeliveryStarted);
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
+    await first.core.shutdown({ deadline: performance.now() / 1000 + 5 });
+  }
+}
+
 // Risk: the Mac still holds a current run for a conversation saved on a driver this build
 // lacks (Hermes), and the core, built at startup, throws while adopting it. Gap: every other
 // retained-run test adopts a run whose conversation is on a live backend.
@@ -209,6 +314,7 @@ test('a retained run on a backend this build lacks is left unrecovered, not a st
     await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
     await first.core.shutdown({ deadline: performance.now() / 1000 + 5 });
   }
+  await expect_closed_runs_to_wait_for_their_next_use();
 });
 
 // The SQL-only inbox proof cannot detect predictions or a global Signal batch
