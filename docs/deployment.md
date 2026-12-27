@@ -12,6 +12,8 @@ PR into main → native builds and startup checks + selected checks
 merged main → match the checked record → sign and check Mac package → publish
 ```
 
+A retry keeps the successful jobs in the same run. Each package check records the IDs and SHA-256 hashes of the ZIPs it read. The final receipt matches them to successful builds and records the attempt for each job. A replacement package needs fresh results from its consumers. The [retry procedure](../scripts/release-prep/README.md#retry-an-interrupted-release-check) keeps the two platforms independent.
+
 The publisher also checks the committed [iOS review](ios-compatibility.md). GitHub Releases keeps the archives, manifest and evidence permanently. The desktop release stays GitHub's latest release. Machine compatibility checks use [retained baseline archives](../ops/machine-release-baselines.md).
 
 ## What a release is

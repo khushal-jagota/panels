@@ -21,9 +21,9 @@ class PromotionTest(unittest.TestCase):
                 check_promotion.selection(body)
 
     def test_gate_requires_exact_selection_and_builds(self):
-        results = {job: {"result": "success"} for job in ["linux", "linux-executor", "mac", "inventory"]}
+        results = {job: {"result": "success", "outputs": {}} for job in ["linux", "linux-executor", "mac", "inventory"]}
         results["mac"]["outputs"] = {"signature_result": "skipped"}
-        for job in ["linux-upgrade", "mac-upgrade", "mac-join", "first-install",
+        for job in ["linux-upgrade", "mac-upgrade", "mac-join", "first-install-linux", "first-install-mac",
                     *check_promotion.COMPATIBILITY, "server-suite", "web-suite"]:
             results[job] = {"result": "skipped"}
         check_promotion.gate([], results)
@@ -49,6 +49,36 @@ class PromotionTest(unittest.TestCase):
                 with self.subTest(half=half, status=status), self.assertRaises(ValueError):
                     check_promotion.gate(both, {**green, half: {"result": status}})
 
+        # A failed Mac first install can retry against attempt one's packages.
+        packages = {"checks": ["first-install"], "inputs": {
+            "first-install-mac": ["mac-home", "mac-home-build", "mac"],
+            "first-install-linux": ["app", "build", "linux-executor"]},
+            "artifacts": {"app": 1, "build": 2, "linux-executor": 3, "mac": 4, "mac-home": 5, "mac-home-build": 6},
+            "digests": {key: key + "-hash" for key in check_promotion.ARTIFACTS}}
+        results["linux"]["outputs"].update(artifact_id="1", build_artifact_id="2", attempt="1")
+        results["linux-executor"]["outputs"].update(artifact_id="3", attempt="1")
+        mac = results["mac"]["outputs"]
+        mac.update(artifact_id="4", mac_home_artifact_id="5", mac_home_build_artifact_id="6",
+                   attempt="1", signature_result="skipped")
+        results["linux-upgrade"]["result"] = "skipped"
+        for job, keys in packages["inputs"].items():
+            tested = {str(packages["artifacts"][key]): packages["digests"][key] for key in keys}
+            results[job] = {"result": "success", "outputs": {
+                "tested": json.dumps(tested), "attempt": "2" if job.endswith("mac") else "1"}}
+        check_promotion.gate(["first-install"], results)
+        attempts = check_promotion.bind_checks(packages, results, "2")
+        self.assertEqual((attempts["mac"], attempts["first-install-mac"]), ("1", "2"))
+        for change in [{"attempt": "3"}, {"mac_home_artifact_id": "7"}]:
+            with patch.dict(mac, change), self.assertRaises(ValueError):
+                check_promotion.bind_checks(packages, results, "2")
+        # A replacement with a valid new ID still lacks a matching first install.
+        mac.update(mac_home_artifact_id="7", attempt="3")
+        packages["artifacts"]["mac-home"] = 7
+        with self.assertRaises(ValueError):
+            check_promotion.bind_checks(packages, results, "3")
+        with patch.dict(results["first-install-mac"]["outputs"], attempt="3"), self.assertRaises(ValueError):
+            check_promotion.bind_checks(packages, results, "3")
+
     def prove(self, conclusion="success", tree="tree", attempt=2, expired=False, number=9,
               candidate_tree="tree", missing_package=False, replace_app=False, changed_digest=False,
               checks="none", edited=False, missing_history=False):
@@ -64,11 +94,17 @@ class PromotionTest(unittest.TestCase):
             names.update(check_promotion.COMPATIBILITY)
         artifacts = [{"name": name, "id": i + 20, "expired": missing_package,
                       "digest": "sha256:" + f"{i:064x}"} for i, name in enumerate(names.values())]
+        attempts = {"linux": "1", "linux-executor": "1", "mac": "1"}
+        inputs = {}
+        if checks == "machine-compatibility":
+            attempts.update({"machine-compatibility-linux": "1", "machine-compatibility-darwin": "2"})
+            inputs = {"machine-compatibility-linux": ["linux-executor"], "machine-compatibility-darwin": ["mac"]}
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as output:
             output.writestr("qualified.json", json.dumps({
                 "source_sha": "a"*40, "tree": tree, "head": "head", "pr": number, "run": "51",
                 "attempt": str(attempt), "checks": [] if checks == "none" else [checks],
+                "attempts": attempts, "inputs": inputs,
                 "artifacts": {k: a["id"] for k, a in zip(names, artifacts)},
                 "digests": {k: a["digest"] for k, a in zip(names, artifacts)}}))
         if replace_app:

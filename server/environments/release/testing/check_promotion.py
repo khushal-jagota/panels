@@ -20,6 +20,22 @@ COMPATIBILITY = {
 }
 
 
+PRODUCERS = {
+    "app": ("linux", "artifact_id"), "build": ("linux", "build_artifact_id"),
+    "linux-executor": ("linux-executor", "artifact_id"), "mac": ("mac", "artifact_id"),
+    "mac-home": ("mac", "mac_home_artifact_id"), "mac-home-build": ("mac", "mac_home_build_artifact_id"),
+    **{job: (job, "artifact_id") for job in COMPATIBILITY},
+}
+LINUX = ["app", "build", "linux-executor"]
+MAC = ["mac-home", "mac-home-build", "mac"]
+INPUTS = {
+    "linux-upgrade": LINUX, "first-install-linux": LINUX,
+    "mac-upgrade": MAC, "first-install-mac": MAC, "mac-join": ["mac"], "mac-signature": ["mac"],
+    "machine-compatibility-linux": ["linux-executor"], "machine-compatibility-darwin": ["mac"],
+}
+PAIRS = {"machine-compatibility": list(COMPATIBILITY), "first-install": ["first-install-linux", "first-install-mac"]}
+
+
 REQUIRED = {"inventory", "linux", "mac", "linux-executor"}
 OPTIONAL = {"machine-compatibility", "linux-upgrade", "mac-upgrade", "server-suite",
             "web-suite", "mac-join", "first-install", "mac-signature"}
@@ -48,9 +64,7 @@ def event_checks():
 
 
 def jobs(checks):
-    """The workflow jobs behind the selected checks. Older machines need one job for each system."""
-    return {job for check in checks
-            for job in (COMPATIBILITY if check == "machine-compatibility" else [check])}
+    return {job for check in checks for job in PAIRS.get(check, [check])}
 
 
 def gate(checks, results):
@@ -80,20 +94,57 @@ def packages(artifacts, checks):
     selected = {key: artifact(artifacts, name) for key, name in names.items()}
     if not all(re.fullmatch(r"sha256:[0-9a-f]{64}", item.get("digest") or "") for item in selected.values()):
         raise ValueError("Missing package digest")
-    return {"checks": checks, "artifacts": {k: a["id"] for k, a in selected.items()},
+    return {"checks": checks, "inputs": {job: INPUTS[job] for job in sorted(jobs(checks)) if job in INPUTS},
+            "artifacts": {k: a["id"] for k, a in selected.items()},
             "digests": {k: a["digest"] for k, a in selected.items()}}
 
 
-def record():
+def job_attempts(packages, attempts, final):
+    producers = {PRODUCERS[key][0] for key in packages["artifacts"]}
+    for job in producers | packages["inputs"].keys():
+        value = attempts.get(job, "")
+        if not re.fullmatch("[1-9][0-9]*", value) or int(value) > int(final):
+            raise ValueError(f"Invalid attempt for {job}")
+    for job, keys in packages["inputs"].items():
+        if any(int(attempts[PRODUCERS[key][0]]) > int(attempts[job]) for key in keys):
+            raise ValueError(f"Retry {job} with the current packages")
+    return attempts
+
+
+def bind_checks(packages, results, attempt):
+    """Match the ZIPs read by each check to the immutable outputs of the successful builds."""
+    ids = packages["artifacts"]
+    attempts = {job: item["outputs"]["attempt"] for job, item in results.items()
+                if item["result"] == "success" and "attempt" in item.get("outputs", {})}
+    for key, artifact_id in ids.items():
+        job, field = PRODUCERS[key]
+        if results[job]["outputs"].get(field) != str(artifact_id):
+            raise ValueError(f"Artifact differs from the successful {job} build")
+    for job, keys in packages["inputs"].items():
+        if job == "mac-signature":
+            # A step of the Mac build tests the runtime before it leaves the runner.
+            attempts[job] = attempts["mac"]
+            continue
+        expected = {str(ids[key]): packages["digests"][key] for key in keys}
+        if json.loads(results[job]["outputs"].get("tested", "null")) != expected:
+            raise ValueError(f"Retry {job} with the current packages")
+    return job_attempts(packages, attempts, attempt)
+
+
+def record(results):
+    checks = event_checks()
+    gate(checks, results)
     repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
-    run = os.environ["GITHUB_RUN_ID"]
+    run, attempt = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
     artifacts = read_api(repo, f"actions/runs/{run}/artifacts?per_page=100")["artifacts"]
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    pull = event["pull_request"]
-    return {"source_sha": sha, "head": pull["head"]["sha"], "pr": event["number"],
-            "tree": read_api(repo, f"git/commits/{sha}")["tree"]["sha"], "run": run,
-            "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-            **packages(artifacts, selection(pull["body"]))}
+    proof = packages(artifacts, checks)
+    proof["attempts"] = bind_checks(proof, results, attempt)
+    proof.update(source_sha=sha, run=run, attempt=attempt)
+    if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        proof.update(head=event["pull_request"]["head"]["sha"], pr=event["number"],
+                     tree=read_api(repo, f"git/commits/{sha}")["tree"]["sha"])
+    return proof
 
 
 def main():
@@ -127,6 +178,7 @@ def main():
     candidate_tree = read_api(repo, f"git/commits/{candidate}")["tree"]["sha"]
     expected = {"tree": tree, "source_sha": candidate, "pr": pull["number"], "head": head,
                 "run": str(run["id"]), "attempt": str(attempt), **packages(artifacts, selection(pull["body"]))}
+    expected["attempts"] = job_attempts(expected, proof.get("attempts", {}), attempt)
     if candidate_tree != tree or proof != expected:
         raise ValueError("The qualified tree, release checks or package evidence changed")
     return {**proof, "branch": pull["head"]["ref"]}
@@ -137,9 +189,7 @@ if __name__ == "__main__":
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("checks=" + json.dumps(event_checks()), file=output)
     elif sys.argv[1:] == ["gate"]:
-        gate(event_checks(), json.loads(os.environ["RESULTS"]))
-    elif sys.argv[1:] == ["record"]:
-        print(json.dumps(record()))
+        print(json.dumps(record(json.loads(os.environ["RESULTS"]))))
     else:
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("qualified=" + json.dumps(main(), separators=(",", ":")), file=output)

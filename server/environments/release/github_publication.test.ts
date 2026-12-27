@@ -365,7 +365,8 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
     'linux-upgrade',
     'mac-upgrade',
     'mac-join',
-    'first-install',
+    'first-install-linux',
+    'first-install-mac',
     'machine-compatibility-linux',
     'machine-compatibility-darwin',
     'web-suite',
@@ -374,7 +375,7 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
   expect(release.jobs['release-gate'].needs).toEqual(expect.arrayContaining(choices));
   for (const job of choices) {
     expect(release.jobs[job].needs).toContain('inventory');
-    expect(release.jobs[job].if).toContain(`'${job.replace(/-(linux|darwin)$/, '')}'`);
+    expect(release.jobs[job].if).toContain(`'${job.replace(/-(linux|darwin|mac)$/, '')}'`);
   }
   // Each half must start without the other system's package.
   expect(release.jobs['machine-compatibility-linux'].needs).toEqual([
@@ -382,6 +383,12 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
     'linux-executor',
   ]);
   expect(release.jobs['machine-compatibility-darwin'].needs).toEqual(['inventory', 'mac']);
+  expect(release.jobs['first-install-linux'].needs).toEqual([
+    'inventory',
+    'linux',
+    'linux-executor',
+  ]);
+  expect(release.jobs['first-install-mac'].needs).toEqual(['inventory', 'mac']);
   expect(release.jobs.receipt.needs).toEqual(['select', 'sign']);
   expect(release.jobs.inventory.if).toContain("github.event_name != 'push'");
   expect(staging.jobs['mac-upgrade']).toBeUndefined();
