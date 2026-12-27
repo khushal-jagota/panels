@@ -9,7 +9,7 @@
   let { body, settled = null }: { body: ConnectionCardRowBody; /** Stands as the label after the answer. */ settled?: string | null } = $props();
   /* A direct request names no tool, so its content is the only thing that says what it does. */
   let open = $state(untrack(() => settled === null && body.card.type === "action" && body.card.tool === null));
-  const service = $derived(body.card as Exclude<ConnectionCard, { type: "cloud_setup" | "command" }>);
+  const service = $derived(body.card as Exclude<ConnectionCard, { type: "cloud_setup" | "command" | "subagent_ask" }>);
   let textHeight = $state(0);
   let text = $state<HTMLPreElement>();
   const lineCount = $derived(body.card.type === "command" ? body.card.text.trimEnd().split("\n").length : 0);
@@ -27,6 +27,10 @@
     {#if isCut}<p class="cut">{lineCount > 1 ? `${lineCount} lines.` : "One long line."} Scroll to read all of it.</p>{/if}
     <p class="note">{body.words.detail}</p>
   {/if}
+{:else if body.card.type === "subagent_ask"}
+  {#if settled}
+    <CardRow icon={mark} label={settled} preview={body.words.title}><pre>{visible([body.words.line, body.card.detail].filter(Boolean).join("\n\n"))}</pre></CardRow>
+  {:else if body.card.detail}<pre class="command">{visible(body.card.detail)}</pre>{/if}
 {:else if lines}
   <CardRow {icon} label={settled ?? body.words.about ?? "The request"} preview={settled ? body.words.title : body.words.recipients} wholePreview={!settled} bind:open>
     {#if settled && body.words.detail}<p class="detail">{body.words.detail}</p>{/if}

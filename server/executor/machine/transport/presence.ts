@@ -275,6 +275,7 @@ export class MachineLeaseLoop {
       brings_homes: true,
       can_sleep: this.options.can_sleep(),
       starts_reviewers: true,
+      starts_subagents: true,
       removes_itself: true,
       ...(this.options.holds_old_server ? { holds_old_server: true } : {}),
       ...(this.options.mac_sources ? { mac_sources: true } : {}),
