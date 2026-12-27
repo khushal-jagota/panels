@@ -63,8 +63,8 @@ THE STANDARD LOOK
   Items with pictures become cards to swipe. Items without pictures stand below each other. The first text of an item is its title.
   Neighbouring numbers and choices share one row. Each other part has its label above it.
 
-A Stage can also have "design": {"by": "worker"}. Then its Worker designs the card of each proposal, and brings parts if the
-Stage has none.
+A Stage with no structure and no design has no look of its own. Its Worker designs the card of each proposal that the User
+reviews, and brings the parts. "design": {"by": "worker"} asks for this whoever reviews, also on a Stage with parts.
 
 DESIGN 1, arrange the standard parts:
   {"layout": [ITEM, ...]}

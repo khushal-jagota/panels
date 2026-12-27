@@ -77,7 +77,9 @@ The web draws one text as the text itself, and several parts as a card, in Revie
 
 ### A card that the Worker designs
 
-On a stage whose design is `{"by": "worker"}`, the step says that the Worker can design the card. Then `panels ticket propose --card FILE` files the text together with the parts and the design. `panels structure schema --for proposal` prints the steps, and `panels structure preview` draws the card with the real text before anything is filed. A text without a card gets the standard look.
+A stage without parts and without a design has no look of its own, in a saved Worker type and in a custom workflow. If the User reviews it, the step tells the Worker to design the card for its task. For another Reviewer, or for none, the step does not ask for a design, but the Worker can still file one. A stage whose author gave it parts or a design keeps that look. With the design `{"by": "worker"}`, the step always asks for a design. The rule is `asks_worker_to_design` in `server/tickets/logic/proposal_parts/contracts.ts`, and it counts when a step starts.
+
+`panels ticket propose --card FILE` files the text together with the parts and the design. `panels structure schema --for proposal` prints the steps, and `panels structure preview` draws the card with the real text before anything is filed. Without `--input-json`, it shows the text in the standard look, and it does not wait for input. A text without a card gets the standard look.
 
 The design and the parts stay on that round of the stage in the Ticket's own workflow, so every reader finds them where a design of an author stands. Nothing changes in the Worker type. After Send back, the next round starts with the same card. New parts need the whole text again. One text without headings takes the place of the parts.
 
