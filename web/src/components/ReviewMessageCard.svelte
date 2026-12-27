@@ -79,11 +79,12 @@
   });
   $effect(() => {
     if (!loaded) return;
-    const acceptedThrough = composer.accepted?.through;
+    const { through, finished = [] } = composer.accepted ?? {};
+    const finishedAtHome = finished.includes(sequence) || through !== undefined && through >= sequence;
     // The next message can share the box, and with it the receipt of the reply to an earlier one.
-    const accepted = acceptedThrough !== undefined && (!shares || acceptedThrough >= sequence);
+    const accepted = finishedAtHome || through !== undefined && !shares;
     if (!accepted && !finishedBefore || !composer.ready || busy || intakeBusy || voiceActive || composer.hasDraft || composer.hasUnsettled) return;
-    resolve(finishedBefore || acceptedThrough! >= sequence);
+    resolve(finishedBefore || finishedAtHome);
   });
 
   // An empty box keeps its height, so nothing above it moves. One with words can still be sent.
@@ -148,7 +149,7 @@
           bind:text={composer.text}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady}
           sendDisabled={!composer.ready}
-          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(earlierWaits ? 0 : sequence)} onError={problem => composer.error = problem}/></div>
+          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(earlierWaits ? 0 : sequence, [sequence])} onError={problem => composer.error = problem}/></div>
         {#if ended}<ReviewEndedLine words="You read this on another device." {ended} />{:else}
         <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || voiceActive} onclick={markRead}>Mark read</Button></div>{/if}
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}

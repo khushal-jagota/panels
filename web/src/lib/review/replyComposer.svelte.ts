@@ -80,8 +80,9 @@ export class ReviewReplyComposer {
   ready = $state(false);
   intakeBusy = $state(false);
   error = $state<unknown>(null);
-  /** The newest reply home accepted, and the read boundary it was sent with. */
-  accepted = $state<{ through: number | undefined } | null>(null);
+  /** The newest reply home accepted, the read boundary it was sent with, and the messages that home
+   *  finished with each accepted reply. */
+  accepted = $state<{ through: number | undefined; finished: readonly number[] } | null>(null);
   /** The IDs of replies home accepted in this visit. Only the queue read below says which are still held. */
   #acceptedIds = $state.raw<string[]>([]);
 
@@ -338,9 +339,9 @@ export class ReviewReplyComposer {
    *  held reply shows its note. */
   #accepted(reply: SentMessage): void {
     const through = reply.request?.owner_read_through_sequence;
-    if (this.accepted?.through === undefined || (through !== undefined && through >= this.accepted.through)) {
-      this.accepted = { through };
-    }
+    const newest = this.accepted?.through === undefined || (through !== undefined && through >= this.accepted.through);
+    this.accepted = { through: newest ? through : this.accepted!.through,
+      finished: [...this.accepted?.finished ?? [], ...reply.request?.owner_finished_sequences ?? []] };
     this.#acceptedIds = [...this.#acceptedIds, reply.messageId];
     if (this.#options.legacyConversationId === undefined && !this.uploads.length
       && reply.conversationId !== this.uploadDestination.expected_conversation_id
@@ -363,7 +364,8 @@ export class ReviewReplyComposer {
     this.attachmentReady = true;
   }
 
-  async send(through?: number): Promise<void> {
+  /** `through` finishes every message up to it, and `finished` only the messages that it names. */
+  async send(through?: number, finished?: readonly number[]): Promise<void> {
     if (!this.ready || !this.hasDraft) return;
     this.error = null;
     if (this.returnedNote === NOT_SENT_UNREACHABLE) this.returnedNote = undefined;
@@ -388,7 +390,8 @@ export class ReviewReplyComposer {
       messageId, restored: false, sentFrom: this.#key, conversationId, content, senderLabel: 'owner', mode: 'steer',
       sentAtUnixMilliseconds, queueWhilePending: false, ...(uploads.length ? { uploads } : {}),
       request: { conversation_id: conversationId, sender_label: 'owner', mode: 'steer', sender_message_id: messageId,
-        sent_at_unix_milliseconds: sentAtUnixMilliseconds, ...(through === undefined ? {} : { owner_read_through_sequence: through }) },
+        sent_at_unix_milliseconds: sentAtUnixMilliseconds, ...(through === undefined ? {} : { owner_read_through_sequence: through }),
+        ...(finished === undefined ? {} : { owner_finished_sequences: finished }) },
       fate: { kind: 'waiting' }
     };
     this.#saving += 1;
