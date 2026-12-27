@@ -31,8 +31,9 @@ and catalog reader. A driver with a minimum protocol version can reuse the probe
 The machine checks the version and login together. Model discovery and update lookup can
 then run together. An outstanding update lookup uses the same follow-up as reasoning levels.
 Settings waits for the advisory. A versioned picker reads the saved change from the live signal.
-On reconnect the home queues the saved accounts. At most three card requests per machine
-can run together, including interactive refreshes. A forced setup read after install or sign-in
+On reconnect the home reads one account at a time, leaving two slots free for pickers.
+A picker can read an account early. The background pass skips it. A new connection
+ends the previous pass. A forced setup read after install or sign-in
 supersedes a previous refresh. It cannot start or cancel a sign-in.
 
 The saved snapshot keeps the last successful time and failure marks for login and models.
@@ -44,7 +45,7 @@ an installed agent, an enabled model and no confirmed sign-out. Models never pro
 
 The apps wait 25 seconds. The home answers both model routes within 20 seconds.
 After 18 seconds the picker stops waiting for the machine. The home reports
-`readiness.models.loading` only while the account has an active read. A second request
+`readiness.models.loading` only during a read with no selectable model. A second request
 or Refresh joins that read. A saved compatible list stays selectable. The machine has
 55 seconds for the card, including a 30 second model probe. The home waits up to 60
 seconds for the machine and saves its result. The live revision tells open pickers to

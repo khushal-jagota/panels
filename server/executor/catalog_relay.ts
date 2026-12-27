@@ -68,6 +68,7 @@ function cancelled(): DOMException {
 }
 export class HomeCatalogRelay implements RemoteCatalogSource {
   readonly machine_id: string;
+  private reconnect_reads?: Set<string>;
   /** One read for each account. */
   private readonly tasks = new Map<string, CatalogRead>();
   // The home can request every card at once. Leave room for a slow tool without launching all of them.
@@ -226,6 +227,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     );
     const follow_up = follow_up_by_ms !== undefined;
     const pending = { follow_up, controller, promise };
+    this.reconnect_reads?.add(task);
     this.tasks.set(task, pending);
     this.operations.add(promise);
     const discard = () => {
@@ -450,13 +452,30 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     const driver_kinds = this.database.read((sql) => machine_driver_kinds(sql, this.machine_id));
     for (const task of this.tasks.values()) task.controller.abort(cancelled());
     this.tasks.clear();
-    // Use the same three slots as interactive reads so one slow start cannot block the rest.
-    for (const backend of machine_backend_ids(driver_kinds)) {
-      for (const account_id of this.read_accounts(backend)) {
-        if (!this.presence.is_present()) return;
-        this.start_read(backend, account_id, this.card_is_old(backend, account_id));
+    // Leave two slots free. A picker can start a later read now and satisfy this round.
+    const started = new Set<string>();
+    this.reconnect_reads = started;
+    const refresh = async () => {
+      for (const backend of machine_backend_ids(driver_kinds)) {
+        for (const account_id of this.read_accounts(backend)) {
+          if (this.closed || this.reconnect_reads !== started || !this.presence.is_present())
+            return;
+          const task = task_key(backend, account_id);
+          if (started.has(task)) continue;
+          const read = this.start_read(backend, account_id, this.card_is_old(backend, account_id));
+          await read.promise.catch(() => {});
+          if (this.closed || this.reconnect_reads !== started) return;
+          const rest = this.tasks.get(task);
+          if (rest?.follow_up) {
+            await rest.promise.catch(() => {});
+            if (this.closed || this.reconnect_reads !== started) return;
+          }
+        }
       }
-    }
+    };
+    void refresh().finally(() => {
+      if (this.reconnect_reads === started) this.reconnect_reads = undefined;
+    });
   }
   stop(options: StopOptions): Promise<void> {
     this.shutdown_deadline = Math.min(this.shutdown_deadline ?? options.deadline, options.deadline);

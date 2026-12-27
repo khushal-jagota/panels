@@ -231,13 +231,14 @@ export function snapshot_json(
 export type BackendCard = ReturnType<typeof snapshot_json>;
 /** Loading belongs to the live request and must never survive a restart. */
 export function loading_card(card: BackendCard) {
+  if (card.readiness.selectable) return card;
   const reason = 'Loading models…';
   return {
     ...card,
     refresh_failure: null,
     readiness: {
       ...card.readiness,
-      reason: card.readiness.selectable ? null : reason,
+      reason,
       models: { ...card.readiness.models, loading: true, reason, stale: false },
     },
   };
