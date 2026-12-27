@@ -167,6 +167,14 @@ export function conversations_with_queues(sql: ReadSql): string[] {
     )
     .map((row) => row.conversation_id);
 }
+/** With the messages in no queue, and with a steer that the machine can still answer for. */
+export function conversations_with_unsettled_messages(sql: ReadSql): string[] {
+  return sql
+    .all<{ conversation_id: string }>(
+      "SELECT DISTINCT conversation_id FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain')",
+    )
+    .map((row) => row.conversation_id);
+}
 /** Without the messages that wait for a person, because a Stop before them has no proof, or for a restore. */
 export function conversations_with_messages_to_deliver(sql: ReadSql): string[] {
   return sql
