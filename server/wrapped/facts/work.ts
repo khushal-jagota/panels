@@ -1,7 +1,7 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { Fact } from '../contracts.ts';
 import { can_show } from '../logic/private.ts';
-import { count, length_of, percent, short } from '../logic/wording.ts';
+import { count, length_of, narrow, percent, short } from '../logic/wording.ts';
 import { read_tokens, type MonthRecord, type Run } from '../record.ts';
 
 export function at_once({ day_of, day_name }: MonthRecord, runs: readonly Run[]): Fact | null {
@@ -46,7 +46,7 @@ export function longest_shift(
   const length = length_of(seconds);
   return {
     id: 'longest_shift',
-    tile: [length.replace(/ hours?/, 'h').replace(/ minutes?/, 'm'), 'longest shift'],
+    tile: [narrow(length), 'longest shift'],
     scenes: ['clock'],
     says: `The longest shift without a stop: ${length}, on the job “${job.title}”.`,
     values: { length, job: job.title },

@@ -1,7 +1,15 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { Fact } from '../contracts.ts';
 import { can_show } from '../logic/private.ts';
-import { count, length_of, starts_word, telling_words, times, unit } from '../logic/wording.ts';
+import {
+  count,
+  length_of,
+  narrow,
+  starts_word,
+  telling_words,
+  times,
+  unit,
+} from '../logic/wording.ts';
 import { read_sent_back, type MonthRecord } from '../record.ts';
 
 const DAY = 86_400;
@@ -104,7 +112,7 @@ export function fastest({ jobs, managers }: MonthRecord): Fact | null {
   const length = length_of(job.done_at - job.created_at);
   return {
     id: 'fastest',
-    tile: [length, 'fastest job'],
+    tile: [narrow(length), 'fastest job'],
     scenes: ['stamp'],
     says: `The fastest job from start to done: “${job.title}”, ${length}.`,
     values: { length, job: job.title },

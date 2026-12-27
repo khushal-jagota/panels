@@ -41,3 +41,5 @@ export const spread = <T>(list: readonly T[], most: number): T[] =>
   list.length <= most
     ? [...list]
     : Array.from({ length: most }, (_, i) => list[Math.floor((i * list.length) / most)]!);
+/** For a tile, which has no room for “18 hours 53 minutes”. */
+export const narrow = (length: string) => length.replace(/ hours?/, 'h').replace(/ minutes?/, 'm');
