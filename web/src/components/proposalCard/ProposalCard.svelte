@@ -12,13 +12,13 @@
   import "./card.css";
   import "../../lib/proposalCard/fold.css";
   import CardPart from "./CardPart.svelte";
-  import { setCardContext } from "./context";
+  import { setCardContext, type PartEditor } from "./context";
   import SealedFrame from "./SealedFrame.svelte";
 
-  let { card, editing = false }: { card: ProposalCard; editing?: boolean } = $props();
+  let { card, editing = false, edit }: { card: ProposalCard; editing?: boolean; edit?: PartEditor } = $props();
   // A new card is a new component. Its values change under it only while a person edits its parts.
   const first = untrack(() => card);
-  const shown = $derived(editing ? card : first);
+  const shown = $derived(editing || edit ? card : first);
   const text = $derived(!editing && !card.design && is_one_text(card.structure) ? cardValue(card.values, card.structure[0]!.id) : undefined);
 
   function linksOf(parts: readonly ProposalPart[], values: CardValues): string[] {
@@ -36,7 +36,7 @@
     const at = pictures.findIndex((picture) => picture.href === address);
     if (at >= 0) openMediaViewer(pictures, at, from);
   }
-  setCardContext({ edited: first.edited_at !== null, editing: untrack(() => editing), openPicture });
+  setCardContext({ get edited() { return shown.edited_at !== null; }, editing: untrack(() => editing), edit: untrack(() => edit), openPicture });
   const design = $derived(shown.design && "html" in shown.design ? shown.design.html : null);
   /** Its first part names a row, so a row that moves keeps its elements. */
   const rowKey = (row: CardRow): string =>

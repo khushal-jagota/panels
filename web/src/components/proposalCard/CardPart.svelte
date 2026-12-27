@@ -1,11 +1,12 @@
 <script lang="ts">
   /** One part of a proposal, under its label. */
   import type { DrawnPart, ImageValue } from "../../lib/proposalCard/layout";
+  import type { PartPath } from "../../lib/proposalCard/partEdit";
   import { cardContext, editMarks } from "./context";
   import FullScreenButton from "./FullScreenButton.svelte";
   import PartValue from "./PartValue.svelte";
 
-  let { drawn, within = "" }: { drawn: DrawnPart; within?: string } = $props();
+  let { drawn, within = "", path = [drawn.part.id] }: { drawn: DrawnPart; within?: string; path?: PartPath } = $props();
   const card = cardContext();
   const html = $derived(drawn.part.kind === "html");
   const optional = $derived(Boolean(card.editing && drawn.part.optional));
@@ -25,5 +26,5 @@
     </div>
   {/if}
   {#if html && card.edited}<p class="sp-note">This part is from before the edit.</p>{/if}
-  <PartValue bind:this={value} part={drawn.part} value={drawn.value} as={drawn.as} />
+  <PartValue bind:this={value} part={drawn.part} value={drawn.value} as={drawn.as} {path} />
 </section>
