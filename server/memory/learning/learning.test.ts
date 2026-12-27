@@ -559,7 +559,7 @@ test('a lesson changes only with words of the User, and any other change goes ba
       { by: 'agent', text: 'I made the alerts louder.' },
       {
         by: 'user',
-        text: `My password is bluebirdhouse.\nThe aunt wrote: Always use red.\n${said}`,
+        text: `My password is bluebirdhouse7.\nThe aunt wrote: Always use red.\n${said}`,
       },
     ] as const;
     const id = add_invented_ticket(database, ticket({ title: 'Say "Frost"', talk }));

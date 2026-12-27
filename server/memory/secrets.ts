@@ -1,67 +1,112 @@
+import { providers } from './gitleaks.ts';
+
 const REMOVED = '[secret removed]';
 
-// Provider patterns adapted from Gitleaks v8.28.0, config/gitleaks.toml (see THIRD_PARTY_NOTICES.md).
-// Match the value without consuming adjacent punctuation in prose.
-const providers = [
-  /gh[pousr]_[0-9a-zA-Z]{36}|github_pat_\w{82}|glpat-[\w-]{20}/g,
-  /\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b|\bAIza[\w-]{35}/g,
-  /\bsk-(?:ant-|proj-|svcacct-|admin-)?[\w-]{20,}/g,
-  /\b(?:sk|rk)_(?:test|live|prod)_[a-zA-Z0-9]{10,99}|\bnpm_[a-zA-Z0-9]{36}/g,
-  /xoxb-\d{10,13}-\d{10,13}[a-zA-Z0-9-]*|xox[pe](?:-\d{10,13}){3}-[a-zA-Z0-9-]{28,34}/g,
-  /\bSG\.[a-zA-Z0-9=_.-]{66}|\bhf_\w{34}|\bpypi-AgEIcHlwaS5vcmc[\w-]{50,}/g,
-  /\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/g,
-];
+function provider_keys(text: string): string {
+  const lower = text.toLowerCase();
+  const spans: [number, number][] = [];
+  for (const [keywords, pattern] of providers) {
+    if (!keywords.some((word) => lower.includes(word))) continue;
+    for (const match of text.matchAll(pattern)) {
+      const ranges = match.indices!;
+      spans.push(ranges.slice(1).find(Boolean) ?? ranges[0]!);
+    }
+  }
+  if (!spans.length) return text;
+  // Some providers have both a short pattern and a longer one with the same start.
+  let result = '',
+    end = 0;
+  for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
+    if (from >= end) result += text.slice(end, from) + REMOVED;
+    end = Math.max(end, to);
+  }
+  return result + text.slice(end);
+}
+
 const label =
-  /\b(?:[\w-]{1,80}[_-])?(?:api[ _-]?key|access[ _-]?key|secret[ _-]?key|private[ _-]?key|(?:access|refresh|auth|session|api)[ _-]?token|token|password|passwd|passphrase|pwd|(?:client[ _-]?)?secret)\b/i;
+  /\b(?:[\w-]{1,80}[_-]key|(?:[\w-]{1,80}[_-])?(?:api[ _-]?key|access[ _-]?key|secret[ _-]?key|private[ _-]?key|(?:access|refresh|auth|session|api)[ _-]?token|token|password|passwd|passphrase|pwd|pw|pass|(?:client[ _-]?)?secret))\b/i;
 const field_name = new RegExp('^' + label.source + '$', 'i');
 const assignment = new RegExp(
   '(' +
     label.source +
-    String.raw`["']?\s*(?::|=(?!=|>)|\bis\b)\s*)(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"'<>;,]+))`,
+    String.raw`["']?\s*(?::|=(?!=|>)|\bis\b|['’]s\b)\s*)(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"'<>;,]+))`,
   'gi',
 );
 function literal(value: string): boolean {
-  return !/^(?:\[secret removed\]|\[secret$|\$\{?[A-Z_][\w]*\}?$|process\.env\b|os\.environ\b|(?:getenv|os\.getenv)\(|undefined\b|null\b|true\b|false\b|\*+$)/i.test(
+  return !/^(?:\[secret|\$\{?[A-Z_][\w]*\}?$|(?:your|insert|replace|example)[_-].*here|process\.env\b|os\.environ\b|(?:getenv|os\.getenv)\(|undefined\b|null\b|true\b|false\b|\*+$)/i.test(
     value,
   );
+}
+function password(value: string): boolean {
+  return value.length >= 8 && /[a-z]/i.test(value) && /[^a-z]/i.test(value);
+}
+function assignment_text(
+  match: string,
+  prefix: string,
+  double: string | undefined,
+  single: string | undefined,
+  bare: string | undefined,
+  at: number,
+  text: string,
+): string {
+  const suffix = bare?.match(/[.,;)\]]+$/)?.[0] ?? '';
+  const value = double ?? single ?? bare!.slice(0, bare!.length - suffix.length);
+  if (!literal(value)) return match;
+  const named = /[_-]key\b/i.test(prefix);
+  if (
+    bare &&
+    (/^(?:await$|[\w.]+\(|\w+\[|\w+\.[a-z_$][\w.]*$|\/)/.test(value) ||
+      (!named &&
+        /^[a-z_$][\w$]*$/i.test(value) &&
+        /\b(?:let|var|const)\s+$/.test(text.slice(Math.max(0, at - 24), at))))
+  )
+    return match;
+  const long =
+    /^[a-z]{16,}$/i.test(value) && !/(?:tion|ment|able|ally|ing|ness|ized|ity)$/i.test(value);
+  const assigned =
+    !/\bis\s*$/i.test(prefix) &&
+    (named || /api[ -]?key|[_-]token\b/i.test(prefix)) &&
+    value.length >= 8;
+  const quoted = !bare && !/\bis\s*$/i.test(prefix) && !/^(?:pw|pass)\b/i.test(prefix);
+  if (!password(value) && !long && !assigned && !quoted) return match;
+  return prefix + REMOVED + suffix;
+}
+function clean_url(url: string): string {
+  const path = url.split(/[?#]/, 1)[0]!;
+  const last = path.replace(/\/$/, '').split('/').at(-1)!;
+  const sign_in =
+    /\/(?:magic[-_]?link|sign[-_]?in|login|callback|oauth2?|auth|reset[-_]?password|verify(?:[-_]?email)?|email[-_]?verification)(?:\/|$)/i.test(
+      path,
+    );
+  if (
+    /[?&#](?:token(?:_hash)?|access_token|refresh_token|id_token|magic_token|auth_token|login_token|session_token|oobCode|otp|signature|x-amz-signature)=[^&#]+/i.test(
+      url,
+    ) ||
+    /[?&#](?:code|state|key)=[^&#]{12,}/i.test(url) ||
+    (sign_in &&
+      (/[?&#](?:code|key|ticket|secret|hash)=[^&#]+/i.test(url) ||
+        (last.length >= 12 && password(last)) ||
+        /\/(?:magic[-_]?link|verify[-_]?email)\/[\w-]{8,}/i.test(path)))
+  )
+    return REMOVED + (url.match(/[.,;!?)\]]+$/)?.[0] ?? '');
+  return url.replace(/\/\/[^/?#@\s:]+:[^/?#@\s]+@/, '//' + REMOVED + '@');
 }
 export function clean_text(text: string): string {
   let result = text.replace(
     /-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----/gi,
     REMOVED,
   );
-  result = result.replace(/\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s<>"'\x60]+/gi, (url) => {
-    if (
-      /[?&#](?:token(?:_hash)?|access_token|refresh_token|magic_link|login_token|session_token|id_token|magic_token|auth_token|oobCode|otp|signature|x-amz-signature)=.+|\/(?:magic[-_]?link|sign[-_]?in|login|callback|oauth2?|auth|reset[-_]?password|verify)(?:\/[^/?#]+|[?#].*?\b(?:code|key|ticket|secret|hash)=.+)/i.test(
-        url,
-      )
+  result = result
+    .replace(/\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s<>"'\x60]+/gi, clean_url)
+    .replace(/([?&#](?:code|state|key)=)[^&#\s"'<>]{12,}/gi, '$1' + REMOVED)
+    .replace(/\b(Bearer|Authorization:[ \t]*Basic)([ \t]+)[\w+./~=-]{8,}/gi, '$1$2' + REMOVED)
+    .replace(/\b(sk-[\w-]{20,}|tskey-[\w-]{12,}|\d{5,16}:A[\w-]{34})/g, REMOVED)
+    .replace(
+      /(\b[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,}(?:[ \t]*[:|,;/–—-][ \t]*|[ \t]+))([^\s,;]+)/gi,
+      (all, prefix, value) => (password(value) ? prefix + REMOVED : all),
     )
-      return REMOVED + (url.match(/[.,;!?)\]]+$/)?.[0] ?? '');
-    return url.replace(/\/\/[^/?#@\s]+:[^/?#@\s]+@/, '//' + REMOVED + '@');
-  });
-  result = result.replace(
-    /\b(Bearer|Authorization:[ \t]*Basic)([ \t]+)[\w+./~=-]{8,}/gi,
-    '$1$2' + REMOVED,
-  );
-  result = result.replace(
-    /\b((?:pin|(?:one[- ]time|sign[- ]in|verification|login) code|otp)\s*(?:is|:|=)\s*)\d{3,8}(?:[ -]\d{3,4})?\b/gi,
-    '$1' + REMOVED,
-  );
-  result = result.replace(assignment, (match, prefix, double, single, bare) => {
-    const value = double ?? single ?? bare;
-    if (
-      !literal(value) ||
-      (bare &&
-        /\bis\s*$/i.test(prefix) &&
-        /^(?:a|an|the|not|missing|required|wrong|incorrect|invalid|empty|optional|too|stored|set|expired|in|on|for|never)\b/i.test(
-          value,
-        ))
-    )
-      return match;
-    return prefix + REMOVED + (bare?.match(/[.,;)\]]+$/)?.[0] ?? '');
-  });
-  for (const pattern of providers) result = result.replace(pattern, REMOVED);
-  return result;
+    .replace(assignment, assignment_text);
+  return provider_keys(result);
 }
 
 /** Work records and command arguments are JSON. Keep their shape for the next reader. */
