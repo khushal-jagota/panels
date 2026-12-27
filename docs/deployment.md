@@ -90,7 +90,7 @@ A first install on a Mac home follows the [Mac procedure](../ops/mac-home/instal
 
 ## What can be undone
 
-- **Before the stop.** A refusal or a failed snapshot leaves the running app unchanged. The home also checks the free space at the press, and the installer checks it again before the stop. An update that changes the database needs room for its copy and for the way back, which keeps the original. If the room is too small, the update says how much is missing and changes nothing. The check cannot know how much the new release's own steps add to the database.
+- **Before the stop.** A refusal or a failed snapshot leaves the running app unchanged. The home also checks the free space at the press, and the installer checks it again before the stop. An update that changes the database needs free space of about twice the size of the database: once for its copy and once for the way back, which keeps the original. For a database of 8 GB that is about 17 GB, with the log and the managed files. If the room is too small, the update says how much is missing and changes nothing. The check cannot know how much the new release's own steps add to the database.
 - **During the trial.** A failed release is rolled back to the previous one. An update that changes the database takes a [snapshot](backups.md) first and restores it. Its checks cover the changed tables, so damage elsewhere can go unseen until the next full backup.
 - **After success.** The database is never restored automatically. A previous app refuses a database at a different revision. To go back after a schema step, restore that update's backup while the service is stopped. **Data written after the step is lost.**
 
