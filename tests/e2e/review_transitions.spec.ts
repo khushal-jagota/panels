@@ -1,10 +1,11 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   api,
   cli,
   decide,
   bindConversation,
+  captureSuccess,
   connectedMessage,
   expect,
   openPage,
@@ -173,6 +174,27 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   await expect(figure).toContainText('98,012');
   await expect.poll(right).toBeLessThan(2);
   expect(await made.locator('body').innerText()).not.toMatch(/98|12/);
+
+  // A long message in a low window must leave both return buttons whole. Only real layout can show it.
+  await save(readFileSync(join(import.meta.dirname, '../../server/managers/review_page_cli/standard_page.html'), 'utf8'));
+  await expect(made.locator('#lead')).toHaveText('1 skipped.');
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 1200, height: 500 });
+  const message = page.locator('[data-review-page-message]');
+  await message.getByRole('textbox').fill(Array.from({ length: 6 }, (_, line) => `Line ${line + 1}`).join('\n'));
+  await expect.poll(async () => (await message.boundingBox())!.height).toBeGreaterThan(100);
+  await settleAnimations(page);
+  await captureSuccess(page, 'review-saved-page-low-window.png');
+  for (const name of ['Review new', 'Review skipped'])
+    await expect.poll(async () => {
+      const [button, box] = [(await made.getByRole('button', { name }).boundingBox())!, (await message.boundingBox())!];
+      return box.y - button.y - button.height;
+    }, { message: `${name} stands above the message` }).toBeGreaterThanOrEqual(0);
+  await made.getByRole('button', { name: 'Review skipped' }).click();
+  await reviewFront(page).locator('[data-review-card][data-review-loaded="true"]').waitFor();
+  await page.setViewportSize(size);
+  await page.reload();
+  await expect(made.locator('#lead')).toHaveText('1 skipped.');
 
   // A row that can shrink hides its height, and its content then runs under the next row.
   await save('<style>body{display:grid;grid-template-rows:minmax(0,1fr) auto}</style><main><button data-panels="review-new">Review new</button><button data-panels="review-skipped">Review skipped</button><div style="height:600px"></div></main><footer style="height:500px"></footer>');

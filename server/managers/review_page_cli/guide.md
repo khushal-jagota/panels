@@ -73,7 +73,7 @@ facts = {
 <div data-panels="message" style="min-height: 52px"></div>
 ```
 
-Panels draws the text box over this element. Its place, width, background and corners come from you, and the text takes its color and font. When the text gets longer, your element gets higher with it. Your page cannot read what the User writes there.
+Panels draws the text box over this element. Its place, width, background and corners come from you, and the text takes its color and font. When the text gets longer, your element gets higher with it. In a low window, a longer text scrolls inside the box, so that it does not cover your buttons. Your page cannot read what the User writes there.
 
 `message_to` says who gets the message: `["chief"]` is you and the default, `["chief", "MANAGER_ID"]` lets the User pick one, and `"all"` offers you and all active Managers.
 

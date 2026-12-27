@@ -46,12 +46,17 @@ struct PageAnswers: Codable, Equatable, Sendable {
     }
 
     /// Only fields that go to the agent belong in the preview.
-    var section: Section? {
+    var submitted: [Field] {
         let before = Dictionary(initial.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
-        let answers = fields.compactMap { field -> Answer? in
+        return fields.filter { field in
+            if hidden.contains(field.name), before[field.name]?.values == field.values { return false }
+            return !field.written.isEmpty || before[field.name]?.written.isEmpty == false
+        }
+    }
+
+    var section: Section? {
+        let answers = submitted.map { field -> Answer in
             let words = field.written
-            if hidden.contains(field.name), before[field.name]?.values == field.values { return nil }
-            if words.isEmpty, before[field.name]?.written.isEmpty != false { return nil }
             return Answer(name: Self.oneLine(field.name), words: words.isEmpty ? "(empty)" : words.joined(separator: ", "))
         }
         return answers.isEmpty ? nil : Section(title: Self.oneLine(title), answers: answers)
@@ -120,9 +125,11 @@ struct AnswersScope: Hashable, Sendable {
         self.server = server
         id = "answers:proposal:\(ticketID):\(proposal.field):\(proposal.createdAt)"
     }
-    init(server: String, owner: ConversationOwner) {
+    private(set) var reviewMessageID: String?
+    init(server: String, owner: ConversationOwner, reviewMessageID: String? = nil) {
         self.server = server
-        id = "answers:send:\(owner.savedName)"
+        self.reviewMessageID = reviewMessageID
+        id = reviewMessageID.map { "answers:review:\($0)" } ?? "answers:send:\(owner.savedName)"
     }
     /// Each live page of a message has its own answer.
     init(server: String, page: MessagePageLink) {
@@ -138,18 +145,37 @@ enum AnswersGo: Equatable {
 
     var scope: AnswersScope { switch self { case .decision(let scope), .agent(_, let scope): scope } }
 
-    @MainActor init?(_ dock: ArtifactDock?, session: ReviewSession?, server: String) {
-        func item(_ id: String) -> ReviewItem? { session?.shown.flatMap { $0.id == id ? $0 : nil } }
-        func agent(_ owner: ConversationOwner) -> Self { .agent(owner, AnswersScope(server: server, owner: owner)) }
+    enum File {
+        case artifact(ConversationOwner)
+        case attachment(ConversationFileLink?)
+    }
+
+    @MainActor init?(_ dock: ArtifactDock?, file: File, session: ReviewSession?, store: AppStore) {
+        let server = LocalStore.server(store.baseURL)
         switch dock {
-        case .conversation(let owner): self = agent(owner)
+        case .conversation(let owner): self = .agent(owner, AnswersScope(server: server, owner: owner))
         case .ticketProposal(let id, let source): self = .decision(AnswersScope(server: server, ticketID: id, proposal: source))
         case .reviewProposal(let id):
-            guard let session, let shown = item(id), let proposal = session.decisions.decision(for: shown).proposal else { return nil }
+            guard let session, let shown = session.waitingCard(id), shown.isProposal, let proposal = session.decisions.decision(for: shown).proposal else { return nil }
             self = .decision(AnswersScope(server: server, ticketID: shown.ticketId, proposal: proposal))
         case .reviewMessage(let id):
-            guard let owner = item(id)?.owner else { return nil }
-            self = agent(owner)
+            guard let item = session?.waitingCard(id), item.isMessage, let owner = item.owner,
+                  let sequence = item.messageSequence, let conversation = item.conversationId,
+                  item.addressCurrent else { return nil }
+            if let current = store.currentConversationID(owner), current != conversation { return nil }
+            switch file {
+            case .artifact(let source):
+                guard source == owner else { return nil }
+            case .attachment(let link):
+                guard let link, link.conversation == conversation else { return nil }
+                if let page = MessagePageLink(link) {
+                    guard page.sequence == sequence else { return nil }
+                } else {
+                    let messages = session?.messageDecisions.loaded(id)?.messages
+                    guard messages?.contains(where: { $0.sequence == sequence && $0.pieces.contains { $0.storedFileId == link.file } }) == true else { return nil }
+                }
+            }
+            self = .agent(owner, AnswersScope(server: server, owner: owner, reviewMessageID: id))
         case nil: return nil
         }
     }

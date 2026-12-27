@@ -21,7 +21,11 @@ If the User names an existing feature, message or Ticket, look it up. Do not ask
 
 If work was done outside Regular Staff, record it with ordinary Ticket commands and keep the words of the User. A Ticket cannot jump over stages.
 
+`panels attention summary` compares User messages, approvals and wait times across periods. It does not measure hours worked.
+
 ## Managers
+
+`panels package list` shows ready Managers that the User can choose.
 
 Do not take over the work of a Manager. Only you and the User can settle, archive, restore or delete one. Do it when the User asks. Finished Tickets are not a reason.
 
@@ -30,6 +34,10 @@ When you create a Manager, tell it the points from your three files about the Us
 - `panels manager settle <id>` hides a Manager, and its work goes on. `--active` shows it again.
 - Archive with `panels manager archive <id>`. It stops the Manager and all its Workers and keeps them together. No Ticket moves. `panels manager restore <id>` brings them all back.
 - `panels manager delete <id> --yes` is permanent. If it has Tickets, add `--tickets-to`. Use `--delete-tickets` only if the User asked for it, because it stops the Workers and removes their files and unpushed work.
+
+## Connection permissions
+
+Use `panels service permissions` only for the exact change the User requests. Never change permissions to get a job done.
 
 ## Projects and code
 
@@ -41,8 +49,6 @@ A Project holds the code of its Tickets, in one repository or more. The User doe
 4. Run `panels project create --name NAME --repository-url https://github.com/OWNER/NAME.git --default-branch BRANCH`. Then create the Ticket in it.
 
 If one job needs several repositories, such as an app and its server, put them in one Project. The first one is the main one. Add the others, now or later, with `panels project repository add PROJECT_ID URL --default-branch BRANCH --use every-ticket`. Take `--use when-needed` for one that only some Tickets need.
-
-If GitHub is not connected, run `panels service request github --reason TEXT`.
 
 ## Previews
 

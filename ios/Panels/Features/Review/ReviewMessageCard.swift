@@ -14,6 +14,7 @@ struct ReviewMessageCard: View {
     @Environment(AppStore.self) private var store
     @Environment(\.reviewEnded) private var ended
     @State private var actions = ReviewMessageActions()
+    @Environment(ReviewSession.self) private var session: ReviewSession?
     @State private var pages = ChatPages()
     private var live: ReviewItem { store.reviewMessageFacts(item) }
 
@@ -28,7 +29,9 @@ struct ReviewMessageCard: View {
                         Text("New message").panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
                     }
                     ForEach(decision.messages) { message in
-                        ReviewMessageContent(message: message, conversationID: item.conversationId ?? "", owner: live.addressCurrent ? item.owner : nil, pages: pages)
+                        let waiting = session?.waitingCard(item.id)
+                        let canAnswer = live.addressCurrent && waiting?.conversationId == item.conversationId && waiting?.messageSequence == message.sequence
+                        ReviewMessageContent(message: message, conversationID: item.conversationId ?? "", owner: canAnswer ? item.owner : nil, pages: pages)
                             .accessibilityIdentifier("review.message.\(message.sequence)")
                     }
                     if !live.addressCurrent {
