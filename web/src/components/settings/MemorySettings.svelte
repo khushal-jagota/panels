@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kept } from "../../lib/keptPage.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { NIGHT_INTERVALS, type NightInterval } from "../../../../server/memory/contracts";
   import { queries } from "../../lib/queryCatalogue";
@@ -47,7 +48,7 @@
     intervalError = null;
     try { await save({ days_between_nights: Number(value) as NightInterval }); } catch (failure) { intervalError = saveFailureText(failure, NOT_SAVED); }
   }
-  let period = $state<string | null>("week");
+  const period = kept<string | null>("period", "week");
   let trying = $state(false);
   const REQUESTS = {
     all: { ask: tryMemoryAgain, refused: "Could not try again." },
@@ -148,9 +149,9 @@
         <LessonsNotUsed />
       </SettingsSection>
       <SettingsSection title="Tokens">
-        {#snippet action()}<SegmentedControl name="Token period" options={[...PERIODS]} bind:value={period} />{/snippet}
+        {#snippet action()}<SegmentedControl name="Token period" options={[...PERIODS]} bind:value={period.value} />{/snippet}
         <div class="memory-tokens" data-memory-tokens>
-          {#if tokens.data?.tokens && view.activity === "on"}<strong>{formatTokens(tokens.data.tokens[period as "day"])}</strong>{/if}
+          {#if tokens.data?.tokens && view.activity === "on"}<strong>{formatTokens(tokens.data.tokens[period.value as "day"])}</strong>{/if}
           <span>{view.activity === "on" ? "Not part of your normal usage. Failed calls and search are not counted." : choices.enabled ? "The count shows when it has started." : "The count shows when it is on."}</span>
         </div>
       </SettingsSection>

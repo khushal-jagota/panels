@@ -51,6 +51,7 @@
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import ReturnedDecision from "../components/ReturnedDecision.svelte";
   import { forgetReturnedDecisions, returnedDecisions } from "../lib/review/decision";
+  import { keepsPage, kept } from "../lib/keptPage.svelte";
   import TicketStageSection from "../components/TicketStageSection.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import CodeBand from "../components/CodeBand.svelte";
@@ -84,6 +85,8 @@
     onOpenFile?: ((file: ViewerTarget | null) => void) | null;
   } = $props();
   const stableId = untrack(() => id);
+  keepsPage(`ticket:${stableId}`);
+  const slowedDownOpen = kept("slowed-down:open", false);
 
   const navigation=(()=>{
     const context=navigationApplication();
@@ -474,7 +477,7 @@
             <CodeBand ticketId={stableId} ticketReadAt={ticket.dataUpdatedAt} />
             <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
             {#if detail.slowed_down?.length}
-              <PageCardRow icon="flag" name="What slowed this down" data-slowed-down
+              <PageCardRow icon="flag" name="What slowed this down" bind:open={slowedDownOpen.value} data-slowed-down
                 meta={`${detail.slowed_down.length} ${detail.slowed_down.length === 1 ? "thing" : "things"}`}>
                 <ul class="slowed-down">
                   {#each detail.slowed_down as thing, index (index)}<li>{linkLabels(thing)}</li>{/each}
