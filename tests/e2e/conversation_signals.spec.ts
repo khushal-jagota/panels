@@ -201,6 +201,17 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
     await post(server, `/api/test/signals/${conversation}/finish`);
     await paneMarks(pane, false, false);
     await rowMarks(conversation, row, false, false);
+    // The turn ended, and the home watches the checks of a pull request for this agent.
+    const { kind, id } = identities[conversation]!;
+    await post(server, `/api/test/signals/${conversation}/check-wait`, { kind, id });
+    const waiting = pane.getByText('Waiting for GitHub checks', { exact: true }).first();
+    await expect(waiting).toBeVisible({ timeout: WAIT_MS });
+    await expect(pane.locator('[data-conversation-stop]')).toHaveCount(0);
+    await rowMarks(conversation, row, true, false);
+    await captureSuccess(page, join(evidence, `${conversation}-check-wait.png`));
+    await post(server, `/api/test/signals/${conversation}/check-wait/end`, { kind, id });
+    await expect(waiting).toHaveCount(0, { timeout: WAIT_MS });
+    await rowMarks(conversation, row, false, false);
     await page.evaluate("location.hash = '#/workspace?view=items'");
     await expect(row).toBeVisible({ timeout: WAIT_MS });
     await rowMarks(conversation, row, false, false);

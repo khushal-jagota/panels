@@ -6,6 +6,7 @@ const none = {
   open_ask: false,
   turn_starting: false,
   live_background_task: false,
+  waiting_for_checks: false,
   last_turn_failed: false,
 };
 test.each([
@@ -24,6 +25,7 @@ test.each([
     'working',
     true,
   ],
+  ['a wait for checks after the turn', { waiting_for_checks: true }, 'background', true],
   ['a failed last turn at rest', { last_turn_failed: true }, 'failed', false],
   [
     'a background task outranks a failed last turn',
