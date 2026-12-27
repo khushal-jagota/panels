@@ -41,6 +41,7 @@ import { validate_workflow } from '../logic/rules/workflow.ts';
 import {
   workflow_from_preset,
   workflow_from_row,
+  workflows_from_rows,
   workflow_to_json,
 } from '../../worker_types/store.ts';
 import type {
@@ -229,8 +230,7 @@ export function _ticket_row(sql: ReadSql, id: string): Stored {
 export function read_ticket(sql: ReadSql, id: string): Ticket {
   return ticket_from_row(sql, _ticket_row(sql, id));
 }
-function ticket_from_row(sql: ReadSql, r: Stored): Ticket {
-  const workflow = workflow_from_row(r);
+function ticket_from_row(sql: ReadSql, r: Stored, workflow = workflow_from_row(r)): Ticket {
   position(workflow, r.stage, r.ceiling, true);
   const values = codec.values_from_json(
     r.field_values,
@@ -2081,12 +2081,13 @@ export function changed_integrity_errors(
       )
       .map((row) => [row.id, row.integrity_error_reason]),
   );
+  const workflow = workflows_from_rows();
   // One read of every row. A read for each Ticket took most of the time of this check.
   for (const row of sql.all<Stored>(`${TICKET_ROWS} ORDER BY t.id`)) {
     let reason: string | null = null;
     try {
       // The backend is a launch choice, not structure: a launch refuses one this build lacks.
-      checked_ticket(sql, ticket_from_row(sql, row), true);
+      checked_ticket(sql, ticket_from_row(sql, row, workflow(row)), true);
     } catch (error) {
       reason =
         error instanceof PlannerError
