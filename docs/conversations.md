@@ -40,7 +40,7 @@ The home lets a person select an installed agent with an enabled model unless th
 
 OpenCode manages its own connections and sign-in. The web picker shows the provider icon beside its name on the left. The compact pill pairs that icon with the selected model name.
 
-OpenCode and OpenCode Go each need their own login for an automatic model choice. A named model stays available without that login. If there is no permitted default or saved choice, the picker leaves the model empty and a start says “Choose a model first”.
+OpenCode and OpenCode Go each need their own login for an automatic model choice. A named model stays available without that login. Regular Staff also accepts an exact match for the last model named in the account settings, including files with comments. If only a project names the model, select it in Regular Staff. If there is no permitted default or saved choice, the picker leaves the model empty and a start says “Choose a model first”.
 
 Each backend is a driver package under `server/drivers/`. Its manifest declares names, icons, provider homes, and required tools. The server uses those facts without a native factory. Each machine builds the live registry and owns its provider probes, sign-in, allowance, and model catalog. An unavailable machine or provider never falls back to server execution. The web and iPhone apps read driver labels and icons through `GET /api/drivers`.
 

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
+import { OPENCODE_SETTINGS } from '../../agent_access/program_settings.ts';
 
 /** OpenCode 2 keeps its logins in the table `credential` of this database. */
 const database_path = (environment: Readonly<NodeJS.ProcessEnv>) =>
@@ -76,6 +77,18 @@ export function copy_logins(environment: Readonly<NodeJS.ProcessEnv>, target: st
   return true;
 }
 
+/** Keep quoted strings intact in both passes. A comment can follow a trailing comma. */
+function read_settings(file: string) {
+  try {
+    const text = readFileSync(file, 'utf8')
+      .replace(/("(?:[^"\\]|\\.)*")|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, '$1 ')
+      .replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, '$1');
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 /** The free models are available even without a login for their service. */
 export function allow_default(model: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
   const provider = model.split('/')[0];
@@ -96,23 +109,31 @@ export function allow_default(model: string, env: Readonly<NodeJS.ProcessEnv>): 
       Object.hasOwn(JSON.parse(readFileSync(legacy, 'utf8')), provider)
     )
       return true;
+    const files = (folder?: string) =>
+      folder ? OPENCODE_SETTINGS.map((name) => join(folder, name)) : [];
     const config = join(env.XDG_CONFIG_HOME || join(env.HOME!, '.config'), 'opencode');
+    let chosen: string | undefined;
+    let has_key = false;
+    // OpenCode 2.6.7 merges the account settings in this order, one field at a time.
     for (const file of [
-      join(config, 'opencode.json'),
-      env.OPENCODE_CONFIG_DIR && join(env.OPENCODE_CONFIG_DIR, 'opencode.json'),
+      ...files(config),
+      ...files(env.OPENCODE_CONFIG_DIR),
       env.OPENCODE_CONFIG,
+      ...files(join(env.HOME!, '.opencode')),
     ]) {
-      if (!file || !existsSync(file)) continue;
-      const settings = JSON.parse(readFileSync(file, 'utf8'));
+      if (!file) continue;
+      const settings = read_settings(file);
+      if (!settings) continue;
+      if (typeof settings.model === 'string') chosen = settings.model;
       // The service uses "public" for anonymous access.
       const configured =
         settings.providers?.[provider]?.settings?.apiKey ??
         settings.provider?.[provider]?.options?.apiKey;
-      if (typeof configured === 'string' && configured.trim() && configured !== 'public')
-        return true;
+      if (typeof configured === 'string') has_key = !!configured.trim() && configured !== 'public';
     }
+    return has_key || chosen === model;
   } catch {
     // An unreadable login cannot authorize an automatic choice.
+    return false;
   }
-  return false;
 }

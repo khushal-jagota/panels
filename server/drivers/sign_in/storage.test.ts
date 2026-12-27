@@ -100,6 +100,40 @@ async function check_model_list_copy(environment: NodeJS.ProcessEnv, database: s
   db.close();
   expect(catalog.allow_default!('opencode-go/model', env)).toBe(true);
   expect(catalog.allow_default!('opencode/model', env)).toBe(false);
+  // Each account setting can replace the earlier model without replacing other fields.
+  const config = join(cwd, '.config/opencode');
+  const extra = join(cwd, 'extra');
+  const custom = join(cwd, 'custom.json');
+  const local = join(cwd, '.opencode');
+  for (const dir of [config, extra, local]) mkdirSync(dir, { recursive: true });
+  const settings = { HOME: cwd, OPENCODE_CONFIG_DIR: extra, OPENCODE_CONFIG: custom };
+  const allowed = (model: string) => catalog.allow_default!(model, settings);
+  const picked = 'opencode/flint-v1.1-free';
+  const other = 'opencode/big-pickle';
+  writeFileSync(join(config, 'opencode.json'), JSON.stringify({ model: picked }));
+  expect(allowed(picked)).toBe(true);
+  expect(allowed(other)).toBe(false);
+  const quoted = 'opencode/https://example.test/"/*text*/,}';
+  writeFileSync(
+    join(config, 'opencode.jsonc'),
+    `{
+    // "model": "opencode/ignored",
+    "model": ${JSON.stringify(quoted)}, /* keep this choice */
+    "items": [1,],
+  }`,
+  );
+  expect(allowed(quoted)).toBe(true);
+  expect(allowed(picked)).toBe(false);
+  writeFileSync(join(extra, 'opencode.json'), `{/* note */ "model": "${other}",}`);
+  expect(allowed(other)).toBe(true);
+  writeFileSync(custom, JSON.stringify({ model: picked }));
+  expect(allowed(other)).toBe(false);
+  expect(allowed(picked)).toBe(true);
+  writeFileSync(join(local, 'opencode.json'), 'broken');
+  expect(allowed(picked)).toBe(true);
+  writeFileSync(join(local, 'opencode.jsonc'), JSON.stringify({ model: other }));
+  expect(allowed(picked)).toBe(false);
+  expect(allowed(other)).toBe(true);
   const legacy = { XDG_DATA_HOME: cwd };
   mkdirSync(join(cwd, 'opencode'));
   const file = join(cwd, 'opencode/auth.json');
@@ -107,6 +141,7 @@ async function check_model_list_copy(environment: NodeJS.ProcessEnv, database: s
   expect(catalog.allow_default!('opencode/model', legacy)).toBe(true);
   writeFileSync(join(cwd, 'opencode/opencode.db'), 'broken');
   expect(catalog.allow_default!('opencode/model', legacy)).toBe(false);
+  expect(catalog.allow_default!(other, { ...settings, ...legacy })).toBe(false);
 }
 
 async function check_opencode_storage() {
