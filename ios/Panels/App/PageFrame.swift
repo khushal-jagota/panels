@@ -14,6 +14,8 @@ import UIKit
     @ObservationIgnored var closeChat: () -> Void = {}
     /// The page belongs to Review, so a task goes back to its card.
     var inReview = false
+    /// The place on screen. A page that disappears for another place finds the new place here.
+    @ObservationIgnored var place = AppDestination.review
     /// Opens a Manager or The Boss as the Sidebar does.
     @ObservationIgnored var select: (AppDestination) -> Void = { _ in }
 
