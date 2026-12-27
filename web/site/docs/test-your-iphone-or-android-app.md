@@ -5,7 +5,7 @@ An agent tries your app on a simulated phone, taps through it and repairs what i
 
 ## Ask for it in one sentence
 
-Say you have a recipe app for the iPhone, and people want to keep the recipes they like. Tell your [[Managers|Manager]]:
+Say you have a recipe app for the iPhone, and people want to keep the recipes they like. Tell [[The Boss]]:
 
 > Add a screen for favorite recipes. Build it on my Mac, try it in the iPhone simulator, repair what does not work, and show me pictures of each screen.
 
@@ -13,7 +13,7 @@ The simulator is an iPhone in software, made by Apple. It runs your app on the M
 
 ## What the agent does
 
-The Manager starts a [[Workers|Worker]] on your Mac, and it goes through the app as you would:
+The Boss starts a [[Workers|Worker]] on your Mac, and it goes through the app as you would:
 
 1. It writes the new screen and builds the app.
 2. It starts the app in the simulator, opens a recipe and taps the heart.
@@ -54,8 +54,8 @@ Only this work has to be on the Mac. Your other Workers can run in the cloud, an
 
 ## Have it for each change
 
-When it goes well, tell your Manager:
+When it goes well, tell The Boss:
 
 > From now on, try each change to the app in the simulator before I see it, and show me the pictures.
 
-The Manager writes it down and asks each new Worker for it. If your app has tests of its own, they can run as a step of the work too: see [[Tests that run and get repaired]].
+The Boss writes it down and asks each new Worker for it. If your app has tests of its own, they can run as a step of the work too: see [[Tests that run and get repaired]].

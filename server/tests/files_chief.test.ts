@@ -6,7 +6,7 @@ import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { routes } from '../files/routes.ts';
 import { issue_launch_token } from '../agent_identity/data.ts';
-import { managed_href, managed_target_path } from '../files/catalog/links.ts';
+import { managed_href, managed_target_path } from '../files/catalog/managed_href.ts';
 test('the Chief home is served read-only without its private folders', async () => {
   const database = fixture(),
     db = fixture_path(database);
