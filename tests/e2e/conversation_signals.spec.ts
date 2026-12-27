@@ -537,5 +537,23 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   if (await line.isVisible()) await expect(line).toHaveText('Needs your permission', { timeout: WAIT_MS });
   await expect(pane.getByText(/^Working for /)).toHaveCount(0);
   await captureSuccess(page, join(evidence, 'activity-waiting.png'));
+  // The card of a low sidebar row stays beside the cursor, and a tall request still gets its own presses.
+  await page.setViewportSize({ width: 1320, height: 820 });
+  for (const title of ['Garden shop', 'Harbor notes', 'Kitchen', 'Bakery', 'Book corner', 'Bike repair', 'Flower stall', 'Music room', 'Toy shop'])
+    await api.post(server, '/api/managers', { title, project_id: project.id });
+  const lowRow = page.locator('.manager-card', { hasText: 'Toy shop' }).locator('a.item-head');
+  await lowRow.hover({ timeout: WAIT_MS });
+  await expect(preview).toContainText('Toy shop');
+  await captureSuccess(page, join(evidence, 'hover-beside-request.png'));
+  const row = (await lowRow.boundingBox())!;
+  await expect.poll(async () => {
+    const card = (await preview.boundingBox())!;
+    return card.y <= row.y + row.height / 2 && card.y + card.height >= row.y + row.height / 2;
+  }).toBe(true);
+  const deny = (await pane.getByRole('button', { name: /Deny/ }).boundingBox())!;
+  const card = (await preview.boundingBox())!;
+  const covered = { x: deny.x + 20, y: deny.y + 10 };
+  expect(covered.x < card.x + card.width && covered.y < card.y + card.height).toBe(true);
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent, covered)).toContain('Deny');
   await post(server, '/api/test/signals/activity-ask/finish');
 });

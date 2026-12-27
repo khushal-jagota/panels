@@ -131,7 +131,7 @@
   let left = $state(0);
   let top = $state(0);
   /* The panel may take the pointer only where clear of the rail; a narrow window clamps it over
-   * rows the pointer is travelling to. */
+   * rows the pointer is travelling to. Over the dock, a press belongs to the button below it. */
   let clearOfRail = $state(false);
   const screen = () => ({ width: window.innerWidth, height: window.innerHeight });
   $effect(() => {
@@ -157,19 +157,23 @@
     const currentRail = rail;
     const currentPanel = element;
     const at = beside;
+    const dockElement = document.querySelector(".conversation-layer .chat-box") ?? document.querySelector(".conversation-layer");
     const place = () => {
       const rect = currentTarget.getBoundingClientRect();
       const width = currentPanel.offsetWidth;
       const height = currentPanel.offsetHeight;
       // The floor is the composer's own field: the panel may pass over the dock's quiet
-      // status line, so it can stay near a low row, but never over where you type.
-      const dock = (document.querySelector(".conversation-layer .chat-box") ?? document.querySelector(".conversation-layer"))?.getBoundingClientRect();
+      // status line, so it can stay near a low row. Only a sidebar row beside the field may pass it.
+      const dock = dockElement?.getBoundingClientRect();
       const floor = Math.min(window.innerHeight, dock && dock.height > 0 ? dock.top : window.innerHeight) - 12;
       if (at === null) {
         const railRight = currentRail.getBoundingClientRect().right;
         left = Math.max(12, Math.min(railRight + 8, window.innerWidth - width - 12));
-        top = Math.max(12, Math.min(rect.top, floor - height));
-        clearOfRail = left >= railRight;
+        // A tall request would push the card of a low row far above the cursor.
+        const besideDock = dock !== undefined && dock.height > 0 && rect.top > dock.top;
+        top = Math.max(12, Math.min(rect.top, (besideDock ? window.innerHeight - 12 : floor) - height));
+        const coversDock = dock !== undefined && left < dock.right && left + width > dock.left && top < dock.bottom && top + height > dock.top;
+        clearOfRail = left >= railRight && !coversDock;
         return;
       }
       ({ left, top } = placeBesideCursor(at, rect, { width, height }, { width: window.innerWidth, floor }));
@@ -178,6 +182,8 @@
     // Manifest arrival can change the height after the panel is already visible.
     const observer = new ResizeObserver(place);
     observer.observe(currentPanel);
+    // A request can arrive while the panel is open.
+    if (dockElement) observer.observe(dockElement);
     void tick().then(place);
     // A scroll no longer dismisses the panel, so it follows its row instead.
     window.addEventListener("resize", place); window.addEventListener("scroll", place, true);
