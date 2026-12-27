@@ -2,7 +2,7 @@
 whether one SIGTERM stopped every rehearsal process and closed the port.
 Usage: python3 -I stop_copy.py REHEARSAL_ROOT PORT OUT_JSON [UNIT]
 With UNIT, count only processes in that unit's cgroup, so an installer that runs the copy's Node is not counted."""
-import json, os, signal, socket, sys, time
+import json, os, re, signal, socket, subprocess, sys, time
 root, port, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 unit = sys.argv[4] if len(sys.argv) > 4 else None
 assert port != 8767
@@ -41,7 +41,14 @@ before = rehearsal_processes()
 cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode()
 assert root in cmd or "foreground_main" in cmd, cmd
 started = time.perf_counter()
-os.kill(pid, signal.SIGTERM)
+if unit is None:
+    os.kill(pid, signal.SIGTERM)
+else:
+    expected = f"panels-rehearsal-{os.path.basename(root)}.service"
+    if (unit != expected or not re.fullmatch(r'panels-rehearsal-[a-z][a-z0-9-]{4,24}\.service', unit)
+            or not any(line.rstrip().endswith('/' + unit) for line in open(f"/proc/{pid}/cgroup"))):
+        raise ValueError('The recorded launcher does not belong to this rehearsal unit')
+    subprocess.run(['/usr/bin/systemctl', '--user', 'stop', unit], check=True, timeout=100)
 supervisor_exit = None
 while time.perf_counter() - started < 90:
     if not os.path.exists(f"/proc/{pid}") or open(f"/proc/{pid}/stat").read().split()[2] == "Z":
