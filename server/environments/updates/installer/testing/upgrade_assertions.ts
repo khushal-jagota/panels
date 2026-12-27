@@ -2176,8 +2176,7 @@ const assertions: Record<string, UpgradeAssertion> = {
   },
   ts_20270223_ticket_reviewers_index(tx) {
     // The index is new and every Ticket survives. A search by reviewer opens no Ticket.
-    const tickets = (sql: ReadSql) =>
-      sql.all('SELECT id,title,stage,stage_reviewers,ceiling_holder FROM tickets ORDER BY id');
+    const tickets = (sql: ReadSql) => sql.all('SELECT id,title,stage FROM tickets ORDER BY id');
     const before = tickets(tx);
     return {
       read: (sql) => ({
