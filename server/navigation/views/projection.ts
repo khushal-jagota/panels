@@ -481,11 +481,12 @@ export function updateProjection(
         sections.add(row.section_key);
         reorder(row, true);
       }
-    for (const [name, difference] of [
-      ['out_claims', (fresh?.out_claim ?? 0) - (old?.out_claim ?? 0)],
-      ['settled', (fresh?.settled ?? 0) - (old?.settled ?? 0)],
-      ['review', opensPage(tx, fresh) - opensPage(tx, old)],
+    for (const [name, field] of [
+      ['out_claims', 'out_claim'],
+      ['settled', 'settled'],
+      ['review', 'review'],
     ] as const) {
+      const difference = (fresh?.[field] ?? 0) - (old?.[field] ?? 0);
       globalDelta(tx, name, difference);
       globalsChanged ||= difference !== 0;
     }
@@ -577,18 +578,6 @@ export function updateProjection(
     continuity.revision,
     ORDERING_GENERATION,
   ]);
-}
-/** 1 if this row alone gives its person a page in Review. A Manager can have a second one, for an
- *  older conversation. */
-function opensPage(sql: ReadSql, row: ProjectionMetadata | null): number {
-  if (!row?.review) return 0;
-  if (row.kind === 'ticket') return 1;
-  return Number(
-    !sql.get(
-      "SELECT 1 FROM navigation_view_index WHERE owner_kind=? AND owner_id=? AND kind='address' AND id!=? AND review>0",
-      [row.owner_kind, row.owner_id, row.id],
-    ),
-  );
 }
 export function rebuildProjection(tx: TransactionSql): void {
   if (

@@ -18,7 +18,7 @@
   import ReviewTicketCard from "../components/ReviewTicketCard.svelte";
   import ReviewProposalCard from "../components/ReviewProposalCard.svelte";
   import ReviewMessageCard from "../components/ReviewMessageCard.svelte";
-  import ReviewMessagesCard from "../components/ReviewMessagesCard.svelte";
+  import ReviewPersonCard from "../components/ReviewPersonCard.svelte";
   import ReviewClaimsCard from "../components/ReviewClaimsCard.svelte";
   import ReviewAskCard from "../components/ReviewAskCard.svelte";
   import ReviewFinalState from "../components/ReviewFinalState.svelte";
@@ -822,6 +822,11 @@
   {/key}
 {/snippet}
 
+{#snippet askCard({ id, ended }: CardPart, ask: NonNullable<CardPart["ask"]>)}
+  <ReviewAskCard item={ask} onResolved={()=>askResolved(ask, id)} onBusy={partBusyChanged}
+    onAnswered={()=>{ partsActedOn.add(id); }} ended={ended ? { label: leaveLabel(id), leave: () => leaveEnded(id) } : undefined}/>
+{/snippet}
+
 {#snippet messageCard({ id, ended }: CardPart, { item, run, replyReadsThrough }: NonNullable<CardPart["message"]>, embedded: boolean, replyOnly: boolean)}
   <ReviewMessageCard {item} partId={id} ended={ended ? { label: leaveLabel(id), leave: () => leaveEnded(id) } : undefined} {run} {replyReadsThrough} {embedded} {replyOnly} keptFrom={run.after === 0 ? keptHere?.from[item.conversation_id] : undefined}
     onShown={(through, first) => { if (heldPage) heldPage = runShown(heldPage, item.conversation_id, run.after, through, first); }}
@@ -859,36 +864,33 @@
             <ReviewFinalState bind:element={finalPage} summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returnError} {reviewNew} {reviewSkipped} {cards}
               onOpenCard={(key) => { const card = cardsByKey.get(key); if (card && !passActionDisabled) showCard(card); }} onReviewStaff={(staff) => { if (!passActionDisabled) void startPass({ staff }); }} bind:messageBusy={finalMessageBusy} />
           {:else if currentItem}
-            {#if currentItem.review_item_type === "message"}
-              {@const message = currentItem}
-              {#key itemKey(message)}
-                <ReviewMessagesCard item={message} onSkip={()=>skip(message)} busy={messageBusy}>
+            {#if currentItem.review_item_type === "message" || currentItem.review_item_type === "ask"}
+              {@const person = currentItem}
+              {#key itemKey(person)}
+                <ReviewPersonCard item={person} onSkip={()=>skip(person)} busy={messageBusy} part={topPart?.id}>
                   {#each cardParts as part (part.slot)}
-                    {#if part.message}<div data-deck-part out:deckPartOut={{ deck }}>{@render messageCard(part, part.message, false, false)}</div>{/if}
+                    <div data-deck-part out:deckPartOut={{ deck }}>
+                      {#if part.ask}
+                        {@render askCard(part, part.ask)}
+                      {:else if part.message}
+                        {@render messageCard(part, part.message, false, false)}
+                      {/if}
+                    </div>
                   {/each}
-                  {@render messageKeys()}
-                </ReviewMessagesCard>
+                  {#if topPart}{@render partKeys(topPart)}{/if}
+                </ReviewPersonCard>
               {/key}
             {:else if currentItem.review_item_type === "claims"}
               {@const claims = currentItem}
               <ReviewClaimsCard item={claims} onSkip={()=>skip(claims)} onDone={()=>chooseNext(itemKey(claims))} footer={claimsKeys}/>
-            {:else if currentItem.review_item_type === "ask"}
-              {@const ask = currentItem}
-              {#key itemKey(ask)}
-                <ReviewAskCard item={ask} onSkip={()=>skip(ask)} onResolved={()=>{ if (topPart) askResolved(ask, topPart.id); }}
-                  onAnswered={()=>{ if (topPart) partsActedOn.add(topPart.id); }} ended={topPart?.ended ? { label: leaveLabel(topPart.id), leave: () => leaveEnded(topPart.id) } : undefined}
-                  onBusy={partBusyChanged} footer={askKeys}/>
-              {/key}
             {:else}
               {@const ticket = currentItem}
               {#key ticket.ticket_id}
-                <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy}>
+                <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy} part={topPart?.id}>
                   {#each cardParts as part (part.slot)}
                     <div data-deck-part={part.id} out:deckPartOut={{ deck }}>
                       {#if part.ask}
-                        {@const ask = part.ask}
-                        <ReviewAskCard item={ask} embedded onSkip={()=>skip(ticket)} onResolved={()=>askResolved(ask, part.id)} onBusy={partBusyChanged}
-                          onAnswered={()=>{ partsActedOn.add(part.id); }} ended={part.ended ? { label: leaveLabel(part.id), leave: () => leaveEnded(part.id) } : undefined}/>
+                        {@render askCard(part, part.ask)}
                       {:else if part.proposal}
                         {@render proposalCard(part, part.proposal, false)}
                       {:else if part.message}

@@ -86,6 +86,7 @@ export interface ReviewQueueTicketEntry {
   kind: 'ticket';
   id: string;
   title: string;
+  recap: string;
   stage: string;
   manager_id: string | null;
   project_id: string | null;
@@ -121,7 +122,7 @@ export interface ReviewQueueConversationEntry {
 export type ReviewQueueEntry = ReviewQueueTicketEntry | ReviewQueueConversationEntry;
 
 export interface ReviewQueueCounts {
-  /** One for each person. */
+  /** Each entry is the page of one person. */
   new_entries: number;
   skipped_entries: number;
   new_cards: number;

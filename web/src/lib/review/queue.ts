@@ -192,6 +192,7 @@ function visibleCards(entries: readonly ReviewQueueEntry[], outbox: ReviewOutbox
         ticket_id: entry.id,
         title: entry.title,
         waiting_since: entry.waiting_since,
+        recap: entry.recap,
         proposal: proposal ? toProposalItem(proposal) : null,
         messages: messages.map(toMessageItem),
         ask: ask ? toAskItem(ask) : null,

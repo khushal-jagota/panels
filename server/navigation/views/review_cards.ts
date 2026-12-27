@@ -10,7 +10,7 @@ import { self_improving_staff_is_shown } from '../../memory/shown.ts';
 import { read_claims_card } from '../../review_skips/claims.ts';
 import { read_review_places, read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
-import { review_pages } from '../logic/review_cards.ts';
+import { read_supervisor } from '../../managers/data.ts';
 import { NavigationUnavailable } from '../logic/errors.ts';
 import { VIEW_CONFIG } from './configuration.ts';
 import type { Fact } from './contracts.ts';
@@ -285,6 +285,7 @@ function buildEntry(
       kind: 'ticket',
       id,
       title,
+      recap,
       stage: String(value.stage ?? ''),
       manager_id: value.manager_kind === 'chief' ? null : value.manager_id,
       project_id: typeof value.project_id === 'string' ? value.project_id : null,
@@ -305,7 +306,7 @@ function buildEntry(
   if (owner === null || conversation === null)
     throw new NavigationUnavailable('review member owner is absent');
   const title = String(owner.title ?? owner.label ?? '');
-  const recap = ownerKind === 'chief' ? '' : projectRecap(owner);
+  const recap = ownerKind === 'chief' ? read_supervisor(sql, ownerId).recap : projectRecap(owner);
   const skip = skips.get(`conversation:${conversationId}`);
 
   let message: ReviewQueueMessage | null = null;
@@ -410,14 +411,13 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
       const held = places.get(`${entry.kind}:${entry.id}`);
       if (held && keepsPlace(entry, held)) entry.place = held.place;
       entries.push(entry);
+      counts[entry.skipped ? 'skipped_entries' : 'new_entries'] += 1;
       const parts =
         entry.kind === 'ticket'
           ? [entry.proposal, ...entry.messages, entry.ask]
           : [entry.message, entry.ask];
       for (const part of parts) if (part) counts[part.skipped ? 'skipped_cards' : 'new_cards'] += 1;
     }
-    for (const page of review_pages(entries))
-      counts[page.skipped ? 'skipped_entries' : 'new_entries'] += 1;
     entries.sort(
       (a, b) => (a.place ?? Number.MAX_SAFE_INTEGER) - (b.place ?? Number.MAX_SAFE_INTEGER),
     );
@@ -451,16 +451,16 @@ export function review_body(sql: ReadSql): ReviewBody {
   const queue = read_review_queue(sql);
   if (!queue.available)
     return { available: false, total: null, skipped: null, cards: [], claims: null };
-  const cards = review_pages(queue.entries).map((page): ReviewCard => ({
-    kind: page.kind,
-    id: page.id,
-    title: page.title,
-    waits: [...new Set(page.cards.map(({ kind }) => (kind === 'ask' ? 'question' : kind)))],
-    skipped: page.skipped,
-    placed: page.place !== null,
-    stage: page.kind === 'ticket' ? page.entries[0].stage : null,
-    waiting_since: page.waiting_since === Number.MAX_SAFE_INTEGER ? null : page.waiting_since,
-    conversation_id: page.kind === 'ticket' ? null : page.entries[0].id,
+  const cards = queue.entries.map((entry): ReviewCard => ({
+    kind: entry.kind === 'ticket' ? 'ticket' : entry.owner_kind,
+    id: entry.kind === 'ticket' ? entry.id : entry.owner_id,
+    title: entry.title,
+    waits: [...new Set(entry.cards.map(({ kind }) => (kind === 'ask' ? 'question' : kind)))],
+    skipped: entry.skipped,
+    placed: entry.place !== null,
+    stage: entry.kind === 'ticket' ? entry.stage : null,
+    waiting_since: entry.waiting_since === Number.MAX_SAFE_INTEGER ? null : entry.waiting_since,
+    conversation_id: entry.kind === 'ticket' ? null : entry.id,
   }));
   const skipped = cards.filter((card) => card.skipped).length;
   return { available: true, total: cards.length, skipped, cards, claims: queue.claims };
