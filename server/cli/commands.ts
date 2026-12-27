@@ -354,11 +354,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Give a file to the home for a tool. Put the printed object in the input of the tool. A file that a tool gives back has a link for `panels file get`.',
     [argument('path', '<FILE>', readable_path('file', true), {}), json_output()],
   );
-  command(
-    'service draft',
-    'Save one email for a proposal. Nothing goes out. File the printed ID as the proposal text. Then the User reads the email there and presses Send.',
-    [SERVICE_ACCOUNT(), argument('tool', '<TOOL>', text, {}), json_input(), json_output()],
-  );
   command('service request', 'Ask the User to connect a service or to sign in again.', [
     argument('service', '<SERVICE>', text, {}),
     option('reason', '--reason <TEXT>', text, {
@@ -1656,7 +1651,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'structure preview',
     'Check a structure file, draw its card on web and phone, and show the text for the agent.',
     [
-      json_input(),
+      option('input_json', '--input-json <FILE>', readable_file, {
+        description:
+          'Read the structure and the design from this file, or - for stdin. Without it, --content shows in the standard look.',
+      }),
       option('content', '--content <FILE>', readable_file, {
         description:
           'Fill the card with this proposal text. Its files count from its folder, and artifacts/ is the one of your Ticket. Default: sample content.',

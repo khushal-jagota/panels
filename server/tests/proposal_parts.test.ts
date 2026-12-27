@@ -463,9 +463,9 @@ async function a_worker_designs_the_card_of_one_proposal(
   database: Database,
   copy_files: (ticket_id: string) => Promise<unknown>,
 ) {
-  const ticket = (design: object) => {
+  const ticket = (design?: object, structure?: ProposalStructure) => {
     const { id, workflow, stage } = create(database);
-    const stages = workflow.stages.map((s) => (s.id === stage ? { ...s, design } : s));
+    const stages = workflow.stages.map((s) => (s.id === stage ? { ...s, design, structure } : s));
     database.write((tx) =>
       tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [
         JSON.stringify({ ...workflow, stages }),
@@ -563,8 +563,11 @@ async function a_worker_designs_the_card_of_one_proposal(
   expect(data.stages_for_worker(settled.workflow)).toBe(told);
 
   // After Send back, one part comes alone, new parts replace all, and one text drops the card.
-  const reviewed = ticket({ by: 'worker' });
+  // A stage without parts and design needs no word of its author.
+  const reviewed = ticket();
+  const told_before = data.stages_for_worker(read(database, reviewed).workflow);
   file(reviewed, body, { structure, design: { html } });
+  expect(data.stages_for_worker(read(database, reviewed).workflow)).toBe(told_before);
   const { proposal_id } = read(database, reviewed);
   const field = stage_of(reviewed).gating_field!;
   const back = { decision: 'send_back', field, proposal_id } as const;
@@ -586,5 +589,6 @@ async function a_worker_designs_the_card_of_one_proposal(
   expect(read(database, reviewed).pending_proposal!.body).toBe('Just words.');
   expect(card_of(reviewed)!.values).toMatchObject({ pick: 'Oslo' });
 
-  expect(() => file(ticket({}), body, { structure, design: { html } })).toThrow('author');
+  for (const own of [ticket(undefined, structure), ticket({ layout: ['pick'] }, structure)])
+    expect(() => file(own, body, { design: { html } })).toThrow('author');
 }

@@ -5,13 +5,15 @@ export type { AgentProgramSettings } from "../../../../server/agent_access/contr
 /** What a change does to the agents that work now. `late` of them could not take it at once. */
 export function afterTheChange({ working, takes_change }: AgentProgramSettings, late = 0): string | null {
   if (working === 0) return null;
-  const agents = working === 1 ? "1 agent works now." : `${working} agents work now.`;
+  const agents = working === 1 ? "1 agent is at work." : `${working} agents are at work.`;
   const waits = takes_change === "now" ? Math.min(late, working) : working;
   if (waits === 0) return `${agents} The new mode counts now.`;
   const one = waits === 1;
+  // A message that steers a running turn does not bring the new mode.
+  const end = one ? "it finishes what it does now" : "they finish what they do now";
   return waits === working
-    ? `${agents} ${one ? "It takes the new mode at its" : "They take the new mode at their"} next message.`
-    : `${agents} ${waits} ${one ? "takes the new mode at its" : "take the new mode at their"} next message.`;
+    ? `${agents} ${one ? "It takes" : "They take"} the new mode after ${end}.`
+    : `${agents} ${waits} ${one ? "takes" : "take"} the new mode after ${end}.`;
 }
 export function missingSandboxText(program: string, { computer, tools }: MissingSandbox): string {
   const why = tools.length ? `is not set up on ${computer}` : `cannot start on ${computer}`;

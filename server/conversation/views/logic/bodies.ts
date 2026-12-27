@@ -145,6 +145,7 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
     case 'safety_check_refused':
     case 'ticket_created':
     case 'package_drafted':
+    case 'proposal_filed':
     case 'credential_request':
     case 'connection_card':
     case 'permission_asked':
@@ -162,7 +163,7 @@ function from_agent(payload: { sender: Principal | null }) {
 }
 /**
  * Whether Team shows this event. Team is Focus with the messages between this agent and other
- * agents, and the proposals and decisions this agent made. Decisions it received keep Focus's rule.
+ * agents, and the decisions this agent made. Decisions it received keep Focus's rule.
  */
 export function in_team(payload: ConversationEventPayload, subagent = false): boolean {
   switch (payload.kind) {
@@ -175,7 +176,6 @@ export function in_team(payload: ConversationEventPayload, subagent = false): bo
     case 'prompt_discarded':
       return from_owner(payload) || from_agent(payload);
     case 'message_to_agent':
-    case 'proposal_filed':
     case 'proposal_decided':
       return true;
     default:
@@ -465,6 +465,7 @@ export function row_body(
         ticket_id: source.ticket_id,
         ticket_title: source.ticket_title,
         field_label: source.field_label,
+        ...(source.text ? { text: source.text } : {}),
       };
     case 'proposal_decided':
       return {

@@ -558,6 +558,8 @@ def main() -> int:
                 dict(type="buttons", id="drawn", file="/files/tickets/offline-1/buttons.html", actions=[
                     dict(name="notes", label="Start the notes", do=dict(kind="create_ticket")),
                 ]),
+                # Longer than the screen, so that a return to the page can prove its scroll position.
+                dict(type="text", id="long", text="\n\n".join(["The release waits for its notes."] * 24)),
             ], checklist["id"], "bad"),
             science=holder_page([copy.deepcopy(words_chart)], "words", "good"),
         )

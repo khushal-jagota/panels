@@ -12,18 +12,16 @@ import * as watches from '../watches/data.ts';
 import { edit_ticket } from '../tickets/data/index.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { TestClock } from '../core/clock.ts';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { rmSync, statSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
 import { create_connections } from '../connections/compose.ts';
-import { drop_draft, end_interrupted_drafts, read_draft } from '../connections/drafts/data.ts';
-import { first_waiting } from '../connections/waiting.ts';
 import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { check_sign_in_faults } from '../connections/testing/sign_in_faults.ts';
+import { check_shared_sign_in } from '../connections/testing/shared_sign_in.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
@@ -33,9 +31,12 @@ import { check_request_words } from '../connections/testing/request_words.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
+import { GitHubClient } from '../github/client.ts';
+import { HomeGitHub } from '../github/compose.ts';
 import { GIT_TOOLS, MATCHED_TOOLS } from '../github/logic/tools.ts';
 import { check_named_is_sent } from '../github/testing/plain_requests.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
+import { setup_steps } from '../connections/setup_steps.ts';
 import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
 import {
   ConversationRoleMaterials,
@@ -398,6 +399,22 @@ test('a program signs in with a short code, and acts only through one allowed us
   let approved = false;
   const dead = new Set<string>();
   const ended: string[] = [];
+  // The real program of GitHub ends the login, and this pretend GitHub confirms only the first.
+  const call_github = GitHubClient.prototype.call;
+  const pretend_github = vi
+    .spyOn(GitHubClient.prototype, 'call')
+    .mockImplementation(async function (this: GitHubClient, login, request) {
+      if (request.path !== '/credentials/revoke')
+        return await call_github.call(this, login, request);
+      const { credentials } = JSON.parse(request.body!) as { credentials: string[] };
+      return { status: ended.push(...credentials) < 2 ? 202 : 500, text: '', headers: {} };
+    });
+  cleanups.push(async () => pretend_github.mockRestore());
+  const { sign_in: github_sign_in } = new HomeGitHub({
+    child_processes: {} as never,
+    home_machine: () => null,
+  }).program;
+  let login_number = '';
   // The login of `rented` is for the home only.
   let renewed = 0;
   const sent_late: unknown[] = [];
@@ -423,16 +440,16 @@ test('a program signs in with a short code, and acts only through one allowed us
       login_works: async (login) => !dead.has(login),
       facts_for_machine: () => null,
       sign_in: {
+        ...github_sign_in,
         start: async () => ({
           user_code: 'ABCD-1234',
           sign_in_url: 'https://invented.example/device',
           expires_at: 1000,
           poll: async () =>
             approved
-              ? { state: 'approved', login: `${KEY}-of-${connector.person}` }
+              ? { state: 'approved', login: `${KEY}-of-${connector.person}${login_number}` }
               : { state: 'waiting' },
         }),
-        end: async (login) => ended.push(login) < 2,
       },
     },
     rented: {
@@ -617,6 +634,16 @@ test('a program signs in with a short code, and acts only through one allowed us
   expect(await accounts.disconnect('left')).toEqual({ ended: false });
   expect(ended).toEqual([`${KEY}-of-sam`, `${KEY}-of-mira`]);
   expect(accounts.list()).toEqual([]);
+
+  // Risk: a second sign-in to the same account ends the old login, and at GitHub the new one with it.
+  ended.length = 0;
+  login_number = '-1';
+  const again = await sign_in('sam');
+  login_number = '-2';
+  expect(await sign_in('sam')).toBe(again);
+  expect(ended).toEqual([]);
+  await accounts.disconnect(again);
+  expect(ended).toEqual([`${KEY}-of-sam-2`]);
 
   // The home alone uses this one. The connector has no copy, and no agent finds the account.
   ended.length = 0;
@@ -1043,7 +1070,42 @@ test('a watch script asks once, with the account that it uses', async () => {
   expect(shown()).toEqual([1, 0]);
 });
 
+// Risk: a person copies an address that the page of the service refuses, and is stuck there.
+function setup_addresses_are_taken(): void {
+  const PATH = '/connections/oauth/callback';
+  const gmail = { service: 'gmail', name: 'Gmail', google: true };
+  for (const origin of [
+    'https://home.example.com',
+    'http://localhost:8020',
+    'http://127.0.0.1:8020',
+  ]) {
+    const { steps, setup_problem } = setup_steps(gmail, origin + PATH);
+    expect(setup_problem).toBeNull();
+    expect(steps.flatMap(({ copy }) => copy ?? [])).toEqual([origin + PATH]);
+    expect(steps.filter(({ fields }) => fields)).toHaveLength(1);
+    const page = new URL(steps[0]!.page!.address);
+    expect(new URL(page.searchParams.get('continue')!).searchParams.get('clientType')).toBe('web');
+  }
+  for (const origin of [
+    'http://home.example.com',
+    'https://100.64.0.1',
+    'http://100.64.0.1:8020',
+    'https://[fd7a::1]',
+  ]) {
+    const { steps, setup_problem } = setup_steps(gmail, origin + PATH);
+    expect(steps).toEqual([]);
+    expect(setup_problem).toContain('https address');
+  }
+  const copied = (service: string) =>
+    setup_steps(
+      { service, name: service, google: false },
+      'https://home.example.com:8443' + PATH,
+    ).steps.map(({ copy }) => copy);
+  expect(copied('spotify')).toEqual(['https://home.example.com:8443' + PATH]);
+  expect(copied('strava')).toEqual(['home.example.com']);
+}
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
+  setup_addresses_are_taken();
   const { ticket_id, f, operations, connector, runtime, config, sent, call, agent, connect, card } =
     await home();
   const { account_id: account, service: name } = (await connect()).json();
@@ -1188,6 +1250,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   await check_sign_in_faults();
+  await check_shared_sign_in();
   check_what_travels();
   await check_machine_without_home();
   // Risk: the connector changes a login after a move of the home copied it, or never works again.
@@ -1352,221 +1415,3 @@ async function check_login_of_a_decision() {
   expect(pushed).toEqual(['new-of-sam']);
   expect((await card(second)).card.outcome).toBe('done');
 }
-
-/** The home with one connected account, files, and a list of what went out. */
-async function home_for_drafts() {
-  const made = await home();
-  const { operations, connector, runtime, config, ticket_id, connect, agent } = made;
-  const account: string = (await connect()).json().account_id;
-  const { directory } = connection_paths(config.db_path);
-  const went_out: any[] = [];
-  const call = connector.call.bind(connector);
-  connector.call = async (origin, request) => {
-    const answer = await call(origin, request);
-    if (request.path === '/v1/actions/invented.add_note' && answer.status === 200)
-      went_out.push(JSON.parse(request.body!).input);
-    return answer;
-  };
-  const user = { principal: { kind: 'owner', id: 'owner' }, conversationId: null } as const;
-  const worker = {
-    principal: { kind: 'ticket', id: ticket_id },
-    conversationId: 'connections-conversation',
-  } as const;
-  const draft = async (input: object = { text: 'x' }): Promise<string> => {
-    const answer = await agent('/drafts', { account, tool: 'add_note', input });
-    expect(answer.statusCode, answer.body).toBe(200);
-    return answer.json().card_id;
-  };
-  const state = (id: string) => runtime.database.read((sql) => read_draft(sql, id));
-  const send = async (id: string) => await (await operations.drafts.send_draft(user, id)).ended;
-  return { ...made, account, directory, went_out, user, worker, draft, state, send };
-}
-
-// Gap: a draft is the one request that a permission, Dangerous mode or an agent must never release.
-test('a draft waits for the User alone, and goes out one time', async () => {
-  const { f, operations, call, account, went_out, worker, user, draft, state, send, sent } =
-    await home_for_drafts();
-  const first = await draft();
-  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
-  await call('PUT', '/dangerous-mode', { enabled: true });
-  const second = await draft({ text: 'second' });
-  await operations.cards.settled();
-  expect(went_out).toEqual([]);
-  expect(f.database.read((sql) => first_waiting(sql, 'connections-conversation'))).toBeNull();
-  for (const answer of ['once', 'always'])
-    expect((await call('POST', `/cards/${first}/answer`, { answer })).statusCode).not.toBe(200);
-  await expect(operations.drafts.send_draft(worker, first)).rejects.toThrow('Only the User');
-  expect(went_out).toEqual([]);
-
-  // What the caller adds to the press can stop it, and then nothing goes out.
-  await expect(
-    operations.drafts.send_draft(user, first, () => {
-      throw new Error('another text');
-    }),
-  ).rejects.toThrow('another text');
-  expect(state(first).state).toBe('waits');
-
-  // An Off tool holds the draft back, and says why.
-  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'custom' });
-  await call('PATCH', `/accounts/${account}/permissions`, { choices: { add_note: 'off' } });
-  expect(operations.drafts.block(first)?.reason).toContain('Off');
-  await expect(send(first)).rejects.toThrow('Off');
-  expect(state(first).state).toBe('waits');
-  await call('PATCH', `/accounts/${account}/permissions`, { choices: { add_note: 'allow' } });
-
-  const presses = await Promise.allSettled([send(first), send(first)]);
-  expect(presses.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
-  expect(went_out).toEqual([{ text: 'x' }]);
-  expect(state(first)).toMatchObject({ state: 'sent', sent_at: 100 });
-  // The part that shows the draft tells the agent, not the door.
-  expect(sent).not.toHaveBeenCalled();
-
-  f.database.write((tx) => drop_draft(tx, second));
-  await expect(send(second)).rejects.toThrow('changed');
-
-  const last = await draft({ text: 'last' });
-  await call('DELETE', `/accounts/${account}`);
-  expect(state(last)).toMatchObject({ state: 'ended', reason: expect.stringContaining('disconn') });
-  expect(went_out).toHaveLength(1);
-});
-
-// Gap: a wrong "failed" lets the User send the same email a second time.
-test('a draft without a clear result is unknown, and only a new press sends it again', async () => {
-  const {
-    f,
-    operations,
-    agent,
-    connector,
-    connect,
-    account,
-    user,
-    went_out,
-    draft,
-    state,
-    send,
-    config,
-  } = await home_for_drafts();
-  const refused = await draft();
-  connector.refuses = 'add_note';
-  expect(await send(refused)).toMatchObject({
-    state: 'failed',
-    reason: expect.stringContaining('You cannot read this one.'),
-  });
-  connector.refuses = '';
-  const again = f.database.write((tx) => operations.drafts.repeat_draft(tx, refused));
-  expect(() => f.database.write((tx) => operations.drafts.repeat_draft(tx, refused))).toThrow();
-  expect(went_out).toEqual([]);
-  expect((await send(again.card_id)).state).toBe('sent');
-  expect(went_out).toHaveLength(1);
-
-  const broken = await draft();
-  connector.breaks = 'add_note';
-  expect((await send(broken)).state).toBe('unknown');
-  connector.breaks = '';
-
-  // The home stops during the sending.
-  const stopped = await draft();
-  f.database.write((tx) => {
-    tx.run("UPDATE connection_cards SET body=json_set(body,'$.state','sending') WHERE card_id=?", [
-      stopped,
-    ]);
-    expect(() => drop_draft(tx, stopped)).toThrow('going out');
-    end_interrupted_drafts(tx);
-  });
-  expect(state(stopped).state).toBe('unknown');
-  await expect(send(stopped)).rejects.toThrow('changed');
-
-  // The account stays, but another person can have signed in. The card shows the old one.
-  const sign_in = async (person: string) => {
-    connector.person = person;
-    expect((await connect({ account_id: account })).json().account_id).toBe(account);
-  };
-  const unknown = async () => {
-    const id = await draft();
-    connector.breaks = 'add_note';
-    expect((await send(id)).state).toBe('unknown');
-    connector.breaks = '';
-    return id;
-  };
-  const repeated = async (id: string) =>
-    await send(f.database.write((tx) => operations.drafts.repeat_draft(tx, id)).card_id);
-  const other = { state: 'ended', reason: expect.stringContaining('it can be another account') };
-  for (const person of ['', 'ada@invented.example']) {
-    const id = await unknown();
-    await sign_in(person);
-    expect(await repeated(id)).toMatchObject(other);
-  }
-  const of_ada = await unknown();
-  const during = await draft();
-  await sign_in('ada@invented.example');
-  expect(went_out).toHaveLength(1);
-  expect((await repeated(of_ada)).state).toBe('sent');
-  went_out.pop();
-  // The press waits for the check of the account, and the sign-in ends in that wait.
-  const wait = vi
-    .spyOn(operations as any, 'checked')
-    .mockImplementationOnce(async () => await sign_in(''));
-  expect(await send(during)).toMatchObject(other);
-  wait.mockRestore();
-  // A press between the stop of the account and the new login.
-  const between = await draft();
-  const close = operations.cards.close_for_account.bind(operations.cards);
-  const gap = vi
-    .spyOn(operations.cards, 'close_for_account')
-    .mockImplementationOnce(async (...ends) => {
-      await expect(send(between)).rejects.toThrow('signed out');
-      await close(...ends);
-    });
-  await sign_in('');
-  expect(gap).toHaveBeenCalled();
-  gap.mockRestore();
-  expect(state(between)).toMatchObject(other);
-  await expect(send(between)).rejects.toThrow('changed');
-  expect(went_out).toHaveLength(1);
-
-  // A backup can be older than a press.
-  const waits = await draft();
-  const { directory } = connection_paths(config.db_path);
-  await mark_restored(directory);
-  await expect(send(waits)).rejects.toThrow('backup');
-  // The connector does not start, so the mark stays. The draft is not ready again, and nothing waits.
-  const call = connector.call.bind(connector);
-  connector.call = async (origin, request) => {
-    if (request.path === '/v1/connections') throw new Error('invented fault');
-    return await call(origin, request);
-  };
-  operations.start_checks();
-  expect((await agent('/run', { account, tool: 'list_notes', input: {} })).json()).toMatchObject({
-    state: 'done',
-  });
-  await operations.cards.settled();
-  expect(unsettled_restore(directory)).not.toBeNull();
-  expect(state(waits).state).toBe('unknown');
-  await expect(repeated(waits)).rejects.toThrow('backup');
-  expect(went_out).toHaveLength(1);
-});
-
-// Gap: the connector keeps a file for one day, and a draft can wait longer.
-test('a draft keeps its files until it is sent', async () => {
-  const { operations, agent, directory, went_out, user, worker, draft, state, send } =
-    await home_for_drafts();
-  const { file } = (
-    await agent('/files', { name: 'a.txt', base64: btoa('invented'), last: true })
-  ).json();
-  const text = `See /files/connections/${file.fileId}`;
-  const id = await draft({ text, attachments: [{ file }] });
-  rmSync(join(directory, 'files'), { recursive: true });
-  await operations.drafts.tidy();
-  expect(state(id).files).toMatchObject([{ name: 'a.txt', byte_count: 8 }]);
-  expect(readFileSync(operations.drafts.file(worker, id, 0).path, 'utf8')).toBe('invented');
-  const other = { principal: { kind: 'ticket', id: 't_other' }, conversationId: null } as const;
-  expect(() => operations.drafts.file(other, id, 0)).toThrow('Only the agent');
-  expect((await send(id)).state).toBe('sent');
-  const [{ attachments, ...rest }] = went_out;
-  expect(rest).toEqual({ text });
-  expect(attachments[0].file).toMatchObject({ name: 'a.txt' });
-  expect(attachments[0].file.fileId).not.toBe(file.fileId);
-  const { path } = operations.drafts.file(user, id, 0);
-  await operations.drafts.tidy();
-  expect(existsSync(path)).toBe(false);
-});

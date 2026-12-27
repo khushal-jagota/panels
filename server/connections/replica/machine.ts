@@ -117,9 +117,6 @@ export class MachineConnections {
   has_copy(): boolean {
     return this.saved.read() !== null;
   }
-  account_id(named: string): string {
-    return named_account(this.copy().accounts, named).account_id;
-  }
   private copy(): Replica {
     const replica = this.saved.read();
     if (!replica)
@@ -157,10 +154,25 @@ export class MachineConnections {
       })),
     };
   }
-  /** With `only_reads`, a request that can change something gives null and does nothing. */
-  async run(request: ActionRequest, only_reads = false): Promise<ActionResult | null> {
+  /**
+   * With `only_reads`, a request that can change something gives null and does nothing. The account
+   * ID is the one that this used: the copy can be another one when the answer is there.
+   */
+  async run(
+    request: ActionRequest,
+    only_reads = false,
+  ): Promise<{ account_id: string; answer: ActionResult } | null> {
     const replica = this.copy();
     const account = named_account(replica.accounts, request.account);
+    const answer = await this.run_on(replica, account, request, only_reads);
+    return answer && { account_id: account.account_id, answer };
+  }
+  private async run_on(
+    replica: Replica,
+    account: CopiedAccount,
+    request: ActionRequest,
+    only_reads: boolean,
+  ): Promise<ActionResult | null> {
     const other = other_version(replica, account);
     if (other) return other;
     const tool =

@@ -186,6 +186,8 @@
 
   const returned = back?.place.page ?? null;
   let heldPage = $state.raw<ReviewPage | null>(returned);
+  // The queue and the server hold only the newest version, so the text of each version stays here.
+  let proposalTexts = $state.raw<Readonly<Record<string, TicketDetail>>>(back?.place.proposalTexts ?? {});
   /** Parts that the owner answered or closed here. */
   const partsActedOn = new SvelteSet<string>();
   function actedOn({ id, ask, proposal, message, claims }: PagePart): boolean {
@@ -202,7 +204,8 @@
     if (at.kind !== 'card') return null;
     const before = heldPage?.card.key === at.key ? heldPage : null;
     // What ended while the owner was on another page is not on the way back.
-    return withNews(before, queueAvailable ? cardsByKey.get(at.key) ?? null : undefined, before === returned ? () => true : actedOn);
+    return withNews(before, queueAvailable ? cardsByKey.get(at.key) ?? null : undefined, before === returned ? () => true : actedOn,
+      ({ id, proposal }) => !proposal || id in proposalTexts);
   }
   // The next card comes in the same step. A step with no card would put an empty page on the deck.
   // Under a file the card stays until the file goes (see afterTheFile).
@@ -249,8 +252,6 @@
   const newestProposal = $derived(cardParts.findLast(({ proposal, ended }) => proposal && !ended));
   const messageBusy = $derived(cardParts.some(({ id, ask }) => busyParts[ask ? ask.conversation_id : id]));
 
-  // The queue and the server hold only the newest version, so the text of each version stays here.
-  let proposalTexts = $state.raw<Readonly<Record<string, TicketDetail>>>(back?.place.proposalTexts ?? {});
   function proposalShown(id: string, detail: TicketDetail): void {
     if (proposalTexts[id] !== detail) proposalTexts = { ...proposalTexts, [id]: detail };
   }
@@ -337,12 +338,12 @@
   // A card that another device skipped stays on screen.
   const outOfDate = $derived(!reviewQueueQuery.isPending &&
     (readFailed || !queueAvailable || textReadFailed || answerLate || (!showFinal && pass === 'new' && currentCard?.skipped === true)));
-  const shownTicket = $derived.by(() => {
-    if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return null;
+  const approvalEnds = $derived.by(() => {
+    if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return false;
     const ticket = proposalReads[0]?.data;
-    return !ticket || isBrokenTicket(ticket) ? null : ticket;
+    if (!ticket || isBrokenTicket(ticket)) return false;
+    return finalApprovalFor(buildLifecycle(ticket.workflow), ticket.stage);
   });
-  const approvalEnds = $derived(!!shownTicket && finalApprovalFor(buildLifecycle(shownTicket.workflow), shownTicket.stage));
   createQueries(() => ({ queries: (nextItem ? messagesOf(nextItem) : []).map(reviewMessages) }));
   createQueries(() => {
     const ask = nextItem?.review_item_type === 'ticket' ? nextItem.ask : nextItem?.review_item_type === 'ask' ? nextItem : null;
@@ -803,7 +804,7 @@
 {#snippet askKeys()}{@render keyHints([["skip", "skip"], ["openTicket", "open"]])}{/snippet}
 
 {#snippet proposalKeys(field: string)}
-  {@render keyHints([...(shownTicket?.pending_proposal?.draft ? [] : [["approve", approvalWords(approvalEnds).action.toLowerCase()] as [ShortcutId, string]]), ...(is_brief_field(field) ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open task"]])}
+  {@render keyHints([["approve", approvalWords(approvalEnds).action.toLowerCase()], ...(is_brief_field(field) ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open task"]])}
 {/snippet}
 
 {#snippet partKeys(part: CardPart)}

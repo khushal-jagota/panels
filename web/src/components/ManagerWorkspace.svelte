@@ -20,6 +20,7 @@
 
 
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { keepsPage } from "../lib/keptPage.svelte";
   import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import {
     type BackendSnapshot,
@@ -58,6 +59,7 @@
     workspaceResource?: ManagerWorkspaceResource | null;
   } = $props();
 
+  keepsPage(`manager:${untrack(() => itemId)}`);
   const holderPage=createQuery(()=>holderPageQuery({kind:'manager',id:itemId}));
   const ownWorkspace = createQuery(() => ({
     ...queries.managerWorkspaceContent(itemId),

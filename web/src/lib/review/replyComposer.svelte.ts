@@ -39,6 +39,13 @@ type Options = {
 // A card and its bar beneath an open artifact edit one draft and send from one list.
 const mounted = new Map<string, { composer: ReviewReplyComposer; references: number; mounts: number }>();
 
+export function isReviewReplyOpen(textKey: string): boolean {
+  for (const { composer, mounts } of mounted.values()) {
+    if (mounts && composer.textKey === textKey) return true;
+  }
+  return false;
+}
+
 export function reviewReplyComposer(options: Options): ReviewReplyComposer {
   let entry = mounted.get(options.draftKey);
   if (!entry) {
@@ -385,7 +392,7 @@ export class ReviewReplyComposer {
       fate: { kind: 'waiting' }
     };
     this.#saving += 1;
-    const refusal = await this.#ledger.submit(reply, true);
+    const refusal = await this.#ledger.submit(reply, true, undefined, this.textKey);
     if (!refusal) removeDraftUploads(uploads);
     // Recovery must not prepend the refused reply to its own submitted words.
     this.#draft.clearSubmitted(originalText);

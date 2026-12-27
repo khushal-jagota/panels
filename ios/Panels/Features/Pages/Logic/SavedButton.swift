@@ -10,10 +10,12 @@ struct SavedButton: Equatable, Sendable {
     let confirm: String?
     /// The word on the button of the box.
     let go: String
-    private let step: PageJSON
+    /// The saved button as the app got it. The home refuses a press if it changed.
+    let saved: PageJSON
+    private var step: PageJSON { saved["do"] }
 
     init(_ saved: PageJSON) {
-        step = saved["do"]
+        self.saved = saved
         name = saved["name"].text; label = saved["label"].text
         ask = saved["ask"].string; confirm = saved["confirm"].string
         go = saved["box_button"].string ?? (saved["do"].kind == "create_ticket" ? "Create" : "Send")
@@ -60,4 +62,6 @@ struct PressAnswer: Decodable, Equatable, Sendable {
 struct PressBody: Encodable, Equatable, Sendable {
     let pressId: String
     let answer: String
+    /// The button that the person saw.
+    let action: PageJSON
 }

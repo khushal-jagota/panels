@@ -17,10 +17,7 @@ export type ServerHost = 'main' | 'test_host';
 
 export interface ServerOptions {
   host?: ServerHost;
-  /** Empty takes the real time. */
   fakeNow?: string;
-  /** A free one if this is absent or 0. */
-  port?: number;
   databaseName?: string;
   appRoot?: string;
   /** Settings of this server, such as a home that already trusts Tailscale. */
@@ -150,7 +147,7 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerHa
   }
 
   const socketDirectory = mkdtempSync(join(tmpdir(), 'ps-'));
-  const listener = await loopbackListener(options.port);
+  const listener = await loopbackListener();
   const address = listener.address();
   if (address === null || typeof address === 'string') throw new Error('No loopback port');
   const port = address.port;

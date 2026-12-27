@@ -50,8 +50,8 @@ function read_task_positions(sql: ReadSql, id: string) {
     `SELECT sequence,kind,json_extract(payload,'$.task_id') AS task,
       json_extract(payload,'$.parent_task_id') AS parent,
       json_extract(payload,'$.run_id') AS run_id,json_extract(payload,'$.tool_call_id') AS tool_call_id
-     FROM conversation_events WHERE conversation_id=? AND kind IN ('background_task_started','background_task_ended')
-     ORDER BY sequence`,
+     FROM conversation_events INDEXED BY conversation_event_kind
+     WHERE conversation_id=? AND kind IN ('background_task_started','background_task_ended') ORDER BY sequence`,
     [id],
   );
   const active = new Map<string, (typeof rows)[number]>();
@@ -483,7 +483,6 @@ export class Selection {
         case 'explicit_reply_missing':
           continue;
         case 'message_to_agent':
-        case 'proposal_filed':
         case 'proposal_decided':
           if (lens === 'focus') continue;
           break;

@@ -9,6 +9,10 @@ struct BackendSignInRequest: Identifiable {
     let ticked: Set<String>?
     /// The person can keep both logins with "Add account".
     var offersAddAccount = false
+    var providerCanListLogin = false
+    var stillListed: String { providerCanListLogin ? " The provider can still list the login." : "" }
+    var signOutWarning: String? = nil
+    var beforeSignOut: String { stillListed + (signOutWarning.map { " " + $0 } ?? "") }
     var label: String { row.fullLabel }
 }
 
@@ -63,8 +67,8 @@ struct BackendSignInSheet: View {
     private var installs: Bool { request.action == .signIn && request.machines.contains { !$0.card.installed } }
     private var explanation: String {
         switch request.action {
-        case .signOut: "Signs out on each ticked machine."
-        case .switchAccount: "Signs out of \(request.label), then signs in again on each ticked machine. Choose the new account on the sign-in page."
+        case .signOut: "Signs out on each ticked machine." + request.beforeSignOut
+        case .switchAccount: "Signs out of \(request.label), then signs in again on each ticked machine. Choose the new account on the sign-in page." + request.beforeSignOut
             + (request.offersAddAccount ? " Old conversations of this login can stop working. To keep both logins, use Add account." : "")
         case .signIn: request.machines.count == 1 ? "\(installs ? "Installs \(request.label) and signs in" : "Signs in") on \(request.machines[0].name)."
             : "Each machine keeps its own login, so Regular Staff signs in on each ticked machine in turn." + (installs ? " Where \(request.label) is missing, it installs it first." : "")
@@ -96,7 +100,7 @@ struct BackendSignInSheet: View {
         case .installing: "Installing… This can take a few minutes. You can close this. The install goes on, and you sign in later."
         case .signingOut: "Signing out…"
         case .signingIn: started ? "Signing in" : "Starting on \(step.name)…"
-        case .done: step.detail ?? "Done."
+        case .done: (step.detail ?? "Done.") + (request.action == .signOut ? request.stillListed : "")
         case .failed: step.detail ?? "Did not finish."
         }
     }

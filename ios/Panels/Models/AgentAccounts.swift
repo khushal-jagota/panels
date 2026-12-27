@@ -76,6 +76,8 @@ struct AccountUse: Decodable, Sendable {
     let newDefaultChoices: [Choice]
     var canSignOut: Bool? = nil
     /// Older homes omit it.
+    var signOutWarning: String? = nil
+    /// Older homes omit it.
     var scheduleCount: Int? = nil
 
     var needsChoice: Bool { newDefaultChoices.count > 1 }
@@ -93,7 +95,7 @@ struct AccountUse: Decodable, Sendable {
         let several = named.count > 1 || (managers.isEmpty && openTicketCount + schedules + reviewingAgentCount > 1)
         var lines = named.isEmpty ? [] : ["\(Self.list(named)) \(several ? "use" : "uses") this account and cannot start until you choose another."]
         lines.append("Old conversations stay readable. Their text stays on the machine.")
-        lines.append("Its login and settings are deleted." + (canSignOut == false ? " The provider can still list the login." : ""))
+        lines.append("Its login and settings are deleted." + (canSignOut == false ? " The provider can still list the login." : "") + (signOutWarning.map { " " + $0 } ?? ""))
         return lines
     }
     private static func list(_ names: [String]) -> String {

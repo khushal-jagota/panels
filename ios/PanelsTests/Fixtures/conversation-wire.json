@@ -355,6 +355,32 @@
    },
    {
     "kind": "row",
+    "key": "e22",
+    "row_kind": "proposal_filed",
+    "order": {
+     "sequence": 22,
+     "slot": 0
+    },
+    "source_sequence": 22,
+    "sender_message_id": null,
+    "changed_through_sequence": 22,
+    "created_at": 121,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "proposal_filed",
+      "ticket_id": "t_abc",
+      "ticket_title": "New ticket",
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
+     }
+    }
+   },
+   {
+    "kind": "row",
     "key": "e24",
     "row_kind": "background_task_started",
     "order": {
@@ -1041,7 +1067,7 @@
     }
    }
   ],
-  "body_bytes": 6772,
+  "body_bytes": 6909,
   "older": null,
   "newer": null
  },
@@ -1396,6 +1422,32 @@
       "kind": "package_drafted",
       "manager_id": "m_abc",
       "title": "Trips"
+     }
+    }
+   },
+   {
+    "kind": "row",
+    "key": "e22",
+    "row_kind": "proposal_filed",
+    "order": {
+     "sequence": 22,
+     "slot": 0
+    },
+    "source_sequence": 22,
+    "sender_message_id": null,
+    "changed_through_sequence": 22,
+    "created_at": 121,
+    "turn_key": "turn:e1",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "proposal_filed",
+      "ticket_id": "t_abc",
+      "ticket_title": "New ticket",
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
      }
     }
    },
@@ -2087,7 +2139,7 @@
     }
    }
   ],
-  "body_bytes": 6772,
+  "body_bytes": 6909,
   "older": null,
   "newer": null
  },
@@ -2854,7 +2906,8 @@
       "kind": "proposal_filed",
       "ticket_id": "t_abc",
       "ticket_title": "New ticket",
-      "field_label": "What Changes"
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
      }
     }
    },
@@ -3640,7 +3693,7 @@
     }
    }
   ],
-  "body_bytes": 7316,
+  "body_bytes": 7351,
   "older": null,
   "newer": null
  },
@@ -4019,7 +4072,8 @@
       "kind": "proposal_filed",
       "ticket_id": "t_abc",
       "ticket_title": "New ticket",
-      "field_label": "What Changes"
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
      }
     }
    },
@@ -4805,7 +4859,7 @@
     }
    }
   ],
-  "body_bytes": 7316,
+  "body_bytes": 7351,
   "older": null,
   "newer": null
  },
@@ -5699,7 +5753,8 @@
       "kind": "proposal_filed",
       "ticket_id": "t_abc",
       "ticket_title": "New ticket",
-      "field_label": "What Changes"
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
      }
     }
    },
@@ -6640,7 +6695,7 @@
     }
    }
   ],
-  "body_bytes": 8187,
+  "body_bytes": 8222,
   "older": null,
   "newer": null
  },
@@ -7146,7 +7201,8 @@
       "kind": "proposal_filed",
       "ticket_id": "t_abc",
       "ticket_title": "New ticket",
-      "field_label": "What Changes"
+      "field_label": "What Changes",
+      "text": "Water the plants at dawn."
      }
     }
    },
@@ -8087,7 +8143,7 @@
     }
    }
   ],
-  "body_bytes": 8187,
+  "body_bytes": 8222,
   "older": null,
   "newer": null
  },

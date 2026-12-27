@@ -28,6 +28,8 @@ export interface LoginFolders {
   list(): AddedAccount[];
   /** From now on, nothing starts, signs in or reads with this account here. */
   leave(account: AddedAccount): void;
+  /** Also of an account that leaves. Null when it is missing. It throws at a link in the path. */
+  open_leaving(account: AddedAccount): LoginFolder | null;
   /** Home no longer calls the account removed, or its folder is gone. */
   stay(account: AddedAccount): void;
   /**
@@ -197,7 +199,15 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
       home: folder,
     };
   }
+  function open_leaving({ program, account_id }: AddedAccount) {
+    const names = [LOGIN_FOLDERS, program, account_id];
+    if (own_folder(options.executor_root, names, { make: false }) === null) return null;
+    const manifest = programs.get(program)?.manifest;
+    if (manifest?.accounts !== 'several') return null;
+    return in_folder(manifest, join(root, program, account_id), { program, account_id });
+  }
   return {
+    open_leaving,
     open: (program, account_id) => login_folder(program, account_id, false),
     create: (program, account_id) => login_folder(program, account_id, true),
     list: () =>
@@ -209,15 +219,11 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
         .map(({ program, account_id }) => ({ program, account_id })),
     leave: (account) => void leaving.add(key(account)),
     stay: (account) => void leaving.delete(key(account)),
-    open_for_sign_out({ program, account_id }) {
-      const names = [LOGIN_FOLDERS, program, account_id];
-      if (own_folder(options.executor_root, names, { make: false }) === null) return null;
-      const manifest = programs.get(program)?.manifest;
-      if (manifest?.accounts !== 'several' || manifest.removal_sign_out === undefined) return null;
-      const folder = join(root, program, account_id);
-      if (manifest.removal_sign_out.login_files.some((file) => is_linked(folder, file)))
-        return null;
-      return in_folder(manifest, folder, { program, account_id });
+    open_for_sign_out(account) {
+      const opened = open_leaving(account);
+      const files = programs.get(account.program)?.manifest.removal_sign_out?.login_files;
+      if (opened === null || files === undefined) return null;
+      return files.some((file) => is_linked(opened.home, file)) ? null : opened;
     },
     other_added_folders: ({ program, account_id }) =>
       account_folders(root)

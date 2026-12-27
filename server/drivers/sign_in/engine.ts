@@ -66,7 +66,10 @@ export interface SignInEngineHost {
   executable(): string;
   executable_stamp?(): string;
   readonly child_processes: OwnedChildProcesses;
+  /** Gets all that the sign-in command printed, if it failed by itself. */
+  command_failed?(output: string): void;
   read_login(signal: AbortSignal): Promise<SignInReading>;
+  before_sign_out?(): Promise<void>;
   readonly platform?: NodeJS.Platform;
   now?(): Date;
   readonly bounds?: Partial<SignInEngineBounds>;
@@ -128,7 +131,7 @@ export interface Offer {
  */
 export class OutputReader {
   private readonly recipe: Pick<CommandSignInRecipe, 'link' | 'code' | 'answers'>;
-  private text = '';
+  text = '';
   private held = '';
   private answered_until = 0;
   private next_answer = 0;
@@ -711,7 +714,14 @@ export class SignInEngine implements DriverSignInController {
       offer,
       state_token,
       hand,
-      finished: run.exit_code.then((code) => (handed ? new Promise<never>(() => {}) : code === 0)),
+      finished: run.exit_code.then(async (code) => {
+        if (handed) return await new Promise<never>(() => {});
+        if (code !== 0 && this.host.command_failed) {
+          await observe_promise(run.output_ended, LAST_OUTPUT_MS);
+          this.host.command_failed(reader.text);
+        }
+        return code === 0;
+      }),
       stop: (options) => run.stop(options),
     };
   }
@@ -893,6 +903,7 @@ export class SignInEngine implements DriverSignInController {
       if (this.session !== null && this.waiting(this.session))
         await this.settle(this.session, 'ended', 'The sign-in was cancelled by sign-out.');
       try {
+        await this.host.before_sign_out?.();
         await this.run_sign_out(this.host.manifest.sign_out!);
       } catch (error) {
         // A refused environment must never start a status probe or count as a logout.

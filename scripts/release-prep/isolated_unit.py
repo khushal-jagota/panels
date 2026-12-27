@@ -58,7 +58,7 @@ if role != 'probe' and Path(root) == alias:
     }[role] + '.service'
     options = ['/usr/bin/systemd-run', '--user', '--quiet', '--collect', '--unit=' + unit,
                '-p', 'MemoryMax=' + ('4G' if role == 'machine' else '8G'), '-p', 'MemorySwapMax=0',
-               '-p', 'UMask=0077', '-p', 'KillMode=mixed', '-p', 'TimeoutStopSec=90']
+               '-p', 'Nice=15', '-p', 'UMask=0077', '-p', 'KillMode=mixed', '-p', 'TimeoutStopSec=90']
     if role == 'machine':
         options += ['-p', 'Delegate=yes']
     if role == 'installer':
