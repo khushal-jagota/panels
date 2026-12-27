@@ -94,7 +94,7 @@ export interface DriverManifest {
   readonly home_sign_in?: HomeSignInKind;
   readonly sign_in?: SignInRecipe;
   readonly sign_out?: SignOutRecipe;
-  /** What a person reads before `sign_out`, if it can reach further than the chosen machines. */
+  /** One more sentence that a person reads before `sign_out`. */
   readonly sign_out_warning?: string;
   /**
    * What `sign_out` ends when a person removes an added account. Absent: the removal only deletes
@@ -107,5 +107,7 @@ export interface DriverManifest {
      * link, it can be the login of the person, so no sign-out runs.
      */
     readonly login_files: readonly string[];
+    /** One more sentence that a person reads before the removal. */
+    readonly warning?: string;
   };
 }

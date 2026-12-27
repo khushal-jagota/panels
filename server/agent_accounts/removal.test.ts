@@ -63,6 +63,7 @@ test('home removes only an added account, names a new default and tells how it e
     can_sign_out: true,
   });
   expect(use(add('pi_coding_agent', 'Work')).can_sign_out).toBe(false);
+  expect(use(add('hermes_agent', 'Work'))).not.toHaveProperty('sign_out_warning');
   expect(use(other).sign_out_warning).toBe(
     'This can also sign you out of Codex on your other computers.',
   );
