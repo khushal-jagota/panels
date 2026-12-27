@@ -79,6 +79,8 @@ test('grouped figures retain unique events union wait and full-page denominators
   expect(result.rows[0]!.title).toBe('Project P');
   expect(result.rows[0]!.message_share).toBe(1);
   expect(result.rows[0]!.approval_share).toBe(0);
+  expect(result.rows[0]!.current.approval_wait_seconds.value).toBe(600);
+  expect(result.rows[0]!.previous.approval_wait_seconds.value).toBe(50);
 });
 test('global message identity precedes date scope and group selection', () => {
   const data = evidence({
@@ -159,6 +161,9 @@ test('open unknown-start gates stay explicit', () => {
   );
   expect(result.totals.current.approval_wait_seconds.value).toBe(3600);
   expect(result.totals.current.approval_wait_seconds.coverage_status).toBe('partial');
+  expect(result.rows.map((row) => [row.id, row.current.approval_wait_seconds.value])).toEqual([
+    ['p', 3600],
+  ]);
 });
 test('calendar comparisons use DST boundaries and validate dates', () => {
   const [current, previous] = periods(

@@ -65,15 +65,19 @@ export class ExecutorStore {
           delivery_uncertain: number;
           stop_state: string;
           current_incarnation: string | null;
+          prompt_is_pending: number;
         }>(
-          `SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,r.delivery_uncertain,r.stop_state,p.executor_incarnation AS current_incarnation FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id WHERE r.machine_id=?${filter} ORDER BY r.rowid`,
+          `SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,r.delivery_uncertain,r.stop_state,p.executor_incarnation AS current_incarnation,EXISTS (SELECT 1 FROM conversation_lifecycle_facts f WHERE f.conversation_id=r.conversation_id AND f.turn_number=r.turn_number AND f.kind='attempt' AND f.identity='prompt:'||r.turn_number AND f.status='intent') AND EXISTS (SELECT 1 FROM conversation_lifecycle_facts f WHERE f.conversation_id=r.conversation_id AND f.turn_number=r.turn_number AND f.kind='turn' AND f.status='intent') AS prompt_is_pending FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id WHERE r.machine_id=?${filter} ORDER BY r.rowid`,
           parameters,
         )
         .map((row) => {
-          const pending = sql.get<{ command_json: string; never_taken: number }>(
-            "SELECT c.command_json,c.state='withdrawn' AND json_extract(c.outcome_json,'$.child_outcome.result.reason')='executor_process_replaced' AS never_taken FROM executor_commands c WHERE c.executor_incarnation=? AND c.child_id=? AND c.conversation_id=? AND c.turn_number=? AND c.operation='write_prompt' AND EXISTS (SELECT 1 FROM conversation_lifecycle_facts f WHERE f.conversation_id=c.conversation_id AND f.turn_number=c.turn_number AND f.kind='turn' AND f.status='intent') AND EXISTS (SELECT 1 FROM conversation_lifecycle_facts f WHERE f.conversation_id=c.conversation_id AND f.turn_number=c.turn_number AND f.kind='attempt' AND f.identity='prompt:'||c.turn_number AND f.status='intent') ORDER BY c.command_sequence DESC LIMIT 1",
-            [row.executor_incarnation, row.child_id, row.conversation_id, row.turn_number],
-          );
+          // Newest first through an index, so it stops at the prompt and reads no older command.
+          const pending = row.prompt_is_pending
+            ? sql.get<{ command_json: string; never_taken: number }>(
+                "SELECT c.command_json,c.state='withdrawn' AND json_extract(c.outcome_json,'$.child_outcome.result.reason')='executor_process_replaced' AS never_taken FROM executor_commands c WHERE c.command_sequence IN (SELECT command_sequence FROM executor_commands WHERE conversation_id=?) AND c.executor_incarnation=? AND c.child_id=? AND c.turn_number=? AND c.operation='write_prompt' ORDER BY c.command_sequence DESC LIMIT 1",
+                [row.conversation_id, row.executor_incarnation, row.child_id, row.turn_number],
+              )
+            : undefined;
           return new RetainedBackendRun({
             pending_prompt: pending
               ? (decode_json(pending.command_json, 'MailboxCommand').child_command ?? null)

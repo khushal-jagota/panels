@@ -134,6 +134,46 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
     await b.settle();
     expect(b.machine.received.join()).toMatch(/^queue.*steer.*send_now$/s);
   },
+  // A start does not restore the state of a closed run. The next use of its conversation does.
+  async 'sent to a conversation whose run is closed'(b, how) {
+    const close_run = async () => {
+      const killed = b.home.core.kill('core');
+      await b.home.prove_stop(await b.home.take('stop'));
+      await killed;
+      expect(b.home.open_runs()).toBe(0);
+    };
+    await first_turn(b);
+    await close_run();
+    await b.restart(how);
+    expect(b.home.core.conversations.has('core')).toBe(false);
+    expect(await b.home.waiting()).toEqual([]);
+    await b.home.send('two');
+    await b.home.answer(await b.home.take('write_prompt'), PROMPT_ACCEPTED);
+    await until(() => expect(b.home.status('two')).toBe('delivered'));
+    // The new run is open, so this start restores it with its turn.
+    await b.restart(how);
+    expect(b.home.turn_is_open()).toBe(true);
+    await b.home.end();
+    await until(() => expect(b.home.turn_is_open()).toBe(false));
+    await close_run();
+    await b.restart(how);
+    expect(b.home.core.conversations.has('core')).toBe(false);
+    await b.home.send('three');
+    await until(() => expect(b.home.commands('write_prompt')).toBe(3));
+    await b.restart(how);
+    expect(await b.home.waiting()).toEqual(['three']);
+    await b.settle();
+    await close_run();
+    await b.restart(how);
+    await b.home.send('four');
+    await b.home.answer(await b.home.take('write_prompt'), PROMPT_ACCEPTED);
+    await until(() => expect(b.home.status('four')).toBe('delivered'));
+    const stopped = b.home.core.interrupt('core', { reason: 'explicit_interrupt' });
+    await b.home.answer(await b.home.take('cancel_running_turn'), { unread_steers: [] });
+    await stopped;
+    expect(b.home.turn_is_open()).toBe(false);
+    expect(b.machine.received).toEqual(['hello', 'two', 'three', 'four']);
+  },
   async 'waiting behind a turn'(b, how) {
     await running_turn(b);
     await b.home.send('two');
@@ -438,6 +478,31 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
       'delivered',
     ]);
   },
+  async 'an unread Steer comes back before the queue, also with much work after its Stop'(b) {
+    await b.home.send('unread', 'steer');
+    const steer = await b.home.take('steer');
+    await b.home.answer(steer, STEER_ACCEPTED);
+    await until(() => expect(b.home.status('unread')).toBe('delivered'));
+    await b.home.send('later');
+    void b.home.core.interrupt('core', { reason: 'explicit_interrupt' }).catch(() => {});
+    const cancel = await b.home.take('cancel_running_turn');
+    // The start reads 100 commands at a time. The first 250 are of other work, the next of this agent.
+    b.database.write((tx) => {
+      for (let n = 0; n < 400; n++)
+        tx.run(
+          "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,command_json,state,created_at_ms,machine_id) SELECT ?,executor_incarnation,'read_model_list',CASE WHEN ?<150 THEN conversation_id END,'{}','finished',1,machine_id FROM executor_commands WHERE command_id=?",
+          [`other-${n}`, n, cancel.command_id],
+        );
+    });
+    const crashed = await crash_after_answer(b.home, b.database, () =>
+      b.home.answer(cancel, { cancellation: 'published', unread_steers: [steer.command_id] }),
+    );
+    await b.restart('crash', crashed);
+    // A person writes while home still searches.
+    await b.home.send('newest');
+    await b.settle();
+    expect(b.machine.received.slice(2).join()).toMatch(/^unread.*later.*newest$/s);
+  },
   async 'a Steer that the agent did not read comes back, also after a crash'(b) {
     for (const [id, crash] of [
       ['two', 'no'],
@@ -463,7 +528,7 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
         b.home.answer(cancel, { cancellation: 'published', unread_steers: [steer.command_id] }),
       );
       if (crash === 'after the answer') await b.restart('crash', crashed);
-      else if (crash !== 'no') {
+      if (crash === 'after the first write of the return') {
         await until(() => expect(returning).toBeDefined());
         await b.restart('crash', returning);
       }

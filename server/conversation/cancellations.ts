@@ -154,6 +154,14 @@ export function last_stop(sql: ReadSql, conversation_id: string) {
     ) ?? null
   );
 }
+/** Every conversation whose last Stop can still hold its queue. `last_stop` decides for each one. */
+export function conversations_with_unproven_stops(sql: ReadSql): string[] {
+  return sql
+    .all<{ conversation_id: string }>(
+      "SELECT DISTINCT conversation_id FROM conversation_turn_cancellations WHERE operation='cancel' AND outcome IS NOT 'succeeded'",
+    )
+    .map((row) => row.conversation_id);
+}
 
 export function read_cancellations(
   sql: ReadSql,
