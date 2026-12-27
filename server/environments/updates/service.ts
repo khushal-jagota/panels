@@ -44,6 +44,7 @@ import {
   UPDATE_CHECK_QUIET_SECONDS,
   UPDATE_CONFIRMATION_SECONDS,
   UPDATE_HEALTH_TIMEOUT_SECONDS,
+  UPDATE_MEMORY_PROGRAMS_SECONDS,
   UPDATE_SEND_DRAIN_SECONDS,
 } from './configuration.ts';
 import { install_deadline_seconds, press_deadline_seconds } from './logic/install_deadline.ts';
@@ -171,6 +172,7 @@ export class UpdateService {
   private snapshot: Promise<string | null> = Promise.resolve(null);
   private advancing: Promise<void> | null = null;
   private readonly work = new Set<Promise<void>>();
+  private stop_downloads = new AbortController();
   private stopping: Promise<void> | undefined;
   private shutdown_settlement: Promise<void> | undefined;
   private observer: NodeJS.Timeout | null = null;
@@ -386,6 +388,22 @@ export class UpdateService {
       if (this.active(incarnation))
         console.warn('Machine archive preparation did not complete', error);
     }
+    try {
+      await this.get_memory_programs(staged);
+    } catch (error) {
+      // The press gets them again, and it refuses without them.
+      if (this.active(incarnation))
+        console.warn('The programs of the memory for the update did not come', error);
+    }
+  }
+  private get_memory_programs(staged: string): Promise<void> {
+    return memory_backup(this.options.database).get_programs_of_update(
+      staged,
+      AbortSignal.any([
+        this.stop_downloads.signal,
+        AbortSignal.timeout(UPDATE_MEMORY_PROGRAMS_SECONDS * 1000),
+      ]),
+    );
   }
   private database_change(pending_steps: boolean): boolean {
     // Older homes enroll their missing local machine on the candidate's first start, which stores
@@ -586,6 +604,7 @@ export class UpdateService {
   start(): void {
     if (this.running) return;
     this.stopping = this.shutdown_settlement = undefined;
+    this.stop_downloads = new AbortController();
     this.options.runtime.assert_database_owned();
     this.running = true;
     const attempt = this.attempts.read();
@@ -611,6 +630,7 @@ export class UpdateService {
     if (this.stopping) return this.stopping;
     const deadline = options.deadline;
     this.running = false;
+    this.stop_downloads.abort(new Error('Regular Staff stops'));
     this.incarnation++;
     if (this.observer !== null) clearInterval(this.observer);
     this.observer = null;
@@ -716,6 +736,19 @@ export class UpdateService {
         );
         return;
       }
+      try {
+        await this.get_memory_programs(staged);
+      } catch (error) {
+        if (!this.active(incarnation)) return;
+        this.fail(
+          attempt_id,
+          states('preparing'),
+          'The programs that the memory needs for this update did not come, so nothing changed. Check the internet connection and the free disk space of the home machine, then try again.',
+          error,
+        );
+        return;
+      }
+      if (!this.active(incarnation)) return;
       const snapshot_required = this.database_change(steps_pending);
       // Take the staged snapshot before awaiting, because a superseding offer removes it.
       const started = performance.now();

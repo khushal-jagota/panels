@@ -1,6 +1,6 @@
 # Self-improving staff
 
-Regular Staff can remember how the owner judges work, so that agents do not make the same mistake twice. The memory is [GBrain](https://github.com/garrytan/gbrain), which ships in the package and runs beside the server. It is off until the owner sets it up. No screen shows the pages of the memory. Settings shows only the lessons that a check stopped.
+Regular Staff can remember how the owner judges work, so that agents do not make the same mistake twice. The memory is [GBrain](https://github.com/garrytan/gbrain), which runs beside the server. The home downloads it when the owner turns it on. It is off until the owner sets it up. No screen shows the pages of the memory. Settings shows only the lessons that a check stopped.
 
 It learns from finished work. The next Workers get better guidance from it, and nobody has to do anything.
 
@@ -205,19 +205,27 @@ GBrain's list of claims in the night is off until the owner turns on "Suggest cl
 
 An agent still finds the notes and the lessons with a search, and gets the lessons at its start. `synthesize` and `think` write an answer from them at that moment, and nothing of it is saved as a rule.
 
-## How a release gets the programs
+## How a home gets the programs
 
-`server/memory/release.json` names each file with its version and checksum. They come from the public repository [khushal-jagota/gbrain](https://github.com/khushal-jagota/gbrain). The build stops if a checksum differs. The skills of GBrain come word for word from its own source, at the commit of the program that we ship, with a checksum too. Each agent that works in the memory gets a copy. Our own few words for it are in `server/memory/learning/instructions.ts`. [Take in a new GBrain](../ops/runbooks/gbrain-update.md) says how to change them.
+`server/memory/release.json` names each file with its version and checksum. They come from the public repository [khushal-jagota/gbrain](https://github.com/khushal-jagota/gbrain). The skills of GBrain come word for word from its own source, at the commit of the program that we ship, with a checksum too. Each agent that works in the memory gets a copy. Our own few words for it are in `server/memory/learning/instructions.ts`. [Take in a new GBrain](../ops/runbooks/gbrain-update.md) says how to change them.
 
-Postgres is a build of theseus-rs. We pack it again without the parts that we do not ship. The Mac files carry an ad hoc signature of their makers. A Mac accepts that, because the package comes through the Mac app or the install script and never through a browser.
+Postgres is a build of theseus-rs. We pack it again without the parts that we do not ship. The Mac files carry an ad hoc signature of their makers. A Mac accepts that, because the home downloads them itself and never through a browser.
 
-The package holds the programs as one file, `memory_programs/programs.tar.zst`, with its checksum beside it. Packed so, they take about 116 MB on Linux and not 172 MB. While the memory is off, the home only looks if the file is there.
+The package holds only the address, the size and the checksum of one packed file for each system (`programs` in `release.json`). It is public, about 116 MB on Linux and 112 MB on a Mac, and it is made once for each GBrain version. A release build first downloads the file of its system and stops if it is absent or differs. While the memory is off, the home downloads nothing and asks nobody. A checkout has no `manifest.json`, so it has no memory.
 
-At each start of the memory, `brain/programs.ts` looks for `data/memory/programs/<GBrain version>-<start of the checksum>` and unpacks the file if that folder is missing. This takes a second or two.
+At each start of the memory, `brain/programs.ts` looks for `data/memory/programs/<GBrain version>-<start of the checksum>`. If that folder is missing, it takes the packed file from `data/memory/packed-programs`, or downloads it to there first, and unpacks it. At 20 Mbit/s the download takes about 46 seconds.
+
+- **The checksum in the package decides.** It is compared before anything is unpacked, for a download and for a file that was here already. A file that differs is deleted. The memory stays off, the page says why, and nothing is downloaded again before a person presses "Try again".
+- If the line goes away, the download continues from the last byte. After 5 minutes without data it stops. A home where the memory was on already tries again after 1, 2, 4, 8, 16 and 32 minutes, and then each hour. "Try again" and a restart try at once. A first turn-on that fails goes off.
+- If a person turns the memory off, the download stops.
+- **An update with another GBrain gets the new file before the old app stops,** when the update is prepared, and again at the press if it is not here. Without it the update stops and nothing changes. `memory/backup.ts` is the door for this.
+- A packed file stays as long as an app folder beside the installed app names it: the app before it, for the way back, and an update that waits. If one of them cannot be read, all files stay.
+- **Nobody deletes or replaces a published file.** Homes with an older version, a way back and a restore need it.
 
 - The files go to a folder with another name first. It gets its own name after the checksum was right and all is on the disk. So a sudden stop leaves nothing that counts, and the next start begins again.
-- The server first looks for 1 GB of free space. If there is less, or if the disk fills up meanwhile, nothing stays, the page says so, and the server tries again each minute.
-- The programs of an older release go away only after the new ones are complete. A new release has another file, so the memory goes on with the new programs after an update, and with the old ones after a way back. Both need no internet.
+- The server looks for 1 GB of free space before the download. If there is less, or if the disk fills up meanwhile, nothing stays, the page says so, and the server tries again each minute.
+- The programs of an older release go away only after the new ones are complete. A release with the same GBrain has the same file, so an update then downloads nothing.
+- A home that unpacked its programs from a package of 27 December 2026 never got the packed file. After a later GBrain, its way back needs a download.
 - A backup does not hold the programs. Its own process uses the ones that the memory runs with, because during an update it is the new release already.
 
 ## The free memory (RAM) before a start

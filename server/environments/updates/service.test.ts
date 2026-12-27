@@ -61,6 +61,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     .mockResolvedValue(null);
   const admission = new WriteAdmission(join(root, 'barrier'));
   const emit = vi.fn();
+  const prepare = vi.fn(() => []);
   const stage = vi.fn().mockResolvedValue(root);
   const first_snapshot = join(root, '.backup-staged-first');
   const stage_snapshot = vi.fn(async () => {
@@ -79,6 +80,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
             get: (sql: string) =>
               sql.includes('is_home=1') ? { machine_id: HOME_MACHINE_ID } : undefined,
           }),
+        write: () => {},
       } as unknown as Database,
       conversation: () =>
         ({
@@ -99,7 +101,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     installer: {
       node_schema_steps_pending: () => false,
       stage_snapshot,
-      prepare: () => [],
+      prepare,
       launch: async () => {},
     },
     machine_updates: {
@@ -328,7 +330,46 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     await check;
     expect(existsSync(files)).toBe(true);
     expect(attempts.read()).toMatchObject({ attempt_id: second.attempt_id, state: 'preparing' });
+
+    // Risk: the old app stops although the memory has no programs for the new one, or choices that
+    // nobody can read count as "off".
+    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+    mkdirSync(join(files, 'server/memory'), { recursive: true });
+    const system = `${process.platform}-${process.arch}`;
+    const programs = {
+      address: 'https://files.test',
+      files: { [system]: { name: 'programs', sha256: '1'.repeat(64), bytes: 1 } },
+    };
+    writeFileSync(
+      join(files, 'server/memory/release.json'),
+      JSON.stringify({ programs, gbrain: { version: 'new' } }),
+    );
+    const press = async (choices: string) => {
+      mkdirSync(join(root, 'memory'), { recursive: true });
+      writeFileSync(join(root, 'memory/choices.json'), choices);
+      const { incarnation, launch_installer } = service as unknown as {
+        incarnation: number;
+        launch_installer(incarnation: number): Promise<void>;
+      };
+      await launch_installer.call(service, incarnation);
+      admission.reopen('update');
+      return attempts.read();
+    };
+    expect(await press('{"enabled":true}')).toMatchObject({
+      state: 'failed',
+      detail: expect.stringMatching(/^The programs that the memory needs.*nothing changed/),
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    service.retry(second.attempt_id, browser);
+    expect(await press('{')).toMatchObject({
+      state: 'failed',
+      detail: expect.stringContaining('nothing changed'),
+    });
+    expect(prepare).not.toHaveBeenCalled();
   } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     await service.stop({ deadline: performance.now() + 30_000 });
     rmSync(root, { recursive: true, force: true });
   }
