@@ -32,7 +32,8 @@ Meanwhile, three other Workers did three other things. You saw one page and wrot
 | Agents that run other agents | A [[Managers\|Manager]] hands out the work, checks it and brings you what needs you. |
 | Many changes at once | [[Run many Workers at once\|Ten Workers]], each on its own copy of your code. |
 | Work in the cloud | [[Cloud computers\|A cloud computer]] for one task, or a server for the whole staff. |
-| To try a change before you say yes | The changed app opens in your browser, also on your phone. |
+| To try a change before you say yes | [[See the change running\|The changed app opens from a link]], also on your phone. |
+| An app tested on a phone | An agent [[Test your iPhone or Android app\|taps through your app]] in the iPhone simulator or the Android emulator. |
 | Checks that pass | A Worker [[Tests that run and get repaired\|repairs what fails]], also when [[Failed checks on GitHub get repaired\|a check fails later on GitHub]]. |
 | A second pair of eyes | [[Reviewers\|Another agent]] reads the change and sends it back if it is not right. |
 | Pull requests | The Worker opens the pull request, and you find it on the Worker's page. |
