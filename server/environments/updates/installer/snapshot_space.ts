@@ -40,9 +40,10 @@ export async function require_snapshot_space(
     join(dirname(database), 'skills'),
     join(dirname(database), 'worker-settings'),
     join(dirname(database), CONNECTIONS_DIRECTORY),
-    memory_backup(database).folder,
   ];
-  const copy = [...(staged ? [] : [database]), ...kept, ...beside],
+  // The way back leaves the memory as it is.
+  const memory = memory_backup(database).folder;
+  const copy = [...(staged ? [] : [database]), ...kept, memory, ...beside],
     way_back = [database, ...kept],
     data = dirname(database);
   const [backups, home] = [
