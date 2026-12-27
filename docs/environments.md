@@ -171,7 +171,7 @@ Codex and Claude use real disk scratch at `~/.pw/<ticket-id>-<six hex characters
 
 Scratch belongs to one backend process. Regular Staff can remove scratch of a process that is no longer current. Scratch preparation and removal run on awaited worker threads. A cancelled start waits for preparation and removes its exact new directory before it releases ownership.
 
-Tools that follow the temporary environment use this scratch. Commands that name `/tmp` or `/var/tmp` still use those host paths. Workers must use `TMPDIR` or a tool's explicit temporary-folder setting. Chief and Managers use the temporary folder of their execution machine. Host storage and age cleanup remain operator policy.
+Tools that follow the temporary environment use this scratch. Commands that name `/tmp` or `/var/tmp` still use those host paths. Workers must use `TMPDIR` or a tool's explicit temporary-folder setting. A Manager gets the same scratch, at `~/.pw/<manager-id>-<six hex characters>`. The Chief and an agent that reviews keep the temporary folder of their execution machine. Their folder, `~/.pw/<conversation-id>-<six hex characters>`, holds only the sockets of `tmux` and `screen`. Host storage and age cleanup remain operator policy.
 
 The checkout stays private. File access and artifact transfers exclude it, and backups already exclude the files tree. Development checks admit only the managed checkout while they continue to reject storage shared with the installed app. Projects without a repository use an ordinary Ticket workspace.
 

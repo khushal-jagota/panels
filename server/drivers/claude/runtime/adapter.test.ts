@@ -40,6 +40,7 @@ import {
   NativeTimersReported,
 } from '../../../conversation/backends/contracts.ts';
 import { MessageImage, text_message_content } from '../../../conversation/message_content.ts';
+import type { ClaudeAccess } from './access.ts';
 import { ClaudeAgentSdkBackendChild } from './adapter.ts';
 import type { ClaudeSdkClient, ClaudeSdkMessage, ClaudeSdkOptions } from './query_contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
@@ -356,7 +357,7 @@ async function live_child(
 
 it('Claude Code that asks first uses its sandbox only where it can start, and takes a change while it runs', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'claude-asks-first-'));
-  const change_access = vi.fn(async () => {});
+  const change_access = vi.fn((_access: ClaudeAccess) => {});
   try {
     const without = await live_child('no-sandbox', { asks_first_with_path: folder });
     const settings = without.sdk_options.settings as Settings;
@@ -369,7 +370,7 @@ it('Claude Code that asks first uses its sandbox only where it can start, and ta
       await writeFile(join(folder, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const state = await live_child('sandbox', {
       asks_first_with_path: `${folder}:/usr/bin:/bin`,
-      client: { change_access },
+      client: { change_access: async (resolve_access) => change_access(await resolve_access()) },
     });
     expect((state.sdk_options.settings as Settings).sandbox).toMatchObject({
       enabled: true,

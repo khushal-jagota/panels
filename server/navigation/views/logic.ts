@@ -53,7 +53,7 @@ export function project(
           'first_unread_owner_message_at',
           'latest_ask_at',
           'latest_owner_message_sequence',
-          ...(withPendingAsk ? ['pending_ask', 'pending_ask_identity'] : []),
+          ...(withPendingAsk ? ['pending_ask', 'pending_ask_identity', 'asks_in_review'] : []),
           'attention',
         ].map((name) => [name, value[name]]),
       ),

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -689,7 +689,21 @@ exit 1
     );
   });
   claude(1, 'rm -f "$CLAUDE_CONFIG_DIR/.credentials.json"');
+  // The folder of a conversation links to the home of the person, and can have a process.
+  const chat = join(paths.root, 'agent-chats/hermes_agent', ticket.id, 'conversation');
+  const shared = join(home, '.hermes/skills');
+  for (const folder of [chat, shared]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(shared, 'mine'), 'of the person');
+  symlinkSync(shared, join(chat, 'skills'));
+  // Only Linux shows the home of a process.
+  const env = { HERMES_HOME: chat };
+  const chat_process = spawn('/bin/sleep', ['600'], { env, stdio: 'ignore' });
+  cleanups.push(() => void chat_process.kill());
+  if (PLATFORM === 'linux')
+    writeFileSync(join(chat, 'gateway.pid'), JSON.stringify({ pid: chat_process.pid }));
   expect(await remove()).toBe('removed');
+  if (PLATFORM === 'linux') expect(chat_process.signalCode).toBe('SIGTERM');
+  expect(readFileSync(join(shared, 'mine'), 'utf8')).toBe('of the person');
   expect(database.read(list_removal_notices)).toMatchObject([
     {
       account_name: 'Work',

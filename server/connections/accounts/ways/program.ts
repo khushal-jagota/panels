@@ -4,6 +4,7 @@ import { PlannerError } from '../../../core/contracts.ts';
 import type { ServiceProgram } from '../../contracts.ts';
 import type { ConnectorClient } from '../../connector/client.ts';
 import type { Permissions } from '../../permissions/index.ts';
+import type { AccountRow } from '../data.ts';
 import type { Logins } from '../logins.ts';
 import type { NewLogin, StartedSignIn, WaysToSignIn } from './contracts.ts';
 
@@ -31,6 +32,10 @@ export function program_ways(
     login_id: home_only ? null : (await client.connect_with_key(service, { apiKey: login })).id,
     ...{ person, auth_type, own_login: login },
   });
+  const end = async (row: AccountRow): Promise<boolean | null> => {
+    const login = row.auth_type === SHORT_CODE ? logins.own_login(row) : null;
+    return login === null ? null : await program.sign_in.end(login);
+  };
   return {
     // The program cannot use a login that the connector makes in its own way.
     offered: (ways) => ways.filter(({ type }) => type === 'api_key'),
@@ -49,7 +54,9 @@ export function program_ways(
               login: await adopt(service, SHORT_CODE, answer.login, answer.person),
             };
           if (answer.state === 'waiting') return answer;
-          return { ...answer, state: expires_at <= now() ? 'timed_out' : 'failed' };
+          return answer.state === 'failed' && expires_at <= now()
+            ? { ...answer, state: 'timed_out' }
+            : answer;
         },
       };
     },
@@ -65,9 +72,9 @@ export function program_ways(
       );
       return await program.login_works(login);
     },
-    async end(row) {
-      const login = row.auth_type === SHORT_CODE ? logins.own_login(row) : null;
-      return login === null ? null : await program.sign_in.end(login);
+    end,
+    async end_replaced(row) {
+      if (!program.sign_in.end_can_end_others) await end(row);
     },
     ...(home_only && { renew: (login: string) => home_only.renew(login) }),
   };

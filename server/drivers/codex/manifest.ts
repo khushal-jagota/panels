@@ -2,6 +2,8 @@ import type { DriverManifest } from '../core/manifest.ts';
 
 export const CODEX_APPROVES_FOR_ME = 'approve_for_me';
 
+const SIGN_OUT_WARNING = 'This can also sign you out of Codex on your other computers.';
+
 export const codex_manifest: DriverManifest = {
   executable: { name: 'codex' },
   home: {
@@ -52,8 +54,10 @@ export const codex_manifest: DriverManifest = {
   },
   home_sign_in: 'chatgpt',
   sign_out: { kind: 'command', arguments: ['logout'] },
+  sign_out_warning: SIGN_OUT_WARNING,
   removal_sign_out: {
     ends: 'every_login',
+    warning: SIGN_OUT_WARNING,
     // openai/codex: `login/src/auth/storage.rs`, and `secrets/src/local.rs` for the encrypted store.
     login_files: ['auth.json', 'secrets/codex_auth.age'],
   },
