@@ -13,7 +13,7 @@ async function character(look: Look, edge: number): Promise<HTMLCanvasElement> {
   await loadFelt(felt.character);
   const drawn = canvas(edge);
   drawn.getContext("2d", { willReadFrequently: true })!.imageSmoothingQuality = "high";
-  paintFelt(drawn, FELT, "still", felt);
+  paintFelt(drawn, FELT, "sticker", felt);
   return drawn;
 }
 

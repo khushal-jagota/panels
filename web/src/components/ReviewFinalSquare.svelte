@@ -45,7 +45,7 @@
   import { onMount } from "svelte";
 
   import type { AvatarsResponse } from "../../../server/managers/contracts";
-  import { canvasPixels, feltLook, loadFelt } from "../lib/avatars/felt";
+  import { feltLook, loadFelt, movingCanvasPixels } from "../lib/avatars/felt";
   import { characterTone } from "../lib/avatars/tone";
   import { followPointer, registerAvatar, releaseAvatar } from "../lib/avatars/motion";
   import { fitPortrait, placeSquare, squarePortrait } from "../lib/review/finalSquare";
@@ -59,7 +59,7 @@
   const spot = Math.floor(Math.random() * SPOTS.length);
   const portraitDraw = Math.random();
   const place = SPOTS[spot];
-  const pixels = canvasPixels(place.size);
+  const pixels = movingCanvasPixels(place.size);
   let square = $state<HTMLElement | null>(null);
   let canvas: HTMLCanvasElement;
   const drawn = $derived(avatars && squarePortrait(avatars, portraitDraw));
