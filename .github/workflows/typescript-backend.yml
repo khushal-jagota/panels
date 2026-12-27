@@ -28,7 +28,7 @@ jobs:
     uses: ./.github/workflows/development-tools.yml
 
   browser:
-    name: Browser gates (${{ matrix.backend }}, Node 22)
+    name: Browser gates (${{ matrix.backend }}, Node 26)
     # Browser gates run on each merge into staging, on the schedule and on manual runs, not on
     # pull requests.
     if: github.event_name != 'pull_request'
@@ -45,7 +45,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version: '26'
       - name: Set up and run isolated browser gates
         env:
           BROWSER_BACKEND: ${{ matrix.backend }}
@@ -91,6 +91,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: browser-evidence-${{ matrix.backend }}-node-22
+          name: browser-evidence-${{ matrix.backend }}-node-26
           path: ${{ runner.temp }}/browser-evidence-${{ matrix.backend }}
           if-no-files-found: warn

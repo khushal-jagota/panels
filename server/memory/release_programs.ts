@@ -132,8 +132,7 @@ export async function add_memory_programs(
       await cp(join(postgres, name), join(kept, name), { recursive: true });
     await cp(join(pgvector, 'LICENSE'), join(root, 'pgvector-LICENSE'));
     // The release cannot look into the packed file, so this looks at each program and library now.
-    if (system === 'linux')
-      await complete_node_runtime(root, execution, { ...target, role: 'executor' });
+    if (system === 'linux') await complete_node_runtime(root, execution, target, 'memory programs');
     else await collect_mac_home_inventory(root, execution);
     await pack_programs(root, app_root, PACK_LEVEL[system]);
   } finally {

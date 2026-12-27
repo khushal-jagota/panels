@@ -50,7 +50,7 @@ The home links workspace skills and removes its old account links on an awaited 
 
 Eligible Ticket folders use directory descriptors for safe removal on Linux and Mac. Replacement directories and symlinks cannot redirect recursive removal. Unknown ownership, unpublished work, or uncertain process retirement retains the folder. Retirement retries keep the same checks and recorded scratch snapshot.
 
-A release-installed server carries its own Node 22 runtime on Linux and Apple Silicon. Its first installation and independent update LaunchAgent use native TypeScript. The installer stays outside the app that it replaces. Its jobs run only during the graphical login session.
+Both the home and the joined machine carry Node 26 on Linux and Apple Silicon. On Linux an older supervisor can start the new machine code with the computer’s Node 22. The machine switches to the Node in its own package before loading any native modules. If startup fails, the supervisor can still start the previous code with its original Node. Its first installation and independent update LaunchAgent use native TypeScript. The installer stays outside the app that it replaces. Its jobs run only during the graphical login session.
 
 A failed health trial returns to the previous app and snapshot record. This rollback can discard later record writes and does not prove preservation of active work. Native process evidence supports local previews and metrics. The Mac executor remains separate. Linux checks do not prove Mac behavior.
 

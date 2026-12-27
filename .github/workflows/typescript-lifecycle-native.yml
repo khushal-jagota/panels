@@ -27,7 +27,7 @@ jobs:
 
   linux-executor:
     if: ${{ !inputs.prove_first_install }}
-    name: Linux executor sealed archive and relocation (Node 22)
+    name: Linux executor sealed archive and relocation (Node 26)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version: '26'
       - name: Build and admit one executor archive without a service or peer
         shell: bash
         run: |
@@ -87,8 +87,8 @@ jobs:
           node --input-type=module <<'EXECUTOR_REQUEST'
           import { realpathSync, writeFileSync } from 'node:fs';
           import { join } from 'node:path';
-          if (process.platform !== 'linux' || process.arch !== 'x64' || !/^22\.(?:1[89]|[2-9][0-9])\./.test(process.versions.node))
-            throw new Error('Linux x64 Node 22 >=22.18 is required');
+          if (process.platform !== 'linux' || process.arch !== 'x64' || !/^26\./.test(process.versions.node))
+            throw new Error('Linux x64 Node 26 is required');
           const root = process.env.EXECUTOR_ROOT;
           writeFileSync(join(root, 'request.json'), JSON.stringify({
             source_root: process.env.GITHUB_WORKSPACE,
@@ -127,7 +127,7 @@ jobs:
 
   darwin-locks:
     if: ${{ !inputs.prove_first_install }}
-    name: Darwin arm64 lifecycle, archive, and Worker process ABI (Node 22)
+    name: Darwin arm64 lifecycle, archive, and Worker process ABI (Node 26)
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -137,7 +137,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version: '26'
       - name: Install ffmpeg, which the Mac runner does not have
         run: |
           brew install ffmpeg
@@ -250,6 +250,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: lifecycle-native-darwin-arm64-node-22
+          name: lifecycle-native-darwin-arm64-node-26
           path: ${{ runner.temp }}/lifecycle-native-evidence
           if-no-files-found: warn

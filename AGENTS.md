@@ -3,7 +3,7 @@
 **Only [Khushal's decisions](docs/invariants.md) are settled. All other text and code here is an agent's choice, and you can question it.** Read the code to learn how a thing works now.
 
 ## Map
-- `server/`: the TypeScript server (Fastify, SQLite, Node 22.18+). Every home runs it, and each joined machine runs its machine code. `server/main.ts` starts it, `server/core/start.ts` composes it, and `server/areas.ts` lists the areas. An area holds `contracts.ts`, `logic/`, `data/` and `routes.ts`.
+- `server/`: the TypeScript server (Fastify, SQLite, Node 26). Every home runs it, and each joined machine runs its machine code. `server/main.ts` starts it, `server/core/start.ts` composes it, and `server/areas.ts` lists the areas. An area holds `contracts.ts`, `logic/`, `data/` and `routes.ts`.
 - `server/conversation/` runs every conversation. Each agent backend is a package under `server/drivers/`, and `server/drivers/built_in.ts` lists them.
 - `server/executor/` connects the home and its machines. `server/environments/` builds, installs and updates releases.
 - `server/cli/` is the `panels` command. `server/cli/commands.ts` declares the command tree.

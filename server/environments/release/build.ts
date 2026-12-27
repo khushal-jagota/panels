@@ -367,7 +367,7 @@ export async function build_exported_app(
       );
     }
     assert_release_execution(execution);
-    await write_app_entrypoints(payload, requested, dependencies, execution, options.target);
+    await write_app_entrypoints(payload, requested, dependencies, execution);
     manifest = {
       app_sha: requested,
       source_digest,

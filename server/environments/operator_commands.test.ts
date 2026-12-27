@@ -321,7 +321,6 @@ test('installed launcher runs nightly backup and applied maintenance on private 
       revision,
       { public_cli_entrypoint: 'server/cli/main.ts' },
       f.execution,
-      LINUX_HOME,
     );
     await file(
       'manifest.json',

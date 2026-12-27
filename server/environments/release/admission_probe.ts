@@ -28,8 +28,7 @@ verify_static_runtime_imports(root, ${JSON.stringify([
   ...NODE_RUNTIME_FILES.filter((name) => name.endsWith('.ts')),
 ])});
 const state = realpathSync(process.cwd());
-const version = /^22\.(\d+)\.(\d+)$/.exec(process.versions.node);
-assert(version && Number(version[1]) >= 18, 'runtime requires Node 22 >=22.18.0');
+assert(process.versions.node.startsWith('26.'), 'runtime requires Node 26');
 const system = process.argv[2] ?? 'linux';
 assert(['linux', 'darwin'].includes(system));
 assert.equal(process.platform, system);

@@ -428,11 +428,6 @@ def preflight(args: argparse.Namespace, target: str) -> None:
                 f"Another program uses port {args.port}. Close that program, or add "
                 f"--port {other} after the word home in the command."
             )
-    if args.command == "join" and target == "linux":
-        node = shutil.which("node")
-        if node is None:
-            raise ValueError("Linux executor join requires host Node 22 >=22.18.0.")
-        require_linux_join_node(_run(node, "--version").stdout)
     if target == "darwin":
         if int(platform.mac_ver()[0].split(".")[0]) < 15:
             raise ValueError("Update this Mac to macOS 15 or newer.")
@@ -1004,16 +999,6 @@ def check_linux_contract(contract: dict[str, Any]) -> None:
             )
 
 
-def require_linux_join_node(version: str) -> None:
-    match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", version.strip())
-    if (
-        match is None
-        or int(match.group(1)) != 22
-        or (int(match.group(2)), int(match.group(3))) < (18, 0)
-    ):
-        raise ValueError("Linux executor join requires host Node 22 >=22.18.0.")
-
-
 def linux_executor_node(payload: Path, revision: str) -> Path:
     """Bind the native executor target before any downloaded helper executes."""
     manifest = json.loads((payload / "manifest.json").read_text())
@@ -1023,8 +1008,8 @@ def linux_executor_node(payload: Path, revision: str) -> Path:
         or type(contract.get("version")) is not int
         or contract["version"] != 2
         or (contract.get("system"), contract.get("architecture")) != ("linux", "x86_64")
-        or contract.get("node_major") != 22
-        or contract.get("minimum_node_version") != "22.18.0"
+        or contract.get("node_major") != 26
+        or contract.get("minimum_node_version") != "26.0.0"
         or manifest.get("app_sha") != revision
     ):
         raise ValueError("Linux join requires a native version 2 Linux executor release.")
@@ -1042,11 +1027,11 @@ def linux_executor_node(payload: Path, revision: str) -> Path:
         != ("linux", "x86_64", "executor", revision)
     ):
         raise ValueError("Linux executor target or revision differs from the approved release.")
-    found = shutil.which("node")
-    if found is None:
-        raise ValueError("Linux executor join requires host Node 22 >=22.18.0.")
-    node = Path(found).resolve(strict=True)
-    require_linux_join_node(_run(str(node), "--version").stdout)
+    node = payload / "node/bin/node"
+    if not node.is_file() or node.is_symlink() or not os.access(node, os.X_OK):
+        raise ValueError("The Linux machine package has no executable Node of its own.")
+    if not re.fullmatch(r"v26\.\d+\.\d+", _run(str(node), "--version").stdout.strip()):
+        raise ValueError("The Linux machine package requires Node 26.")
     return node
 
 
@@ -1342,7 +1327,6 @@ def main() -> None:
                     "credential": getpass.getpass("Private machine credential: "),
                     "root": str(args.root),
                     "home": str(Path.home()),
-                    "node_executable": str(linux_node),
                 }
             if args.command == "join":
                 say("Installing. This takes about a minute.")
