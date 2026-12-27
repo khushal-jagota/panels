@@ -29,7 +29,7 @@
 
   let {
     name, value, ticketId, draft, ticketStage, approval, note, lifecycle = null, stageState = "upcoming", archived = false,
-    live, reviewer, afterFail, proposalCard, work, reviews = [], onOpenReview, onSaveValue, onSaveParts
+    live, reviewer, afterFail, proposalCard, work, reviews = [], onOpenReview, onSaveValue, onSaveParts, partDraft
   }: {
     name: string;
     value?: string;
@@ -55,6 +55,7 @@
     onSaveValue?: (raw: string, replaced: string) => Promise<unknown>;
     /** The same for a result with parts, whose text has a line for each part. */
     onSaveParts?: (raw: string, replaced: string) => Promise<unknown>;
+    partDraft?: ComponentProps<typeof TicketFieldBody>["partDraft"];
   } = $props();
 
   const proposal = $derived(proposalCard?.proposal);
@@ -141,7 +142,7 @@
               <p class="page-meta missing" data-files-without-copy>No copy was kept of {missing.join(", ")}. A link to it can open a newer file, or none.</p>
             {/if}
             <TicketFieldBody {ticketId} {name} {value} {draft} emptyText="Not written yet."
-              approvalLabel={passed && !sentBack && !failed ? approvalLabel : null} editable={passed && !sentBack && !failed} onSave={onSaveValue} onSaveParts={onSaveParts} />
+              approvalLabel={passed && !sentBack && !failed ? approvalLabel : null} editable={passed && !sentBack && !failed} onSave={onSaveValue} {onSaveParts} {partDraft} />
           </div>
         {/if}
         {#if reviews.length}

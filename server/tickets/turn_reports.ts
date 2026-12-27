@@ -9,6 +9,8 @@
  * turn that started ahead of the opener, such as a person's message, leaves the attempt alone.
  * The opener's own turn, the live turn that takes it as a steer, and any later turn follow it.
  *
+ * A new turn after a failed one takes the errored attempt up again, so the error ends.
+ *
  * A completed turn proves that the agent read the opener that a turn took. If a Stop left no such
  * proof, the step opens again after that turn.
  *
@@ -26,7 +28,7 @@
  * The record knows turns, not Tickets: the server injects this function when it composes the
  * record, so conversation code never imports Ticket code.
  */
-import type { TransactionSql } from '../core/database/contracts.ts';
+import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { LifecycleFact, LifecycleTransition } from '../conversation/record/lifecycle.ts';
 import { model_notice_is_held } from '../conversation/record/data/model_notice.ts';
 import { sign_in_failure } from '../conversation/record/data/sign_in_failure.ts';
@@ -38,7 +40,7 @@ import { record_resume_attempt } from '../conversation/deploy_interruptions/resu
 interface OpenAttempt {
   readonly ticket_id: string;
   readonly attempt_id: number;
-  readonly state: 'active' | 'waiting';
+  readonly state: 'active' | 'waiting' | 'errored';
   readonly turn_number: number | null;
   readonly opener_message_id: string | null;
 }
@@ -93,7 +95,7 @@ export function continues_on_newer_model(tx: TransactionSql, conversation_id: st
   );
 }
 
-export function last_turn_error(tx: TransactionSql, conversation_id: string): string {
+export function last_turn_error(tx: ReadSql, conversation_id: string): string {
   const row = tx.get<{ summary: string | null }>(
     "SELECT json_extract(payload,'$.error_summary') AS summary FROM conversation_events WHERE conversation_id=? AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1",
     [conversation_id],
@@ -119,13 +121,22 @@ export function report_ticket_turns(
         )
       : undefined;
   if (turn === undefined && steer === undefined) return;
-  // Match ticket_step_attempts_open before selecting the two states that accept reports.
+  // Match ticket_step_attempts_open before selecting the states that accept reports.
   const attempt = tx.get<OpenAttempt>(
     'SELECT a.ticket_id,a.attempt_id,a.state,a.turn_number,a.opener_message_id FROM tickets t JOIN ticket_step_attempts a ' +
-      "ON a.ticket_id=t.id AND a.state!='closed' AND a.state IN ('active','waiting') WHERE t.conversation_id=?",
+      "ON a.ticket_id=t.id AND a.state!='closed' AND a.state IN ('active','waiting','errored') WHERE t.conversation_id=?",
     [transition.conversation_id],
   );
   if (attempt === undefined) return;
+  // An errored attempt takes only a new turn of the conversation that has its opener.
+  if (
+    attempt.state === 'errored' &&
+    (turn?.status !== 'running' ||
+      attempt.turn_number === turn.turn_number ||
+      (attempt.opener_message_id !== null &&
+        !opener_reached(tx, transition.conversation_id, attempt)))
+  )
+    return;
   const attempt_id = Number(attempt.attempt_id);
   if (turn === undefined) {
     if (

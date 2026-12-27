@@ -149,6 +149,12 @@ function optional_failure(error: unknown): boolean {
 export class MachineCatalog {
   private readonly dependencies: MachineCatalogDependencies;
   private cancellation = new AbortController();
+  private readonly account_reads = new Map<AbortController, ModelListRequest>();
+  cancel_reads(program: string, account_id = program) {
+    for (const [controller, request] of this.account_reads)
+      if (request.backend_key === program && (request.account_id ?? program) === account_id)
+        controller.abort(new DOMException('The account changed.', 'AbortError'));
+  }
   private readonly reads = new Set<Promise<CanonicalCatalogResult>>();
   private readonly results = new Set<Result>();
   private readonly pending = new Map<
@@ -194,10 +200,12 @@ export class MachineCatalog {
     return this.failure;
   }
   async end_account(account: AddedAccount): Promise<void> {
+    this.cancel_reads(account.program, account.account_id);
     await this.dependencies.end_account?.(account);
   }
   async sign_out_account(account: AddedAccount): Promise<SignOutResult> {
     if (this.closed) throw new ServerLifecycleError('Mac catalog is stopped.');
+    this.cancel_reads(account.program, account.account_id);
     return (await this.dependencies.sign_out_account?.(account)) ?? 'give_up';
   }
   launched(backend: string) {
@@ -228,8 +236,12 @@ export class MachineCatalog {
       return Promise.reject(this.resource_failure(error));
     }
     // Publish custody before a source can synchronously reenter stop().
-    const signal = this.cancellation.signal;
-    const task = Promise.resolve().then(() => this.read(command_id, request, signal));
+    const controller = new AbortController();
+    this.account_reads.set(controller, request);
+    const signal = AbortSignal.any([controller.signal, this.cancellation.signal]);
+    const task = Promise.resolve()
+      .then(() => this.read(command_id, request, signal))
+      .finally(() => this.account_reads.delete(controller));
     this.reads.add(task);
     void task.then(
       () => this.release_read(task),
@@ -244,6 +256,8 @@ export class MachineCatalog {
     if (this.closed)
       return Promise.reject(new ServerLifecycleError('Machine backend controls are stopped.'));
     this.ensure_worker();
+    if (request.operation === 'sign_out' || request.operation === 'sign_in_start')
+      this.cancel_reads(request.backend_key, request.account_id);
     const task = Promise.resolve().then(async () => {
       const backend_result = (await this.dependencies.backend_request?.(
         request,
@@ -346,8 +360,7 @@ export class MachineCatalog {
     if (this.closed) throw this.failure ?? new ServerLifecycleError('Mac catalog is stopped.');
     let snapshot: BackendSnapshot | null = null;
     let reason: string | undefined;
-    // An app waits for this card. A read that the limit cuts off gives no card, so the home keeps
-    // its last good one and marks it. Updates and sign-in read the card without this limit.
+    // The app can stop waiting before this read ends. Only a completed read can replace a card.
     const deadline_ms = performance.now() + APP_CARD_READ_LIMIT_SECONDS * 1000;
     const time_ended = AbortSignal.timeout(APP_CARD_READ_LIMIT_SECONDS * 1000);
     try {
@@ -376,6 +389,7 @@ export class MachineCatalog {
         throw error;
     }
     if (this.failure) throw this.failure;
+    if (signal.aborted) snapshot = null;
     const descriptor = await this.call<CatalogResultDescriptor>({
       operation: 'encode',
       command_id,

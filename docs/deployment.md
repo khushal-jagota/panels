@@ -4,21 +4,40 @@ A release is built and checked once as sealed packages for Linux and Apple Silic
 
 ## Publication
 
-A release pull request into `main` builds and checks the packages. The release Ticket [selects extra checks](../scripts/release-prep/README.md#choose-checks-for-the-release-pull-request) from the risks since the last release, and the pull request states that choice even when none apply. A change to installs, updates, packages or stored data selects the installed upgrade on each affected platform. A failed or skipped selection blocks publication.
+A release pull request into `main` builds and checks the packages. The [check list](../scripts/release-prep/README.md#choose-checks-for-the-release-pull-request) starts with suggestions from the files changed since the last release. Review and correct them before opening the pull request. The final selection is explicit even when no extra checks apply. A change to installs, updates, packages or stored data selects the installed upgrade on each affected platform. A failed or skipped selection blocks publication.
 
 ```text
-staging PR or push → server and web suites
-PR into main → native builds and startup checks + selected checks
+staging PR → server and web suites
+staging push → server, web and browser suites + production startup
+PR into main → staging upgrade report + native builds and startup checks + selected checks
 merged main → match the checked record → sign and check Mac package → publish
 ```
 
+During a burst of staging merges, each workflow finishes its active run and keeps only the last push to enter its queue. The desktop build also checks for an existing build of the latest staging commit. Pull requests and releases run separately.
+
+A retry keeps the successful jobs in the same run. Each package check records the IDs and SHA-256 hashes of the ZIPs it read. The final receipt matches them to successful builds and records the attempt for each job. A replacement package needs fresh results from its consumers. The [retry procedure](../scripts/release-prep/README.md#retry-an-interrupted-release-check) keeps the two platforms independent.
+
+The daily upgrade test reads [pinned release history](../server/environments/updates/installer/testing/release_history.txt). A new release cannot change that input for open pull requests. Staging pushes and scheduled server checks include the latest releases. Before publication, a separate job tests staging with the proposed release added. Its report does not affect qualification.
+
+Before merge, [release prep](../scripts/release-prep/README.md#check-the-selected-release) compares the selected tree with the pull request and test merge. The same receipt check runs before approval, immediately before merge and on main. The publisher verifies the uploaded package and evidence hashes while the release is still a draft.
+
 The publisher also checks the committed [iOS review](ios-compatibility.md). GitHub Releases keeps the archives, manifest and evidence permanently. The desktop release stays GitHub's latest release. Machine compatibility checks use [retained baseline archives](../ops/machine-release-baselines.md).
+
+## Daily checks
+
+On staging pull requests, the merged-tree job checks types and approval for test limits. The server and web jobs still count cases before and after the tests. Each passing suite records its inputs for two days.
+
+After a merge, the job summary links to the passing run if the latest pull request run from this repository passed with the same tree, parents, runner image, Node and npm. The server also requires the same released database history and machine protocol baseline. Missing or different evidence runs the suite. Production startup runs independently.
+
+Nightly checks run the server on both supported test runtimes, the web and browser suites, and the native Linux and Mac checks. GitHub reads schedules from the default branch. The native jobs use one staging commit. A successful scheduled run for the same staging and main commits covers both platforms until its record expires in 30 days. Manual checks always run.
 
 ## What a release is
 
 The archives and a manifest hold the server, the built screens, the Node runtime and the machine code for each system. Installation runs no package installer and no source build. They also hold the programs of [the memory](memory.md#how-a-release-gets-the-programs).
 
 All four packages (the home and the machine code, for Linux and the Mac) get their files from one step, `export_app` in `server/environments/release/build.ts`. It exports the whole commit, removes the iPhone app and the tests (`unused_in_packages`), installs the server dependencies and builds the web app. After that, each system only adds its own native files, start files and signed launcher. No list of folders decides what a Mac gets.
+
+The build of the home and of the Linux machine code also bundles the `panels` command into one file, `server/cli/bundled_command.mjs`, so that a short command starts fast. `bin/panels` starts it only if its digest matches. If the file is missing, damaged or from another build, the command runs from its source. `serve`, `restart`, `stalls`, `environment` and `executor` always run from the source.
 
 The host supplies the system libraries in the release's runtime contract, media tools such as `ffprobe`, and credentials. Credentials, data and logs stay outside the release, so replacing the app does not replace them. A home without `ffprobe` still takes pictures and videos, without their size, and the message box says how to install it. Conversations use owner-maintained agent CLIs that an app update does not change ([Conversations](conversations.md)).
 
@@ -83,7 +102,9 @@ The archive digest detects damage after a write. If something wrote into the ins
 
 ## The desktop app
 
-The macOS desktop app has its own workflow, separate from the home's publication. On a push to staging or `main`, or a manual run, a GitHub-hosted Mac builds it, signs it with the Developer ID of the Blue Door Labs team and the hardened runtime, and sends it to Apple for notarization. Then it staples Apple's ticket to the app and checks the result with Apple's own tools, so that a Mac opens the download with no warning. For each branch, one run works at a time and only the newest one waits, so a newer push replaces a run that has not started. The signing certificate and the notarization key are repository secrets, set once ([steps](../ops/desktop/signing.md)). The run keeps the signed zip as the `panels-desktop-mac` artifact for 30 days. The CI run number sets its version, `0.0.<run>`.
+The macOS desktop app has its own workflow, separate from the home's publication. On a push to `main` that changes the app, its screens or the server, or on a manual run, a GitHub-hosted Mac builds it, signs it with the Developer ID of the Blue Door Labs team and the hardened runtime, and sends it to Apple for notarization. Then it staples Apple's ticket to the app and checks the result with Apple's own tools, so that a Mac opens the download with no warning. For each branch, one run works at a time and only the newest one waits, so a newer push replaces a run that has not started. The signing certificate and the notarization key are repository secrets, set once ([steps](../ops/desktop/signing.md)). The run keeps the signed zip as the `panels-desktop-mac` artifact for 30 days. The CI run number sets its version, `0.0.<run>`.
+
+`desktop-staging.yml` calls the same build for staging: once each night, and on a push to staging that changes `desktop/` or one of the two workflow files. It builds the newest staging commit, or nothing if that commit already has a good build. GitHub reads the nightly schedule from `main`. The Linux checks of the app run in the same build, and on each pull request that touches the app, its screens or the server. The publication on `main` builds and checks its own app and never uses a staging build. If a night fails, GitHub emails only the account that last edited the schedule, and the next night tries again.
 
 ## The private route
 
@@ -91,7 +112,7 @@ Publication never changes Tailscale Serve. If the private route is lost, run the
 
 ## Code
 
-- `.github/workflows/publish-typescript-release.yml`: publication. `desktop.yml`: the desktop app, with its Apple secrets in [signing](../ops/desktop/signing.md).
+- `.github/workflows/publish-typescript-release.yml`: publication. `desktop.yml`: the desktop app, with its Apple secrets in [signing](../ops/desktop/signing.md). `desktop-staging.yml`: its nightly staging build.
 - `server/environments/release/`: building, sealing and admission.
 - `server/environments/updates/`: discovery, the press, the attempt record and the card ([update API](../server/environments/updates/README.md)). Its `installer/`, `machine/` and `darwin/` folders hold the installer, external machine updates and Mac home updates.
 - `web/src/lib/updates/`, `ios/Panels/Features/More/Updates/`, `desktop/server_update_page/`: the clients.

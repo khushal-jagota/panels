@@ -26,8 +26,9 @@ describe("a narrow top line", () => {
     rowWidth, contextWidth: 300, contextMinWidth: 140, actionWidths: [100, 100, 100], rowGap: 12, moreWidth: 30
   });
 
-  it("shortens the place to 140 before any action folds", () => {
+  it("shortens the place to 140, or keeps a shorter one at its own width, before any action folds", () => {
     expect(line(140 + 12 + 300)).toBe(0);
+    expect(foldedActionCount({ rowWidth: 80 + 12 + 300, contextWidth: 80, contextMinWidth: 140, actionWidths: [100, 100, 100], rowGap: 12, moreWidth: 30 })).toBe(0);
   });
 
   it("then folds the actions, last first, making room for the menu button", () => {
@@ -35,9 +36,5 @@ describe("a narrow top line", () => {
     expect(line(140 + 12 + 200 + 30)).toBe(1);
     expect(line(140 + 12 + 200 + 30 - 1)).toBe(2);
     expect(line(100)).toBe(3);
-  });
-
-  it("keeps a place shorter than the floor at its own width", () => {
-    expect(foldedActionCount({ rowWidth: 80 + 12 + 300, contextWidth: 80, contextMinWidth: 140, actionWidths: [100, 100, 100], rowGap: 12, moreWidth: 30 })).toBe(0);
   });
 });

@@ -200,6 +200,8 @@ export function validate_manager_title(title: string): void {
   if (title.trim().split(/\s+/).length > 4)
     throw new PlannerError('validation', 'A Manager title must have at most 4 words.');
 }
+/** After every other Manager, also those that are out of the sidebar. */
+const LAST_SIDEBAR_POSITION = '(SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers)';
 export function create_manager(
   tx: TransactionSql,
   options: { title: string; project_id: string | null; frame?: string; clock: Clock },
@@ -215,7 +217,7 @@ export function create_manager(
   const defaults = read_launch_defaults(tx);
   const avatar = new_manager_default_avatar(tx);
   tx.run(
-    'INSERT INTO managers (id, title, unwritten_frame, project_id, manager_backend, manager_model, manager_reasoning_effort, manager_account_id, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers), ?, ?, ?)',
+    `INSERT INTO managers (id, title, unwritten_frame, project_id, manager_backend, manager_model, manager_reasoning_effort, manager_account_id, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${LAST_SIDEBAR_POSITION}, ?, ?, ?)`,
     [
       id,
       options.title,
@@ -441,6 +443,9 @@ export function archive_manager_rows(
   apply(tx, 'manager_archive_changed', id, { archived: true, now });
   return read_manager(tx, id).item;
 }
+function move_to_sidebar_end(tx: TransactionSql, id: string): void {
+  tx.run(`UPDATE managers SET sidebar_position=${LAST_SIDEBAR_POSITION} WHERE id=?`, [id]);
+}
 export function restore_manager(
   tx: TransactionSql,
   id: string,
@@ -456,6 +461,7 @@ export function restore_manager(
     options.now,
     id,
   ]);
+  move_to_sidebar_end(tx, id);
   resume_schedules(tx, id, options.now, 'archived');
   publish_waiting_sign_ins(tx, id);
   apply(tx, 'manager_archive_changed', id, { archived: false, now: options.now });
@@ -526,6 +532,7 @@ export function set_manager_settled(
     now,
     id,
   ]);
+  if (manager.settled && !options.settled) move_to_sidebar_end(tx, id);
   if (manager.settled !== options.settled) {
     publish_waiting_sign_ins(tx, id);
     if (options.settled) pause_schedules(tx, id, 'settled');

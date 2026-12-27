@@ -1,6 +1,7 @@
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
-import type { OwnWords } from './contracts.ts';
+import type { KeptWords, OwnWords } from './contracts.ts';
+import { said_in_work } from './records.ts';
 
 /**
  * - ticket: a finished Ticket. The moment is when it was Done.
@@ -100,11 +101,20 @@ export class LearningQueue {
     });
   }
   /** What the User wrote in each message of a note. */
-  own_words(note: string): OwnWords[] {
-    const row = this.#read((sql) =>
-      sql.get<{ own_words: string }>('SELECT own_words FROM learning_notes WHERE note=?', [note]),
-    );
-    return row === null ? [] : (JSON.parse(row.own_words) as OwnWords[]);
+  own_words(note: string): KeptWords[] {
+    return this.#database.read((sql) => {
+      const row = sql.get<{ own_words: string }>(
+        'SELECT own_words FROM learning_notes WHERE note=?',
+        [note],
+      );
+      if (!row) return [];
+      const work = sql.get<WorkName>(
+        "SELECT kind,subject_id,moment FROM learning_work WHERE note=? AND kind IN ('ticket','day') LIMIT 1",
+        [note],
+      );
+      const said_in = work ? said_in_work(sql, work) : null;
+      return (JSON.parse(row.own_words) as OwnWords[]).map((one) => ({ ...one, said_in }));
+    });
   }
   /** The last filing of a note counts. These never go into the memory, so no agent finds them there. */
   keep_not_used(note: string, lessons: readonly LessonNotUsed[]): void {
@@ -134,11 +144,12 @@ export class LearningQueue {
       ),
     );
   }
-  /** After the last failure the work waits for the User, and the next work goes on. */
-  failed(work: QueuedWork, now: number): void {
+  /** After the last failure the work waits for the User, and the next work goes on. Then it is true. */
+  failed(work: QueuedWork, now: number): boolean {
     const wait = RETRY_SECONDS[work.attempts];
     if (wait === undefined) this.#change(work, "state='set_aside'", []);
     else this.#change(work, 'attempts=attempts+1,next_try_at=?', [now + wait]);
+    return wait === undefined;
   }
   /** The memory shows this list and waits for a yes. */
   ask_first(work: WorkName, list: string): void {

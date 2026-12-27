@@ -78,7 +78,11 @@ Grok Build uses the unified CLI over ACP. Its Cursor aliases share one choice. R
 
 Hermes Agent uses a new backend key, `hermes_agent`. Old `hermes` transcripts remain readable. Old choices and defaults still refuse to launch until someone explicitly selects a new backend. Restart a Ticket on Hermes Agent to start a new conversation.
 
-The picker lists the models that Hermes reports on the execution machine. Hermes uses its own reasoning defaults and asks for permissions through Regular Staff. An unanswered Stop leaves queued messages on hold, even if Hermes can reload the session.
+The picker lists the models that Hermes reports on the execution machine. For any agent, a slow first read shows “Loading models…” until the machine answers or the read fails. Refresh joins a read in progress. A valid saved list stays available during the read and after a failure.
+
+Hermes starts a private helper to list models. If Hermes cannot stop it, a new model read waits for that helper to exit. This can happen on a Mac with Hermes before 1.1.1. Regular Staff checks the process number and start time. A chat and a sign-in can still start.
+
+Hermes uses its own reasoning defaults and asks for permissions through Regular Staff. An unanswered Stop leaves queued messages on hold, even if Hermes can reload the session.
 
 An added account uses the Python packages and programs of the first Hermes in `~/.hermes` through links (`server/drivers/hermes_agent/installed_parts.ts`). Without these links, each account needs about 520 MB more, and its first start takes 25 to 50 seconds. Hermes then installs no optional package for an added account by itself. Install such a package with the first Hermes. An added account starts with the setting `auth.adopt_external_logins: false`, so Hermes does not take the login of Claude Code or Codex. "Sign out" ends the Nous login on the machine. API keys and other logins stay. On the first account, it also deletes the Nous login that Hermes shares between its profiles, and a Hermes process that already runs can hold the login until it ends.
 
@@ -327,7 +331,7 @@ Stop also works before the agent answers a new prompt. If no machine fetched the
 
 An agent can take a steer and not read it before an interrupt. Claude and Codex then name the steers that they did not read. Each one waits in the queue again, in its old place, and goes out one time. After **Send now**, the new message goes first. A move takes them along. A new conversation or a Worker restart discards them. If the agent gives no such answer, for example because it crashed, nothing goes out again. A steer then counts as read only if a tool call ended after it and the agent wrote a message after that. The record of each other steer says uncertain, and the note of a decision in it counts as not received.
 
-For ACP agents, new and queued messages wait for the agent’s final reply and the original report from Regular Staff. If the reply never arrives, Regular Staff closes that connection and ignores late events. Work can resume only after Regular Staff confirms that the old turn cannot continue and reloads the same session in the same workspace. Otherwise, Regular Staff keeps the messages and explains the delay.
+For ACP agents, new and queued messages wait for the agent’s final reply and the original report from Regular Staff. If the reply never arrives, Regular Staff closes that connection and ignores late events. Work can resume only after Regular Staff confirms that the old turn cannot continue and reloads the same session in the same workspace. Otherwise, Regular Staff keeps the messages and explains the delay. If the agent confirms the end of the turn later, Regular Staff sends the waiting messages then, also after a forced stop or a restart of the home.
 
 Regular Staff saves who requested a turn cancellation and why before it acts. The record names the exact turn, the child when known, and the executor command when present. The home keeps the record and command outcome across restarts and machine journal compaction. The owner and Chief can read it with `panels conversation cancellations CONVERSATION_ID`. A waiting or delivered command is pending until the executor settles it. Older commands without attribution show an unknown origin and reason.
 
@@ -350,7 +354,7 @@ If an automatic notice from Regular Staff is refused again for the same reason a
 
 In an open conversation, text prompts and read receipts can use the [live socket](live-updates.md#the-live-socket). On web and desktop, ordinary chat keeps the draft until the browser saves the complete message. Then the message appears once and the box opens for the next draft. A failed save leaves the draft in place and sends nothing. A refusal before acceptance returns the message with the reason. If a newer draft exists, the refused message stays available for Edit. Queue sends to a busy agent wait in a tray on the top edge of the composer, one line each, with **Steer**, **Send now**, **Edit**, and **Remove** on the line when available. Each line names its files. Edit saves a copy with every file before it asks the server to withdraw the message. Only a receipt for that edit releases the copy to the composer, even after a reload. If delivery wins, the original enters the conversation once. Steer, Send now, and sends to an idle agent appear in the conversation at once with upload progress. Chat and Review leave normal delivery quiet. If delivery remains uncertain, both show **Not confirmed · It may have arrived**. **Send again** checks with home first. Regular Staff follows each message's outcome by its ID, which also covers a lost response. **Try Again** after a connection failure repeats the original submission, including its destination. **Edit** restores a confirmed failed draft. If the agent did not confirm receipt, Regular Staff avoids another handoff. A server restart restores acknowledged queued replies and retains their delivery modes and order.
 
-The web outbox keeps messages, drafts, edits and file bytes in IndexedDB for each home. Chat and Review use the same ledger per recipient. Only one tab can post to that recipient at a time. It reads the saved message after it gets the claim and keeps the claim until it saves the answer. Other tabs follow the answer. If the sending tab closes, the next one asks home about the original ID. Web Locks protect the claim. On plain HTTP an open IndexedDB connection protects it.
+The web outbox keeps messages, drafts, edits and file bytes in IndexedDB for each home. If the browser refuses to store a file, as a private Safari window does, the outbox stores its plain bytes and builds the file again after a reload. Chat and Review use the same ledger per recipient. Only one tab can post to that recipient at a time. It reads the saved message after it gets the claim and keeps the claim until it saves the answer. Other tabs follow the answer. If the sending tab closes, the next one asks home about the original ID. Web Locks protect the claim. On plain HTTP an open IndexedDB connection protects it.
 
 A window keeps its own draft. When it closes, one window can recover that draft. A page that returns with Back must claim its draft again. The first screen accepts typing while the outbox opens. New words take priority and the old draft stays available. If the page reloads before a save finishes, the tab keeps the last change in session storage.
 
@@ -382,7 +386,37 @@ The collapsed phone dock requests status only. The full conversation acquires tr
 
 ## Agent text
 
-Full shows each message between agents as a closed row. Select the row to open or close the message. Team shows the text below the label. On all clients, a line that Regular Staff writes starts closed, and a press opens or closes its text: decision notes, system messages, notices, safety checks, finished questions and permissions, failed turns, commands, tool output, and Worker briefs. The purpose of a key request stays visible while the request waits.
+**The rule of a chat.** A message between the User and the agent and a "Worked for" line stand as they are. Everything else is one closed line: an icon, a label and a few words. A press opens it into its card, and a second press closes it. Focus, Team and Full differ only in which lines they show, never in how a line starts. The rule holds in the chats of The Boss, Managers and Tickets.
+
+`items/ConversationItem.svelte` is that line on the web, in the Mac app and on a phone. It holds the closed start, the press and the memory, so a new kind of row gets them from it. An opened line stays open while the window lives, also when its row leaves the page. A line without a card of its own shows its words whole. A failure shows in the closed line, for example "Failed" or "Not delivered", and those words and the icon have the failure color. A line that waits for the User has the accent color and a ring, and its card holds the question or the form. The answer takes the mark away and closes the line. `web/tests/closed-lines.test.ts` draws each kind in each view and fails when a new kind has no entry.
+
+| Kind | Closed line | Card |
+|---|---|---|
+| Message from an agent | Message received, from whom | The message |
+| Message to an agent | Message sent, to whom, Failed | The message and the failure |
+| Message of an agent that did not arrive | Message, Not delivered, Not confirmed or Discarded | The message and the reason |
+| Text from Regular Staff or the memory | Regular Staff system, or how many pages the memory added | The text |
+| Decision on a proposal | Approved or Sent back, the stage, by whom | The note and its files |
+| Task brief | Task brief, its first line | The brief |
+| Task step that did not arrive | Not delivered, the reason | The details and Try again |
+| Text during the work | Working note, its first line | The text |
+| Text that is still being written, in Full | Writing, its first line, with a ring | The text as it grows |
+| Tool call | What it does, with a ring while it runs | The output |
+| Run of tool calls | The count and what failed | Its tool calls, each a closed line |
+| Subagent or background task | Its title, how it ended | Its steps, or its title |
+| Permission or question | Needs your permission, Needs your answer, or the answer | The command, the questions, the answers |
+| Key, sign-in or cloud setup | Needs a key, Needs a sign-in, Needs a setup, or the outcome | The reason and the form |
+| Permission for a service or a command | Needs your permission, or the outcome | The request and the answers |
+| Changed permission of a service | What changed | The details and Undo |
+| Filed or decided proposal | Proposed, Approved or Sent back, the Ticket | The proposal, or a link to the Ticket |
+| Created Ticket | Task created, or Task deleted, its title | A link to the Ticket |
+| Package | Package, its title | The package card |
+| Model change, notice, compaction, start of a turn | What happened | The words whole |
+| Blocked safety check | Safety check blocked, the tool | The reason |
+| Answer to a command | Command, its name | The answer |
+| Failed or stopped turn | This turn failed and the reason, or Stopped after its time | The words of the agent program and the next step |
+
+In Full, the last text of a turn is the reply to the User, so it is a message. The server knows this only when the turn ends. Until then the text is a line. A question that waits also stands above the message box, and that copy does not fold. The iPhone app does not follow this rule yet.
 
 An agent's words are read the way the agent laid them out, not as strict Markdown. A line that ends a sentence starts a new paragraph, and any other line keeps its own row. A numbered list keeps its first number, starts under a label whatever that number is, holds the bullets written right under an item, and ends at a line back at the margin. A link to a file in a Ticket's folder on disk, or to a Ticket's address, opens it in Regular Staff. A bare file path becomes a plain link in its line that opens the file, never a preview. A Ticket id becomes a link to its Ticket, and a link to a file on another computer reads as the file's name. A file or link alone on its line, and each picture, follows the rule for files in a message above. Text still arriving shows as it will once whole: in its final colour, with half-written bold, code, links and table rows held until they are complete, and a last line that can become a card or a picture held until its line ends. In Full, a message to the owner keeps its full colour, and only the agent's other words step back as narration. A person's own messages, pages and artifacts keep strict Markdown. Copy gives the words as the agent wrote them. Chat text stays on the app's type scale. Words read in the app's body tone on the web and the iPhone, headings take one size a step brighter, and code takes the code size. On the iPhone, headings are one point over the words, code is a step under them, and turn, tool and status lines are footnote size.
 
@@ -416,7 +450,7 @@ An executor agent can keep its process, turn, open asks and capability across a 
 
 A Claude start on a machine that times out during initialization can recover before the waiting message is delivered. The [executor](executor.md#commands-and-output) keeps the message in order and only replaces a child after proving cleanup. This does not retry a message that may have reached an agent.
 
-An agent can start a background task, such as a long test run, that outlives its turn. Regular Staff records task starts and ends in history, and the conversation draws each task as one row that runs and then completes. The work clock runs from the start of the turn through the last task. The server matches each task to its original turn and supplies the start and total in conversation status. A new turn has its own clock. A live task keeps the child active. Stop and the composer still follow the turn alone.
+An agent can start a background task, such as a long test run or a [sub-agent of Regular Staff](subagents.md), that outlives its turn. Regular Staff records task starts and ends in history, and the conversation draws each task as one row that runs and then completes. The work clock runs from the start of the turn through the last task. The server matches each task to its original turn and supplies the start and total in conversation status. A new turn has its own clock. A live task keeps the child active. Stop and the composer still follow the turn alone.
 
 For a Claude background subagent, Focus and Full show one Subagent row. Claude links the Agent call to a specific task run in `task_started`. A list alone cannot open a subagent run. The tool result confirms launch. The completion notice ends that run and lets Claude reply. If the notice never arrives, removal from Claude’s live list ends the run. If Claude identifies a parent subagent, its card holds the task and its outcome on iPhone and desktop. A reply starts a turn without a second status line. Tasks without a known parent keep their own rows. Regular Staff never pairs tasks by description.
 

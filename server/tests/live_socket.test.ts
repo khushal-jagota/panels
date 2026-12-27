@@ -1,3 +1,4 @@
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { HomeCatalogRelay } from '../executor/catalog_relay.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { BackendPickerResources } from '../conversation/snapshot/resource_versions.ts';
@@ -105,7 +106,14 @@ beforeEach(async () => {
   registerArea(
     app,
     { prefix: '/api/navigation/view', routes: navigation.routes },
-    { database, config, clock, signalAuthority: producer, live_subscriptions: subscriptions },
+    {
+      database,
+      config,
+      clock,
+      changes,
+      signalAuthority: producer,
+      live_subscriptions: subscriptions,
+    },
   );
   await app.ready();
   await navigation.start();
@@ -332,7 +340,11 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   });
   const key = parse_backend_instance_id('letta');
   const runtime = create_backend_runtime({ database: cards, config, now: () => new Date() });
-  const resources = new BackendPickerResources({ ...runtime, backend_ids: [key] });
+  const resources = new BackendPickerResources({
+    ...runtime,
+    backend_ids: [key],
+    machine_catalog: () => relay,
+  });
   const saved = () =>
     cards.read((sql) =>
       resources.capture(sql, {} as FastifyRequest, '/api/conversation/backends')!,
@@ -366,10 +378,18 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
       withdraw_waiting: vi.fn(),
     },
   );
-  await relay.snapshot(key, { account_id: key });
+  const reading = relay.snapshot(key, { account_id: key });
+  const pending = saved();
+  await reading;
   const good = saved();
+  expect(pending.revision).not.toBe(good.revision);
   const body = async (resource: typeof good) =>
     JSON.parse(JSON.stringify(await resource.read())).backends[0];
+  expect((await body(pending)).readiness).toMatchObject({
+    selectable: false,
+    reason: 'Loading models…',
+    models: { loading: true },
+  });
   const initial = await body(good);
   expect(initial.readiness).toMatchObject({
     selectable: true,
@@ -378,7 +398,11 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   });
   expect(initial.readiness.models.last_good_at).toBeTruthy();
   observing = true;
-  await relay.snapshot(key, { account_id: key, refresh: true });
+  const refreshing = relay.snapshot(key, { account_id: key, refresh: true });
+  const visible = await body(saved());
+  expect(visible.available_models).toEqual(initial.available_models);
+  expect(visible.readiness).toEqual(initial.readiness);
+  await refreshing;
   expect(await client.next(3)).toMatchObject({ seq: 4, sub: null, kind: 'change' });
   observing = false;
   const updated = saved();
@@ -391,6 +415,41 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
     last_good_at: initial.readiness.models.last_good_at,
   });
   expect(wait_result).toHaveBeenCalledTimes(2);
+
+  // A background read must leave the usable list and its last failure visible.
+  const advertise = (drivers: string[]) =>
+    cards.write((tx) => {
+      seed_machine_lease(tx, HOME_MACHINE_ID);
+      tx.run(
+        "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.driver_kinds',json(?)) WHERE machine_id=?",
+        [JSON.stringify(drivers), HOME_MACHINE_ID],
+      );
+    });
+  advertise(['letta']);
+  const held = Promise.withResolvers<null>();
+  wait_result.mockReturnValueOnce(held.promise);
+  relay.connected();
+  await vi.waitFor(() => expect(wait_result).toHaveBeenCalledTimes(3));
+  expect(relay.reading(key, key)).toBe(true);
+  const during = await body(saved());
+  expect(during.available_models).toEqual(initial.available_models);
+  expect(during.readiness).toEqual(stale.readiness);
+  expect(during.refresh_failure).toEqual(stale.refresh_failure);
+
+  // With the first program blocked, Refresh must reach the fourth immediately.
+  advertise(['codex', 'claude', 'opencode', 'letta']);
+  const slow = Promise.withResolvers<null>();
+  wait_result.mockReturnValueOnce(slow.promise);
+  relay.connected();
+  held.resolve(null);
+  await vi.waitFor(() => expect(wait_result).toHaveBeenCalledTimes(4));
+  const first = parse_backend_instance_id('codex');
+  await relay.snapshot(key, { account_id: key, refresh: true });
+  expect(relay.reading(first, first)).toBe(true);
+  expect(wait_result).toHaveBeenCalledTimes(5);
+  slow.resolve(null);
+  // Only the two programs in between still need a read.
+  await vi.waitFor(() => expect(wait_result).toHaveBeenCalledTimes(7));
   await relay.stop({ deadline: performance.now() / 1000 + 5 });
 
   client.socket.close();
@@ -524,8 +583,42 @@ test('a scope change on an open navigation subscription answers with a rescope, 
   expect(repeat).toMatchObject({ windows: [], upserts: [] });
   expect(repeat.window_order).toHaveLength(1);
 
-  const blocker = create(database, { title: 'Blocker' });
+  // A revision that changes nothing in this view waits for the next patch or for the heartbeat.
+  let read = 3;
   const free = create(database, { title: 'Free' });
+  const edit = async (title: string) => {
+    const change = { edit: { title }, principal: OWNER, now, title_max_chars: 200 };
+    database.write((tx) => apply(tx, 'edit', free.id, change));
+    changes.emit();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return database.read((sql) =>
+      String(sql.get<{ revision: number }>('SELECT revision FROM navigation_meta')!.revision),
+    );
+  };
+  const revision = await edit('First');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15_000);
+  changes.emit();
+  while ((await client.next(++read)).kind === 'change');
+  expect(await client.next(read)).toMatchObject({
+    kind: 'checkpoint',
+    data: { coverage: { revision } },
+  });
+  await edit('Second');
+  database.write((tx) => {
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    );
+    create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) });
+  });
+  changes.emit();
+  while ((await client.next(++read)).kind === 'change');
+  clock.mockRestore();
+  expect(await client.next(read)).toMatchObject({
+    kind: 'patch',
+    data: { previous_coverage: { revision } },
+  });
+
+  const blocker = create(database, { title: 'Blocker' });
   // 520 more Tickets go past the 512 records of a page read.
   database.write((tx) => {
     for (const table of ['records', 'view_index', 'view_memberships']) {
@@ -545,7 +638,6 @@ test('a scope change on an open navigation subscription answers with a rescope, 
     upserts: Array<{ kind: string; id: string; value: { group?: string } }>;
     windows: CurrentViewSnapshot['content']['windows'];
   };
-  let read = 3;
   let scope = 3;
   /** The next frame of the asked scope that holds rows, past change signals and checkpoints. */
   const rows = async (): Promise<Rows> => {

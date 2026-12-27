@@ -219,6 +219,13 @@
         }
       }
       refreshError = result.error;
+      // This page reads update information outside the live model picker.
+      while (!closed && !refreshError && snapshots.some(card => card.readiness.models.loading || card.accounts?.some(account => account.readiness.models.loading))) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        if (!closed) show(await readBackends(false, machineId));
+      }
+    } catch (problem) {
+      refreshError = problem instanceof Error ? problem.message : "The request did not succeed.";
     } finally {
       refreshing = false;
     }
@@ -348,7 +355,7 @@
           {#snippet description()}
             {@const logins = loginLine(backend)}
             {#if backend.first}<div><LinkedText text={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} standalone /></div>{/if}
-            {#if backend.first && snapshot?.installed === false && !updating[backend.key]}
+            {#if backend.first && snapshot?.installed === false && !snapshot.readiness.models.loading && !updating[backend.key]}
               {@const note = snapshot.install_note ?? (backendCanBeInstalled(snapshot) ? null : snapshot.diagnoses[0])}
               {#if snapshot.install_failure}<div data-backend-install-failure={backend.key}>The last install failed. {snapshot.install_failure}</div>{/if}
               {#if note}
@@ -366,7 +373,7 @@
             {#if snapshot?.refresh_failure && !refreshing}
               <div role="status" data-backend-card-failure={backend.id}>{cardFailureSentence(nameOf(backend), machineName, snapshot.read_at)}</div>
             {/if}
-            {#if !snapshot?.refresh_failure && !refreshing}
+            {#if !snapshot?.refresh_failure && (!refreshing || !backend.first && snapshot?.readiness.models.loading)}
               {#if snapshot?.readiness.login.reason}<div class="backend-note" role="status">{@render withCommands(readWarning(snapshot.readiness.login) ?? "")}</div>{/if}
               {#if snapshot?.readiness.models.reason}<div role="status">{readWarning(snapshot.readiness.models)}</div>{/if}
             {/if}

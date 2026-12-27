@@ -2,27 +2,57 @@
 
 ## Choose checks for the release pull request
 
-Review the risks of every pull request since the last release.
-Put one plain line in the description of the pull request into `main`.
-Give the reasons on separate lines.
+Compare the last published source commit with the exact candidate. The command includes both ends of a rename.
 
-```text
-Release checks: linux-upgrade, mac-upgrade, server-suite
-The installer changes stored data on both platforms.
+```sh
+python3 server/environments/release/testing/release_risks.py LAST_RELEASE PIN
 ```
 
-Choose only the checks that address those risks.
+The draft gives one `Release checks:` line and four questions. It names the first changed file behind each suggestion. Read the changes, correct the line and reasons, then paste them into the description of the pull request to `main`. A path can miss a change in behavior or suggest a check for an unrelated edit.
 
-- For changes to installs, updates, packages or stored data, select `linux-upgrade` or `mac-upgrade` for each affected platform.
-- For a new home and second machine on both platforms, select `first-install`.
-- For a clean Apple Silicon join and launcher transition, select `mac-join`.
-- For a rehearsal of the signature change on a disposable Mac package, select `mac-signature`.
-- For older machines on both platforms, select `machine-compatibility`.
-- For the full server or web suite, select `server-suite` or `web-suite` respectively.
+- For an install, update, package or stored data change, keep `linux-upgrade` or `mac-upgrade` for each affected system.
+- For fresh setup and a second machine, use `first-install`. Use `mac-join` for a clean Apple Silicon join or launcher transition and `mac-signature` for a change to the Mac runtime package or signing.
+- For older machine messages, recovery or the minimum version, use `machine-compatibility` on both systems.
+- For changed shared inputs or missing proof on the candidate, include the affected `server-suite` or `web-suite`. If an existing pass covers the same inputs, remove the repeat.
 
 If no extra check applies, use `Release checks: none`.
 A missing, repeated or unknown choice blocks qualification. An edit to the description starts a new run.
 For a manual rehearsal, enter the same list or `none` in the workflow input.
+
+## Retry an interrupted release check
+
+For a confirmed runner or checkout interruption on the current release pull request, use **Re-run failed jobs** in the original run. For a single interrupted job, use `gh run rerun RUN_ID --job JOB_ID` with its numeric job ID. GitHub keeps successful outputs and runs dependents again. Check the original cause before a retry. Investigate test failures.
+
+If a package has expired, retry its build so every dependent check gets the new package. A different head, merge tree or check selection needs fresh qualification. Never retry publication to fix first-install files.
+
+## Check upgrades on staging
+
+**Check staging upgrades** runs once alongside the builds. It tests staging with the candidate added to the released database formats. Read the result in the run summary. A failure does not block publication. If the check fails, fix the upgrade on staging before refreshing the history.
+
+After publication, refresh the pinned history for pull requests in a separate change to staging. Staging pushes and scheduled checks already read the latest history.
+
+```sh
+git fetch origin main
+git rev-parse origin/main > server/environments/updates/installer/testing/release_history.txt
+```
+
+## Check the selected release
+
+From a checkout with the selected commit, use the same receipt check as the publisher.
+Each command reads GitHub without changing it. Stop if it fails.
+
+1. When GitHub has prepared the test merge, save the candidate. Use the pull request number and the full SHA selected for release.
+2. After qualification succeeds, keep the resulting receipt with the review. It includes the head, test merge, checks, run, attempt and exact packages.
+3. After approval, use the approved file. The last command prints the head for `--match-head-commit` only if the approved receipt still matches. Wait for all required checks before merging.
+
+```sh
+check=server/environments/release/testing/check_promotion.py
+python3 "$check" pin NUMBER FULL_SHA > candidate.json
+python3 "$check" ready candidate.json > review.json
+python3 "$check" verify review.json
+```
+
+On main the publisher matches the merged tree, checks each ZIP against its own record and verifies the uploaded hashes before making the release public. No extra download is needed for routine releases.
 
 ## Withdraw a release
 
@@ -96,7 +126,7 @@ Create a mode-0700 .release-checks folder in the checkout. In a private Linux ne
 - `live_updater_paths.py` lists the paths that live's update, lifecycle and Mac runtime code names, and reports which are absent from the candidate tree. Name each absent path. Build outputs and runtime state are expected.
 - `sidecar_open.mjs` opens a copy of the metrics sidecar with a checkout's `Store`.
 - `desktop_compare.py` compares a tested and a published signed desktop ZIP. Only `package.json` (the version) may differ inside `app.asar`.
-- `verify_publication_assets.py` compares the permanent release ZIPs with audited Actions digests, the installed upgrade inputs, and the Darwin signing transition. It reads downloaded files and makes no GitHub changes. Run it with the release proof directory and an output JSON path.
+- For a separate investigation, `verify_publication_assets.py` compares the permanent release ZIPs with audited Actions digests, the selected installed upgrade inputs, and the Darwin signing transition. It reads downloaded files and makes no GitHub changes. Run it with the release proof directory and an output JSON path.
 - `claude_mcp_launch_check.mjs` launches Claude once. It uses the installed Claude default unless `MODEL` specifies a choice. With `MCP=1`, it also reports the status of the historical `panels mcp` command. The current CLI lacks that command, so check the Claude answer separately.
 - `bc` is not on VPS 1. Time with Python.
 

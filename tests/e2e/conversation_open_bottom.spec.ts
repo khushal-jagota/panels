@@ -426,14 +426,16 @@ test('image and live replies open at the bottom on their first frame', async ({ 
       events: [{ kind: 'AgentMessageDelta', text_delta: `Live output part ${part}. ` + 'The answer is still being written into the thread. '.repeat(4) + '\n\n' }],
     });
   }
-  await expect(watcher.locator('[data-conversation-row="streaming"]')).toContainText('Live output part 6', { timeout: WAIT_MS });
+  const written = watcher.locator('[data-conversation-row="streaming"]');
+  await written.locator('button.cv-item-row').click({ timeout: WAIT_MS });
+  await expect(written).toContainText('Live output part 6', { timeout: WAIT_MS });
   await watcher.close();
   const errors = testInfo.errors.length;
   const page = await openScreen(full, server, `#/workspace/${live.id}`, ticketScreen(live.id));
   await dockReady(page);
   const state = await measure(page, () => expand(page));
   await expectOpenAtBottom(testInfo, 'full-live-output', state);
-  await expect.soft(page.locator('[data-conversation-row="streaming"]'), 'full-live-output: the live output is drawn').toContainText('Live output part 6');
+  await expect.soft(page.locator('[data-conversation-row="streaming"]'), 'full-live-output: the live output is one closed line').toContainText('Live output part 1');
   await captureIfFailed(page, testInfo, errors, 'full-live-output');
   await page.close();
 });

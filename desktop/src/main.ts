@@ -57,6 +57,7 @@ import { eraseThisMac, homeRemovedThisMac } from './device_removal';
 import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersServer, serverAddress, serverScope } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady, type EarlyWindow } from './window_activation';
+import { neverHadAddress, noteFirstStart } from './first_start';
 import { claimLinuxDataFolder } from './single_instance';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
@@ -87,6 +88,7 @@ if (packagedMac) app.setPath('userData', join(app.getPath('appData'), 'Panels'))
 
 // Tests give each run its own data folder, so runs share no stored address or window place.
 if (process.env.PANELS_DESKTOP_USER_DATA) app.setPath('userData', process.env.PANELS_DESKTOP_USER_DATA);
+if (process.platform === 'darwin') noteFirstStart();
 
 // The lock and the confirmation belong to the same user data directory.
 // Direct launches can bypass macOS's normal single-instance behavior.
@@ -566,6 +568,7 @@ const serverChangeHost: ServerChangeHost = {
   changed: (followed) => {
     // The app has a home now. A later server is a new search.
     newServer.end();
+    void thisMac.dropEarlyDownload();
     // An open question is about the home that was here before.
     question.close();
     selectFailureLog(followed);
@@ -843,6 +846,7 @@ function answerBridgeCalls(): void {
     if (updateRun.current()) throw new Error('Finish the update before setting up a server.');
     // An error must not quote what arrived, because it can hold the password.
     if (typeof start?.address !== 'string' || typeof start.password !== 'string') throw new Error('Setup needs an address.');
+    void thisMac.dropEarlyDownload();
     const run = serverSetup.start({ address: start.address.trim(), password: start.password, acceptedKey: start.acceptedKey })
       .finally(() => { Menu.setApplicationMenu(applicationMenu()); });
     Menu.setApplicationMenu(applicationMenu());
@@ -917,6 +921,7 @@ function answerBridgeCalls(): void {
     if (!fromAddressPage(event)) throw new Error('Only the address page can change the server address.');
     if (updateRun.current()) throw new Error('Finish the update before changing servers.');
     if (typeof typed !== 'string') throw new Error('The address must be text.');
+    void thisMac.dropEarlyDownload();
     const result = await switchServer(typed, serverChangeHost, continueSharing === true);
     if (result.ok && askThisMac === true && !isLoopbackAddress(result.address) && await question.ask(result.address, false))
       return { ...result, asksThisMac: true };
@@ -1111,7 +1116,10 @@ const started = app.whenReady().then(async () => {
     return first;
   }, linux ? earlyWindow : undefined);
   startingFirstWindow = false;
-  void removeSetupLeftovers();
+  void removeSetupLeftovers().then(() => {
+    // Without an address, the window shows setup.
+    if (serverAddress() === null && neverHadAddress()) return thisMac.startEarlyDownload();
+  });
   screenInterval = setInterval(() => {
     if (!modal) void screens.check();
     checkConfirmedUpdate();
@@ -1151,3 +1159,6 @@ app.on('before-quit', (event) => {
   screens?.stop();
   shellUpdates?.stop();
 });
+
+// Not in before-quit: another part can still stop the quit there.
+app.on('will-quit', () => thisMac.leaveEarlyDownload());

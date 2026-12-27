@@ -1,7 +1,8 @@
 import type { ReadInput, ReadName } from './reads.ts';
 
-/** A long read never takes the place of a short one: each kind has its own reader. */
-export type ReadLane = 'short' | 'long';
+/** Each lane has one reader and runs one read at a time, so a long search never delays a short list
+ * or a conversation that opens. Each reader costs memory, also when it is idle. */
+export type ReadLane = 'short' | 'conversation' | 'long';
 export interface ReadJob<Name extends ReadName = ReadName> {
   name: Name;
   input: ReadInput<Name>;

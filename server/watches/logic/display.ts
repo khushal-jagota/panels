@@ -1,5 +1,5 @@
 /** The words of a script row. The web page and the command line show the same ones. */
-import { when } from '../../schedules/logic/display.ts';
+import { cadence, when } from '../../schedules/logic/display.ts';
 import type { ServiceReads, WatchSummary } from '../contracts.ts';
 
 const AGENT = { chief: 'The Boss', manager: 'the Manager', ticket: 'the Worker' } as const;
@@ -18,8 +18,8 @@ export function every(seconds: number): string {
 }
 function news_text(row: WatchSummary, time: string): string {
   const agent = AGENT[row.owner];
-  if (row.news === 'ticket') return `Started a task ${time}.`;
-  if (row.news === 'held') return `Told ${agent} ${time}, because the last task is still open.`;
+  if (row.news === 'ticket') return `Started a Worker ${time}.`;
+  if (row.news === 'held') return `Told ${agent} ${time}, because the last Worker is still open.`;
   return `Woke ${agent} ${time}.`;
 }
 export function describe(row: WatchSummary, now: number, zone: string): string {
@@ -27,16 +27,22 @@ export function describe(row: WatchSummary, now: number, zone: string): string {
     const text = moment(time, now, zone);
     return text.includes(' at ') ? text : 'at ' + text;
   };
-  const parts = [start([...row.services, every(row.every_seconds)].join(', ')) + '.'];
-  if (!row.on) {
+  const timing = row.timing;
+  const frequency = !timing
+    ? every(row.every_seconds)
+    : ('once' in timing.repeat ? timing.repeat.once + ' at ' + timing.times[0] : cadence(timing)) +
+      ', ' +
+      timing.zone;
+  const parts = [start([...row.services, frequency].join(', ')) + '.'];
+  if (row.completed_at != null) parts.push('Done.');
+  else if (!row.on) {
     if (row.off_by === null) parts.push('Not on yet.');
     else
       parts.push(
         `Off since ${moment(row.off_at!, now, zone)}, by ${row.off_by === 'owner' ? 'you' : AGENT[row.owner]}.`,
       );
-    return parts.join(' ');
   }
-  if (row.waits_until !== null && row.waits_until > now)
+  if (row.on && row.waits_until !== null && row.waits_until > now)
     parts.push(
       `Waits until ${moment(row.waits_until, now, zone)}, because the service asked for it.`,
     );
@@ -46,14 +52,15 @@ export function describe(row: WatchSummary, now: number, zone: string): string {
         ? 'No good look yet.'
         : `Last good look ${moment(row.last_good_at, now, zone)}.`,
     );
-  else if (row.last_good_at === null) parts.push('First look comes soon.');
-  else if (row.news_at !== row.last_good_at)
+  else if (row.last_good_at === null) {
+    if (row.on) parts.push('First look comes soon.');
+  } else if (row.news_at !== row.last_good_at)
     parts.push(`Last look ${moment(row.last_good_at, now, zone)}, nothing new.`);
   if (row.news_at !== null) parts.push(news_text(row, at(row.news_at)));
   return parts.join(' ');
 }
 export function describe_fault(row: WatchSummary, now: number, zone: string): string | null {
-  if (!row.on || !row.broken) return null;
+  if (!row.broken) return null;
   const { since, reason, told_at } = row.broken;
   return (
     `Broken since ${moment(since, now, zone)}. ${reason}` +
@@ -61,6 +68,28 @@ export function describe_fault(row: WatchSummary, now: number, zone: string): st
       ? ''
       : ` ${start(AGENT[row.owner])} was told at ${moment(told_at, now, zone).replace(' at ', ', ')}.`)
   );
+}
+export function describe_usage(
+  row: Pick<WatchSummary, 'usage'> & { last_at?: number | null },
+): string | null {
+  const usage = row.usage;
+  if (!usage) return row.last_at == null ? null : 'Price unknown';
+  if (!usage.calls) return 'No model call · 0¢';
+  const cents = usage.cost_usd === null ? null : usage.cost_usd * 100;
+  const price =
+    cents === null
+      ? 'Price unknown'
+      : cents > 0 && cents < 0.001
+        ? '<0.001¢'
+        : '~' + Number(cents.toFixed(3)) + '¢';
+  return [
+    usage.calls === 1 ? '1 call' : usage.calls + ' calls',
+    usage.models.join(', '),
+    usage.account ?? 'Home account',
+    price,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 export function describe_reads({ per_minute, per_hour }: ServiceReads): string {
   return `At most ${per_minute} a minute, ${per_hour} an hour`;

@@ -1,3 +1,8 @@
+import {
+  before_model_read,
+  finish_model_read,
+  PreviousReading,
+} from '../../../drivers/hermes_agent/background_process.ts';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import {
   chmodSync,
@@ -339,6 +344,26 @@ async function a_process_that_holds_the_login() {
         index === 0 ? 'trap "" TERM; ' : '',
       ),
     );
+  // A refused stop after a successful list must not start another helper on each refresh.
+  const account = join(m.root, 'reading');
+  const start = vi.fn(async () => process_in(account));
+  async function read() {
+    await before_model_read(account);
+    const helper = await start();
+    await expect(
+      finish_model_read(account, account, async () => {
+        throw new Error('refused');
+      }),
+    ).rejects.toThrow('refused');
+    return helper;
+  }
+  const helper = await read();
+  await expect(read()).rejects.toBeInstanceOf(PreviousReading);
+  await expect(read()).rejects.toBeInstanceOf(PreviousReading);
+  expect(start).toHaveBeenCalledOnce();
+  helper.kill('SIGTERM');
+  await once(helper, 'exit');
+  await before_model_read(account);
   const ended = () => processes.map(({ signalCode }) => signalCode);
   // A conversation has a home and a process of its own. The person has the one of the first account.
   const chat = join(at[0]!, 'regular-staff-chats/t_one/chat');

@@ -1,7 +1,7 @@
 ---
 description: Get a whole staff in one app. Agents find the work, do it, check each other and learn how you like it, on your Mac and in the cloud.
 ---
-With Regular Staff, you get a whole staff in one app. AI agents find the work, do it, check each other and learn how you like it. You say what matters, and come in where your taste or your decision counts.
+With Regular Staff, you get more done by more agents, and you do less yourself. It is a whole staff in one app: AI agents find the work, do it, check each other and learn how you like it. You say what matters, and come in where your taste or your decision counts.
 
 An assistant helps you with your list. But you still write the list, look at each result and start the next thing. That is the part that a staff takes off you.
 
