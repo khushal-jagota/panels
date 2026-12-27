@@ -45,6 +45,8 @@ import {
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
 import { insert_cloud_computer, tasks_on } from '../cloud/data.ts';
+import type { Database } from '../core/database/contracts.ts';
+import type { ConnectionOperations } from '../connections/service.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { loadConfig } from '../core/config.ts';
@@ -218,6 +220,9 @@ test('an action reaches the service only as the permissions of its account say',
   expect(connector.calls).toEqual(['list_notes', 'add_note']);
   expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('invented.add_note');
   expect(JSON.stringify(sent.mock.calls)).not.toContain(KEY);
+
+  disconnect_names_a_machine_that_is_away(f.database, operations);
+  expect((await call('GET', '')).json().accounts[0].disconnect_note).toBeNull();
 
   // A sub-agent asks in the chat of its agent. One answer never counts for both.
   const asking = 'connections-conversation';
@@ -1112,6 +1117,72 @@ test('a watch script asks once, with the account that it uses', async () => {
   await approvals.settle();
   expect(shown()).toEqual([1, 0]);
 });
+
+// Risk: the User disconnects a key, and does not hear that a lost computer can go on with it.
+function disconnect_names_a_machine_that_is_away(
+  database: Database,
+  { accounts, copies }: ConnectionOperations,
+): void {
+  const DAY = 24 * 60 * 60_000;
+  const NOW = 100_000;
+  const mac =
+    'Mac 1 is away. Its agents can use this account until it is back, for seven days at most.';
+  const key = accounts.list()[0]!.account_id;
+  const run = (text: string, ...values: (string | number)[]) =>
+    database.write((tx) => tx.run(text, values));
+  const add = (id: string, service: string, person: string) =>
+    run(
+      `INSERT INTO connection_accounts(account_id,service,service_name,connector_service,connector_id,provider_account_id,auth_type,permission,state,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,'oauth2','none','active',0,0)`,
+      ...[id, service, service, service, id, person],
+    );
+  const copy = (machine: string, account_id: string) =>
+    run("INSERT INTO connection_copies VALUES(?,?,'any',NULL,0)", machine, account_id);
+  const last_contact = (at_ms: number) =>
+    run('UPDATE machine_presence SET last_contact_at_ms=?,last_lease_at_ms=?', at_ms, at_ms);
+  const notes = () =>
+    Object.fromEntries(
+      copies
+        .with_disconnect_notes(accounts.list())
+        .map(({ account_id, disconnect_note }) => [account_id, disconnect_note]),
+    );
+  for (const [id, name] of [
+    ['far', 'Mac 1'],
+    ['far_too', 'Studio'],
+  ] as const) {
+    run(
+      "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES(?,?,'server','cyan',0)",
+      id,
+      name,
+    );
+    run('INSERT INTO machine_presence(machine_id) VALUES(?)', id);
+  }
+  // Google ends a sign-in at once. Nobody can end a sign-in of Airtable, or a key.
+  add('google', 'gmail', 'mira');
+  add('airtable', 'airtable', 'mira of Airtable');
+  for (const id of [key, 'google', 'airtable']) copy('far', id);
+  last_contact(NOW - DAY);
+  expect(notes()).toEqual({ [key]: mac, google: null, airtable: mac });
+  for (const without of [NOW, NOW - 8 * DAY]) {
+    last_contact(without);
+    expect(notes()).toEqual({ [key]: null, google: null, airtable: null });
+  }
+  // A login at Google stays while another account is the same person.
+  last_contact(NOW - DAY);
+  add('drive', 'googledrive', 'mira');
+  copy('far', 'drive');
+  copy('far_too', 'google');
+  expect(notes()).toMatchObject({
+    google: expect.stringMatching(/^Mac 1 and Studio are away/),
+    drive: mac,
+  });
+  copy('far_too', key);
+  expect(notes()[key]).toBe(
+    'Mac 1 and Studio are away. Their agents can use this account until they are back, for seven days at most.',
+  );
+  run("DELETE FROM connection_accounts WHERE service IN ('gmail','airtable','googledrive')");
+  run("DELETE FROM connection_copies WHERE machine_id IN ('far','far_too')");
+}
 
 // Risk: a person copies an address that the page of the service refuses, and is stuck there.
 function setup_addresses_are_taken(): void {

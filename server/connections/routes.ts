@@ -94,11 +94,13 @@ export function createConnectionRoutes(
       };
     };
 
-    app.get('/connections', async (request) => ({
-      accounts: active().accounts.list(),
-      cloud_accounts:
-        services.identity(request).principal.kind === 'owner' ? active().accounts.cloud() : [],
-    }));
+    app.get('/connections', async (request) => {
+      const { accounts, copies } = active();
+      const listed = accounts.list();
+      return services.identity(request).principal.kind === 'owner'
+        ? { accounts: copies.with_disconnect_notes(listed), cloud_accounts: accounts.cloud() }
+        : { accounts: listed, cloud_accounts: [] };
+    });
     app.get('/connections/dangerous-mode', () => active().permissions.dangerous_mode());
     app.put('/connections/dangerous-mode', async (request) => {
       require_owner(request, 'Only the User can change Dangerous mode for connections.');
