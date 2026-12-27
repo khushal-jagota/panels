@@ -3,7 +3,7 @@ import { holdDatabaseSnapshot } from '../../../core/database/index.ts';
 import { join } from 'node:path';
 import { is_staged_copy, stage_database_copy } from '../../backup/capture.ts';
 import { stage_matches } from '../../backup/stopped_check.ts';
-import { require_snapshot_space } from './snapshot_space.ts';
+import { require_snapshot_space, SnapshotSpaceShortage } from './snapshot_space.ts';
 import { is_object } from '../codec.ts';
 import { release_update_marker, with_installer_lock } from '../../write_admission.ts';
 import { forget_served_folder_moves } from './folder_moves.ts';
@@ -274,7 +274,9 @@ async function install_locked(
       record.record(
         'failed',
         'failed',
-        'The rollback copy could not be prepared. Nothing changed. Check free disk space and press Update again.',
+        error instanceof SnapshotSpaceShortage
+          ? error.message
+          : 'The rollback copy could not be prepared. Nothing changed. Check free disk space and press Update again.',
       );
       release_update_marker(request.data_directory, request.attempt_id);
       return 1;

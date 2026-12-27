@@ -416,7 +416,7 @@ export class UpdateService {
         )
           return null;
         await remove_staged_copies(backup_directory);
-        await require_snapshot_space(database, backup_directory, { reserve_for_install: true });
+        await require_snapshot_space(database, backup_directory);
         return installer.stage_snapshot(database, backup_directory);
       })
       .catch((error: unknown) => {
@@ -748,6 +748,7 @@ export class UpdateService {
           try {
             await require_snapshot_space(this.options.database, this.options.backup_directory, {
               beside,
+              staged: staged_snapshot !== null,
             });
           } catch (error) {
             if (!(error instanceof SnapshotSpaceShortage) || !staged_snapshot) throw error;
@@ -763,7 +764,7 @@ export class UpdateService {
             attempt_id,
             states('preparing'),
             error instanceof SnapshotSpaceShortage
-              ? 'The backup directory has no room for the database snapshot, so nothing changed. Free some space, then try again.'
+              ? error.message
               : 'Regular Staff could not measure the space for the database snapshot, so nothing changed. The server log has the details.',
             error,
           );

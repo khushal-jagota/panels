@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import BetterSqlite3 from 'better-sqlite3';
 import {
   closeSync,
@@ -17,7 +19,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { it } from 'vitest';
+import { it, vi } from 'vitest';
 import {
   applySchemaSteps,
   createDatabase,
@@ -304,6 +306,32 @@ it('a failed snapshot leaves the app unchanged and starts it again', async () =>
   const { root, request, attempt } = installation('panels-snapshot-failure-', null);
   try {
     createDatabaseFromSeed(request.database, BASELINE_SEED, () => {}).close();
+    // The space can shrink after the press. The installer looks again while the home still runs.
+    attempt(null, true);
+    const never = async () => assert.fail('too little space changes nothing');
+    const low = vi
+      .spyOn(fs, 'statfs')
+      .mockImplementation((async () => ({ bsize: 4096n, bavail: 100n })) as never);
+    syncBuiltinESMExports();
+    try {
+      const effects = { service: never, capture: never, snapshot: never, schema_steps: never };
+      assert.equal(
+        await install(
+          request,
+          { ...effects, verify_snapshot: never, restore: never, healthy: never },
+          { stderr() {} },
+          new AbortController().signal,
+        ),
+        1,
+      );
+    } finally {
+      low.mockRestore();
+      syncBuiltinESMExports();
+    }
+    assert.match(record(root).detail, /way back.*GB more, so nothing changed/);
+    const marker = join(root, 'data/update-barrier.json');
+    assert.equal(existsSync(marker), false, 'the home accepts messages again');
+    new WriteAdmission(marker).freeze(request.attempt_id);
     for (const gap of [false, true]) {
       attempt(null, true);
       let staged: string | undefined;

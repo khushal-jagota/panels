@@ -12,6 +12,8 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import BetterSqlite3 from 'better-sqlite3';
 import { PYTHON_BASELINE_SEED } from '../core/database/schema_steps/baseline.ts';
 import { tmpdir } from 'node:os';
@@ -1001,6 +1003,24 @@ test('an accepted queued send drains even when worker readiness polling is disab
     expect(first.fate).toBe('accepted');
     await owned.delivered('first queued-update turn');
     const press = () => owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
+    // Too little space for the way back stops the update before the home stops. Work goes on.
+    const low = vi
+      .spyOn(fs, 'statfs')
+      .mockImplementation((async () => ({ bsize: 4096n, bavail: 100n })) as never);
+    syncBuiltinESMExports();
+    try {
+      expect((await press()).status).toBe(200);
+      await vi.waitFor(async () =>
+        expect(await owned.status()).toMatchObject({
+          writes_admitted: true,
+          attempt: { state: 'failed', detail: expect.stringMatching(/way back.*nothing changed/) },
+        }),
+      );
+    } finally {
+      low.mockRestore();
+      syncBuiltinESMExports();
+    }
+    expect(copies).toBe(1);
     const installed = await press();
     expect(installed.status).toBe(200);
     await reached(copying.promise, 'replacing the stale advance copy');
