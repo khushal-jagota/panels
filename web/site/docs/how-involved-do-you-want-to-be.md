@@ -1,7 +1,7 @@
 ---
 description: Choose how much of each change comes to you, from every step to only the big questions.
 ---
-You choose how much of each change comes to you, in one sentence. Look closely at the work you care about, let the rest go on without you, and choose again on any day.
+You choose how much of each change comes to you, in one sentence. Look closely at what you care about, and choose again on any day.
 
 Here are four ways to work, with changes to a web shop as the example.
 
@@ -65,7 +65,7 @@ Small repairs no longer come to you. A wrong date on an invoice is found, repair
 
 One change still comes. To repair a discount code, somebody must choose if old orders get the lower price too. That is about your money and your customers, so your Manager moves the review to you.
 
-If it brings you too much or too little, say so: "Prices always come to me. Texts do not."
+To see more or less, say so: "Prices always come to me. Texts do not."
 
 **It fits** repairs, and kinds of work that went well before.
 
@@ -77,7 +77,7 @@ You and your Manager work out what the shop needs, and you choose the designs. Y
 
 One thing still reaches you. To sell subscriptions, the shop must store orders in a new way, and later work builds on that. So you get What Changes for that one.
 
-**It fits** a product that your Manager knows well, and days when you want to think ahead.
+**It fits** a product that your Manager knows well.
 
 ## Mix them
 
