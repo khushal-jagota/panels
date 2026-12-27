@@ -1,5 +1,5 @@
 import type { Look, MonthLook } from "./looks";
-import { blinks, both, box, chance, clamp, cloth, comes, disc, fitted, goes, inkOn, mix, part, person, staff, stitch, TAU, words, type Pen, type Pose, type Who } from "./draw";
+import { blinks, both, box, chance, clamp, cloth, comes, disc, fitted, goes, headline, inkOn, mix, out, part, person, staff, stitch, TAU, words, type Pen, type Pose, type Who } from "./draw";
 
 export type Room = { w: number; h: number; foot: number; wide: boolean; art: { x: number; y: number; w: number; h: number }; at: (selector: string) => { x: number; y: number; w: number; h: number } };
 /** `t` is the time since the words came, and `life` never stops, so that eyes can blink. */
@@ -19,22 +19,38 @@ const letter = (p: Pen, x: number, y: number, w: number, turn: number, seal: str
   p.strokeStyle = "#cdbd9d"; p.lineWidth = 1.4; p.beginPath(); p.moveTo(-w / 2 + 3, -h / 2 + 3); p.lineTo(0, h * .1); p.lineTo(w / 2 - 3, -h / 2 + 3); p.stroke(); disc(p, 0, h * .12, w * .06, seal); p.restore();
 };
 
+/** The staff on the cover, each at their place. `on_the_way` says how far each one still is from it. */
+function crew(p: Pen, room: Room, life: number, all: Who[], on_the_way: (k: number, size: number, x: number) => { across?: number; down?: number; scale?: number; tilt?: number }, t: number) {
+  const { w, foot, wide } = room, high = (foot - room.art.y) * (wide ? .72 : .66), words = room.at(".x"), low = wide && foot - words.y - words.h < min(w * .34, high, 460) * .87, art = !wide ? { x: 0, w } : low ? { x: w * .43, w: w * .56 } : { x: w * .3, w: w * .68 }, size = min(art.w * (wide ? .5 : .56), high, 460), places = all.slice(0, 7);
+  p.save(); p.beginPath(); p.rect(0, 0, w, foot); p.clip();
+  const order = places.map((_, i) => i).sort((a, b) => abs(b - (places.length - 1) / 2) - abs(a - (places.length - 1) / 2) || a - b).reverse();
+  const front = order.map((i) => places.length === 1 ? 0 : i / (places.length - 1) - .5);
+  places.map((who, k) => ({ who, k, at: front[k] })).sort((a, b) => abs(b.at) - abs(a.at)).forEach(({ who, k, at }) => {
+    const own = size * (1 - abs(at) * .56), x = art.x + art.w / 2 + at * (art.w - own * (wide ? .8 : .7)), { across = 0, down = 0, scale = 1, tilt = 0 } = on_the_way(k, own, x);
+    staff(p, who, x + across, foot + down - abs(at) * size * .22, own * scale, { tilt, blink: max(blinks(life, k), t > 3 && t < 3.16 ? 1 : 0), gx: clamp(-at * 1.4, -.7, .7) * (1 - comes(t, 2.7, .4)), gy: .2 * (1 - comes(t, 2.7, .4)) });
+  });
+  p.restore();
+}
+/** The first colour that is clearly another one than all of these. */
+const unlike = (others: string[], from: string[]) => {
+  const parts = (colour: string) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16)), far = (a: string, b: string) => Math.hypot(...parts(a).map((v, i) => v - parts(b)[i]));
+  return from.find((one) => others.every((other) => far(one, other) > 105)) ?? from[0];
+};
+/** A bow, with its knot at 0, 0. `r` is the size of one loop. */
+function bow(p: Pen, r: number, turn: number, ribbon: string, knot = .34) {
+  for (const side of [-1, 1]) { p.save(); p.scale(side, 1); p.rotate(turn);
+    p.shadowColor = "rgba(8,4,12,.35)"; p.shadowBlur = 8; p.shadowOffsetY = 5; p.fillStyle = cloth(p, ribbon); p.beginPath(); p.moveTo(0, 0); p.bezierCurveTo(r * .5, -r * 1.15, r * 2, -r * .95, r * 1.75, 0); p.bezierCurveTo(r * 1.9, r * .55, r * .6, r * .5, 0, 0); p.fill(); p.shadowColor = "transparent";
+    p.fillStyle = "#1a0f08"; p.globalAlpha = .32; p.beginPath(); p.ellipse(r * 1.12, -r * .14, r * .42, r * .27, .1, 0, TAU); p.fill(); p.restore(); }
+  box(p, -r * knot, -r * knot, r * knot * 2, r * knot * 2, r * .2, ribbon, 4);
+}
+
 export const SCENES: Record<string, Scene> = {
   /** The month is a parcel. The ribbon goes, the paper opens, and the staff stand there. */
   cover: {
     ends: 4.6, class: "over",
     draw(p, room, { t, life }, look, { all, month }) {
-      const { w, h, foot, wide } = room, open = goes(t, 1.15, .85), high = (foot - room.art.y) * (wide ? .72 : .66), words = room.at(".x"), low = wide && foot - words.y - words.h < min(w * .34, high, 460) * .87, art = !wide ? { x: 0, w } : low ? { x: w * .43, w: w * .56 } : { x: w * .3, w: w * .68 }, size = min(art.w * (wide ? .5 : .56), high, 460), places = all.slice(0, 7);
-      if (open > 0) {
-        p.save(); p.beginPath(); p.rect(0, 0, w, foot); p.clip();
-        const order = places.map((_, i) => i).sort((a, b) => abs(b - (places.length - 1) / 2) - abs(a - (places.length - 1) / 2) || a - b).reverse();
-        const front = order.map((i) => places.length === 1 ? 0 : i / (places.length - 1) - .5);
-        places.map((who, k) => ({ who, k, at: front[k] })).sort((a, b) => abs(b.at) - abs(a.at)).forEach(({ who, k, at }) => {
-          const own = size * (1 - abs(at) * .56);
-          staff(p, who, art.x + art.w / 2 + at * (art.w - own * (wide ? .8 : .7)), foot + (1 - comes(t, 1.75 + k * .07, .6)) * own * 1.2 - abs(at) * size * .22, own, { blink: max(blinks(life, k), t > 3 && t < 3.16 ? 1 : 0), gx: clamp(-at * 1.4, -.7, .7) * (1 - comes(t, 2.7, .4)), gy: .2 * (1 - comes(t, 2.7, .4)) });
-        });
-        p.restore();
-      }
+      const { w, h, wide } = room, open = goes(t, 1.15, .85);
+      if (open > 0) crew(p, room, life, all, (k, own) => ({ down: (1 - comes(t, 1.75 + k * .07, .6)) * own * 1.2 }), t);
       if (open >= 1) return;
       const cx = wide ? w * .5 : w * .5, cy = h * .47, band = min(w, h) * .13, slip = goes(t, .62, .7), loose = comes(t, .45, .4);
       for (const side of [-1, 1]) {
@@ -46,11 +62,44 @@ export const SCENES: Record<string, Scene> = {
         box(p, cx - band / 2, -20 - slip * h * 1.2, band, h + 40, 2, month.ribbon, 6); stitch(p, cx - band / 2, -40 - slip * h * 1.2, band, h + 80, 2, month.edge, 6, 1.4);
         box(p, -20 - slip * w * 1.2, cy - band / 2, w + 40, band, 2, month.ribbon, 6); stitch(p, -40 - slip * w * 1.2, cy - band / 2, w + 80, band, 2, month.edge, 6, 1.4);
         const r = band * 1.25 * (1 - loose * .55); p.save(); p.translate(cx, cy - slip * h * 1.2);
-        for (const side of [-1, 1]) { p.save(); p.scale(side, 1); p.rotate(-.32 + loose * .5);
-          p.shadowColor = "rgba(8,4,12,.35)"; p.shadowBlur = 8; p.shadowOffsetY = 5; p.fillStyle = cloth(p, month.ribbon); p.beginPath(); p.moveTo(0, 0); p.bezierCurveTo(r * .5, -r * 1.15, r * 2, -r * .95, r * 1.75, 0); p.bezierCurveTo(r * 1.9, r * .55, r * .6, r * .5, 0, 0); p.fill(); p.shadowColor = "transparent";
-          p.fillStyle = "#1a0f08"; p.globalAlpha = .32; p.beginPath(); p.ellipse(r * 1.12, -r * .14, r * .42, r * .27, .1, 0, TAU); p.fill(); p.restore(); }
-        box(p, -r * .34, -r * .34, r * .68, r * .68, r * .2, month.ribbon, 4); p.restore();
+        bow(p, r, -.32 + loose * .5, month.ribbon); p.restore();
       }
+    }
+  },
+  /** The same cover for a video, which people meet without a word before it: a present stands there, somebody knocks from inside, and the staff jump out. */
+  present: {
+    ends: 4.6, class: "over",
+    draw(p, room, { t, life }, look, { all, month, draws }) {
+      const { w, foot } = room, cx = w / 2, bw = min(w * .76, foot * .5), bh = bw * .72, lw = bw * 1.09, lh = bw * .21, band = bw * .15, edge = foot - bh;
+      const tiles = month.tiles.map(([colour]) => colour), paper = unlike([look.bg], [month.paper, ...tiles]), ribbon = unlike([look.bg, paper], [month.ribbon, look.hi, "#f4e8d0", ...tiles]), card = unlike([paper, ribbon, look.bg], [look.hi, "#fbf4e4", ...tiles]);
+      const knock = (at: number, much: number) => { const v = part(t, at, .34); return v > 0 && v < 1 ? sin(v * PI * 3) * (1 - v) * much : 0; }, tilt = knock(.42, .035) + knock(.84, .06), hop = max(0, sin(part(t, .42, .22) * PI)) * 5 + max(0, sin(part(t, .84, .24) * PI)) * 13;
+      const loose = goes(t, 1.1, .26), off = part(t, 1.3, 1), sinks = goes(t, 1.76, .42), squash = 1 - .07 * sin(part(t, 1.2, .24) * PI);
+      if (off > 0) crew(p, room, life, all, (k, own, x) => { const v = part(t, 1.26 + k * .04, .78), land = 1 - part(t, 2.04 + k * .04, .22); return { across: (cx - x) * (1 - both(clamp((v - .2) / .8))), down: (1 - v) * bh * .8 - sin(v * PI) * bh * (1.02 - k * .07) + (v >= 1 ? sin(land * PI) * own * .035 : 0), scale: mix(.6, 1, out(v)), tilt: (1 - v) * (k % 2 ? .5 : -.5) * min(1, v * 4) }; }, t);
+      // The headline is there from the first picture, and the lid takes it along.
+      const up = off * foot * (1.9 - off * .5); headline(p, draws.title, 24, foot * .075, w - 48, foot * .3, look.fg, (bottom) => min(0, edge - lh - bw * .28 - up - bottom));
+      p.save(); p.beginPath(); p.rect(0, 0, w, foot); p.clip(); p.translate(cx, foot + sinks * bh * 1.15 - hop); p.rotate(tilt); p.scale(2 - squash, squash); p.translate(-cx, -foot);
+      if (sinks < 1) {
+        const x = cx - bw / 2; box(p, x, edge, bw, bh + 12, 10, paper, 7); stitch(p, x, edge, bw, bh + 30, 10, look.stitch, 9, 1.6);
+        if (loose < 1) { // The ribbon runs back round the box.
+          p.save(); p.beginPath(); p.rect(x, edge, bw, bh); p.clip(); const half = (bw / 2) * (1 - loose);
+          for (const left of [x - 4, x + bw - half + 4]) { box(p, left, edge + bh * .4, half, band, 2, ribbon, 4); stitch(p, left - 20, edge + bh * .4, half + 40, band, 2, month.edge, 5, 1.3); }
+          box(p, cx - band / 2, edge - 10 + loose * bh * 1.2, band, bh + 30, 2, ribbon, 4); stitch(p, cx - band / 2, edge - 30 + loose * bh * 1.2, band, bh + 60, 2, month.edge, 5, 1.3); p.restore();
+        }
+      }
+      p.restore();
+      if (off < 1) {
+        p.save(); p.translate(cx, foot - hop); p.rotate(tilt); p.translate(off * w * .5, -bh - lh / 2 - up); p.rotate(off * 2.2); p.scale(2 - squash, squash);
+        box(p, -lw / 2, -lh / 2, lw, lh, 9, paper, 6); p.fillStyle = "rgba(255,255,255,.06)"; p.beginPath(); p.roundRect(-lw / 2, -lh / 2, lw, lh, 9); p.fill(); stitch(p, -lw / 2, -lh / 2, lw, lh, 9, look.stitch, 7, 1.6);
+        box(p, -band / 2, -lh / 2 - 1, band, lh + 2, 2, ribbon, 3); p.save(); p.beginPath(); p.rect(-band, -lh / 2, band * 2, lh); p.clip(); stitch(p, -band / 2, -lh / 2 - 20, band, lh + 40, 2, month.edge, 5, 1.3); p.restore(); p.translate(0, -lh / 2 - bw * .02); bow(p, bw * .2 * (1 + .12 * sin(part(t, 1.1, .3) * PI)), -.32, ribbon);
+        const tag = bw * .4, swing = .5 + tilt * 5 + sin(life * 2.4) * .03 + off * 2; p.rotate(swing); p.strokeStyle = ribbon; p.lineWidth = 1.6; p.beginPath(); p.moveTo(0, 0); p.lineTo(tag * .34, 0); p.stroke();
+        p.fillStyle = "rgba(8,4,12,.28)"; const shape = (by: number) => { p.beginPath(); p.moveTo(tag * .3, by); p.lineTo(tag * .48, by - tag * .2); p.lineTo(tag * 1.42, by - tag * .2); p.lineTo(tag * 1.42, by + tag * .2); p.lineTo(tag * .48, by + tag * .2); p.closePath(); p.fill(); }; shape(4); p.fillStyle = cloth(p, card); shape(0); disc(p, tag * .43, 0, 2.6, look.ledge); fitted(p, draws.name, tag * .95, 0, tag * .78, tag * .26, inkOn(card)); p.restore();
+      }
+      p.save(); p.beginPath(); p.rect(0, 0, w, foot); p.clip();
+      if (off > 0) for (let i = 0; i < 22; i++) { // Scraps of the paper fly out with them.
+        const v = t - 1.3 - chance(i) * .1, side = (chance(i + 40) - .5) * 2; if (v < 0 || v > 1.5) continue;
+        p.save(); p.translate(cx + side * w * .62 * out(min(1, v / 1.1)), edge - (chance(i + 80) * .55 + .55) * foot * 1.05 * v + foot * .95 * v * v); p.rotate(v * 7 * side + i); p.scale(1, .35 + abs(cos(v * 9 + i)) * .65); const [colour] = month.tiles[i % month.tiles.length]; p.fillStyle = i % 3 ? colour : ribbon; p.fillRect(-4.5, -3, 9, 6); p.restore();
+      }
+      p.restore();
     }
   },
   hits: {

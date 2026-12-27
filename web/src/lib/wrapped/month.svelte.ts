@@ -31,6 +31,7 @@ export const signIn = () => { window.location.hash = settingsHref("backends"); }
 export function offerWords({ agent, missing }: Pick<WrappedView, "agent" | "missing">, tokens: number | null): string {
   if (agent && tokens !== null) return `${agent.label} uses about ${tokens.toLocaleString("en")} tokens`;
   if (missing?.looking) return "Looking for your agent…";
+  if (missing?.silent.length) return `${missing.silent.join(" and ")} ${missing.silent.length > 1 ? "do" : "does"} not answer`;
   return missing?.agents.length ? `${missing.agents.join(" or ")} must be signed in` : "No agent here can write it";
 }
 export const STEPS = { counting: "Counting your month…", writing: "Writing it…" };
@@ -57,7 +58,7 @@ export function wrappedCard(view: WrappedView, waits: string | null, press: { wr
   const { month, name } = offer, next = { ...card, id: `wrapped-${month}` };
   if (running) return { ...next, title: `Your ${name}, wrapped`, phase: "running", running: STEPS[running.step] };
   const words = offerWords(view, offer.tokens);
-  if (!agent) return { ...next, title: `Your ${name}, wrapped`, line: words, ...(view.missing?.agents.length && !view.missing.looking && { action: "Sign in", press: signIn }) };
+  if (!agent) return { ...next, title: `Your ${name}, wrapped`, line: words, ...(view.missing?.agents.length && !view.missing.looking && { action: view.missing.silent.length ? "Look at it" : "Sign in", press: signIn }) };
   const wrap = { press: () => press.wrap(month, agent.key) };
   if (failed?.month === month) {
     const problem = problemWords(failed);

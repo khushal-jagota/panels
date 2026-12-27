@@ -1,4 +1,5 @@
 import type { Line, MonthFacts, Screen, Story, WrappedPage } from '../contracts.ts';
+import { name_pattern } from './names.ts';
 import { whole } from './wording.ts';
 import { LIMITS, screens_for } from '../recipe.ts';
 
@@ -129,6 +130,15 @@ export function faults_of(story: Story, facts: MonthFacts): Fault[] {
     for (const remark of remarks ?? []) check(id, `${id}, remark`, remark, LIMITS.remark);
   }
   check('type', 'type.name', story.type.name, LIMITS.type);
+  const { any_title, names } = names_in(facts);
+  const type_name = fill(story.type.name, facts);
+  if (
+    [any_title, ...names.map(({ pattern }) => pattern)].some((one) => type_name.search(one) !== -1)
+  )
+    faults.push({
+      at: 'type',
+      says: 'type.name holds a name of the home or a title of a job. A shared picture shows it, so name neither.',
+    });
   check('type', 'type.turn', story.type.turn, LIMITS.turn);
   if (story.type.because.length !== 3)
     faults.push({ at: 'because', says: 'type.because needs three lines.' });
@@ -176,13 +186,8 @@ export function as_read(story: Story, facts: MonthFacts): string {
   ].join('\n');
 }
 
-/** Takes the names of jobs and Managers out of the page, so that a shared picture can say other words. */
-function name_keeper(facts: MonthFacts) {
-  const names: WrappedPage['names'] = [];
-  const keep = (name: string, shared: string) => {
-    const known = names.findIndex(([one, other]) => one === name && other === shared);
-    return `[[${known === -1 ? names.push([name, shared]) - 1 : known}]]`;
-  };
+/** Finds the titles of jobs and the names of the home in a text. */
+function names_in(facts: MonthFacts) {
   const titles = new Set(
     facts.facts.flatMap(({ values, draws }) => [
       ...Object.values(values).flatMap((value) => /^“(.+)”$/s.exec(value)?.[1] ?? []),
@@ -199,7 +204,20 @@ function name_keeper(facts: MonthFacts) {
     );
   const lead_in = '(?<before>\\b(?:called|named|was|is) |: )?(?:\\b(?:the|a|one) job )?';
   const any_title = new RegExp(`${lead_in}(?:${patterns.join('|') || '(?!)'})`, 'giu');
-  const managers = facts.staff.slice(1).map(({ name }) => new RegExp(whole(name), 'gu'));
+  const names = facts.private_names.map((one) => ({
+    pattern: name_pattern(one),
+    shared: one.shared,
+  }));
+  return { any_title, names };
+}
+/** Takes the names out of the page, so that a shared picture can say other words. */
+function name_keeper(facts: MonthFacts) {
+  const { any_title, names: home_names } = names_in(facts);
+  const names: WrappedPage['names'] = [];
+  const keep = (name: string, shared: string) => {
+    const known = names.findIndex(([one, other]) => one === name && other === shared);
+    return `[[${known === -1 ? names.push([name, shared]) - 1 : known}]]`;
+  };
   /** One screen: the second job on it is “another job”. */
   const screen = () => {
     const seen: string[] = [];
@@ -213,8 +231,8 @@ function name_keeper(facts: MonthFacts) {
           ? before + keep(all.slice(before.length), '“…”')
           : keep(all, words_for(all.toLowerCase().replace(/^(?:the|a|one) job |[“”"]/g, ''))),
       );
-      return managers.reduce(
-        (left, manager) => left.replace(manager, (all) => keep(all, 'one Manager')),
+      return home_names.reduce(
+        (left, { pattern, shared }) => left.replace(pattern, (all) => keep(all, shared)),
         without_titles,
       );
     };

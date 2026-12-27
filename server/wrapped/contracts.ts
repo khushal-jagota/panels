@@ -1,3 +1,5 @@
+import type { PrivateName } from './logic/names.ts';
+
 /** One month of a home, as the numbers that its own records give. */
 export type SceneKind =
   | 'hits'
@@ -52,6 +54,8 @@ export interface MonthFacts {
   said: string[];
   /** Each text of the person and of a job that the page can show. The judge gets these. */
   to_judge: string[];
+  /** A shared picture must not say these. */
+  private_names: PrivateName[];
   numbers: { label: string; value: string }[];
 }
 
@@ -103,8 +107,8 @@ export interface WrappedMonth {
 export interface WrappedView {
   /** The agent that gets the words of the person. Null when it was not needed or not found. */
   agent: { key: string; label: string } | null;
-  /** Why no agent can write now, and the agents that can do it after a sign-in. */
-  missing: { looking: boolean; agents: string[] } | null;
+  /** Why no agent can write now: the agents that can do it after a sign-in, and the ones that the home cannot read. */
+  missing: { looking: boolean; agents: string[]; silent: string[] } | null;
   /** The month that ended, when it has enough to tell and nobody made it yet. */
   offer: WrappedMonth | null;
   /** The newest month first. */

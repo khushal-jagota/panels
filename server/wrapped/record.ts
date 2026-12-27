@@ -4,8 +4,15 @@ import { built_in_driver_of, KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built
 import { read_manager_avatar } from '../managers/avatars.ts';
 import type { Cast } from './contracts.ts';
 import { can_show, can_show_title } from './logic/private.ts';
+import {
+  name_pattern,
+  private_names,
+  words_to_judge,
+  type HomeName,
+  type PrivateName,
+} from './logic/names.ts';
 import { month_before, month_edges, type MonthEdges } from './logic/months.ts';
-import { one_line, starts_word, telling_words, whole } from './logic/wording.ts';
+import { one_line, starts_word, spread, telling_words } from './logic/wording.ts';
 
 export interface OwnMessage {
   readonly at: number;
@@ -39,8 +46,10 @@ export interface MonthRecord {
   day_of(seconds: number): number;
   /** Such as “Wednesday 9 December”. */
   day_name(day: number): string;
-  /** The names of the Managers and the Projects. */
-  readonly names: readonly string[];
+  /** The names of the Managers and the Projects, also of the ones that are gone. */
+  readonly names: readonly HomeName[];
+  /** The names, and each word of a name that the judge did not call harmless. */
+  readonly private_names: readonly PrivateName[];
   /** The first net for a line of the person. A line with a name of the home stays out too. */
   can_quote(line: string): boolean;
   /** The first of these that can stand on a page. The first count asks for them, and the judge names
@@ -51,6 +60,9 @@ export interface MonthRecord {
   /** What the person wrote about a job, in order. */
   heard_about(title: string, ticket_id?: string): string[];
 }
+
+/** The judge gets this many words of names. A word that it did not get counts as private. */
+const NAME_WORDS = 60;
 
 /** One message can stand twice in the record, so its sender ID counts. */
 function own_messages(sql: ReadSql, { from, to }: MonthEdges): OwnMessage[] {
@@ -109,11 +121,20 @@ export function read_record(
   managers.delete('chief');
 
   const names = [
-    ...[...managers.values()].map((manager) => manager.name),
-    ...sql.all<{ name: string }>('SELECT name FROM projects').map((project) => project.name),
+    ...sql
+      .all<{ title: string }>("SELECT title FROM managers WHERE id!='chief'")
+      .map(({ title }) => ({ text: title, shared: 'one Manager' })),
+    ...sql
+      .all<{ name: string }>('SELECT name FROM projects')
+      .map((project) => ({ text: project.name, shared: 'one project' })),
   ];
-  const all_names = names.map((one) => new RegExp(whole(one), 'iu'));
-  const can_quote = (line: string) => can_show(line) && !all_names.some((one) => one.test(line));
+  const parts = words_to_judge(names);
+  // Before the judge spoke, no word of a name counts as private, so that it can judge the lines too.
+  const hidden = private_names(names, harmless ?? new Set(parts));
+  if (!harmless) for (const part of spread(parts, NAME_WORDS)) asked.add(part);
+  const all_names = hidden.map((one) => name_pattern(one));
+  const can_quote = (line: string) =>
+    can_show(line) && !all_names.some((one) => line.search(one) !== -1);
   const own = own_messages(sql, edges);
   const last = month_edges(month_before(month), zone);
   const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', timeZone: zone });
@@ -141,6 +162,7 @@ export function read_record(
     jobs: finished_jobs(sql, edges),
     day_of,
     names,
+    private_names: hidden,
     can_quote,
     show,
     title_of: (title) => (show([title], 1).length > 0 ? `“${title}”` : 'one job'),

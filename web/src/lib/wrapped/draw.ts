@@ -60,6 +60,12 @@ export function disc(p: Pen, x: number, y: number, r: number, colour: string, sh
 export function words(p: Pen, text: string, x: number, y: number, size: number, colour: string, align: CanvasTextAlign = "center", face = "serif") {
   p.font = face === "serif" ? `400 ${size}px WrappedSerif` : `600 ${size}px WrappedSans`; p.textAlign = align; p.textBaseline = "alphabetic"; p.fillStyle = colour; p.fillText(text, x, y);
 }
+/** Words from the left on up to three lines, as large as the box allows. `moved` says how far they are from their place. */
+export function headline(p: Pen, text: string, x: number, y: number, w: number, h: number, colour: string, moved: (bottom: number) => number) {
+  const wide = (one: string) => p.measureText(one).width / 100, lines: string[] = []; p.font = "400 100px WrappedSerif"; let size = h / 3;
+  for (; ; size -= 1) { lines.length = 0; for (const word of text.split(" ")) { const longer = [lines.at(-1), word].filter(Boolean).join(" "); if (lines.length && wide(longer) * size <= w) lines[lines.length - 1] = longer; else lines.push(word); } if (size < 12 || (lines.length <= 3 && lines.every((line) => wide(line) * size <= w))) break; }
+  const by = moved(y + lines.length * size); lines.forEach((line, i) => words(p, line, x, y + by + (i + .8) * size, size, colour, "left"));
+}
 /** The words on one or two lines, as large as the box allows. */
 export function fitted(p: Pen, text: string, x: number, y: number, w: number, h: number, colour: string) {
   const all = text.split(" "), cuts = all.map((_, i) => [all.slice(0, i + 1).join(" "), all.slice(i + 1).join(" ")].filter(Boolean));

@@ -4,7 +4,7 @@ import { installCompatibility } from '../core/http/compatibility.ts';
 import { saved_keys_at } from '../testing/saved_keys.ts';
 import type { WorkActivityDay } from './contracts.ts';
 import { work_activity_routes } from './work_activity_routes.ts';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { TestClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
@@ -40,6 +40,7 @@ import { says_you_are_right, telling_words } from '../wrapped/logic/wording.ts';
 import { save_start } from '../wrapped/pages.ts';
 import { create_wrapped_routes } from '../wrapped/routes.ts';
 import { WrappedMonths } from '../wrapped/service.ts';
+import { find_writer_with } from '../wrapped/writer.ts';
 
 const unix = (iso: string) => Date.parse(iso) / 1000;
 
@@ -445,7 +446,7 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     ...{ fact, scene, lines: [{ size: 'title', text }] },
     ...(scene === 'hits' && { remarks: ['Fine.', 'Yes.', 'We cut.', 'We went.', 'Again.'] }),
   });
-  const story = (goat: string, day: string) => ({
+  const story = (goat: string, day: string, type = 'The Goat Keeper') => ({
     opening: 'You like a goat.',
     screens: [
       screen('top_five', 'hits', 'You said “{top_five.word1}” {top_five.count1} times.'),
@@ -454,24 +455,26 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
       screen('reading', 'shelf', '{reading.felt}, and {reading.again} of it again.'),
       screen('still_open', 'calendar', day),
     ],
-    type: { name: 'The Goat Keeper', because: ['a', 'b', 'c'], turn: 'You keep it.' },
-    ending: 'That was the goat.',
+    type: { name: type, because: ['a', 'b', 'c'], turn: 'You keep it.' },
+    ending: 'A goat for the fixture-manager.',
   });
   const good = '“{still_open.job}” waits for {still_open.days}.';
   const answers = [
-    story('You wanted 9 goats.', good),
+    story('You wanted 9 goats.', good, 'The fixture manager Fan'),
     story('You wrote “more goats”.', 'It waits for ten weeks.'),
     story('You wrote “more goats”.', good),
   ];
   const questions: string[] = [];
   let judged = '';
   let refuses = true;
+  let approves_all = true;
   let is_ready = false;
   const wrapped = new WrappedMonths({
     database,
     now: () => clock.nowUnix(),
     find_writer: async () => ({
       able: [{ key: 'sample', label: 'Sample' }],
+      silent: [],
       looking: !is_ready,
       writer: !is_ready
         ? null
@@ -483,7 +486,9 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
               if (text.includes('"harmless"')) {
                 judged = text;
                 const lines = [...text.matchAll(/^(\d+)\. (.*)$/gm)];
-                const harmless = lines.filter(([, , line]) => !/krebs/.test(line!));
+                const harmless = lines.filter(
+                  ([, , line]) => approves_all || !/krebs|tumour|PIN|Keller/.test(line!),
+                );
                 answer = { harmless: harmless.map(([, number]) => Number(number)) };
               } else {
                 questions.push(text);
@@ -529,9 +534,38 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     database.write((tx) => save_start(tx, '2026-09', 1));
     const after_restart = new WrappedMonths({
       ...{ database, now: () => clock.nowUnix() },
-      find_writer: async () => ({ writer: null, looking: false, able: [] }),
+      find_writer: async () => ({ writer: null, looking: false, silent: [], able: [] }),
     });
     expect((await after_restart.view(zone, false)).failed).toMatchObject({ problem: 'stopped' });
+    // A home that cannot write the start does not count for ever.
+    const full_disk = new WrappedMonths({
+      now: () => clock.nowUnix(),
+      find_writer: async () => ({ writer: null, looking: false, silent: [], able: [] }),
+      database: {
+        read: (read: never) => database.read(read),
+        write: () => {
+          throw new Error('Full');
+        },
+      } as never,
+    });
+    expect(() => full_disk.start('2026-09', zone, 'sample')).toThrow('Full');
+    expect((await full_disk.view(zone, false)).running).toBeNull();
+    // An agent that never answers is named after a minute.
+    const driver = {
+      manifest: { memory: { works_without_other_tools: true } },
+      client: { label: 'Sample' },
+    };
+    const backends = { backend_ids: [], driver_of: () => driver };
+    const find = find_writer_with(
+      { snapshot: async () => null } as never,
+      { backends, database } as never,
+      '',
+    );
+    const clock_of_home = vi.spyOn(Date, 'now').mockReturnValue(0);
+    expect(await find()).toMatchObject({ looking: true, silent: [] });
+    clock_of_home.mockReturnValue(61_000);
+    expect(await find()).toMatchObject({ looking: false, silent: ['Sample'] });
+    clock_of_home.mockRestore();
     expect(await wrap('2026-10')).toBe(400);
     await wrap('2026-09');
     expect(await months()).toMatchObject({
@@ -539,6 +573,11 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
       failed: { problem: 'usage_limit', agent: 'Sample' },
     });
     refuses = false;
+    // A judge that also approves the invented private lines gets no trust, so too little is left.
+    await wrap('2026-09');
+    expect((await months()).failed).toMatchObject({ problem: 'little' });
+    expect(questions).toHaveLength(0);
+    approves_all = false;
     await wrap('2026-09');
     expect(await months()).toMatchObject({
       ...{ offer: null, failed: null },
@@ -548,6 +587,7 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     await wrap('2026-09');
     expect(questions).toHaveLength(3);
     expect(questions[1]).toContain('writes a number itself');
+    expect(questions[1]).toContain('type.name holds a name');
     expect(questions[2]).toContain('quotes words that are not in the facts');
     expect(judged).toContain('krebs macht müde');
     expect(judged + questions.join()).not.toMatch(/doctor/);
@@ -556,12 +596,13 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     // The screen that still quotes invented words is not on the page.
     expect(page.screens.map(({ lines }) => lines[0]!.text)).toEqual([
       'You said “ok” 6 times.',
-      '5 hours 30 minutes on [[0]].',
+      '5 hours 30 minutes on [[1]].',
       '19 days, and 50% of it again.',
-      '[[1]] waits for 60 days.',
+      '[[2]] waits for 60 days.',
     ]);
     // A shared picture says the other words.
     expect(page.names).toEqual([
+      ['fixture-manager', 'one Manager'],
       ['“Paint the door”', 'one job'],
       ['“Wait for spring”', 'one job'],
     ]);

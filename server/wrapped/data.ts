@@ -67,6 +67,7 @@ export function month_facts(
     facts,
     ...to_read,
     to_judge: [...asked],
+    private_names: [...record.private_names],
     numbers: [
       { label: 'jobs finished', value: count(jobs.length) },
       { label: 'messages from you', value: count(own.length) },

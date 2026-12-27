@@ -95,7 +95,11 @@ export class WrappedMonths {
       agent: writer && { key: writer.key, label: writer.agent_label },
       missing:
         found && !writer
-          ? { looking: found.looking, agents: found.able.map(({ label }) => label) }
+          ? {
+              looking: found.looking,
+              agents: found.able.map(({ label }) => label),
+              silent: [...found.silent],
+            }
           : null,
       offer: months.find(({ month, type }) => month === ended && type === null) ?? null,
       months,
@@ -121,10 +125,11 @@ export class WrappedMonths {
     if (month >= month_at(now(), zone))
       throw new PlannerError('validation', 'This month did not end yet', { month });
     if (this.#running || database.read((sql) => read_page(sql, month))) return;
-    this.#running = { month, step: 'counting' };
-    this.#failed = null;
     // A row without a page stays when the home stops, and then the card can say what happened.
     database.write((tx) => save_start(tx, month, now()));
+    // After the write, because the write can fail, and then nothing runs.
+    this.#running = { month, step: 'counting' };
+    this.#failed = null;
     this.#work = this.#make(month, zone, agent).finally(() => {
       this.#running = null;
     });

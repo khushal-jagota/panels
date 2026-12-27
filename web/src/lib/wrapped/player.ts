@@ -31,8 +31,8 @@ const dressed = (data: Wrapped) => {
   return { month, data: { ...data, staff, screens: data.screens.map((screen) => ({ ...screen, lead: who(screen.lead), draws: screen.draws.cast ? { ...screen.draws, cast: screen.draws.cast.map(who) } : screen.draws })) } };
 };
 /** The words of the page that are not from the month. A package for another kind of page can change them. */
-export type Words = { kicker: string; word: string; credit: string; address: string; call: string };
-const WORDS: Words = { kicker: "Your month, wrapped", word: "wrapped", credit: "Made by my staff", address: "regularstaff.com", call: "" };
+export type Words = { /** Large above the present that opens the video. */ title: string; kicker: string; word: string; credit: string; address: string; call: string };
+const WORDS: Words = { title: "Your month, wrapped", kicker: "Your month, wrapped", word: "wrapped", credit: "Made by my staff", address: "regularstaff.com", call: "" };
 export type Player = { away: () => void; hold: (page: number, at: number, again?: boolean) => void; count: number };
 type Page = { scene: Scene; look: Look; html: string; draws: any; lead: Who; kind: string };
 const plain = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -58,10 +58,10 @@ function pages(data: Wrapped, own: Words, month: MonthLook): Page[] {
   return list;
 }
 
-export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wall: string; you: string }, leave: () => void, more: { older?: { month: string; name: string; open: () => void }; save?: (picture: Blob, name: string) => void; quiet?: boolean; film?: boolean; /** The story is one part of a longer page. */ inside?: boolean; words?: Partial<Words> } = {}): Promise<Player> {
+export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wall: string; you: string }, leave: () => void, more: { older?: { month: string; name: string; open: () => void }; save?: (picture: Blob, name: string) => void; quiet?: boolean; film?: boolean; /** The story is one part of a longer page. */ inside?: boolean; /** The cover starts as a present that opens. */ present?: boolean; words?: Partial<Words> } = {}): Promise<Player> {
   const { older, quiet, inside } = more, { data, month } = dressed(named(all, !!quiet)), own = { ...WORDS, ...more.words };
   for (const key of ["kicker", "credit"] as const) own[key] = own[key].replace("{lead}", nameOf(data.staff[0].character));
-  const list = pages(data, own, month), still = matchMedia("(prefers-reduced-motion: reduce)");
+  const list = pages(data, own, month); if (more.present) Object.assign(list[0], { scene: SCENES.present, draws: { name: data.name, title: own.title } }); const still = matchMedia("(prefers-reduced-motion: reduce)");
   const root = document.createElement("div"); root.className = "wrapped"; root.style.setProperty("--wall", `url("${assets.wall}")`); root.tabIndex = -1; root.setAttribute("role", inside ? "group" : "dialog"); root.setAttribute("aria-label", `Your ${data.name}, ${own.word}`);
   if (!document.getElementById("wrapped-css")) document.head.append(Object.assign(document.createElement("style"), { id: "wrapped-css", textContent: css }));
   await Promise.all([loadPictures(assets.wall, assets.you), loadStaff([...data.staff, ...month.extras.map(([character, eyes, colour]) => ({ character, eyes, colour })), ...list.map((page) => page.lead)]), document.fonts.load("40px WrappedSerif"), document.fonts.load("600 14px WrappedSans"), document.fonts.load("500 14px WrappedSans")]);
@@ -107,10 +107,10 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
     panel.innerHTML = `<canvas class="reel"></canvas><p role="status"></p>${close}`; if (!await canFilm()) return say("This browser cannot make a video. Open this page in Chrome, Edge or Safari.");
     const hidden = Object.assign(document.createElement("div"), { className: "wrapped-hidden" }), status = panel.querySelector("p")!; (document.querySelector(".wrapped")!.parentElement ?? document.body).append(hidden); let made: Blob | null = null;
     try {
-      const copy = await playWrapped(hidden, all, assets, () => {}, { quiet: true, words: own }), found = hidden.querySelectorAll("section"); let last = -1;
-      made = await film({ count: list.length, seconds: (i) => (i ? Math.max(3.4, list[i].scene.ends * .75 + .7) : 3), paint: (i, at, onto) => { copy.hold(i, i ? at * 1.25 : 2.9 + at, i === last); // The first picture is what people see before it plays, so the cover starts with its people there.
+      const copy = await playWrapped(hidden, all, assets, () => {}, { quiet: true, present: true, words: own }), found = hidden.querySelectorAll("section"); let last = -1;
+      made = await film({ count: list.length, seconds: (i) => (i ? Math.max(3.4, list[i].scene.ends * .75 + .7) : 5.2), paint: (i, at, onto) => { copy.hold(i, i ? at * 1.25 : at, i === last); // The first picture is what people see before it plays: the closed present.
           last = i; pagePicture(found[i], list[i].look, list[i].scene.class === "over", ledge(i), onto); } },
-        panel.querySelector("canvas")!, (part) => { status.textContent = `Making your video on this computer. ${Math.round(part * 100)}%`; }, stopped); copy.away();
+        panel.querySelector("canvas")!, (part) => { status.textContent = `Making your video on this computer. Keep this page open in front. ${Math.round(part * 100)}%`; }, stopped); copy.away();
     } catch (error) { console.error(error); if (!stopped()) say("The video did not work in this browser. Try Chrome, or share a page as a picture."); } finally { hidden.remove(); }
     if (!made || stopped()) return; const name = `${data.name.toLowerCase().replace(/\s+/g, "-")}-${own.word.toLowerCase()}.mp4`; offer(panel, made, name, `<video src="${address = URL.createObjectURL(made)}" autoplay muted loop playsinline controls></video>`, `${Math.max(1, Math.round(made.size / 1e6))} MB. Nobody gets this until you send it.`, "Save video", close);
   }

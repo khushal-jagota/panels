@@ -20,6 +20,8 @@ export interface FoundWriter {
   readonly writer: Writer | null;
   /** The home does not know yet if an agent is signed in, as in the first seconds after a start. */
   readonly looking: boolean;
+  /** The agents that the home still cannot read after a minute. */
+  readonly silent: readonly string[];
   /** The agents that can answer a question without their tools. */
   readonly able: readonly { readonly key: string; readonly label: string }[];
 }
@@ -31,6 +33,10 @@ const TOKENS_BESIDE = 12_000;
 /** A small model thinks for longer, and it needs a repair more often. */
 const SMALL_MODEL = 2;
 const ROUND = 5_000;
+/** The machine code of the home connects some seconds after a start. */
+const LOOK_MS = 60_000;
+/** The card asks again after 30 seconds, so a longer pause starts a new silence. */
+const SAME_SILENCE_MS = 90_000;
 
 export function find_writer_with(
   { machine, snapshot }: HomeAgents,
@@ -38,6 +44,15 @@ export function find_writer_with(
   /** An empty folder. The agent runs in it. */
   folder: string,
 ): FindWriter {
+  /** Since when the home cannot read an agent, and when it last tried. */
+  const silences = new Map<string, { since: number; last: number }>();
+  const is_silent_for_long = (key: string): boolean => {
+    const now = Date.now();
+    const before = silences.get(key);
+    const since = before && now - before.last < SAME_SILENCE_MS ? before.since : now;
+    silences.set(key, { since, last: now });
+    return now - since >= LOOK_MS;
+  };
   return async () => {
     const boss = database.read((sql) => read_supervisor(sql, 'chief')).manager_launch_configuration;
     const others = backends.backend_ids.filter((key) => key !== boss.employee_backend);
@@ -47,10 +62,16 @@ export function find_writer_with(
       const known = driver?.manifest.memory;
       return known?.works_without_other_tools ? [{ key, known, label: driver!.client.label }] : [];
     });
+    const silent: string[] = [];
     for (const { key, known, label } of able) {
       const found = await snapshot(key);
-      // Another agent must not get the words because the first one is not known yet.
-      if (!found) return { writer: null, looking: true, able };
+      if (!found) {
+        // Another agent must not get the words because the first one is not known yet.
+        if (!is_silent_for_long(key)) return { writer: null, looking: true, silent, able };
+        silent.push(label);
+        continue;
+      }
+      silences.delete(key);
       if (!found.installed || found.identity?.status === 'unauthenticated') continue;
       const models = found.available_models;
       const chosen =
@@ -77,8 +98,8 @@ export function find_writer_with(
           return ask_agent(await machine(), key, { model: chosen.model_id, text, folder, signal });
         },
       };
-      return { writer, looking: false, able };
+      return { writer, looking: false, silent, able };
     }
-    return { writer: null, looking: false, able };
+    return { writer: null, looking: false, silent, able };
   };
 }

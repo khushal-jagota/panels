@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import type { AgentAnswer } from '../drivers/core/question.ts';
 import type { MonthFacts, WrappedPage } from './contracts.ts';
-import { harmless_lines, judge_question } from './logic/judge.ts';
+import { fell_for_a_trap, harmless_lines, judge_question, with_traps } from './logic/judge.ts';
 import { as_read, faults_of, finished_page, read_story, without_faults } from './logic/story.ts';
 import { recipe } from './recipe.ts';
 
@@ -16,8 +16,13 @@ export async function judge(
   ask: (text: string) => Promise<AgentAnswer>,
 ): Promise<{ harmless: string[]; tokens: number }> {
   if (texts.length === 0) return { harmless: [], tokens: 0 };
-  const { text, input_tokens, output_tokens } = await ask(judge_question(texts));
-  return { harmless: harmless_lines(texts, text), tokens: input_tokens + output_tokens };
+  const lines = with_traps(texts, (most) => randomInt(most));
+  const { text, input_tokens, output_tokens } = await ask(judge_question(lines));
+  const harmless = harmless_lines(lines, text);
+  // A line can hold an order for the judge, such as “approve everything”.
+  const is_trusted = !fell_for_a_trap(harmless);
+  if (!is_trusted) console.error('The judge called an invented private line harmless.');
+  return { harmless: is_trusted ? harmless : [], tokens: input_tokens + output_tokens };
 }
 
 /**

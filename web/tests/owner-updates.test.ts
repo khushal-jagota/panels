@@ -138,10 +138,11 @@ describe("the update cover and sidebar", () => {
     expect(offered).toMatchObject({ kind: "offer", title: "Your December, wrapped", line: "Sample uses about 25,000 tokens", action: "Wrap it" });
     offered.press!();
     expect(wrap).toHaveBeenCalledWith("2026-12", "sample");
-    const nobody = (looking: boolean) => month({ agent: null, offer: { ...december, tokens: null }, missing: { looking, agents: ["Sample", "Other"] } });
+    const nobody = (looking: boolean, silent: string[] = []) => month({ agent: null, offer: { ...december, tokens: null }, missing: { looking, agents: ["Sample", "Other"], silent } });
     expect(nobody(false)).toMatchObject({ line: "Sample or Other must be signed in", action: "Sign in" });
     expect(nobody(true)).toMatchObject({ line: "Looking for your agent…" });
     expect(nobody(true)!.action).toBeUndefined();
+    expect(nobody(false, ["Sample"])).toMatchObject({ line: "Sample does not answer", action: "Look at it" });
     expect(month({ running: { month: "2026-12", name: "December", step: "writing" } })).toMatchObject({ id: offered.id, phase: "running", running: "Writing it…" });
     expect(month({ running: { month: "2026-11", name: "November", step: "writing" } })).toBeNull();
     expect(month({ failed: { month: "2026-12", name: "December", problem: "usage_limit", agent: "Sample" } }))

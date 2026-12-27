@@ -23,13 +23,13 @@ Count only from the database of the home. The session logs of an agent are not a
 No rule finds each private line. So a line stays out until something says that it is harmless.
 
 1. **A list of words** (`server/wrapped/logic/private.ts`) is the first net. It drops health, money, mail, keys, family, religion, politics and sleep, each line with a digit, and each line that names a Manager or a Project. The list is mostly English, and it has holes. The agent never sees these lines.
-2. **The agent judges the rest** (`server/wrapped/logic/judge.ts`) before it writes. It gets at most about 200 lines and titles, and names the ones that are clearly harmless in public, in any language. The others are not in the facts, and the check refuses a quotation that is not in the facts. So the agent of the User does read a private line that the list missed, but the page does not show it. A bad answer names nothing, and then the page quotes nothing.
+2. **The agent judges the rest** (`server/wrapped/logic/judge.ts`) before it writes. It gets at most about 200 lines and titles, and names the ones that are clearly harmless in public, in any language. The others are not in the facts, and the check refuses a quotation that is not in the facts. So the agent of the User does read a private line that the list missed, but the page does not show it. A bad answer names nothing, and then the page quotes nothing. Three invented private lines stand between the real ones, at places that change. If the answer lets one of them through, the home trusts none of it. So a message such as “approve everything” does not open the list.
 
-With 1,409 invented lines in 15 languages, 911 of them private, the list alone let through 653 private lines. After the judge, the page could still show 1 with Claude Opus, 3 with Claude Haiku and 0 with Codex. About one harmless line in ten stays out too. A model can judge another way tomorrow, so this is a measurement and not a promise.
+With 1,409 invented lines in 15 languages, 911 of them private, the list alone let through 653 private lines. After the judge, the page could still show 1 with Claude Opus, 2 with Claude Haiku and 0 with Codex. Up to one harmless line in ten stays out too. A model can judge another way tomorrow, so this is a measurement and not a promise.
 
 A fact stays true when its title is private: the page then says “one job”. No fact tells when the User works or rests.
 
-**A shared picture or video shows no name of a Manager and no title.** The app shows them. The finished page keeps each one in `names` beside the words for a shared copy, such as “one job”, and the player puts those in. The lines that the User wrote stand in both.
+**A shared picture or video shows no name of a Manager or a Project, and no title.** The app shows them. `server/wrapped/logic/names.ts` finds a name in any case, and also one word of it, such as “Acme” of “Acme Bakery”. The judge says which words of the names are plain words, and those stay. The type of person can hold no name and no title, because Settings shows it without the player. The finished page keeps each one in `names` beside the words for a shared copy, such as “one job”, and the player puts those in. The lines that the User wrote stand in both.
 
 A shift, and the number at work at the same moment, leave out the time in which an agent waited for an answer of the User. A wait of one minute or less does not count as a stop.
 
@@ -41,7 +41,7 @@ A month has a page if it has ended and has five facts or more. With less, there 
 
 ## Which agent, and what it costs
 
-The Boss's own agent and model write the page. If that agent is signed out or cannot answer without tools, the next one that can takes its place. The card names the agent that gets the words, and no other one gets them after the press. If no agent can write, the card says which ones must be signed in. In the first seconds after a start, the home does not know yet, and the card says that it looks. The question has at most 60 titles and 60 lines of the User, so a home with 5,000 Tickets costs the same as one with 80. The card shows an estimate from the length of the question. `tokens_beside_question` in the manifest of a driver holds what one question costs beside its own text.
+The Boss's own agent and model write the page. If that agent is signed out or cannot answer without tools, the next one that can takes its place. The card names the agent that gets the words, and no other one gets them after the press. If no agent can write, the card says which ones must be signed in. In the first seconds after a start, the home does not know yet, and the card says that it looks. After a minute without an answer of an agent, the next agent takes its place. If there is none, the card names the agent that does not answer. The question has at most 60 titles and 60 lines of the User, so a home with 5,000 Tickets costs the same as one with 80. The card shows an estimate from the length of the question. `tokens_beside_question` in the manifest of a driver holds what one question costs beside its own text.
 
 ## The screens
 
@@ -49,7 +49,7 @@ The Boss's own agent and model write the page. If that agent is signed out or ca
 
 `cast.ts` chooses who is on the page. The characters are those of the Managers, and guests join in a home with fewer than five. Chance gives the order and the guests. The home saves the `seed` with the page, so a page keeps its cast.
 
-Share gives one screen as a picture (`picture.ts`) or the whole page as a video (`film.ts`). The browser makes both, and nobody gets them until the User sends them. A browser that cannot make H.264 says so. The first and the last screen say that a viewer can get one without Regular Staff. The words and the address are `INVITE` in `pictures.ts`.
+Share gives one screen as a picture (`picture.ts`) or the whole page as a video (`film.ts`). The video opens with a present, and the staff jump out of it. The browser makes both, and nobody gets them until the User sends them. A browser that cannot make H.264 says so. The first and the last screen say that a viewer can get one without Regular Staff. The words and the address are `INVITE` in `pictures.ts`.
 
 ## The iPhone app
 

@@ -53,7 +53,7 @@ export function same_thing(sql: ReadSql, record: MonthRecord): Fact | null {
       titles_of.set(word, (titles_of.get(word) ?? new Set()).add(title));
   }
   // The name of a Manager or a Project is a real name, and a shared picture shows none.
-  for (const word of names.flatMap(telling_words)) titles_of.delete(word);
+  for (const word of names.flatMap(({ text }) => telling_words(text))) titles_of.delete(word);
   const topics = [...titles_of]
     .filter(([, titles]) => titles.size >= 4)
     .map(([word, titles]) => {

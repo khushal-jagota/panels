@@ -58,6 +58,7 @@ const USUAL = new Set(
     would write writes writing wrong year years yesterday your
   `.split(/\s+/),
 );
+export const is_usual = (word: string) => USUAL.has(word.toLowerCase());
 /** The words of a title that can name its subject. */
 export const telling_words = (title: string) =>
   bare(title)
