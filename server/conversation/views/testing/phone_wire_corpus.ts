@@ -186,7 +186,12 @@ const EVENTS: [ConversationEventKind, object][] = [
   ['package_drafted', { manager_id: 'm_abc', title: 'Trips' }],
   [
     'proposal_filed',
-    { ticket_id: 't_abc', ticket_title: 'New ticket', field_label: 'What Changes' },
+    {
+      ticket_id: 't_abc',
+      ticket_title: 'New ticket',
+      field_label: 'What Changes',
+      text: 'Water the plants at dawn.',
+    },
   ],
   [
     'proposal_decided',

@@ -70,6 +70,19 @@ test('Manager run gets scratch named for the Manager and prunes only its own lef
   expect((await readdir(join(home, '.pw'))).includes(basename(old.directory))).toBe(false);
   await fresh.close();
   await other.close();
+  const kept = { PLAN_ACTOR: 'reviewer', PLAN_TICKET_ID: 't_test', TMPDIR: '/kept' };
+  const [one, two] = await Promise.all(
+    ['conv_one', 'conv_two'].map((owner) => WorkerScratch.create(kept, { home, processes, owner })),
+  );
+  expect(one.environment).toEqual({
+    ...kept,
+    TMUX_TMPDIR: one.directory,
+    SCREENDIR: join(one.directory, 'screen'),
+  });
+  expect(two.environment.TMUX_TMPDIR).not.toBe(one.directory);
+  expect(await readdir(join(home, '.pw'))).toHaveLength(2);
+  await one.close();
+  await two.close();
 });
 // Risk: a folder that cannot be deleted fails a stop and every later start.
 test('a scratch folder that cannot be deleted stays in place and fails no stop, start or retirement', async () => {

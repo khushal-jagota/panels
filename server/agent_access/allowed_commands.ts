@@ -54,6 +54,8 @@ export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
   'dataset list',
   'dataset show',
   'dataset read',
+  // A sub-agent asks first too.
+  ...['start', 'message', 'stop', 'list'].map((name) => `subagent ${name}`),
   ...['guide', 'list', 'show', 'save', 'test', 'on', 'off', 'delete'].map(
     (name) => `watch ${name}`,
   ),
@@ -70,7 +72,7 @@ export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
     'set-schedule',
     'request-run',
   ].map((name) => `measure-source ${name}`),
-  ...['list', 'tools', 'run', 'direct', 'file', 'draft', 'request', 'result'].map(
+  ...['list', 'tools', 'run', 'direct', 'file', 'request', 'result'].map(
     (name) => `service ${name}`,
   ),
   'credential list',

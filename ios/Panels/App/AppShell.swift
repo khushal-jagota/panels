@@ -10,17 +10,18 @@ struct AppShell: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.homeBarInset) private var homeBarInset
     @State private var updateRequired = false
     @State private var savedReviewWork = ReviewSavedWork()
     @State private var reviewSession = ReviewSession()
     @State private var rowActions = RowActions()
     @State private var archivedFrom: [String: (from: AppPlace, to: AppPlace)] = [:]
     @State private var destination: AppDestination = .review
-    @State private var paths: [AppDestination: [AppRoute]] = [:]
     /// The Sidebar's offset lives in this object, so a moving finger redraws the Sidebar, not the shell.
     @State private var sidebar = SidebarPresentation()
     @State private var sidebarWidth: CGFloat = 0
     @State private var frame = PageFrame()
+    @State private var places = OpenPlaces()
     /// The width of the Sidebar beside the page of an opened iPhone Duo.
     @AppStorage("panels.sidebar.beside-width") private var savedBesideWidth = Double(SidebarWidth.start)
     @State private var besideWidth: CGFloat?
@@ -29,6 +30,10 @@ struct AppShell: View {
     @State private var cardClose: SidebarCardClose?
     @State private var connecting: ConnectRequest?
 
+    private var paths: [AppDestination: [AppRoute]] {
+        get { places.paths }
+        nonmutating set { places.paths = newValue }
+    }
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
     private var beside: Bool { PageFrame.fits(idiom: UIDevice.current.userInterfaceIdiom, width: widthClass, height: heightClass) }
     private var chats: ChatInPage { ChatInPage(root: destination, current: { [store] in store.currentConversationID($0) }) }
@@ -221,14 +226,17 @@ struct AppShell: View {
         .onChange(of: LocalStore.server(store.baseURL)) { _, _ in
             cardClose?.dropSwitch()
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
+            places.closeAll()
             if destination != .review { showDestination(.review) }
         }
         .onChange(of: store.deletedManager) { _, deleted in
             guard let deleted else { return }
+            places.close(.manager(deleted.id))
             go(place.without(deleted))
         }
         .onChange(of: store.archives.leaving) { old, new in
             for id in new.subtracting(old) {
+                places.close(.manager(id))
                 let from = place, to = from.without(DeletedManager(id: id, ticketIDs: []))
                 if from != to { go(to); archivedFrom[id] = (from, to) }
             }
@@ -273,24 +281,61 @@ struct AppShell: View {
 
     private var stack: some View {
         let shown = destination
-        return RouteStack(path: Binding(
-            get: { beside ? chats.pages(paths[shown] ?? []) : paths[shown] ?? [] },
-            set: { paths[shown] = beside ? chats.path(paths[shown] ?? [], showing: $0) : $0 }
-        )) {
+        let inputs = StackInputs(store: ObjectIdentifier(store), review: ObjectIdentifier(reviewSession), beside: beside,
+                                 arriving: arrivals > 0, homeBarInset: homeBarInset, scenePhase: scenePhase)
+        return OpenPlacesView(places: places, shown: shown, inputs: inputs,
+                              shellSheet: connecting != nil || store.memory.setupIsOpen || notifications.routingError != nil) { stack(of: shown) }.ignoresSafeArea()
+    }
+
+    private struct StackInputs: Equatable {
+        let store: ObjectIdentifier, review: ObjectIdentifier
+        let beside: Bool, arriving: Bool
+        let homeBarInset: CGFloat
+        let scenePhase: ScenePhase
+    }
+
+    /// UIKit holds the stack, so the environment of the shell does not reach it by itself.
+    private func stack(of shown: AppDestination) -> some View {
+        PlaceStack(place: shown, places: places, beside: beside,
+                   chats: ChatInPage(root: shown, current: { [store] in store.currentConversationID($0) })) {
             root(shown)
         }
         .onAppear {
             frame.closeChat = { if chats.open(currentPath) != nil { paths[destination]?.removeLast() } }
             frame.select = { select($0) }
         }
-        .id(shown)
         .environment(\.sidebarPageArriving, arrivals > 0)
+        .environment(\.homeBarInset, homeBarInset)
+        .environment(\.scenePhase, scenePhase)
+        .environment(store)
+        .environment(notifications)
+        .environment(savedReviewWork)
+        .environment(reviewSession)
+        .environment(rowActions)
+        .environment(frame)
+        .tint(PanelsTheme.accent)
+    }
+
+    private struct PlaceStack<Root: View>: View {
+        let place: AppDestination
+        let places: OpenPlaces
+        let beside: Bool
+        let chats: ChatInPage
+        @ViewBuilder let root: () -> Root
+
+        var body: some View {
+            let _ = places.paths[place]
+            RouteStack(path: Binding(
+                get: { beside ? chats.pages(places.paths[place] ?? []) : places.paths[place] ?? [] },
+                set: { places.paths[place] = beside ? chats.path(places.paths[place] ?? [], showing: $0) : $0 }
+            ), root: root)
+        }
     }
 
     @ViewBuilder private func root(_ destination: AppDestination) -> some View {
         switch destination {
         case .review:
-            ReviewView(savedWork: savedReviewWork, session: reviewSession, isActive: currentPath.isEmpty && scenePhase == .active)
+            ReviewView(savedWork: savedReviewWork, session: reviewSession, isActive: (paths[.review] ?? []).isEmpty && scenePhase == .active)
             .modifier(ReviewSidebarButton(beside: beside) { sidebarButton } overPage: {
                 reviewSidebarButton.padding(.leading, 16).padding(.top, 4)
             })
@@ -400,13 +445,14 @@ struct AppShell: View {
 
     private func showDestination(_ next: AppDestination) {
         guard next != destination else { return }
+        frame.place = next
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) { destination = next }
     }
 
     private func openSettings() {
-        select(.settings, arrive: { paths[.settings] = [] })
+        select(.settings)
     }
 
     private func openConnections(_ stopped: ConnectionAccount?) {
@@ -439,8 +485,11 @@ struct AppShell: View {
             paths[.review] = []
         } else if frame.beside {
             // A Worker has no Back beside the Sidebar, so its Manager's card opens the Manager's page.
-            paths[next] = []
+            // Settings has Back, so it returns to the page that was left.
+            if next != .settings || next == destination { paths[next] = [] }
         }
+        // The choice asks for the page. A chat covers it and marks its messages as read.
+        while case .conversation = paths[next]?.last { paths[next]?.removeLast() }
         cardClose?.dropSwitch()
         let server = store.baseURL
         if next != destination, !reduceMotion, sidebar.shown {

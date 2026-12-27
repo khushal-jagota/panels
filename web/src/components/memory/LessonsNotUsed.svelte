@@ -5,7 +5,7 @@
   import SettingsRow from "../settings/SettingsRow.svelte";
   import SettingsSheet from "../settings/SettingsSheet.svelte";
 
-  /* Lessons that a second reader stopped. The row asks for nothing, so it has no number. */
+  /* Lessons that a check stopped, and words that the memory could not file. The row asks for nothing, so it has no number. */
   const notUsed = createQuery(() => queries.lessonsNotUsed());
   const lessons = $derived(notUsed.data?.lessons ?? []);
   let sheet: SettingsSheet;
@@ -13,18 +13,19 @@
     meaning: "It possibly does not say what you mean. If it is right, say it again in your next task.",
     permission: "It lets an agent do more by itself. Your staff never learns that from you.",
     loss: "It accepts a loss or drops a check. Your staff never learns that from you.",
-    one_case: "You possibly meant it for one time only. If it is a rule, say so in your next task."
+    one_case: "You possibly meant it for one time only. If it is a rule, say so in your next task.",
+    not_filed: "If this still counts, say it again in your next task."
   };
   const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
 </script>
 
 {#if lessons.length}
-  <SettingsRow label="Lessons not used" description="A second check stopped these. Nobody works with them." rowId="memory:not-used">
+  <SettingsRow label="Lessons not used" description="A check stopped these. Nobody works with them." rowId="memory:not-used">
     {#snippet control()}<Button variant="ghost" onclick={() => sheet.open()}>Show</Button>{/snippet}
   </SettingsRow>
 {/if}
 <SettingsSheet title="Lessons not used" wide scrimCancels bind:this={sheet} onCancel={() => void sheet.close()}>
-  <p>A second check stopped these. Nobody works with them.</p>
+  <p>A check stopped these. Nobody works with them.</p>
   <ul>
     {#each lessons as lesson (lesson)}
       <li>

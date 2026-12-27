@@ -142,7 +142,7 @@ async function localize_ticket_folder(
   ticket_id: string,
   identity: ReadonlyMap<string, string>,
   options: LocalizationOptions,
-  review = false,
+  guest?: 'reviewer' | 'subagent',
 ): Promise<LocalizedFolder> {
   const folder = ticket_folder(options.paths.ticket_folders, safe_component(ticket_id));
   const artifacts = ticket_artifacts_folder(folder);
@@ -176,32 +176,38 @@ async function localize_ticket_folder(
   const link = served_ticket_link(ticket_id, '<relative-path>');
   const open_file =
     'To open a file that your Brief or a message names, run `panels file get <link>`. ';
-  const role_text = review
-    ? `\n\nThe Ticket folder is ${folder}. The code is in ${workspace}. The artifacts are in ${artifacts}. ` +
-      open_file +
-      'Read what you want there. The Worker continues in this folder, so change nothing in it. ' +
-      'If a check must write files, copy what it needs to TMPDIR first.'
-    : managed
-      ? `\n\nRegular Staff starts you in the Ticket folder at ${folder}. ` +
-        'Regular Staff owns this Ticket workspace. ' +
-        `Use the supplied worktree at ${workspace}. ` +
-        'Do not create or remove worktrees. Keep dependencies inside it, and use TMPDIR for files that you can lose. ' +
-        `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
+  const role_text =
+    guest === 'subagent'
+      ? `\n\nYou work in the Ticket folder ${folder}, next to the Worker that asked for you. The code is in ${workspace}. ` +
+        `Put a file that a person must see under ${artifacts}, and link it as ${link}. ` +
         open_file +
-        'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +
-        'Remove your disposable build output after its last use. Keep only rebuildable files in build-cache/. ' +
-        'Regular Staff can clear that cache on backlog. Rebuild missing output on resume or reopen. ' +
-        'Before Done, check that origin holds your commits. ' +
-        'Regular Staff clears all but logs seven days after Done or on deletion.'
-      : `\n\nThis existing conversation keeps its original workspace at ${workspace}. ` +
-        'Continue the work there, including any unpublished changes. ' +
-        `Write reviewable output under ${artifacts}, and link it as ${link}. ` +
-        open_file.trimEnd();
+        'Do not create or remove worktrees. Use TMPDIR for files that you can lose.'
+      : guest === 'reviewer'
+        ? `\n\nThe Ticket folder is ${folder}. The code is in ${workspace}. The artifacts are in ${artifacts}. ` +
+          open_file +
+          'Read what you want there. The Worker continues in this folder, so change nothing in it. ' +
+          'If a check must write files, copy what it needs to TMPDIR first.'
+        : managed
+          ? `\n\nRegular Staff starts you in the Ticket folder at ${folder}. ` +
+            'Regular Staff owns this Ticket workspace. ' +
+            `Use the supplied worktree at ${workspace}. ` +
+            'Do not create or remove worktrees. Keep dependencies inside it, and use TMPDIR for files that you can lose. ' +
+            `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
+            open_file +
+            'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +
+            'Remove your disposable build output after its last use. Keep only rebuildable files in build-cache/. ' +
+            'Regular Staff can clear that cache on backlog. Rebuild missing output on resume or reopen. ' +
+            'Before Done, check that origin holds your commits. ' +
+            'Regular Staff clears all but logs seven days after Done or on deletion.'
+          : `\n\nThis existing conversation keeps its original workspace at ${workspace}. ` +
+            'Continue the work there, including any unpublished changes. ' +
+            `Write reviewable output under ${artifacts}, and link it as ${link}. ` +
+            open_file.trimEnd();
   return {
     workspace_folder: managed ? folder : workspace,
     role_text,
     ticket_artifacts: artifacts,
-    managed_ticket_folder: managed && !review ? folder : null,
+    managed_ticket_folder: managed && guest === undefined ? folder : null,
   };
 }
 export type Supervisor = Extract<MachineChildOwner, { kind: 'chief' | 'manager' }>;
@@ -263,7 +269,16 @@ async function child_folder(
     case 'ticket':
       return localize_ticket_folder(input, owner.id, identity, options);
     case 'reviewer':
-      return localize_ticket_folder(input, owner.ticket_id, identity, options, true);
+      return localize_ticket_folder(input, owner.ticket_id, identity, options, 'reviewer');
+    case 'subagent':
+      if (owner.asker.kind === 'ticket')
+        return localize_ticket_folder(input, owner.asker.id, identity, options, 'subagent');
+      return {
+        workspace_folder: supervisor_folder(options.paths, owner.asker, { resuming: true }),
+        role_text: `\nThe repositories on this machine are under ${options.workspace_home}.`,
+        ticket_artifacts: null,
+        managed_ticket_folder: null,
+      };
     case 'chief':
     case 'manager':
       return {
@@ -316,6 +331,9 @@ export async function localize_start(
   identity.set(RECORD_ROOT_ENV, join(options.paths.run, 'worker-processes'));
   identity.set('PLAN_EXECUTOR_SOURCE_INCARNATION', reference.executor_incarnation);
   identity.set(NATIVE_SKILLS_DIR_ENV, join(generation, 'skills'));
+  for (const { manifest } of BUILT_IN_MANIFESTS)
+    for (const [name, value] of Object.entries(manifest.conversation_environment ?? {}))
+      identity.set(name, value);
   for (const [name, value] of Object.entries(
     (await options.github?.environment_for(reference.child_id, capability)) ?? {},
   ))

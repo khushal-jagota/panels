@@ -19,6 +19,7 @@
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
   import { popoverIn, popoverOut } from "../../lib/motion/popover";
   import { visible } from "../../lib/conversation/connectionCard";
+  import { errorCode } from "../../lib/ui";
   import { sentLines } from "../../lib/actionButtons/sentLines";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
@@ -31,6 +32,8 @@
   const go = $derived(action.box_button ?? (action.do.kind === "create_ticket" ? "Create" : "Send"));
   const shown = $derived(open.closed ? visible : (text: string) => text);
   const sends = $derived(open.closed ? sentLines(action, answer.trim()) : []);
+  /** The button is another one now, so this box cannot press it. */
+  const changed = $derived(open.state === "failed" && errorCode(open.error) === "revision_conflict");
   const question = $derived(action.confirm ?? (action.ask === undefined ? `${action.label.replace(/(?:…|\.{3})\s*$/, "").replace(/\?$/, "")}?` : null));
 
   function close(): void {
@@ -46,6 +49,7 @@
   }
   function submit(event: SubmitEvent): void {
     event.preventDefault();
+    if (changed) return;
     if (open.state === "failed") return onrun(open.said);
     if (action.ask !== undefined && !answer.trim()) return input?.focus();
     if (open.state === "asks") onrun(answer.trim());
@@ -67,7 +71,8 @@
     <form onsubmit={submit}>
       {#if open.state === "failed"}
         <div class="problem" role="alert"><ErrorLine error={open.error} /></div>
-        <Button type="submit">Try again</Button>
+        {#if !changed}<Button type="submit">Try again</Button>
+        {:else if open.said}<input value={open.said} aria-label={action.ask} readonly />{/if}
       {:else}
         {#if question}<p>{shown(question)}</p>{/if}
         {#if sends.length}<dl>{#each sends as { name, value } (name)}<dt>{name}</dt><dd>{value}</dd>{/each}</dl>{/if}
@@ -93,5 +98,5 @@
   .box :global(.button) { position:relative; }
   .runs { -webkit-text-fill-color:transparent; }
   .runs::after { content:""; position:absolute; inset:0; width:14px; height:14px; margin:auto; box-sizing:border-box; border:2px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
-  @media (pointer:coarse) { input { height:40px; font-size:var(--type-input); } }
+  @media (pointer:coarse) { input { height:40px; font-size:var(--type-input); } .box :global(.button) { height:var(--button-main-height); padding-inline:16px; } }
 </style>

@@ -959,6 +959,7 @@ test('decisions split from their Worker brief, keep through storage, and every t
     expect(rows[0]).not.toHaveProperty('requested_mode');
   });
   every_drawn_row_has_its_turn_line();
+  a_page_seeks_background_tasks_by_kind();
 });
 
 // Risk: A lens that draws a turn's rows but not its line leaves a gap between turns saying
@@ -1038,5 +1039,27 @@ function every_drawn_row_has_its_turn_line() {
       const live = changed.scope_changes[0].item_keys.filter((key) => key.startsWith('turn:'));
       expect(live.sort(), lens).toEqual([...turns].sort());
     }
+  });
+}
+
+/** A page seeks background tasks by kind and never walks the whole conversation. */
+function a_page_seeks_background_tasks_by_kind() {
+  const task = { task_id: 'check', task_description: 'Check tests' };
+  projected([events[0], ['background_task_started', task], ...events.slice(1)]).read((sql) => {
+    const plans: string[] = [];
+    const watched: typeof sql = {
+      get: sql.get,
+      all: (query, parameters) => {
+        if (query.includes("kind IN ('background_task_started','background_task_ended')"))
+          plans.push(
+            ...sql
+              .all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, parameters)
+              .map(({ detail }) => detail),
+          );
+        return sql.all(query, parameters);
+      },
+    };
+    read_page(watched, 'c', 'focus');
+    expect(plans[0]).toContain('conversation_event_kind (conversation_id=? AND kind=?)');
   });
 }

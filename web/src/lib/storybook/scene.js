@@ -22,7 +22,7 @@ const seeds = {
   owl: 46,
 };
 /** @param {number} w @param {number} h @param {keyof typeof seeds} character */
-export default function scene(w, h, character, stacked = w < 240) {
+export default function scene(w, h, character, stacked = w < 240, rightEndOnly = false) {
   if (!Object.prototype.hasOwnProperty.call(seeds, character)) return "";
   const i = seeds[character];
   /** @param {string} n */
@@ -143,7 +143,9 @@ export default function scene(w, h, character, stacked = w < 240) {
     horizon = n ? 70 : h - 12;
   const wide = w > 290;
   const shore = n ? 79 : h - 3;
-  const sunX = n ? w - 98 : wide ? 95 : 78;
+  /** The first place is from the left end, the second from the right end. @param {number} left @param {number} right */
+  const skyX = (left, right) => (rightEndOnly ? w - right : left);
+  const sunX = n ? w - 98 : skyX(wide ? 95 : 78, 229);
   let sky = "",
     back = "",
     near = "",
@@ -368,7 +370,7 @@ export default function scene(w, h, character, stacked = w < 240) {
         sky +=
           D(X - 74, 20, 8, m, 0.75) +
           D(X - 74, 20, 12.5, m, 0.14) +
-          cloud(T(n ? 118 : 128, 14, 0.62, birds));
+          cloud(T(n ? skyX(118, 98) : skyX(128, 150), 14, 0.62, birds));
         underneath = place(
           P("M-214 11Q-120 -6 -76 -5L-70 -9H36L46 -5L104 -8V11Z", z) +
             P("M-68 -9H16V-5H-68ZM-76 -4H24V1H-76Z", k, 0.8),
@@ -398,7 +400,7 @@ export default function scene(w, h, character, stacked = w < 240) {
         break;
       }
       case "owl": // Old oak at full moon
-        sky += cloud(mist(n ? 108 : 122, 16, 0.55));
+        sky += cloud(mist(n ? skyX(108, 108) : skyX(122, 88), 16, 0.55));
         underneath = place(
           D(2, -44, 31, b, 0.13) +
             D(2, -44, 25, l, 0.86) +
@@ -422,7 +424,7 @@ export default function scene(w, h, character, stacked = w < 240) {
         break;
       case "officer": // Lighthouse
         sky +=
-          moon(n ? 107 : 103, 22, 0.86) + cloud(T(X - 32, 21, 0.78, birds));
+          moon(n ? skyX(107, 109) : skyX(103, 229), 22, 0.86) + cloud(T(X - 32, 21, 0.78, birds));
         underneath = place(
           P("M-121 10Q-45 0 -27 -12L-14 -14L-5 -19L30 -22L86 -37V10Z", z) +
             P("M-69 7L-21 -10L-26 -5L-9 -11L-13 -3L12 -7L2 8Z", k, 0.72),
@@ -482,7 +484,7 @@ export default function scene(w, h, character, stacked = w < 240) {
           T(31, -19, 0.6, pine(0, 0, 1, z, 1));
         break;
       case "jester": // Ferris wheel
-        sky += cloud(mist(155, 19, 0.62));
+        sky += cloud(mist(skyX(155, 88), 19, 0.62));
         underneath = place(
           F(10, (t) =>
             T(
@@ -535,12 +537,12 @@ export default function scene(w, h, character, stacked = w < 240) {
       case "ghost":
         sky +=
           T(
-            n ? 94 : 104,
+            n ? skyX(94, 122) : skyX(104, 229),
             17,
             0.67,
             P("M5 -12A12 12 0 1 0 12 6A12 12 0 0 1 5 -12", l, 0.8),
           ) +
-          cloud(mist(X - 33, 21, 0.56) + mist(151, 16, 0.58)) +
+          cloud(mist(X - 33, 21, 0.56) + mist(skyX(151, 140), 16, 0.58)) +
           mist(X - 4, Y - 33, 0.98);
         underneath = place(
           P("M-110 11Q-26 -13 7 -11Q31 -11 61 -4L99 3V11Z", z) +
@@ -615,7 +617,7 @@ export default function scene(w, h, character, stacked = w < 240) {
         over = place(R(-25, -5, 50, 12, z) + pane(-17, -3, 7));
         break;
       case "centurion":
-        sky += cloud(T(117, 16, 0.91, birds));
+        sky += cloud(T(skyX(117, 88), 16, 0.91, birds));
         underneath = place(
           F(8, (t) =>
             T(
@@ -709,7 +711,7 @@ export default function scene(w, h, character, stacked = w < 240) {
           );
         break;
       case "kettle": // Pagoda
-        sky += cloud(mist(122, 18, 0.59));
+        sky += cloud(mist(skyX(122, 88), 18, 0.59));
         underneath = place(
           P("M-125 9Q-41 -9 24 -7L79 -21L102 -20V10Z", d) +
             F(4, (t) => pine(55 - t * 8, 2, 1.27 - t * 0.19, k, 0.88)),
@@ -731,7 +733,7 @@ export default function scene(w, h, character, stacked = w < 240) {
           );
         break;
       case "director":
-        sky += cloud(mist(145, 13, 0.52));
+        sky += cloud(mist(skyX(145, 88), 13, 0.52));
         underneath = place(
           P("M-159 9Q-55 -17 22 -6L80 -18L106 -17V11Z", k, 0.68) +
             P("M-11 -41L-118 -56L-112 -16Z", m, 0.12),
@@ -757,7 +759,7 @@ export default function scene(w, h, character, stacked = w < 240) {
         break;
       case "press":
         sky += cloud(
-          mist(121, 15, 0.55) +
+          mist(skyX(121, 88), 15, 0.55) +
             place(
               F(3, (t) =>
                 T(
@@ -804,7 +806,7 @@ export default function scene(w, h, character, stacked = w < 240) {
         break;
       case "flare":
         sky =
-          cloud(mist(140, 12, 0.48) + T(X - 17, 19, 0.65, birds)) +
+          cloud(mist(skyX(140, 88), 12, 0.48) + T(X - 17, 19, 0.65, birds)) +
           F(9, (t) =>
             T(64, 43, 1, P("M0 0L88 -6L92 3Z", b, 0.13), t * 16 - 68),
           );
@@ -901,7 +903,7 @@ export default function scene(w, h, character, stacked = w < 240) {
             b,
             0.78,
           );
-        sky += cloud(mist(116, 16, 0.69) + mist(w - 22, 14, 0.62));
+        sky += cloud(mist(skyX(116, 88), 16, 0.69) + mist(w - 22, 14, 0.62));
         back = hill(top + 2, 1, 2, k, 0.42) + hill(top + 4, -3, 2, k, 0.65);
         const flags = T(
           w - (n ? 43 : 32),
@@ -982,7 +984,7 @@ export default function scene(w, h, character, stacked = w < 240) {
         0.9,
         path("M5 -12A12 12 0 1 0 12 6A12 12 0 0 1 5 -12", paper),
       );
-    sky += anim("drift", at(n ? w - 47 : 154, 11, 0.83, birds, 0, 0.82));
+    sky += anim("drift", at(n ? w - 47 : skyX(154, 88), 11, 0.83, birds, 0, 0.82));
     sky += repeat(9, (j) =>
       oval(r() * w, r() * 24, 4 + r() * 22, 0.24 + r() * 0.55, paper, -3, 0.14),
     );

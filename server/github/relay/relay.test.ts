@@ -16,7 +16,7 @@ import { GitHubAtMachine } from './at_machine.ts';
 import type { GitHubAtMachineOptions } from './at_machine.ts';
 import { graphql_facts, judge } from '../logic/request.ts';
 import { GIT_TOOLS, tools_of } from '../logic/tools.ts';
-import { git_environment, git_settings } from './agent_settings.ts';
+import { git_environment, git_settings, write_gh_settings } from './agent_settings.ts';
 import {
   from_header,
   GITHUB_ANSWER_HEADER,
@@ -234,6 +234,16 @@ it('passes Git with the login of the home, stops what may not run, and gives a s
     expect((await git('ls-remote', over_ssh)).text).toContain('refs/heads/main');
   expect(new Set(seen)).toEqual(new Set([HOME_LOGIN]));
   await expect(readFile(join(folder, 'personal'))).rejects.toThrow('ENOENT');
+  // A dead login of the person does not reach the `gh` of an agent.
+  const place = { port: 0, socket: 'gh.sock', certificate_file: '' };
+  await writeFile(
+    join(folder, 'home/hosts.yml'),
+    'github.com:\n    oauth_token: gho_dead\ngit.example:\n    oauth_token: other\n',
+  );
+  await write_gh_settings(join(folder, 'gh'), place, 'child.secret', join(folder, 'home'));
+  const hosts = await readFile(join(folder, 'gh/hosts.yml'), 'utf8');
+  expect(hosts).not.toContain('gho_dead');
+  expect(hosts).toContain('other');
 
   // The home stops in the middle. GitHub has the push, and the agent must not think that it failed.
   for (const place of ['before the answer', 'in the answer'] as const) {

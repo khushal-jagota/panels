@@ -31,6 +31,8 @@ export interface Said {
   readonly text: string;
   readonly about: string;
   readonly answers: Answered | null;
+  /** The first text that an agent wrote to the User after it. */
+  readonly next: Line | null;
   readonly stage: WorkStage | null;
   /** The model that did the work. */
   readonly model: string | null;
@@ -90,6 +92,8 @@ export interface OwnWords {
   readonly answers: string;
   /** Only the text that it answers. */
   readonly answered: string | null;
+  /** The next text of an agent to the User, when the message has a link. It often says what the link shows. */
+  readonly after_link?: string;
 }
 /** Own words from the database, with the work that they were said in. */
 export interface KeptWords extends OwnWords {

@@ -30,6 +30,8 @@ test('the Mac sidebar button stays outside the drag region when the sidebar clos
   const manager = await api.post(railServer, '/api/managers', { title: 'Sidebar drag proof', project_id: project.id });
   const context = await newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   await context.addInitScript(() => {
+    localStorage.setItem('panels.rail-focus', '2');
+    localStorage.setItem('panels.workspace.rail-width', '320');
     const mark = () => document.documentElement.toggleAttribute('data-desktop-window', true);
     if (document.documentElement) mark();
     else document.addEventListener('readystatechange', mark, { once: true });
@@ -39,6 +41,40 @@ test('the Mac sidebar button stays outside the drag region when the sidebar clos
   const button = page.locator('[data-stage-sidebar-button]');
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   expect(await appRegionAtCenter(button), 'shown sidebar button').toBe('no-drag');
+
+  const grip = page.getByRole('separator', { name: 'Resize workspace panel' });
+  const header = page.locator('.manager-card.chief .identity');
+  const art = header.locator('.print svg').first();
+  await expect(art).toBeAttached();
+  const original = await art.elementHandle();
+  const box = (await grip.boundingBox())!;
+  const start = box.x + 2;
+  await page.mouse.move(start, box.y + 90);
+  await page.mouse.down();
+  await page.mouse.move(start - 80, box.y + 90);
+  await expect(grip).toHaveAttribute('aria-valuenow', '240');
+  await expect(header).toHaveAttribute('data-stacked', '');
+  const portrait = header.locator('.rail-avatar');
+  const name = header.locator('.item-name');
+  await expect.poll(async () => (await name.boundingBox())!.y - (await portrait.boundingBox())!.y).toBeGreaterThan(60);
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('panels.workspace.rail-width'))).toBe('240');
+  expect(await name.evaluate((node) => node.getAnimations().some((a) => a instanceof CSSTransition && a.transitionProperty === 'transform'))).toBe(false);
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await header.evaluate((node) => node.addEventListener('transitionrun', (event) => {
+    const { target, propertyName } = event as TransitionEvent;
+    if (target === node && propertyName === 'height') node.setAttribute('data-resized', '');
+    if (target === node.querySelector('.item-name') && propertyName === 'transform') node.setAttribute('data-slid', '');
+  }));
+  await grip.press('Shift+ArrowRight');
+  await expect(grip).toHaveAttribute('aria-valuenow', '264');
+  await expect(header).not.toHaveAttribute('data-stacked', '');
+  await expect(header).toHaveAttribute('data-slid', '');
+  await expect(header).toHaveAttribute('data-resized', '');
+  await expect.poll(async () => (await name.boundingBox())!.x - (await portrait.boundingBox())!.x).toBeGreaterThan(75);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await original.evaluate((node) => node.isConnected)).toBe(true);
 
   await button.click();
   await expect(button).toHaveAttribute('aria-expanded', 'false');

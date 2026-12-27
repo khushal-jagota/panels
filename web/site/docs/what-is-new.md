@@ -9,7 +9,7 @@ What you can do now, with the newest first.
 
 - **Connect an account once, and every agent has it.** Your mail, your calendar, your shop, your code on GitHub: more than 1,700 services. You choose what asks you first. See [[Connections]].
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". See [[Cloud computers]].
-- **Use two Claude or Codex accounts side by side.** You choose which one does the work. See [[Several accounts]].
+- **Use two accounts of the same AI side by side,** such as two of Claude or two of Codex. You choose which one does the work. See [[Several accounts]].
 - **Work goes on when your main computer is off.** The agents on your other machines can still use your connected accounts. See [[More machines]].
 
 ### Your staff does more by itself

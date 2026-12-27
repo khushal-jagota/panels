@@ -8,7 +8,9 @@ import { details } from '../../schedules/rows.ts';
 import { occurrences, timing } from '../../schedules/logic/timing.ts';
 import { save_ticket } from '../../schedules/tickets.ts';
 import { discover_ticket_model, write_create_ticket } from '../../tickets/routes.ts';
+import type { PressAnswer } from '../../shared/pages.ts';
 import type { ActionKind, Holder, Step } from '../contracts.ts';
+import { save_answer } from '../data/presses.ts';
 import { missing_in_ticket } from '../missing.ts';
 import { day_in, day_word } from '../logic/days.ts';
 
@@ -64,7 +66,7 @@ export const create_ticket: ActionKind = {
     save_ticket(tx, holder, ticket_of(step), now);
     if ('at' in step || 'zone' in step) daily_at(step);
   },
-  async press({ services: { database, clock }, holder, action, fill }) {
+  async press({ services: { database, clock }, holder, action, press_id, fill }) {
     const step = action.do;
     const saved = ticket_of(step);
     const filled = Object.fromEntries(
@@ -77,14 +79,23 @@ export const create_ticket: ActionKind = {
     const now = clock.nowUnix();
     if (step.at === undefined) {
       // The Manager creates it, so the button can do no more than its Manager.
-      database.write((tx) => {
+      return database.write((tx) => {
         admitCommand(tx, holder, 'POST', '/api/tickets', {}, ticket);
         write_create_ticket(tx, ticket, holder, now);
+        const answer: PressAnswer = { done: 'Created', what };
+        save_answer(tx, press_id, answer);
+        return answer;
       });
-      return { done: 'Created', what };
     }
-    const at = database.write((tx) => plan(tx, holder, action.label, step, ticket, now));
-    const time = String(step.at).replace(/^0/, '');
-    return { done: `${day_word(step.zone as string, at, now)} ${time}`, what };
+    return database.write((tx) => {
+      const at = plan(tx, holder, action.label, step, ticket, now);
+      const time = String(step.at).replace(/^0/, '');
+      const answer: PressAnswer = {
+        done: `${day_word(step.zone as string, at, now)} ${time}`,
+        what,
+      };
+      save_answer(tx, press_id, answer);
+      return answer;
+    });
   },
 };

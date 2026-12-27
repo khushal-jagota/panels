@@ -1,6 +1,7 @@
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
 import type { KeptWords, OwnWords } from './contracts.ts';
+import { links_in } from './page_parts.ts';
 import { said_in_work } from './records.ts';
 
 /**
@@ -116,6 +117,22 @@ export class LearningQueue {
       return (JSON.parse(row.own_words) as OwnWords[]).map((one) => ({ ...one, said_in }));
     });
   }
+  /** What an agent wrote to the User after each of these links. The User can send a link in one talk and speak about it in another. */
+  written_after(links: readonly string[]): { url: string; written: string }[] {
+    return this.#database.read((sql) =>
+      links.flatMap((url) => {
+        const [last] = sql
+          .all<{ own_words: string }>(
+            'SELECT own_words FROM learning_notes WHERE instr(own_words,?)>0',
+            [JSON.stringify(url).slice(1, -1)],
+          )
+          .flatMap(({ own_words }) => JSON.parse(own_words) as OwnWords[])
+          .filter(({ text, after_link }) => after_link && links_in(text).includes(url))
+          .sort((a, b) => b.at - a.at);
+        return last ? [{ url, written: last.after_link! }] : [];
+      }),
+    );
+  }
   /** The last filing of a note counts. These never go into the memory, so no agent finds them there. */
   keep_not_used(note: string, lessons: readonly LessonNotUsed[]): void {
     this.#database.write((tx) =>
@@ -144,11 +161,12 @@ export class LearningQueue {
       ),
     );
   }
-  /** After the last failure the work waits for the User, and the next work goes on. */
-  failed(work: QueuedWork, now: number): void {
+  /** After the last failure the work waits for the User, and the next work goes on. Then it is true. */
+  failed(work: QueuedWork, now: number): boolean {
     const wait = RETRY_SECONDS[work.attempts];
     if (wait === undefined) this.#change(work, "state='set_aside'", []);
     else this.#change(work, 'attempts=attempts+1,next_try_at=?', [now + wait]);
+    return wait === undefined;
   }
   /** The memory shows this list and waits for a yes. */
   ask_first(work: WorkName, list: string): void {

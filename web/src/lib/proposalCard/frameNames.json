@@ -1,0 +1,21 @@
+{
+  "link": "--link-ink",
+  "link-underline": "--link-underline",
+  "link-hover": "--link-hover-block",
+  "link-hover-ink": "--link-hover-ink",
+  "strong": "--tone-strong",
+  "text": "--tone-primary",
+  "quiet": "--tone-tertiary",
+  "line": "--border-color",
+  "fill": "--button-secondary-fill",
+  "field": "--popover-well",
+  "on-strong": "--button-primary-ink",
+  "page": "--page-card-fill",
+  "accent": "--tone-strong",
+  "good": "--accent-done",
+  "bad": "--accent-error",
+  "series-1": "--chart-series-sky",
+  "series-2": "--chart-series-orange",
+  "series-3": "--chart-series-teal",
+  "series-4": "--chart-series-violet"
+}

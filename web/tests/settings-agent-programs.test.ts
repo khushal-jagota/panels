@@ -46,10 +46,10 @@ it("shows the modes of each program, and names the computer that has no sandbox 
   expect(body).not.toContain("Absent");
 });
 
-// Risk: a person thinks that a change holds an agent now, but it counts only from its next message.
+// Risk: a person thinks that a change holds an agent now, but it counts only after the agent finishes its work.
 it("says when a new mode reaches the agents that work", () => {
   expect(afterTheChange(program({}))).toBeNull();
-  expect(afterTheChange(program({ working: 3 }))).toBe("3 agents work now. The new mode counts now.");
-  expect(afterTheChange(program({ working: 1, takes_change: "next_message" }))).toBe("1 agent works now. It takes the new mode at its next message.");
-  expect(afterTheChange(program({ working: 3 }), 1)).toBe("3 agents work now. 1 takes the new mode at its next message.");
+  expect(afterTheChange(program({ working: 3 }))).toBe("3 agents are at work. The new mode counts now.");
+  expect(afterTheChange(program({ working: 1, takes_change: "next_message" }))).toBe("1 agent is at work. It takes the new mode after it finishes what it does now.");
+  expect(afterTheChange(program({ working: 3 }), 1)).toBe("3 agents are at work. 1 takes the new mode after it finishes what it does now.");
 });

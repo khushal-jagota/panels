@@ -3,6 +3,12 @@
 export const TIMELINE = '<!-- timeline -->';
 const LINE_ENDS = /\r\n|[\n\r\v\f\u2028\u2029]/;
 
+/** The address of each link, without the marks of the sentence around it. */
+export const links_in = (text: string): string[] => [
+  ...new Set(
+    (text.match(/https?:\/\/[^\s<>"')\]]+/gi) ?? []).map((url) => url.replace(/[.,;:!?]+$/, '')),
+  ),
+];
 export const one_line = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** GBrain divides a page at a comment, and a link in a quotation is no link of the page. */
 const COMMENT = ['<!--', '< !--'] as const;

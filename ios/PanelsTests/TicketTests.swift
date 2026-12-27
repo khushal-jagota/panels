@@ -46,6 +46,19 @@ final class TicketTests: XCTestCase {
         XCTAssertTrue(discard(APIError(status: 0, message: "Broken Ticket: Worker type is missing")))
     }
 
+    func testFiledProposalHasDecisionsOnlyWhileTheHomeSaysThatItWaits() throws {
+        let ticket = try ticket()
+        let proposal = try XCTUnwrap(ticket.pendingProposal)
+        func answer(_ id: String) throws -> FiledProposalBody {
+            try APIClient.decoder().decode(FiledProposalBody.self, from: Data(#"{"value":"Plan","proposal_id":\#(id),"files_without_copy":["plan.html"]}"#.utf8))
+        }
+        XCTAssertEqual(try answer("\(proposal.proposalID)").waiting(in: ticket), proposal)
+        XCTAssertNil(try answer("\(proposal.proposalID + 1)").waiting(in: ticket))
+        let replaced = try answer("null")
+        XCTAssertNil(replaced.waiting(in: ticket))
+        XCTAssertEqual(replaced.filesWithoutCopy, ["plan.html"])
+    }
+
     func testWritesUseExistingEndpointsAndKeepReviewerOnlyChangeNarrow() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [CurrentHomeStub.self, TicketStubProtocol.self]

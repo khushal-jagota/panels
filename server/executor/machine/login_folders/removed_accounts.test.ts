@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -9,9 +9,11 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { text } from 'node:stream/consumers';
@@ -22,6 +24,7 @@ import type { AgentAccountFolder } from '../../wire.generated.ts';
 import { load_executor_drivers } from '../adapters.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import { production_bindings } from '../host/entry.ts';
+import { sign_out_added_accounts } from '../removal/sign_out.ts';
 import { RemovedAccounts, TRIES } from './removed_accounts.ts';
 
 const drivers = await load_executor_drivers();
@@ -34,6 +37,7 @@ const LOGIN_FILES: Record<string, readonly string[]> = {
   maki: ['.local/state/maki/auth/openai.json', '.local/state'],
   kimi_code: ['credentials/kimi-code.json', 'credentials'],
   grok_build: ['auth.json'],
+  hermes_agent: ['auth.json', 'shared/nous_auth.json', 'shared'],
 };
 const claude_login = (token: string) =>
   JSON.stringify({ claudeAiOauth: { refreshToken: `invented-${token}` } });
@@ -87,6 +91,7 @@ echo 'Not logged in' >&2; exit 1
     ['maki', 'HOME'],
     ['kimi', 'KIMI_CODE_HOME'],
     ['grok', 'GROK_HOME'],
+    ['hermes', 'HERMES_HOME'],
   ] as const)
     writeFileSync(
       join(bin, name),
@@ -162,6 +167,7 @@ echo 'Not logged in' >&2; exit 1
   return {
     root,
     paths,
+    environment,
     adapters,
     catalog,
     removed,
@@ -298,7 +304,85 @@ test('a removed account signs out and its login goes, or home hears why not', as
   await unsaved_work();
   await links_to_a_login();
   await copies_of_a_login();
+  await a_home_that_leaves();
+  await a_process_that_holds_the_login();
 }, 180_000);
+
+async function a_process_that_holds_the_login() {
+  // Only Linux shows the login folder of a process.
+  if (process.platform !== 'linux') return;
+  // Hermes leaves a process with the login after its last chat, also when no sign-out can run.
+  const m = machine();
+  const ids = ['acc_own', 'acc_linked', 'acc_old_number'];
+  const at = ids.map((id) => m.login('hermes_agent', id, false));
+  writeFileSync(join(m.root, 'of-the-person'), OF_THE_PERSON);
+  symlinkSync(join(m.root, 'of-the-person'), join(at[1]!, 'auth.json'));
+  const processes: ChildProcess[] = [];
+  const process_in = async (folder: string, HERMES_HOME = folder, first_command = '') => {
+    mkdirSync(folder, { recursive: true });
+    const child = spawn('/bin/sh', ['-c', `${first_command}echo ready; exec /bin/sleep 600`], {
+      env: { HERMES_HOME },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    onTestFinished(() => void child.kill('SIGKILL'));
+    await once(child.stdout, 'data');
+    writeFileSync(join(folder, 'gateway.pid'), JSON.stringify({ pid: child.pid }));
+    return child;
+  };
+  const home_of_the_person = join(m.root, '.hermes');
+  for (const [index, folder] of at.entries())
+    // The last number belongs to the Hermes of the person now.
+    processes.push(
+      await process_in(
+        folder,
+        index === 2 ? home_of_the_person : folder,
+        index === 0 ? 'trap "" TERM; ' : '',
+      ),
+    );
+  const ended = () => processes.map(({ signalCode }) => signalCode);
+  // A conversation has a home and a process of its own. The person has the one of the first account.
+  const chat = join(at[0]!, 'regular-staff-chats/t_one/chat');
+  const chat_process = await process_in(chat);
+  symlinkSync(join(m.root, 'of-the-person'), join(chat, 'auth.json'));
+  const first = join(m.paths.root, 'agent-chats/hermes_agent/t_one/chat');
+  const first_process = await process_in(first);
+  const person = await process_in(home_of_the_person);
+  // An update of Hermes in a conversation, and one in an added account.
+  const start_file = (name: string) => join(home_of_the_person, 'hermes-agent/.hermes/bin', name);
+  const python = (home: string) => `#!/bin/sh\nexec ${home}/tools/python/bin/python3 "$@"\n`;
+  for (const folder of ['tools', 'hermes-agent/.hermes/bin'])
+    mkdirSync(join(home_of_the_person, folder), { recursive: true });
+  for (const [name, home] of [
+    ['hermes', first],
+    ['hermes-acp', at[1]!],
+  ] as const) {
+    symlinkSync(join(home_of_the_person, 'tools'), join(home, 'tools'));
+    writeFileSync(start_file(name), python(home), { mode: 0o755 });
+  }
+  const operation = 'sign_out';
+  const first_account = { backend_key: 'hermes_agent', account_id: 'hermes_agent', operation };
+  await (await m.catalog.backend_result(operation, first_account as never)).close();
+  expect([first_process, chat_process, person].map(({ signalCode }) => signalCode)).toEqual([
+    'SIGTERM',
+    null,
+    null,
+  ]);
+  expect(readFileSync(start_file('hermes'), 'utf8')).toBe(python(home_of_the_person));
+  expect(statSync(start_file('hermes')).mode & 0o777).toBe(0o755);
+  rmSync(join(m.root, 'calls'), { force: true });
+  for (const id of ids) m.removed.add(`hermes_agent/${id}`);
+  await m.minute();
+  expect(ended()).toEqual([null, 'SIGTERM', null]);
+  expect(at.map((folder) => existsSync(folder))).toEqual([true, false, false]);
+  processes[0]!.kill('SIGKILL');
+  await m.minute();
+  expect(at.map((folder) => existsSync(folder))).toEqual([false, false, false]);
+  expect(ended()).toEqual(['SIGKILL', 'SIGTERM', null]);
+  expect(m.signed_out()).toEqual([at[2], at[0]]);
+  expect(readFileSync(start_file('hermes-acp'), 'utf8')).toBe(python(home_of_the_person));
+  expect([chat_process, person].map(({ signalCode }) => signalCode)).toEqual(['SIGTERM', null]);
+  expect(readFileSync(join(m.root, 'of-the-person'), 'utf8')).toBe(OF_THE_PERSON);
+}
 
 async function a_sign_out_that_fails() {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -538,6 +622,30 @@ async function links_to_a_login() {
   ).toEqual(
     expect.arrayContaining([...with_link.filter((_, index) => index % 2 === 0), second_name]),
   );
+}
+// Risk: a person removes the home and does not read that a login can stay valid at the provider.
+async function a_home_that_leaves() {
+  const { root, paths, environment, login } = machine();
+  writeFileSync(join(root, 'bin/pi'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  login('claude', 'acc_ends');
+  writeFileSync(join(login('codex', 'acc_shared', false), 'auth.json'), '{}');
+  for (const program of ['pi_coding_agent', 'mastracode']) login(program, 'acc_stays', false);
+  const child_processes = new ChildProcesses();
+  const one_shot_children = new OneShotChildren(child_processes);
+  const open = await sign_out_added_accounts({
+    paths,
+    environment,
+    child_processes,
+    panels_server_url: 'http://127.0.0.1:9',
+    worker_supervision: uncontained_worker_supervision(one_shot_children),
+    signal: new AbortController().signal,
+    shared: [{ program: 'codex', account_id: 'acc_shared' }],
+  });
+  expect(open.map(({ program, because }) => [program, because]).sort()).toEqual([
+    ['Codex', 'shared'],
+    ['MastraCode', 'provider_not_told'],
+    ['Pi', 'provider_not_told'],
+  ]);
 }
 async function copies_of_a_login() {
   // Codex ends each saved login at the provider, so none of them may be in use somewhere else.

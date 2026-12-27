@@ -387,7 +387,7 @@
     {#if stopped || failure}
       <div class="sp-stopped" class:held={part} data-frame-stopped style:min-height={part ? `${expected}px` : undefined}>
       {#if part && (failure || stopped === "did not answer")}
-        <p class="sp-note" role="alert"><span>Did not load</span><button type="button" class="again" onclick={run}>Try again</button></p>
+        <p class="sp-note" role="alert"><span>Did not load</span><Button onclick={run}>Try again</Button></p>
       {:else if stopped}
         <p class="sp-note"><span>{part ? "This HTML" : "The design"} {stopped}.</span>
           <Button variant="ghost" onclick={run}>Run it</Button></p>
@@ -424,5 +424,4 @@
   .waiting.over { position:absolute; inset:0 0 auto; }
   .waiting .skeleton-line:first-child { height:16px; margin-bottom:6px; }
   .sp-html:popover-open .waiting { position:absolute; inset:52px 20px 20px; height:auto !important; max-width:1040px; margin:0 auto; }
-  .again { min-height:0; padding:0; border:0; background:none; color:var(--sp-strong); font:inherit; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
 </style>

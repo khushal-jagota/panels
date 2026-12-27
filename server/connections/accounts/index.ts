@@ -6,7 +6,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import { NotTaken } from '../../core/http/not_taken.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
-import { origin_conversation } from '../../request_cards/origin.ts';
+import { chat_of_cards, origin_conversation } from '../../request_cards/origin.ts';
 import type {
   CloudAccount,
   ConnectAttempt,
@@ -15,8 +15,6 @@ import type {
 } from '../../shared/connections.ts';
 import type { ConnectionCard } from '../../shared/conversationView.ts';
 import type { ConnectionCards } from '../cards/index.ts';
-import { other_person } from '../drafts/index.ts';
-import type { Drafts } from '../drafts/index.ts';
 import { CHECK_INTERVAL_SECONDS, CONNECT_ATTEMPT_SECONDS } from '../configuration.ts';
 import type { ConnectorAuth, ConnectorClient, ConnectorLogin } from '../connector/client.ts';
 import type { ForTheHomeOnly, SignInAsked } from '../contracts.ts';
@@ -42,7 +40,6 @@ const FOLLOW_MILLISECONDS = 2000;
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 
 export interface AccountsRuntime {
-  readonly drafts: Pick<Drafts, 'end_for_account'>;
   readonly database: Database;
   readonly client: ConnectorClient;
   readonly cards: ConnectionCards;
@@ -182,8 +179,9 @@ export class Accounts {
     const origin = ctx.conversationId;
     if (origin === null) throw invalid('Only an agent in its conversation can ask for a sign-in.');
     const known = this.runtime.service(service);
-    return await cards.record(origin, (tx): EventMutation<SignInAsked> => {
-      const conversation = origin_conversation(tx, ctx);
+    const chat = this.runtime.database.read((sql) => chat_of_cards(sql, origin));
+    return await cards.record(chat, (tx): EventMutation<SignInAsked> => {
+      const conversation = chat_of_cards(tx, origin_conversation(tx, ctx));
       const accounts = data
         .list_accounts(tx)
         .filter(
@@ -445,11 +443,8 @@ export class Accounts {
     const { row, replaced } = database.write((tx) => {
       const { current, is_same } = account_of(of_service(tx));
       if (current) {
-        // Here, because the User can still answer a card or save a draft until the last card is closed.
-        if (!is_same) {
-          permissions.end_trust(tx, current.account_id);
-          this.runtime.drafts.end_for_account(tx, current.account_id, other_person(known.name));
-        }
+        // Here, because the User can still answer a card until the last one is closed.
+        if (!is_same) permissions.end_trust(tx, current.account_id);
         data.use_login(tx, current.account_id, next, now());
         if (script) permissions.approve_built_in(tx, current.account_id, script, 'everything');
         const row = data.read_account(tx, current.account_id);
@@ -474,13 +469,12 @@ export class Accounts {
     if (replaced) {
       if (replaced.connector_id) await this.forget_login(replaced.connector_id);
       if (this.runtime.logins.own_login(replaced) !== own_login)
-        await this.runtime.ways(service).end(replaced);
+        await this.runtime.ways(service).end_replaced(replaced);
     }
-    await cards.close(
+    await cards.end_sign_ins(
       (card) =>
-        card.type === 'sign_in' &&
         card.service === service &&
-        (card.account_id === null || card.account_id === row.account_id),
+        (card.known_account_id === null || card.known_account_id === row.account_id),
       `${row.service_name} is connected. Continue the work.`,
       (body) => {
         body.state = 'connected';
@@ -513,11 +507,6 @@ export class Accounts {
             { task_count },
           );
         data.stop_account(tx, account_id, this.runtime.now());
-        this.runtime.drafts.end_for_account(
-          tx,
-          account_id,
-          `${row.service_name} was disconnected.`,
-        );
       });
       if (row.connector_id) {
         const logins = await this.runtime.client.logins();

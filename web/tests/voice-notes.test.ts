@@ -75,6 +75,43 @@ it("keeps a failed note through a reload until Retry or Cancel, and never past t
   await vi.waitFor(() => expect(window.sessionStorage.length - Number(!!sessionStorage.getItem("panels.restart-fields")), "only the draft stays").toBe(1));
   const { recallVoiceRecording } = await import("../src/lib/outbox/draftPieces");
   expect(await recallVoiceRecording(KEY)).toBeNull();
+
+  // Risk: a late message has a box of its own. A reload leaves only the owner's box, so a recording
+  // saved for the late box would stay in the browser unseen.
+  {
+    const before = await page();
+    const { lateDraftKey } = await import("../src/lib/outbox/drafts");
+    const late = lateDraftKey(KEY, 7), live = lateDraftKey(KEY, 9);
+    for (const key of [KEY, late, live]) {
+      const { capture } = before.voiceNoteFor(key, before.deps);
+      await capture.startRecording();
+      capture.stopRecording();
+    }
+    await vi.waitFor(() => expect(answers).toHaveLength(3));
+    answers.forEach(({ reject }) => reject(new Error("offline")));
+    await before.keepVoiceNotesForReload();
+    const voices = () => [...Array(sessionStorage.length).keys()].map(index => sessionStorage.key(index)!).filter(key => key.includes(".voice:"));
+    await vi.waitFor(() => expect(voices()).toHaveLength(3));
+
+    const after = await page();
+    const { gatherLateDrafts } = await import("../src/lib/review/lateDrafts");
+    await gatherLateDrafts({ kind: "manager", id: "one" }, [9]);
+    await gatherLateDrafts({ kind: "manager", id: "one" }, [9]);
+    await vi.waitFor(() => expect(after.note.state.phase).toBe("failed"));
+    after.note.capture.retry();
+    await answered();
+    answers[0].resolve("First.");
+    await vi.waitFor(() => expect(after.draft.text).toBe("First."));
+    await vi.waitFor(() => expect(after.note.state, "the late recording follows").toMatchObject({ phase: "failed", reason: expect.stringContaining("another recording") }));
+    after.note.capture.retry();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1].resolve("Second.");
+    await vi.waitFor(() => expect(after.draft.text).toBe("First. Second."));
+    await vi.waitFor(() => expect(voices(), "only the box on screen keeps its recording").toEqual([expect.stringContaining(live)]));
+    await after.note.start();
+    expect(after.note.state.phase).toBe("recording");
+    after.note.capture.cancel();
+  }
 });
 
 it("ends a recording before Panels reloads the page, and stops the reload when its sound cannot be saved", async () => {
