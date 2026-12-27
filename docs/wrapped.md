@@ -21,6 +21,8 @@ Count only from the database of the home. The session logs of an agent are not a
 
 `server/wrapped/logic/private.ts` drops each message and each title about health, money, mail, keys, family, religion, politics, holidays and sleep. This occurs before the question is made, so the agent does not see them. No fact tells when the User works or rests. The word list is English.
 
+Some agents report the total of their session with each step, so the reading of a month is the difference between two totals (`token_counts_are_totals` in the manifest of a driver). The count holds each machine of the home. It leaves out sub-agents that a program starts by itself.
+
 ## Which months
 
 A month has a page if it has ended and has five facts or more. With less, there is no card. The day starts at midnight where the User is. Settings, Wrapped shows each finished page, and the months of the last year that can still be made.

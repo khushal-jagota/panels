@@ -34,6 +34,7 @@ import { Runtime } from './runtime/supervisor.ts';
 import { AgentAnswerRefused } from '../drivers/core/question.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import type { WrappedPage, WrappedView } from '../wrapped/contracts.ts';
+import { says_you_are_right, telling_words } from '../wrapped/logic/wording.ts';
 import { create_wrapped_routes } from '../wrapped/routes.ts';
 import { WrappedMonths } from '../wrapped/service.ts';
 
@@ -393,13 +394,35 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     tx.run("UPDATE tickets SET conversation_id='older-worker' WHERE id=?", [ticket.id]),
   );
   event('older-worker', '2026-09-11T10:00:00Z', start());
-  const read = { input_tokens: 9_000_000, cached_input_tokens: 4_500_000, output_tokens: 1 };
-  event(
-    'older-worker',
-    '2026-09-11T12:00:00Z',
-    new TokenUsageEventPayload({ ...read, context_input_tokens: 1 }),
-  );
+  const reads = (id: string, at: string, values: Partial<TokenUsageEventPayload>) =>
+    event(id, at, new TokenUsageEventPayload(values));
+  reads('older-worker', '2026-09-11T12:00:00Z', {
+    ...{ input_tokens: 1, cached_input_tokens: 2_250_000, context_input_tokens: 4_500_000 },
+  });
+  // This agent reports the total of its session, and a total can come twice.
+  reads('newer-worker', '2026-08-30T12:00:00Z', {
+    ...{ input_tokens: 4_000_000, cached_input_tokens: 1_000_000 },
+  });
+  event('newer-worker', '2026-09-12T10:00:00Z', start());
+  for (const at of ['2026-09-12T10:01:00Z', '2026-09-12T10:02:00Z'])
+    reads('newer-worker', at, { input_tokens: 8_500_000, cached_input_tokens: 3_250_000 });
+  event('newer-worker', '2026-09-12T10:03:00Z', finish());
   event('older-worker', '2026-09-11T15:30:00Z', finish());
+  database.write((tx) =>
+    tx.run("UPDATE managers SET avatar_default_character='sage',avatar_default_eyes='round'"),
+  );
+  const agreed = [
+    'You are right on both.',
+    'no, you’re right',
+    'I am sorry, and you are also right.',
+  ];
+  const other = [
+    "I don't think you're right",
+    'don’t just say you’re right',
+    'Say if you are right.',
+  ];
+  expect([...agreed, ...other].filter(says_you_are_right)).toEqual(agreed);
+  expect(telling_words('What the Tickets need to work on the iPhone')).toEqual(['iphone']);
   const screen = (fact: string, scene: string, text: string) => ({
     ...{ fact, scene, lines: [{ size: 'title', text }] },
     ...(scene === 'hits' && { remarks: ['Fine.', 'Yes.', 'We cut.', 'We went.', 'Again.'] }),

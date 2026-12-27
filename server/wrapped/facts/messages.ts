@@ -1,6 +1,6 @@
 import type { Fact } from '../contracts.ts';
 import { can_show } from '../logic/private.ts';
-import { bare, count, short, times, unit } from '../logic/wording.ts';
+import { bare, count, says_you_are_right, short, times, unit } from '../logic/wording.ts';
 import type { MonthRecord } from '../record.ts';
 
 /** The five messages that the person sent most, each one the whole message. */
@@ -94,12 +94,9 @@ export function why({ own }: MonthRecord): Fact | null {
   };
 }
 
-/** “You’re right here” and “you are right after the turn” are other sentences. */
-const RIGHT =
-  /\byou(?:['’]re| are) (?:absolutely |completely |quite |totally )?right\b(?!\s+(?:here|now|there|next|after|before|at|in|on))/i;
 export function you_are_right({ own }: MonthRecord, said_to_owner: readonly string[]): Fact | null {
-  const staff = said_to_owner.filter((text) => RIGHT.test(text)).length;
-  const user = own.filter(({ text }) => RIGHT.test(text)).length;
+  const staff = said_to_owner.filter(says_you_are_right).length;
+  const user = own.filter(({ text }) => says_you_are_right(text)).length;
   if (staff < 8) return null;
   return {
     id: 'you_are_right',

@@ -59,7 +59,7 @@ export function same_thing(sql: ReadSql, record: MonthRecord): Fact | null {
       const messages = own.filter(({ text }) => subject.test(text)).length;
       return { word, titles: [...titles], messages };
     })
-    .sort((a, b) => b.titles.length + b.messages - (a.titles.length + a.messages));
+    .sort((a, b) => b.titles.length - a.titles.length || b.messages - a.messages);
   if (!topic) return null;
   const { word, titles, messages } = topic;
   const in_order = titles.slice(0, 7);

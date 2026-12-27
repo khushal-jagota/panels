@@ -23,10 +23,40 @@ export const bare = (text: string) =>
     .trim();
 export const one_line = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+/** The words of any work, and of the app itself. They name no subject. */
 const USUAL = new Set(
-  'the a an and or of to for in on at by with from is are be it this that when before after new old one two three make add fix put get show update check move change write find first back into out off about not no day page list near over under than then them they their there these those what which while where between through around across during until without inside outside behind above below along every each other another same more less most some only also last next your have does will again here just very both like'.split(
-    ' ',
-  ),
+  `
+    able about above across added adds after again agent agents allow allows almost along
+    already also although always another answer answers anyone anything approval approved aren't
+    around away back because been before behind being below best better between boss both brief
+    bring brings build builds built call calls can't cannot change changed changes chat check
+    checked checks chief clean cleanup clear close closed closes code come comes
+    complete completed confirm conversation conversations could create created creates current
+    data days decide delete deploy design designs didn't different does doesn't doing don't done
+    down during each early else enough even ever every everyone everything explain explore extra
+    feel feeling feels file files final find finds fine finish finished first fixed fixes from
+    full general gets getting give given gives giving goes going good great half have having
+    help helps hence here high hold holds hour hours however implement improve improvement
+    inside instead into investigate isn't it's item items jobs just keep keeps kept kind know
+    known land large last late later leave left less like line lines list lists live long look
+    looking looks lots made main make makes making manager managers many merge message messages
+    might mode model models modes month months more most move moves much must name names near
+    need needed needs never next nice nobody normal nothing number numbers okay once only onto
+    open opened opens option options ordinary other outside over page pages panels part parts
+    people person place places plan plans prepare previous project projects proposal proposals
+    puts question questions rather read reading reads ready real really regular release releases
+    remove removed removes rename replace research rest review reviews right running runs said
+    same says second seem seems send sends sent separate several shall short should show shows
+    since single small some someone something soon sort staff stage stages start started starts
+    state states still stop stopped stops sure system systems take taken takes taking talk task
+    tasks tell tells test tested testing tests text than that that's their them then there
+    therefore these they thing things think third this those though three through thus ticket
+    tickets time times today told tomorrow turn turns twice type types under understand until
+    update updated updates upon used user users uses using various verify version versions very
+    wait waits want wants wasn't week weeks well were what when where which while whole whom
+    whose will with within without won't word words work worked worker workers working works
+    would write writes writing wrong year years yesterday your
+  `.split(/\s+/),
 );
 /** The words of a title that can name its subject. */
 export const telling_words = (title: string) =>
@@ -43,3 +73,18 @@ export const spread = <T>(list: readonly T[], most: number): T[] =>
     : Array.from({ length: most }, (_, i) => list[Math.floor((i * list.length) / most)]!);
 /** For a tile, which has no room for “18 hours 53 minutes”. */
 export const narrow = (length: string) => length.replace(/ hours?/, 'h').replace(/ minutes?/, 'm');
+
+/** “You’re right here”, “right after the turn” and “you’re right?” say something else. */
+const RIGHT =
+  /\byou(?:['’]re| are) (?:(?:absolutely|also|completely|entirely|quite|so|totally) )?right\b(?!\s*\?| (?:here|now|there|next|after|before|at|or)\b| in\b(?! that\b))/gi;
+/** “I don’t think you’re right”, “if you’re right”, and a quotation of the words. */
+const OTHER_SENSE =
+  /\b(?:not|never|cannot|if|whether|unless|until|when|say|says|saying|said|you think)\b|n['’]t\b|["“‘'`]$/i;
+export const says_you_are_right = (text: string) =>
+  [...text.matchAll(RIGHT)].some(({ index }) => {
+    const clause = text
+      .slice(0, index)
+      .split(/[.!?;:,\n—–]|\b(?:and|but|because|so)\b/)
+      .at(-1)!;
+    return !OTHER_SENSE.test(clause);
+  });

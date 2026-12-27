@@ -1,5 +1,6 @@
 /** What the records of the home hold about one month. The facts count from this. */
 import type { ReadSql } from '../core/database/contracts.ts';
+import { built_in_driver_of, KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import { read_manager_avatar } from '../managers/avatars.ts';
 import type { Cast } from './contracts.ts';
 import { can_show } from './logic/private.ts';
@@ -156,14 +157,52 @@ export function read_runs(sql: ReadSql, { from, to }: MonthEdges): Run[] {
   }
   return runs;
 }
-export const read_tokens = (sql: ReadSql, { from, to }: MonthEdges) =>
-  sql.get<{ all: number; again: number }>(
-    `SELECT coalesce(sum(json_extract(payload,'$.input_tokens')),0) AS "all",
-      coalesce(sum(json_extract(payload,'$.cached_input_tokens')),0) AS again
-     FROM conversation_events
-     WHERE ${ACTIVE} AND kind='token_usage' AND created_at>=? AND created_at<?`,
-    [from - EARLIER, to, from, to],
-  )!;
+const COUNTS_ARE_TOTALS: ReadonlySet<string> = new Set(
+  KNOWN_BACKEND_INSTANCE_IDS.filter(
+    (id) => built_in_driver_of(id)?.manifest.token_counts_are_totals,
+  ),
+);
+interface TokenCount {
+  readonly conversation_id: string;
+  readonly agent: string;
+  readonly at: number;
+  readonly input: number;
+  readonly cached: number;
+  readonly context: number | null;
+}
+/** What the agents read in the month, and how much of it they had read before. */
+export function read_tokens(sql: ReadSql, { from, to }: MonthEdges) {
+  let all = 0;
+  let again = 0;
+  let last: TokenCount | null = null;
+  // The last total from before the month is what a session brings into it.
+  for (const row of sql.all<TokenCount>(
+    `SELECT e.conversation_id,c.backend_key AS agent,e.created_at AS at,
+      json_extract(e.payload,'$.input_tokens') AS input,
+      coalesce(json_extract(e.payload,'$.cached_input_tokens'),0) AS cached,
+      json_extract(e.payload,'$.context_input_tokens') AS context
+     FROM conversation_events e JOIN conversations c USING(conversation_id)
+     WHERE e.${ACTIVE} AND e.kind='token_usage' AND e.created_at<?
+       AND json_extract(e.payload,'$.input_tokens') IS NOT NULL
+     ORDER BY e.conversation_id,e.sequence`,
+    [from - EARLIER, to, to],
+  )) {
+    const before = last?.conversation_id === row.conversation_id ? last : null;
+    last = row;
+    if (row.at < from) continue;
+    if (COUNTS_ARE_TOTALS.has(row.agent)) {
+      // A new session in the same conversation starts from zero.
+      const goes_on = before !== null && before.input <= row.input;
+      all += row.input - (goes_on ? before.input : 0);
+      again += row.cached - (goes_on ? before.cached : 0);
+    } else {
+      // Some agents leave the cached part out of the input.
+      all += row.context ?? (row.cached > row.input ? row.input + row.cached : row.input);
+      again += row.cached;
+    }
+  }
+  return { all, again };
+}
 /** The jobs that were sent back in the month and then approved in it, the most often first. */
 export const read_sent_back = (sql: ReadSql, { from, to }: MonthEdges) =>
   sql.all<{ id: string; title: string; times: number }>(
