@@ -119,12 +119,14 @@ function highlightRegistry(): HighlightRegistry | null {
   return typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight === "function" ? CSS.highlights : null;
 }
 
-function highlightCode(code: HTMLElement, language: string | null): () => void {
+type CodeHighlight = { place: () => void; stop: () => void };
+
+function highlightCode(code: HTMLElement, language: string | null): CodeHighlight | null {
   const registry = highlightRegistry();
-  if (registry === null) return () => {};
+  if (registry === null) return null;
   const text = code.textContent ?? "";
   const tokens = tokenizeCode(text, language);
-  if (tokens.length === 0) return () => {};
+  if (tokens.length === 0) return null;
   const nodes: { node: Text; start: number }[] = [];
   const walker = code.ownerDocument.createTreeWalker(code, NodeFilter.SHOW_TEXT);
   let offset = 0;
@@ -139,21 +141,22 @@ function highlightCode(code: HTMLElement, language: string | null): () => void {
     }
     return null;
   };
-  const added: { highlight: Highlight; range: Range }[] = [];
+  const added: { highlight: Highlight; range: Range; from: [Text, number]; to: [Text, number] }[] = [];
   for (const token of tokens) {
     const from = locate(token.start, false);
     const to = locate(token.end, true);
     if (!from || !to) continue;
     const range = code.ownerDocument.createRange();
-    range.setStart(from[0], from[1]); range.setEnd(to[0], to[1]);
     const name = `panels-code-${token.kind}`;
     let highlight = registry.get(name);
     if (!highlight) { highlight = new Highlight(); registry.set(name, highlight); }
     pruneDetached(highlight);
     highlight.add(range);
-    added.push({ highlight, range });
+    added.push({ highlight, range, from, to });
   }
-  return () => { for (const { highlight, range } of added) highlight.delete(range); };
+  const place = () => { for (const { range, from, to } of added) { range.setStart(...from); range.setEnd(...to); } };
+  place();
+  return { place, stop: () => { for (const { highlight, range } of added) highlight.delete(range); } };
 }
 
 function pruneDetached(highlight: Highlight): void {
@@ -202,9 +205,9 @@ const COPY_GLYPHS = {
 
 /**
  * Keep the <pre> and every text node inside it: move them into the frame rather than rebuild
- * them.
+ * them. A move of the frame to another parent takes the colours off the text: call `placeColours` after it.
  */
-export function presentCodeBlock(pre: HTMLElement): { frame: HTMLElement; stop: () => void } {
+export function presentCodeBlock(pre: HTMLElement): { frame: HTMLElement; placeColours: () => void; stop: () => void } {
   const doc = pre.ownerDocument;
   const code = pre.querySelector<HTMLElement>(":scope > code");
   const language = codeLanguage(code);
@@ -257,13 +260,14 @@ export function presentCodeBlock(pre: HTMLElement): { frame: HTMLElement; stop: 
     });
   };
   copy.addEventListener("click", onCopy);
-  const unhighlight = code ? highlightCode(code, language) : () => {};
+  const colours = code ? highlightCode(code, language) : null;
   return {
     frame,
+    placeColours: () => colours?.place(),
     stop: () => {
       copy.removeEventListener("click", onCopy);
       if (timer !== null) clearTimeout(timer);
-      unhighlight();
+      colours?.stop();
     }
   };
 }
