@@ -226,13 +226,17 @@ function recipient_lock(row: OpenMessage) {
 async function return_steers_of_saved_answers(host: SqliteProcessConversationSystem) {
   const answers = host.options.store.start_admission_database.read((sql) =>
     sql.all<{ command_json: string; outcome_json: string }>(
-      `SELECT DISTINCT c.command_json,c.outcome_json FROM messages m
-        JOIN message_commands l ON l.message_order=m.message_order AND l.attempt_id=m.attempt_id
-        JOIN executor_commands s ON s.command_id=l.command_id AND s.operation='steer'
-        JOIN executor_commands c ON c.conversation_id=s.conversation_id AND c.turn_number=s.turn_number
+      `SELECT DISTINCT c.command_json,c.outcome_json
+        FROM executor_commands c INDEXED BY executor_commands_prompts_and_cancels
+        CROSS JOIN json_each(c.outcome_json,'$.child_outcome.result.unread_steers') u
+        CROSS JOIN executor_commands s ON s.command_id=u.value AND s.operation='steer'
+          AND s.conversation_id=c.conversation_id AND s.turn_number=c.turn_number
+        CROSS JOIN message_commands l ON l.command_id=s.command_id
+        CROSS JOIN messages m ON m.message_order=l.message_order AND m.attempt_id=l.attempt_id
+          AND m.state='delivered'
+        WHERE c.operation IN ('write_prompt','cancel_running_turn')
           AND c.operation='cancel_running_turn' AND c.state='finished'
-        JOIN json_each(c.outcome_json,'$.child_outcome.result.unread_steers') u ON u.value=s.command_id
-        WHERE m.state='delivered'`,
+        ORDER BY c.command_sequence`,
     ),
   );
   for (const { command_json, outcome_json } of answers)

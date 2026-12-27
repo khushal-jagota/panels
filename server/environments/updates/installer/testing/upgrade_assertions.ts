@@ -2174,6 +2174,29 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { presses: 0 },
     };
   },
+  ts_20270223_prompt_and_cancel_index(tx) {
+    // Every command survives, and a search for the cancel of a turn reads no other command.
+    const commands = (sql: ReadSql) =>
+      sql.all('SELECT * FROM executor_commands ORDER BY command_sequence');
+    const before = commands(tx);
+    return {
+      read: (sql) => ({
+        commands: commands(sql),
+        plan: sql
+          .all<{ detail: string }>(
+            "EXPLAIN QUERY PLAN SELECT command_json FROM executor_commands WHERE operation IN ('write_prompt','cancel_running_turn') AND operation='cancel_running_turn' AND conversation_id=? AND turn_number=?",
+            ['core', 1],
+          )
+          .map((row) => row.detail),
+      }),
+      expected: {
+        commands: before,
+        plan: [
+          'SEARCH executor_commands USING INDEX executor_commands_prompts_and_cancels (operation=? AND conversation_id=? AND turn_number=?)',
+        ],
+      },
+    };
+  },
   ts_20270220_command_approvals(tx) {
     // Each command of the home is allowed, and an approved script of a connected account stays so.
     const command = { text: 'npm test', secret_names: ['b', 'a'] };
