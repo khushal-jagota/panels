@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { account_limit_message } from '../../conversation/logic/account_limit.ts';
+import { settle_submission } from '../../needs/data.ts';
 import { open_world, type World } from './driver.ts';
 
 async function working_ticket(world: World, model?: string) {
@@ -74,6 +75,65 @@ test('a step goes on when its tool drops the model, and a turn that fails for go
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
   expect(notice!.text).toContain('failed');
   await check_limit_is_named(world);
+});
+
+// Risk: a Worker that works again after a failed turn still shows the old error, and its next
+// failure is silent. A change here can also lose a decision's note or wake a supervisor twice.
+test('an error ends when the Worker takes another turn, and a new failure is a new error', async () => {
+  const world = await open_world();
+  const { manager, ticket } = await working_ticket(world);
+  const working = { ticket_status: 'agent_owned', needs: 'working' };
+  const reach_limit = async (this_model_only: boolean) => {
+    await world.reach_limit(ticket, { resets_at: null, this_model_only });
+    await world.settle();
+  };
+  const go_on = async () => {
+    await world.owner.message({ ticket }, 'go on');
+    await world.settle();
+    expect(await world.ticket(ticket)).toMatchObject({ ...working, agent_state: 'working' });
+  };
+  await world.compact(ticket);
+  await world.settle();
+  expect(world.take()).toMatchObject([{ to: `ticket:${ticket}` }]);
+  await reach_limit(false);
+  expect(await world.ticket(ticket)).toMatchObject({ needs: 'errored', agent_state: 'errored' });
+  expect(world.take()).toMatchObject([{ to: `manager:${manager}`, ticket }]);
+  // Only the message arrives: no second opener, memory notice or alert.
+  await go_on();
+  expect(world.take()).toMatchObject([{ to: `ticket:${ticket}`, kind: 'message' }]);
+  // A late report about the old opener does not end the step that works again.
+  world.services().database.write((tx) => {
+    const { opener } = tx.get<{ opener: string }>(
+      "SELECT opener_message_id AS opener FROM ticket_step_attempts WHERE ticket_id=? AND state='active'",
+      [ticket],
+    )!;
+    settle_submission(tx, opener, 'uncertain', Date.now());
+  });
+  await world.end_turn(ticket);
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({ ...working, agent_state: 'idle' });
+
+  // The Manager is busy, so an alert waits. It goes when its error ended, and the new one arrives.
+  world.stop_steering();
+  await world.owner.message({ manager }, 'Work on this.');
+  await world.settle({ busy_supervisors: true });
+  await go_on();
+  await world.reach_limit(ticket, { resets_at: null, this_model_only: false });
+  await world.settle({ busy_supervisors: true });
+  await world.owner.message({ ticket }, 'go on');
+  await world.settle({ busy_supervisors: true });
+  await world.reach_limit(ticket, { resets_at: null, this_model_only: true });
+  await world.settle({ busy_supervisors: true });
+  world.take();
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({
+    needs: 'errored',
+    worker_error_reason: 'the turn failed: Codex is at its usage limit for this model.',
+  });
+  const alerts = world.take();
+  expect(alerts).toMatchObject([{ to: `manager:${manager}`, kind: 'notice', ticket }]);
+  expect(alerts[0]!.text.match(/worker-error/g)).toHaveLength(1);
+  expect(alerts[0]!.text).toContain('for this model');
 });
 
 test('restart Worker after a send back starts one fresh step (incident #26)', async () => {
