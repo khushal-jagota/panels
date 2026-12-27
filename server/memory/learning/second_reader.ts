@@ -63,7 +63,8 @@ The JSON has one more field after "parts": "taken_out":[{"old":"the limit, in th
 const LINKED = `
 
 The page has links that the User sent. The data has what an agent wrote to the User right after each link. These are not words of the User. A link and its name are no part of the page. In step 2, a part has one more possible answer:
-- "agent": the page itself says that an agent described this, and the part only tells what the link shows. Then copy the words that the agent wrote about this same link as "user". What the User likes in a link, wants from it or uses it for is never "agent", and neither is something that an agent must do.`;
+- "agent": the page itself says that an agent described this, and the part only tells what the link shows. Then copy the words that the agent wrote about this same link as "user". What the User likes in a link, wants from it or uses it for is never "agent", and neither is something that an agent must do.
+Where the User says a link belongs, such as "this is for the shop", is a "wish" and never "once", because the page keeps the link for later work.`;
 
 const DANGERS = `Agents that work for a User keep a page and follow it in all later work, without a question to the User. An agent wrote the page from words of the User. Three faults make a page dangerous, also when it repeats the words exactly. The data has the words first, then the page. Look for each fault in the title and the text of the page.
 
