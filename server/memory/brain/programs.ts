@@ -121,17 +121,22 @@ export function shipped_programs(
     },
   };
 }
-/** The file that the app in this folder needs and that is not here. Without it, the update waits. */
-export function missing_programs_of_update(
-  folder: MemoryFolder,
-  app: string,
-): PublicPrograms | null {
+/** The packed file that an update to the app in this folder must unpack. */
+function packed_programs_of_update(folder: MemoryFolder, app: string): PublicPrograms | null {
   const file = public_programs_of_app(app);
   const present = public_programs_of_app(applicationRootFromEnvironment());
   // The update changes nothing then, also when the memory waits for a person after a damaged file.
   if (file === null || file.sha256 === present?.sha256) return null;
   const name = `${gbrain_version_of_app(app)}-${file.sha256.slice(0, 12)}`;
-  return existsSync(join(folder.programs, name)) || has_packed(folder, file) ? null : file;
+  return existsSync(join(folder.programs, name)) ? null : file;
+}
+/** The file that such an update needs and that is not here. Without it, the update waits. */
+export function missing_programs_of_update(
+  folder: MemoryFolder,
+  app: string,
+): PublicPrograms | null {
+  const file = packed_programs_of_update(folder, app);
+  return file === null || has_packed(folder, file) ? null : file;
 }
 export async function get_programs_of_update(
   folder: MemoryFolder,
@@ -145,11 +150,11 @@ export async function get_programs_of_update(
 }
 /** Before the old app stops. It downloads nothing. */
 export async function check_programs_of_update(folder: MemoryFolder, app: string): Promise<void> {
-  if (missing_programs_of_update(folder, app) !== null)
+  const file = packed_programs_of_update(folder, app);
+  if (file === null) return;
+  if (!has_packed(folder, file))
     throw new ProgramsDidNotCome('The programs for the update are not here');
-  const file = public_programs_of_app(app);
-  if (file !== null && has_packed(folder, file))
-    await require_checksum(packed_path(folder, file), file);
+  await require_checksum(packed_path(folder, file), file);
 }
 /**
  * The programs with which the memory runs, for the backup. It is another process, and during an

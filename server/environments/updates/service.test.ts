@@ -395,7 +395,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     now += 24 * 60 * 60;
     await service.prefetch();
     expect(fetch).toHaveBeenCalledTimes(2);
-    refuses('The last try failed');
+    refuses(/damaged.*downloads it again/);
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
     await answer_with((one) => one.resolve(new Response(whole)));
     await service.prefetch();

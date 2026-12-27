@@ -441,13 +441,15 @@ export class UpdateService {
       );
     }
     if (!is_missing) return;
-    const failed = this.failed_programs > 0 && this.getting_programs === null;
+    let last_try = '';
+    if (this.failed_programs > 0 && this.getting_programs === null)
+      last_try =
+        this.next_programs_at === Infinity
+          ? 'The last file was damaged, so Regular Staff deleted it and downloads it again. '
+          : 'The last try failed. Check the internet connection and the free disk space of the home machine. ';
     this.get_memory_programs(release);
     throw new UpdateConflict(
-      'Regular Staff is still downloading the programs that the memory needs for this update, so nothing changed. ' +
-        (failed
-          ? 'The last try failed. Check the internet connection and the free disk space of the home machine, then update again in a few minutes.'
-          : 'Update again in a few minutes.'),
+      `Regular Staff is still downloading the programs that the memory needs for this update, so nothing changed. ${last_try}Update again in a few minutes.`,
     );
   }
   private database_change(pending_steps: boolean): boolean {
