@@ -122,27 +122,23 @@
    * its sentence; pictures and videos keep their own shape and open one at a time in
    * a near-black expanded view. Media overlays sit on arbitrary pictures, so they are
    * fixed black and white rather than surface tones. */
-  --link-artifact: #a9bde6;
-  --link-artifact-weight: 500;
-  --link-artifact-underline-offset: 3px;
-  --media-max-width: min(100%, 28rem);
-  --media-max-height: 20rem;
-  --media-max-height-phone: 280px;
-  --media-grid-width: min(100%, 28rem);
-  --media-play-size: 56px;
-  --media-play-size-grid: 44px;
+  --media-play-size: 48px;
   --media-play-fill: rgb(0 0 0 / 55%);
   --media-play-edge: rgb(255 255 255 / 25%);
   --media-overlay-text: #fff;
   --media-duration-fill: rgb(0 0 0 / 60%);
   --media-duration-pad-block: 2px;
   --media-duration-line-height: 1.5;
+  /* One card in a message. A narrow screen has its own size, below. */
+  --msg-card-w: 360px;
+  --msg-part-gap: 4px;
+  --msg-gap: 14px;
+  --msg-radius: 18px;
   --media-edge: color-mix(in srgb, var(--text-strong) 10%, transparent);
   --media-viewer-fill: rgb(0 0 0 / 96%);
   --media-viewer-blur: 12px;
   --media-viewer-button-size: 40px;
   --media-viewer-button-fill: rgb(255 255 255 / 8%);
-  --media-viewer-chrome-height: 140px;
   --media-viewer-layer: 1000;
 
   --text-strong: var(--tone-strong);
@@ -217,6 +213,7 @@
   --timing-colour-duration: 350ms;
   --timing-make-room: 113ms;
   --motion-focus-exit: 110ms;
+  --motion-lamps: 700ms;
   --timing-ease: cubic-bezier(0, 0, 0.58, 1);
   /* timings: end */
   --motion-fast: 90ms;
@@ -337,6 +334,8 @@
   --place-tile-review: #1f46e0;
   --place-tile-review-glyph: #f2b600;
   --place-tile-review-ink: #fbf3e1;
+  --review-pending: var(--place-tile-review-glyph);
+  --review-pending-open: var(--place-tile-review-glyph);
   --place-tile-settled: #0b6b3a;
   --place-tile-settled-glyph: #ffa3c4;
   --place-tile-usage: #ff5a1f;
@@ -420,7 +419,6 @@
   /* The shell's nav bar. A screen that has to be exactly as tall as the space it was
      given works it out from the viewport, so its height has to be a value and not a
      number written twice. */
-  --shell-nav-height: 50px;
 
   --border-hairline: 1px;
   --border-strong: 2px;
@@ -533,8 +531,9 @@
   --key-press-shadow: inset 0 1px 2px rgb(0 0 0 / 34%), inset 0 0 0 1px rgb(255 255 255 / 2%), 0 0 0 1px rgb(0 0 0 / 35%), 0 0 1px rgb(0 0 0 / 30%), 0 1px 2px -1px rgb(0 0 0 / 30%);
   /* Selected, or its menu is open: held down, and quieter than a hover. */
   --key-held: rgb(255 255 255 / 3.5%);
+  --fold-open: var(--key-held);          /* the card of an open fold */
   /* The same fill for a key that is a whole card on the frame. One plain color, so that it can ease. */
-  --key-held-card: var(--key-held);
+  --key-held-card: color-mix(in srgb, white 3.5%, var(--surface-rail));
   --key-held-shadow: inset 0 1px 2px rgb(0 0 0 / 38%);
   /* A thing with a bright color of its own keeps that color under a full shadow. */
   --key-bright-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 6%), 0 0 0 1px rgb(0 0 0 / 35%), 0 2px 3px rgb(0 0 0 / 45%), 0 10px 18px -6px rgb(0 0 0 / 70%);
@@ -603,6 +602,15 @@
   --rail-heading-line: 16px;
   --rail-head-pad: 8px;
   --rail-title-line: 24px;
+  /* A Manager's header and card in the phone layout. The desktop values follow below.
+     The bend values are the name's path between the two card sizes on the narrowest rails. */
+  --rail-head-height: 60px;
+  --rail-head-gap: var(--rail-bubble-pad);
+  --rail-card-foot: var(--rail-bubble-pad);
+  --rail-name-x: 72px;
+  --rail-title-tracking: -0.014em;
+  --bend-drop: 74px;
+  --bend-grow: 68px;
   --rail-block-gap: var(--rail-bubble-gap);
   /* Bubbles (this version): the column takes the page's colour and every Manager, the Chief
    * first, is a bubble in the old sidebar colour (#1b1b1b), 12px corners, 8px from the column's
@@ -656,6 +664,39 @@
   --motion-wash: var(--timing-state-duration);
   --motion-move: var(--timing-ease);
 }
+
+/* lib/sidebarHeader.ts repeats the header height, title line and name position. */
+@media (min-width: 721px) {
+  :root {
+    --type-rail-title: 16px;
+    --rail-title-line: 20px;
+    --rail-title-tracking: -0.012em;
+    --rail-head-height: 48px;
+    --rail-head-gap: 2px;
+    --rail-card-foot: 6px;
+    --rail-name-x: 60px;
+    --rail-block-gap: 6px;
+    --rail-row-indent: 12px;
+    --bend-drop: 66px;
+    --bend-grow: 64px;
+  }
+}
+
+/* The Colour choice in Settings, Appearance. These values are Calm, the default. */
+:root {
+  --card-strength: 0.45;
+  --card-saturation: 0.64;
+  --card-paper-open: 0.896;
+  --frame-strength: 0.7;
+}
+:root[data-theme="light"] { --frame-strength: 0.45; }
+:root[data-colour="full"] {
+  --card-strength: 0.8;
+  --card-saturation: 0.87;
+  --card-paper-open: 0.87;
+  --frame-strength: 1;
+}
+:root[data-colour="still"] { --frame-strength: 0; }
 
 /* In the desktop app on a Mac the sidebar button stands after the window buttons; in full
  * screen they are gone, and it takes their place. */
@@ -793,7 +834,6 @@
   --cv-primary-fill: #ededed;
   --cv-primary-ink: #141414;
 
-  --cv-link-underline: rgb(255 255 255 / 35%);
 
   --cv-chart-grid: rgb(255 255 255 / 6%);
 
@@ -902,9 +942,10 @@
 
   --cv-surface: #1c1c1c;
   --cv-bubble: #242424;
-  --cv-bubble-own: #2a55c9;
-  --cv-bubble-own-ink: #ffffff;
-  --cv-queued-ink: #c6d3f6;
+  --cv-bubble-own: #3b3b3b;
+  --cv-bubble-own-ink: var(--cv-t1);
+  /* What lifts an agent's chat bubble. The dark page needs nothing: the fill separates it. */
+  --chat-bubble-lift: none;
   --cv-surface-edge: #2a2a2a;
   --cv-code-surface: #1a1a1a;
   --cv-control-edge: #3a3a3a;
@@ -950,6 +991,8 @@
   --surface-2: var(--paper-card);
   --surface-recessed: var(--paper-well);
   --surface-rail: var(--paper-page);
+  --review-pending: var(--accent-bright);
+  --review-pending-open: var(--accent-text);
   --surface-chip: var(--paper-well);
   --surface-code: rgb(var(--lift-rgb) / 6%);
   --surface-raised: var(--paper-page);
@@ -963,7 +1006,6 @@
   --surface-ink: #1a1611;
   --interaction-hover: linear-gradient(rgb(var(--lift-rgb) / 4%), rgb(var(--lift-rgb) / 4%));
   --scrim: rgb(34 30 24 / 24%);
-  --link-artifact: #385598;
 
   /* Text: warm near-black down to a warm grey. Tertiary keeps 4.5:1 on the page and cards. */
   --tone-strong: #1b1812;
@@ -1046,6 +1088,7 @@
   --key-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 7%), 0 1px 2px rgb(var(--lift-rgb) / 8%), 0 5px 10px -5px rgb(var(--lift-rgb) / 16%);
   --key-press-shadow: inset 0 1px 2px rgb(var(--lift-rgb) / 14%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 0 1px rgb(var(--lift-rgb) / 10%), 0 1px 2px -1px rgb(var(--lift-rgb) / 12%);
   --key-held: rgb(var(--lift-rgb) / 6%);
+  --fold-open: var(--cv-well);
   --key-held-card: color-mix(in srgb, rgb(var(--lift-rgb)) 6%, var(--paper-page));
   --key-held-shadow: inset 0 1px 2px rgb(var(--lift-rgb) / 13%);
   --key-bright-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 14%), 0 2px 3px rgb(var(--lift-rgb) / 18%), 0 10px 18px -6px rgb(var(--lift-rgb) / 38%);
@@ -1181,7 +1224,6 @@
   --cv-caution: #8f5d07;
   --cv-primary-fill: #1a1611;
   --cv-primary-ink: var(--paper-page);
-  --cv-link-underline: rgb(var(--lift-rgb) / 30%);
   --cv-chart-grid: rgb(var(--lift-rgb) / 8%);
   --cv-code-ink: #2c261f;
   --cv-syntax-keyword: #7444b8;
@@ -1224,9 +1266,9 @@
   --cv-inline-code-ink: #2c261f;
   --cv-surface: var(--paper-card);
   --cv-bubble: var(--paper-card);
-  --cv-bubble-own: #254fc3;
-  --cv-bubble-own-ink: #fff;
-  --cv-queued-ink: #254fc3;
+  --cv-bubble-own: var(--paper-selected);
+  --cv-bubble-own-ink: var(--cv-t1);
+  --chat-bubble-lift: 0 1px 3px rgb(var(--lift-rgb) / 10%), 0 4px 14px rgb(var(--lift-rgb) / 8%);
   --cv-surface-edge: rgb(var(--lift-rgb) / 13%);
   --cv-code-surface: var(--paper-well);
   --cv-control-edge: var(--paper-edge);
@@ -1234,4 +1276,13 @@
   --cv-spinner-track: var(--paper-edge);
   --cv-data-1: #385598;
   --cv-data-2: #b07a1f;
+}
+
+@media (max-width: 720px) {
+  :root { --msg-card-w: 264px; }
+}
+
+/* The largest text on the smallest phone: a long word must still fit in a title. */
+@media (max-width: 265px) {
+  :root { --type-page-title: 22px; }
 }

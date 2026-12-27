@@ -6,6 +6,7 @@ struct CardPartHTML {
     let edited: Bool
     let picture: (String) -> String
     let page: (String) -> String
+    let size: (String) -> CGSize?
     static let editedNote = "This part is from before the edit."
 
     func standard(_ part: ProposalPart, _ value: PageJSON) -> String {
@@ -15,20 +16,20 @@ struct CardPartHTML {
 
     private func value(_ part: ProposalPart, _ value: PageJSON, _ form: DrawnPart.Form) -> String {
         switch part.kind {
-        case .text: return "<div class=\"sp-text\"><div class=\"markdown\">\(CardMarkdownHTML.blocks(value.text))</div></div>"
+        case .text, .anything: return "<div class=\"sp-text\"><div class=\"markdown\">\(CardMarkdownHTML.blocks(value.text))</div></div>"
         case .number, .choice:
             let number = CardNumber(part, value.text)
             return "<div class=\"sp-figure\">\(escapedHTML(number.text))\(number.unit.isEmpty ? "" : "<small>\(escapedHTML(number.unit))</small>")</div>"
         case .table: return table(part.columns ?? [], value.cardRows)
         case .images:
             let figures = value.cardImages.map { image in
-                "<figure><img src=\"\(escapedHTML(picture(image.address)))\" alt=\"\(escapedHTML(image.caption))\">"
+                "<figure><img src=\"\(escapedHTML(picture(image.address)))\" alt=\"\(escapedHTML(image.caption))\"\(form == .cover ? "" : " style=\"\(PictureBox.limitStyle(size(image.address)))\"")>"
                     + (image.caption.isEmpty ? "" : "<figcaption>\(CardMarkdownHTML.inline(image.caption))</figcaption>") + "</figure>"
             }
             return "<div class=\"sp-images\" data-as=\"\(form.rawValue)\"><div class=\"sp-track\">\(figures.joined())</div></div>"
         case .file:
             return "<a class=\"sp-file\" href=\"\(escapedHTML(value["address"].text))\"><svg class=\"sp-icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M4 2.5h5L12.5 6v7.5H4zM9 2.5V6h3.5\"/></svg>"
-                + "<span>\(escapedHTML(part.label))</span><small>\(escapedHTML(value["name"].text)) · \(cardByteSize(value["byte_count"].number ?? 0))</small></a>"
+                + "<span>\(escapedHTML(part.label))</span><small>\(escapedHTML(value["name"].text)) \(cardByteSize(value["byte_count"].number ?? 0))</small></a>"
         case .html:
             return "<iframe data-panels-frame title=\"\(escapedHTML(part.label))\" sandbox=\"\(SealedPage.seal)\" srcdoc=\"\(escapedHTML(page(value["address"].text)))\"></iframe>"
         case .items:

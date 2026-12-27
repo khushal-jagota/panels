@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import type { TranscriptStatus } from "../../lib/conversation/transcript";
@@ -21,7 +21,7 @@
   } = $props();
 
   const busyModel = $derived(focus && /overloaded_error|model (?:was|is) busy/i.test(status.detail ?? ""));
-  let detailsOpen = $state(untrack(() => !busyModel && status.detailOpen === true));
+  let detailsOpen = $state(false);
   let root = $state<HTMLElement | null>(null);
   const uid = $props.id();
   const detailsId = `c2-status-details-${uid}`;
@@ -29,7 +29,7 @@
   let turnFailed = $derived(align === "start" && status.tone === "error");
   let hasActions = $derived(messageActions !== undefined || status.action != null || status.detail !== null);
   let mark = $derived(align === "end" ? null : status.tone === "error" ? "failure" as const : status.tone === "stopped" ? "stop" as const : null);
-  let detailsDrawn = $state(untrack(() => detailsOpen));
+  let detailsDrawn = $state(false);
   $effect.pre(() => { if (detailsOpen) detailsDrawn = true; });
   let copied = $state(false);
   async function copyDetails(): Promise<void> {
@@ -56,7 +56,7 @@
   {#if status.detail}<BackendWords id={detailsId} detail={status.detail} open={detailsOpen} />{/if}
 {/snippet}
 
-{#snippet failedWords()}This turn failed<span aria-hidden="true">{" · "}</span><span data-conversation-status-next>{busyModel ? "The model was busy" : statusReason(status)}</span>{/snippet}
+{#snippet failedWords()}This turn failed.{" "}<span data-conversation-status-next>{busyModel ? "The model was busy" : statusReason(status)}</span>{/snippet}
 
 {#if turnFailed}
 <div class="c2-status" bind:this={root} data-conversation-status-tone={status.tone} {...attributes}>
@@ -80,6 +80,8 @@
     <div class="c2-failed-next"><button type="button" data-conversation-status-choose-model onclick={() => openComposerModelPicker(root)}>Choose another model</button></div>
   {:else if status.action === "new-conversation"}
     <p class="c2-failed-next" data-conversation-status-new-conversation>{status.next}</p>
+  {:else if status.action === "wait"}
+    <p class="c2-failed-next" data-conversation-status-wait>{status.next}</p>
   {:else if status.action === "sign-in"}
     <div class="c2-failed-next"><button type="button" data-conversation-status-sign-in onclick={() => requestSignIn(root)}>Sign in</button></div>
   {/if}
@@ -88,7 +90,7 @@
 <div class="c2-status" class:c2-status--end={align === "end"} bind:this={root}>
   <SystemLine {mark} {align} actions={hasActions ? lineActions : undefined} below={status.detail ? backendWords : undefined}
     data-conversation-status-tone={status.tone} {...attributes}>
-    {status.title}{#if status.next}<span aria-hidden="true">{" · "}</span><span data-conversation-status-next>{status.next}</span>{/if}
+    {status.title}{#if status.next}{(/[.!?]$/).test(status.title) ? " " : ". "}<span data-conversation-status-next>{status.next}</span>{/if}
   </SystemLine>
 </div>
 {/if}

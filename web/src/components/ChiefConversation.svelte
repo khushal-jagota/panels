@@ -2,16 +2,19 @@
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, setContext, untrack } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
 
   import { createQuery } from "@tanstack/svelte-query";
   import HolderDocument from './pageKit/HolderDocument.svelte';
   import {holderPageQuery} from '../lib/pageKit/holderEditing';
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
+  import { BUTTON_HOLDER, type ButtonHolder } from "../lib/actionButtons/holder";
   import ManagerFrame from "./ManagerFrame.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { keepsPage } from "../lib/keptPage.svelte";
   import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
+  import ButtonsAboveTickets from "./actionButtons/ButtonsAboveTickets.svelte";
   import PageTickets from "./pageKit/PageTickets.svelte";
   import BossFirstWords from "./homeSetup/BossFirstWords.svelte";
   import { setupJustFinished } from "../lib/homeSetup/justFinished.svelte";
@@ -32,6 +35,7 @@
     return value;
   })();
 
+  keepsPage("chief");
   let root = $state<HTMLElement | null>(null);
   let displayed = $state.raw<import("../lib/navigation/knowledge").EffectiveNavigationView | null>(null);
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });
@@ -39,6 +43,7 @@
   $effect(()=>navigation.owner.setDemand('chief',{selected:{kind:'chief',id:'chief'},selected_conversation_id:selectedPastConversationId,windows:[]}));
   onDestroy(()=>navigation.owner.setDemand('chief',undefined));
   let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
+  setContext<ButtonHolder>(BUTTON_HOLDER, { path: "/api/managers/chief", pressable: true, openChat: () => { conversationState = "opened"; } });
   let conversationId = $state<string | null>(null);
   let selectedPastConversationId = $state<string | null>(null);
   let shownConversationId = $derived(selectedPastConversationId ?? conversationId);
@@ -86,13 +91,14 @@
 </script>
 
 <div class="chief-workspace-host" bind:this={root}>
-<ManagerFrame class="chief-workspace" bind:conversationState {openedFile} {onOpenFile}>
+<ManagerFrame class="chief-workspace" owner={{ kind: "chief", id: "chief" }} bind:conversationState {openedFile} {onOpenFile}>
   <HolderPageHeader owner={{kind:"chief"}} name={CHIEF_LABEL}
     machineId={chiefSettings.data?.machine_id}
     recap={chiefSettings.data && {text: chiefSettings.data.recap, updatedAt: chiefSettings.data.recap_updated_at, requestedAt: chiefSettings.data.recap_requested_at}}>
     {#snippet title()}{CHIEF_LABEL}{/snippet}
   </HolderPageHeader>
-  <section class="manager-workers" aria-label="Workers">
+  <ButtonsAboveTickets document={chiefPage.data?.page} />
+  <section class="manager-workers" aria-label="Tasks">
     <PageTickets principal={{ kind: "chief", id: "chief" }} />
   </section>
   {#if chiefPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"chief",id:"chief"}}/></div>{/if}
@@ -112,6 +118,7 @@
     senderLabel="owner"
     sendMessage={sendToTheChief}
     onNewConversation={newConversation}
+    onSaveAccount={(choice) => mutateJson("/api/managers/chief/launch-defaults", { method: "PUT", body: choice })}
     emptyState={first ? firstWords : undefined}
   />
 

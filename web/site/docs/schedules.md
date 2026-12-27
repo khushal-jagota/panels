@@ -1,0 +1,55 @@
+---
+description: Ask one time, say when, and the job starts without you.
+---
+Some jobs come back: a check each Monday, a summary each Friday, one reminder next month. Ask for such a job one time, say when, and you do not have to remember it again.
+
+## Ask one time
+
+Tell [[The Boss]] or a [[Managers|Manager]] what you want and when. For example:
+
+> Every Monday at 9, look for broken links on my website and fix them. Show me the changes before they go in.
+
+The agent sets a schedule. A schedule can run one time, every day or on the weekdays that you choose, at the times that you name.
+
+## What happens at the time
+
+A new [[Workers|Worker]] starts the job. In the example, a new Worker looks for broken links each Monday at 9.
+
+Sometimes there is a check to make first: "On Fridays, if there are new bug reports, start on the worst one." For this, the schedule can send the Manager or The Boss a note instead. It reads the note, checks, and decides what to do. The app calls this a **Manager wake**.
+
+## Each run starts from what you asked
+
+The job is saved when the agent sets the schedule, and each run starts from it. So say at the start:
+
+- what you want back
+- what you want to [[Reviewers|review]]
+- what it must not change
+
+If the result is not what you meant, tell the agent that set the schedule. It can change the saved job for the runs that come.
+
+## See your schedules
+
+Agents can set schedules too, and you see all of them in Settings, Schedules. Each one shows when it runs next and how the last run went.
+
+To change or stop a schedule, or to see the whole saved job, tell the Manager or The Boss that set it. The page itself only shows them.
+
+## Let it go on without you
+
+In the example, the Worker fixes the broken links and shows you the changes in [[Review]]. When you trust the work, tell the Manager: "Check the link fixes yourself, and tell me only if something is strange." Then the job runs each Monday, and you do nothing.
+
+A new run needs the last one to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
+
+## When you do not know the time
+
+A schedule starts at a time that you name. To start work when something happens, such as a fault report in your mail, let a script look for it. See [[Scripts that watch for you]].
+
+## At night and while you are away
+
+Run your agents [[Does my computer have to stay on?|in the cloud]], and each schedule starts on time, day and night. On your Mac, a schedule starts while the Mac is awake. If it was asleep or off, the schedule makes up only the latest missed run when it is back. After two weeks away, your Monday job runs one time, not two.
+
+## Details
+
+- **Time zone.** Each schedule follows the clock of one time zone, also when the clocks change for summer. Say yours if you travel.
+- **Every month.** Ask for a weekly note, and let the Manager check the date. A schedule itself repeats by day or by weekday, and not by month.
+- **A failed run.** The Manager or The Boss that set the schedule gets a notice with the reason. Settings shows the reason too.
+- **One-time schedules.** After it runs, it leaves the list.

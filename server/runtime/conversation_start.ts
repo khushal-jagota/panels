@@ -24,13 +24,16 @@ import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { with_admission_lease } from './admission_locks.ts';
 import { revoke_launch_tokens } from '../agent_identity/data.ts';
 import { read_machine } from '../machines/data.ts';
-import { agent_machine_id } from '../machines/conversation_machine.ts';
+import { agent_machine_id, conversation_machine_id } from '../machines/conversation_machine.ts';
+import { read_start_failure } from '../ticket_workspaces/start_failures.ts';
+import { account_for_start } from '../agent_accounts/index.ts';
 import { require_usable_model, stored_default_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
 /** No SQL capability survives an await. */
 import { observe_conversation_operation, ConversationStartAborted } from './abort.ts';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
+import { agentReviewerChoice } from '../shared/agentReviewer.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -61,6 +64,7 @@ import type { TicketExecutionRefusal } from '../tickets/execution_admission.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import { has_skill, read_skill_source } from '../skills/data.ts';
 import { render_worker_guide } from '../worker_types/guidance.ts';
+import { ticket_repositories_text } from '../ticket_workspaces/repository_text.ts';
 import { new_stage_request } from './logic/worker_step_prompt.ts';
 import { read_chief_settings } from '../worker_settings/service.ts';
 import type { Manager } from '../managers/contracts.ts';
@@ -75,6 +79,7 @@ import {
   resolve_worker_conversation_start,
   resolve_agent_conversation_start,
   resolve_manager_conversation_start,
+  resolve_reviewer_conversation_start,
 } from './logic/conversation_start_resolution.ts';
 import type { ConversationStartValues } from './logic/conversation_start_resolution.ts';
 export type { ConversationStartValues } from './logic/conversation_start_resolution.ts';
@@ -158,6 +163,8 @@ export function remember_ticket_choice(
   conversation_id: string,
   choice: {
     readonly backend_key?: string;
+    /** Absent keeps the saved account. */
+    readonly account_id?: string | null;
     readonly model: string;
     readonly reasoning_effort: string | null;
   },
@@ -171,6 +178,7 @@ export function remember_ticket_choice(
     apply(tx, 'last_chosen_configuration', ticket.id, {
       expected_conversation_id: conversation_id,
       employee_backend: choice.backend_key ?? null,
+      employee_account_id: choice.account_id,
       model: choice.model,
       reasoning_effort: choice.reasoning_effort,
       now: Math.trunc(now),
@@ -273,6 +281,7 @@ export function worker_resolve(
       (ticket.starting_branch
         ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
         : '') +
+      database.read((sql) => ticket_repositories_text(sql, ticket)) +
       '\n\n[Ticket machine]\n' +
       `This Ticket runs on ${database.read((sql) => read_machine(sql, ticket.machine_id).name)}. ` +
       `Its current destination is ${ticket.machine_id}. ` +
@@ -280,8 +289,41 @@ export function worker_resolve(
   });
   if (pick !== null)
     database.read((sql) =>
-      require_usable_model(sql, values.backend_key, values.model, ticket.machine_id),
+      require_usable_model(
+        sql,
+        values.backend_key,
+        values.model,
+        ticket.machine_id,
+        values.account_id,
+      ),
     );
+  return values;
+}
+export function reviewer_resolve(
+  database: Database,
+  ticket: Ticket,
+  agent: Principal,
+): ConversationStartValues {
+  const choice = agentReviewerChoice(agent.id)!;
+  const [workspace_folder, workspace_path_policy] = worker_workspace(database);
+  const values = resolve_reviewer_conversation_start({
+    ticket_id: ticket.id,
+    project_id: ticket.project_id,
+    choice: {
+      ...choice,
+      backend_key: require_conversation_backend_key(choice.backend_key),
+      account_id: choice.account_id ?? null,
+    },
+    workspace_folder,
+    workspace_path_policy,
+    machine_id: ticket.machine_id,
+  });
+  values.role_materials = new ConversationRoleMaterials({
+    ...values.role_materials,
+    role_text:
+      values.role_materials.role_text +
+      database.read((sql) => ticket_repositories_text(sql, ticket, true)),
+  });
   return values;
 }
 export function agent_resolve_from_sql(
@@ -296,13 +338,14 @@ export function agent_resolve_from_sql(
     shared_workspace_folder: '',
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
   });
-  require_usable_model(sql, values.backend_key, values.model, values.machine_id);
+  require_usable_model(sql, values.backend_key, values.model, values.machine_id, values.account_id);
   return values;
 }
 export function chief_run_choice(sql: ReadSql): RunChoice {
   const launch = read_chief_settings(sql).launch_defaults;
   return {
     backend_key: require_conversation_backend_key(launch.employee_backend),
+    account_id: launch.employee_account_id,
     model: launch.employee_launch_model,
     reasoning_effort: launch.employee_launch_reasoning_effort,
   };
@@ -336,6 +379,7 @@ export function manager_run_choice(item: Manager): RunChoice {
   const launch = item.manager_launch_configuration;
   return {
     backend_key: require_conversation_backend_key(launch.employee_backend),
+    account_id: launch.employee_account_id,
     model: launch.employee_launch_model,
     reasoning_effort: launch.employee_launch_reasoning_effort,
   };
@@ -347,6 +391,24 @@ export interface LinkedConversation {
 export interface DeliveredMessage {
   conversation_id: string | null;
   fate: PromptDeliveryFate;
+}
+/** Why the conversation did not take its last message. A known reason names the machine. */
+export function refusal_words(
+  database: Database,
+  conversation_id: string,
+  { refusal_reason }: PromptDeliveryRefused,
+): string {
+  return database.read((sql) => {
+    const detail = sql.get<{ detail: string | null }>(
+      "SELECT json_extract(payload,'$.refusal_detail') AS detail FROM conversation_events " +
+        "WHERE conversation_id=? AND kind='prompt_delivery_refused' ORDER BY sequence DESC LIMIT 1",
+      [conversation_id],
+    )?.detail;
+    if (!detail) return refusal_reason;
+    const machine_id = conversation_machine_id(sql, conversation_id);
+    const known = machine_id && read_start_failure(detail, read_machine(sql, machine_id).name);
+    return known ? known.sentence : detail;
+  });
 }
 export function conversation_message_files(database: Database): ConversationMessageFiles {
   return new ConversationMessageFiles(context(database).db_path);
@@ -368,11 +430,19 @@ function start_request(
   id: string,
   values: ConversationStartValues,
 ): ConversationStartRequest {
-  const model =
-    values.model ||
-    database.read((sql) => stored_default_model(sql, values.machine_id, values.backend_key));
-  database.read((sql) => require_usable_model(sql, values.backend_key, model, values.machine_id));
-  return new ConversationStartRequest({ conversation_id: id, ...values, model });
+  return database.read((sql) => {
+    const { backend_key, machine_id } = values;
+    // A refused account stays in the record, so the start of the agent says why.
+    const account = account_for_start(sql, {
+      program: backend_key,
+      account_id: values.account_id,
+      runs_on: machine_id,
+    });
+    const account_id = 'account_id' in account ? account.account_id : values.account_id;
+    const model = values.model || stored_default_model(sql, machine_id, backend_key, account_id);
+    require_usable_model(sql, backend_key, model, machine_id, account_id);
+    return new ConversationStartRequest({ conversation_id: id, ...values, account_id, model });
+  });
 }
 export async function start_ticket_conversation(
   system: ConversationSystem,
@@ -493,7 +563,12 @@ async function send_existing_ticket(
     options.signal,
   );
   if (fate instanceof PromptDeliveryStarted && options.pick != null)
-    remember_ticket_choice(database, sending_into, options.pick, options.now);
+    remember_ticket_choice(
+      database,
+      sending_into,
+      { ...options.pick, account_id: undefined },
+      options.now,
+    );
   return { conversation_id: sending_into, fate };
 }
 /** Conversations whose first message is on its way, so home can still remove them. */

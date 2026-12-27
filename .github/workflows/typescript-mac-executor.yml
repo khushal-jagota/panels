@@ -43,7 +43,7 @@ jobs:
           set -euo pipefail
           umask 077
           native_root="$RUNNER_TEMP/mac-executor-rehearsal"
-          mkdir -p "$native_root"/{source,source-repeat,home,tmp,tls,evidence,config,data,logs,backups,workspace,files,scratch,run}
+          mkdir -p "$native_root"/{home,tmp,tls,evidence,config,data,logs,backups,workspace,files,scratch,run}
           npm ci --prefix server
           cat > "$native_root/tls/request.cnf" <<'TLS'
           [req]
@@ -61,15 +61,6 @@ jobs:
             -config "$native_root/tls/request.cnf" \
             -keyout "$native_root/tls/key.pem" -out "$native_root/tls/cert.pem"
           printf '{}\n' > "$native_root/config/config.yaml"
-      - name: Prepare independent inputs for standalone package rehearsals
-        if: ${{ !inputs.machine_artifact_id }}
-        run: |
-          set -euo pipefail
-          root="$RUNNER_TEMP/mac-executor-rehearsal"
-          for dir in source source-repeat; do
-            git archive --format=tar HEAD | tar -xf - -C "$root/$dir"
-            npm ci --prefix "$root/$dir/server" --omit=dev
-          done
       - name: Compile the code of the Mac app
         if: matrix.case
         run: |
@@ -109,7 +100,7 @@ jobs:
           env -i PATH="$PATH" LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 \
             HOME="$native_root/home" TMPDIR="$RUNNER_TEMP/" \
             MAC_REHEARSAL_ROOT="$native_root" MAC_REHEARSAL_EVIDENCE="$native_root/evidence" \
-            MAC_REHEARSAL_INPUTS="$native_root/source" MAC_REHEARSAL_REPEAT_INPUTS="$native_root/source-repeat" MAC_REHEARSAL_REVISION="$native_revision" \
+            MAC_REHEARSAL_REVISION="$native_revision" \
             MAC_REHEARSAL_DESKTOP="$native_root/desktop" \
             MAC_REHEARSAL_PACKAGE_ID="${{ inputs.machine_artifact_id }}" \
             MAC_REHEARSAL_RUN_ID="$GITHUB_RUN_ID" MAC_REHEARSAL_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \

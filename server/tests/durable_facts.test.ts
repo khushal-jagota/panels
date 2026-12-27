@@ -20,8 +20,9 @@ test('named durable facts match the complete read and omit other conversations',
       );
     const event = (id: string, sequence: number, kind: string, payload = '{}') =>
       tx.run('INSERT INTO conversation_events VALUES(?,?,?,?,0)', [id, sequence, kind, payload]);
-    event('read', 1, 'message_to_owner');
-    event('unread', 2, 'message_to_owner');
+    event('read', 1, 'message_to_owner', '{"urgent":true}');
+    event('unread', 2, 'message_to_owner', '{"urgent":true}');
+    event('unread', 3, 'message_to_owner');
     event('failed', 1, 'turn_ended', '{"ending":"failed"}');
     event('failed', 2, 'tool_call_finished');
     event('quiet', 1, 'turn_ended', '{"ending":"failed"}');
@@ -35,7 +36,13 @@ test('named durable facts match the complete read and omit other conversations',
   const named = database.read((sql) =>
     readDurableFactsFor(sql, ['unread', 'read', 'failed', 'resumed', 'missing']),
   );
-  const facts = (message_for_owner: boolean, last_turn_failed: boolean, task: boolean) => ({
+  const facts = (
+    message_for_owner: boolean,
+    last_turn_failed: boolean,
+    task: boolean,
+    unread_urgent_message: string | null = null,
+  ) => ({
+    unread_urgent_message,
     message_for_owner,
     last_turn_failed,
     has_live_background_task: task,
@@ -45,7 +52,7 @@ test('named durable facts match the complete read and omit other conversations',
     { conversation_id: 'failed', durable: facts(false, true, true) },
     { conversation_id: 'read', durable: facts(false, false, false) },
     { conversation_id: 'resumed', durable: facts(false, false, false) },
-    { conversation_id: 'unread', durable: facts(true, false, false) },
+    { conversation_id: 'unread', durable: facts(true, false, false, 'unread:2') },
   ]);
   expect(database.read(readAllDurableFacts)).toEqual(
     [...named, { conversation_id: 'quiet', durable: facts(false, false, false) }].sort((a, b) =>

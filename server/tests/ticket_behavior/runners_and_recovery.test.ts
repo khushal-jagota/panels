@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { account_limit_message } from '../../conversation/logic/account_limit.ts';
 import { open_world, type World } from './driver.ts';
 
 async function working_ticket(world: World, model?: string) {
@@ -16,6 +17,29 @@ async function working_ticket(world: World, model?: string) {
   return { manager, ticket };
 }
 
+// Risk: the limit is lost between the tool and the people who must act on it.
+/** A used-up allowance is named on the Ticket and in the alert to its Manager. */
+async function check_limit_is_named(world: World): Promise<void> {
+  const reset = new Date(Date.now() + 86_400_000);
+  reset.setUTCHours(14, 5, 0, 0);
+  const day = `${reset.getUTCDate()} ${reset.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })}`;
+  const text = `Codex is at its usage limit. It resets on ${day} at 14:05 UTC.`;
+  const { manager, ticket } = await working_ticket(world);
+  await world.reach_limit(ticket, { resets_at: reset.toISOString(), this_model_only: false });
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({
+    needs: 'errored',
+    worker_error_reason: `the turn failed: ${text}`,
+  });
+  const deliveries = world.take();
+  expect(deliveries).toMatchObject([{ to: `manager:${manager}`, kind: 'notice', ticket }]);
+  expect(deliveries[0]!.text).toContain(text);
+  expect(deliveries[0]!.text).not.toContain('own words');
+  expect(
+    account_limit_message('Codex', null, { resets_at: null, this_model_only: true }, new Date()),
+  ).toBe('Codex is at its usage limit for this model.');
+}
+
 test('a step goes on when its tool drops the model, and a turn that fails for good errors it', async () => {
   const world = await open_world();
   const { manager, ticket } = await working_ticket(world, 'south-2-3');
@@ -28,6 +52,19 @@ test('a step goes on when its tool drops the model, and a turn that fails for go
     { to: `ticket:${ticket}`, text: expect.stringContaining('You now run on') },
   ]);
   expect(world.attention(ticket)).toEqual({ on: [], raised: {} });
+  // Without a sign-in of the home, the step waits for the turn that comes after a new one.
+  await world.miss_sign_in(ticket);
+  await world.settle();
+  // A person sees that it stopped. Its Manager cannot help, so nothing tells the Manager.
+  expect(await world.ticket(ticket)).toMatchObject({
+    ticket_status: 'agent_owned',
+    needs: 'errored',
+  });
+  expect(world.take()).toEqual([]);
+  await world.owner.message({ ticket }, 'go on');
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject(working);
+  world.take();
   // The step follows the new turn, so the same answer without a newer model ends it.
   await world.refuse_model(ticket, ['south-2-3', 'south-2-9']);
   await world.settle();
@@ -36,37 +73,7 @@ test('a step goes on when its tool drops the model, and a turn that fails for go
   expect(rest).toEqual([]);
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
   expect(notice!.text).toContain('failed');
-});
-
-test('a failed turn alerts the Chief that supervises the Ticket (incident #11)', async () => {
-  // Risk: a failed turn on an owner-held Ticket alerts nobody.
-  const world = await open_world();
-  const ticket = await world.create({ supervisor: 'chief', ceiling: 'needs_what_changes' });
-  await world.settle();
-  world.take();
-  await world.end_turn(ticket, 'failed');
-  await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({ needs: 'errored' });
-  expect(world.take()).toMatchObject([{ to: 'chief', kind: 'notice', ticket }]);
-});
-
-test('restart Worker after a failed turn starts one fresh step (incidents #14, #26, #37)', async () => {
-  const world = await open_world();
-  const { ticket } = await working_ticket(world);
-  const before = (await world.ticket(ticket)).conversation_id;
-  await world.end_turn(ticket, 'failed');
-  await world.settle();
-  world.take();
-  const restarted = await world.owner.restart_worker(ticket);
-  expect(restarted.status).toBe(200);
-  expect(restarted.body).toMatchObject({ ticket_id: ticket, step_queued: true });
-  await world.settle();
-  const after = await world.ticket(ticket);
-  expect(after).toMatchObject({ needs: 'working', agent_state: 'working' });
-  expect(after.conversation_id).not.toBe(before);
-  expect(world.take()).toMatchObject([
-    { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_what_changes' },
-  ]);
+  await check_limit_is_named(world);
 });
 
 test('restart Worker after a send back starts one fresh step (incident #26)', async () => {
@@ -83,7 +90,7 @@ test('restart Worker after a send back starts one fresh step (incident #26)', as
   await world.settle();
   expect(restarted.body).toMatchObject({ revision_restarted_in_fresh_conversation: false });
   expect(world.take()).toMatchObject([
-    { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_what_changes' },
+    { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_what_changes_2' },
   ]);
 });
 

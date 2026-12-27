@@ -37,15 +37,6 @@ async function remove_directory(path: string): Promise<void> {
     throw new Error('Cannot call rmtree on a symbolic link');
   await rm(path, { recursive: true });
 }
-async function flush_release(directory: string, signal: AbortSignal): Promise<void> {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    signal.throwIfAborted();
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) await flush_release(path, signal);
-    else if (entry.isFile()) await fsync_path(path);
-  }
-  await fsync_path(directory);
-}
 async function staged_manifest(
   path: string,
   app_sha: string,
@@ -142,7 +133,7 @@ export function create_release_staging(
           throw new AppValidationError('The downloaded app differs from its publication receipt.');
         await admit_candidate(unpacked, manifest);
         signal.throwIfAborted();
-        await flush_release(unpacked, signal);
+        // The unpacker put the whole release on the disk, so the final name never means less.
         await rename(unpacked, staged);
         await fsync_path(current_root);
         return staged;

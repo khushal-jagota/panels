@@ -20,18 +20,16 @@ export function create_production_backend_http(
     database: context.database,
     backend_state: new BackendStateStore(context.database),
     backend_snapshots: {
-      retained: (key) => context.executor?.catalog_for(home())?.retained(key) ?? null,
-      snapshot: (key, options) => catalog().snapshot(key, options),
+      retained: (key) => context.executor?.catalog_for(home())?.retained(key, key) ?? null,
+      snapshot: (key, options) => catalog().snapshot(key, { ...options, account_id: key }),
       snapshots: async (options) =>
         Promise.all(
           context.registry
             .list()
             .map((entry) =>
-              catalog().snapshot(
-                entry.kind === 'live' ? entry.instance.instance_id : entry.instance_id,
-                options,
-              ),
-            ),
+              entry.kind === 'live' ? entry.instance.instance_id : entry.instance_id,
+            )
+            .map((key) => catalog().snapshot(key, { ...options, account_id: key })),
         ),
       update_backend: async (key, options) => {
         const controls = context.executor?.backend_controls_for(home());

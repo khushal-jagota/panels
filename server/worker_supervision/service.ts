@@ -1,3 +1,5 @@
+import { agent_key } from './logic/process_identity.ts';
+import { start_blockers, type Problem } from './start_safety.ts';
 import { accessSync, constants, statSync } from 'node:fs';
 import { lstat, mkdir, readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -19,6 +21,7 @@ import type {
 import {
   INSPECTION_SECONDS,
   NATIVE_STOP_SECONDS,
+  ADDED_ACCOUNT_ENV,
   RECORD_ROOT_ENV,
   SCRATCH_ROOT_NAME,
   START_SECONDS,
@@ -114,13 +117,19 @@ export class WorkerSupervisor {
       if (!info.isDirectory() || info.uid !== process.getuid!() || (info.mode & 0o077) !== 0)
         throw new Error(`${words.subject} process record root must be private and owned`);
       const context = await runtime.context(runtime.clock() + INSPECTION_SECONDS);
+      const problems: Problem[] = [];
       for (const name of (await readdir(root)).filter((name) => name.endsWith('.json')).sort()) {
         const prior = join(root, name);
         let previous: WorkerProcessRecord | null;
         try {
           previous = await records.read_for_cleanup(prior, runtime, ticket_id);
         } catch (error) {
-          if (worker_ticket_id !== null) throw error;
+          if (!(error instanceof records.InvalidProcessRecord)) throw error;
+          problems.push({
+            ticket_id: error.ticket_id ?? null,
+            reason: error.message,
+            record_path: prior,
+          });
           continue;
         }
         if (!previous) continue;
@@ -148,6 +157,16 @@ export class WorkerSupervisor {
         const stopped = await stop_record(prior, { runtime, context });
         if (!stopped.complete) throw new Error(stopped.reason);
       }
+      const agent = agent_key(environment.PLAN_ACTOR, environment.PLAN_MANAGER_ID, conversation_id);
+      if ((worker_ticket_id !== null || agent) && problems.length) {
+        const blockers = await start_blockers(runtime, root, problems);
+        const blocker = blockers.find((item) =>
+          worker_ticket_id !== null
+            ? item.ticket_id === null || item.ticket_id === ticket_id
+            : item.agent_key === agent,
+        );
+        if (blocker) throw new Error(blocker.reason);
+      }
       const owner = runtime.jobs
         ? null
         : await read_launch_process(
@@ -173,11 +192,18 @@ export class WorkerSupervisor {
         conversation_id,
         source_child_id: environment.PLAN_EXECUTOR_CHILD_ID ?? null,
         source_incarnation: environment.PLAN_EXECUTOR_SOURCE_INCARNATION ?? null,
+        ...(environment[ADDED_ACCOUNT_ENV]
+          ? { added_account: environment[ADDED_ACCOUNT_ENV] }
+          : {}),
         reason: PENDING_REASON,
         worker_priority: worker_ticket_id !== null,
         ...(runtime.jobs ? { launchd: runtime.jobs.identity(root, path.slice(-37, -5)) } : {}),
       });
-      runtime.record_tickets.set(path, ticket_id);
+      runtime.record_tickets.set(path, {
+        ticket_id,
+        child_id: environment.PLAN_EXECUTOR_CHILD_ID,
+        incarnation: environment.PLAN_EXECUTOR_SOURCE_INCARNATION,
+      });
       if (runtime.jobs) runtime.active_jobs.add(path);
       // A retried start keeps its child ID. The kill of the last try says nothing about this one.
       runtime.killed_children.delete(environment.PLAN_EXECUTOR_CHILD_ID ?? '');

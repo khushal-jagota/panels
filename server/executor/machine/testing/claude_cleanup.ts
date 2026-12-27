@@ -62,6 +62,7 @@ export function create_claude_cleanup_fixture() {
       interrupt_running_command: async () => {},
       stop_task: async () => {},
       task_output_bytes: async () => 0,
+      change_access: async () => {},
       async apply_reasoning_effort(level) {
         client.effort = level;
       },

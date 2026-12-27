@@ -82,6 +82,7 @@ export const RECONNECT_LEASE_SECONDS = 0.25;
 export const ACTIVATION_LEASE_SECONDS = 1;
 export const RECONNECT_WINDOW_SECONDS = 30;
 export const LEASE_TIMEOUT_SECONDS = 10;
+export const HOME_PING_MILLISECONDS = 2_000;
 export const MAX_LEASE_WAITING_CONVERSATIONS = 64;
 export const MIRROR_WARMUP_SECONDS = 60;
 export const NETWORK_MIRROR_WARMUP_SECONDS = 5;
@@ -106,7 +107,10 @@ export const MACHINE_OUTCOME_CONNECTOR = connector(2, true);
 export const MACHINE_ITEMS_CONNECTOR = connector(0, false, 15);
 export const MACHINE_DOWNLOADS_CONNECTOR = connector(0, false, 15);
 export const MACHINE_READS_CONNECTOR = connector(4, false, 15);
+/** A service can take minutes, so its calls hold up nothing else and each other never. */
+export const MACHINE_SERVICES_CONNECTOR = connector(0, false, 15);
 export const MACHINE_FAILURES_CONNECTOR = connector(4, false, 5);
+export const MACHINE_GITHUB_CONNECTOR = connector(0, false, 15);
 
 export const EXECUTOR_ROOT_ENV = 'PLAN_EXECUTOR_ROOT';
 export const EXECUTOR_CHILD_ID_ENV = 'PLAN_EXECUTOR_CHILD_ID';

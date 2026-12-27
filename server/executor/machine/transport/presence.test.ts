@@ -18,6 +18,7 @@ async function check_manager_cleanup_after_lease() {
     const ticket_cleanup = vi.fn(async () => {});
     const warn = vi.fn();
     const loop = new MachineLeaseLoop({
+      can_sleep: () => false,
       client: {
         lease: async () => ({ mailbox_high_sequence: 0, update: { target: null, prefetch: null } }),
       },
@@ -134,4 +135,55 @@ test('cleanup skips logs-only folders and rereads states once a minute or when t
     await rm(root, { recursive: true, force: true });
   }
   await check_manager_cleanup_after_lease();
+  await check_near_and_away();
 });
+
+// Risk: each call to a silent home waits, or a home that is back still counts as away.
+/** A silent home costs one ping, and only an accepted lease ends "away". */
+async function check_near_and_away(): Promise<void> {
+  let answers = false;
+  const ping = vi.fn(async () => {
+    if (!answers) throw new Error('silent');
+  });
+  const loop = new MachineLeaseLoop({
+    can_sleep: () => false,
+    client: {
+      ping,
+      lease: async () => {
+        if (!answers) throw new Error('silent');
+        return { mailbox_high_sequence: 0, update: { target: null, prefetch: null } };
+      },
+      workspace_states: async () => ({ states: [], at_vps_ms: 0 }),
+    },
+    workspace_root: join(tmpdir(), 'no-such-folder'),
+    presence: new MachinePresence({} as never),
+    driver_kinds: [],
+    outbox: { pending_count: () => 0, pending_conversations: () => [], oldest_age_ms: () => null },
+    journal: { poll_cursor: async () => 0, lower_poll_cursor: async () => false },
+    runner: {
+      working_turns: () => [],
+      cleanup_uncertainties: [],
+      refresh_worker_cleanup: async () => {},
+      cleanup_workspaces: async () => {},
+    },
+    deleted_manager_folders: { cleanup: async () => {} },
+    updates: { offer() {} },
+    warn() {},
+  } as unknown as MachineLeaseOptions);
+  answers = true;
+  await loop.lease_once();
+  expect(await loop.near()).toBe(true);
+  answers = false;
+  expect(await Promise.all([loop.near(), loop.near()])).toEqual([false, false]);
+  expect(await loop.near()).toBe(false);
+  expect(ping).toHaveBeenCalledTimes(2);
+  answers = true;
+  expect(await loop.near()).toBe(false);
+  await loop.lease_once();
+  expect(await loop.near()).toBe(true);
+  answers = false;
+  await loop.lease_once();
+  expect(await loop.near()).toBe(false);
+  expect(ping).toHaveBeenCalledTimes(3);
+  await loop.settled();
+}

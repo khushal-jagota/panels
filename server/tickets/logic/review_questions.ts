@@ -59,11 +59,15 @@ export function questions_for_review(
   workflow: WorkflowDefinition,
   stage: string,
   /** The CLI passes the note, because the workflow that Panels shows does not have it. */
-  shown_note?: string | null,
+  shown?: { review_note?: string | null; review_note_by?: string | null },
 ): readonly string[] {
-  const { review_questions = [], review_note } = workflow.stages.find((s) => s.id === stage) ?? {};
-  const lines = (shown_note ?? review_note ?? '').split(/\r?\n/).filter((line) => line.trim());
-  return [...review_questions, ...lines.map((line) => `${line.trim()} (from the User)`)];
+  const saved = workflow.stages.find((s) => s.id === stage);
+  const { review_note, review_note_by } = shown?.review_note ? shown : (saved ?? {});
+  const lines = (review_note ?? '').split(/\r?\n/).filter((line) => line.trim());
+  return [
+    ...(saved?.review_questions ?? []),
+    ...lines.map((line) => `${line.trim()} (from ${review_note_by ?? 'the User'})`),
+  ];
 }
 
 /** Each move of a review replaces its note, so a new Reviewer never gets an old one. */
@@ -71,12 +75,15 @@ export function with_review_note(
   workflow: TicketWorkflowDefinition,
   stage: string,
   note: string,
+  /** Absent for the User. */
+  by?: string,
 ): TicketWorkflowDefinition {
   return {
     ...workflow,
-    stages: workflow.stages.map(({ review_note, ...s }) => {
-      const kept = s.id === stage ? note : review_note;
-      return kept ? { ...s, review_note: kept } : s;
+    stages: workflow.stages.map((s) => {
+      if (s.id !== stage) return s;
+      const { review_note: _note, review_note_by: _by, ...rest } = s;
+      return note ? { ...rest, review_note: note, ...(by && { review_note_by: by }) } : rest;
     }),
   };
 }

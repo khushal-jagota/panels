@@ -1,6 +1,8 @@
+import { require_home_sign_in } from '../agent_sign_ins/agents.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { check_edited_fields } from '../core/stale_save.ts';
+import { is_cloud_computer } from '../cloud/data.ts';
 import { home_machine_id } from './home.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
@@ -33,8 +35,12 @@ export function read_present_machine(sql: ReadSql, machine_id: string): Machine 
   return machine;
 }
 
-/** Every machine that was not removed. */
+/** The machines that a person added. A cloud computer shows only at its Ticket or Manager. */
 export function list_machines(sql: ReadSql): Machine[] {
+  return list_all_machines(sql).filter(({ machine_id }) => !is_cloud_computer(sql, machine_id));
+}
+/** Every machine that was not removed, for updates and logs. */
+export function list_all_machines(sql: ReadSql): Machine[] {
   return sql
     .all<{ machine_id: string }>(
       'SELECT machine_id FROM machines WHERE removed_at_ms IS NULL ORDER BY is_home DESC,name,machine_id',
@@ -47,6 +53,21 @@ export function ticket_locale(sql: ReadSql, machine_id: string): TicketLocale {
   return machine_id === home_machine_id(sql) ? 'vps' : 'external';
 }
 
+/** Each cloud computer belongs to one Ticket or Manager. */
+export function refuse_used_cloud_computer(sql: ReadSql, machine_id: string): void {
+  if (
+    is_cloud_computer(sql, machine_id) &&
+    sql.get(
+      'SELECT 1 FROM tickets WHERE machine_id=? UNION ALL SELECT 1 FROM agents WHERE machine_id=?',
+      [machine_id, machine_id],
+    )
+  )
+    throw new PlannerError(
+      'validation',
+      'This cloud computer belongs to other work. Choose a new one.',
+      { machine_id },
+    );
+}
 export function resolve_destination(
   sql: ReadSql,
   machine_id: string | null,
@@ -54,6 +75,11 @@ export function resolve_destination(
 ): { machine_id: string; locale: TicketLocale } {
   const selected = machine_id ?? home_machine_id(sql);
   const machine = read_present_machine(sql, selected);
+  if (is_cloud_computer(sql, selected)) {
+    refuse_used_cloud_computer(sql, selected);
+    require_home_sign_in(backend);
+    return { machine_id: selected, locale: ticket_locale(sql, selected) };
+  }
   if (!machine_can_run(machine_driver_kinds(sql, selected), backend))
     throw new PlannerError(
       'validation',

@@ -13,7 +13,7 @@ test('server paths and secrets follow the settings folder across relocation', as
     const config = loadConfig(settings, env);
     const state = join(root, 'state');
     expect(config.db_path).toBe(join(state, 'record.db'));
-    expect(config.credential_key_path).toBe(join(state, 'credential-secrets/key'));
+    expect(config.old_credential_key_path).toBe(join(state, 'credential-secrets/key'));
     expect(config.apns?.key_path).toBe(join(state, 'secrets/apns-key.p8'));
     expect(config.logs_dir).toBe(join(state, 'logs'));
     expect(config.backup_dir).toBe(join(state, 'backups'));

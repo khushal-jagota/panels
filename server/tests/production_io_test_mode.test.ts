@@ -56,6 +56,7 @@ test('a filtered probe can start only outside test mode, which also blocks HTTP'
           environment_name: 'DRIVER_HOME',
           default_path: '~',
           isolated_directory_name: 'driver',
+          skills: { directory: 'skills', form: 'links' },
         },
       }),
     ).rejects.toThrow('Unexpected recorded subprocess call');

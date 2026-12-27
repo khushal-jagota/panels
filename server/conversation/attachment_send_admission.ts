@@ -10,7 +10,7 @@ import {
   type MessageContent,
 } from './message_content.ts';
 import type { KeptMessageFile } from './message_files.ts';
-import { conversation_message_content, type SentPiece } from './http.ts';
+import { UploadHttpError, conversation_message_content, type SentPiece } from './http.ts';
 import { ConversationStorePrimitives } from './record/data/store.ts';
 import {
   PromptEventPayload,
@@ -83,8 +83,7 @@ export class AttachmentSendAdmission implements MessageAdmission {
       });
     } catch (error) {
       this.checked.clear();
-      if (error instanceof AttachmentUploadError)
-        throw new HttpError(error.status_code, error.message);
+      if (error instanceof AttachmentUploadError) throw new UploadHttpError(error);
       throw error;
     }
     const prior =
@@ -126,9 +125,22 @@ export class AttachmentSendAdmission implements MessageAdmission {
 
   async content(conversation_id: string): Promise<MessageContent> {
     this.inline_budget.remaining = MAX_CONVERSATION_IMAGE_BYTES;
-    const content = conversation_message_content(conversation_id, this.sent, this);
+    const sent = this.recipient.kind === 'owner' ? await this.with_media_sizes() : this.sent;
+    const content = conversation_message_content(conversation_id, sent, this);
     this.content_prepared = true;
     return content;
+  }
+
+  /** A browser measures what the User sends. Nothing measured a file from an agent. */
+  private async with_media_sizes(): Promise<SentPiece[]> {
+    const sent: SentPiece[] = [];
+    for (const piece of this.sent)
+      sent.push(
+        piece.piece === 'attachment_upload'
+          ? { ...piece, ...(await this.service.media_size(piece.upload_id)) }
+          : piece,
+      );
+    return sent;
   }
 
   abort_before_dispatch(): void {
@@ -149,7 +161,9 @@ export class AttachmentSendAdmission implements MessageAdmission {
       checked,
       conversation_id,
       // CLI attachments must give the agent a readable path, including small rasters.
-      this.destination.message_scope === undefined ? this.inline_budget : { remaining: 0 },
+      this.destination.message_scope === undefined || this.recipient.kind === 'owner'
+        ? this.inline_budget
+        : { remaining: 0 },
       media_size,
     );
   }
@@ -206,8 +220,7 @@ export function adopt_upload_piece(
     const status = service.status(checked.upload_id);
     return upload_piece(kept, status.filename, budget, media_size);
   } catch (error) {
-    if (error instanceof AttachmentUploadError)
-      throw new HttpError(error.status_code, error.message);
+    if (error instanceof AttachmentUploadError) throw new UploadHttpError(error);
     throw error;
   }
 }

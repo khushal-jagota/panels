@@ -1,11 +1,11 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { run } from './main.ts';
 import * as http from './http.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
-import { WORKER_STATUS_LABEL } from '../tickets/logic/status_presentation.ts';
+import { AGENT_STATUS_WORDS } from '../tickets/logic/agent_status_words.ts';
 
 const SERVER = { PLAN_SERVER_URL: 'http://127.0.0.1:19020', PLAN_ACTOR: '' };
 const complete_page = (count: number) => ({
@@ -126,7 +126,7 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
     expect(output.stdout.split('\n').slice(0, 6)).toEqual([
       'Recap',
       '  Current recap (recap 0s old, stage changed since)',
-      `  ticket_status: ${WORKER_STATUS_LABEL} | Worker: idle`,
+      `  ticket_status: ${AGENT_STATUS_WORDS.worker_owned} | Worker: idle`,
       '  machine_id: mac | blocked: false',
       '  stage: needs_implementation | needs: Needs Manager review',
       '  id: t_recap',
@@ -211,7 +211,7 @@ test('CLI validates missing native values and skips an absent optional page cont
     });
     const held = await run(['ticket', 'show', 't_held', 'recap'], SERVER);
     expect(held.stdout).toContain(
-      `  ticket_status: ${WORKER_STATUS_LABEL}\n  worker: idle\n  stage: needs_implementation`,
+      `  ticket_status: ${AGENT_STATUS_WORDS.worker_owned}\n  worker: idle\n  stage: needs_implementation`,
     );
     expect(held.stdout).toContain('  awaiting_answer: true');
     expect(held.stdout).toContain('  blocked_by: Dependency (t_dependency, plan)');
@@ -277,6 +277,16 @@ test('machine commands print the credential once and merge ticket destination in
       stage: 'needs_brief',
       supervision_receipt: 'Owner review',
     });
+    const machine = { machine_id: remote, name: 'Mac 1', available: true };
+    const list = async (destination: object | null) => {
+      request.mockResolvedValueOnce({ machines: [machine] }).mockResolvedValueOnce({ destination });
+      return (await run(['machine', 'list'], SERVER)).stdout;
+    };
+    const cloud = { machine_id: 'cloud', name: 'Cloud', ready: false };
+    expect(await list(null)).toBe(`${remote} Mac 1 Available\n`);
+    expect(await list(cloud)).toContain('\ncloud Cloud Needs a setup by a person\n');
+    expect(await list({ ...cloud, ready: true })).toContain('\ncloud Cloud Ready\n');
+
     const args = ['ticket', 'create', '--machine-id', remote];
     const created = await run(args, SERVER, async () => Buffer.from('{"title":"Remote"}'));
     expect(created.exit_code).toBe(0);
@@ -314,6 +324,8 @@ test('text input takes --message, --body-file, or stdin, and refuses two sources
     expect(message()).toBe('From a file.');
     await run(['send-message', '--owner'], SERVER, stdin);
     expect(message()).toBe('From stdin.\n');
+    await run(['send-message', '--owner', '--urgent', '--message', 'Now.'], SERVER, stdin);
+    expect(request.mock.lastCall?.[3]).toMatchObject({ json_body: { urgent: true } });
     request.mockClear();
     const both = await run(
       ['send-message', '--owner', '--message', 'one', '--body-file', file],
@@ -322,6 +334,12 @@ test('text input takes --message, --body-file, or stdin, and refuses two sources
     );
     expect(both.exit_code).toBe(1);
     expect(both.stderr).toContain('one way only');
+    const urgent_to_agent = await run(
+      ['send-message', '--chief', '--urgent', '--message', 'Now.'],
+      SERVER,
+      stdin,
+    );
+    expect(urgent_to_agent.stderr).toContain('--urgent works only with --owner');
     const empty = await run(['send-message', '--owner'], SERVER, async () => Buffer.from(' \n'));
     expect(empty.exit_code).toBe(1);
     expect(request).not.toHaveBeenCalled();
@@ -561,6 +579,51 @@ test('ticket show and approve respect the review assignment, and send-back sends
       expect(filed.exit_code, filed.stderr).toBe(0);
       expect(post()[3]?.json_body).toEqual({ body: 'Done.', read_note });
     }
+    // A card holds the files of its own Worker, and none from the folder of another agent.
+    const folder = join(mkdtempSync(join(tmpdir(), 'cards-')), 'data/files/tickets');
+    for (const id of ['t_cli', 't_other']) {
+      mkdirSync(join(folder, id), { recursive: true });
+      writeFileSync(join(folder, id, 'a.png'), id);
+      writeFileSync(join(folder, id, 'card.html'), '<img src="a.png"><img src="../t_other/a.png">');
+    }
+    const propose_card = (id: string, html: string) => {
+      const file = join(folder, id, 'card.json');
+      writeFileSync(file, JSON.stringify({ design: { html } }));
+      request.mockResolvedValueOnce({ id: 't_cli', filed_stage: 'needs_brief' });
+      return run(['ticket', 'propose', '--message', 'Done.', '--card', file], own);
+    };
+    const sent = `data:image/png;base64,${Buffer.from('t_cli').toString('base64')}`;
+    for (const [html, design] of [
+      ['@card.html', `<img src="${sent}"><img src="../t_other/a.png">`],
+      ['@../t_other/card.html', '@../t_other/card.html'],
+    ] as const) {
+      expect((await propose_card('t_cli', html)).stderr).toBe('');
+      expect(post()[3]?.json_body).toMatchObject({ card: { design: { html: design } } });
+    }
+    const before = request.mock.calls.length;
+    expect((await propose_card('t_other', '@card.html')).stderr).toContain('another agent');
+    expect(request.mock.calls).toHaveLength(before);
+    request.mockReset();
+    // A proposal that waits names its Reviewer from the same answer.
+    for (const [ceiling_holder, reviewer] of [
+      [{ kind: 'owner', id: 'owner' }, 'the User'],
+      [{ kind: 'chief', id: 'chief' }, 'The Boss'],
+      [{ kind: 'manager', id: 'm_ops' }, 'Operations'],
+      [{ kind: 'agent', id: 'claude/claude-opus-5-6/high' }, 'Opus 5.6'],
+    ] as const) {
+      request.mockResolvedValueOnce({
+        id: 't_cli',
+        filed_stage: 'needs_what_changes',
+        stage: 'needs_what_changes',
+        workflow: { stages: [{ id: 'needs_what_changes', label: 'What Changes' }] },
+        manager_title: 'Operations',
+        ceiling_holder,
+        pending_proposal: { body: 'Done.' },
+      });
+      expect((await run(['ticket', 'propose', '--message', 'Done.'], own)).stdout).toBe(
+        `Your What Changes went to ${reviewer} for review. They have been notified.\n`,
+      );
+    }
     const old_option = await run(['ticket', 'show', '--send-back'], own);
     expect(old_option).toMatchObject({
       exit_code: 2,
@@ -622,7 +685,6 @@ test('manager show defaults to the caller and names its page commands', async ()
     id: 'si_me',
     title: 'Mine',
     settled: false,
-    goal: 'Purpose',
     recap: 'Recap',
     ticket_needs: { owner_approval: 1, working: 2, done: 4 },
   });
@@ -635,7 +697,7 @@ test('manager show defaults to the caller and names its page commands', async ()
     expect(request.mock.lastCall?.[3]).toEqual({ params: { detail: 'full', id: 'si_me' } });
     expect(own.stdout).toContain('  page_edit: panels page edit --manager si_me\n');
     expect(own.stdout).toContain(
-      `  tickets: 1 Needs User review, 2 ${WORKER_STATUS_LABEL}; 4 done\n`,
+      `  tickets: 1 Needs User review, 2 ${AGENT_STATUS_WORDS.worker_owned}; 4 done\n`,
     );
     expect(own.stdout).toContain('parts:\n  recap:\n    value: Recap');
     const page = await run(['manager', 'show', 'si_me', 'page'], SERVER);
@@ -656,8 +718,8 @@ test('each new read refuses an old-server response instead of printing it', asyn
     ],
     [['ticket', 'show', 't_old'], { id: 't_old', workflow: { fields: [] }, field_values: {} }],
     [['manager', 'list'], { managers: [{ id: 'si_old', title: 'Old' }], page: old_page }],
-    [['manager', 'show', 'si_old'], { id: 'si_old', title: 'Old', goal: '', recap: '' }],
-    [['review'], { items: [] }],
+    [['manager', 'show', 'si_old'], { id: 'si_old', title: 'Old', recap: '' }],
+    [['review'], { available: true, total: 0, cards: [] }],
   ];
   const request = vi.spyOn(http, 'send');
   try {
@@ -763,7 +825,7 @@ test('machine move-work sends an explicit owner and reports partial failures', a
 });
 
 // Risk: a reset command posts to the wrong conversation, or to a live one other than its target.
-test('manager reset and chief reset post to the app reset routes', async () => {
+test('manager reset, chief reset and manager order post to their own routes', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({ conversation_id: null });
   try {
     const manager = await run(['manager', 'reset', 'si_x'], SERVER);
@@ -778,19 +840,12 @@ test('manager reset and chief reset post to the app reset routes', async () => {
       'POST',
       '/api/managers/chief/conversation/reset',
     ]);
-  } finally {
-    request.mockRestore();
-  }
-});
-
-test('manager order validates direction and sends the relative move', async () => {
-  const request = vi.spyOn(http, 'send').mockResolvedValue({
-    managers: [
-      { id: 'si_b', title: 'Second', settled: false },
-      { id: 'si_a', title: 'First', settled: true },
-    ],
-  });
-  try {
+    request.mockResolvedValue({
+      managers: [
+        { id: 'si_b', title: 'Second', settled: false },
+        { id: 'si_a', title: 'First', settled: true },
+      ],
+    });
     for (const direction of ['before', 'after']) {
       const output = await run(['manager', 'order', 'si_b', `--${direction}`, 'si_a'], SERVER);
       expect(output).toMatchObject({ exit_code: 0, stdout: 'si_b Second\nsi_a First (settled)\n' });
@@ -840,7 +895,7 @@ test('manager create and configure send complete launch choices and reject parti
         json_body: {
           title: 'Selected model',
           project_id: 'project_vylo',
-          goal: '',
+          frame: '',
           employee_backend: 'codex',
           employee_launch_model: 'sample-secondary',
           employee_launch_reasoning_effort: 'high',
@@ -907,6 +962,116 @@ test('manager create and configure send complete launch choices and reject parti
       expect((await run(args, { ...SERVER, PLAN_ACTOR: 'chief' })).exit_code).toBe(1);
     }
     expect(request).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+  }
+});
+
+// Risk: work runs on another account than the one that a Manager named, and nobody hears of it.
+test('a named account becomes its ID, and a wrong or signed-out one is refused before any write', async () => {
+  const program = (backend_key: string, ...signed_out: string[]) => ({
+    backend_key,
+    accounts: ['claude', 'acc_work', 'acc_team', 'acc_old'].map((account_id) => ({
+      account_id,
+      readiness: { login: { state: signed_out.includes(account_id) ? 'signed_out' : 'signed_in' } },
+    })),
+  });
+  const choice = {
+    employee_backend: 'claude',
+    employee_launch_model: 'sample-primary',
+    employee_launch_reasoning_effort: 'high',
+  };
+  const account = (account_id: string, name: string) => ({ account_id, program: 'claude', name });
+  const reads: Record<string, unknown> = {
+    '/api/agent-accounts': {
+      accounts: [
+        account('claude', 'Personal'),
+        account('acc_work', 'Work'),
+        account('acc_team', 'Team 2'),
+        // Older servers let an added account take the ID of the first one as its name.
+        account('acc_old', 'Claude'),
+        { account_id: 'codex', program: 'codex', name: 'Personal' },
+      ],
+    },
+    '/api/conversation/backends': { backends: [program('claude', 'acc_team')] },
+    '/api/machines': { machines: [{ machine_id: 'mac', name: 'Mac 1', is_home: true }] },
+    '/api/tickets': { id: 't_1', machine_id: 'mac', ...choice },
+    '/api/managers': { id: 'm_1', machine_id: 'mac' },
+    '/api/managers/m_1/launch-defaults': { ...choice, employee_account_id: null },
+    '/api/worker-types/coding': { profile: { default_backend: 'claude' } },
+    '/api/schedules/nightly': { ticket: { input: { ...choice, machine_id: 'mac' } } },
+  };
+  const writes: unknown[] = [];
+  const request = vi.spyOn(http, 'send').mockImplementation(async (_inv, method, path, options) => {
+    if (method === 'GET') return reads[path];
+    writes.push([method, path, options?.json_body]);
+    return {
+      id: 't_1',
+      stage: 'needs_brief',
+      supervision_receipt: '',
+      employee_configuration: choice,
+    };
+  });
+  const panels = async (args: string[], input?: unknown) => {
+    writes.length = 0;
+    const output = await run(args, { ...SERVER, PLAN_ACTOR: 'chief' }, async () =>
+      Buffer.from(JSON.stringify(input ?? {})),
+    );
+    return { ...output, writes: [...writes] };
+  };
+  const agent = (id: string) => ({ kind: 'agent', id });
+  try {
+    const saved = { ...choice, employee_account_id: 'acc_work' };
+    const restarted = await panels(['ticket', 'restart-worker', 't_1', '--account', 'work']);
+    expect(restarted.writes).toEqual([['POST', '/api/tickets/t_1/restart-worker', saved]]);
+    for (const [named, employee_account_id] of [
+      ['claude', 'acc_old'],
+      ['ACC_WORK', 'acc_work'],
+    ])
+      expect(
+        (await panels(['ticket', 'restart-worker', 't_1', '--account', named!])).writes,
+      ).toEqual([['POST', '/api/tickets/t_1/restart-worker', { ...choice, employee_account_id }]]);
+    const configured = await panels(['manager', 'configure', 'm_1', '--account', 'Work']);
+    expect(configured.writes).toEqual([['PUT', '/api/managers/m_1/launch-defaults', saved]]);
+    expect(configured.stdout).toContain('panels manager reset m_1');
+    const created = await panels(['ticket', 'create'], {
+      worker_type: 'coding',
+      employee_account: 'Work',
+      stage_reviewers: { needs_brief: null, needs_work: agent('claude@Work/sample/high') },
+    });
+    expect(created.writes).toEqual([
+      [
+        'POST',
+        '/api/tickets',
+        {
+          worker_type: 'coding',
+          employee_account_id: 'acc_work',
+          stage_reviewers: { needs_brief: null, needs_work: agent('claude@acc_work/sample/high') },
+        },
+      ],
+    ]);
+    for (const [args, input, reason] of [
+      [['ticket', 'restart-worker', 't_1', '--account', 'Nobody'], undefined, '"Personal", "Work"'],
+      [
+        ['ticket', 'restart-worker', 't_1', '--account', 'Team 2'],
+        undefined,
+        'The claude account "Team 2" is not signed in on Mac 1.',
+      ],
+      [
+        ['schedule', 'edit', 'nightly', '--input-json', '-'],
+        { employee_account: 'Team 2' },
+        'not signed in on Mac 1',
+      ],
+      [
+        ['ticket', 'edit', 't_1'],
+        { stage_reviewers: { needs_work: agent('claude@Nobody/sample/') } },
+        'claude has no account "Nobody"',
+      ],
+    ] as const) {
+      const refused = await panels([...args], input);
+      expect([refused.exit_code, refused.writes], args.join(' ')).toEqual([1, []]);
+      expect(refused.stderr).toContain(reason);
+    }
   } finally {
     request.mockRestore();
   }

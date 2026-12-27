@@ -634,6 +634,9 @@ export class MachineArtifactSync {
     ]);
     return settled;
   }
+  sending(): boolean {
+    return this.passes.size > 0;
+  }
   stop(options: StopOptions): Promise<void> {
     this.closed = true;
     this.options.store.pending_events.off(this.activity, this.request);

@@ -17,12 +17,21 @@ import type {
   CommandRunRequest,
   CommandRunStopRequest,
 } from '../command_runs/contracts.ts';
+import {
+  stage_commands,
+  state_before_run,
+  ticket_owners,
+  use_refusal,
+} from '../command_approvals/data.ts';
 import * as needs from '../needs/data.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { apply } from '../tickets/core/apply.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { stage_definition } from '../tickets/logic/rules/stages.ts';
+import { accepted_fields, first_round } from '../tickets/logic/rules/rounds.ts';
 import type { Ticket } from '../tickets/contracts.ts';
+import { read_ticket } from '../tickets/data/index.ts';
+import type { WorkflowDefinition } from '../worker_types/contracts.ts';
 import type { JsonObject } from '../executor/wire.generated.ts';
 import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
@@ -30,6 +39,7 @@ import { automatic_ticket_admitted } from './automatic_work.ts';
 import * as conversation_start from './conversation_start.ts';
 import * as worker_step_readiness from './worker_step_readiness.ts';
 
+const NOT_ALLOWED = 'the User did not allow this command, so it did not run';
 /** How the home reaches a Ticket's machine with a run. The executor registry is the real one. */
 export interface CommandRunTransport {
   send_command_run(
@@ -56,9 +66,8 @@ export function is_command_stage(ticket: Ticket): boolean {
 
 /**
  * The context the home gives a command: the Ticket and stage, the accepted field values, the
- * attempt, its deadline and the notes of the decision that opened it. The Ticket part names the
- * branch its checkout started from. Machine code adds its own paths. It never holds a secret
- * value: only the names the stage declares.
+ * attempt, its deadline and the notes of the decision that opened it. Machine code adds its own
+ * paths. It never holds a secret value: only the names the stage declares.
  */
 export function command_run_context(
   sql: ReadSql,
@@ -68,19 +77,16 @@ export function command_run_context(
 ): JsonObject {
   const stage = stage_definition(ticket.workflow, ticket.stage);
   const command = stage.command!;
-  const repository = read_ticket_workspace_repository(sql, ticket.id);
+  const first = first_round(ticket.workflow, stage);
   return {
     ticket: {
       id: ticket.id,
       title: ticket.title,
       starting_branch: ticket.starting_branch,
-      // The branch the checkout started from: the starting branch, else the project's default.
-      base_branch: repository.starting_branch ?? repository.default_branch ?? null,
     },
-    stage: { id: stage.id, label: stage.label, field: stage.gating_field },
-    accepted_fields: Object.fromEntries(
-      Object.entries(ticket.field_values).filter(([field]) => ticket.field_approvals[field]),
-    ),
+    // A command can depend on these names, so a new round gives the ones of the first.
+    stage: { id: first.id, label: first.label, field: first.gating_field },
+    accepted_fields: accepted_fields(ticket),
     attempt_id: String(attempt_id),
     deadline: new Date((now + command.time_limit_seconds) * 1000).toISOString(),
     decision_notes: step_attempts.decision_notes(sql, attempt_id).map((note) => note.text),
@@ -110,15 +116,27 @@ export async function start_ready_command_step(
       )
         return false;
       const now = options.now();
-      const started = database.write((tx) =>
-        apply(tx, 'start_step', ticket_id, {
-          // The stage can change between the mover's choice of this start and the lock.
-          readiness_check: (sql, ticket, checked) =>
-            is_command_stage(ticket) &&
-            worker_step_readiness.is_ready_for_worker_step(sql, ticket, checked),
-          now,
-        }),
-      );
+      const started = database.write((tx) => {
+        // The stage can change between the mover's choice of this start and the lock.
+        const ready = (
+          sql: ReadSql,
+          ticket: Ticket,
+          checked: { worker_type_definition: WorkflowDefinition },
+        ) =>
+          is_command_stage(ticket) &&
+          worker_step_readiness.is_ready_for_worker_step(sql, ticket, checked);
+        const ticket = read_ticket(tx, ticket_id);
+        if (!ready(tx, ticket, { worker_type_definition: ticket.workflow })) return null;
+        const owners = ticket_owners(ticket);
+        const [command] = stage_commands(stage_definition(ticket.workflow, ticket.stage));
+        const state = state_before_run(tx, owners, command!, now);
+        if (state === 'waiting') return null;
+        const started = apply(tx, 'start_step', ticket_id, { readiness_check: ready, now });
+        if (started === null || state === 'allowed') return started;
+        apply(tx, 'command_refused', started.attempt_id, NOT_ALLOWED, now);
+        use_refusal(tx, owners, command!.sha256, now);
+        return null;
+      });
       if (started === null) return false;
       const { attempt_id } = started;
       const claimed = started.ticket;

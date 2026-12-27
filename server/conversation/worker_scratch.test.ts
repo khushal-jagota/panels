@@ -70,6 +70,19 @@ test('Manager run gets scratch named for the Manager and prunes only its own lef
   expect((await readdir(join(home, '.pw'))).includes(basename(old.directory))).toBe(false);
   await fresh.close();
   await other.close();
+  const kept = { PLAN_ACTOR: 'reviewer', PLAN_TICKET_ID: 't_test', TMPDIR: '/kept' };
+  const [one, two] = await Promise.all(
+    ['conv_one', 'conv_two'].map((owner) => WorkerScratch.create(kept, { home, processes, owner })),
+  );
+  expect(one.environment).toEqual({
+    ...kept,
+    TMUX_TMPDIR: one.directory,
+    SCREENDIR: join(one.directory, 'screen'),
+  });
+  expect(two.environment.TMUX_TMPDIR).not.toBe(one.directory);
+  expect(await readdir(join(home, '.pw'))).toHaveLength(2);
+  await one.close();
+  await two.close();
 });
 // Risk: a folder that cannot be deleted fails a stop and every later start.
 test('a scratch folder that cannot be deleted stays in place and fails no stop, start or retirement', async () => {
@@ -118,6 +131,8 @@ test('public Ticket files and catalogs hide private checkouts, markers and alias
   await symlink('../worktree/src', join(owner, 'artifacts/s'));
   await symlink('s/..', join(owner, 'artifacts/x'));
   await writeFile(join(owner, 'worktree/secret.txt'), 'private');
+  await mkdir(join(owner, 'shop-server/.git'), { recursive: true });
+  await writeFile(join(owner, 'shop-server/secret.txt'), 'private');
   await writeFile(join(owner, '.panels-workspace.json'), '{}');
   await writeFile(join(owner, '.panels-workspace.json.' + 'a'.repeat(32) + '.tmp'), '{}');
   await writeFile(join(owner, 'report.html'), 'public');
@@ -128,6 +143,7 @@ test('public Ticket files and catalogs hide private checkouts, markers and alias
   expect(private_ticket_path(owner, 'artifacts/x/missing.txt')).toBe(true);
   expect(() => resolveFile(database, 'ticket', ticket.id, 'artifacts/x/file.txt')).toThrow();
   expect(() => resolveFile(database, 'ticket', ticket.id, 'alias/secret.txt')).toThrow();
+  expect(() => resolveFile(database, 'ticket', ticket.id, 'shop-server/secret.txt')).toThrow();
   expect(() => resolveFile(database, 'ticket', ticket.id, '.panels-workspace.json')).toThrow();
   expect(resolveFile(database, 'ticket', ticket.id, 'report.html')).toBe(
     join(owner, 'report.html'),

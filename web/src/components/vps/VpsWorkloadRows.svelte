@@ -24,7 +24,7 @@
       {#each rows as row (row.id)}
         <div class="list-row" data-vps-row={kind} data-vps-name={row.name}>
           {#if row.share !== null}<span class="row-share" style:width={`${Math.min(1, Math.max(0, row.share)) * 100}%`} aria-hidden="true"></span>{/if}
-          <span class="list-row-title" title={row.name}>{row.name}{#if row.partial}<span class="row-partial"> · partial</span>{/if}</span>
+          <span class="list-row-title" title={row.name}>{row.name}{#if row.partial}<span class="row-partial"> (partial)</span>{/if}</span>
           {#if kind === 'processes'}<span class="row-count">×{row.count}</span><span class="row-value" title={row.cpu.reason ?? undefined}>{row.cpu.value === null ? 'Unavailable' : `${formatPercent(row.cpu.value, 0)} CPU`}{#if row.cpu.reason}<span class="vps-accessible">: {row.cpu.reason}</span>{/if}</span>{/if}
           {#if kind === 'services'}<span class="row-count" title={row.waiting?.reason ?? undefined}>{row.waiting?.value == null ? 'waiting unavailable' : `waiting ${formatPercent(row.waiting.value)}`}</span>{/if}
           <span class="row-value" title={row.memory.reason ?? undefined}>{row.memory.value === null ? 'Unavailable' : formatBytes(row.memory.value)}{#if row.memory.reason}<span class="vps-accessible">: {row.memory.reason}</span>{/if}</span>

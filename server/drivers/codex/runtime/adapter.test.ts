@@ -1,7 +1,14 @@
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
+import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
+import { profile_arguments, write_allowed_command_rules } from './access.ts';
+import { READ_ONLY_NAMES } from '../../../agent_access/program_settings.ts';
+import { plain_command } from './asks.ts';
 import { JsonNumber } from '../../../core/http/numeric_json.ts';
 import { decode_notification } from './protocol.ts';
 import { ASK_WITHDRAWAL_TIMEOUT_SECONDS } from './adapter_configuration.ts';
@@ -25,6 +32,9 @@ import { codex_selection_transition } from '../models.ts';
 import { codex_driver } from '../driver.ts';
 import type { CodexClient } from './adapter.ts';
 import { Deferred } from '../../../core/deferred.ts';
+import { error_summary } from './events.ts';
+import { name_chatgpt_limit } from '../../core/chatgpt_limit.ts';
+import { codex_account_limit } from './account_limit.ts';
 
 async function setup(
   message_files = {} as ConversationMessageFiles,
@@ -36,6 +46,8 @@ async function setup(
     worker?: boolean;
     notice?: B.SessionNotice;
     before_thread?: (methods: string[]) => Promise<void>;
+    asks_first_in?: string;
+    older_codex?: boolean;
   } = {},
 ) {
   let handler!: CodexServerMessageHandler;
@@ -46,7 +58,7 @@ async function setup(
   const client: CodexClient = {
     is_alive: true,
     end_reason: null,
-    async start() {},
+    start: vi.fn(async () => {}),
     async stop() {},
     async request(method, params) {
       calls.push([method, params]);
@@ -54,7 +66,13 @@ async function setup(
         await handler.on_notification('thread/started', {
           thread: { id: 'thread', parentThreadId: null },
         });
-        return { thread: { id: 'thread', ephemeral: false }, model: 'server-choice' };
+        const { permissions } = params as { permissions?: string };
+        return {
+          thread: { id: 'thread', ephemeral: false },
+          model: 'server-choice',
+          activePermissionProfile:
+            permissions && !started.older_codex ? { id: permissions, extends: ':workspace' } : null,
+        };
       }
       if (method === 'skills/list') return { data: [] };
       if (method === 'plugin/installed') return { marketplaces: [] };
@@ -84,7 +102,9 @@ async function setup(
     backend_key: parse_backend_instance_id('codex'),
     model: started.model ?? 'test-model',
     reasoning_effort: started.reasoning_effort === undefined ? 'low' : started.reasoning_effort,
-    workspace_folder: '/tmp',
+    workspace_folder: started.asks_first_in ?? '/tmp',
+    asks_first: started.asks_first_in !== undefined,
+    mode: 'approve_for_me',
     access: ConversationAccess.full,
     role_materials: started.worker
       ? {
@@ -202,6 +222,103 @@ test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', asy
     await state.child.stop();
     await input.close();
   }
+});
+
+test('Codex starts in its sandbox and asks in plain words, or does not start if it cannot ask first', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'codex-asks-first-'));
+  const [, profile] = profile_arguments();
+  for (const name of READ_ONLY_NAMES) expect(profile).toContain(`"${name}"="read"`);
+  await expect(
+    setup(undefined, undefined, { asks_first_in: folder, older_codex: true }),
+  ).rejects.toThrow('This version of Codex cannot work in a mode that asks');
+  // Its folder of rules is a link.
+  await mkdir(join(folder, 'agent/.codex'), { recursive: true });
+  await mkdir(join(folder, 'other'));
+  await symlink(join(folder, 'other'), join(folder, 'agent/.codex/rules'));
+  await expect(write_allowed_command_rules(join(folder, 'agent'))).rejects.toThrow('is a link');
+  expect(await readdir(join(folder, 'other'))).toEqual([]);
+  // The sandbox of a stopped command left the first one. The second one is of a person.
+  await writeFile(join(folder, '.claude'), '', { mode: 0o444 });
+  await writeFile(join(folder, 'opencode.json'), '');
+  const state = await setup(undefined, undefined, { asks_first_in: folder });
+  try {
+    expect(state.client.start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        argv: [
+          '/never/run/codex',
+          'app-server',
+          '-c',
+          `projects={${JSON.stringify(folder)}={trust_level="trusted"}}`,
+          ...profile_arguments(),
+        ],
+      }),
+    );
+    const rules = await readFile(join(folder, '.codex/rules/panels.rules'), 'utf8');
+    expect(rules).toContain('prefix_rule(pattern=["panels","ticket","show"], decision="allow")\n');
+    expect(rules.match(/^prefix_rule/gm)).toHaveLength(ALLOWED_PANELS_COMMANDS.length);
+    expect(state.calls.find(([method]) => method === 'thread/start')![1]).toMatchObject({
+      approvalPolicy: 'on-request',
+      approvalsReviewer: 'auto_review',
+      permissions: 'asks_first',
+    });
+    const writing = state.prompt();
+    await Promise.resolve();
+    state.reply(1, { turn: { id: 'native', status: 'inProgress' } });
+    await writing;
+    expect(state.calls.find(([method]) => method === 'turn/start')![1]).toMatchObject({
+      approvalPolicy: 'on-request',
+      approvalsReviewer: 'auto_review',
+      permissions: 'asks_first',
+    });
+    const ask = (params: object) =>
+      state.handler.on_server_request('item/commandExecution/requestApproval', 1, {
+        threadId: 'thread',
+        turnId: 'native',
+        itemId: 'item',
+        ...params,
+      } as never);
+    await ask({ command: "/bin/bash -lc 'git push origin main'", reason: 'Publish the branch.' });
+    await ask({ command: 'curl', networkApprovalContext: { host: 'example.com' } });
+    const changes = [
+      { path: '/elsewhere/a', kind: { type: 'add' } },
+      { path: '/elsewhere/b', kind: { type: 'update', move_path: '/elsewhere/c' } },
+    ];
+    const item = { type: 'fileChange', id: 'files', changes, status: 'inProgress' };
+    const step = { threadId: 'thread', turnId: 'native', item };
+    await state.handler.on_notification('item/started', decode_notification('item/started', step)!);
+    await state.handler.on_server_request('item/fileChange/requestApproval', 2, {
+      ...{ threadId: 'thread', turnId: 'native', itemId: 'files' },
+      ...{ reason: null, grantRoot: null },
+    });
+    const asks = state.report.mock.calls.flatMap(([, event]) =>
+      event instanceof B.PermissionAskRaised ? [event.ask] : [],
+    );
+    expect(asks).toMatchObject([
+      { title: 'Run a command', detail: 'git push origin main', reason: 'Publish the branch.' },
+      { title: 'Use the internet', detail: 'example.com' },
+      {
+        title: 'Change files',
+        detail: 'add /elsewhere/a\nupdate /elsewhere/b and move it to /elsewhere/c',
+      },
+    ]);
+    await state.child.stop();
+    const left = (await readdir(folder)).sort();
+    expect(left).toEqual(['.codex', 'agent', 'opencode.json', 'other']);
+  } finally {
+    await state.child.stop();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('the question for a command shows what the agent wrote', () => {
+  for (const [given, shown] of [
+    [`/bin/bash -lc "echo \\"hi\\" '\\$HOME'"`, `echo "hi" '$HOME'`],
+    [`bash -c 'it'"'"'s'`, `it's`],
+    // More than one word after the shell is not one command, so a person reads all of it.
+    [`bash -c 'echo a' b`, `bash -c 'echo a' b`],
+    ['git status', 'git status'],
+  ] as const)
+    expect(plain_command(given), given).toBe(shown);
 });
 
 async function thread_starts_with_its_effort(cursor: string | null, method: string) {
@@ -928,8 +1045,54 @@ test('Codex receives a readable managed file reference in its structured answer 
   }
 });
 
+// Risk: a spend limit reads as an allowance that comes back, or Codex's local time reads as UTC.
+function check_account_limits(): void {
+  const now = new Date(2026, 10, 22, 11, 0);
+  const read = (message: string, codexErrorInfo = 'usageLimitExceeded') =>
+    codex_account_limit({ message, codexErrorInfo, additionalDetails: null }, now);
+  const every = (resets_at: Date | null) => ({
+    resets_at: resets_at?.toISOString() ?? null,
+    this_model_only: false,
+  });
+  const reached = 'You’ve hit your usage limit. Visit https://example.test/usage to buy more or';
+  expect(read(`${reached} try again at Nov 29th, 2026 5:00 PM.`)).toEqual(
+    every(new Date(2026, 10, 29, 17, 0)),
+  );
+  expect(read(`${reached} try again at 12:10 PM.`)).toEqual(every(new Date(2026, 10, 22, 12, 10)));
+  expect(read("You've hit your usage limit. Try again at Dec 1st, 2026 12:05 AM.")).toEqual(
+    every(new Date(2026, 11, 1, 0, 5)),
+  );
+  expect(read(`Error running remote compact task: ${reached} try again later.`)).toEqual(
+    every(null),
+  );
+  expect(
+    read(
+      'You’ve hit your usage limit for Sample-1.5. Switch to another model now, or try again at 2:26 PM.',
+    ),
+  ).toEqual({ ...every(new Date(2026, 10, 22, 14, 26)), this_model_only: true });
+  expect(read('Your workspace is out of credits. Add credits to continue.')).toBeNull();
+  expect(read(`${reached} try again later.`, 'rateLimitExceeded')).toBeNull();
+
+  // The last words of Codex 0.177.1 and Pi 1.11.0, from a trial with a stand-in for OpenAI.
+  const said =
+    'The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead.';
+  const summary = error_summary({
+    message: `stream disconnected before completion: ${said}`,
+    codexErrorInfo: 'other',
+    additionalDetails: null,
+  });
+  expect(summary).toMatch(/^ChatGPT's usage limit is reached\. See Settings > Usage in ChatGPT /);
+  for (const words of [
+    `subscription_sharing_usage_limit_exceeded: ${said}\nCheck your ChatGPT usage: https://chatgpt.com/settings/usage`,
+    `OpenAI API error (429): {"message":"${said}","type":"rate_limit_error"}`,
+  ])
+    expect(name_chatgpt_limit(words)).toBe(summary);
+  expect(name_chatgpt_limit('429 Too Many Requests')).toBe('429 Too Many Requests');
+}
+
 // Risk: a root turn ends before its direct agent, so the completion never reaches Panels.
 test('tracks direct sub-agent work beyond the root turn and deduplicates terminal notices', async () => {
+  check_account_limits();
   const admit = vi.fn(async () => null);
   const state = await setup(undefined, admit);
   try {
@@ -1029,6 +1192,26 @@ test('tracks direct sub-agent work beyond the root turn and deduplicates termina
         event instanceof B.TurnEnded ? [event.model_not_found] : [],
       ),
     ).toEqual([false, true]);
+    const limited = state.prompt();
+    await Promise.resolve();
+    state.reply(3, { turn: { id: 'limited-turn', status: 'inProgress' } });
+    await limited;
+    await state.handler.on_notification('turn/completed', {
+      threadId: 'thread',
+      turn: {
+        id: 'limited-turn',
+        status: 'failed',
+        error: {
+          message: 'You’ve hit your usage limit. Try again later.',
+          codexErrorInfo: 'usageLimitExceeded',
+          additionalDetails: null,
+        },
+      },
+    });
+    expect(state.report.mock.calls.at(-1)![1]).toMatchObject({
+      model_not_found: false,
+      account_limit: { resets_at: null, this_model_only: false },
+    });
   } finally {
     await state.child.stop();
   }

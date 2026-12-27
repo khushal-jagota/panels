@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkDismissals, draft, openOffer } from './update_confirmation.ts';
+import { checkIPhoneDraft, seedIPhoneDraft } from './iphone_draft.ts';
 import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
@@ -78,6 +79,7 @@ const peer = createServer((request, response) => {
   };
   switch (new URL(request.url ?? '/', 'http://127.0.0.1').pathname) {
     case '/latest-mac.yml':
+      if (scenario === 'combined') response.once('finish', () => log('Mac feed reply sent.'));
       response.setHeader('Cache-Control', 'no-store');
       response.end(feed.manifest);
       break;
@@ -108,6 +110,7 @@ const peer = createServer((request, response) => {
       break;
     }
     case '/api/updates': {
+      if (scenario === 'combined') response.once('finish', () => log('Server update reply sent.'));
       if (offline) {
         missedPolls++;
         response.writeHead(503).end();
@@ -193,10 +196,15 @@ try {
   assert.equal(installedVersion(), releases.a.version);
   mkdirSync(resources, { recursive: true });
   writeFileSync(join(resources, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
+  if (scenario === 'combined') {
+    writeFileSync(join(resources, 'window.json'), JSON.stringify({
+      bounds: { x: 40, y: 60, width: 1000, height: 700 }, maximized: true,
+    }));
+  }
   function launch() {
     const child = spawn(executable, ['--remote-debugging-port=18770', '--use-mock-keychain',
       '--password-store=basic', '--mute-audio', '-ApplePersistenceIgnoreState', 'YES']);
-    log(`launched A with PID ${child.pid}`);
+    log(`launched ${installedVersion()} with PID ${child.pid}`);
     child.stdout.on('data', value => log(String(value)));
     child.stderr.on('data', value => log(String(value)));
     child.on('exit', (code, signal) => log(`PID ${child.pid} exited with ${code ?? signal}`));
@@ -204,7 +212,8 @@ try {
   }
   async function connect() {
     await until(() => fetch('http://127.0.0.1:18770/json/version').then(r => r.ok, () => false), 'signed Chromium session');
-    const browser = await chromium.connectOverCDP('http://127.0.0.1:18770');
+    // Playwright's default focus emulation lets a hidden update view paint on macOS.
+    const browser = await chromium.connectOverCDP('http://127.0.0.1:18770', { noDefaults: scenario === 'combined' });
     const context = browser.contexts()[0]!;
     return context.pages()[0] ?? await context.waitForEvent('page');
   }
@@ -261,9 +270,9 @@ try {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
     await page.reload();
     await page.locator('html[data-panels-ready]').waitFor();
-    await page.evaluate(() => sessionStorage.setItem('panels:composer-draft:owner:chief', 'proof draft before the iPhone update'));
-    await page.reload();
-    await page.locator('html[data-panels-ready]').waitFor();
+    await seedIPhoneDraft(page);
+    await checkIPhoneDraft(page, 'before restart');
+    log('Exact iPhone draft verified before restart.');
     assertStillA();
     feed = releases.c;
     stage = 'server';
@@ -279,9 +288,6 @@ try {
     log('machine completed selected build');
     await until(() => page.url().startsWith('panels://update/'), 'the Mac app taking the confirmation', 60_000);
     await page.screenshot({ path: join(evidence, 'iphone-adopted.png') });
-    const indexed = join(resources, 'IndexedDB');
-    const kept = execFileSync('/usr/bin/grep', ['-rl', 'proof draft before the iPhone update', indexed], { encoding: 'utf8' });
-    log(`restart copy written: ${kept.trim()}`);
   } else if (combined) {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
   } else {
@@ -308,6 +314,8 @@ try {
     });
     const workspace = page;
     if (scenario === 'combined') {
+      await workspace.waitForFunction(() => outerWidth >= screen.availWidth && outerHeight >= screen.availHeight);
+      log('Maximized workspace, no focus emulation.');
       await checkDismissals(workspace, evidence, slow => {
         if (slow) heldChecks = [];
         else {
@@ -318,8 +326,8 @@ try {
       }, () => {
         assertStillA();
         assert.equal(posts, 0);
-      });
-      log('Slow checks, Cancel, Escape and failed draft protection kept the workspace and draft.');
+      }, log);
+      log('Slow checks, Cancel, Escape, stalled opening and failed draft protection kept the workspace and draft.');
     }
     page = await openOffer(workspace);
     const dialog = page.getByRole('dialog', { name: 'Update Regular Staff?' });
@@ -411,6 +419,16 @@ try {
     [`native install requested for ${releases.c.version}`]);
   assert.deepEqual(output().match(/macOS staged [^\n]+/g), [`macOS staged ${releases.c.version}`]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+  if (iphone) {
+    // The native installer controls the relaunch arguments. Reopen verified C with the debugging port.
+    process.kill(relaunch[0]!, 'SIGTERM');
+    await until(() => processIds().length === 0, 'full exit of C');
+    launch();
+    page = await connect();
+    await page.waitForURL('panels://app/**');
+    await checkIPhoneDraft(page, 'after restart');
+    log('Exact iPhone draft verified after restart in C.');
+  }
   log(`PASS installed ${installedVersion()} and relaunched once from PID ${app.pid} to ${relaunch[0]}`);
 } finally {
   console.log(readFileSync(logPath, 'utf8'));

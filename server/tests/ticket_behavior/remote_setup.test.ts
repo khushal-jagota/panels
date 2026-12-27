@@ -92,7 +92,7 @@ test('a finished remote start leaves no "Setting up" on the rail', async () => {
   const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
 
   const values = worker_resolve(database, ticket);
-  const start = { ...values, conversation_id: 'conv_remote' };
+  const start = { ...values, account_id: undefined, conversation_id: 'conv_remote' };
   database.write((tx) => {
     tx.run(
       "INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,workspace_path_policy,access,created_at) VALUES('conv_remote','codex','model','/','executor_default','full',?)",

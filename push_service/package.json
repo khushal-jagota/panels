@@ -1,0 +1,9 @@
+{
+  "name": "regularstaff-push",
+  "private": true,
+  "type": "module",
+  "prettier": {
+    "printWidth": 100,
+    "singleQuote": true
+  }
+}

@@ -1,4 +1,5 @@
 import { markdown_text } from '../../core/markdown_text.ts';
+import { words_of_message } from '../../shared/message_pages.ts';
 import { NOTIFICATION_LABEL_MAX_CHARS, NOTIFICATION_PREVIEW_MAX_CHARS } from '../config.ts';
 
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
@@ -20,6 +21,7 @@ export const notification_label = (text: string): string =>
   bounded_text(markdown_text(text, true), NOTIFICATION_LABEL_MAX_CHARS);
 export function message_preview(source: string): string {
   return (
-    bounded_text(markdown_text(source), NOTIFICATION_PREVIEW_MAX_CHARS) || 'Sent an attachment.'
+    bounded_text(markdown_text(words_of_message(source)), NOTIFICATION_PREVIEW_MAX_CHARS) ||
+    'Sent an attachment.'
   );
 }

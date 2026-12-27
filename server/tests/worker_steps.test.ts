@@ -1,4 +1,7 @@
 import { setup as core_setup } from './conversation_core_fixture.ts';
+import { copy_writers } from '../files/page_writers.ts';
+import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
+import { read_filed_file } from '../tickets/proposal_files.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { settle_message } from '../message_delivery/data/messages.ts';
 import { VendorSessionCursorRebound } from '../conversation/backends/contracts.ts';
@@ -35,7 +38,7 @@ import { apply as apply_decision } from '../tickets/core/decide.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
-import { OWNER, PlannerError } from '../core/contracts.ts';
+import { CHIEF, OWNER, PlannerError, type Principal } from '../core/contracts.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import {
@@ -644,7 +647,7 @@ test('a later send-back carries stranded feedback in order and Done gets no wake
   system.complete_running_turn(id);
   const original = propose(db, read(db, ticket.id), 'First revision.');
   db.write((tx) => {
-    const send_back = (operation: string, proposal_id: number, message: string) =>
+    const send_back = (operation: string, field: string, proposal_id: number, message: string) =>
       apply(
         tx,
         'decide',
@@ -652,21 +655,25 @@ test('a later send-back carries stranded feedback in order and Done gets no wake
         operation,
         {
           decision: 'send_back',
-          field: 'what_changes',
+          field,
           proposal_id,
           message,
         },
         OWNER,
         now,
       ).receipt?.outcome;
-    expect(send_back('first-note', original.proposal_id, 'First reason.')).toBe('applied');
+    expect(send_back('first-note', 'what_changes', original.proposal_id, 'First reason.')).toBe(
+      'applied',
+    );
     // Simulate the already parked refile from the old server.
     tx.run('UPDATE tickets SET pending_proposal=?,proposal_id=proposal_id+1 WHERE id=?', [
-      JSON.stringify(original.pending_proposal),
+      JSON.stringify({ ...original.pending_proposal, field: 'what_changes_2' }),
       ticket.id,
     ]);
     step_attempts.close_open_attempt(tx, ticket.id, now);
-    expect(send_back('second-note', original.proposal_id + 1, 'Second reason.')).toBe('applied');
+    expect(
+      send_back('second-note', 'what_changes_2', original.proposal_id + 1, 'Second reason.'),
+    ).toBe('applied');
   });
   const attempt_id = read(db, ticket.id).step_attempt!.attempt_id;
   const pending = db.read((sql) => step_attempts.decision_notes(sql, attempt_id));
@@ -1152,12 +1159,10 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
   }
 
   // Each cause that a person can cure passes alone: not the text around it, and with the machine.
-  const { GIT_MISSING, github_not_connected, github_other_account, github_no_access } =
+  const { GIT_MISSING, github_not_connected, github_no_access } =
     await import('../ticket_workspaces/start_failures.ts');
   for (const [cause, sentence] of [
     ['git_missing', GIT_MISSING],
-    ['github_not_connected', github_not_connected('acorn-books/shop')],
-    ['github_other_account', github_other_account('acorn-books/shop', 'sam', 'mira')],
     ['github_no_access', github_no_access('acorn-books/shop', 'mira')],
   ]) {
     const curable = create_ticket(db);
@@ -1172,6 +1177,16 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
     expect(r_curable.alerts[0]?.summary).toContain(reason);
     expect(JSON.stringify(r_curable)).not.toContain('SENSITIVE_START_MARKER');
   }
+
+  // Without a GitHub sign-in the step fails for nobody: it waits, and the sign-in starts it.
+  const signed_out = create_ticket(db);
+  const r_signed_out = settle_case(
+    signed_out.id,
+    'refused',
+    `fatal: ${github_not_connected('acorn-books/shop')}`,
+  );
+  expect(read(db, signed_out.id).step_attempt?.state).toBe('queued');
+  expect(r_signed_out.alerts).toEqual([]);
 
   // Paired resumed start preserves recognized overflow and blocks sensitive marker.
   const t_paired = create_ticket(db);
@@ -1300,6 +1315,44 @@ test('an attachment-only send-back retains streamed files through refusal, TTL, 
   expect(
     db.write((tx) => apply_decision(tx, ticket.id, 'op-streams', command, OWNER, now, uploads)),
   ).toEqual(first);
+  // An agent can send a file of a note too.
+  const sent_by = (uploader: Principal) =>
+    db.write((tx) =>
+      tx.run('UPDATE conversation_video_uploads SET uploader=? WHERE filename=?', [
+        JSON.stringify(uploader),
+        'proof.bin',
+      ]),
+    );
+  sent_by(CHIEF);
+  // The Worker's start takes the upload, so the old proposal keeps its own copy first.
+  expect((await start_ready_worker_step(ticket.id, files)).started).toBe(false);
+  await copy_sent_back_files(
+    db,
+    fixture_path(db),
+    uploads,
+    ticket.id,
+    () => now,
+    async (save) => save(),
+  );
+  sent_by(OWNER);
+  const { note_files } = read(db, ticket.id).field_approvals.what_changes!.sent_back!;
+  expect(note_files!.map((file) => file.name)).toEqual([...expected].map(([name]) => name));
+  for (const [i, [, bytes]] of [...expected].entries()) {
+    const stored = note_files![i]!.address.split('/').at(-2)!;
+    const copy = db.read((sql) => read_filed_file(sql, fixture_path(db), ticket.id, stored));
+    expect(readFileSync((copy as { file: string }).file)).toEqual(bytes);
+    // The home knows whose file it is.
+    const agents = [
+      { kind: 'ticket', id: ticket.id },
+      ...(i === 1 ? [{ kind: 'chief', id: '' }] : []),
+    ];
+    expect(db.read((sql) => copy_writers(sql, { kind: 'ticket', id: ticket.id }, stored))).toEqual(
+      expect.arrayContaining(agents),
+    );
+    expect(
+      db.read((sql) => sql.all('SELECT writer FROM file_writers WHERE content_id=?', [stored])),
+    ).toHaveLength(i);
+  }
   system.arm_backend_write_failure(id);
   const refused = await start_ready_worker_step(ticket.id, files);
   expect(refused.delivery_fate).toBe('refused');

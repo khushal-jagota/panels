@@ -1,3 +1,7 @@
+import { instruction_files } from '../agent_homes/agent_home.ts';
+import type { ReadSql } from '../core/database/contracts.ts';
+import { with_saved_account } from '../agent_accounts/choice.ts';
+import { runs_on_first_account } from '../agent_accounts/index.ts';
 import { CHIEF_ID } from './supervisors.ts';
 import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
@@ -33,6 +37,7 @@ import {
 import { read_answer } from '../database_readers/index.ts';
 import {
   archive_manager,
+  deliver_after_restore,
   manager_lifecycle_lock,
   delete_manager,
   run_manager_retirement,
@@ -49,6 +54,19 @@ import { list_artifact_entries } from '../files/manager_files.ts';
 import { current_manager_id } from './id_replacements.ts';
 import { declared_client } from '../client_versions/identity.ts';
 import { readable_managers } from '../ios_compatibility/manager_projects.ts';
+import {
+  html_blocks_as_links,
+  links_as_html_blocks,
+} from '../ios_compatibility/page_html_blocks.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import { check_page_actions } from '../action_buttons/check.ts';
+import { keep_page_html } from './page_html.ts';
+import {
+  read_review_final_page,
+  review_page_readings_snapshot,
+  unsaved_chart_readings,
+  write_review_final_page,
+} from './review_final_page.ts';
 import {
   named_choice,
   parse_owner_send_body,
@@ -88,6 +106,7 @@ function ticket_fate(query: {
     ? null
     : { kind: 'move', to: ticket_holder(query.tickets_to) };
 }
+const FIRST_MESSAGE = `You are new here. What the User wants is in your ${instruction_files()}, under "What this Manager is for". Start now.`;
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   app.addHook('preSerialization', async (request, _reply, payload) =>
     readable_managers(declared_client(request.headers['x-panels-client']), payload),
@@ -99,15 +118,25 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.put('/managers/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const { edited_from, ...raw } = request.body;
-    const configuration = parse_launch_configuration(raw);
+    const parse = (sql: ReadSql) =>
+      parse_launch_configuration(sql, raw, data.read_launch_defaults(sql), home_machine_id(sql));
+    const read = database.read(parse);
     await discover_model(
       database,
       database.read(home_machine_id),
-      configuration.employee_backend,
-      configuration.employee_launch_model,
+      read.employee_backend,
+      read.employee_launch_model,
+      read.employee_account_id,
     );
     return database.write((tx) => {
-      check_edited_from(edited_from, data.read_launch_defaults(tx), configuration, 'model choice');
+      const configuration = parse(tx);
+      const saved = data.read_launch_defaults(tx);
+      check_edited_from(
+        with_saved_account(edited_from, saved),
+        saved,
+        configuration,
+        'model choice',
+      );
       return launch_configuration_json(data.update_launch_defaults(tx, configuration));
     });
   });
@@ -122,22 +151,32 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/managers/:item_id/launch-defaults',
     async (request, reply) => {
       if (!dictionaryBody(request.body, reply)) return;
-      const configuration = parse_launch_configuration(request.body);
-      const machine = database.read((sql) =>
+      const raw = request.body;
+      const machine_of = (sql: ReadSql) =>
         agent_machine_id(sql, {
           kind: 'manager',
           id: data.read_manager(sql, request.params.item_id).item.id,
-        }),
-      );
+        });
+      const parse = (sql: ReadSql) =>
+        parse_launch_configuration(
+          sql,
+          raw,
+          data.read_manager(sql, request.params.item_id).item.manager_launch_configuration,
+          machine_of(sql),
+        );
+      const read = database.read(parse);
+      const machine = database.read(machine_of);
       await discover_model(
         database,
         machine,
-        configuration.employee_backend,
-        configuration.employee_launch_model,
+        read.employee_backend,
+        read.employee_launch_model,
+        read.employee_account_id,
       );
       return manager_lifecycle_lock(request.params.item_id).run(async () =>
         database.write((tx) => {
           const item = data.read_manager(tx, request.params.item_id).item;
+          const configuration = parse(tx);
           validate_launch_configuration(tx, configuration, item.id);
           const current = tx.get<{ conversation_id: string | null }>(
             'SELECT conversation_id FROM agents WHERE agent_key=?',
@@ -169,38 +208,51 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const title = body_str(body, 'title');
     const project = body_opt_str(body, 'project');
     const project_id = body_opt_str(body, 'project_id');
-    const goal = body_str(body, 'goal');
+    const frame = body_str(body, 'frame');
     const backend = body_opt_str(body, 'employee_backend');
     const model = body_opt_str(body, 'employee_launch_model');
     const effort = body_opt_str(body, 'employee_launch_reasoning_effort');
+    const account_id = body_opt_str(body, 'employee_account_id');
     if ((backend === null) !== (model === null))
       throw new PlannerError(
         'validation',
         'a launch configuration needs both a backend and a model',
       );
-    if (backend === null && effort !== null)
-      throw new PlannerError('validation', 'a reasoning effort needs a backend and a model');
+    if (backend === null && (effort !== null || account_id !== null))
+      throw new PlannerError(
+        'validation',
+        'a reasoning effort or an account needs a backend and a model',
+      );
     const configuration =
       backend === null
         ? null
-        : parse_launch_configuration({
-            employee_backend: backend,
-            employee_launch_model: model,
-            employee_launch_reasoning_effort: effort,
-          });
+        : database.read((sql) =>
+            parse_launch_configuration(
+              sql,
+              {
+                employee_backend: backend,
+                employee_launch_model: model,
+                employee_launch_reasoning_effort: effort,
+                employee_account_id: account_id,
+              },
+              null,
+              home_machine_id(sql),
+            ),
+          );
     if (configuration)
       await discover_model(
         database,
         database.read(home_machine_id),
         configuration.employee_backend,
         configuration.employee_launch_model,
+        configuration.employee_account_id,
       );
     const item = database.write((tx) => {
       if (configuration !== null) validate_launch_configuration(tx, configuration);
       const resolved = resolveProject(tx, project_id, project);
       const created = data.create_manager(tx, {
         title,
-        goal,
+        frame,
         project_id: resolved?.id ?? null,
         clock,
       });
@@ -213,7 +265,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           });
     });
     let startup: Record<string, unknown> | null = null;
-    if (item.goal.trim()) {
+    if (frame.trim()) {
       try {
         const delivered = await send_message(
           conversations(services),
@@ -221,7 +273,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           clock,
           services.identity(request),
           { kind: 'manager', id: item.id },
-          item.goal,
+          FIRST_MESSAGE,
           'queue',
           {
             sender_message_id: randomUUID(),
@@ -234,7 +286,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           ...delivery_fate_json(delivered.fate),
         };
       } catch (error) {
-        console.error('Saved manager but its initial goal failed to start', item.id, error);
+        console.error('Saved manager but its first message failed to start', item.id, error);
         startup = {
           conversation_id: conversation_start.read_agent_conversation(
             database,
@@ -242,7 +294,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           ),
           fate: 'failed',
           error:
-            'The manager was saved, but startup did not complete. Inspect its conversation before you retry the goal.',
+            'The manager was saved, but startup did not complete. Inspect its conversation before you retry.',
         };
       }
     }
@@ -365,6 +417,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         backend_key: values.backend_key,
         model: values.model,
         reasoning_effort: values.reasoning_effort,
+        account_id: values.account_id,
+        runs_on_first_account: database.read((sql) =>
+          runs_on_first_account(sql, values.machine_id),
+        ),
       };
     },
   );
@@ -443,36 +499,35 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/managers/:item_id/archive',
     async (request, reply) => {
       if (!dictionaryBody(request.body, reply)) return;
-      const { tickets_to = null, ...rest } = request.body;
+      // An older iPhone app still names who takes the Tickets. They stay with the Manager.
+      const { tickets_to: _ignored, ...rest } = request.body;
       if (Object.keys(rest).length)
-        throw new PlannerError('validation', 'Only tickets_to is accepted');
-      const { manager, moved_ticket_ids } = await archive_manager(
+        throw new PlannerError('validation', 'An archive takes no options');
+      const manager = await archive_manager(
         conversations(services),
         database,
         request.params.item_id,
         {
-          tickets_to: tickets_to === null ? null : ticket_holder(tickets_to),
           principal: services.identity(request).principal,
           now: () => clock.nowUnix(),
         },
       );
-      return {
-        ...database.read((sql) => views.manager_detail(sql, manager.id)),
-        moved_ticket_ids,
-      };
+      return database.read((sql) => views.manager_detail(sql, manager.id));
     },
   );
   app.post<{ Params: { item_id: string } }>('/managers/:item_id/restore', async (request) =>
     run_manager_retirement(request.params.item_id, () =>
-      manager_lifecycle_lock(request.params.item_id).run(async () =>
-        database.write((tx) => {
+      manager_lifecycle_lock(request.params.item_id).run(async () => {
+        const detail = database.write((tx) => {
           const { id } = data.restore_manager(tx, request.params.item_id, {
             principal: services.identity(request).principal,
             now: clock.nowUnix(),
           });
           return views.manager_detail(tx, id);
-        }),
-      ),
+        });
+        deliver_after_restore(conversations(services), database, request.params.item_id);
+        return detail;
+      }),
     ),
   );
   app.get<{ Params: { item_id: string } }>(
@@ -506,14 +561,27 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (!dictionaryBody(request.body, reply)) return;
     const body = request.body;
     for (const key of Object.keys(body))
-      if (!['title', 'goal', 'recap', 'project_id', 'project', 'avatar', 'colour'].includes(key))
+      if (
+        ![
+          'title',
+          'recap',
+          'project_id',
+          'project',
+          'avatar',
+          'colour',
+          'black_and_white',
+        ].includes(key)
+      )
         throw new PlannerError('validation', 'unknown item field', { field: key });
     if (!Object.keys(body).length)
       throw new PlannerError('validation', 'no item fields to update', {});
     const edits: Record<string, string | null> = {};
-    for (const key of ['title', 'goal', 'recap']) if (key in body) edits[key] = body_str(body, key);
+    for (const key of ['title', 'recap']) if (key in body) edits[key] = body_str(body, key);
     const colour = 'colour' in body ? parse_colour(body.colour) : undefined;
     const avatar = 'avatar' in body ? parse_avatar_choice(body.avatar) : undefined;
+    const black_and_white = body.black_and_white;
+    if (black_and_white !== undefined && typeof black_and_white !== 'boolean')
+      throw new PlannerError('validation', 'black_and_white must be a boolean');
     return database.write((tx) => {
       if ('project' in body || 'project_id' in body)
         edits.project_id =
@@ -522,7 +590,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       const { item_id } = request.params;
       const look = () => JSON.stringify(read_manager_avatar(tx, item_id));
       const look_before = avatar === undefined && colour === undefined ? null : look();
-      data.update_manager(tx, item_id, { edits, clock, avatar, colour });
+      data.update_manager(tx, item_id, { edits, clock, avatar, colour, black_and_white });
       if (look_before !== null && look() !== look_before) renew_draft_for_look(tx, item_id);
       return views.manager_detail(tx, request.params.item_id);
     });
@@ -577,9 +645,51 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (!request.headers['content-type']) pageParser(request, body, done);
       else done(null, body);
     });
+    pageApp.get('/managers/chief/review-page', async () => database.read(read_review_final_page));
+    pageApp.patch('/managers/chief/review-page', async (request, reply) => {
+      if (!dictionaryBody(request.body, reply)) return;
+      const body = request.body;
+      return database.write((tx) =>
+        write_review_final_page(
+          tx,
+          () => new AttachmentUploadService(database, services.config.db_path),
+          body,
+          clock.nowUnix(),
+        ),
+      );
+    });
+    pageApp.get<{ Querystring: { part?: string; ranges?: string; chart_ranges?: string } }>(
+      '/managers/chief/review-page/readings',
+      async (request) =>
+        database.read((sql) =>
+          review_page_readings_snapshot(
+            sql,
+            calendar_now(clock),
+            clock instanceof TestClock ? clock.isoformat() : undefined,
+            request.server.server,
+            scalarQueries(request.query),
+          ).read(),
+        ),
+    );
+    // It saves nothing. The preview draws a page with it before a save.
+    pageApp.post('/managers/chief/review-page/readings', async (request, reply) => {
+      if (!dictionaryBody(request.body, reply)) return;
+      const body = request.body;
+      return database.read((sql) =>
+        unsaved_chart_readings(
+          sql,
+          body,
+          calendar_now(clock),
+          clock instanceof TestClock ? clock.isoformat() : undefined,
+        ),
+      );
+    });
     for (const path of ['/managers/:item_id/page', '/managers/chief/page']) {
       pageApp.get<{ Params: { item_id?: string } }>(path, async (request) =>
-        database.read((sql) => read_page(sql, request.params.item_id ?? CHIEF_ID)),
+        html_blocks_as_links(
+          declared_client(request.headers['x-panels-client']),
+          database.read((sql) => read_page(sql, request.params.item_id ?? CHIEF_ID)),
+        ),
       );
       pageApp.patch<{ Params: { item_id?: string } }>(path, async (request, reply) => {
         if (request.body instanceof JsonNumber) {
@@ -595,12 +705,29 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           });
         }
         if (!dictionaryBody(request.body, reply)) return;
-        return database.write((tx) =>
-          write_page(
-            tx,
-            request.params.item_id ?? CHIEF_ID,
-            request.body as Record<string, unknown>,
-          ),
+        const client = declared_client(request.headers['x-panels-client']);
+        const manager_id = request.params.item_id ?? CHIEF_ID;
+        const { files, ...body } = request.body as Record<string, unknown>;
+        const uploads = () => new AttachmentUploadService(database, services.config.db_path);
+        return html_blocks_as_links(
+          client,
+          database.write((tx) => {
+            const before = read_page(tx, manager_id).page;
+            if (client?.kind === 'ios') body.page = links_as_html_blocks(client, body.page, before);
+            const saved = write_page(tx, manager_id, body, (page) =>
+              keep_page_html(tx, uploads, manager_id, page, files),
+            );
+            check_page_actions(
+              tx,
+              request.params.item_id === undefined
+                ? { kind: 'chief', id: CHIEF_ID }
+                : { kind: 'manager', id: manager_id },
+              before,
+              saved.page,
+              clock.nowUnix(),
+            );
+            return saved;
+          }),
         );
       });
       pageApp.get<{

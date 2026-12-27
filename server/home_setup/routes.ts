@@ -56,7 +56,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     { schema: { body: body({ package_ids: { type: 'array', items: { type: 'string' } } }) } },
     async (request) => {
       if (read_home_setup(db_path).unfinished_step !== null)
-        await add_packages(services, request.body.package_ids);
+        await add_packages(
+          services,
+          request.body.package_ids,
+          services.identity(request).principal,
+        );
       return read_home_setup(db_path);
     },
   );

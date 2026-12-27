@@ -4,10 +4,12 @@
  * no reason. The fake server below keeps receipts like the real one, so a test asks how often a
  * decision counted, not which calls were made. `server/tests` proves the receipts themselves.
  */
+import { tabStorage } from "./support/tabStorage";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReviewDecision } from "../src/lib/review/decision";
 import { PlannerFetchError, type FetchOptions } from "../src/lib/api";
+import { REVIEWER_KINDS } from "../../server/shared/identity";
 import { updateCard } from "../src/lib/updates/logic/presentation";
 import { afterFailure, retryDelay } from "../src/lib/review/sendFailure";
 
@@ -204,14 +206,14 @@ it("brings back a refused decision and one with five server errors, with note an
   ] as const) {
     fate = [...answers];
     let app = await open(true);
-    void app.submitReviewDecision("ticket", "plan", approve());
+    void app.submitReviewDecision("ticket", "plan", approve(), "The note alone");
     await settle();
     if (wait) { await settle(wait - 1); expect(app.returned()).toEqual([]); await settle(1); }
     expect(app.waiting()).toEqual([]);
     app.close();
     app = await open(true);
     await settle(60_000);
-    expect(app.returned()).toEqual([expect.objectContaining({ command: expect.objectContaining({ message: note }), reason: expect.objectContaining({ code }) })]);
+    expect(app.returned()).toEqual([expect.objectContaining({ noteAlone: "The note alone", command: expect.objectContaining({ message: note }), reason: expect.objectContaining({ code }) })]);
     // An older version sends each entry under this key.
     expect([...stored.keys()].filter(key => key.startsWith("panels:decision-operation:"))).toEqual([]);
     const refused = app.returned()[0].operationId;
@@ -346,6 +348,24 @@ it("does not take an answer for a receipt unless every part names this decision"
     expect(() => app.validateDecisionResponse({ receipt_contract: 1, receipt: { ...receipt, ...change } }, saved, false)).toThrow("unconfirmed");
   for (const answer of [{}, { receipt_contract: 2, receipt: null }]) expect(() => app.validateDecisionResponse(answer, saved, true)).toThrow("unconfirmed");
   expect(() => app.validateDecisionResponse({ receipt_contract: 1, receipt: null }, saved, false)).toThrow("unconfirmed");
+  // Each kind of Reviewer that the server takes, as the next one and as a later one.
+  const owner = { kind: "owner" as const, id: "owner" };
+  for (const kind of REVIEWER_KINDS) {
+    const holder = { kind, id: kind === "agent" ? "claude/opus/high" : kind };
+    for (const [next, later] of [[holder, owner], [owner, holder]]) {
+      stored.clear();
+      counted = [];
+      const sent = await open(true);
+      const outcome = sent.submitReviewDecision("ticket", "plan", { action: "approve", body: { ...approve().body, next_holder: next,
+        expected_stage_reviewers: { needs_implementation: next, needs_consequences: later } } });
+      await settle(sent.DECISION_ANSWER_MS);
+      expect(await outcome, kind).toBe("went_through");
+      expect(counted, kind).toEqual([expect.objectContaining({ next_holder: next })]);
+      sent.close();
+    }
+    const reviewed = { receipt_contract: 1, receipt: { ...receipt, transition: { ...receipt.transition, ceiling_holder: holder } } };
+    expect(app.validateDecisionResponse(reviewed, saved, false), kind).toEqual(reviewed.receipt);
+  }
 });
 
 // Gap: only skips had this proof (#1563). Without it, a handled card counts as new until the next queue read.
@@ -413,7 +433,16 @@ it("says so when a decision cannot be saved, sends nothing, and writes nothing a
 it("sends the files of a decision after a restart, and gives them back with a refused one", async () => {
   const file = { piece: "attachment_upload" as const, upload_id: "upload-1" };
   const withFile: ReviewDecision = { action: "send_back", body: { proposal_id: 2, message: "See this.", attachments: [file] } };
+  tabStorage();
   const closed = await open(false);
+  const files = await import("../src/lib/outbox/files");
+  const { read, nameOf } = await import("../src/lib/outbox/storage");
+  const local = { id: 1, fileKey: "note", fileName: "note.txt", file: new File(["note"], "note.txt"),
+    byteCount: 4, mediaType: "text/plain", receivedBytes: 4, phase: "ready" as const, uploadId: file.upload_id,
+    destination: { kind: "ticket" as const, id: "ticket", expected_conversation_id: null } };
+  files.rememberAttachmentFile(local);
+  await files.saveAttachmentFiles([local]);
+  const key = nameOf("file", local.fileKey);
   await closed.submitReviewDecision("ticket", "plan", withFile);
   closed.close();
   fate = ["refused"];
@@ -421,7 +450,19 @@ it("sends the files of a decision after a restart, and gives them back with a re
   await settle();
   expect(app.returned()).toHaveLength(1);
   expect(await app.decisionAttachments(app.returned()[0])).toEqual([file]);
-  expect(await app.submitReviewDecision("ticket", "plan", withFile)).toBe("went_through");
+  expect(await read(key)).toBeDefined();
+  const reopened = await import("../src/lib/outbox/files");
+  reopened.rememberAttachmentFile(local);
+  fate = ["lost_after"];
+  expect(await app.submitReviewDecision("ticket", "plan", withFile)).toBe("waiting");
+  await reopened.flushFiles();
+  expect(await read(key)).toBeDefined();
+  app.close();
+  await settle(1);
+  await open(true);
+  await settle();
+  await (await import("../src/lib/outbox/files")).flushFiles();
+  expect(await read(key)).toBeUndefined();
   expect(counted).toEqual([expect.objectContaining({ attachments: [file] })]);
   expect(stored.size).toBe(0);
 });

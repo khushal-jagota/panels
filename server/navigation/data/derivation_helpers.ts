@@ -12,7 +12,7 @@ import type {
 import { PENDING_ASK_MAXIMUM_BYTES, RECAP_PREVIEW_CHARACTERS } from './derivation_configuration.ts';
 import { digest } from '../logic/json.ts';
 import { PlannerError } from '../../core/contracts.ts';
-import { decode_snapshot } from '../../credentials/requests/logic/validation.ts';
+import { first_waiting } from '../../connections/waiting.ts';
 export type Row = Record<string, any>;
 import type { ManifestStage as WorkflowStage } from '../../shared/workflow.ts';
 export type { WorkflowStage };
@@ -135,7 +135,13 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
   if (!is_complete_attention(current))
     throw new Error('Signal attention requires exact complete facts');
   // The clients read the flags. Only the shown question goes out, as the record's pending ask.
-  const { open_questions: _, ...flags } = current;
+  const {
+    open_questions: _,
+    unread_urgent_message: __,
+    review_ask: ___,
+    waiting_sign_ins: ____,
+    ...flags
+  } = current;
   return {
     current: flags,
     durable: {
@@ -145,6 +151,11 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
   };
 }
 
+/** False while another conversation has the row of the sign-in that this one waits for. */
+export function asksInReview(sql: ReadSql, id: string): boolean {
+  return !!published_attention(sql, [id]).get(id)?.review_ask;
+}
+
 interface WaitingAsk {
   identity: string;
   created_at: number;
@@ -152,29 +163,29 @@ interface WaitingAsk {
 }
 
 export function pendingAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const ask = openTurnAsk(sql, id) ?? pendingCredentialAsk(sql, id);
+  const review_ask = published_attention(sql, [id]).get(id)?.review_ask;
+  const sign_in_row = review_ask?.kind === 'sign_in' ? review_ask.card_id : null;
+  const ask = openTurnAsk(sql, id) ?? connectionAsk(sql, id, sign_in_row);
   if (ask && Buffer.byteLength(JSON.stringify(ask.body)) > PENDING_ASK_MAXIMUM_BYTES)
     ask.body = null;
   return ask;
 }
 
-function pendingCredentialAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  if (
-    sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential_requests'") ===
-    undefined
-  )
-    return null;
-  const row = sql.get<{ body: string; created_at: number }>(
-    "SELECT body,created_at FROM credential_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,request_id LIMIT 1",
-    [id],
-  );
-  if (!row) return null;
-  const request = decode_snapshot(JSON.parse(row.body));
-  return {
-    identity: digest([id, 'credential_request', request.request_id]),
-    created_at: row.created_at,
-    body: { kind: 'credential_request', request },
-  };
+function connectionAsk(sql: ReadSql, id: string, sign_in_row: string | null): WaitingAsk | null {
+  const waiting = first_waiting(sql, id, sign_in_row);
+  if (waiting === null) return null;
+  const { created_at } = waiting;
+  return 'card' in waiting
+    ? {
+        identity: digest([id, 'connection_card', waiting.card.card_id]),
+        created_at,
+        body: { kind: 'connection_card', card: waiting.card },
+      }
+    : {
+        identity: digest([id, 'credential_request', waiting.request.request_id]),
+        created_at,
+        body: { kind: 'credential_request', request: waiting.request },
+      };
 }
 
 /** The question that the conversation shows. A key request outlives its turn, so it is not one. */

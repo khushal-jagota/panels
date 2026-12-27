@@ -20,4 +20,34 @@ export interface ReviewSkipsWrite {
   entries: ReviewSkipEntry[];
 }
 
+export interface ReviewCardsMove {
+  to: 'new' | 'skipped';
+  cards: { kind: 'ticket' | 'manager' | 'chief'; id: string }[];
+}
+
+/** Ticket IDs, Manager IDs or `chief`. An empty list returns every card to oldest first. */
+export interface ReviewCardsOrder {
+  cards: string[];
+}
+
+export interface ReviewPlace {
+  kind: ReviewSkipEntry['kind'];
+  id: string;
+  place: number;
+  skipped: boolean;
+  /** The proposal on the card when it got its place. */
+  proposal_id: number | null;
+  placed_at_ms: number;
+}
+
+/** The one card for all claims that the memory found and that the User did not judge. */
+export interface WaitingClaimsCard {
+  claims: number;
+  /** The number of the newest one. A skip names it. */
+  newest: number;
+  /** Unix seconds. */
+  waiting_since: number;
+  skipped: boolean;
+}
+
 export { REVIEW_SKIP_LIMIT } from '../shared/limits.ts';

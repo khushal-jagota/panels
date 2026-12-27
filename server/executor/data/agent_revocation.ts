@@ -6,10 +6,10 @@ import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { ChildReference } from '../../conversation/backends/contracts.ts';
 import { STOP_REPEAT_SECONDS } from '../configuration.ts';
 
-/** Every process that can still act for this Ticket or Manager loses its rights. */
+/** Every process that can still act for this Ticket, Manager or review loses its rights. */
 export function revoke_agents(
   tx: TransactionSql,
-  owner: { kind: 'ticket' | 'manager'; id: string; conversation_id: string | null },
+  owner: { kind: 'ticket' | 'manager' | 'reviewer'; id: string; conversation_id: string | null },
   now: number,
 ): void {
   tx.run(
@@ -17,6 +17,27 @@ export function revoke_agents(
     [now * 1000, owner.kind, owner.id],
   );
   tx.run('DELETE FROM agent_launch_tokens WHERE conversation_id=?', [owner.conversation_id]);
+}
+
+/** The processes of every conversation on this account lose their rights. Returns those that run. */
+export function revoke_agents_of_account(
+  tx: TransactionSql,
+  account_id: string,
+  now: number,
+): string[] {
+  const of_account =
+    'conversation_id IN (SELECT conversation_id FROM conversations WHERE account_id=?)';
+  tx.run(
+    `UPDATE executor_child_assignments SET revoked_at_ms=? WHERE closed_at_ms IS NULL AND revoked_at_ms IS NULL AND ${of_account}`,
+    [now * 1000, account_id],
+  );
+  tx.run(`DELETE FROM agent_launch_tokens WHERE ${of_account}`, [account_id]);
+  return tx
+    .all<{ conversation_id: string }>(
+      `SELECT conversation_id FROM machine_runs WHERE stop_state<>'closed' AND ${of_account}`,
+      [account_id],
+    )
+    .map((row) => row.conversation_id);
 }
 
 export function is_revoked(sql: ReadSql, child: ChildReference): boolean {

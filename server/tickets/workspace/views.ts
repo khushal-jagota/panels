@@ -1,3 +1,4 @@
+import { cloud_view } from '../../cloud/view.ts';
 import { createHash } from 'node:crypto';
 import { reviewChoices } from '../logic/review_choices.ts';
 import type { WorkspaceFieldBody, WorkspaceTicket } from '../../shared/ticketWorkspace.ts';
@@ -6,8 +7,16 @@ import { PlannerError } from '../../core/contracts.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
 import * as data from '../data/index.ts';
 import { blocker_summary } from '../data/blocks.ts';
-import { filed_card, filed_text_sha256 } from '../data/filed_texts.ts';
-import { broken_ticket, blocker_summary_json, ticket_json, ticket_machine_name } from '../views.ts';
+import { filed_card, filed_text_sha256, live_pages } from '../data/filed_texts.ts';
+import {
+  broken_ticket,
+  github_wait,
+  blocker_summary_json,
+  review_conversations,
+  ticket_json,
+  ticket_machine_name,
+} from '../views.ts';
+import { read_decision } from '../data/decision_messages.ts';
 import * as step_attempts from '../data/step_attempts.ts';
 import { actor_name } from '../../agent_identity/data.ts';
 import type { Principal } from '../../core/contracts.ts';
@@ -57,7 +66,9 @@ export function workspace_ticket(
     gate = definition.stages.find((s) => s.id === ticket.stage)?.gating_field;
   const detail: Record<string, unknown> = {
       ...ticket_json(ticket),
+      ...github_wait(sql, ticket),
       machine_name: ticket_machine_name(sql, ticket),
+      cloud: cloud_view(sql, ticket.machine_id),
     },
     pending = detail.pending_proposal as Record<string, unknown> | null,
     workflow = detail.workflow as { guidance?: string; stages: Record<string, unknown>[] };
@@ -68,7 +79,15 @@ export function workspace_ticket(
   const card = pending && read_card(sql, ticket, ticket.pending_proposal!.field, reader);
   const summary = blocker_summary(sql, ticket_id);
   const { body, ...proposal } = pending ?? {};
-  const proposal_text = pending && { body, ...(card ? { card: card.card } : {}) };
+  const pages =
+    pending && reader.kind === 'owner'
+      ? live_pages(sql, ticket_id, ticket.pending_proposal!.field, ticket.pending_proposal!.body)
+      : [];
+  const proposal_text = pending && {
+    body,
+    ...(card ? { card: card.card } : {}),
+    ...(pages.length && { pages }),
+  };
   const field_values = gate ? { [gate]: ticket.field_values[gate] ?? '' } : {};
   const text_sha256 = createHash('sha256')
     .update(JSON.stringify([proposal_text, field_values]))
@@ -98,6 +117,21 @@ export function workspace_ticket(
     record_sha256: data.ticket_record_sha256(sql, ticket_id),
     blocked: summary.blocked,
     blocker_summary: blocker_summary_json(summary),
+    sent_back_notes: Object.fromEntries(
+      Object.entries(ticket.field_approvals).flatMap(([field, { sent_back }]) => {
+        if (!sent_back) return [];
+        const note = [
+          read_decision(sql, ticket, sent_back.operation_id)?.message ?? '',
+          ...(sent_back.note_files ?? []).map(
+            ({ address, name, media_type }) =>
+              (/^(image|video)\//.test(media_type) ? '!' : '') +
+              `[${name.replace(/[\\[\]]/g, '\\$&')}](${address})`,
+          ),
+        ];
+        return note.some(Boolean) ? [[field, note.filter(Boolean).join('\n\n')]] : [];
+      }),
+    ),
+    review_conversations: review_conversations(sql, ticket_id),
     ...reviewChoices(ticket, reader),
     employee_configuration_editable: data.employee_configuration_editable(ticket),
     unresolved_decision_feedback: step_attempts
@@ -106,7 +140,7 @@ export function workspace_ticket(
   } as unknown as WorkspaceTicket;
 }
 /** A Worker reads the parts of its card, and not how the card looks. */
-function read_card(sql: ReadSql, ticket: Ticket, field: string, reader: Principal) {
+export function read_card(sql: ReadSql, ticket: Ticket, field: string, reader: Principal) {
   const filed = filed_card(sql, ticket, field);
   return filed && reader.kind === 'ticket'
     ? { ...filed, card: { ...filed.card, design: null } }
@@ -152,5 +186,8 @@ export function workspace_field(
     field,
   ]);
   const card = has_parts && read_card(sql, data.read_ticket(sql, ticket_id), field, reader);
-  return { ticket_id, field, revision, value: row?.value ?? '', ...(card || {}) };
+  const value = row?.value ?? '';
+  const pages =
+    has_parts && reader.kind === 'owner' ? live_pages(sql, ticket_id, field, value) : [];
+  return { ticket_id, field, revision, value, ...(card || {}), ...(pages.length && { pages }) };
 }

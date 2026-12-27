@@ -3,6 +3,7 @@ import { createQuery } from "@tanstack/svelte-query";
 import { untrack } from "svelte";
 import { jsonQuery, queries } from "../queryCatalogue";
 import { machineName, machineActivityKnown, EXTERNAL_LOCALE, type TicketLocale } from "../ticketMachines";
+import { readKnownMachines } from "../machines/knownMachines.svelte";
 import { navigationApplication } from "../navigation/application.svelte";
 import { ConversationViewReader } from "./view/reader.svelte";
 import type { ConversationView } from "./wire";
@@ -40,7 +41,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
       || Boolean(record.data && (record.data.model === null || record.data.reasoning_effort === null))), retry: false };
   });
   const health = createQuery(() => ({ ...queries.executorHealth(source().machineId ?? ""), enabled: source().visible && source().locale === EXTERNAL_LOCALE && !!source().machineId }));
-  const machines = createQuery(() => ({ ...queries.machines(), enabled: source().visible && source().locale === EXTERNAL_LOCALE }));
+  const machines = readKnownMachines(() => source().visible && source().locale === EXTERNAL_LOCALE);
   const backends = createQuery(() => {
     const current = source();
     // A Mac Panels cannot reach cannot list its models; asking only earns a 409 each time.
@@ -100,7 +101,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
       backends: backends.data ?? [] }).face;
   });
   const activity = $derived.by(() => {
-    if (unknownMachine) return `Activity unknown on ${machineName(source().locale, source().machineId, machines.data?.machines)}`;
+    if (unknownMachine) return `Activity unknown on ${machineName(source().locale, source().machineId, machines.list)}`;
     if (source().conversationId === null) return IDLE;
     if (currentActivity === undefined) return null;
     if (currentActivity === null) return "Activity unknown";

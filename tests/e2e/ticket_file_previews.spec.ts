@@ -25,7 +25,7 @@ type TestWindow = Window & {
 };
 
 async function settleArtifactDock(page: Page): Promise<void> {
-  await page.locator('[data-conversation-box]').evaluate(async (box, timeout) => {
+  await page.locator('[data-conversation-box]:not([data-page-copy] *)').evaluate(async (box, timeout) => {
     const deadline = performance.now() + timeout;
     const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     let previous = '';
@@ -62,7 +62,7 @@ async function proveDockArtifactRetention(page: Page, label: string, evidence: s
   const artifact = page.locator('[data-ticket-artifact]');
   const iframe = artifact.locator(CURRENT_HTML_FILE);
   const frame = artifact.frameLocator(CURRENT_HTML_FILE);
-  const pane = page.locator('[data-conversation-pane]');
+  const pane = page.locator('[data-conversation-pane]:not([data-page-copy] *)');
   const draft = pane.locator('[data-conversation-input]');
   const settledDock = page
     .locator('[data-conversation-dock-state="rest"]:not([data-conversation-dock-transition])')
@@ -263,7 +263,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
     if (request.url().includes(`/files/tickets/${ticketId}/`) && request.url().endsWith('.html'))
       htmlRequests.push(request.url());
   });
-  await page.locator('a.file-preview-artifact-link:visible[href*="index.html"]').first().click();
+  await page.locator('a:visible[href*="index.html"]').first().click();
   const artifactAddress =
     `${server.base}/#/workspace/${ticketId}` + `?source=ticket&ticket=${ticketId}&path=previews%2Findex.html`;
   await page.waitForURL(artifactAddress, { timeout: WAIT_MS });
@@ -368,13 +368,13 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   const artifactLink = `[Dock artifact](/files/tickets/${ticketId}/previews/index.html)`;
   const project = await api.post(server, '/api/projects', { name: 'Dock artifact proof' });
   const manager = await api.post(server, '/api/managers', { title: 'Dock manager', project_id: project.id });
-  const response = await context.request.patch(server.base + `/api/managers/${manager.id}`, {
-    data: { goal: artifactLink },
+  const { page_revision } = await api.get(server, `/api/managers/${manager.id}/page`);
+  await api.patch(server, `/api/managers/${manager.id}/page`, {
+    expected_revision: page_revision,
+    page: { kind: 'headroom.page', version: 1, title: 'Dock manager', summary: '', blocks: [{ type: 'text', id: 'dock', text: artifactLink }] },
   });
-  await expectResponse(response.ok(), true, response);
   await page.goto(`${server.base}/#/workspace/manager/${manager.id}`);
-  await page.locator('[data-goal-band] > button').click({ timeout: WAIT_MS });
-  await page.locator('a.file-preview-artifact-link:visible[href*="index.html"]').first().click();
+  await page.locator('a:visible[href*="index.html"]').first().click();
   for (const [width, height, layout] of [
     [1440, 1000, 'desktop'],
     [390, 844, 'mobile'],
@@ -406,7 +406,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   await expect(page.locator('[data-conversation-rest-line]')).toHaveText('Idle', { timeout: WAIT_MS });
   await expect(page.locator('[data-conversation-unread-preview]')).toContainText('Dock artifact');
   await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
-  await page.locator('a.file-preview-artifact-link:visible[href*="index.html"]').first().click();
+  await page.locator('[data-message-card-open]:visible[href*="index.html"]').first().click();
   for (const [width, height, layout] of [
     [1440, 1000, 'desktop'],
     [390, 844, 'mobile'],
@@ -508,7 +508,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   await expect(liveCard).toHaveAttribute('data-proposal-id', String(initialProposalId + 1), {
     timeout: WAIT_MS,
   });
-  await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('User');
+  await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('Your review');
   // The User's drawing has its own colours for each theme, and a theme change repaints it in place.
   const userFace = approvalCard.locator('[data-reviewer-heading] [data-user-avatar]');
   const drawing = (): Promise<string> => userFace.evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());

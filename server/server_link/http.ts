@@ -7,6 +7,7 @@ import {
   SERVER_LOCATION_HEADER,
   SERVER_LOCATION_PATH,
 } from './contracts.ts';
+import { NOT_TAKEN } from '../core/http/not_taken.ts';
 import { moved_page } from './moved_page.ts';
 
 function location_header(location: ServerLocation): string {
@@ -35,7 +36,7 @@ export function install_server_link(app: FastifyInstance, read: () => ServerLoca
     const location = read();
     reply.header(SERVER_LOCATION_HEADER, location_header(location));
     if (location.state === 'moved') {
-      reply.header('cache-control', 'no-store').code(503);
+      reply.header('cache-control', 'no-store').headers(NOT_TAKEN).code(503);
       if (opens_a_page(request))
         return reply.type('text/html; charset=utf-8').send(moved_page(location.server_url!));
       return reply.send(location);
@@ -48,6 +49,7 @@ export function install_server_link(app: FastifyInstance, read: () => ServerLoca
     if (identity !== location.server_id || number !== String(location.move_number))
       return reply
         .header('cache-control', 'no-store')
+        .headers(NOT_TAKEN)
         .code(409)
         .send({
           error: {

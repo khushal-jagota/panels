@@ -75,7 +75,7 @@ final class ConversationOperationTests: XCTestCase {
         let open = app.buttons["review.openConversation"]
         XCTAssertTrue(open.waitForExistence(timeout: 8)); open.tap()
         XCTAssertTrue(old.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.readableText("Historical conversation · read only").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.readableText("Historical conversation, read only").waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Send message"].exists)
         capture(app, "replacement-explicit-history")
         // The conversation opens on top of Review, so Back returns to the card.
@@ -92,7 +92,7 @@ final class ConversationOperationTests: XCTestCase {
         app.openDestination("sidebar-review", timeout: 5)
         app.openReviewCards()
         XCTAssertTrue(app.readableText("First unread message").waitForExistence(timeout: 8))
-        let historical = app.readableText("Historical conversation · read only")
+        let historical = app.readableText("Historical conversation, read only")
         XCTAssertTrue(historical.waitForNonExistence(timeout: 5))
         try await proof(base, "replacement/new")
         // Observe the historical state through the next streamed snapshots.
@@ -158,7 +158,10 @@ final class ConversationOperationTests: XCTestCase {
         line.tap()
         let systemMessage = app.descendants(matching: .any)["conversation-panels-message"].firstMatch
         XCTAssertTrue(systemMessage.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.readableText("Inspect the interrupted work and continue the current authorized step.").exists)
+        let systemWords = app.readableText("Inspect the interrupted work and continue the current authorized step.")
+        XCTAssertFalse(systemWords.exists)
+        systemMessage.tap()
+        XCTAssertTrue(systemWords.waitForExistence(timeout: 5))
         XCTAssertFalse(app.readableText("User: Inspect the interrupted work and continue the current authorized step.").exists)
         capture(app, "recovery-system-transcript")
         XCTAssertTrue(systemMessage.isHittable)
@@ -208,14 +211,18 @@ final class ConversationOperationTests: XCTestCase {
         app.launchArguments = ["--conversation-smoke", "--conversation-stub", base, "--conversation-fixture-speech"]
         let input = app.descendants(matching: .any).matching(identifier: "conversation-input").firstMatch
         let line = app.buttons["conversation-line"]
-        let record = app.buttons["Record voice input"].firstMatch
+        // With an empty draft, the hidden mic overlaps the text field in the accessibility tree.
+        func record() throws {
+            let buttons = app.buttons.matching(identifier: "Record voice input").allElementsBoundByIndex
+            try XCTUnwrap(buttons.max { $0.frame.midX < $1.frame.midX }).tap()
+        }
         let stop = app.buttons["Stop recording"]
         let heard = "Keep the newest message in view."
         app.launch()
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         XCTAssertEqual(input.value as? String ?? "", "")
 
-        record.tap()
+        try record()
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         line.tap()
         XCTAssertTrue(app.backButton.waitForExistence(timeout: 5))
@@ -236,7 +243,7 @@ final class ConversationOperationTests: XCTestCase {
         await fulfillment(of: [expectation(for: landed, evaluatedWith: nil)], timeout: 5)
 
         // Leaving the screen mid-recording keeps the words heard so far.
-        record.tap()
+        try record()
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
         app.activate()
@@ -288,7 +295,7 @@ final class ConversationOperationTests: XCTestCase {
         let save = app.buttons["credential-save"].firstMatch
         XCTAssertFalse(save.isEnabled, "Save goes before a key is entered")
         secret.tap(); secret.typeText("  ghp_exampleExampleExample1234  ")
-        XCTAssertTrue(app.readableText("29 characters · Removes spaces at the ends").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.readableText("29 characters. Removes spaces at the ends").waitForExistence(timeout: 5))
         capture(app, "credential-key-entered")
         XCTAssertTrue(save.isEnabled)
         save.tap()

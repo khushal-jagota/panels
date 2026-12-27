@@ -1,14 +1,17 @@
 <script lang="ts">
+  import { BUTTON_HOLDER, type ButtonHolder } from "../lib/actionButtons/holder";
+  import { standsAboveTickets } from "../lib/actionButtons/place";
   import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { createQuery } from "@tanstack/svelte-query";
-  import { onMount, onDestroy, untrack } from "svelte";
+  import { onMount, onDestroy, setContext, untrack } from "svelte";
   import { readPage } from "../lib/pageReads";
   import { createPageBody } from "../lib/pageBody.svelte";
   import PageBodyPlaceholder from "./PageBodyPlaceholder.svelte";
   import { mutateJson } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
+  import ButtonsAboveTickets from "./actionButtons/ButtonsAboveTickets.svelte";
   import PageTickets from "./pageKit/PageTickets.svelte";
   import HolderDocument from "./pageKit/HolderDocument.svelte";
   import {holderPageQuery} from "../lib/pageKit/holderEditing";
@@ -17,6 +20,7 @@
 
 
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { keepsPage } from "../lib/keptPage.svelte";
   import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import {
     type BackendSnapshot,
@@ -24,18 +28,15 @@
     type OwnerSendBody
   } from "../lib/conversation/wire";
   import { opensInPlace } from "../lib/workspaceRailInteraction";
-  import { restoreManager } from "../lib/managers/restore";
-  import { archivedDay } from "../lib/settings/statusText";
+  import ArchivedNotice from "./ArchivedNotice.svelte";
   import Button from "./Button.svelte";
-  import ErrorLine from "./ErrorLine.svelte";
-  import MarkdownBlock from "./MarkdownBlock.svelte";
+  import CloudProblemLine from "./cloud/CloudProblemLine.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import ResourceState from "./ResourceState.svelte";
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import ArtifactsBand from "./ArtifactsBand.svelte";
   import PackageDraft from "./packages/PackageDraft.svelte";
-  import PageCardRow from "./pageKit/PageCardRow.svelte";
   import type { ManagerWorkspaceContent } from "../lib/types";
   import { workspaceAddress, type ManagerPage } from "../lib/workspaceAddress";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
@@ -58,6 +59,7 @@
     workspaceResource?: ManagerWorkspaceResource | null;
   } = $props();
 
+  keepsPage(`manager:${untrack(() => itemId)}`);
   const holderPage=createQuery(()=>holderPageQuery({kind:'manager',id:itemId}));
   const ownWorkspace = createQuery(() => ({
     ...queries.managerWorkspaceContent(itemId),
@@ -74,14 +76,11 @@
   let shared=$derived(displayedView ? navigation.presentationFor(displayedView) : undefined);
   let publicItem=$derived(shared?.managersById.get(itemId));
   let archivedAt=$derived(publicItem?.archived_at ?? null);
-  let restoring=$state(false);
-  let restoreError=$state<unknown>(null);
-  async function restore(): Promise<void> {
-    restoring=true; restoreError=null;
-    try { await restoreManager(itemId); }
-    catch(error) { restoreError=error; }
-    finally { restoring=false; }
-  }
+  setContext<ButtonHolder>(BUTTON_HOLDER, {
+    get path() { return `/api/managers/${encodeURIComponent(itemId)}`; },
+    get pressable() { return archivedAt === null; },
+    openChat: () => { conversationState = "opened"; }
+  });
   let content=$derived(workspaceResource ?? ownWorkspace);
   let workspace=$derived({data:publicItem && content.data ? {...publicItem,...content.data} : undefined,
     error:content.error,isLoading:content.isLoading || !publicItem});
@@ -144,11 +143,10 @@
 </script>
 
 {#snippet archivedNotice()}
-  <span class="manager-archived">Archived {archivedDay(archivedAt ?? 0)}. Restore it to send a message.
-    <Button disabled={restoring} onclick={() => void restore()}>Restore</Button></span>
-  {#if restoreError}<ErrorLine error={restoreError} />{/if}
+  <ArchivedNotice managerId={itemId} archivedAt={archivedAt ?? 0} />
 {/snippet}
 <ManagerFrame
+  owner={{ kind: "manager", id: itemId }}
   class="manager-resource-workspace"
   bind:conversationState
   data-manager-workspace={itemId}
@@ -179,20 +177,17 @@
       {#if whole && workspace.data && page !== "package"}
         {@const item = workspace.data}
           <div class:page-arrives={bodyComesLate}>
+          <CloudProblemLine cloud={item.cloud} owner={{kind:"manager",id:itemId}} machineId={item.machine_id} conversationId={conversationId} agent={startValues.data?.backend_key ?? ""} />
 
           {#snippet tickets()}
-            <section class="manager-workers" aria-label="Workers">
+            <section class="manager-workers" aria-label="Tasks">
               <PageTickets principal={{ kind: "manager", id: itemId }} />
             </section>
           {/snippet}
+          <ButtonsAboveTickets document={holderPage.data?.page} />
           {@render tickets()}
-          {#if holderPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
+          {#if holderPage.data?.page?.blocks.some((block) => !standsAboveTickets(block))}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
           <div class="page-list manager-bands" class:page-waiting={holderPage.isPending}>
-            <PageCardRow icon="flag" name="Goal" meta={item.goal.trim() ? undefined : "Not set"} data-goal-band>
-              <div class="manager-goal">
-                {#if item.goal.trim()}<MarkdownBlock text={item.goal} quiet="" />{:else}<p class="page-meta">No goal set.</p>{/if}
-              </div>
-            </PageCardRow>
             <ArtifactsBand owner={{kind:"manager",id:itemId}} />
           </div>
           </div>
@@ -217,9 +212,11 @@
         composerPlaceholder={workspace.data?.title ? `Message ${linkLabels(workspace.data.title)}…` : "Message this manager…"}
         bind:backends
         startValues={startValues.data ?? null}
+        cloud={selectedPastConversationId === null ? workspace.data?.cloud : null}
         senderLabel="owner"
         {sendMessage}
         onNewConversation={newConversation}
+        onSaveAccount={(choice) => mutateJson(`/api/managers/${encodeURIComponent(itemId)}/launch-defaults`, { method: "PUT", body: choice })}
       />
       </div>
     {/if}
@@ -231,8 +228,5 @@
   .manager-conversation { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }
-  .manager-goal { padding:var(--cv-s1) var(--list-pad) var(--cv-s2) var(--list-inset); font-size:var(--type-body); line-height:var(--leading-body); color:var(--tone-primary); max-width:var(--page-prose-measure); }
-  .manager-archived { display:inline-flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--space-2) var(--space-3); }
-  .manager-goal p { margin:0; }
   .manager-workers :global(summary:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
 </style>

@@ -66,8 +66,23 @@ export class FifoLock {
     }
   }
 }
+/** One lock for each name, for as long as someone uses it. */
+export class NamedFifoLocks {
+  readonly #locks = new Map<string, FifoLock>();
+  async run<T>(name: string, work: () => T | Promise<T>): Promise<T> {
+    const lock = this.#locks.get(name) ?? new FifoLock();
+    this.#locks.set(name, lock);
+    try {
+      return await lock.run(work);
+    } finally {
+      if (!lock.locked) this.#locks.delete(name);
+    }
+  }
+}
 export interface SavedMessages {
   queue(): readonly Message[];
+  /** Also the messages of an archived agent. */
+  whole_queue(): readonly Message[];
   awaits_steer_answer(): boolean;
 }
 export class ConversationState {
@@ -121,6 +136,9 @@ export class ConversationState {
   /** The saved queue, read again each time. */
   get held_prompts(): readonly Message[] {
     return this.#messages.queue();
+  }
+  get all_held_prompts(): readonly Message[] {
+    return this.#messages.whole_queue();
   }
   /** The queue waits for a steer that can still turn out unread, so that no message passes it. */
   get waits_for_steer(): boolean {

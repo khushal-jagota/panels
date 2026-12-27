@@ -7,7 +7,8 @@ export function normalize_employee_launch_configuration(
   if (
     current.employee_backend === candidate.employee_backend &&
     current.employee_launch_model === candidate.employee_launch_model &&
-    current.employee_launch_reasoning_effort === candidate.employee_launch_reasoning_effort
+    current.employee_launch_reasoning_effort === candidate.employee_launch_reasoning_effort &&
+    current.employee_account_id === candidate.employee_account_id
   )
     return current;
   const model = candidate.employee_launch_model;

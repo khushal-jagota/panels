@@ -19,3 +19,10 @@ export function usageWindowRowLabel(window: Pick<UsageAccountWindow, "label" | "
     ? window.label.slice(0, -ending.length)
     : window.label;
 }
+
+/** The whole name of a window, for places with no scope heading. The server joins the two parts
+ *  with a dot that the iPhone app reads, so this does not show that text as it is. */
+export function usageWindowName(window: Pick<UsageAccountWindow, "label" | "model_scope">): string {
+  const row = usageWindowRowLabel(window);
+  return row === window.label ? row : `${row} (${window.model_scope})`;
+}

@@ -39,7 +39,7 @@
     aria-disabled={sending || unanswered !== null}
     data-request-recap-action
     onclick={() => void ask()}
-  >Ask for a recap</Button>
+  >Ask for an update</Button>
   {#if shownNote && noteInline}<span class="request-recap-note" data-request-recap-note>{shownNote}</span>{/if}
 </span>
 

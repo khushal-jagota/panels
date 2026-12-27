@@ -5,9 +5,14 @@ export const RETENTION_SECONDS = 7 * 24 * 60 * 60;
 export const MIRROR_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 export const NPM_DEPENDENCY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 export const OWNERSHIP_FILE = '.panels-workspace.json';
+export interface OriginCommits {
+  readonly branches_and_tags: ReadonlySet<string>;
+  /** Only the exact heads count, so that no check downloads every pull request. */
+  readonly pull_requests: ReadonlySet<string>;
+}
 export interface WorkspaceSafetyInspection {
   readonly reason: string | null;
-  readonly advertised_refs: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  readonly origin_commits: ReadonlyMap<string, OriginCommits>;
 }
 export interface WorkspaceState {
   readonly ticket_id: string;
@@ -31,6 +36,17 @@ export interface ProjectRepository {
   readonly published_revision?: string | null;
   readonly default_branch?: string | null;
   readonly starting_branch?: string | null;
+  /** What people call the main repository. Its folder is always `worktree`. */
+  readonly name?: string;
+  readonly further?: readonly FurtherRepository[];
+}
+/** One more repository of the Ticket. Its checkout has its name, beside `worktree`. */
+export interface FurtherRepository {
+  readonly name: string;
+  readonly repository_url: string;
+  readonly default_branch: string | null;
+  readonly published_branch?: string | null;
+  readonly published_revision?: string | null;
 }
 export interface WorkspaceOptions {
   signal?: AbortSignal;
@@ -39,18 +55,18 @@ export interface WorkspaceOptions {
   on_fresh_copy?: (delivered: () => void) => void;
   /** The Ticket moved here. Its start must not wait for a starting branch that is gone. */
   after_move?: boolean;
-  /** The checkout starts from origin's default branch, because the starting branch is gone. */
-  on_default_branch?: (words: string) => Promise<void>;
+  /** The agent that starts here asks first. */
+  checkout_asks_first?: boolean;
+  /** The Ticket folder of a call that also works in a repository outside of it. */
+  ticket_folder?: string;
+  /** A checkout does not start from where the Worker expects it. */
+  tell_worker?: (words: string) => Promise<void>;
   defer_clone?: (finish: (signal: AbortSignal) => Promise<void>) => void;
   git_execution?: {
     readonly children: OwnedOneShotChildren;
     readonly pending_mirror?: (url: string) => Promise<void> | undefined;
     readonly environment: Readonly<NodeJS.ProcessEnv>;
-    /** 'retry' once Git got a sign-in that it lacked, or null when no person can cure this. */
-    readonly explain_refused_clone?: (
-      repository_url: string,
-      stderr: string,
-    ) => Promise<'retry' | { readonly sentence: string } | null>;
+    readonly git_environment?: () => Readonly<Record<string, string>>;
   };
   snapshot_ticket_scratch?: (ticket_id: string) => MaybePromise<readonly string[]>;
   prune_ticket_scratch?: (ticket_id: string, names: readonly string[]) => MaybePromise<boolean>;
@@ -87,13 +103,25 @@ export interface CheckoutHeads {
   revision: string;
   tips: string[];
 }
+/** Of `worktree`, and of each further checkout by its name. */
+export interface TicketHeads extends CheckoutHeads {
+  further: Record<string, CheckoutHeads>;
+}
 export interface RecoveredMove {
   recovered_published_revision?: string;
   recovered_published_branch?: string;
 }
+/** `branch` without a folder: cleanup took the checkout at `revision`, or the folder is lost. */
+export interface FurtherCheckout extends RecoveredMove {
+  branch: string;
+  revision?: string;
+}
 export interface WorkspaceMarker extends WorkspaceIdentity, RecoveredMove {
+  further?: Record<string, FurtherCheckout>;
   checkout_kind?: 'clone';
   fresh_copy_notice?: boolean;
+  /** An agent that asks first works or worked here. It never goes away again. */
+  asked_first?: true;
   /** The Ticket moved here and has no checkout yet. */
   after_move?: boolean;
   temporary?: string;

@@ -1,60 +1,65 @@
 /** The commands that show a card before or after a proposal: `structure ...` and `ticket preview`. */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, json, send } from '../../cli/http.ts';
 import { read_json_input, read_text } from '../../cli/input.ts';
 import { read_design_files } from '../../cli/stage_designs.ts';
-import { is_record } from '../../core/records.ts';
 import { read_served_file } from '../../files/cli/index.ts';
+import { find_artifact } from '../../cli/proposal_files.ts';
+import { file_type } from '../../files/mime.ts';
 import { design_address } from '../logic/proposal_parts/addresses.ts';
+import { shown_kind } from '../logic/proposal_parts/content.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
 import {
-  HTML_PART_LIMIT_BYTES,
-  type CardValues,
+  ANYTHING,
+  card_of_text,
+  is_one_text,
+  shape_of,
   type ProposalCard,
-  type ProposalPart,
   type ProposalStructure,
   type StageDesign,
 } from '../logic/proposal_parts/contracts.ts';
 import {
+  change_references,
   filing_instructions,
   named_files,
   part_instructions,
   problem_lines,
   read_filing,
-  send_html_apart,
 } from '../logic/proposal_parts/filing.ts';
-import { is_items } from '../logic/proposal_parts/kinds.ts';
 import { sample_filing } from '../logic/proposal_parts/sample.ts';
 import {
   names_saved_design,
+  parts_not_drawn,
   read_stage_settings,
   type StageSettings,
 } from '../logic/proposal_parts/settings.ts';
 import { draw_card, type DrawnFile } from './draw.ts';
 
 const SHAPE = 'structure file';
-const IMAGE_TYPES: Record<string, string> = {
-  '.gif': 'image/gif',
-  '.jpeg': 'image/jpeg',
-  '.jpg': 'image/jpeg',
-  '.png': 'image/png',
-  '.svg': 'image/svg+xml',
-  '.webp': 'image/webp',
-};
-const media_type = (path: string) =>
-  IMAGE_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream';
+const media_type = (path: string) => file_type(path).mime;
 /** The transport keeps exact numbers as objects. The rules here read plain ones. */
 const plain = <Value>(value: Value): Value => JSON.parse(json(value ?? null));
 const screens = (count: number) =>
   `The card takes ${count} phone screen${count === 1 ? '' : 's'}. Open the images and look at them.`;
 
 type Shape = StageSettings & { structure: ProposalStructure };
+/** The parts that the current Stage of the calling Worker has. */
+async function own_parts(inv: Invocation): Promise<ProposalStructure | undefined> {
+  const own_ticket = inv.environment.PLAN_TICKET_ID;
+  if (!own_ticket) return undefined;
+  const ticket = await send(inv, 'GET', `/api/tickets/${own_ticket}/worker-self`);
+  const stage = ticket.workflow.stages.find((one: { id: string }) => one.id === ticket.stage);
+  return stage?.structure ? plain(stage.structure) : undefined;
+}
 /** The two keys of a stage. One refusal names every mistake. `structure show` adds a version. */
 async function read_shape(inv: Invocation): Promise<Shape & { version?: unknown }> {
   const { version, ...shape } = plain(await read_json_input(inv, SHAPE));
-  await read_design_files(inv, [shape]);
+  await read_design_files(inv, [shape], inv.environment.PLAN_TICKET_ID);
+  // A Worker that designs one proposal of a Stage with parts sends only a design.
+  if (inv.command.path[1] === 'preview' && shape.structure === undefined)
+    shape.structure = await own_parts(inv);
   const extra = Object.keys(shape).filter((key) => !['structure', 'design'].includes(key));
   const { settings, problems } = read_stage_settings({
     structure: shape.structure ?? null,
@@ -87,17 +92,34 @@ async function read_content(inv: Invocation, structure: ProposalStructure) {
   const text = await readFile(content, 'utf8').catch((error: Error) =>
     fail_validation(inv, `cannot read ${content} (${error.message})`, { cause: error }),
   );
-  if (!/^===/m.test(text))
+  if (!is_one_text(structure) && !/^===/m.test(text))
     fail_validation(
       inv,
       `${content} has no === lines. Write it as the Worker will file it. ${part_instructions(structure)}`,
       { keep_lines: true },
     );
-  return { text, read: (path: string) => readFile(resolve(folder, path)).catch(() => null) };
+  return {
+    text,
+    read: (path: string) =>
+      readFile(resolve(folder, path)).catch(() => {
+        const own = find_artifact(inv, inv.environment.PLAN_TICKET_ID ?? '', path);
+        return own ? readFile(own) : null;
+      }),
+  };
 }
 
+/** An agent has an open stdin that never ends, so a preview reads it only on request. */
+async function read_preview_shape(inv: Invocation): Promise<Shape> {
+  if (inv.values.input_json != null) return read_shape(inv);
+  if (inv.values.content == null)
+    fail_validation(
+      inv,
+      `name the ${SHAPE} with --input-json FILE, the text with --content FILE, or both`,
+    );
+  return { structure: (await own_parts(inv)) ?? ANYTHING };
+}
 async function preview_structure(inv: Invocation): Promise<CommandResult> {
-  const { structure, design = null } = await read_shape(inv);
+  const { structure, design = null } = await read_preview_shape(inv);
   if (design && 'html' in design && names_saved_design(design.html))
     fail_validation(
       inv,
@@ -106,24 +128,29 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
   const content = await read_content(inv, structure);
   // The check asks for each file at once, so they are read first.
   const files = new Map<string, Buffer>();
-  const apart = send_html_apart(structure, content.text);
-  for (const path of named_files(structure, apart.text)) {
-    const bytes = await content.read(path);
+  const text = change_references(structure, content.text, {
+    html(html, path) {
+      files.set(path, Buffer.from(html));
+      return path;
+    },
+    file: () => null,
+  });
+  for (const path of named_files(structure, text)) {
+    const bytes = files.has(path) ? null : await content.read(path);
     if (bytes) files.set(path, bytes);
   }
-  for (const [path, html] of apart.html) files.set(path, Buffer.from(html));
-  const filing = read_filing(structure, apart.text, {
+  const filing = read_filing(structure, text, {
     last: null,
-    own_path: (path) => path,
-    take_html: () => {},
+    change: {
+      html: (_html, path) => path,
+      file: (path, part) => (part.kind === 'anything' && !shown_kind(path) ? null : path),
+    },
     find(path, kind) {
       const bytes = files.get(path);
       if (!bytes) return `${path} was not found. Paths count from the folder of the content file.`;
       if (kind === 'images' && !media_type(path).startsWith('image/'))
         return `${path} is not a picture that Regular Staff can show. Use a PNG, JPEG, WebP or GIF file.`;
-      return kind === 'html' && bytes.length > HTML_PART_LIMIT_BYTES
-        ? `${path} is larger than ${HTML_PART_LIMIT_BYTES / 1024} KB.`
-        : null;
+      return null;
     },
   });
   if (filing.refusal !== null) return fail_validation(inv, filing.refusal, { keep_lines: true });
@@ -135,7 +162,7 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
     design: design && 'html' in design ? { html: address(DESIGN) } : (design as StageDesign | null),
     values: card_values(structure, filing.values, {
       text: (value) => value,
-      address,
+      address: (path) => (files.has(path) ? address(path) : ''),
       byte_count: (path) => files.get(path)?.length ?? 0,
     }),
     edited_at: null,
@@ -153,6 +180,8 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
       },
     },
   );
+  const not_drawn =
+    design && 'html' in design ? parts_not_drawn(design.html, structure, filing.values) : [];
   const agent_text = filing_instructions(structure);
   return emit(
     { files: images, phone_screens, agent_text },
@@ -160,6 +189,9 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
     [
       images.join('\n'),
       screens(phone_screens),
+      ...(not_drawn.length
+        ? [`The design does not show ${not_drawn.join(', ')}. The reader would not see it.`]
+        : []),
       `The agent will read this text (about ${Math.round(agent_text.length / 4)} tokens):`,
       agent_text,
     ].join('\n\n'),
@@ -219,7 +251,7 @@ async function show_message_stage(inv: Invocation): Promise<CommandResult> {
   await writeFile(
     files[0]!,
     json(
-      { structure: now.structure ?? [], ...(design && { design }), version: now.version },
+      { structure: shape_of(now), ...(design && { design }), version: now.version },
       { indent: 2, ensure_ascii: false },
     ) + '\n',
   );
@@ -229,7 +261,9 @@ async function show_message_stage(inv: Invocation): Promise<CommandResult> {
     [
       files.join('\n'),
       `Message for ${now.stage} of ${now.worker_type}: ${now.words}`,
-      ...(now.structure ? [] : ['This Stage has no parts now. Its proposal is free text.']),
+      ...(now.structure
+        ? []
+        : ['This Stage names no structure, so it takes anything. The file says it in full.']),
       `Change only what the message asks for, and keep version. Then save and answer: panels structure answer ${message_id} --input-json ${files[0]}`,
     ].join('\n\n'),
   );
@@ -257,20 +291,10 @@ async function answer_message(inv: Invocation): Promise<CommandResult> {
 }
 
 /** Every file that a card names. The preview page can read these and nothing else. */
-function card_addresses(card: ProposalCard): Map<string, 'text/html' | 'file'> {
-  const found = new Map<string, 'text/html' | 'file'>();
-  const walk = (parts: readonly ProposalPart[], values: CardValues) => {
-    for (const part of parts) {
-      const value = values[part.id];
-      if (value === undefined) continue;
-      if (is_items(part)) for (const item of value as CardValues[]) walk(part.parts, item);
-      else if (part.kind === 'images')
-        for (const image of value as { address: string }[]) found.set(image.address, 'file');
-      else if (part.kind === 'html') found.set((value as { address: string }).address, 'text/html');
-    }
-  };
-  walk(card.structure, card.values);
-  if (card.design && 'html' in card.design) found.set(card.design.html, 'text/html');
+function card_addresses(card: ProposalCard): Set<string> {
+  const { design, ...values } = card;
+  const found = new Set(JSON.stringify(values).match(/\/files\/tickets\/[^\s"()<>\\]+/g));
+  if (design && 'html' in design) found.add(design.html);
   return found;
 }
 
@@ -279,32 +303,22 @@ async function preview_ticket(inv: Invocation): Promise<CommandResult> {
   const ticket = await send(inv, 'GET', '/api/tickets', {
     params: { detail: 'full', id: ticket_id },
   });
-  const structured: string[] = ticket.workflow.stages
-    .filter((stage: { structure?: unknown }) => stage.structure)
-    .map((stage: { gating_field: string }) => stage.gating_field);
+  const { pending_proposal: pending, field_values } = ticket;
   const field =
     named_field ??
-    (structured.includes(ticket.pending_proposal?.field)
-      ? ticket.pending_proposal.field
-      : structured.findLast((id) => ticket.filed_texts?.[id]));
-  const answer =
-    field &&
-    structured.includes(field) &&
-    (await send(
-      inv,
-      'GET',
-      `/api/tickets/${encodeURIComponent(ticket_id)}/workspace/fields/${encodeURIComponent(field)}`,
-    ));
-  const card: ProposalCard | undefined = is_record(answer)
-    ? plain(answer.card as ProposalCard)
-    : undefined;
-  if (!card)
-    return fail_validation(
-      inv,
-      named_field
-        ? `${ticket_id} has no proposal with parts for "${named_field}".`
-        : `${ticket_id} has no proposal with parts. Read its text with panels ticket show ${ticket_id}.`,
-    );
+    pending?.field ??
+    ticket.workflow.stages.findLast(
+      (stage: { gating_field: string | null }) => field_values[stage.gating_field ?? ''],
+    )?.gating_field;
+  const text = pending?.field === field ? pending?.body : field_values[field];
+  if (!text)
+    return fail_validation(inv, `${ticket_id} has no proposal${field ? ` for "${field}"` : ''}.`);
+  const answer = await send(
+    inv,
+    'GET',
+    `/api/tickets/${encodeURIComponent(ticket_id)}/workspace/fields/${encodeURIComponent(field)}`,
+  );
+  const card = plain((answer.card as ProposalCard | undefined) ?? card_of_text(text));
   const addresses = card_addresses(card);
   const kept = new Map<string, Promise<DrawnFile>>();
   const { files, phone_screens } = await draw_card(
@@ -319,20 +333,16 @@ async function preview_ticket(inv: Invocation): Promise<CommandResult> {
       name: `${ticket_id}-${field}`,
       themes: ['light'],
       async read(asked) {
-        const address = [...addresses.keys()].find((one) => one === asked);
-        if (!address) return null;
-        if (!kept.has(address))
+        if (!addresses.has(asked)) return null;
+        if (!kept.has(asked))
           kept.set(
-            address,
-            read_served_file(inv, address).then((bytes) => ({
+            asked,
+            read_served_file(inv, asked).then((bytes) => ({
               bytes,
-              media_type:
-                addresses.get(address) === 'text/html'
-                  ? 'text/html'
-                  : media_type(decodeURIComponent(address)),
+              media_type: media_type(decodeURIComponent(asked)),
             })),
           );
-        return kept.get(address)!;
+        return kept.get(asked)!;
       },
     },
   );
@@ -347,8 +357,9 @@ export async function run_card_command(inv: Invocation): Promise<CommandResult> 
   const path = inv.command.path.join(' ');
   switch (path) {
     case 'structure schema': {
-      const { STRUCTURE_GUIDE } = await import('./guide.ts');
-      return emit({ guide: STRUCTURE_GUIDE }, inv.values.as_json, STRUCTURE_GUIDE);
+      const { card_guide } = await import('./guide.ts');
+      const guide = card_guide(inv.values.for);
+      return emit({ guide }, inv.values.as_json, guide);
     }
     case 'structure preview':
       return preview_structure(inv);

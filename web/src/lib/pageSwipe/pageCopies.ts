@@ -10,9 +10,9 @@ export type PageCopy = {
 };
 
 /** A page with one of these gets no copy. A copied field keeps what was typed in it, so a secret
- *  would stay in memory and show again. A file in a frame cannot be copied. Review always opens on
- *  its summary, so a copy of a card would show what does not come back. */
-const NOT_COPIED = `${PRIVATE_PLACES}, iframe, [data-screen='review']`;
+ *  would stay in memory and show again. A file in a frame cannot be copied. Review
+ *  comes back without the file that was open on its card. */
+const NOT_COPIED = `${PRIVATE_PLACES}, iframe, [data-review-artifact]`;
 
 /** An element out of sight keeps its exact box and loses its content. Whole pixels would add up
  *  over many paragraphs, and the page would step as it takes its copy's place. Inline text and table parts
@@ -40,8 +40,16 @@ function painted(source: HTMLCanvasElement | HTMLVideoElement): HTMLCanvasElemen
   return copy;
 }
 
-export function copyPage(page: HTMLElement): PageCopy | null {
-  if (page.querySelector(NOT_COPIED)) return null;
+function emptyFrame(source: HTMLIFrameElement): HTMLElement {
+  const box = document.createElement("div");
+  box.className = source.className;
+  Object.assign(box.style, { width: `${source.offsetWidth}px`, height: `${source.offsetHeight}px` });
+  return box;
+}
+
+/** `withFrames`: a file in a frame leaves an empty box, and the page still gets its copy. */
+export function copyPage(page: HTMLElement, withFrames = false): PageCopy | null {
+  if (page.querySelector(withFrames ? PRIVATE_PLACES : NOT_COPIED)) return null;
   const pane = page.getBoundingClientRect();
   const scrolled: [copy: Element, top: number, left: number][] = [];
 
@@ -52,6 +60,7 @@ export function copyPage(page: HTMLElement): PageCopy | null {
       const empty = box.bottom < pane.top || box.top > pane.bottom ? emptied(source, box) : null;
       if (empty) return empty;
     }
+    if (source instanceof HTMLIFrameElement) return emptyFrame(source);
     if (source instanceof HTMLCanvasElement || source instanceof HTMLVideoElement) return painted(source);
     const copy = source.cloneNode(false) as Element;
     // A copied radio button must not take the live one's choice, and a copied field not its focus.

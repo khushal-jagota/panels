@@ -103,7 +103,7 @@ private struct StageRow: View {
             }
         }.font(.subheadline).foregroundStyle(PanelsTheme.faint)
     }
-    private var mode: String? { stage?.isPaired == true ? "Paired" : stage?.isCommand == true ? "Command" : nil }
+    private var mode: String? { stage?.isPaired == true ? WorkerGroup.yours.title : stage?.isCommand == true ? "Command" : nil }
     private var spoken: String {
         let count = stage?.questions.count ?? 0
         return [name, hasProblem ? "Not saved" : nil, mode, count > 0 ? "\(count) review question\(count == 1 ? "" : "s")" : nil]

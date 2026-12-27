@@ -3,6 +3,7 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record as record } from '../core/records.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type {
+  AfterFail,
   CommandStageDeclaration,
   FieldDefinition,
   StageDefinition,
@@ -11,7 +12,8 @@ import type {
   TicketWorkflowDefinition,
 } from './contracts.ts';
 import { MAX_COMMAND_TIME_LIMIT_SECONDS } from './contracts.ts';
-import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../credentials/configuration.ts';
+import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../connections/keys/index.ts';
+import { isStageReviewerSetting } from '../shared/agentReviewer.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
 import { review_questions, require_review_stage } from '../tickets/logic/review_questions.ts';
 import { problem_lines } from '../tickets/logic/proposal_parts/filing.ts';
@@ -19,6 +21,13 @@ import {
   read_stage_settings,
   type StageSettings,
 } from '../tickets/logic/proposal_parts/settings.ts';
+import {
+  follows_an_edit_of_the_user,
+  keep_versions,
+  last_version_of,
+  with_versions,
+  type GuidanceChange,
+} from './versions.ts';
 import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
@@ -72,6 +81,35 @@ function command_declaration(raw: unknown, stage_id: unknown): CommandStageDecla
     safe_to_rerun: p.safe_to_rerun,
   };
 }
+/** The id that a stage gets from its label. */
+export const named_id = (label: unknown) =>
+  'needs_' +
+  String(label ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+/** An author can give a label and instructions only. A saved list has every key. */
+function after_fail_stages(raw: unknown, stage_id: unknown): AfterFail {
+  if (raw === 'repair') return raw;
+  if (!Array.isArray(raw) || !raw.length)
+    return fail('after_fail must be "repair" or a list of stages', { stage: stage_id });
+  return raw.map((given) => {
+    if (!record(given)) return fail('after_fail: a stage must be an object', { stage: stage_id });
+    if ('after_fail' in given)
+      return fail('after_fail: its stages cannot have an after_fail', { stage: stage_id });
+    const id = given.id ?? named_id(given.label);
+    const added = stage({
+      gating_field: String(id).replace(/^needs_/, ''),
+      is_terminal: false,
+      ownership_mode: 'worker',
+      ...given,
+      id,
+    });
+    if (added.is_terminal || !added.gating_field || !added.ownership_mode)
+      return fail('after_fail: each stage needs an owner and a result', { stage: added.id });
+    return added;
+  });
+}
 function stage(raw: unknown): StageDefinition {
   const command_stage = record(raw) && raw.ownership_mode === 'command';
   const payload = exact(
@@ -85,16 +123,29 @@ function stage(raw: unknown): StageDefinition {
       'instructions',
       'review_questions',
       ...(command_stage ? ['command'] : []),
+      ...(command_stage && 'after_fail' in raw ? ['after_fail'] : []),
+      ...['reviewer', 'learned', 'version'].filter((key) => record(raw) && key in raw),
     ],
     'stage',
   );
   if (typeof payload.instructions !== 'string') return fail('stage instructions must be text');
+  const { learned, version } = payload;
+  if (learned !== undefined && typeof learned !== 'string')
+    return fail('stage learned must be text');
+  if (version !== undefined && (typeof version !== 'number' || !Number.isSafeInteger(version)))
+    return fail('stage version must be a whole number');
   const gating_field =
     payload.gating_field === null ? null : text(payload.gating_field, 'stage gating field');
   if (typeof payload.is_terminal !== 'boolean')
     return fail('stage is_terminal must be a boolean', { stage: payload.id });
   const questions = review_questions(payload.review_questions);
   if (questions.length) require_review_stage(payload.is_terminal);
+  const reviewer = payload.reviewer;
+  if (reviewer !== undefined && (payload.is_terminal || !isStageReviewerSetting(reviewer)))
+    return fail(
+      'stage reviewer must be none, owner, supervisor or an agent as BACKEND/MODEL/REASONING, on a stage before Done',
+      { stage: payload.id, reviewer: JSON.stringify(reviewer) ?? String(reviewer) },
+    );
   const ownership = payload.ownership_mode;
   if (ownership !== null && ownership !== 'worker' && ownership !== 'user' && !command_stage)
     return fail('stage ownership_mode must be worker, user, command, or null', {
@@ -107,8 +158,14 @@ function stage(raw: unknown): StageDefinition {
     is_terminal: payload.is_terminal,
     ownership_mode: ownership as StageDefinition['ownership_mode'],
     instructions: payload.instructions,
+    ...(learned ? { learned } : {}),
+    ...(version === undefined ? {} : { version }),
     ...(command_stage ? { command: command_declaration(payload.command, payload.id) } : {}),
+    ...(payload.after_fail === undefined
+      ? {}
+      : { after_fail: after_fail_stages(payload.after_fail, payload.id) }),
     ...(questions.length ? { review_questions: questions } : {}),
+    ...(reviewer === undefined ? {} : { reviewer }),
   };
 }
 /** One refusal names every mistake in the structure and the design. */
@@ -139,20 +196,27 @@ export function stage_from_author(raw: unknown): StageDefinition {
   };
 }
 /**
- * A saved stage. New input cannot set the note of a review. The structure and the design passed
- * their check when they were saved.
+ * A saved stage. New input cannot set the note of a review or the first round. The structure and
+ * the design passed their check when they were saved.
  */
 function saved_stage(raw: unknown): StageDefinition {
   if (!record(raw)) return stage(raw);
-  const { review_note, structure, design, ...rest } = raw;
+  const { review_note, review_note_by, repeats, structure, design, ...rest } = raw;
   if (structure !== undefined && !Array.isArray(structure))
     return fail('stage structure must be a list of parts', { stage: rest.id });
   if (design !== undefined && !record(design))
     return fail('stage design must be an object', { stage: rest.id });
+  // Homes that ran the code of `staging` can hold an email part. No release has it, so this
+  // stage takes one text again, and the Ticket has the readable email as its text.
+  const has_email = structure?.some((part) => record(part) && part.kind === 'draft');
   return {
     ...stage(rest),
     ...(review_note === undefined ? {} : { review_note: text(review_note, 'review note') }),
-    ...(structure === undefined ? {} : { structure }),
+    ...(review_note_by === undefined
+      ? {}
+      : { review_note_by: text(review_note_by, 'review note author') }),
+    ...(repeats === undefined ? {} : { repeats: text(repeats, 'first round') }),
+    ...(structure === undefined || has_email ? {} : { structure }),
     ...(design === undefined ? {} : { design }),
   };
 }
@@ -196,8 +260,12 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       is_terminal: s.is_terminal,
       ownership_mode: s.ownership_mode,
       instructions: s.instructions,
+      learned: s.learned,
+      version: s.version,
       ...(s.command ? { command: s.command } : {}),
+      after_fail: s.after_fail,
       review_questions: s.review_questions,
+      reviewer: s.reviewer,
       structure: s.structure,
       design: s.design,
     })),
@@ -262,9 +330,18 @@ export function read_definition(sql: ReadSql, worker_type: string): WorkerTypeDe
 }
 export function write_definition(
   tx: TransactionSql,
-  definition: WorkerTypeDefinition,
+  submitted: WorkerTypeDefinition,
   now: number,
+  change?: GuidanceChange,
 ): void {
+  const { worker_type } = submitted;
+  const stored = find_definition(tx, worker_type);
+  const definition = with_versions(
+    stored,
+    submitted,
+    follows_an_edit_of_the_user(tx, worker_type, change, now),
+    last_version_of(tx, worker_type),
+  );
   validate_definition(
     definition,
     'new',
@@ -274,13 +351,18 @@ export function write_definition(
         .map((r) => r.skill_name),
     ),
   );
+  const stored_at = tx.get<{ updated_at: number }>(
+    'SELECT updated_at FROM worker_types WHERE worker_type=?',
+    [worker_type],
+  )?.updated_at;
   const position = tx.get<{ next: number }>(
     'SELECT COALESCE(MAX(position), -1) + 1 AS next FROM worker_types',
   )!.next;
   tx.run(
     'INSERT INTO worker_types (worker_type, position, definition_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(worker_type) DO UPDATE SET definition_json = excluded.definition_json, updated_at = excluded.updated_at',
-    [definition.worker_type, position, definition_to_json(definition), now],
+    [worker_type, position, definition_to_json(definition), now],
   );
+  if (stored !== null) keep_versions(tx, stored, definition, stored_at!, now, change);
 }
 export function delete_definition(tx: TransactionSql, worker_type: string): void {
   read_definition(tx, worker_type);

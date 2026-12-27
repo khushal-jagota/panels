@@ -209,9 +209,9 @@ export function startShellUpdates(
     available: () => !stopped && (!installing || runActive()) && (offered || runActive()),
     // The offer reads metadata only. It must not wait for a background ZIP or
     // replace the provider state used by its download.
-    checkForOffer: async () => {
+    checkForOffer: async signal => {
       const report = reporter();
-      try { return (await new DesktopReleaseSource().latest()) !== null; }
+      try { return (await new DesktopReleaseSource().latest(signal)) !== null; }
       catch (error) {
         if (!stopped) reportCheck(error, report);
         logError(error);

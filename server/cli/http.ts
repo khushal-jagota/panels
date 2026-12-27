@@ -19,6 +19,7 @@ import {
 import type { CommandResult, Invocation } from './contracts.ts';
 import { CliFailure, human_error } from './errors.ts';
 import { ExecutorValidationError } from '../executor/protocol_errors.ts';
+import { is_service_call, SERVICE_CALL_OPERATION } from '../executor/service_calls.ts';
 import { executor_client_settings } from '../core/environment.ts';
 import type { IpcResponse } from '../executor/wire.generated.ts';
 
@@ -98,7 +99,7 @@ function fail_response(inv: Invocation, status: number, data: any, text: string)
     );
   if (error.code === 'agent_forbidden')
     throw new CliFailure(
-      human_error(inv.command, 'This actor cannot perform this operation.', 1, {
+      human_error(inv.command, String(error.message), 1, {
         no_route: 'No panels call can perform it as this actor.',
       }),
       { refusal: error },
@@ -481,14 +482,27 @@ async function request(
     return fail_connection(inv, error);
   }
 }
+const IN_A_SANDBOX =
+  'This command ran in the sandbox of your agent program, so it did not reach Regular Staff.';
+const ALONE = 'Run the panels command alone, without a pipe, a redirect or another command.';
+/** A sandbox refuses the connection itself. A server that is down gives another code. */
+const stopped_by_a_sandbox = (error: unknown): boolean =>
+  [error, error instanceof Error ? error.cause : null].some(
+    (cause) => cause instanceof Error && 'code' in cause && cause.code === 'EPERM',
+  );
 export async function fail_connection(inv: Invocation, error: unknown): Promise<never> {
+  const in_a_sandbox = stopped_by_a_sandbox(error);
   if (inv.values.as_json)
     throw new CliFailure({
       exit_code: 2,
       stdout: '',
       stderr:
         json({
-          error: { code: 'connection', message: await connection_message(error), detail: {} },
+          error: {
+            code: 'connection',
+            message: in_a_sandbox ? `${IN_A_SANDBOX} ${ALONE}` : await connection_message(error),
+            detail: {},
+          },
         }) + '\n',
     });
   if (is_read_timeout(error))
@@ -497,6 +511,8 @@ export async function fail_connection(inv: Invocation, error: unknown): Promise<
         no_route: 'The request may still be running on the server.',
       }),
     );
+  if (in_a_sandbox)
+    throw new CliFailure(human_error(inv.command, IN_A_SANDBOX, 2, { no_route: ALONE }));
   throw new CliFailure(
     human_error(inv.command, 'The Regular Staff server is unavailable.', 2, {
       no_route: 'No panels call can work until the server is available.',
@@ -528,6 +544,7 @@ export function executor_response(inv: Invocation, response: IpcResponse): any {
   if (is_failure_response(response.result)) fail_response(inv, 400, response.result, '');
   return response.result;
 }
+const ANY_SIZE_UPLOAD_SECONDS = 24 * 60 * 60;
 export async function executor_request(
   inv: Invocation,
   operation: 'read' | 'write' | 'retry',
@@ -537,7 +554,16 @@ export async function executor_request(
   const { request } = await import('../executor/machine/ipc_client.ts');
   let response: IpcResponse;
   try {
-    response = await request(operation, payload, inv.environment, undefined, request_id);
+    response = await request(
+      operation,
+      payload,
+      inv.environment,
+      // A file of any size can take long. Machine code stops it when no data moves.
+      payload.arguments?.any_size
+        ? { result_seconds: ANY_SIZE_UPLOAD_SECONDS, reserve_seconds: 5 }
+        : undefined,
+      request_id,
+    );
   } catch (error) {
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     return fail_connection(inv, error);
@@ -553,6 +579,26 @@ export async function executor_request(
     fail_validation(inv, 'Home did not confirm the attachment upload. The message was not sent.');
   return executor_response(inv, response);
 }
+/** As direct HTTP writes it, because the messages of the machine code take only native numbers. */
+function plain_json(inv: Invocation, body: unknown): any {
+  const parse = JSON.parse as (
+    text: string,
+    reviver: (key: string, value: unknown, context: { source?: string }) => unknown,
+  ) => unknown;
+  return parse(stringify_numeric_json(body), (_key, value, context) => {
+    if (
+      typeof value === 'number' &&
+      context.source !== undefined &&
+      /^-?\d+$/.test(context.source) &&
+      !Number.isSafeInteger(value)
+    )
+      fail_validation(
+        inv,
+        'Machine code cannot relay JSON integers outside the safe integer range without precision loss.',
+      );
+    return value;
+  });
+}
 async function executor_send(
   inv: Invocation,
   method: string,
@@ -561,34 +607,19 @@ async function executor_send(
 ): Promise<any> {
   if (method.toUpperCase() === 'GET')
     return executor_request(inv, 'read', { path, params: options.params ?? {} });
+  const body = plain_json(inv, options.json_body ?? null);
+  if (is_service_call(method.toUpperCase(), path))
+    return executor_request(inv, 'write', {
+      operation: SERVICE_CALL_OPERATION,
+      arguments: { path, body },
+    });
   const { cli_mutation } = await import('../executor/machine/ipc_client.ts');
   // A write carries its query in the path, as the local request would send it.
   const target = new URL(path, 'http://executor');
   add_params(target, options.params);
   let translated: ReturnType<typeof cli_mutation>;
   try {
-    translated = cli_mutation(
-      method.toUpperCase(),
-      target.pathname + target.search,
-      // Match direct HTTP serialization before the IPC schema sees native numeric markers.
-      (
-        JSON.parse as (
-          text: string,
-          reviver: (key: string, value: unknown, context: { source?: string }) => unknown,
-        ) => unknown
-      )(stringify_numeric_json(options.json_body ?? null), (_key, value, context) => {
-        if (
-          typeof value === 'number' &&
-          context.source !== undefined &&
-          /^-?\d+$/.test(context.source) &&
-          !Number.isSafeInteger(value)
-        )
-          throw new ExecutorValidationError(
-            'Machine code cannot relay JSON integers outside the safe integer range without precision loss.',
-          );
-        return value;
-      }),
-    );
+    translated = cli_mutation(method.toUpperCase(), target.pathname + target.search, body);
   } catch (error) {
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     throw error;

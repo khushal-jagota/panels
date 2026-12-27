@@ -81,7 +81,7 @@
     <input class="part-field name" type="text" aria-label="Name" placeholder="Name" autocomplete="off" value={now.label} bind:this={name} oninput={(event) => editor.put({ label: typed(event) })} />
     <span>{KIND_NAMES[part.kind]}</span>
   </div>
-  <textarea class="words" rows="2" aria-label="What the Worker must write here" placeholder="What must the Worker write here?" value={now.guidance as string} bind:this={guidance} oninput={(event) => editor.put({ guidance: typed(event) })}></textarea>
+  <textarea class="words" rows="2" aria-label="What staff must write here" placeholder="What must staff write here?" value={now.guidance as string} bind:this={guidance} oninput={(event) => editor.put({ guidance: typed(event) })}></textarea>
   {#if part.kind === "text"}
     <div class="set"><span>Limit</span><div><input class="part-field number" inputmode="numeric" aria-label="Limit in characters" placeholder="None" value={now.max_characters ?? ""} oninput={(event) => editor.put({ max_characters: count(event) })} /><i>characters</i></div></div>
   {:else if part.kind === "number"}

@@ -18,16 +18,17 @@ const row = (href: string, desktop = false, reviewCount: number | null = 2) => {
 const IN_BROWSER = "Opens the file in the browser";
 
 describe("describeLink", () => {
-  it.each([
-    ["opens-by-day.csv", { object: "table", title: "opens-by-day.csv", line: "CSV file" }],
-    ["plan.pdf", { object: "pdf", title: "plan.pdf", line: "PDF" }],
-    ["icons.zip", { object: "zip", title: "icons.zip", line: "ZIP file", out: IN_BROWSER }],
-    ["LICENSE", { object: "doc", title: "LICENSE", line: "File", out: IN_BROWSER }],
-    ["knock.mp3", { object: "sound", title: "knock.mp3", line: "Sound" }],
-    ["list.png", { object: "image", title: "list.png", line: "Image", picture: "image" }],
-    ["open.webm", { object: "image", title: "open.webm", line: "Video", picture: "video" }],
-  ])("names the file %s by its kind", (name, expected) => {
-    expect(row(files + name)).toEqual(expected);
+  it("names each file by its kind", () => {
+    const expected = {
+      "opens-by-day.csv": { object: "table", title: "opens-by-day.csv", line: "CSV file" },
+      "plan.pdf": { object: "pdf", title: "plan.pdf", line: "PDF" },
+      "icons.zip": { object: "zip", title: "icons.zip", line: "ZIP file", out: IN_BROWSER },
+      "LICENSE": { object: "doc", title: "LICENSE", line: "File", out: IN_BROWSER },
+      "knock.mp3": { object: "sound", title: "knock.mp3", line: "Sound" },
+      "list.png": { object: "image", title: "list.png", line: "Image", picture: "image" },
+      "open.webm": { object: "image", title: "open.webm", line: "Video", picture: "video" }
+    };
+    expect(Object.fromEntries(Object.keys(expected).map((name) => [name, row(files + name)]))).toEqual(expected);
   });
 
   it("reads a page's own title late, and has the file name when there is none", () => {

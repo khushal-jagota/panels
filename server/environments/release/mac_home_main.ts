@@ -6,14 +6,7 @@ import { prove_mac_home } from './mac_home_proof.ts';
 
 export function mac_home_main(args: string[]): Promise<0 | 1> {
   return with_publication_entry(async (execution, register_output) => {
-    const names = [
-      'source',
-      'revision',
-      'output',
-      'node-modules',
-      'web-dist',
-      'public-cli-entrypoint',
-    ] as const;
+    const names = ['source', 'revision', 'output', 'public-cli-entrypoint'] as const;
     const { values } = parseArgs({
       args,
       options: Object.fromEntries(names.map((name) => [name, { type: 'string' as const }])),
@@ -29,8 +22,6 @@ export function mac_home_main(args: string[]): Promise<0 | 1> {
         source_root: text('source'),
         requested_sha: text('revision'),
         output_directory: text('output'),
-        production_node_modules: text('node-modules'),
-        web_dist: text('web-dist'),
       },
       { public_cli_entrypoint: text('public-cli-entrypoint') },
       execution,

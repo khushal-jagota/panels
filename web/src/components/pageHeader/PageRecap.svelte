@@ -9,6 +9,7 @@
   import { RECAP_AGE_TICK_MS, RECAP_AWAIT_LIMIT_MS } from "../../lib/pageHeader/config";
   import type { RecapTimes } from "../../lib/pageHeader/contracts";
   import { recapAwaitedUntil } from "../../lib/pageHeader/logic/recap";
+  import { kept } from "../../lib/keptPage.svelte";
   import { ageText } from "../../lib/age";
   import { unansweredRecapNote } from "../../lib/recapRequest";
 
@@ -26,7 +27,7 @@
   let note = $state<string | null>(null);
   const shownNote = $derived(unansweredRecapNote({ kind, id }, times.updatedAt) ?? note);
 
-  let expanded = $state(false);
+  const expanded = kept("recap-whole", false);
   let canExpand = $state(false);
   let now = $state(Date.now());
   const written = $derived(Boolean(recap.trim()));
@@ -51,16 +52,16 @@
   <RecapSlot>
     {#snippet children()}
       {#if awaited && !typing}
-        <div class="page-recap-pending" role="status" data-recap-pending>Writing a new recap</div>
+        <div class="page-recap-pending" role="status" data-recap-pending>Writing a new update</div>
       {:else}
         <div class:page-recap-arrived={waited && written}
           onfocusin={() => (typing = Boolean(onSave))} onfocusout={() => (typing = false)}>
           {#if onSave}
-            <ClampedText contentKey={recap} moreControl={false} bind:expanded bind:canExpand data-recap>
-              <InlineEdit value={recap} markdown multiline placeholder="+ add orientation" {onSave} />
+            <ClampedText contentKey={recap} moreControl={false} bind:expanded={expanded.value} bind:canExpand data-recap>
+              <InlineEdit value={recap} markdown multiline placeholder="+ Add a summary" {onSave} />
             </ClampedText>
           {:else if written}
-            <ClampedText class="manager-workspace-recap" contentKey={recap} moreControl={false} bind:expanded bind:canExpand data-manager-recap>
+            <ClampedText class="manager-workspace-recap" contentKey={recap} moreControl={false} bind:expanded={expanded.value} bind:canExpand data-manager-recap>
               <MarkdownBlock text={recap} quiet="" />
             </ClampedText>
           {/if}
@@ -71,11 +72,11 @@
   {#if !awaited}
     <div class="page-recap-meta">
       {#if written}
-        {#if canExpand}<span><Button variant="ghost" class="page-recap-link" aria-expanded={expanded} data-recap-toggle onclick={() => (expanded = !expanded)}>{expanded ? "Show less" : "Show more"}</Button></span>{/if}
+        {#if canExpand}<span><Button variant="ghost" class="page-recap-link" aria-expanded={expanded.value} data-recap-toggle onclick={() => (expanded.value = !expanded.value)}>{expanded.value ? "Show less" : "Show more"}</Button></span>{/if}
         {#if times.updatedAt !== null}<span data-recap-age>{ageText(times.updatedAt * 1000, now)}</span>{/if}
         {#if stageChanged}<span data-recap-stage-changed>stage changed since</span>{/if}
       {:else if !onSave}
-        <span>No recap yet</span>
+        <span>No update yet</span>
       {/if}
       {#if canAsk}<span><RequestRecapAction {kind} {id} updatedAt={times.updatedAt} class="page-recap-ask" bind:note noteInline={false} /></span>{/if}
     </div>
@@ -90,9 +91,8 @@
   .page-recap-pending { min-height:calc(var(--type-body) * var(--leading-body)); color:var(--tone-tertiary); font-family:var(--font-ui); font-size:var(--type-body); line-height:var(--leading-body); animation:page-recap-in var(--motion-base) var(--motion-ease); }
   .page-recap-arrived { animation:page-recap-in var(--motion-enter) var(--motion-ease); }
   @keyframes page-recap-in { from { opacity:0; transform:translateY(2px); } }
-  .page-recap-meta { display:flex; flex-wrap:wrap; align-items:center; min-height:24px; margin-top:var(--space-1); color:var(--tone-tertiary); font-family:var(--font-ui); font-size:var(--type-small); font-weight:var(--weight-small); font-variant-numeric:tabular-nums; }
+  .page-recap-meta { display:flex; flex-wrap:wrap; column-gap:var(--space-4); align-items:center; min-height:24px; margin-top:var(--space-1); color:var(--tone-tertiary); font-family:var(--font-ui); font-size:var(--type-small); font-weight:var(--weight-small); font-variant-numeric:tabular-nums; }
   .page-recap-meta > span { display:inline-flex; align-items:center; }
-  .page-recap-meta > span + span::before { content:"·"; content:"·" / ""; padding-inline:6px; }
   .page-recap-meta :global(.button) { height:auto; min-height:24px; margin:0 calc(-1 * var(--space-1)); padding:0 var(--space-1); border-radius:var(--radius-sm); color:var(--tone-tertiary); font-size:inherit; font-weight:inherit; }
   .page-recap-meta :global(.request-recap-action) { color:var(--tone-secondary); }
   .page-recap-meta :global(.button:hover:not(:disabled)) { color:var(--tone-strong); }

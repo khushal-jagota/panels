@@ -1,5 +1,12 @@
+import { writable } from "svelte/store";
+import { base64UrlToBytes } from "./encoding";
 import { mutateJson } from "./mutate";
+import { queries } from "./queryCatalogue";
+import { queryClient } from "./queryClient";
 import { isRemovedHere } from "./deviceRemoval";
+
+/** Whether this browser gets notifications. Null until it is known, and in a browser that cannot get them. */
+export const pushIsOn = writable<boolean | null>(null);
 
 /** Give the server this browser's push subscription. The request names this browser as its device. */
 export async function registerPushSubscription(subscription: PushSubscription): Promise<string> {
@@ -8,7 +15,21 @@ export async function registerPushSubscription(subscription: PushSubscription): 
     method: "POST",
     body: { endpoint: subscription.endpoint, keys: { p256dh: json.keys?.p256dh, auth: json.keys?.auth } }
   });
+  pushIsOn.set(true);
   return response.subscription_id;
+}
+
+/** Asks for permission and subscribes. Call it from a press: an iPhone refuses to ask at another time. */
+export async function turnOnPush(): Promise<NotificationPermission> {
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") return permission;
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.getSubscription() ?? await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: base64UrlToBytes((await queryClient.ensureQueryData(queries.notificationSettings())).body.vapid_public_key)
+  });
+  await registerPushSubscription(subscription);
+  return permission;
 }
 
 /** Remove of another browser also deletes each record without a device. Register again at each start,
@@ -17,5 +38,6 @@ export async function keepPushSubscription(): Promise<void> {
   if (location.protocol === "panels:" || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
   const registration = await navigator.serviceWorker.ready;
   const subscription = await registration.pushManager.getSubscription();
-  if (subscription && !isRemovedHere()) await registerPushSubscription(subscription);
+  if (!subscription) pushIsOn.set(false);
+  else if (!isRemovedHere()) await registerPushSubscription(subscription);
 }

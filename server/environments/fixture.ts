@@ -59,9 +59,9 @@ export function build_fake_environment_database(path: string, now: number): Fake
             'Review fake environment behavior',
             'Fictional review item with child tickets in multiple states.',
           ],
-        ].map(([title, goal], index) =>
+        ].map(([title, frame], index) =>
           database.write((tx) =>
-            create_manager(tx, { title, goal, project_id: projects[index].id, clock }),
+            create_manager(tx, { title, frame, project_id: projects[index].id, clock }),
           ),
         );
         const specifications = [

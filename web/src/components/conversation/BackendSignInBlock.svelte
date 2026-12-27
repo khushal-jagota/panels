@@ -55,7 +55,7 @@
     {@const pastesCode = signIn.paste === "code"}
     <p class="sign-in-step">
       {pastesCode
-        ? "Open the sign-in page and sign in. It then shows a code: paste it here."
+        ? "Open the sign-in page and sign in. If the page shows a code, paste it here."
         : "Open the sign-in page and sign in. The browser ends on an address Regular Staff needs: paste it here."}
     </p>
     <Button variant="primary" href={signIn.verification_url ?? "#"} target="_blank" rel="noreferrer noopener" onclick={onOpenPage}

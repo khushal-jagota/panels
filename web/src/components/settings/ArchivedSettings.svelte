@@ -5,7 +5,7 @@
   import { restoreManager } from "../../lib/managers/restore";
   import { archivedText } from "../../lib/settings/statusText";
   import { workspaceAddress } from "../../lib/workspaceAddress";
-  import { managerRetirement } from "../ManagerRetirementDialog.svelte";
+  import { managerDeletion } from "../ManagerRetirementDialog.svelte";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
   import Button from "../Button.svelte";
   import SettingsPage from "./SettingsPage.svelte";
@@ -16,7 +16,7 @@
   /* Archived Managers, the last archived first. The row opens the Manager's page to read,
      and its buttons stand above that link. */
   const archived = createQuery(() => queries.archivedManagers());
-  const retire = managerRetirement();
+  const deleteManager = managerDeletion();
   let restoring = $state<string | null>(null);
   let failure = $state<{ id: string; message: string } | null>(null);
 
@@ -34,10 +34,10 @@
     <SettingsSection first>
       {#each archived.data?.managers ?? [] as item (item.id)}
         <SettingsRow label={item.title} rowId={`archived:${item.id}`} openHref={workspaceAddress({ kind: "manager", id: item.id })} leadSize="avatar"
-          description={archivedText(item.archived_at ?? 0, item.ticket_needs?.done ?? 0)} error={failure?.id === item.id ? failure.message : null}>
+          description={archivedText(item.archived_at ?? 0, Object.values(item.ticket_needs ?? {}).reduce((sum, count) => sum + count, 0))} error={failure?.id === item.id ? failure.message : null}>
           {#snippet lead()}<FeltAvatar owner={{ kind: "manager", id: item.id }} size={32} role="settled" />{/snippet}
           {#snippet actions()}
-            <Button variant="ghost" disabled={restoring === item.id} aria-label={`Delete ${linkLabels(item.title)}`} onclick={() => retire("delete", item.id)}>Delete…</Button>
+            <Button variant="ghost" disabled={restoring === item.id} aria-label={`Delete ${linkLabels(item.title)}`} onclick={() => deleteManager(item.id)}>Delete…</Button>
             <Button disabled={restoring === item.id} aria-label={`Restore ${linkLabels(item.title)}`} onclick={() => void restore(item.id)}>Restore</Button>
           {/snippet}
         </SettingsRow>

@@ -123,27 +123,22 @@ import UniformTypeIdentifiers
         }
     }
 
-    /// One tap must never skip a Reviewer that this phone has not seen.
-    func testOneTapApprovalNeedsACompleteCurrentPlanWithNoLaterReviewer() async throws {
-        let (decision, api, item) = try await setupDecision()
+    /// Risk: one tap skips a later Reviewer in the plan, or the sheet opens with no planned review to mark.
+    func testOneTapApprovalNeedsAPlanWithNoLaterReviewer() async throws {
+        let (decision, _, _) = try await setupDecision()
         let manifest = try XCTUnwrap(decision.manifest)
         var ticket = try XCTUnwrap(decision.ticket)
-        XCTAssertTrue(decision.ticketIsCurrent)
         XCTAssertFalse(manifest.isFinalApproval(at: ticket.stage))
-        XCTAssertTrue(manifest.approvesInOneTap(ticket, isCurrent: true))
-        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: false))
+        XCTAssertTrue(manifest.approvesInOneTap(ticket))
 
         let plan = try XCTUnwrap(ticket.stageReviewers)
         ticket.stageReviewers = plan.merging(["needs_implementation": Principal(kind: "owner", id: "owner")]) { _, new in new }
-        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: true), "A later stage has a Reviewer")
+        XCTAssertFalse(manifest.approvesInOneTap(ticket), "A later stage has a Reviewer")
+        XCTAssertEqual(manifest.plannedReview(after: ticket)?.id, "needs_implementation")
         ticket.stageReviewers = plan.filter { $0.key == ticket.stage }
-        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: true), "A later stage is missing from the plan")
+        XCTAssertTrue(manifest.approvesInOneTap(ticket), "The server refuses a plan that misses a stage")
         ticket.stageReviewers = nil
-        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: true), "The plan did not load")
-
-        ReviewStub.state.failNextTicketRead()
-        await decision.load(item: item, api: api, resources: resources)
-        XCTAssertFalse(decision.ticketIsCurrent, "A read that failed leaves an older copy")
+        XCTAssertFalse(manifest.approvesInOneTap(ticket), "The plan did not load")
     }
 
     /// The home `7f7ffcd08`, before review plans.
@@ -160,7 +155,6 @@ import UniformTypeIdentifiers
         let decision = ReviewDecision(), exact = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
             waitingSince: item.waitingSince, proposalID: loaded.proposal?.proposalID)
         await decision.load(item: exact, api: api, resources: resources)
-        XCTAssertTrue(decision.ticketIsCurrent)
         return (decision, api, exact)
     }
 
@@ -185,7 +179,7 @@ import UniformTypeIdentifiers
             let (decision, api, _) = try await setupOlderHome(next: next, field: field, last: last)
             XCTAssertNil(decision.olderHome)
             let ticket = try XCTUnwrap(decision.ticket)
-            XCTAssertTrue(try XCTUnwrap(decision.manifest).approvesInOneTap(ticket, isCurrent: false), "There is nothing to choose")
+            XCTAssertTrue(try XCTUnwrap(decision.manifest).approvesInOneTap(ticket), "There is nothing to choose")
             decision.reviewerPressed = true
             XCTAssertEqual(decision.olderHome, "Update Regular Staff on your home first", "The Reviewer button gives the reason")
             decision.revisionDraft = "Merge it today"
@@ -269,34 +263,26 @@ import UniformTypeIdentifiers
         XCTAssertNotNil(try XCTUnwrap(decision.manifest).approvalOff(older))
     }
 
-    /// Risk: one tap approves with a plan that changed after the read, or a card that was read
-    /// early loses its one tap, or reads its Ticket again, when it opens.
-    func testOneTapFollowsTheSharedCopyAndAnOpeningCardReadsNothing() async throws {
+    /// Risk: a card that was read early reads its Ticket again when it opens, or keeps the plan from
+    /// before a change.
+    func testAnOpeningCardReadsNothingAndTakesAChangedPlan() async throws {
         let (decision, api, item) = try await setupDecision()
-        XCTAssertTrue(decision.planIsCurrent(resources))
         let bodies = ReviewStub.state.sharedTicketReads, reads = ReviewStub.state.scopeTicketReads.count
         await decision.load(item: item, api: api, resources: resources)
-        XCTAssertTrue(decision.planIsCurrent(resources))
         XCTAssertEqual(ReviewStub.state.sharedTicketReads, bodies, "The version did not move, so only the version was asked")
         XCTAssertEqual(ReviewStub.state.scopeTicketReads.count, reads)
 
         let copy = resources.handle(TicketResources.detail(item.ticketId))
-        let owner = ["kind": "owner", "id": "owner"], stage = try XCTUnwrap(decision.ticket?.stage)
-        ReviewStub.state.change(["stage_reviewers": [stage: owner, "needs_implementation": owner]])
+        let owner = Principal(kind: "owner", id: "owner"), stage = try XCTUnwrap(decision.ticket?.stage)
+        let answer = ["kind": owner.kind, "id": owner.id]
+        ReviewStub.state.change(["stage_reviewers": [stage: answer, "needs_implementation": answer]])
         copy.acquire(); defer { copy.release() }
         await copy.revalidate()
-        XCTAssertFalse(decision.planIsCurrent(resources), "The card still shows the plan from before the change")
         await decision.load(item: item, api: api, resources: resources)
-        XCTAssertTrue(decision.planIsCurrent(resources))
-
-        decision.ticketChanged()
-        XCTAssertFalse(decision.planIsCurrent(resources))
-        await decision.load(item: item, api: api, resources: resources)
-        XCTAssertTrue(decision.planIsCurrent(resources))
+        XCTAssertEqual(decision.ticket?.stageReviewers, [stage: owner, "needs_implementation": owner])
 
         ReviewStub.state.failNextTicketRead()
         await decision.load(item: item, api: api, resources: resources)
-        XCTAssertFalse(decision.planIsCurrent(resources), "A copy from this phone stays unproven")
         XCTAssertTrue(decision.ready)
     }
 
@@ -528,6 +514,57 @@ import UniformTypeIdentifiers
         XCTAssertEqual(try files(handedOff(2)), [])
     }
 
+    /// Risk: the line of an ended card names a decision on another proposal.
+    func testTheLineSaysWhoDecidedThisProposal() async throws {
+        let (decision, _, item) = try await setupDecision()
+        var ticket = try XCTUnwrap(decision.ticket)
+        let card = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title, waitingSince: item.waitingSince, proposalID: 5)
+        func line(_ verb: String, _ kind: String, _ label: String, id: Int = 5) -> String {
+            ticket.decision = .init(decision: verb, proposalId: id, actor: Principal(kind: kind, id: kind), actorLabel: label)
+            return ticket.howEnded(card)
+        }
+        XCTAssertEqual(line("approve", "owner", "You"), "You approved this on another device.")
+        XCTAssertEqual(line("send_back", "chief", "The Boss"), "The Boss sent this back.")
+        XCTAssertEqual(line("approve", "owner", "You", id: 7), ReviewNotice.notWaiting)
+    }
+
+    /// Risk: the Worker files again under a half-typed note, and the note stays with the old version.
+    func testANewVersionTakesTheNoteAndAnEndedCardLeavesItInTheMessageBox() async throws {
+        let (decision, api, _) = try await setupDecision()
+        let body = try XCTUnwrap(decision.proposal)
+        let ticketID = "refiled-\(UUID().uuidString)", server = LocalStore.server(api.baseURL), store = LocalStore.shared
+        func filed(_ at: Double, _ number: Int) -> TicketProposal {
+            TicketProposal(field: body.field, body: "Version \(number)", proposedBy: body.proposedBy, createdAt: at, proposalID: number)
+        }
+        func draftID(_ proposal: TicketProposal) -> String { DecisionGuidance.draftIdentity(ticketID: ticketID, proposal: proposal) + ":guidance" }
+        func open(_ proposal: TicketProposal) -> String? {
+            _ = DecisionGuidance.restoreNote(server: server, ticketID: ticketID, proposal: proposal)
+            return store.draft(server: server, id: draftID(proposal))
+        }
+        let old = filed(100, 1), new = filed(200, 2)
+        _ = open(old)
+        store.saveDraft("Half a no", server: server, id: draftID(old))
+        let map = ConversationSend.Piece(piece: "file", data: "TWFw", mediaType: "text/plain", fileName: "map.txt")
+        try store.put(server: server, kind: "attachments", id: draftID(old), data: JSONEncoder().encode([map]))
+        XCTAssertEqual(open(new), "Half a no")
+        XCTAssertEqual(store.draft(server: server, id: draftID(old)) ?? "", "", "One note, in one place")
+        XCTAssertEqual(open(new), "Half a no", "A second read keeps it")
+        // An older version that opens late takes nothing back.
+        XCTAssertEqual(open(old) ?? "", "")
+        XCTAssertEqual(open(new), "Half a no")
+
+        let note = ComposerDraft()
+        note.restore(owner: .ticket(ticketID), api: api, draftID: draftID(new))
+        let box = "conversation:" + ConversationOwner.ticket(ticketID).savedName
+        store.saveDraft("Already here", server: server, id: box)
+        note.moveToMessageBox(of: .ticket(ticketID))
+        XCTAssertEqual(store.draft(server: server, id: box), "Already here\n\nHalf a no")
+        let files = try XCTUnwrap(store.record(server: server, kind: "attachments", id: box))
+        XCTAssertEqual(try JSONDecoder().decode([ConversationSend.Piece].self, from: files.payload).map(\.fileName), ["map.txt"])
+        XCTAssertEqual(store.draft(server: server, id: draftID(new)) ?? "", "")
+        XCTAssertTrue(note.attachments.isEmpty)
+    }
+
     /// Risk: the reviewer changes while a photo or a video is in preparation. The photo is lost,
     /// or the decision goes out without the video, because the page forgets both.
     func testAPhotoAndAVideoInPreparationFollowTheirNoteToANewReviewer() async throws {
@@ -615,7 +652,7 @@ import UniformTypeIdentifiers
         let displayed = try XCTUnwrap(captured.guidance)
         XCTAssertEqual(displayed.text, note)
         let draftID = try XCTUnwrap(decision.revisionDraftID)
-        decision.revisionDraft = "A newer draft behind the approval sheet"
+        decision.revisionDraft = "A newer draft after the tap"
         let accepted = await decision.approve(captured, api: api)
         XCTAssertTrue(accepted)
         await settle(api)
@@ -626,9 +663,47 @@ import UniformTypeIdentifiers
         let plan = try XCTUnwrap(command.expectedStageReviewers)
         XCTAssertEqual(plan, captured.ticket.stageReviewers)
         XCTAssertTrue(plan.keys.contains("needs_implementation"))
-        XCTAssertEqual(command.message, displayed.text, "Only text shown by the approval sheet enters the request")
-        XCTAssertEqual(LocalStore.shared.draft(server: displayed.server, id: draftID), "A newer draft behind the approval sheet")
+        XCTAssertEqual(command.message, displayed.text, "Only the note at the tap enters the request")
+        XCTAssertEqual(LocalStore.shared.draft(server: displayed.server, id: draftID), "A newer draft after the tap")
         XCTAssertTrue(ReviewStub.state.writes.isEmpty, "Approval notes never use a separate chat send")
+    }
+
+    /// Risk: answers from the HTML of a proposal do not go with the decision, or the sent note stays in the box.
+    func testAnswersGoUnderTheNoteAndTheNoteStillClears() async throws {
+        let (decision, api, item) = try await setupDecision()
+        let server = LocalStore.server(api.baseURL)
+        let message = try XCTUnwrap(PageAnswers.Message(["first": true, "form": 1, "hidden": ["Poster"], "title": "Settings\n\nDelete it", "initial": [["Layout", [String]()] as [Any], ["Name", [""]] as [Any], ["Poster", ["7"]] as [Any]],
+            "fields": [["Layout", ["Cards"]] as [Any], ["Name", ["One\nTwo\u{202E}"]] as [Any], ["Poster", ["7"]] as [Any]]]))
+        let scope = AnswersScope(server: server, ticketID: item.ticketId, proposal: try XCTUnwrap(decision.proposal))
+        KeptAnswers.shared.hear(message, in: scope, page: "a", name: "a.html")
+        // The other tests use the same proposal.
+        defer { KeptAnswers.shared.hear(PageAnswers.Message(["form": 0, "hidden": [String](), "title": "", "initial": [[Any]](), "fields": [[Any]]()])!, in: scope, page: "a", name: "") }
+        decision.revisionDraft = "Go on"
+        let answers = KeptAnswers.shared.summary(scope)
+        XCTAssertEqual(answers.shown, "Answers in “Settings Delete it”:\n- Layout: Cards\n- Name: One\n  Two[U+202E]")
+        let draftID = try XCTUnwrap(decision.revisionDraftID)
+        let accepted = await decision.approve(try XCTUnwrap(decision.captureApproval(api: api)), api: api)
+        XCTAssertTrue(accepted)
+        await settle(api)
+        let command = try APIClient.decoder().decode(DecisionCommand.self, from: XCTUnwrap(ReviewStub.state.protectedWrites.first?.httpBody))
+        XCTAssertEqual(command.message, "Go on\n\n" + answers.text)
+        XCTAssertEqual(command.message, "Go on\n\nAnswers in “Settings Delete it”:\n- Layout: Cards\n- Name: One\n  Two\u{202E}")
+        XCTAssertEqual(LocalStore.shared.draft(server: server, id: draftID), "")
+    }
+
+    func testAPressKeepsTheWordsFromItsStart() {
+        let start = Date(timeIntervalSince1970: 0)
+        var press = PressedWords()
+        press.press(true, words: "A")
+        XCTAssertTrue(press.take(shown: "A", now: "A"))
+        press.press(true, words: "A")
+        XCTAssertFalse(press.take(shown: "B", now: "B"))
+        XCTAssertTrue(press.take(shown: "B", now: "B"))
+        XCTAssertFalse(press.take(shown: "B", now: "C"))
+        press.press(true, words: "A"); press.press(false, words: "B", at: start)
+        XCTAssertFalse(press.take(shown: "B", now: "B", at: start))
+        press.press(true, words: "A"); press.press(false, words: "A", at: start)
+        XCTAssertTrue(press.take(shown: "B", now: "B", at: start.addingTimeInterval(5)))
     }
 
     func testApprovalReceiptKeepsANewerVersionWithTheSameWordsAndFiles() async throws {
@@ -789,7 +864,7 @@ import UniformTypeIdentifiers
         XCTAssertNil(work.proposal); XCTAssertNil(work.approval); XCTAssertNil(work.guidance)
         XCTAssertEqual(work.ticketTitle, decision.ticket?.title)
         XCTAssertEqual(work.proposalFieldLabel, "Proposal")
-        XCTAssertEqual(work.note, "Not sent · the visible proposal changed; read it again before sending it back")
+        XCTAssertEqual(work.note, "Not sent. The visible proposal changed; read it again before sending it back")
         let proposal = try XCTUnwrap(decision.proposal)
         let server = LocalStore.server(api.baseURL)
         for (id, ticketID, field, proposalID, created, state) in [
@@ -884,12 +959,12 @@ import UniformTypeIdentifiers
         func decide(_ id: String, _ version: Int, _ state: PendingWork.State = .waiting) throws {
             try Outbox.shared.save(PendingWork(id: id, created: .now, kind: .sendBack, ticketID: item.ticketId,
                 proposal: proposal(version), guidance: note(version), draftID: box(version)), server: server)
-            if state != .waiting { try LocalStore.shared.outgoing.settle(server: server, id: id, state: state, note: "Not sent · the visible proposal changed") }
+            if state != .waiting { try LocalStore.shared.outgoing.settle(server: server, id: id, state: state, note: "Not sent. The visible proposal changed") }
         }
         func update(_ cards: [ReviewItem]) {
             savedWork.refresh(server)
             session.update(review: ReviewResponse(items: cards, current: true), store: store,
-                           savedWork: savedWork, session: 1, connected: false)
+                           savedWork: savedWork, connected: false)
         }
         var reason: String? { session.shown.flatMap { session.returnedDecision($0.id)?.text } }
     }
@@ -906,7 +981,7 @@ import UniformTypeIdentifiers
         let review = try await refusedNote()
         try review.decide("old", 1)
         review.update([review.card(2)]); review.session.startPass(.new)
-        try LocalStore.shared.outgoing.settle(server: review.server, id: "old", state: .failed, note: "Not sent · changed")
+        try LocalStore.shared.outgoing.settle(server: review.server, id: "old", state: .failed, note: "Not sent. Changed")
         review.update([review.card(2)])
         XCTAssertEqual(review.session.shown?.id, review.card(2).id)
         XCTAssertNil(review.reason, "Nothing changes under the reader")
@@ -1082,7 +1157,7 @@ import UniformTypeIdentifiers
         let savedWork = ReviewSavedWork(), session = ReviewSession()
         func update() {
             savedWork.refresh(server)
-            session.update(review: ReviewResponse(items: [card], current: true), store: store, savedWork: savedWork, session: 1, connected: true)
+            session.update(review: ReviewResponse(items: [card], current: true), store: store, savedWork: savedWork, connected: true)
         }
         update(); session.startPass(.new)
         let decision = session.decisions.decision(for: card)
@@ -1128,7 +1203,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(ReviewStub.state.protectedWrites.count, 1)
         let saved = try XCTUnwrap(Outbox(store: LocalStore(url: url)).entries(server).first)
         XCTAssertEqual(saved.state, .failed)
-        XCTAssertEqual(saved.note, "Not sent · the visible proposal changed; read it again before sending it back")
+        XCTAssertEqual(saved.note, "Not sent. The visible proposal changed; read it again before sending it back")
         XCTAssertEqual(saved.protectedDecisionBody, body)
         XCTAssertNil(saved.guidance)
         XCTAssertEqual(ReviewStub.state.protectedRequests.map(\.httpMethod), ["GET", "POST"])
@@ -1408,7 +1483,6 @@ import UniformTypeIdentifiers
         let (decision, api, item) = try await setupDecision()
         ReviewStub.state.failNextTicketRead()
         await decision.load(item: item, api: api, resources: resources, reading: .now)
-        XCTAssertFalse(decision.ticketIsCurrent)
         let next = ReviewDecision()
         ReviewStub.state.failNextTicketRead()
         await next.load(item: item, api: api, resources: resources)
@@ -1429,7 +1503,6 @@ import UniformTypeIdentifiers
         ReviewStub.state.change(["recap": "After the connection"])
         await decision.load(item: item, api: api, resources: resources, reading: .now)
         XCTAssertEqual(decision.ticket?.recap, "After the connection")
-        XCTAssertTrue(decision.ticketIsCurrent)
     }
 
     /// Risk: the shared copy stays old, so the User approves a proposal that changed, and after
@@ -1446,7 +1519,7 @@ import UniformTypeIdentifiers
         let savedWork = ReviewSavedWork(), session = ReviewSession()
         func update(_ queue: [ReviewItem]) {
             savedWork.refresh(server)
-            session.update(review: ReviewResponse(items: queue, current: true), store: store, savedWork: savedWork, session: 1, connected: false)
+            session.update(review: ReviewResponse(items: queue, current: true), store: store, savedWork: savedWork, connected: false)
         }
         update([card]); session.startPass(.new)
         let decision = session.decisions.decision(for: card)
@@ -1496,7 +1569,7 @@ import UniformTypeIdentifiers
         let savedWork = ReviewSavedWork(), session = ReviewSession()
         func update() {
             savedWork.refresh(server)
-            session.update(review: ReviewResponse(items: [card], current: true), store: store, savedWork: savedWork, session: 1, connected: false)
+            session.update(review: ReviewResponse(items: [card], current: true), store: store, savedWork: savedWork, connected: false)
         }
         ReviewStub.state.change(["workflow": ownWorkflow(stage: try XCTUnwrap(loaded.ticket?.stage), field: item.field)])
         update(); session.startPass(.new)
@@ -1581,6 +1654,13 @@ import UniformTypeIdentifiers
         decision.refreshVoiceDraft()
         XCTAssertEqual(decision.revisionDraft, "For Rosa: New words Recovered recording")
         XCTAssertEqual(store.draft(server: server, id: id), decision.revisionDraft)
+    }
+}
+
+private extension ReviewDecision {
+    func sendBack(api: APIClient, message: String) async -> Bool {
+        guard let captured = captureSendBack(api: api, message: message) else { return false }
+        return await sendBack(captured, api: api)
     }
 }
 

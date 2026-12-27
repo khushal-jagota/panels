@@ -47,7 +47,7 @@
       {@const idle = actionInFlight === null}
       {@const actionable = heldPromptId !== null}
       <li class="chat-qrow" data-conversation-held-row={message.messageId} data-open={openLine === message.messageId || undefined}>
-        {#snippet words()}{#if from}<span class="chat-qrow-from">{from}{" · "}</span>{/if}{queuedMessageLabel(message.content)}{#if isHeldAfterStop(message)}<span class="chat-qrow-state">{" · On hold"}</span>{/if}{/snippet}
+        {#snippet words()}{#if from}<span class="chat-qrow-from">{from}:</span>{" "}{/if}{queuedMessageLabel(message.content)}{#if isHeldAfterStop(message)}{" "}<span class="chat-qrow-state">(on hold)</span>{/if}{/snippet}
         {#if actionable}
           <button type="button" class="chat-qrow-txt" aria-expanded={openLine === message.messageId}
             onclick={() => (openLine = openLine === message.messageId ? null : message.messageId)}>{@render words()}</button>
@@ -55,13 +55,14 @@
           <span class="chat-qrow-txt">{@render words()}</span>
         {/if}
         {#if heldPromptId !== null}
+          {@const canSteer = actions.canSteer() && !(message.fate.kind === "held" && message.fate.selectionChange)}
           {@const promote = (mode: "send_now" | "steer") => act(message.messageId, () => actions.promote(heldPromptId, mode))}
           {@const discard = () => act(message.messageId, () => actions.discard(heldPromptId))}
           {@const edit = actions.canEditHeld() ? () => act(message.messageId, () => actions.editHeld(message)) : undefined}
-          <QueuedMessageActions contextOnly disabled={!idle} {heldPromptId} showSteer={actions.canSteer()} running={actions.running()}
+          <QueuedMessageActions contextOnly disabled={!idle} {heldPromptId} showSteer={canSteer} running={actions.running()}
             onPromote={promote} onDiscard={discard} onEdit={edit} />
           <span class="chat-qrow-acts">
-          {#if actions.canSteer()}
+          {#if canSteer}
             <button type="button" class="chat-qrow-act" data-conversation-held-promote="steer" data-held-prompt-id={heldPromptId}
               title="Put this into the turn that is already running" disabled={!idle || !actions.running()}
               onclick={() => void promote("steer")}>Steer</button>

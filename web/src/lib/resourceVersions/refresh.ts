@@ -1,7 +1,12 @@
+import { writable, type Readable } from 'svelte/store';
 import { queryClient } from '../queryClient';
 import { createResourceCoordinator } from './coordinator';
 
-const resources = createResourceCoordinator(queryClient);
+const going = writable(false);
+/** A revision check waits for the server's answer. */
+export const revisionCheckGoing: Readable<boolean> = going;
+
+const resources = createResourceCoordinator(queryClient, going.set);
 
 export function refreshScreen(): Promise<void> {
   return resources.refresh();

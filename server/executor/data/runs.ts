@@ -1,8 +1,13 @@
 import { counter } from '../logic/counters.ts';
 import { BackendSpawnFailed, RetainedBackendRun } from '../../conversation/backends/contracts.ts';
-import type { ChildReference } from '../../conversation/backends/contracts.ts';
+import type {
+  ChildReference,
+  RetainedRunSelection,
+} from '../../conversation/backends/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { reviewedStage } from '../../shared/agentReviewer.ts';
+import { account_for_start } from '../../agent_accounts/index.ts';
 import { machine_unavailable_reason } from '../../tickets/locale_configuration.ts';
 import { current_incarnation, require_incarnation_owner } from '../home_presence_store.ts';
 import { ExecutorValidationError, decode_json } from '../protocol.ts';
@@ -15,8 +20,14 @@ import {
 } from './child_custody.ts';
 
 export interface ChildOwner {
-  readonly kind: 'ticket' | 'chief' | 'manager' | 'conversation';
+  readonly kind: 'ticket' | 'chief' | 'manager' | 'reviewer' | 'conversation';
   readonly id: string;
+}
+
+/** The Ticket whose folder this child works in: its Worker, or an agent that reviews it. */
+export function workspace_ticket(owner: ChildOwner): string | null {
+  if (owner.kind === 'reviewer') return reviewedStage(owner.id).ticket_id;
+  return owner.kind === 'ticket' ? owner.id : null;
 }
 
 export class ExecutorStore {
@@ -26,7 +37,15 @@ export class ExecutorStore {
     this.database = database;
     this.machine_id = machine_id;
   }
-  retained_runs(): readonly RetainedBackendRun[] {
+  retained_runs(selection?: RetainedRunSelection): readonly RetainedBackendRun[] {
+    const parameters = [this.machine_id];
+    let filter = '';
+    if (selection === 'open') {
+      filter = " AND r.stop_state<>'closed' AND r.stop_state<>'stopping'";
+    } else if (selection) {
+      filter = ' AND r.conversation_id=?';
+      parameters.push(selection.conversation_id);
+    }
     return this.database.read((sql) =>
       sql
         .all<{
@@ -38,8 +57,8 @@ export class ExecutorStore {
           stop_state: string;
           current_incarnation: string | null;
         }>(
-          'SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,r.delivery_uncertain,r.stop_state,p.executor_incarnation AS current_incarnation FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id WHERE r.machine_id=? ORDER BY r.rowid',
-          [this.machine_id],
+          `SELECT r.executor_incarnation,r.child_id,r.conversation_id,CAST(r.turn_number AS TEXT) AS turn_number,r.delivery_uncertain,r.stop_state,p.executor_incarnation AS current_incarnation FROM machine_runs AS r LEFT JOIN machine_presence AS p ON p.machine_id=r.machine_id WHERE r.machine_id=?${filter} ORDER BY r.rowid`,
+          parameters,
         )
         .map((row) => {
           const pending = sql.get<{ command_json: string; never_taken: number }>(
@@ -118,6 +137,13 @@ export class ExecutorStore {
           throw new PlannerError('validation', 'Child assignment identity conflicts');
         return;
       }
+      // The account can go after the check of the start and before this write.
+      const named = tx.get<{ program: string; account_id: string }>(
+        'SELECT backend_key AS program,account_id FROM conversations WHERE conversation_id=? AND account_id IS NOT NULL',
+        [child.conversation_id],
+      );
+      const account = named && account_for_start(tx, named);
+      if (account && 'refusal' in account) throw new BackendSpawnFailed(account.refusal);
       const retained = tx.get<{ stop_state: string }>(
         'SELECT stop_state FROM machine_runs WHERE conversation_id=?',
         [child.conversation_id],

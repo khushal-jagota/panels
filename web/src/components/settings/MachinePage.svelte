@@ -12,6 +12,7 @@
   import { mutateJsonAndWaitForScreen } from "../../lib/mutate";
   import { settingsHref } from "../../lib/settings/address";
   import { machineRemovalText } from "../../lib/machines/logic/removal";
+  import { worksAloneText } from "../../lib/machines/logic/worksAlone";
   import { ageText } from "../../lib/age";
   import { onDeviceClock } from "../../lib/serverClock";
   import { errorMessage } from "../../lib/ui";
@@ -73,7 +74,7 @@
     finally { sending = false; }
   }
   const workHref = (work: MachineWork) => work.kind === "schedule" ? settingsHref("schedules") : workspaceAddress(work.kind === "chief" ? { kind: "chief" } : { kind: work.kind, id: work.id });
-  const workKind = (work: MachineWork) => [work.kind === "ticket" ? "Worker" : work.kind === "manager" ? "Manager" : work.kind === "schedule" ? "Schedule" : CHIEF_LABEL, work.note].filter(Boolean).join(" · ");
+  const workKind = (work: MachineWork) => [work.kind === "ticket" ? "Task" : work.kind === "manager" ? "Manager" : work.kind === "schedule" ? "Schedule" : CHIEF_LABEL, work.note].filter(Boolean).join(", ");
 </script>
 
 <SettingsPage title={machine?.name ?? "Machine"} parent={{ label: "Machines", href: settingsHref("machines") }}>
@@ -82,7 +83,7 @@
       <SettingsSection first>
         <SettingsRow label="System" value={{ text: machine.platform === "darwin" ? "Mac" : "Linux" }} rowId="machine:system" />
         <SettingsRow label="Status" value={{ text: !machine.joined ? "Did not join yet" : machine.available ? "Available" : "Away" }} rowId="machine:status" />
-        {#if machine.joined}<SettingsRow label="Last seen" value={{ text: lastSeen }} rowId="machine:last-seen" />{/if}
+        {#if machine.joined}<SettingsRow label="Last seen" value={{ text: lastSeen }} description={machine.works_alone ? worksAloneText(machine.works_alone) : undefined} rowId="machine:last-seen" />{/if}
       </SettingsSection>
       {#if mode === "remove" && machine.work.length}
         <SettingsSection title="Move these first">

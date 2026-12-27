@@ -7,7 +7,12 @@ import {
   readStoppedDatabaseFile,
   verifyDatabaseIntegrity,
 } from '../../core/database/index.ts';
+import { memory_backup } from '../../memory/backup.ts';
 import { parseIsoDatetime } from '../../core/clock.ts';
+import {
+  CONNECTIONS_DATABASE_FILE,
+  CONNECTIONS_DIRECTORY,
+} from '../../connections/configuration.ts';
 import {
   alarm_backup_integrity_failure,
   alarm_update_snapshot_failure,
@@ -52,6 +57,8 @@ export async function managed_file_roots(
     files: join(parent, 'files'),
     'worker-settings': join(parent, 'worker-settings'),
     skills: join(parent, 'skills'),
+    connections: join(parent, CONNECTIONS_DIRECTORY),
+    memory: memory_backup(databasePath).folder,
   };
 }
 
@@ -64,13 +71,24 @@ export async function copy_managed_tree(source: string, destination: string): Pr
   });
 }
 
+/** Without a new copy, the backup of the home goes on with the last one. */
+async function refresh_memory(source: string): Promise<void> {
+  try {
+    await memory_backup(source).refresh();
+  } catch (error) {
+    console.error('The backup has an older copy of the memory', error);
+  }
+}
+
 async function capture_managed_files(
   source: string,
   destination: string,
 ): Promise<ManagedFilesEvidence | undefined> {
   const roots = await managed_file_roots(source);
-  const present: string[] = [];
-  for (const name of ['worker-settings', 'skills'] as const) {
+  await refresh_memory(source);
+  const logins = join(dirname(await resolved_path(source)), CONNECTIONS_DATABASE_FILE);
+  const present: Exclude<ManagedRootName, 'files'>[] = [];
+  for (const name of ['worker-settings', 'skills', 'memory'] as const) {
     try {
       await fs.stat(roots[name]);
       present.push(name);
@@ -83,12 +101,20 @@ async function capture_managed_files(
         throw error;
     }
   }
+  if (await is_file(logins)) present.push('connections');
   if (!present.length) return undefined;
   await fs.mkdir(destination, { recursive: true });
   const manifest: ManagedFilesManifest = {};
-  for (const name of present as Exclude<ManagedRootName, 'files'>[]) {
+  for (const name of present) {
     const target = join(destination, name);
-    await copy_managed_tree(roots[name], target);
+    if (name === 'connections') {
+      // The connector can write during the copy. The key is left out, so these logins stay sealed.
+      await fs.mkdir(target);
+      await onlineBackup(logins, join(target, basename(logins)));
+    } else {
+      const copy = () => copy_managed_tree(roots[name], target);
+      await (name === 'memory' ? memory_backup(source).read(copy) : copy());
+    }
     manifest[name] = await relative_manifest(target);
   }
   const bytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
@@ -107,6 +133,8 @@ export async function stage_database_copy(
   const root = await resolved_path(backupDirectory);
   if (!(await is_file(source))) throw new Error(source);
   await fs.mkdir(root, { recursive: true });
+  // The update stops the memory before it takes its snapshot.
+  await refresh_memory(source);
   const temporary = await fs.mkdtemp(join(root, STAGED_PREFIX));
   try {
     const image = join(temporary, 'database.sqlite');

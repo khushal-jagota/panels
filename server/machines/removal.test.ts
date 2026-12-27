@@ -1,10 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   statSync,
@@ -27,6 +28,8 @@ import type { Message } from '../conversation/runtime/contracts.ts';
 import { RecipientDeliveryStale } from '../message_delivery/contracts.ts';
 import { begin_message_attempt } from '../message_delivery/data/messages.ts';
 import { PromptDeliveryQueued } from '../conversation/contracts.ts';
+import { add_first_accounts } from '../agent_accounts/index.ts';
+import { list_removal_notices } from '../agent_accounts/removal_notices.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { issue_launch_token } from '../agent_identity/data.ts';
@@ -37,7 +40,17 @@ import { ExecutorPaths } from '../executor/machine/configuration.ts';
 import { KeptWorkSearch } from '../executor/machine/removal/kept_work.ts';
 import { server_install_root } from '../executor/machine/server_move/logic.ts';
 import { order_removal, removal_order } from '../executor/machine/removal/order.ts';
-import { remove_once, server_confirms_removal } from '../executor/machine/removal/run.ts';
+import { copy_folder, store_folder } from '../connections/replica/saved.ts';
+import { COPY_MARKER } from '../skills/native_publication.ts';
+import {
+  remove_once,
+  server_confirms_removal,
+  type RemovalState,
+} from '../executor/machine/removal/run.ts';
+import {
+  comeback_line,
+  crontab_with,
+} from '../executor/machine/runtime/service_manager_comeback.ts';
 import { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import { MachineLeaseLoop, MachinePresence } from '../executor/machine/transport/presence.ts';
 import { HomeExecutorRegistry } from '../executor/registry.ts';
@@ -182,8 +195,15 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
     .toString()
     .trim();
   database.write((tx) => {
-    tx.run("UPDATE projects SET repository_url=? WHERE id='project_vylo'", [origin]);
+    tx.run(
+      "INSERT INTO project_repositories(id,project_id,name,repository_url,ticket_use,created_at) VALUES('shop','project_vylo','shop',?,'main',0)",
+      [origin],
+    );
     tx.run("UPDATE tickets SET project_id='project_vylo' WHERE id=?", [ticket.id]);
+    tx.run(
+      "INSERT INTO ticket_repositories(ticket_id,name,repository_url,created_at) VALUES(?,'shop-server',?,0)",
+      [ticket.id, origin],
+    );
     tx.run('INSERT INTO ticket_workspace_conversations VALUES(?,?,?,?)', [
       old,
       ticket.id,
@@ -284,6 +304,14 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   s.lease(Number.MAX_SAFE_INTEGER);
   await expect(s.removals.gone(machine_id, HOME_MACHINE_ID)).rejects.toThrow('answers again');
   s.lease(0);
+  const logins = [{ service_name: 'Fictional Notes', account_name: 'Studio' }];
+  database.write((tx) =>
+    tx.run(
+      "INSERT INTO connection_copies(machine_id,account_id,service_name,account_name,sent_at) VALUES(?,'a_1','Fictional Notes','Studio',1)",
+      [machine_id],
+    ),
+  );
+  expect(s.removals.view(machine_id)).toMatchObject({ logins });
 
   // A failure after the write must not hold the work back.
   vi.spyOn(system, 'leave_removed_machine').mockRejectedValueOnce(new Error('no answer'));
@@ -291,6 +319,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   expect(operation!.items).toHaveLength(4);
   expect(operation!.items.filter(({ owner }) => owner.kind === 'chief')).toHaveLength(1);
   expect(s.listed()).not.toContain('Studio Mac');
+  expect(database.read(removed_machines_with_work)).toMatchObject([{ count: 0, logins }]);
   expect(read(database, ticket.id)).toMatchObject({
     machine_id: HOME_MACHINE_ID,
     conversation_id: null,
@@ -299,8 +328,13 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
     expect(
       sql.get('SELECT published_branch,published_revision FROM tickets WHERE id=?', [ticket.id]),
     ).toEqual({ published_branch, published_revision });
+    expect(sql.get('SELECT published_branch,published_revision FROM ticket_repositories')).toEqual({
+      published_branch,
+      published_revision,
+    });
     const { move_note } = awaited_ticket_files(sql, ticket.id)!;
     expect(move_note).toContain(`ticket/${ticket.id}-second, ${published_branch}`);
+    expect(move_note).toContain(`checkout of shop-server starts from branch ${published_branch}`);
     expect(move_note).not.toContain('0-other');
     expect(
       sql.get(
@@ -395,6 +429,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   const before = row();
   const seal = vi.fn();
   const loop = new MachineLeaseLoop({
+    can_sleep: () => false,
     client,
     workspace_root: paths.ticket_folders,
     presence: new MachinePresence(identity(LOST)),
@@ -461,11 +496,29 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   mkdirSync(skills, { recursive: true });
   symlinkSync(join(paths.skills, 'x'), join(skills, 'ours'));
   writeFileSync(join(skills, 'mine'), 'the person made it');
+  for (const [name, source] of [
+    ['x', join(paths.skills, 'x')],
+    ['y', '/another/machine/skills/y'],
+  ] as const) {
+    mkdirSync(join(skills, name));
+    writeFileSync(join(skills, name, COPY_MARKER), source);
+  }
   const programs = join(home, '.local/bin');
   mkdirSync(programs, { recursive: true });
   writeFileSync(join(programs, 'systemctl'), `#!/bin/sh\necho "$@" >> ${home}/systemctl.log\n`, {
     mode: 0o755,
   });
+  // Only fakes and these tools, so that no case can sign out the login of the person who runs it.
+  const machine_path = join(home, 'machine-path');
+  mkdirSync(machine_path);
+  for (const tool of ['git', 'rm'])
+    symlinkSync(
+      process.env
+        .PATH!.split(':')
+        .map((folder) => join(folder, tool))
+        .find((path) => existsSync(path))!,
+      join(machine_path, tool),
+    );
   const start_file = join(home, '.config/systemd/user/ours.service');
   mkdirSync(dirname(start_file), { recursive: true });
   writeFileSync(start_file, `[Service]\nEnvironment="PLAN_EXECUTOR_ROOT=${paths.root}"\n`);
@@ -473,18 +526,92 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   const scratch = (name: string) => join(home, '.pw', name);
   for (const name of [`${ticket.id}-0a1b2c`, 't_zzzzzzzz-0a1b2c'])
     mkdirSync(scratch(name), { recursive: true });
-  const remove = () =>
+  const remove = (state: RemovalState = {}) =>
     remove_once(
       {
         paths,
         executor_id: machine_id,
         revision: 'b'.repeat(40),
         panels_server_url: socket,
-        environment: { PATH: `${programs}:${process.env.PATH}`, HOME: home },
+        environment: { PATH: `${programs}:${machine_path}`, HOME: home },
       },
       new AbortController().signal,
+      state,
     );
+  // An added account signs out before its folder goes. The first account stays signed in.
+  const login = join(paths.root, 'agent-accounts/claude/acc_work');
+  const login_file = join(login, '.credentials.json');
+  /** Another login, so how the one before it ended says nothing. */
+  const sign_in = () => {
+    rmSync(join(paths.root, 'removed-agent-accounts'), { recursive: true, force: true });
+    mkdirSync(login, { recursive: true });
+    writeFileSync(login_file, '{"claudeAiOauth":{"refreshToken":"invented"}}');
+  };
+  sign_in();
+  const repository = join(home, 'repository');
+  git(home, 'clone', origin, repository);
+  const claude = (exit: number, then = ':') =>
+    writeFileSync(
+      join(programs, 'claude'),
+      `#!/bin/sh
+[ "$1" = --version ] && echo "99.0.0 (Claude Code)" && exit 0
+[ "$2" = status ] && [ ! -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] && echo '{"loggedIn": false}' && exit 1
+[ "$2" = logout ] && [ -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] && echo "$CLAUDE_CONFIG_DIR" >> ${home}/sign-outs.log && ${then} && exit ${exit}
+exit 1
+`,
+      { mode: 0o755 },
+    );
+  // The fake program is in the temporary home, so the real process code can run it.
+  vi.stubEnv('VITEST', undefined);
+  cleanups.push(() => vi.unstubAllEnvs());
+  // The person hears of unsaved work in the first look, and the added account leaves meanwhile. A
+  // sign-out that fails holds only its own login, for one hour.
+  claude(1);
+  const state: RemovalState = {};
+  for (let tries = 1; tries <= 6; tries++) {
+    expect(await remove(state), `try ${tries}`).toBe('kept');
+    expect(existsSync(login_file), `try ${tries}`).toBe(tries < 6);
+    expect(database.read(removed_machines_with_work), `try ${tries}`).toMatchObject([
+      {
+        count: 1,
+        kept: [{ reason: expect.stringContaining('commits that are not pushed') }],
+        erase_error: tries < 6 ? expect.stringContaining('The sign-out failed') : null,
+      },
+    ]);
+    // Another look before ten minutes makes no try, because each one counts for the hour.
+    if (tries === 1) expect(await remove(state)).toBe('kept');
+    state.added_accounts = { ...state.added_accounts!, next_try: 0 };
+  }
+  const sign_outs = join(home, 'sign-outs.log');
+  expect(readFileSync(sign_outs, 'utf8')).toBe(`${login}\n`.repeat(6));
+  // Unsaved work in the login folder stays too, without the login.
+  const work_folder = join(login, 'projects/unsaved');
+  sign_in();
+  git(repository, 'worktree', 'add', '--detach', work_folder, 'origin/HEAD');
+  writeFileSync(join(work_folder, 'idea.txt'), 'only here');
+  claude(0);
+  for (const look of ['first', 'after a restart, without the program']) {
+    if (look !== 'first') rmSync(join(programs, 'claude'));
+    expect(await remove(), look).toBe('kept');
+    expect(readdirSync(login), look).toEqual(['projects']);
+    expect(database.read(removed_machines_with_work), look).toMatchObject([
+      { count: 2, erase_error: null },
+    ]);
+  }
+  expect(database.read(removed_machines_with_work)[0]!.kept).toContainEqual(
+    expect.objectContaining({ path: work_folder, reason: 'changes that are not committed' }),
+  );
+  rmSync(join(work_folder, 'idea.txt'));
+  claude(0);
+  // Risk: a machine that keeps work keeps the logins too, and the home says that it has none.
+  const copy = copy_folder(paths.root);
+  const copied = [join(copy, 'key'), join(store_folder(copy), 'connect.sqlite')];
+  for (const path of copied) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'an invented login');
+  }
   expect(await remove()).toBe('kept');
+  expect(copied.filter((path) => existsSync(path))).toEqual([]);
   expect(existsSync(checkout)).toBe(true);
   expect(database.read(removed_machines_with_work)).toMatchObject([
     {
@@ -495,11 +622,110 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
       ],
     },
   ]);
+  expect(existsSync(login)).toBe(false);
   git(checkout, 'push', 'origin', 'HEAD');
+  // The restart made no second sign-out.
+  expect(readFileSync(sign_outs, 'utf8')).toBe(`${login}\n`.repeat(7));
+  rmSync(sign_outs);
+  sign_in();
+  // A link in the path can lead to the login of the person, so no sign-out may follow it.
+  const person_login = join(home, 'of-the-person');
+  for (const step of [
+    'agent-accounts',
+    'agent-accounts/claude',
+    'agent-accounts/claude/acc_work',
+  ]) {
+    const from = join(paths.root, step);
+    renameSync(from, person_login);
+    symlinkSync(person_login, from);
+    expect(await remove(), step).toBe('failed');
+    expect(existsSync(join(home, 'sign-outs.log')), step).toBe(false);
+    expect(existsSync(join(login, '.credentials.json')), step).toBe(true);
+    expect(database.read(removed_machines_with_work)).toMatchObject([
+      { erase_error: expect.stringContaining('is not a folder') },
+    ]);
+    rmSync(from);
+    renameSync(person_login, from);
+  }
+  // The login file can be a link too. That account goes without a sign-out.
+  const own_login = join(home, 'own-login.json');
+  writeFileSync(own_login, 'of the person');
+  mkdirSync(join(paths.root, 'agent-accounts/claude/acc_linked'));
+  symlinkSync(own_login, join(paths.root, 'agent-accounts/claude/acc_linked/.credentials.json'));
+  // Codex ends each saved login at the provider, so only a login that nobody else has signs out.
+  const codex_login = (folder: string, token: string, other?: string) => {
+    mkdirSync(folder, { recursive: true });
+    const [login, saved] = [token, other].map((value) => ({ tokens: { refresh_token: value } }));
+    writeFileSync(
+      join(folder, 'auth.json'),
+      JSON.stringify(other === undefined ? login : { ...login, other_sessions: [saved] }),
+    );
+  };
+  codex_login(join(home, '.codex'), 'invented-person');
+  const added_codex = join(paths.root, 'agent-accounts/codex');
+  codex_login(join(added_codex, 'acc_copy'), 'invented-person');
+  codex_login(join(added_codex, 'acc_saved'), 'invented-saved', 'invented-person');
+  for (const twin of ['acc_twin', 'acc_twin_too'])
+    codex_login(join(added_codex, twin), 'invented-twin');
+  const own_codex = join(added_codex, 'acc_own');
+  codex_login(own_codex, 'invented-own');
+  writeFileSync(
+    join(programs, 'codex'),
+    `#!/bin/sh\n[ "$1" = logout ] && echo "$CODEX_HOME" >> ${home}/codex-sign-outs.log\necho 'Not logged in' >&2; exit 1\n`,
+    { mode: 0o755 },
+  );
+  claude(1);
+  expect(await remove()).toBe('failed');
+  expect(existsSync(join(login, '.credentials.json'))).toBe(true);
+  expect(database.read(removed_machines_with_work)).toMatchObject([
+    { erase_error: expect.stringContaining('The sign-out failed for an account of Claude.') },
+  ]);
+  // Risk: the provider was away, so its session stays open, and the person never hears of it. The
+  // program deleted its own login, and the last deletion of the machine takes the outcome.
+  database.write((tx) => {
+    add_first_accounts(tx, now);
+    tx.run(
+      "INSERT INTO agent_accounts(account_id,backend_key,owner_kind,owner_id,name,is_default,created_at) SELECT 'acc_work',backend_key,owner_kind,owner_id,'Work',0,created_at FROM agent_accounts WHERE account_id='claude'",
+    );
+  });
+  claude(1, 'rm -f "$CLAUDE_CONFIG_DIR/.credentials.json"');
+  // The folder of a conversation links to the home of the person, and can have a process.
+  const chat = join(paths.root, 'agent-chats/hermes_agent', ticket.id, 'conversation');
+  const shared = join(home, '.hermes/skills');
+  for (const folder of [chat, shared]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(shared, 'mine'), 'of the person');
+  symlinkSync(shared, join(chat, 'skills'));
+  // Only Linux shows the home of a process.
+  const env = { HERMES_HOME: chat };
+  const chat_process = spawn('/bin/sleep', ['600'], { env, stdio: 'ignore' });
+  cleanups.push(() => void chat_process.kill());
+  if (PLATFORM === 'linux')
+    writeFileSync(join(chat, 'gateway.pid'), JSON.stringify({ pid: chat_process.pid }));
   expect(await remove()).toBe('removed');
+  if (PLATFORM === 'linux') expect(chat_process.signalCode).toBe('SIGTERM');
+  expect(readFileSync(join(shared, 'mine'), 'utf8')).toBe('of the person');
+  expect(database.read(list_removal_notices)).toMatchObject([
+    {
+      account_name: 'Work',
+      machine_name: 'Studio Mac',
+      text: expect.stringContaining('did not sign it out'),
+    },
+  ]);
+  vi.unstubAllEnvs();
+  expect(readFileSync(join(home, 'sign-outs.log'), 'utf8')).toBe(`${login}\n${login}\n`);
+  const codex_calls = readFileSync(join(home, 'codex-sign-outs.log'), 'utf8').trim().split('\n');
+  // The first of the twins goes without a sign-out. Then nobody else has the login of the second.
+  const twins = ['acc_twin', 'acc_twin_too'].map((twin) => join(added_codex, twin));
+  expect(codex_calls.filter((folder) => folder !== own_codex)).toEqual([
+    expect.toSatisfy((folder: string) => twins.includes(folder)),
+  ]);
+  expect(codex_calls).toContain(own_codex);
+  expect(readFileSync(own_login, 'utf8')).toBe('of the person');
   expect(existsSync(paths.root)).toBe(false);
   expect(existsSync(join(skills, 'ours'))).toBe(false);
   expect(existsSync(join(skills, 'mine'))).toBe(true);
+  expect(existsSync(join(skills, 'x'))).toBe(false);
+  expect(existsSync(join(skills, 'y'))).toBe(true);
   expect(database.read(removed_machines_with_work)).toEqual([]);
 
   expect(existsSync(scratch(`${ticket.id}-0a1b2c`))).toBe(false);
@@ -578,6 +804,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
 // Risk: a wrong address erased an app before. A machine erases itself only for its own server.
 test('a machine erases itself only for its own server, not for a redirect, another server or an old one', async () => {
   await check_old_server_folders();
+  check_crontab_lines();
   const root = folder();
   const servers: Server[] = [];
   cleanups.push(() => servers.forEach((server) => server.close()));
@@ -646,6 +873,18 @@ function write_server_link(database: DatabaseSync, id: string, number: number, s
     .prepare('INSERT INTO server_link VALUES(1,?,?,?,?)')
     .run(id, number, state === 'moved' ? 'https://new.example' : null, state);
 }
+// Risk: a change of Regular Staff's own crontab line loses or breaks a line of the person.
+function check_crontab_lines() {
+  const user = { username: 'ada', uid: 1000 };
+  const units = ['com.panels.home.machine', '50%'].map((name) => `/home/ada/units/${name}.service`);
+  const own = '# my jobs\nMAILTO=""\n\n0 7 * * * date +\\%F';
+  const lines = units.map((unit) => comeback_line(unit, user));
+  const both = units.reduce((text, unit, index) => crontab_with(text, unit, lines[index]!), own);
+  expect(both).toBe([own, ...lines, ''].join('\n'));
+  expect(both).not.toMatch(/[^\\]%/);
+  expect(crontab_with(both, units[0]!, null)).toBe([own, lines[1], ''].join('\n'));
+  expect(crontab_with(own, units[0]!, null)).toBe(own);
+}
 // Risk: Remove deletes a server that did not move to the present home, or the only copy of a home.
 async function check_old_server_folders() {
   const own = { server_id: 'own', highest_move_number: 2, server_url: '/s' };
@@ -670,6 +909,7 @@ async function check_old_server_folders() {
       tickets: none,
       managers: none,
       departures: { has_departed: async () => false },
+      deleted_managers: async () => [],
       git: undefined,
       server: () => own,
     }).find(new AbortController().signal);
@@ -694,6 +934,7 @@ async function check_work_only_here() {
       tickets: none,
       managers: none,
       departures: { has_departed: async () => false },
+      deleted_managers: async () => ['m_gone'],
       git: undefined,
       server: () => ({ server_id: 'own', highest_move_number: 2, server_url: '/s' }),
     });
@@ -775,6 +1016,17 @@ async function check_work_only_here() {
     undo();
     expect(await reasons(), `${reason} is gone`).toEqual([]);
   }
+  // The notes of a deleted Manager hold nothing, but its code does.
+  const code = join(paths.managers, 'm_gone', 'code/site');
+  mkdirSync(join(code, '..'), { recursive: true });
+  writeFileSync(join(paths.managers, 'm_gone', 'NOTES.md'), 'x');
+  clone(code);
+  expect(await reasons()).toEqual([]);
+  writeFileSync(join(code, 'new.ts'), '');
+  expect(await reasons()).toEqual(['changes that are not committed']);
+  mkdirSync(join(paths.managers, 'm_lives'));
+  writeFileSync(join(paths.managers, 'm_lives', 'NOTES.md'), 'x');
+  expect(await reasons()).toHaveLength(2);
 }
 
 // Risk: Remove deletes the only copy of some work, or takes the home or a machine with open work.

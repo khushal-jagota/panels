@@ -3,7 +3,7 @@
   import { onDestroy } from "svelte";
   import { slide } from "svelte/transition";
   import { timingProgress } from "../lib/motion/timings";
-  import { railFocus, focusVisibleGroups, focusSlideMs } from "../lib/railFocus.svelte";
+  import { shownRailFocus, focusVisibleGroups, focusSlideMs } from "../lib/railFocus.svelte";
   import { createRailPreviewInput, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import WorkerRow from "./WorkerRow.svelte";
@@ -43,12 +43,12 @@
   onDestroy(() => { for (const controller of inputs.values()) controller.dispose(); });
 </script>
 
-{#each focusVisibleGroups(groups, railFocus.setting) as group (group.key)}
+{#each focusVisibleGroups(groups, shownRailFocus()) as group (group.key)}
   <div class="bucket" data-bucket-key={group.key}>
     {#each group.cards as ticket (ticket.id)}
       <div class="workspace-ticket-bucket" transition:rowSlide|global>
         <WorkerRow {ticket} class="worker-row" active={ticket.id === selectedTicketId}
-          data-ticket-id={ticket.id} data-terminal={ticket.terminal} data-machine-id={ticket.machine_id} data-locale={ticket.locale}
+          data-has-preview data-ticket-id={ticket.id} data-terminal={ticket.terminal} data-machine-id={ticket.machine_id} data-locale={ticket.locale}
           data-ticket-group={ticket.group} data-unread={ticket.conversation_signal?.message_for_owner === true} data-ticket-stage={ticket.stage} data-ticket-status={ticket.ticket_status} aria-current={ticket.id === selectedTicketId ? "page" : undefined} data-rail-motion={`row:${ticket.id}`}
           href={ticketHref(ticket.id)} draggable="false" onkeydown={spaceOpensRow}
           onclick={(event: MouseEvent) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input(ticket).click(event)) onTicket?.(ticket.id); }}

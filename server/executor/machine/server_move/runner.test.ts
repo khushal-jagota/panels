@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { IncomingMessage } from 'node:http';
 import { createServer, Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -15,11 +15,12 @@ import {
 import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type {
   ServerMoveInstallRequest,
   ServerMoveRemoveRequest,
 } from '../../../server_move/contracts.ts';
+import { probe_loopback_port } from '../../../core/http/loopback_port.ts';
 import type { MachineServerRecord } from '../../../server_link/contracts.ts';
 import { home_command_wrapper } from '../../../installation/logic/home.ts';
 import { FilesService } from '../files.ts';
@@ -29,6 +30,7 @@ import { executor_link_server_folders } from '../transport/executor_link.ts';
 import { CONNECTORS } from '../transport/http.ts';
 import { HttpSessions } from '../transport/sessions.ts';
 import type { HttpRequest, ReplyReader } from '../transport/contracts.ts';
+import { ServerMoveFailure } from './contracts.ts';
 import { MachineServerMove } from './runner.ts';
 
 /** Each case runs several whole moves, with real files, and the machine can be busy. */
@@ -46,6 +48,21 @@ type Route = (body: unknown) => Answer;
 const roots: string[] = [],
   workers: FilesService[] = [],
   runners: MachineServerMove[] = [];
+/**
+ * The port of a case that names none, free when the case starts. Linux and macOS give outgoing
+ * connections only ports from 32768 up, so none of them can take it during the case.
+ */
+let free_port: number;
+beforeEach(async () => {
+  for (;;) {
+    free_port = randomInt(20_000, 32_768);
+    const free = await probe_loopback_port(free_port).then(
+      () => true,
+      () => false,
+    );
+    if (free) return;
+  }
+});
 afterEach(async () => {
   for (const runner of runners.splice(0))
     await runner.stop({ deadline: performance.now() / 1000 + 5 });
@@ -68,6 +85,8 @@ function fixture(
     ended_at?: 'package' | 'pause';
     /** The first server of this machine works in this folder of the account. */
     own_server?: string;
+    /** This machine does not let the new server run after a logout. */
+    stops_at_logout?: boolean;
     left_out?: { count: number; names: string[] };
     /** A folder name that makes the account folder longer. */
     account?: string;
@@ -103,7 +122,7 @@ function fixture(
     move_id: MOVE,
     phase: 'copying',
     server_url: 'https://new.example',
-    port: options.port ?? 58_800,
+    port: options.port ?? free_port,
     server_id: 'server-1',
     move_number,
     package: {
@@ -254,6 +273,9 @@ function fixture(
     extract: async (_archive, destination) => {
       await mkdir(join(destination, 'server/installation'), { recursive: true });
     },
+    async stay_on() {
+      if (options.stops_at_logout) throw new ServerMoveFailure('It stops after a logout.');
+    },
     installer: async (_payload, request) => {
       installs.push(request);
       if (request.command === 'remove') {
@@ -400,6 +422,12 @@ test('an installed server or a busy port stops the move before any download; a p
   expect(occupied.installs).toEqual([]);
   expect(readFileSync(join(occupied.install_root, 'marker'), 'utf8')).toBe('another server');
   expect(existsSync(occupied.work)).toBe(false);
+
+  const logged_out = fixture({ stops_at_logout: true });
+  await run_move(logged_out);
+  expect(logged_out.reports).toEqual([{ state: 'failed', reason: 'It stops after a logout.' }]);
+  expect(logged_out.requests.filter((key) => /\/(package|files|pause)$/.test(key))).toEqual([]);
+  expect(existsSync(logged_out.work)).toBe(false);
 
   // Only a folder that this same server left is no refusal, also behind a free default folder.
   for (const [name, record] of [

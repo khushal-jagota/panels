@@ -172,6 +172,11 @@ async function facts_stay_with_their_agent_and_login() {
   expect(JSON.stringify(finished)).not.toMatch(/bad|CODE|private/);
 
   // Another machine of the same account does not bring it back, also while the levels load.
+  const current_key = {
+    machine_id: 'm',
+    backend_key: finished.backend_key,
+    account_id: finished.backend_key,
+  };
   const others = {
     all: () => [
       {
@@ -184,11 +189,15 @@ async function facts_stay_with_their_agent_and_login() {
     ],
   } as unknown as ReadSql;
   for (const model_read of ['pending', 'model_refused'] as const)
-    expect(models_of_account(others, 'm', { ...finished, ...account('a'), model_read })).toBe(
-      finished.available_models,
-    );
+    expect(
+      models_of_account(others, current_key, { ...finished, ...account('a'), model_read }),
+    ).toBe(finished.available_models);
   const clean = { ...finished, ...account('a'), model_read: undefined };
-  expect(models_of_account(others, 'm', clean).map((m) => m.model_id)).toEqual(['now', 'a', 'bad']);
+  expect(models_of_account(others, current_key, clean).map((m) => m.model_id)).toEqual([
+    'now',
+    'a',
+    'bad',
+  ]);
 
   // An empty read falls back to that list, and a sign-out does not.
   const empty = { ...before, available_models: [], models_complete: false, model_read: undefined };

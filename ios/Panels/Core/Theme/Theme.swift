@@ -6,14 +6,17 @@ extension PanelsTheme {
     static let surface = Color(dark: 0x151515, light: Paper.page)
     /// Focus mirrors the conversation tokens without changing Full's surfaces.
     enum Focus {
-        static let bubbleOwn = Color(dark: 0x2a55c9, light: 0x254fc3) // --cv-bubble-own
-        static let bubbleOwnInk = Color(hex: 0xffffff) // --cv-bubble-own-ink
-        static let queuedInk = Color(dark: 0xc6d3f6, light: 0x254fc3) // --cv-queued-ink
+        static let bubbleOwn = Color(dark: 0x3b3b3b, light: 0xe6e1d7) // --cv-bubble-own
+        static let bubbleOwnInk = Color(dark: 0xf2f2f2, light: 0x1b1812) // --cv-bubble-own-ink
+        /// Code in the User's bubble.
+        static let ownCodeSurface = PanelsTheme.lift.opacity(0.10)
         static let bubble = Color(dark: 0x242424, light: Paper.card) // --cv-bubble
         static let codeSurface = Color(dark: 0x1a1a1a, light: Paper.well) // --cv-code-surface
+        static let shadowNear = Color(dark: .clear, light: PanelsTheme.lift.opacity(0.10))
+        static let shadowFar = Color(dark: .clear, light: PanelsTheme.lift.opacity(0.08))
+        static let failureOutline = Item.failure
         static let radius: CGFloat = 18
         static let spinnerTrack = Item.ringTrack
-        static let pictureWidth: CGFloat = 220
         static let threadInset: CGFloat = 16
         static let bubbleInset: CGFloat = 13
         /// Measured before a reply is drawn, so both read these.
@@ -39,6 +42,8 @@ extension PanelsTheme {
     static let well = Color(dark: 0x090909, light: Paper.well)
     static let wellRadius: CGFloat = 22
     static let recessed = Color(dark: 0x111111, light: Paper.well)
+    /// The chosen part of a control on a recessed track.
+    static let selectedPart = Color(dark: 0x353535, light: Paper.card)
     static let track = Color(dark: 0x111111, light: Paper.control)
     static let strong = Color(dark: 0xf2f2f2, light: Paper.strong)
     static let text = Color(dark: 0xd8d8d8, light: Paper.text)
@@ -100,7 +105,6 @@ extension PanelsTheme {
         static let radius: CGFloat = 12
         static let innerRadius: CGFloat = 8
     }
-    static let inlineArtifactMediaHeight: CGFloat = 320
     enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let hero: CGFloat = 48 }
     enum Radius { static let sm: CGFloat = 4; static let md: CGFloat = 8; static let lg: CGFloat = 12 }
     enum TypeScale {
@@ -142,10 +146,11 @@ extension PanelsTheme {
 }
 
 struct PanelsScreen: ViewModifier {
+    @Environment(PageFrame.self) private var frame: PageFrame?
     func body(content: Content) -> some View {
         content.scrollContentBackground(.hidden)
             .textCase(nil)
-            .background(PanelsTheme.surface)
+            .background(frame?.beside == true ? PanelsTheme.Web.surface : PanelsTheme.surface)
             .foregroundStyle(PanelsTheme.text)
     }
 }

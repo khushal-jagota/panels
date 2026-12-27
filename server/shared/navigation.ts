@@ -1,5 +1,5 @@
 import type { TicketPresentation, TicketGroup } from '../tickets/logic/status_presentation.ts';
-import type { CredentialRequestRowBody } from './conversationView.ts';
+import type { ConnectionCardRowBody, CredentialRequestRowBody } from './conversationView.ts';
 import type { ConversationActivity } from '../conversation/activity.ts';
 import type { PrincipalValue } from './identity.ts';
 
@@ -166,6 +166,8 @@ export type PendingAsk =
       ask_id: string;
       title: string;
       detail: string | null;
+      /** The agent's own words. Absent if it gave none. */
+      reason?: string;
       options: Array<{ option_id: string; label: string; option_kind: string }>;
     }
   | {
@@ -186,7 +188,8 @@ export type PendingAsk =
   | {
       kind: 'credential_request';
       request: CredentialRequestRowBody;
-    };
+    }
+  | { kind: 'connection_card'; card: ConnectionCardRowBody };
 
 export interface ConversationValue {
   first_unread_owner_message_at: number | null;
@@ -194,6 +197,7 @@ export interface ConversationValue {
   latest_owner_message_sequence?: number | null;
   pending_ask?: PendingAsk | null;
   pending_ask_identity?: string | null;
+  asks_in_review?: boolean;
   latest_sequence: number;
   owner_read_through_sequence: number;
   latest_agent_activity_sequence: number;
@@ -396,6 +400,8 @@ export interface ViewWindowRequest {
   anchor: string | null;
   direction: 'after' | 'before';
   limit: number;
+  /** The position in the whole list of the first row to send. It replaces the anchor. */
+  start?: number;
 }
 
 export interface ReviewHistoryKey {
@@ -479,6 +485,8 @@ export interface ViewWindow {
   request: ViewWindowRequest;
   members: Array<RecordKey>;
   total: number;
+  /** The position of the first member in the whole list. */
+  first_position: number;
   previous: string | null;
   next: string | null;
   forward_overlap: string | null;
@@ -649,4 +657,13 @@ export interface NavigationReviewTicketItem {
 
 export type ReviewItem = ReviewTicketItem | ReviewMessageItem;
 
-export type NavigationReviewItem = NavigationReviewTicketItem | ReviewMessageItem | ReviewAskItem;
+/** All claims of the memory that wait for the User. */
+export interface NavigationReviewClaimsItem {
+  review_item_type: 'claims';
+  title: string;
+  waiting_since: number;
+  newest: number;
+}
+
+export type NavigationReviewItem =
+  NavigationReviewTicketItem | ReviewMessageItem | ReviewAskItem | NavigationReviewClaimsItem;

@@ -49,6 +49,13 @@ test('preset saves keep independent model and workflow edits and reject competin
         at === index ? { ...stage, instructions, review_questions: [question] } : stage,
       ),
     });
+    // Panels counts the versions of the guidance itself.
+    const with_version = (record: ReturnType<typeof edit>, index: number, version: number) => ({
+      ...record,
+      stages: record.stages.map((stage: object, at: number) =>
+        at === index ? { ...stage, version } : stage,
+      ),
+    });
 
     // The second send repeats a save whose answer was lost.
     for (const _ of [1, 2])
@@ -56,7 +63,7 @@ test('preset saves keep independent model and workflow edits and reject competin
     await save({ ...edit(0, 'First tab edit'), edited_from: opened });
     const first = await save({ ...edit(0, 'First tab edit'), edited_from: opened });
     expect(first.json()).toEqual({
-      ...edit(0, 'First tab edit'),
+      ...with_version(edit(0, 'First tab edit'), 0, 2),
       profile: { ...opened.profile, default_model: next.employee_launch_model },
     });
     const guidance = (await settings()).specialist_skill.markdown_body;
@@ -83,11 +90,14 @@ test('preset saves keep independent model and workflow edits and reject competin
     // Skills, machines and the models of the Chief and new Managers follow the same rule. An agent or a
     // command sends no `edited_from`, and its save must still work.
     database.write((tx) =>
-      tx.run('INSERT INTO manager_launch_defaults VALUES (1,?,?,?)', [
-        defaults.employee_backend,
-        defaults.employee_launch_model,
-        defaults.employee_launch_reasoning_effort,
-      ]),
+      tx.run(
+        'INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES (1,?,?,?)',
+        [
+          defaults.employee_backend,
+          defaults.employee_launch_model,
+          defaults.employee_launch_reasoning_effort,
+        ],
+      ),
     );
     const machine_id = database.read(home_machine_id);
     const machine = `/api/machines/${machine_id}`;
@@ -258,7 +268,8 @@ test('preset saves keep independent model and workflow edits and reject competin
     );
     await read_design_files({ values: { input_json: file } } as unknown as Invocation, copy.stages);
     expect((await save(copy)).statusCode).toBe(200);
-    expect((await with_card()).card).toEqual(card);
+    // A type that comes from another place starts to count again.
+    expect((await with_card()).card).toEqual({ ...card, version: undefined });
     expect(database.read((sql) => read_stage_design(sql, card.design.html))).toBe(drawn);
 
     // Risk: an answer of The Boss replaces an edit that the User made after The Boss read the stage,
@@ -333,7 +344,7 @@ test('preset saves keep independent model and workflow edits and reject competin
     expect(answered).toEqual({
       ...asked_about,
       stages: asked_about.stages.map((s: object, i: number) =>
-        i === 1 ? { ...s, structure: renamed } : s,
+        i === 1 ? { ...s, structure: renamed, version: 3 } : s,
       ),
     });
     expect(await messages()).toMatchObject([

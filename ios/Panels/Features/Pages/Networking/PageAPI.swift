@@ -5,6 +5,9 @@ extension APIClient {
     func saveHolderPage(_ holder: PageHolder, patch: PageJSON) async throws -> HolderPage {
         try await jsonRequest(holder.pagePath, method: "PATCH", body: patch)
     }
+    func press(_ action: SavedButton, of holder: PageHolder, _ body: PressBody) async throws -> PressAnswer {
+        try await jsonRequest("/api/managers/\(holder.id ?? "chief")/buttons/\(action.name)/press", method: "POST", body: body)
+    }
 
     func manualState(_ id: String, date: String? = nil) async throws -> PageManualState {
         try await get("/api/measures/\(id)/manual-state", query: date.map { [.init(name: "date", value: $0)] } ?? [])

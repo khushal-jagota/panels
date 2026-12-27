@@ -41,8 +41,8 @@ struct ArtifactListView: View {
             fileSection(entries.filter { $0.directory == nil && !$0.key.hasPrefix("linked:") }, title: directory.isEmpty ? "Files" : (directory as NSString).lastPathComponent)
             fileSection(entries.filter { $0.key.hasPrefix("linked:") }, title: "From Fields")
             if let error { LoadErrorView(message: error) { await load(); refreshVersion += 1 } }
-            if !hasLoaded && isLoading { RingSpinner("Loading artifacts…") }
-            if hasLoaded && entries.isEmpty { Text("No artifacts yet").textSelection(.enabled).foregroundStyle(PanelsTheme.faint) }
+            if !hasLoaded && isLoading { RingSpinner("Loading files…") }
+            if hasLoaded && entries.isEmpty { Text("No files yet.").textSelection(.enabled).foregroundStyle(PanelsTheme.faint) }
             if hasLoaded && nextOffset < total {
                 Button { Task { await load(more: true) } } label: {
                     HStack { Text("More files"); Spacer(); if isLoading { RingSpinner() } }

@@ -7,14 +7,21 @@
 
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
+  import { askToPush } from "../lib/cloud/requests";
+  import { workspaceAddress } from "../lib/workspaceAddress";
   import { tick } from "svelte";
   import type { TicketDeletion, TicketDeletionPreview } from "../../../server/tickets/contracts";
   import { fetchJson, PlannerFetchError } from "../lib/api";
   import { mutateJson } from "../lib/mutate";
-  import { WORKER_CLEANUP_RECHECK_LIMIT_MS } from "../lib/requestLimit/config";
+  import { queries } from "../lib/queryCatalogue";
+  import { queryClient } from "../lib/queryClient";
+  import { TICKET_DELETION_READ_LIMIT_MS, WORKER_CLEANUP_RECHECK_LIMIT_MS } from "../lib/requestLimit/config";
+  import { takeFromReview } from "../lib/review/ownActs";
   import { leaveDeletedTicket } from "../lib/settings/returnPlace";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
+  import { closesWithBack } from "../lib/phone/travel.svelte";
   import Button from "./Button.svelte";
+  import KeptWorkList from "./settings/KeptWorkList.svelte";
 
   type State =
     | { kind: "pending"; label: string }
@@ -25,6 +32,9 @@
   const heading = $props.id();
   let dialog: HTMLDialogElement;
   let view = $state.raw<State>({ kind: "pending", label: "" });
+  // What a screen reader hears while the confirmation stays up and its button spins.
+  let deleting = $state("");
+  let pushing = $state(false);
   let ticketId: string;
   let managerId: string | null;
 
@@ -36,12 +46,13 @@
     if (dialog.open) return;
     ticketId = id;
     managerId = manager;
+    deleting = "";
     openDialog(dialog, { away: POP_AWAY });
     void read("initial");
   }
 
   function cancel(): void {
-    if (view.kind !== "pending") void closeDialog(dialog, { away: POP_AWAY });
+    if (view.kind !== "pending" && !deleting) void closeDialog(dialog, { away: POP_AWAY });
   }
 
   function finish(): void {
@@ -51,26 +62,27 @@
 
   async function present(next: State): Promise<void> {
     view = next;
+    deleting = "";
     await tick();
     dialog.querySelector("button")?.focus();
   }
 
-  const offline = "Offline. Reconnect to delete this Worker. Regular Staff did not send a request.";
+  const offline = "Offline. Reconnect to delete this task. Regular Staff did not send a request.";
   function refusal(error: unknown): string {
     if (error instanceof PlannerFetchError && error.isPlannerError) return error.message;
     return "Regular Staff cannot reach the server. Check the connection and try again.";
   }
 
   async function read(reason: "initial" | "changed" | "check"): Promise<void> {
-    view = { kind: "pending", label: "Checking Worker…" };
+    if (!deleting) view = { kind: "pending", label: "Checking task…" };
     try {
       if (!navigator.onLine) return present(reason === "check" ? { kind: "unknown" } : { kind: "error", message: offline });
       const preview = await fetchJson<TicketDeletionPreview>(path() + "/deletion", {
-        cache: "no-store", transport: "http"
+        cache: "no-store", transport: "http", limitMs: TICKET_DELETION_READ_LIMIT_MS
       });
       managerId = preview.manager_id;
       if (reason === "check") {
-        await present({ kind: "error", message: "The Worker still exists. No second request was sent." });
+        await present({ kind: "error", message: "The task still exists. No second request was sent." });
       } else {
         await present({ kind: "confirm", preview, changed: reason === "changed" });
       }
@@ -81,16 +93,30 @@
     }
   }
 
+  /** The person deletes the task again after the push. The chat of the task opens and shows the message. */
+  async function push(): Promise<void> {
+    if (pushing || deleting) return;
+    pushing = true;
+    try {
+      const { body } = await queryClient.fetchQuery(queries.workspaceTicket(ticketId));
+      const sent = await askToPush({ kind: "ticket", id: ticketId }, "conversation_id" in body ? body.conversation_id : null);
+      void closeDialog(dialog, { away: POP_AWAY });
+      location.hash = workspaceAddress({ kind: "ticket", id: ticketId, ...(managerId ? { openedFromManagerId: managerId } : {}) }, null, sent.conversation_id);
+    } catch (error) {
+      await present({ kind: "error", message: refusal(error) });
+    } finally { pushing = false; }
+  }
+
   async function remove(): Promise<void> {
-    if (view.kind !== "confirm") return;
+    if (view.kind !== "confirm" || deleting) return;
     if (!navigator.onLine) return present({ kind: "error", message: offline });
     const { stop_required, confirmation } = view.preview;
-    view = { kind: "pending", label: stop_required ? "Stopping and deleting Worker…" : "Deleting Worker…" };
+    deleting = stop_required ? "Stopping and deleting task…" : "Deleting task…";
     const query = new URLSearchParams({ confirmation });
     try {
-      const result = await mutateJson<TicketDeletion & { ok: true }>(path() + "?" + query, {
+      const result = await takeFromReview(`ticket:${ticketId}`, () => mutateJson<TicketDeletion & { ok: true }>(path() + "?" + query, {
         method: "DELETE", transport: "http", limitMs: WORKER_CLEANUP_RECHECK_LIMIT_MS
-      });
+      }));
       if (result.ok && result.ticket_id === ticketId) return finish();
     } catch (error) {
       if (absent(error)) return finish();
@@ -104,18 +130,22 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby={heading} aria-describedby={view.kind === "pending" ? undefined : heading + "-detail"}
+<dialog bind:this={dialog} {@attach closesWithBack} aria-labelledby={heading} aria-describedby={view.kind === "pending" ? undefined : heading + "-detail"}
   oncancel={event => { event.preventDefault(); cancel(); }} data-ticket-deletion>
   {#if view.kind === "pending"}
     <h2 id={heading} role="status">{view.label}</h2>
   {:else}
     <h2 id={heading}>{view.kind === "confirm" ? `Delete “${linkLabels(view.preview.title)}”?` :
-      view.kind === "unknown" ? "Deletion status unknown" : "Worker not deleted"}</h2>
+      view.kind === "unknown" ? "Deletion status unknown" : "Task not deleted"}</h2>
     <div id={heading + "-detail"}>
       {#if view.kind === "confirm"}
         {@const preview = view.preview}
-        {#if view.changed}<p class="warning">The Worker changed. Check the details again.</p>{/if}
-        <p>{preview.stop_required ? "Regular Staff will stop the Worker first. " : ""}This permanently deletes the Worker, its artifacts and any unpushed work. This action is permanent.</p>
+        {#if view.changed}<p class="warning">The task changed. Check the details again.</p>{/if}
+        <p>{preview.stop_required ? "Regular Staff will stop the task first. " : ""}This deletes the task, its files and {preview.cloud ? "its cloud computer" : "any unpushed work"}. You can’t undo this.</p>
+        {#if preview.cloud?.count}
+          <p>This work is only on the cloud computer:</p>
+          <div class="kept"><KeptWorkList kept={preview.cloud.kept} count={preview.cloud.count} /></div>
+        {/if}
         {#if preview.blocks.length}
           <p class="warning">This removes a block on {preview.blocks.map(block => `“${linkLabels(block.title)}”`).join(", ")}. Work can start if all other checks pass.</p>
         {/if}
@@ -126,13 +156,19 @@
       {/if}
     </div>
     <footer>
-      <Button variant="ghost" onclick={cancel}>{view.kind === "error" ? "Close" : "Cancel"}</Button>
+      <Button variant="ghost" disabled={!!deleting} onclick={cancel}>{view.kind === "error" ? "Close" : "Cancel"}</Button>
       {#if view.kind === "confirm"}
-        <Button class="delete-ticket" onclick={remove}>{view.preview.stop_required ? "Stop and delete" : "Delete"}</Button>
+        {#if view.preview.cloud?.count}<Button disabled={pushing || !!deleting} onclick={() => void push()}>Push it first</Button>{/if}
+        <!-- Not `disabled`: the button keeps the focus while it spins. -->
+        <Button class="delete-ticket" aria-disabled={!!deleting} onclick={remove}>
+          <span class:hidden={deleting}>{view.preview.cloud ? (view.preview.cloud.count ? "Delete with the work" : "Delete") : view.preview.stop_required ? "Stop and delete" : "Delete"}</span>
+          {#if deleting}<span class="spinner" aria-hidden="true"></span>{/if}
+        </Button>
       {:else if view.kind === "unknown"}
         <Button variant="primary" onclick={() => read("check")}>Check again</Button>
       {/if}
     </footer>
+    <span class="sr-only" role="status">{deleting}</span>
   {/if}
 </dialog>
 
@@ -141,7 +177,14 @@
   dialog::backdrop { background:var(--scrim); }
   h2 { font-size:var(--type-row); font-weight:var(--weight-title); color:var(--tone-strong); margin:0; }
   p { color:var(--tone-secondary); margin:var(--space-3) 0 0; }
+  .kept { margin-top:var(--space-3); }
   .warning { color:var(--accent-attention); }
   footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-5); }
   footer :global(.button.delete-ticket) { color:var(--accent-error); background-color:var(--error-surface); }
+  footer :global(.button.delete-ticket) { position:relative; }
+  footer :global(.button.delete-ticket[aria-disabled="true"]) { cursor:default; }
+  .hidden { visibility:hidden; }
+  .sr-only { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+  .spinner { position:absolute; inset:0; margin:auto; width:12px; height:12px; box-sizing:border-box; border:1.5px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation:none; } }
 </style>

@@ -6,6 +6,7 @@ import type { WorkerSetup } from './navigation.ts';
 import type { ProposalCard } from '../tickets/logic/proposal_parts/contracts.ts';
 import type { ManifestStage as WorkflowControlStage } from './workflow.ts';
 import type { WorkflowControlsManifest } from './workflow.ts';
+import type { CloudView } from './cloud.ts';
 import type { Principal } from './identity.ts';
 
 export interface WorkspaceProposal {
@@ -23,6 +24,8 @@ export interface WorkspaceBlocker {
   title: string;
   stage: string;
   href: string;
+  /** It waits, archived with its Manager. */
+  archived: boolean;
 }
 
 export interface WorkspaceBlockers {
@@ -59,6 +62,13 @@ export interface TicketState extends TicketPresentation {
   worker_setup: WorkerSetup | null;
 }
 
+export interface ReviewConversation {
+  stage: string;
+  reviewer: Principal;
+  conversation_id: string;
+  created_at: number;
+}
+
 export interface ValidWorkspaceTicket
   extends TicketState, Partial<ReviewChoices>, LaunchConfiguration<string, string | null> {
   machine_name?: string | null;
@@ -73,6 +83,10 @@ export interface ValidWorkspaceTicket
   ticket_status: string;
   worker_error_reason?: string;
   worker_error_detail?: string;
+  /** The cloud computer of the Ticket. Null for any other machine. */
+  cloud?: CloudView | null;
+  /** Why the Worker waits for GitHub before it starts. */
+  github_wait?: string;
   is_backlogged: boolean;
   blocked: boolean;
   blocker_summary: WorkspaceBlockers;
@@ -82,10 +96,14 @@ export interface ValidWorkspaceTicket
   manager: Principal;
   deadline: string | null;
   starting_branch: string | null;
+  without_memory: boolean;
+  slowed_down: readonly string[];
   project_id: string | null;
   project: string | null;
   manager_id: string | null;
   manager_title: string | null;
+  /** When its Manager was archived, and this Ticket with it. */
+  manager_archived_at: number | null;
   conversation_id: string | null;
   recap: string;
   /** The resource body carries the recap's two times; the plain HTTP answer omits them. */
@@ -99,6 +117,10 @@ export interface ValidWorkspaceTicket
   field_values: Record<string, string>;
   field_summaries: Record<string, WorkspaceFieldSummary>;
   field_approvals: Record<string, TicketFieldApproval>;
+  /** The note of each proposal that was sent back, with its files as Markdown links, by field. */
+  sent_back_notes: Record<string, string>;
+  /** The conversations of the agents that reviewed, oldest first. */
+  review_conversations: ReviewConversation[];
   unresolved_decision_feedback: Array<UnresolvedDecisionFeedback>;
   pending_proposal: WorkspaceProposal | null;
   created_at: number;
@@ -108,9 +130,14 @@ export interface ValidWorkspaceTicket
 export type { Principal };
 
 export interface TicketFieldApproval {
-  method: 'explicit_accept' | 'auto_accept' | 'unknown';
+  method: 'explicit_accept' | 'auto_accept' | 'sent_back' | 'failed' | 'unknown';
   principal: Principal | null;
   display_label: string;
+  sent_back?: {
+    copies_due?: true;
+    /** Files of the proposal or the note that have no copy. */
+    files_without_copy?: string[];
+  };
 }
 
 export interface WorkspaceFieldBody {
@@ -118,9 +145,20 @@ export interface WorkspaceFieldBody {
   field: string;
   value: string;
   revision: string;
-  /** Both are present when the result has parts. */
+  /** Both are absent when `value` is all of the result. */
   card?: ProposalCard;
   editable_text?: string;
+  /** The HTML that shows live in the result. */
+  pages?: { address: string; byte_count: number }[];
+}
+
+/** One filing, for its line in a chat. Every link in it opens the file of that filing. */
+export interface FiledProposalBody extends Pick<WorkspaceFieldBody, 'card' | 'pages'> {
+  value: string;
+  /** The waiting proposal, if it is this filing. */
+  proposal_id: number | null;
+  /** Files that can be different now. The text has no link to them. */
+  files_without_copy: string[];
 }
 
 export interface BrokenTicketProjection {

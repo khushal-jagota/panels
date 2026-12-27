@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { runValuesName } from "../../lib/conversation/composer";
   import { copyToClipboard } from "../../lib/clipboard";
   import { requestSignIn } from "../../lib/conversation/signInRequest";
   import type { ConversationLens } from '../../lib/conversation/lens';
@@ -8,6 +9,7 @@
   import QueuedMessageActions from './composer/QueuedMessageActions.svelte';
   import ConversationItem from './items/ConversationItem.svelte';
   import AgentMessageItem from './items/AgentMessageItem.svelte';
+  import MessageWords from './items/MessageWords.svelte';
   import { type MessageMenuAction } from './items/MessageMenu.svelte';
   import UndeliveredLine from './UndeliveredLine.svelte';
   import { sentByPanels } from './items/principalName.svelte';
@@ -17,7 +19,7 @@
   import { openComposerModelPicker } from '../../lib/conversation/modelPicker';
   import { homeHasTheSend, isSending, cannotGoAgain, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
   import { conversationHeight } from '../../lib/conversation/surfaceMotion';
-  import { refusalOffersResend } from '../../lib/conversation/transcript';
+  import { refusalOffersResend, startRefusal } from '../../lib/conversation/transcript';
   import { RESEND_RECORDED_MESSAGE, type ResendRecordedMessage } from '../../lib/conversation/resendRefused';
   import { getContext } from 'svelte';
   import { localMediaOf, sentAttachmentsOf, type LocalMediaPiece } from '../../lib/conversation/localSentMedia';
@@ -34,7 +36,8 @@
   let busy = $state(false);
   const senderLabel = $derived(row?.senderLabel ?? local?.senderLabel ?? '');
   const label = $derived(isOwnMessage(row?.sender, senderLabel, ownSenderLabel) ? null : senderLabel);
-  const fromPanels = $derived(label !== null && sentByPanels(row?.sender, senderLabel));
+  const memoryPages = $derived(row?.kind === 'prompt' ? row.memoryPages : undefined);
+  const fromPanels = $derived(memoryPages !== undefined || label !== null && sentByPanels(row?.sender, senderLabel));
   const content = $derived(row?.content ?? local?.content.filter(part => !part.transfer || part.stored).map(part => part.stored ?? part) ?? []);
   const actions = getContext<TranscriptSendActions | undefined>(TRANSCRIPT_SEND_ACTIONS);
   // Focus moves surrounding messages once, after the caption takes its final size.
@@ -42,6 +45,7 @@
     if (!node.closest('[data-conversation-lens="focus"]')) return conversationHeight(node);
   }
   const held = $derived(!row && local?.fate.kind === "held" ? local.fate : null);
+  const switchTo = $derived(held?.selectionChange ?? null);
   const upload = $derived(!row && local ? uploadPresentation(local) : null);
   // The pictures and videos this browser sent with the message, from its own files. While the
   // message is on its way they are drawn in place of their upload, at their final size, with
@@ -70,10 +74,11 @@
   // copy.
   const resendRecorded = getContext<ResendRecordedMessage | undefined>(RESEND_RECORDED_MESSAGE);
   let resent = $state(false);
+  let panelsMessageOpen = $state(false);
   let resendFailed = $state(false);
   let edited = $state(false);
   let editFailed = $state(false);
-  const offersResend = $derived(row?.kind === 'prompt_refused' && resendRecorded !== undefined && resendRecorded.available() && refusalOffersResend(row.reason, row.savedSessionMissing));
+  const offersResend = $derived(row?.kind === 'prompt_refused' && resendRecorded !== undefined && resendRecorded.available() && refusalOffersResend(row.reason, row.savedSessionMissing || startRefusal(row.sentence)?.needsNewConversation));
   const localFailed = $derived(!row && local?.fate.kind === 'refused');
   const incomplete = $derived(local?.content.some(piece => piece.transfer && piece.transfer.phase !== "ready"));
   const offersEdit = $derived(!edited && !resent && resendRecorded?.available() && (
@@ -90,8 +95,8 @@
     if (note === null) return null;
     return { tone: local.fate.kind === 'no_answer' ? 'warning' : 'neutral', title: note, detail: null };
   });
-  const attachesFiles = $derived(content.some(piece => piece.piece === 'file' && !/^(image|video)\//.test(piece.media_type)));
   const machineOffline = $derived(!row && local?.fate.kind === 'refused' && local.fate.machineOffline === true);
+  const pageAnswered = $derived(!row && local?.fate.kind === 'refused' && local.fate.pageAnswered === true);
   const heldActions = $derived(local && !row && local.fate.kind === 'no_answer' && local.fate.neverArrived ? ['stop_drawing', 'send_again'] : []);
   const canRetryUnanswered = $derived(heldActions.includes('send_again') && !!local?.request);
   const hasQueuedActions = $derived(!!held?.heldPromptId && !!actions);
@@ -117,7 +122,7 @@
     if (!offersResend || row?.kind !== 'prompt_refused' || busy || resent) return;
     busy = true;
     resendFailed = false;
-    try { resent = await resendRecorded!.resend(conversationId, row.content, row.requestedMode ?? 'steer', row.sequence); resendFailed = !resent; }
+    try { resent = await resendRecorded!.resend(conversationId, row.content, row.requestedMode ?? 'steer', row.senderMessageId ?? null, row.sequence); resendFailed = !resent; }
     catch { resendFailed = true; }
     finally { busy = false; }
   }
@@ -138,7 +143,7 @@
     if (busy || resent) return;
     if (row?.kind !== "prompt_uncertain") return resend();
     busy = true;
-    try { resent = await resendRecorded?.resend(conversationId, row.content, "steer", undefined, row.senderMessageId ?? null) ?? false; }
+    try { resent = await resendRecorded?.resend(conversationId, row.content, "steer", row.senderMessageId ?? null) ?? false; }
     finally { busy = false; }
   }
   async function resend(): Promise<void> { if (!local || busy) return; busy = true; try { await onSendAgain?.(local.messageId); } finally { busy = false; } }
@@ -166,7 +171,7 @@
     if (undelivered.action === 'choose-model') list.push({ label: "Choose another model", onSelect: () => openComposerModelPicker(root), attributes: { 'data-conversation-status-choose-model': '' } });
     list.push({ label: "Copy error", onSelect: copyError, attributes: { 'data-conversation-status-copy-error': '' } });
     if (uploadFailed && actions?.removeUpload) list.push({ label: "Remove", danger: true, disabled: busy, onSelect: () => recoverUpload('remove'), attributes: { 'data-conversation-upload-remove': '' } });
-    else if (localFailed && (machineOffline || edited || local?.conversationId === null)) list.push({ label: "Dismiss", danger: true, disabled: busy, title: "Stop showing this message", onSelect: stop, attributes: { 'data-conversation-held-stop-drawing': local?.messageId } });
+    else if (localFailed && (machineOffline || edited || pageAnswered || local?.conversationId === null)) list.push({ label: "Dismiss", danger: true, disabled: busy, title: "Stop showing this message", onSelect: stop, attributes: { 'data-conversation-held-stop-drawing': local?.messageId } });
     return list;
   });
 </script>
@@ -175,7 +180,7 @@
 {#snippet heldLineActions()}
   {#if hasQueuedActions && held?.heldPromptId && actions}
     {@const heldPromptId = held.heldPromptId}
-    <QueuedMessageActions {heldPromptId} showSteer={actions.canSteer()} running={actions.running()}
+    <QueuedMessageActions {heldPromptId} showSteer={actions.canSteer() && !switchTo} running={actions.running()} sendNowSwitches={!!switchTo && actions.running()}
       onDiscard={() => actions.discard(heldPromptId)} onPromote={mode => actions.promote(heldPromptId, mode)}
       onEdit={local && actions.canEditHeld() ? () => actions.editHeld(local!) : undefined}/>
   {/if}
@@ -191,7 +196,7 @@
     {#if editFailed}<p class="c2-undelivered-note" role="status">An attachment could not be restored.</p>{/if}
   {/if}
 {/snippet}
-{#snippet panelsMessageWords()}<MessagePieces {content} {conversationId} />{/snippet}
+{#snippet panelsMessageWords()}<MessageWords {content} {conversationId} />{/snippet}
 {#snippet bubbleFooter()}
   {#each uploadLines as file}
     <div class="c2-outgoing-attachment">
@@ -206,10 +211,11 @@
   {/each}
   {#each pendingNames as name}<div class="c2-outgoing-attachment">{name}</div>{/each}
 {/snippet}
-<article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:attaches-files={attachesFiles} class:restored={local?.restored && !row} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
+<article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:restored={local?.restored && !row} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
   data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
   {#if fromPanels}
-    <ConversationItem icon="panels" label="Regular Staff system" note={panelsMessageWords} data-conversation-message-from="panels"/>
+    <ConversationItem icon="panels" label={memoryPages === undefined ? "Regular Staff system" : `The memory added ${memoryPages} ${memoryPages === 1 ? "page" : "pages"}`} details={panelsMessageWords} open={panelsMessageOpen}
+      onToggle={() => (panelsMessageOpen = !panelsMessageOpen)} data-conversation-message-from="panels"/>
   {:else if label !== null}
     <AgentMessageItem {lens} direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}
       failure={agentOutcome !== null && status ? [status.title, status.detail].filter(Boolean).join(" ") : null} data-conversation-message-from="agent"/>
@@ -227,6 +233,11 @@
       <TranscriptStatusRow {status} align={label === null ? 'end' : 'start'} role={status.tone === 'error' ? 'alert' : 'status'}
         data-conversation-message-status={status.tone} data-conversation-outgoing-label={local && !row ? '' : undefined}
         actions={hasHeldLineActions ? heldLineActions : undefined}/>
+    {:else if hasQueuedActions && switchTo && actions?.running()}
+      <div class="message-switch" data-conversation-held-switch-line>
+        <span role="status">Switches to {runValuesName(actions.models(), switchTo.model, switchTo.reasoning_effort)} when this turn ends</span>
+        <span class="message-switch-actions">{@render heldLineActions()}</span>
+      </div>
     {:else if hasQueuedActions}
       {@render heldLineActions()}
     {/if}
@@ -243,6 +254,7 @@
   }
   .c2-outgoing-attachment { display: flex; flex-wrap: wrap; gap: var(--cv-s2); align-items: center; overflow-wrap: anywhere; }
   .c2-outgoing-attachment progress { max-inline-size: 8rem; }
+  :global(.markdown-host) + .c2-outgoing-attachment,
   .c2-outgoing-attachment + .c2-outgoing-attachment { margin-block-start: var(--cv-s1); }
   .chat-u, .chat-system {
     display: flex;
@@ -256,16 +268,22 @@
   }
   .chat-u { align-self: flex-end; align-items: flex-end; max-width: 80%; }
   .chat-system { align-self: stretch; align-items: stretch; }
-  .attaches-files { min-inline-size: min(100%, 320px); }
-  .chat-u :global(.c2-piece-image-slot), .chat-u :global(.conversation-file-card) { margin-block: 0; }
-  /* One group with one right edge, the bubble's. A picture's slot can be wider than the
-     picture, so the picture is set against the slot's end. */
-  .chat-u :global(.c2-piece-image-slot) { display: flex; justify-content: flex-end; max-width: 100%; }
-  .chat-u :global(.conversation-file-card--media) { align-self: flex-end; }
 
   .c2-undelivered-note { margin: var(--cv-s1) 0 0; color: var(--cv-system-ink); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); text-align: end; }
 
   .message-status-window { align-self: stretch; margin-block-start: calc(var(--cv-gap-bubble-stack) * -1); }
   .message-status { display: flex; flex-direction: column; }
+  .message-switch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--cv-s1) var(--cv-s2);
+    margin-block-start: var(--cv-gap-bubble-stack);
+    color: var(--cv-t2);
+    font: var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
+    text-align: end;
+  }
+  .message-switch-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--cv-s2); }
   .message-status > :global(.c2-status) { margin-block-start: var(--cv-gap-bubble-stack); }
 </style>

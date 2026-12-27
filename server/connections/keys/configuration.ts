@@ -1,0 +1,5 @@
+export const MAX_NAME_LENGTH = 200;
+export const MAX_LIST_LIMIT = 100;
+export const MAX_FIELDS = 20;
+export const MAX_FIELD_VALUE_LENGTH = 16384;
+export const FIELD_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;

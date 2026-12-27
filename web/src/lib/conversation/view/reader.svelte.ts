@@ -10,6 +10,8 @@ import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts';
 import { forgetKeptConversation, keepConversation, keptConversation } from './keptConversations';
 export const READER_ITEMS = 300;
 export const READER_BODY_BYTES = 512 * 1024;
+// The phone has the same limit: `pagesAtOnce` in ConversationModel.swift.
+const QUIET_PAGES_AT_ONCE = 3;
 const timeline: ViewHistoryScope = { kind: 'timeline', key: null };
 const byteSizes = new WeakMap<ConversationViewItem, number>();
 function scopeKey(scope: ViewHistoryScope): string { return `${scope.kind}:${scope.key ?? ''}`; }
@@ -31,6 +33,11 @@ export type HeldPage = {
     older: ViewPageCursor | null;
     newer: ViewPageCursor | null;
 };
+export async function readMessageReceipts(conversationId: string, ids: readonly string[], signal?: AbortSignal): Promise<ViewMessageReceipts> {
+    const response = await clientFetch(`/api/conversation/conversations/${encodeURIComponent(conversationId)}/view/receipts?${new URLSearchParams({ message_ids: JSON.stringify(ids.slice(0, 64)) })}`, { signal });
+    if (!response.ok) throw new Error(`Conversation view: ${response.status}`);
+    return await response.json() as ViewMessageReceipts;
+}
 export class ConversationViewReader {
     pages = $state.raw<readonly HeldPage[]>([]);
     status = $state.raw<ConversationViewStatus | null>(null);
@@ -41,6 +48,17 @@ export class ConversationViewReader {
     safeReadThroughSequence = $state(0);
     // undefined: no current newest evidence; null: an authoritative empty timeline.
     private newestReadWitness: ConversationViewItem | null | undefined = undefined;
+    /** The way in which the timeline could not load more, until it can. */
+    failedHistory = $state<'older' | 'newer' | null>(null);
+    /**
+     * Quiet turns share one line, so a page of them fills no space. These are the pages in a row
+     * that added only quiet turns; at the limit, the chat waits for the User to move.
+     */
+    private quietPages = $state.raw({ older: 0, newer: 0 });
+    waitsForMove(direction: 'older' | 'newer'): boolean { return this.quietPages[direction] >= QUIET_PAGES_AT_ONCE; }
+    readOn(direction: 'older' | 'newer'): void {
+        if (this.waitsForMove(direction)) this.quietPages = { ...this.quietPages, [direction]: 0 };
+    }
     trouble = $state(false);
     loading = $state(false);
     restoring = $state(false);
@@ -364,7 +382,10 @@ export class ConversationViewReader {
     }
     private trim(preferred: string, direction: 'older' | 'newer'): void {
         let pages = this.pages.map(p => ({ ...p, items: [...p.items] }));
-        let count = pages.reduce((sum, p) => sum + p.items.length, 0);
+        // A run of quiet turns draws one line, so it counts as one item. If each counted, the pages
+        // of a long run could not fill the screen, and both edges would load in turn without end.
+        const oneLine = (a?: ConversationViewItem, b?: ConversationViewItem) => this.lens !== 'full' && a?.kind === 'turn' && b?.kind === 'turn';
+        let count = pages.reduce((sum, p) => sum + p.items.filter((item, i) => !oneLine(item, p.items[i + 1])).length, 0);
         let bytes = pages.reduce((sum, p) => sum + p.items.reduce((n, item) => n + itemBytes(item), 0), 0);
         while (count > READER_ITEMS || bytes > READER_BODY_BYTES) {
             const protectedKey = this.restorationAnchor?.key;
@@ -379,9 +400,9 @@ export class ConversationViewReader {
             const removed = removeEnd ? page.items.pop() : page.items.shift();
             if (!removed)
                 break;
-            count--;
-            bytes -= itemBytes(removed);
             const edge = removeEnd ? page.items.at(-1) : page.items[0];
+            if (!oneLine(removed, edge)) count--;
+            bytes -= itemBytes(removed);
             if (edge) {
                 const cursor: ViewPageCursor = { projection_version: VIEW_PROJECTION_VERSION, lens: this.lens, scope: page.scope, order: edge.order };
                 if (removeEnd)
@@ -682,6 +703,12 @@ export class ConversationViewReader {
                 if (!active()) return false;
                 if (!sameScope(page.scope, scope)) throw new Error('Conversation view scope changed');
                 this.accept(page, replace || cursor === null, direction);
+                if (scope.kind === 'timeline') {
+                    this.failedHistory = null;
+                    const quiet = this.lens !== 'full' && page.items.every(item => item.kind === 'turn');
+                    this.quietPages = replace || cursor === null ? { older: 0, newer: 0 }
+                        : { ...this.quietPages, [direction]: quiet ? this.quietPages[direction] + 1 : 0 };
+                }
                 this.failedPageReads.delete(failureKey);
                 this.updateTrouble();
                 this.acquireReadWitness(page, readCheckpoint, cursor === null);
@@ -689,7 +716,7 @@ export class ConversationViewReader {
                 return true;
             }
             catch {
-                if (active()) { this.failedPageReads.add(failureKey); this.updateTrouble(); this.changed(); }
+                if (active()) { if (scope.kind === 'timeline' && cursor !== null) this.failedHistory = direction; this.failedPageReads.add(failureKey); this.updateTrouble(); this.changed(); }
                 return false;
             }
             finally {
@@ -770,7 +797,7 @@ export class ConversationViewReader {
             stream.releaseLock();
         }
     }
-    async receipts(ids: readonly string[]): Promise<ViewMessageReceipts> { return this.get('/receipts', { message_ids: JSON.stringify(ids.slice(0, 64)) }); }
+    async receipts(ids: readonly string[]): Promise<ViewMessageReceipts> { return readMessageReceipts(this.id, ids, this.abort.signal); }
     close(): void { if (!this.disposed) this.keep(); this.restorationOperation++; this.disposed = true; this.generation++; this.releaseSource(); this.source = null; this.abort.abort(); this.cancelPages(); if (this.retry !== null)
         clearTimeout(this.retry); this.retry = null; this.pages = []; this.status = null; this.requests.clear(); if (this.rangeTimer !== null)
         clearTimeout(this.rangeTimer); this.rangeTimer = null; }

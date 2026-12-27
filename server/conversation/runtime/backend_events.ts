@@ -1,4 +1,5 @@
 /** Backend news from the machine, serialized behind accepted prompt and steer receipts. */
+import { account_name_to_show } from '../../agent_accounts/index.ts';
 import { doubt_unproven_steers } from './interrupted_steers.ts';
 import {
   AgentTurnStarted,
@@ -17,6 +18,7 @@ import {
   ToolCallProgress,
 } from '../backends/contracts.ts';
 import type { BackendEventSink, BackendEventValue, TurnToken } from '../backends/contracts.ts';
+import { dangerous_mode_is_on } from './access.ts';
 import { new_running_turn } from './delivery.ts';
 import {
   PermissionAskedEventPayload,
@@ -29,6 +31,7 @@ import { LifecycleOperation as O, LifecycleStatus as S } from '../record/lifecyc
 import { ConversationRecord } from '../record/contracts.ts';
 import { LifecycleKind as K } from '../record/lifecycle.ts';
 import { interpret_backend_event, is_late_turn_event } from '../logic/backend_events.ts';
+import { account_limit_message } from '../logic/account_limit.ts';
 import type { SelectionChange } from '../logic/run_choice.ts';
 import type { InterpretedBackendEvent } from '../logic/backend_events.ts';
 import type { AcceptedRecordEvent, RecordCommitParticipant } from '../record/contracts.ts';
@@ -36,6 +39,8 @@ import type { JsonObject } from '../../executor/wire.generated.ts';
 import type { Message, RuntimeMutation } from './contracts.ts';
 import { field_mutation, RemoteEventPrediction } from './save_attempt.ts';
 import { acquire_after_steers } from './synchronization.ts';
+import { conversation_machine_id } from '../../machines/conversation_machine.ts';
+import { home_machine_id } from '../../machines/home.ts';
 import {
   cancel_no_turn_fallback,
   turn_is_maintenance,
@@ -52,6 +57,7 @@ import {
 } from './configuration.ts';
 import { queue_notice, read_queue } from '../../message_delivery/data/messages.ts';
 import { replace_model } from '../backend_state.ts';
+import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import {
   model_replaced_notice,
   task_completion_notice,
@@ -251,6 +257,22 @@ export async function take_backend_event_with_receipt(
             replace_model(sql, state.record, failed_model),
           )
         : null;
+    const limit_message =
+      event instanceof TurnEnded && event.ending === 'failed' && event.account_limit
+        ? account_limit_message(
+            built_in_driver_of(state.record.backend_key)?.client.label ?? state.record.backend_key,
+            host.options.store.start_admission_database.read((sql) =>
+              account_name_to_show(
+                sql,
+                state.record.backend_key,
+                state.record.account_id,
+                conversation_machine_id(sql, state.record.conversation_id) ?? home_machine_id(sql),
+              ),
+            ),
+            event.account_limit,
+            new Date(),
+          )
+        : null;
     const agent_acted = live && token !== null;
     if (agent_acted) {
       await host.accept_automatic_start(state, token!);
@@ -264,7 +286,7 @@ export async function take_backend_event_with_receipt(
             event instanceof TurnEnded
               ? host.options.store.open_requests(state.record.conversation_id)
               : [],
-            event instanceof PermissionAskRaised && (host.options.dangerous_mode?.() ?? false),
+            event instanceof PermissionAskRaised && dangerous_mode_is_on(host),
           )
         : {
             payloads: [],
@@ -334,15 +356,16 @@ export async function take_backend_event_with_receipt(
             }
             // An agent that was stopped meanwhile does not go on, so it keeps the tool's own words.
             const says_replacement = replacement && (!replacement.selection || model_notice);
+            const error_summary = says_replacement ? replacement.message : limit_message;
             let written = host.options.store.append_in_transaction(
               tx,
               conversation_id,
-              says_replacement
+              error_summary !== null
                 ? interpreted.payloads.map((payload) =>
                     payload instanceof TurnEndedEventPayload
                       ? new TurnEndedEventPayload({
                           ...payload,
-                          error_summary: replacement.message,
+                          error_summary,
                         })
                       : payload,
                   )
@@ -451,8 +474,11 @@ export async function take_backend_event_with_receipt(
     if (!result.taken) return result;
     applied = true;
     const asked = interpreted.payloads[0];
-    if (asked instanceof PermissionAskedEventPayload && asked.dangerous_mode_option_id !== null)
-      dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
+    if (asked instanceof PermissionAskedEventPayload) {
+      answers.close_ask_at_its_limit(host, state, asked);
+      if (asked.dangerous_mode_option_id !== null)
+        dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
+    }
     if (agent_acted) state.background_tasks_stopped_since_the_agent_last_acted.clear();
     if (model_notice !== null) {
       replaced_model = { previous: failed_model!, selection: replacement!.selection! };

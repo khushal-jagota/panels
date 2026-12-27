@@ -1,0 +1,69 @@
+{
+  "pass": "b7dafc3b29011a82a9d5363df2b9f004",
+  "message_key": "f6abf2b5cab393f20518f4867035f5e3530336bcff33c6bb30b84a948508f5a4",
+  "examples": [
+    {
+      "name": "an ordinary message with a reply",
+      "open": {
+        "aps": {
+          "alert": {
+            "title": "Wren",
+            "body": "The plan is ready. Can I start?"
+          },
+          "sound": "default",
+          "thread-id": "panels-ticket-t_example",
+          "category": "PANELS_MESSAGE_REPLY"
+        },
+        "server_url": "https://home.example.ts.net",
+        "route": "/#/workspace/t_example",
+        "reply": {
+          "conversation_id": "conv_example",
+          "message_id": "conv_example:7",
+          "recipient_kind": "ticket",
+          "recipient_id": "t_example"
+        }
+      },
+      "sealed": "AT61CU6Fr2o+muEo7eworXIGVHDn/X09S5tcUQddIPSDitfPYlmHfyUXA02q6dOdfKKwvrFI3HOMJJehdTQacTE98uwCNuqon5AHUWE1EBAxRDyyiT/opha//eCOYmkyYhJyWvBymp0VPKXvX4yj241TSpW8Uh4+fkiZgoyGfwrb0j/gSR1/1AmzjFmJnBllZ/NDrTbEp8u5GvwxpjwxktBzbLdPXnV9v78CNVluP1xHLXOxrq+BsrcVXDqvf2Zj+PJ3Ej2KBIVlk+SiPSEZXZHzgTSC/fUKbZp7clNmDPmPf9FGpCB1MIYSfjMiXB4kkta10dOib5M9t7MhlJ+tArsWyKZjyCJHmk4njL3Io1JVJwI3IYWGraS/44znUHt34HzwxdLX3al0wFwO9v2zyjEd2CvucO54O/ZlaDNTb19olBj8I547BtWOr5IxQWPnU3IeI2IWZ8ZDPiF3CnlV7VbIKUUVqIcvUxl0EW7iH9FNsaXryK6zD1NLXMzKKtmRXNT1TTJyoqhdMJ7WoTiCPIoahkqJg+uSolooRvpUP9b22L+J0slYdNrZWqbqpvdU0yKG+Hrh9I/Lw8/1eyXLHvJpjf6t50pfVGTa84HuoM40pgmW7aRWntswFQWfT11VLWKAiL0ImM8BLl8/jsCKcAjSIXsFerYVwoGMjAd8E32eU2VZ3y90sF8cjzAySs2G/k+WcJasc9fi0UpZBqU3m7otvmEUOZ3ZsIETYWecGcnTpBxMPYApW8DngeeZUXlKZ2eBJU0Rp9WHnba6fZT20LP14JTtp5P3MyKrAcGLMNIg2d3Y3rcOqSSdVcakH5VYA3CDSDCNmjYpxd9uV0g2Sb0ON0KhU2uVWxqUEmUMJOn4+9m+sy3S7/GDW1ky090lN/7BQj3uLH2m3oghy5HBu6arYnrQerxpi/sGB41kDmP6owWzkt/kxnaWNGYxq/2ZzbKFvriWhcXldtm0hI0f2ECvdcqU+ci1qZxuP/V4ZxQP6wUjI4jIk58FJcxGrVI6b7GEmXYBS3eMuxVhsuqwb9//EEms7QOJikX3lIE5MPVCspchk1dDV0NmNNAr2EeWWend+NRekBBaeIfkMp/ommScXnmmeV1oWfsNGkj6d2hp/aozVNHqCAzwQoCspROTp117dlLIYv2hoB2Qq7ru+WGcI3FKkDjzxVmoMSMhXHEha77pvwrFhEwz7jcd9R0B/+Y1sXAh8aHFaqBY0HBZQhW4JDpKUz/XyoFmKQW3PP4jCTLLkLXxCqkox/MHQsbRjJNXvp5q8TvTS2ixS31zB3Bvz7oRbwmTZFyR8hTUyLIMJFqEduKVropCwhv0UMoktmO901QQSAjGXaYEwTY21oROjc3icnS59+qhtfO2KCM2YEYARHLPvuFeE3Fg"
+    },
+    {
+      "name": "an urgent message with a preview in large characters",
+      "open": {
+        "aps": {
+          "alert": {
+            "title": "Wren",
+            "body": "👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成 👩‍👩‍👧‍👦 Größe „Übersicht\" 完成…"
+          },
+          "sound": "default",
+          "interruption-level": "time-sensitive",
+          "thread-id": "panels-ticket-t_example",
+          "category": "PANELS_MESSAGE_REPLY"
+        },
+        "server_url": "https://home.example.ts.net",
+        "route": "/#/workspace/t_example",
+        "reply": {
+          "conversation_id": "conv_example",
+          "message_id": "conv_example:7",
+          "recipient_kind": "ticket",
+          "recipient_id": "t_example"
+        }
+      },
+      "sealed": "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"
+    },
+    {
+      "name": "a long alarm",
+      "open": {
+        "aps": {
+          "alert": {
+            "title": "Regular Staff: work stalled",
+            "body": "Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation conv_example): a conversation save keeps failing. Worker \"Example\" (conversation…"
+          },
+          "sound": "default",
+          "thread-id": "panels-stall-alarm"
+        },
+        "server_url": "https://home.example.ts.net",
+        "route": "/#/"
+      },
+      "sealed": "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"
+    }
+  ]
+}

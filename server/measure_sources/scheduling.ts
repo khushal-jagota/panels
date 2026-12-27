@@ -22,7 +22,11 @@ export class SourceScheduleParticipant implements SlotParticipant {
     if (this.stopped) return;
     const rows = database.read((sql) =>
       sql.all<{ id: string; local_time: string; created_at: number }>(
-        'SELECT id,local_time,created_at FROM measure_sources WHERE enabled=1 ORDER BY id',
+        // The source of an archived Manager, or of one of its Tickets, rests until a restore.
+        `SELECT s.id,s.local_time,s.created_at FROM measure_sources s
+         LEFT JOIN tickets t ON t.id=s.responsible_ticket_id
+         LEFT JOIN managers m ON m.id=COALESCE(t.manager_id,s.responsible_manager_id)
+         WHERE s.enabled=1 AND m.archived_at IS NULL ORDER BY s.id`,
       ),
     );
     for (const row of rows) {

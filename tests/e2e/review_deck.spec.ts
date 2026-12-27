@@ -7,12 +7,14 @@ import {
   api,
   decide,
   bindConversation,
+  captureSuccess,
   connectedMessage,
   expect,
   openReviewPass,
   proposeAsWorker,
   reviewFront,
   settleAnimations,
+  startReviewNew,
   test,
   ticketPrincipal,
   WAIT_MS,
@@ -203,7 +205,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
 
   expect(nextReads, 'Skip reuses the prepared proposal').toBe(1);
 
-  // A card that another device decides leaves by itself, and no empty page comes in between.
+  // A card that another device decides stays until the owner leaves it, and no empty page comes in between.
   await page.evaluate(() => {
     const state = window as unknown as { __blankPages: number };
     state.__blankPages = 0;
@@ -224,6 +226,10 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     decision: 'approve', field: 'what_changes',
     next_ceiling: 'needs_implementation', next_holder: { kind: 'owner', id: 'owner' },
   });
+  await expect(first.locator('[data-review-ended]')).toHaveText('You approved this on another device.');
+  await expect(title).toHaveText(next.title);
+  await expect(first.locator('[data-accept]')).toHaveCount(0);
+  await first.getByRole('button', { name: 'Next card' }).click();
   await expect(title).toHaveText(slow.title);
   expect(await page.evaluate(() => (window as unknown as { __blankPages: number }).__blankPages)).toBe(0);
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
@@ -418,6 +424,79 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
     if (drew(exit, 'the card midway')) expect(exit.some(frame => frame.left < rest - 2 && frame.left > away + 2), action).toBe(true);
     expect(exit.at(-1)!.left, action).toBeCloseTo(away, 0);
   }
+
+  // What arrives goes below the message on screen, and the half-typed reply stays.
+  const late = await reviewTicket(server, String(project.id), 'Late proposal');
+  await addMessage(late, 'late');
+  await startReviewNew(page);
+  const message = front.locator('[data-review-item-type="message"]');
+  const reply = message.locator('[data-review-reply]');
+  await message.locator('input[type=file]').setInputFiles({ name: 'map.txt', mimeType: 'text/plain', buffer: Buffer.from('A map.') });
+  await reply.pressSequentially('Half a reply');
+  await expect(message.getByText('map.txt')).toBeVisible();
+  await settleAnimations(page);
+  const top = () => message.evaluate((node) => node.getBoundingClientRect().top);
+  const messageTop = await top();
+  await captureSuccess(page, 'late-parts-1-message.png');
+  await post(server, '/api/test/signals/late/questions');
+  const question = front.locator('[data-review-ask="question"]');
+  await expect(question).toBeVisible();
+  await settleAnimations(page);
+  await captureSuccess(page, 'late-parts-2-question.png');
+  expect(await top()).toBeCloseTo(messageTop, 0);
+  const questionTop = (await question.boundingBox())!.y;
+  expect(questionTop).toBeGreaterThan(messageTop);
+  await proposeAsWorker(server, late, LONG_PROPOSAL);
+  const accept = front.locator('[data-accept]');
+  await expect(accept).toBeVisible();
+  await settleAnimations(page);
+  await captureSuccess(page, 'late-parts-3-proposal.png');
+  expect(await top()).toBeCloseTo(messageTop, 0);
+  expect((await question.boundingBox())!.y).toBeCloseTo(questionTop, 0);
+  expect((await accept.boundingBox())!.y).toBeGreaterThan(questionTop);
+  await expect(reply).toBeFocused();
+  await page.keyboard.type(', then the rest');
+  await expect(reply).toHaveValue('Half a reply, then the rest');
+  await expect(message.getByText('map.txt')).toBeVisible();
+  // From the page, the key still sends the reply and does not approve what is out of sight.
+  await reply.evaluate((node) => (node as HTMLElement).blur());
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(message).toHaveCount(0);
+  await settleAnimations(page);
+  await captureSuccess(page, 'late-parts-4-replied.png');
+  // The question is the top part now. The key does not approve the proposal below it.
+  await expect(front.locator('.review-keys')).not.toContainText('send back');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(page.locator('[data-ceiling-picker-choice]:visible')).toHaveCount(0);
+  await question.locator('[data-review-ask-choice="Composer"]').click();
+  await question.locator('[data-review-ask-choice="Transcript"]').click();
+  await question.locator('[data-review-ask-own-words]').last().fill('Recorded replay');
+  await question.locator('[data-review-ask-send]').click();
+  await expect(question).toHaveCount(0);
+  await expect(page.locator('[data-deck-part][data-deck-leaving]')).toHaveCount(0);
+  await expect(accept).toBeVisible();
+  await expect(front.locator('.review-keys')).toContainText('send back');
+
+  // A form in a late proposal gives its answer to the decision, while a message still stands above it.
+  const form = await reviewTicket(server, String(project.id), 'Late form');
+  await addMessage(form, 'late-form');
+  await expect(front.locator('[data-review-count]')).toHaveText('2');
+  await page.locator('[data-stage-top-line] [data-skip]').click();
+  await expect(front.locator(`[data-ticket-id="${form}"]`)).toBeVisible();
+  await expect(message.locator('[data-review-mark-read]')).toBeEnabled();
+  await proposeAsWorker(server, form, '<form data-answers><button name="Layout" value="Tabs">Tabs</button> <button name="Layout" value="Cards">Cards</button></form>');
+  await front.frameLocator('iframe.sp-frame').getByRole('button', { name: 'Cards' }).click();
+  await expect(front.locator('[data-answers-go]')).toHaveText(/Goes with your decision\s*Layout\s*Cards/);
+  await expect(message).toBeVisible();
+  expect((await accept.boundingBox())!.y).toBeGreaterThan((await message.boundingBox())!.y);
+  await captureSuccess(page, 'late-parts-5-form.png');
+  const decided = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes(`/api/tickets/${form}/decision-operations/`));
+  await accept.click();
+  await page.locator('[data-ceiling-picker-choice="needs_implementation"]:visible').click();
+  await page.locator('[data-scope-holder="owner"]:visible').click();
+  const decision = await decided;
+  expect((await decision.json()).receipt.outcome).toBe('applied');
+  expect(await (await page.request.get(decision.url())).text()).toContain('- Layout: Cards');
 });
 
 test('a pasted proposal note keeps the artifact decisions at the bottom', async ({ railServer, newContext }) => {
@@ -490,13 +569,13 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   await expect(file).toHaveCount(0);
   await open();
   await page.evaluate(() => {
-    const state = window as unknown as { __lastCard: { fading: number; hidden: boolean } };
-    state.__lastCard = { fading: 0, hidden: false };
+    const state = window as unknown as { __lastCard: { overFile: boolean; faded: boolean; oldCardSeen: boolean } };
+    state.__lastCard = { overFile: false, faded: false, oldCardSeen: false };
     const frame = () => {
       const leaving = document.querySelector('[data-deck-item][data-deck-leaving]');
-      if (document.querySelector('[data-review-empty]') && document.getAnimations().some((animation) =>
-        (animation.effect as KeyframeEffect).pseudoElement?.startsWith('::view-transition'))) state.__lastCard.fading += 1;
-      if (leaving && getComputedStyle(leaving).visibility === 'hidden') state.__lastCard.hidden = true;
+      if (document.querySelector('[data-review-empty]') && document.querySelector('[data-review-artifact][data-deck-leaving]')) state.__lastCard.overFile = true;
+      if (document.documentElement.hasAttribute('data-artifact-viewer-fade')) state.__lastCard.faded = true;
+      if (leaving ? getComputedStyle(leaving).visibility !== 'hidden' : !document.querySelector('[data-review-artifact], [data-review-empty]')) state.__lastCard.oldCardSeen = true;
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -505,7 +584,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   await file.locator('[data-send-back]').click();
   await expect(reviewFront(page).locator('[data-review-empty]')).toBeVisible();
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
-  const last = await page.evaluate(() => (window as unknown as { __lastCard: { fading: number; hidden: boolean } }).__lastCard);
-  // The final page waits until the file has faded, and the card leaves on screen.
-  expect(last).toEqual({ fading: 0, hidden: false });
+  const last = await page.evaluate(() => (window as unknown as { __lastCard: object }).__lastCard);
+  // The final page comes in over the open file, and the card behind the file does not show again.
+  expect(last).toEqual({ overFile: true, faded: false, oldCardSeen: false });
 });

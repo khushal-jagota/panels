@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { MAX_ATTACHMENT_BYTES } from '../conversation/attachment_policy.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { attachment_send_admission } from '../conversation/attachment_send_admission.ts';
@@ -13,6 +13,7 @@ import {
 } from '../conversation/message_content.ts';
 import { PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { parse_owner_send_body } from '../conversation/http.ts';
+import type { SentPiece } from '../conversation/http.ts';
 import type { FastifyReply } from 'fastify';
 import { OWNER } from '../core/contracts.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
@@ -120,7 +121,7 @@ test('video adoption publishes bytes and accepted retries preserve their convers
 });
 
 // Gap: the video-only path could reject other file types or expose active MIME at the app origin.
-test('one streamed upload path accepts unrestricted files under its limits with safe MIME, and copies a sent file', async () => {
+test('one streamed upload path accepts unrestricted files under its limits with safe MIME, copies a sent file, and works without ffprobe', async () => {
   const database = fixture();
   const service = new AttachmentUploadService(database, fixture_path(database), {
     disk_free_bytes: () => 20 * 1024 ** 3,
@@ -184,6 +185,74 @@ test('one streamed upload path accepts unrestricted files under its limits with 
   small.cancel(copy.upload_id);
   free = 100;
   expect(() => small.reserve(OWNER, { ...request, byte_count: 1 })).toThrow('The disk is full.');
+
+  // Gap: a new person has no ffprobe, and every test computer has it.
+  const plain_database = fixture();
+  const db_path = fixture_path(plain_database);
+  const plain = new AttachmentUploadService(plain_database, db_path, {
+    disk_free_bytes: () => 20 * 1024 ** 3,
+  });
+  const files = {
+    'photo.png': Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    'demo.mp4': Buffer.from('video bytes'),
+  };
+  const { platform } = process;
+  vi.stubEnv('PATH', plain.root);
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    for (const [sender, recipient] of [
+      [OWNER, { kind: 'chief' as const, id: 'chief' }],
+      [{ kind: 'chief' as const, id: 'chief' }, OWNER],
+    ] as const) {
+      const id = `from_${sender.kind}`;
+      const destination = { kind: 'chief' as const, id: 'chief', expected_conversation_id: null };
+      const sent: SentPiece[] = [{ piece: 'text', text: 'Words before.' }];
+      for (const [filename, bytes] of Object.entries(files)) {
+        const { upload_id } = plain.reserve(sender, {
+          destination,
+          filename,
+          byte_count: bytes.length,
+        });
+        const ready = await plain.transfer(upload_id, Readable.from([bytes]));
+        expect(ready.state).toBe('ready');
+        if (filename === 'photo.png') expect(ready.notice).toBeNull();
+        else {
+          for (const [system, command] of [
+            ['darwin', /: brew install ffmpeg$/],
+            ['linux', /ffmpeg/],
+          ] as const) {
+            Object.defineProperty(process, 'platform', { value: system });
+            expect(plain.status(upload_id).notice).toMatch(/ffmpeg is missing on the computer/);
+            expect(plain.status(upload_id).notice).toMatch(command);
+          }
+          Object.defineProperty(process, 'platform', { value: platform });
+        }
+        sent.push({ piece: 'attachment_upload', upload_id });
+      }
+      sent.push({ piece: 'text', text: 'Words after.' });
+      const admission = attachment_send_admission(
+        plain_database,
+        db_path,
+        sent,
+        id,
+        destination,
+        recipient,
+        sender,
+      )!;
+      await admission.preflight(null);
+      expect(message_content_json_entries(await admission.content(id)).content).toMatchObject([
+        { piece: 'text', text: 'Words before.' },
+        { piece: 'image', media_type: 'image/png', file_name: 'photo.png' },
+        { piece: 'file', media_type: 'application/octet-stream', file_name: 'demo.mp4' },
+        { piece: 'text', text: 'Words after.' },
+      ]);
+      admission.finish(new PromptDeliveryStarted());
+    }
+  } finally {
+    Object.defineProperty(process, 'platform', { value: platform });
+    warning.mockRestore();
+    vi.unstubAllEnvs();
+  }
 });
 
 // Gap: multiple ready images must stay accepted even when their total exceeds native image budgets.

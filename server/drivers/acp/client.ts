@@ -407,9 +407,13 @@ export class AcpClient {
   }
 }
 
+export const without_texts = (text: string, secrets: readonly string[]): string =>
+  secrets.reduce((rest, secret) => rest.replaceAll(secret, '[redacted]'), text);
 export interface AcpSpawn {
   readonly argv: readonly string[];
   readonly environment: Readonly<Record<string, string>>;
+  /** Texts that must not leave the process of the agent, such as in its error output. */
+  readonly secrets?: readonly string[];
 }
 export interface AcpLauncherOptions {
   readonly label: string;
@@ -449,6 +453,7 @@ export class AcpLauncher {
   private readonly error_lines: string[] = [];
   private error_line_characters = 0;
   private error_partial = '';
+  private secrets: readonly string[] = [];
   private error_line_bytes = 0;
   private stderr_reader_failure: unknown = null;
   private stderr_failure_reported = false;
@@ -462,6 +467,7 @@ export class AcpLauncher {
     if (this.sealed) return Promise.reject(new BackendSpawnFailed('this child is being shut down'));
     if (this.starting) return this.starting;
     this.cleanup_log = handlers.log;
+    this.secrets = launch.secrets ?? [];
     this.starting = this.spawn(launch, resolved_start, handlers);
     return this.starting;
   }
@@ -631,6 +637,8 @@ export class AcpLauncher {
     }
   }
   private keep_error_line(line: string): void {
+    // Before the length cut, which could leave most of one behind.
+    line = without_texts(line, this.secrets);
     this.error_lines.push(line);
     this.error_line_characters += Array.from(line).length;
     while (

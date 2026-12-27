@@ -1,3 +1,9 @@
+import { agent_access_step } from './ts_20270219_agent_access.ts';
+import { command_approvals_step } from './ts_20270220_command_approvals.ts';
+import { button_presses_step } from './ts_20270222_button_presses.ts';
+import { removal_notices_step } from './ts_20270217_removal_notices.ts';
+import { agent_accounts_step } from './ts_20270216_agent_accounts.ts';
+import { account_readings_step } from './ts_20270215_account_readings.ts';
 import { ticket_sources_step } from './ts_20261221_ticket_sources.ts';
 /** TypeScript schema steps: an ordered chain on top of the frozen Python baseline. */
 import { open_backend_keys_step } from './ts_0001_open_backend_keys.ts';
@@ -77,6 +83,31 @@ import { homes_await_machine_step } from './ts_20270202_homes_await_machine.ts';
 import { messages_step } from './ts_20270205_messages.ts';
 import { machine_removal_step } from './ts_20270207_machine_removal.ts';
 import { retire_paired_step } from './ts_20270208_retire_paired.ts';
+import { manager_black_and_white_step } from './ts_20270209_manager_black_and_white.ts';
+import { review_places_step } from './ts_20270210_review_places.ts';
+import { agent_reviewers_step } from './ts_20270211_agent_reviewers.ts';
+import { page_html_step } from './ts_20270212_page_html.ts';
+import { project_repositories_step } from './ts_20270213_project_repositories.ts';
+import { urgent_message_preference_step } from './ts_20270214_urgent_message_preference.ts';
+import { review_final_page_step } from './ts_20270215_review_final_page.ts';
+import { connections_step } from './ts_20270212_connections.ts';
+import { connection_keys_step } from './ts_20270213_connection_keys.ts';
+import { github_connection_step } from './ts_20270214_github_connection.ts';
+import { check_waits_step } from './ts_20270216_check_waits.ts';
+import { watch_scripts_step } from './ts_20270216_watch_scripts.ts';
+import { connection_copies_step } from './ts_20270217_connection_copies.ts';
+import { cloud_computers_step } from './ts_20270215_cloud_computers.ts';
+import { private_texts_step } from './ts_20270215_private_texts.ts';
+import { agent_sign_in_machines_step } from './ts_20270216_agent_sign_in_machines.ts';
+import { ticket_machine_index_step } from './ts_20270217_ticket_machine_index.ts';
+import { memory_sources_step } from './ts_20270215_memory_sources.ts';
+import { learning_step } from './ts_20270216_learning.ts';
+import { learning_notes_step } from './ts_20270217_learning_notes.ts';
+import { waiting_claims_step } from './ts_20270218_waiting_claims.ts';
+import { phone_message_keys_step } from './ts_20270219_phone_message_keys.ts';
+import { message_pages_step } from './ts_20270220_message_pages.ts';
+import { lessons_not_used_step } from './ts_20270220_lessons_not_used.ts';
+import { manager_frames_step } from './ts_20270221_manager_frames.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -225,6 +256,37 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   chief_manager_step,
   machine_removal_step,
   retire_paired_step,
+  manager_black_and_white_step,
+  review_places_step,
+  agent_reviewers_step,
+  page_html_step,
+  project_repositories_step,
+  urgent_message_preference_step,
+  review_final_page_step,
+  connections_step,
+  connection_keys_step,
+  github_connection_step,
+  check_waits_step,
+  account_readings_step,
+  agent_accounts_step,
+  watch_scripts_step,
+  connection_copies_step,
+  cloud_computers_step,
+  private_texts_step,
+  agent_sign_in_machines_step,
+  ticket_machine_index_step,
+  memory_sources_step,
+  learning_step,
+  learning_notes_step,
+  waiting_claims_step,
+  phone_message_keys_step,
+  message_pages_step,
+  removal_notices_step,
+  lessons_not_used_step,
+  manager_frames_step,
+  agent_access_step,
+  command_approvals_step,
+  button_presses_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

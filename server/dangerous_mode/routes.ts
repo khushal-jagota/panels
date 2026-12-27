@@ -28,7 +28,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         write_dangerous_mode(tx, enabled, services.clock.nowUnix()),
       );
       try {
-        await services.conversationSystem?.settle_permission_asks_for_dangerous_mode?.();
+        await services.conversationSystem?.apply_program_access?.();
       } catch (error) {
         console.error('dangerous mode settle failed', error);
       }

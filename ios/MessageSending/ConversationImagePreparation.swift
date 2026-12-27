@@ -9,6 +9,8 @@ enum ConversationImagePreparation {
     private static let maximumWorkingDimension = 4096
     private static let validationDimension = 64
     private static let jpegQualities = [0.85, 0.65, 0.45]
+    /// An ordinary photo needs about this at the lowest quality, so its first size fits.
+    private static let sharedBytesPerPixel = 0.08
     private static let downscaleNumerator = 3
     private static let downscaleDenominator = 4
     enum Failure: LocalizedError {
@@ -32,7 +34,7 @@ enum ConversationImagePreparation {
         imageWorkStarted: @escaping @Sendable () -> Void = {}) async throws -> ConversationSend.Piece {
         try await Task.detached(priority: .userInitiated) {
             imageWorkStarted()
-            return try readPhoto(url, options: [], render: thumbnail).piece(in: root)
+            return try readPhoto(url).piece(in: root)
         }.value
     }
 
@@ -47,45 +49,76 @@ enum ConversationImagePreparation {
         }
     }
 
-    private static func readPhoto(_ url: URL, options: Data.ReadingOptions,
-                                  render: (CGImageSource, Int) -> CGImage?) throws -> Photo {
+    private static func readPhoto(_ url: URL) throws -> Photo {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               CGImageSourceGetCount(source) > 0,
               autoreleasepool(invoking: { thumbnail(source, side: validationDimension) != nil }) else { throw Failure.unreadable }
         if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maximumImageBytes {
-            let data = try Data(contentsOf: url, options: options)
+            let data = try Data(contentsOf: url)
             if let mediaType = supportedMediaType(data) {
                 return Photo(data: data, mediaType: mediaType, fileName: url.lastPathComponent)
             }
         }
-        return Photo(data: try jpeg(source, budget: maximumImageBytes, render: render),
+        return Photo(data: try jpeg(source, budget: maximumImageBytes),
                      mediaType: "image/jpeg", fileName: url.deletingPathExtension().lastPathComponent + ".jpg")
     }
 
-    static func readSharedPhoto(_ url: URL) async throws -> Photo {
-        try await Task.detached(priority: .userInitiated) {
-            // Only the extension owns a private, immutable copy of the file.
-            try readPhoto(url, options: .mappedIfSafe, render: shareImage)
-        }.value
+    /// What the share sheet learns about a photo without decoding it.
+    nonisolated static func inspectSharedPhoto(_ url: URL, previewPixels: Int) async -> (expectedBytes: Int, preview: CGImage?) {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let size = try? pixelSize(source) else { return (maximumImageBytes, nil) }
+        let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? .max
+        let expected = bytes <= maximumImageBytes && fileMediaType(url) != nil ? bytes
+            : min(maximumImageBytes, Int(Double(size.width * size.height) * sharedBytesPerPixel))
+        let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: false, kCGImageSourceCreateThumbnailFromImageIfAbsent: false,
+            kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: previewPixels] as CFDictionary)
+        return (expected, embedded)
     }
 
-    static func prepareSharedPhotos(_ photos: [Photo], in root: URL) async throws -> [ConversationSend.Piece] {
-        try await Task.detached(priority: .userInitiated) {
-            let limit = try budget(for: photos.map { $0.data.count })
-            return try photos.map { photo in
-                try autoreleasepool {
-                    guard photo.data.count > limit else {
-                        var piece = try photo.piece(in: root)
-                        if photos.count > 1 { piece.fileName = normalizedName(photo.fileName, mediaType: photo.mediaType) }
-                        return piece
-                    }
-                    let options = [kCGImageSourceShouldCache: false] as CFDictionary
-                    guard let source = CGImageSourceCreateWithData(photo.data as CFData, options) else { throw Failure.unreadable }
-                    return try jpegPiece(.init(piece: "image", fileName: photo.fileName),
-                                         data: try jpeg(source, budget: limit, render: shareImage), in: root)
-                }
-            }
-        }.value
+    /// Makes the photo to send and its preview from one reduction. Runs in the task of the
+    /// caller, so it keeps the priority of that task.
+    nonisolated static func prepareSharedPhoto(_ url: URL, budget: Int, previewPixels: Int, in root: URL,
+        imageWorkStarted: @Sendable () -> Void = {}) async throws -> (piece: ConversationSend.Piece, preview: CGImage) {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(source) > 0 else { throw Failure.unreadable }
+        if let bytes = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes <= budget, let mediaType = fileMediaType(url) {
+            imageWorkStarted()
+            guard let preview = autoreleasepool(invoking: { thumbnail(source, side: previewPixels) }) else { throw Failure.unreadable }
+            // Only the extension owns a private, immutable copy of the file.
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            let name = normalizedName(url.lastPathComponent, mediaType: mediaType)
+            return (try Photo(data: data, mediaType: mediaType, fileName: name).piece(in: root), preview)
+        }
+        let size = try pixelSize(source)
+        let longest = Double(max(size.width, size.height))
+        let fitting = longest * min(1, (Double(budget) / sharedBytesPerPixel / Double(size.width * size.height)).squareRoot())
+        var reduced: CGImage?
+        let data = try jpeg(from: max(1, min(maximumWorkingDimension, Int(fitting))), budget: budget, nextSide: { side, bytes in
+            // A detailed photo does not fit. Its bytes show the size that does.
+            min(side - 1, Int(Double(side) * pow(Double(budget) / Double(bytes), 0.6) * 0.97))
+        }) { side in
+            // The next size comes from the copy, so the photo is not decoded again.
+            if let copy = reduced { reduced = drawInStrips(copy, orientation: 1, side: side) }
+            else { imageWorkStarted(); reduced = shareImage(source, side: side) }
+            return reduced
+        }
+        // The copy can still be the undecoded photo, so the preview comes from the small JPEG.
+        reduced = nil
+        guard let finished = CGImageSourceCreateWithData(data as CFData, nil),
+              let preview = autoreleasepool(invoking: { thumbnail(finished, side: previewPixels) }) else { throw Failure.unreadable }
+        return (try jpegPiece(.init(piece: "image", fileName: url.lastPathComponent), data: data, in: root), preview)
+    }
+
+    private static func pixelSize(_ source: CGImageSource) throws -> (width: Int, height: Int) {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0 else { throw Failure.unreadable }
+        return (width, height)
+    }
+    private static func fileMediaType(_ url: URL) -> String? {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        return (try? file.read(upToCount: 12)).flatMap(supportedMediaType)
     }
 
     private static func budget(for sizes: some Collection<Int>) throws -> Int {
@@ -185,7 +218,12 @@ enum ConversationImagePreparation {
         guard let raw = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let orientation = properties?[kCGImagePropertyOrientation] as? Int32 ?? 1
+        // The encoder reads this one in parts, so it is never whole in memory.
         if orientation == 1, max(raw.width, raw.height) == side { return raw }
+        return drawInStrips(raw, orientation: orientation, side: side)
+    }
+
+    private static func drawInStrips(_ raw: CGImage, orientation: Int32, side: Int) -> CGImage? {
         let transform = orientation == 1 ? CGAffineTransform.identity
             : CIImage(cgImage: raw).orientationTransform(forExifOrientation: orientation)
         let bounds = CGRect(x: 0, y: 0, width: raw.width, height: raw.height).applying(transform)
@@ -227,26 +265,29 @@ enum ConversationImagePreparation {
         return context.makeImage()
     }
 
-    private static func jpeg(_ source: CGImageSource, budget: Int,
-                             render: (CGImageSource, Int) -> CGImage? = thumbnail) throws -> Data {
-        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = properties[kCGImagePropertyPixelWidth] as? Int,
-              let height = properties[kCGImagePropertyPixelHeight] as? Int else { throw Failure.unreadable }
-        var side = min(maximumWorkingDimension, max(width, height))
+    private static func jpeg(_ source: CGImageSource, budget: Int) throws -> Data {
+        let size = try pixelSize(source)
+        return try jpeg(from: min(maximumWorkingDimension, max(size.width, size.height)), budget: budget, nextSide: { side, _ in side * downscaleNumerator / downscaleDenominator }) { thumbnail(source, side: $0) }
+    }
+
+    private static func jpeg(from firstSide: Int, budget: Int, nextSide: (_ side: Int, _ bytes: Int) -> Int, render: (Int) -> CGImage?) throws -> Data {
+        var side = firstSide
         while side > 0 {
+            var bytes = 0
             let encoded: Data? = try autoreleasepool {
-                guard let image = render(source, side) else { throw Failure.unreadable }
+                guard let image = render(side) else { throw Failure.unreadable }
                 for quality in jpegQualities {
                     let data = NSMutableData()
                     guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { throw Failure.unreadable }
                     CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
                     guard CGImageDestinationFinalize(destination) else { throw Failure.unreadable }
                     if data.length <= budget { return data as Data }
+                    bytes = data.length
                 }
                 return nil
             }
             if let encoded { return encoded }
-            side = side > 1 ? max(1, side * downscaleNumerator / downscaleDenominator) : 0
+            side = side > 1 ? max(1, nextSide(side, bytes)) : 0
         }
         throw Failure.cannotFit
     }

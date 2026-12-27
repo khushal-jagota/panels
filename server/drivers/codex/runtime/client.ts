@@ -19,6 +19,8 @@ import { STOP_SECONDS } from '../../../worker_supervision/config.ts';
 import type { LocalChildIdentity } from '../../../conversation/local_child_contracts.ts';
 import { WorkerScratch } from '../../../conversation/worker_scratch.ts';
 import { CONSUMED_SERVER_NOTIFICATIONS, decode_server_request } from './protocol.ts';
+import { enter_first_start } from '../../core/first_start.ts';
+import { codex_home } from './login.ts';
 import { OwnedProcess, spawn_owned_process } from '../../../lifecycle/owned_processes.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
 import { monotonic_seconds } from '../../../lifecycle/configuration.ts';
@@ -90,6 +92,8 @@ export class CodexAppServerClient {
   private start_task: Promise<void> | null = null;
   private cli_executable: string | null = null;
   private cli_check: AbortController | null = null;
+  private first_start_wait: AbortController | null = null;
+  private end_first_start: (did_answer: boolean) => void = () => {};
   private readonly pending = new Map<number, Pending>();
   private wire_broken = false;
   private wire_failure_reason: string | null = null;
@@ -215,6 +219,11 @@ export class CodexAppServerClient {
         assert_current();
         await options.supervision_reporter?.(supervisor.path);
       }
+      this.first_start_wait = new AbortController();
+      this.end_first_start = await enter_first_start(
+        `codex:${codex_home(environment)}`,
+        this.first_start_wait.signal,
+      );
       assert_current();
       owned = await spawn_owned_process(supervisor?.argv(options.argv) ?? options.argv, {
         child_processes: this.child_processes,
@@ -252,6 +261,7 @@ export class CodexAppServerClient {
       this.end_reason_value = null;
       this.attach(owned, incarnation, supervisor, scratch);
     } catch (error) {
+      this.end_first_start(false);
       if (supervisor && (owned === null || owned.child.pid === undefined))
         await supervisor.cancel_unspawned();
       await this.cleanup_once(owned, supervisor, scratch, incarnation, this.stop_options);
@@ -532,6 +542,7 @@ export class CodexAppServerClient {
     this.break_wire('this child is being shut down');
     const startup = this.start_task;
     this.cli_check?.abort();
+    this.first_start_wait?.abort();
     if (startup !== null) {
       try {
         await startup;
@@ -592,7 +603,10 @@ export class CodexAppServerClient {
       options,
       () => attempted,
     ).then(async (result) => {
-      if (method === 'initialize') await this.confirm_reported_version(result);
+      if (method === 'initialize') {
+        this.end_first_start(true);
+        await this.confirm_reported_version(result);
+      }
       return result;
     });
   }
@@ -892,6 +906,7 @@ export class CodexAppServerClient {
       : new CodexWireFailed(why, { request_may_have_been_written });
   }
   private break_wire(why: string, options: { line_limit?: boolean } = {}): void {
+    this.end_first_start(false);
     if (options.line_limit) this.wire_failure_is_line_limit = true;
     const reason = this.wire_failure_reason ?? why;
     this.wire_failure_reason ??= why;

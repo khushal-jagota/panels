@@ -18,7 +18,7 @@ struct DecisionHolder: Codable, Sendable, Equatable {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         kind = try values.decode(String.self, forKey: .kind)
-        guard kind == "owner" || kind == "chief" || kind == "manager" else {
+        guard ["owner", "chief", "manager", "agent"].contains(kind) else {
             throw DecodingError.dataCorruptedError(
                 forKey: .kind, in: values, debugDescription: "Unsupported kind")
         }

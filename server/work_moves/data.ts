@@ -31,6 +31,7 @@ export function read_work(sql: ReadSql, owner: WorkMoveOwner) {
       machine_id: ticket.machine_id,
       conversation_id: ticket.conversation_id,
       backend: parse_backend_instance_id(ticket.employee_backend),
+      account_id: ticket.employee_account_id,
       model: ticket.employee_launch_model ?? defaults?.default_model ?? null,
       home_move_id: null,
       record: { ...ticket, ...ticket_manager_fields(ticket.manager_id) },
@@ -51,6 +52,7 @@ export function read_work(sql: ReadSql, owner: WorkMoveOwner) {
       machine_id: agent_machine_id(sql, owner),
       conversation_id,
       backend: manager.manager_launch_configuration.employee_backend,
+      account_id: manager.manager_launch_configuration.employee_account_id,
       model: manager.manager_launch_configuration.employee_launch_model,
       home_move_id,
       record: manager,
@@ -62,6 +64,7 @@ export function read_work(sql: ReadSql, owner: WorkMoveOwner) {
     machine_id: agent_machine_id(sql, owner),
     conversation_id,
     backend: parse_backend_instance_id(chief.launch_defaults.employee_backend),
+    account_id: chief.launch_defaults.employee_account_id,
     model: chief.launch_defaults.employee_launch_model,
     home_move_id,
     record: { label: chief.label, recap: chief.recap, launch_defaults: chief.launch_defaults },
@@ -110,13 +113,18 @@ export function work_move_status(sql: ReadSql): WorkMoveStatus {
       location?.state === 'active' && location.move_number > 0 ? (home?.machine_id ?? null) : null,
   };
 }
+/** With a machine, only its Tickets. The check of a stage reads JSON, so it comes after that choice. */
+export function unfinished_tickets(sql: ReadSql, machine_id: string | null = null) {
+  return sql
+    .all<{ id: string }>(
+      `SELECT id FROM tickets WHERE ${machine_id === null ? '' : 'machine_id=? AND '}NOT EXISTS (SELECT 1 FROM json_each(workflow_json,'$.stages') s WHERE json_extract(s.value,'$.id')=stage AND json_extract(s.value,'$.is_terminal')) ORDER BY id`,
+      machine_id === null ? [] : [machine_id],
+    )
+    .map(({ id }) => ({ kind: 'ticket' as const, id }));
+}
 export function unfinished_work(sql: ReadSql): WorkMoveOwner[] {
   return [
-    ...sql
-      .all<{ id: string }>(
-        "SELECT id FROM tickets WHERE NOT EXISTS (SELECT 1 FROM json_each(workflow_json,'$.stages') s WHERE json_extract(s.value,'$.id')=stage AND json_extract(s.value,'$.is_terminal')) ORDER BY id",
-      )
-      .map(({ id }) => ({ kind: 'ticket' as const, id })),
+    ...unfinished_tickets(sql),
     ...sql
       .all<{ id: string }>(`SELECT id FROM ${ORDINARY_MANAGERS} WHERE settled=0 ORDER BY id`)
       .map(({ id }) => ({ kind: 'manager' as const, id })),

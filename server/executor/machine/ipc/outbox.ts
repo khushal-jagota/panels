@@ -2,6 +2,31 @@ import { as_object } from '../../protocol.ts';
 import type { AcceptanceReceipt, CliWrite, QueuedEnvelope } from '../../wire.generated.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
 import { row_envelope, row_receipt } from '../storage/envelopes.ts';
+import type { WaitingAgent } from '../../../connections/replica/door.ts';
+import { child_ticket_id } from '../runner/logic/child_owner.ts';
+import type { MachineRunningChild } from '../runner/contracts.ts';
+import type { MachineSourceWorkContract } from '../runner/retirement_contracts.ts';
+
+/** The agent of this child, for a message when the home is back. */
+export const waiting_agent = (
+  { reference, owner, active_turn }: MachineRunningChild,
+  runner: Pick<MachineSourceWorkContract, 'source_work'>,
+  outbox: Pick<GatewayOutbox, 'add' | 'lookup'>,
+): WaitingAgent => ({
+  conversation_id: reference.conversation_id,
+  turn: active_turn && active_turn.turn_number,
+  async write_later(path, body, id) {
+    const write = {
+      operation: 'cli.request',
+      arguments: { method: 'POST', path, body },
+      child: reference,
+      turn: active_turn,
+    };
+    if (outbox.lookup(id)?.receipt) return false;
+    await runner.source_work(reference, () => outbox.add(write, id, child_ticket_id(owner), true));
+    return true;
+  },
+});
 
 export class GatewayOutbox {
   readonly store: OutboxStore;
@@ -13,13 +38,15 @@ export class GatewayOutbox {
     write: CliWrite,
     submission_id: string,
     ticket_id: string | null,
+    /** A command that an agent waits for must not run late. */
+    runs_late = false,
   ): Promise<QueuedEnvelope> {
     const existing = this.store.lookup(submission_id);
     if (existing !== null) return row_envelope(this.store.sender_id, existing);
     const encoded = Buffer.from(
       JSON.stringify({
         payload: as_object(write, 'CliWrite'),
-        ...(write.operation === 'cli.request' ? { relayed_at_ms: Date.now() } : {}),
+        ...(write.operation === 'cli.request' && !runs_late ? { relayed_at_ms: Date.now() } : {}),
       }),
     );
     const row = this.store.append(

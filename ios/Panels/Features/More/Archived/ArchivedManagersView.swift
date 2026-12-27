@@ -33,7 +33,7 @@ struct ArchivedManagersView: View {
         .resourceDemand(resource)
         .panelsRefreshable { await resource.refresh() }
         .onChange(of: store.deletedManager) { _, deleted in if let deleted { leave(deleted.id) } }
-        .sheet(item: $deleting) { ManagerRetirementSheet(.delete, managerID: $0.id, store: store) }
+        .sheet(item: $deleting) { ManagerRetirementSheet(managerID: $0.id, store: store) }
         .accessibilityIdentifier("archived-managers")
     }
 
@@ -62,7 +62,7 @@ struct ArchivedManagersView: View {
             }
             Group {
                 if let archivedAt = manager.archivedAt {
-                    Text(ManagerRetirementWords.archived(archivedAt, done: manager.done)).foregroundStyle(PanelsTheme.faint)
+                    Text(ManagerRetirementWords.archived(archivedAt, tickets: manager.tickets)).foregroundStyle(PanelsTheme.faint)
                 }
                 if failure?.id == manager.id, let message = failure?.message {
                     Text(message).textSelection(.enabled).foregroundStyle(PanelsTheme.error)

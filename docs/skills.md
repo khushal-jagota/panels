@@ -5,7 +5,7 @@ A skill is the standing instruction for a kind of agent: the shared Worker skill
 ## What it is made of
 
 - Skill rows in the database. Structured preset guidance generates the specialist skill rows.
-- Published copies. Regular Staff writes each row to a skill folder, and machine code links agent account homes to its own copies.
+- Published copies. Regular Staff writes each row to a skill folder, and machine code puts links to its own copies in the account folder of each agent. fx follows no links, so it gets real copies.
 - A seed packaged with the code. It fills only a new database, so an edit there reaches no running agent.
 - Supporting files beside `SKILL.md`. They live only on disk. The skills backup copies them.
 
@@ -13,7 +13,7 @@ Settings and `panels skill` edit skills. If the text changed after the editor op
 
 ## Approval
 
-A skill changes only when the owner approves the exact text (see [the decisions](invariants.md)). This also covers batches, deletions, supporting files and changes to specialist skills through Worker presets. The Chief, or a Manager that saves a Worker type, must show the owner the exact proposal in chat and wait for explicit approval. If any part changes, the agent must ask again. The server does not check chat approval.
+A skill changes only when the owner approves the exact text (see [the decisions](invariants.md)). This also covers batches, deletions, supporting files and changes to specialist skills through Worker presets. The Chief, or a Manager that saves a Worker type, must show the owner the exact proposal in chat and wait for explicit approval. If any part changes, the agent must ask again. The owner can give the Chief a lasting permission to change skills without this approval. The server does not check chat approval.
 
 ## Code
 

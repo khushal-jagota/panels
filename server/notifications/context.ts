@@ -60,11 +60,16 @@ export function optional_edge_context_json(
   kind: string,
   id: string,
   type: string,
+  urgent_message: string | null,
 ): string | null {
+  const with_urgent = (context: string | null) =>
+    urgent_message === null
+      ? context
+      : JSON.stringify({ ...(context === null ? {} : JSON.parse(context)), urgent_message });
   try {
-    return edge_context_json(sql, kind, id, type);
+    return with_urgent(edge_context_json(sql, kind, id, type));
   } catch (error) {
     console.warn(`Notification context unavailable; queued generic alert (${type})`, error);
-    return null;
+    return with_urgent(null);
   }
 }

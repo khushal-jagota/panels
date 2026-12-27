@@ -6,6 +6,7 @@ import {
 import { PlanEntry, PlanEntryStatus, ToolCallStatus } from '../../../conversation/events.ts';
 import { without_known_keys } from '../../../conversation/backends/known_keys.ts';
 import type * as P from './protocol.ts';
+import { name_chatgpt_limit } from '../../core/chatgpt_limit.ts';
 import {
   TOOL_CALL_DETAIL_MAXIMUM_CHARACTERS,
   TOOL_CALL_TITLE_MAXIMUM_CHARACTERS,
@@ -24,12 +25,15 @@ export function plan_entries(plan: readonly P.TurnPlanStep[]): readonly PlanEntr
   };
   return plan.map((step) => new PlanEntry({ text: step.step, status: statuses[step.status] }));
 }
-function file_detail(item: P.FileChangeThreadItem): string {
-  return shortened(
-    item.changes.map((change) => `${change.kind.type} ${change.path}`).join('\n'),
-    TOOL_CALL_DETAIL_MAXIMUM_CHARACTERS,
-  );
-}
+export const changed_files = (item: P.FileChangeThreadItem): string =>
+  item.changes
+    .map(
+      ({ kind, path }) =>
+        `${kind.type} ${path}${kind.move_path ? ` and move it to ${kind.move_path}` : ''}`,
+    )
+    .join('\n');
+const file_detail = (item: P.FileChangeThreadItem): string =>
+  shortened(changed_files(item), TOOL_CALL_DETAIL_MAXIMUM_CHARACTERS);
 export function tool_call_started(
   item: P.ThreadItem,
 ): { id: string; title: string; tool_kind: string; detail: string | null } | null {
@@ -124,6 +128,8 @@ export function error_summary(error: P.TurnError | null): string {
       break;
     }
   }
+  const limit = name_chatgpt_limit(error.message);
+  if (limit !== error.message) return limit;
   return normalized_failure_summary(
     error.additionalDetails ? `${error.message}: ${error.additionalDetails}` : error.message,
     http_status,

@@ -1,3 +1,5 @@
+import { isReviewerKind } from "../../../../server/shared/identity.ts";
+import { releaseSubmittedFiles, uploadFileKeys } from "../outbox/files";
 import { fetchJson, PlannerFetchError } from "../api";
 import { CountedOutbox, type Outcome } from "../outbox/countedOutbox";
 import { readReviewDraft } from "./messages";
@@ -36,7 +38,7 @@ function validCommand(value: unknown): value is DecisionCommand {
   return !("next_holder" in value) || value.next_holder === null || validHolder(value.next_holder);
 }
 function validHolder(value: unknown): boolean {
-  return isObject(value) && ["owner", "chief", "manager"].includes(String(value.kind)) && typeof value.id === "string";
+  return isObject(value) && isReviewerKind(value.kind) && typeof value.id === "string";
 }
 function parseSaved(raw: string, identity: string): SavedDecision {
   const value: unknown = JSON.parse(raw);
@@ -88,7 +90,7 @@ async function commandToSend(saved: SavedDecision): Promise<DecisionCommand> {
 }
 /** The code for a decision on a Ticket that the server does not have any more. */
 export const TICKET_DELETED = "ticket_deleted";
-const DELETED = { code: TICKET_DELETED, message: "The Worker was deleted." };
+const DELETED = { code: TICKET_DELETED, message: "The task was deleted." };
 const saysDeleted = (error: unknown) => error instanceof PlannerFetchError && error.isPlannerError && error.status === 404;
 
 export const decisions = new CountedOutbox<SavedDecision>({
@@ -111,7 +113,9 @@ export const decisions = new CountedOutbox<SavedDecision>({
     const options = { cache: "no-store", ...limits } as const;
     const receipt = validateDecisionResponse(await fetchJson(path, options), saved, true)
       ?? validateDecisionResponse(await fetchJson(path, { ...options, method: "POST", body: await commandToSend(saved) }), saved, false)!;
-    return receipt.outcome === "refused" ? receipt.error : null;
+    if (receipt.outcome === "refused") return receipt.error;
+    if (saved.fileKeys) releaseSubmittedFiles(Object.values(saved.fileKeys), { decision: saved.operationId });
+    return null;
   },
   reason: error => saysDeleted(error) ? DELETED : null,
 });
@@ -138,13 +142,29 @@ export async function returnedTicket(decision: ReturnedDecision): Promise<"waits
   }
 }
 
+const decidedHere = new Set<string>();
+/** Decided in this window, and not back. A decision of another window comes in through the shared outbox too. */
+export const isDecidedHere = (identity: string): boolean => decidedHere.has(identity);
+
 /** Save a decision, then send it. It throws only if the decision was not saved. */
-export async function submitReviewDecision(ticketId: string, field: string, decision: ReviewDecision): Promise<Outcome> {
+export async function submitReviewDecision(ticketId: string, field: string, decision: ReviewDecision, noteAlone?: string): Promise<Outcome> {
   const { attachments = [], ...body } = decision.body;
   const command = JSON.parse(JSON.stringify({ decision: decision.action, field, ...body })) as SavedDecision["command"];
   const identity = decisionIdentity(ticketId, command.proposal_id);
+  const uploads = attachments.flatMap(piece => "upload_id" in piece ? [piece.upload_id] : []);
+  const fileKeys = uploads.length ? uploadFileKeys(new Set(uploads)) : undefined;
+  decidedHere.add(identity);
   // The new decision replaces an earlier one that came back.
-  return decisions.submit(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
-    ...(attachments.length ? { attachmentCount: attachments.length, attachments } : {}) },
+  const submitted = decisions.submit(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
+    ...(noteAlone === undefined ? {} : { noteAlone }),
+    ...(attachments.length ? { attachmentCount: attachments.length, attachments, fileKeys } : {}) },
     () => forgetReturnedDecisions(entry => entry.ticketId === ticketId));
+  try {
+    const outcome = await submitted;
+    if (outcome === "came_back") decidedHere.delete(identity);
+    return outcome;
+  } catch (problem) {
+    decidedHere.delete(identity);
+    throw problem;
+  }
 }

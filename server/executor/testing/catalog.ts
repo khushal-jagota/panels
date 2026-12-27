@@ -1,3 +1,4 @@
+import { list_readings } from '../../conversation/account_readings/index.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { readFileSync } from 'node:fs';
 import { createDatabase } from '../../core/database/index.ts';
@@ -9,6 +10,19 @@ import { MachinePresenceService } from '../home_presence.ts';
 import { as_object, decode_value, parse_identity } from '../protocol.ts';
 import type { WireTypes } from '../wire.generated.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
+function saved_cards(database: ReturnType<typeof createDatabase>) {
+  return database.read((sql) =>
+    list_readings(sql)
+      .filter((row) => row.snapshot)
+      .map((row) => ({
+        machine_id: row.machine_id,
+        backend_key: row.backend_key,
+        snapshot_json: row.snapshot,
+        read_at: row.card.read_at,
+        refresh_failure_json: row.card.refresh_failure,
+      })),
+  );
+}
 const spec = JSON.parse(readFileSync(0, 'utf8')) as unknown as {
   scope_only?: boolean;
   other_machine: string;
@@ -34,25 +48,23 @@ if (spec.scope_only) {
       mailbox,
     );
     try {
-      values.push(relay.retained(parse_backend_instance_id('codex')));
+      values.push(
+        relay.retained(parse_backend_instance_id('codex'), parse_backend_instance_id('codex')),
+      );
       const keeper = relay as unknown as {
         keep(key: 'codex', value: WireTypes['BackendSnapshot']): unknown;
       };
       keeper.keep('codex', spec.snapshots[index]!);
-      values.push(relay.retained(parse_backend_instance_id('codex')));
+      values.push(
+        relay.retained(parse_backend_instance_id('codex'), parse_backend_instance_id('codex')),
+      );
     } finally {
       await relay.stop({ deadline: performance.now() / 1000 + 2 });
       await presence.stop({ deadline: performance.now() / 1000 + 2 });
       await mailbox.stop({ deadline: performance.now() / 1000 + 2 });
     }
   }
-  const rows = database
-    .read((sql) =>
-      sql.all<{ snapshot_json: string }>(
-        'SELECT * FROM machine_backend_snapshots ORDER BY machine_id,backend_key',
-      ),
-    )
-    .map((row) => ({ ...row, snapshot_json: JSON.parse(row.snapshot_json) }));
+  const rows = saved_cards(database);
   database.close();
   process.stdout.write(JSON.stringify({ values, rows }));
 } else {
@@ -95,17 +107,28 @@ if (spec.scope_only) {
   }
   let output: Record<string, unknown>;
   try {
-    const cold = relay.snapshot(parse_backend_instance_id('codex'));
+    const cold = relay.snapshot(parse_backend_instance_id('codex'), {
+      account_id: parse_backend_instance_id('codex'),
+    });
     await reply(spec.snapshots[0]!);
     const first = await cold;
-    const cached = await relay.snapshot(parse_backend_instance_id('codex'));
-    const refreshed = relay.snapshot(parse_backend_instance_id('codex'), { refresh: true });
+    const cached = await relay.snapshot(parse_backend_instance_id('codex'), {
+      account_id: parse_backend_instance_id('codex'),
+    });
+    const refreshed = relay.snapshot(parse_backend_instance_id('codex'), {
+      account_id: parse_backend_instance_id('codex'),
+      refresh: true,
+    });
     await reply(spec.snapshots[1]!);
     await reply(spec.snapshots[2]!);
     const fallback = await refreshed;
     const controller = new AbortController();
     const caller = relay
-      .snapshot(parse_backend_instance_id('codex'), { refresh: true, signal: controller.signal })
+      .snapshot(parse_backend_instance_id('codex'), {
+        account_id: parse_backend_instance_id('codex'),
+        refresh: true,
+        signal: controller.signal,
+      })
       .then(
         () => false,
         (error) => error.name === 'AbortError',
@@ -117,14 +140,10 @@ if (spec.scope_only) {
       decode_value({ ...spec.lease, going_to_sleep: true }, 'LeaseRequest'),
     );
     relay = new HomeCatalogRelay(database, runs, presence, mailbox);
-    const offline = await relay.snapshot(parse_backend_instance_id('codex'));
-    const rows = database
-      .read((sql) =>
-        sql.all<{ snapshot_json: string }>(
-          'SELECT * FROM machine_backend_snapshots ORDER BY machine_id,backend_key',
-        ),
-      )
-      .map((row) => ({ ...row, snapshot_json: JSON.parse(row.snapshot_json) }));
+    const offline = await relay.snapshot(parse_backend_instance_id('codex'), {
+      account_id: parse_backend_instance_id('codex'),
+    });
+    const rows = saved_cards(database);
     output = {
       values: [first, cached, fallback, offline].map((value) =>
         as_object(snapshot_for_wire(value), 'BackendSnapshot'),
@@ -135,7 +154,9 @@ if (spec.scope_only) {
     };
     await relay.stop({ deadline: performance.now() / 1000 + 2 });
     try {
-      await relay.snapshot(parse_backend_instance_id('codex'));
+      await relay.snapshot(parse_backend_instance_id('codex'), {
+        account_id: parse_backend_instance_id('codex'),
+      });
     } catch (error) {
       output.sealed = (error as Error).name;
     }
@@ -147,7 +168,10 @@ if (spec.scope_only) {
       decode_value({ ...spec.lease, going_to_sleep: false }, 'LeaseRequest'),
     );
     relay = new HomeCatalogRelay(database, runs, presence, mailbox);
-    const internal_abort = relay.snapshot(parse_backend_instance_id('codex'), { refresh: true });
+    const internal_abort = relay.snapshot(parse_backend_instance_id('codex'), {
+      account_id: parse_backend_instance_id('codex'),
+      refresh: true,
+    });
     relay.connected();
     await internal_abort;
     await relay.stop({ deadline: performance.now() / 1000 + 2 });

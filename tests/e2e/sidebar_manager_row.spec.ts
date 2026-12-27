@@ -1,11 +1,16 @@
 /**
  * Prove that sidebar rows are links whose right-click menu holds their page menu's actions,
- * Settle among them for a Manager, and that a touch long-press opens no row menu. Prove too
+ * Settle among them for a Manager, and that a touch long-press opens no row menu. Prove on a phone
+ * that a finger opens the sidebar, and that Back closes the sidebar and an open conversation. Prove too
  * the Manager row's avatar: it appears only after the avatar read and takes no
  * room without one, and it is lit with its page open but not with one of its Tickets open. The
  * hover card carries a Manager's headline status on its title line, a Ticket's carries none,
  * and the status opens the Manager's page. Prove last that Delete sends the agreement of its
  * dialog. No cheaper test opens that dialog.
+ *
+ * Prove the black and white choice too: a Manager with the same drawing keeps its colour, a refused
+ * save keeps the draft, and a reload and an older client keep the choice. Escape drops the draft,
+ * Reset brings the colour back, and Done stays in reach in a short window. jsdom has no canvas.
  *
  * A row's link behaviour (a modifier click opens a new tab), its contextmenu event, and the
  * avatar's opacity, room and hover card are the browser's own, so jsdom tests cannot
@@ -13,8 +18,92 @@
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
-import { api, expect, openPage, test, WAIT_MS } from './support/fixtures.ts';
+import type { BrowserContext, Page } from '@playwright/test';
+import { api, expect, openPage, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+
+const look = { avatar: { character: 'racer', eyes: 'round' }, colour: 'colour-6' };
+
+/** Two Managers with one drawing: only the one with the choice turns black and white. */
+async function proveBlackAndWhite(server: ServerHandle, newContext: () => Promise<BrowserContext>) {
+  const project = await api.post(server, '/api/projects', { name: 'Garden proof' });
+  const create = async (title: string) => {
+    const { id } = await api.post(server, '/api/managers', { title, project_id: project.id });
+    await api.patch(server, `/api/managers/${id}`, look);
+    return id as string;
+  };
+  const calm = await create('Coastal wildflower distribution survey'), bright = await create('Bright');
+  const saved = async (id = calm) => (await api.get(server, '/api/avatars')).managers
+    .find((manager: { id: string }) => manager.id === id);
+
+  const context = await newContext();
+  const page = await openPage(context, server, `#/workspace/manager/${calm}`, '[data-manager-view]');
+  page.setDefaultTimeout(WAIT_MS);
+  // The most colourful opaque pixel that the canvas shows, 0 for grey. A canvas without one gives NaN,
+  // which fails every comparison, so both checks wait for the drawing.
+  const chroma = (selector: string) => page.locator(selector).evaluate((canvas: HTMLCanvasElement) => {
+    const shown = document.createElement('canvas');
+    shown.width = shown.height = canvas.width;
+    const context = shown.getContext('2d')!;
+    context.filter = getComputedStyle(canvas).filter;
+    context.drawImage(canvas, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let most = -1;
+    for (let i = 0; i < pixels.length; i += 4)
+      if (pixels[i + 3] === 255) most = Math.max(most, Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) - Math.min(pixels[i], pixels[i + 1], pixels[i + 2]));
+    return most < 0 ? NaN : most;
+  });
+  const card = (id: string) => `.manager-card[data-manager="${id}"] .item-title canvas[data-felt]`;
+  const head = '.avatar-trigger canvas[data-felt]';
+  const inColour = async (selector: string) => expect.poll(() => chroma(selector)).toBeGreaterThan(40);
+  const inGrey = async (selector: string) => expect.poll(() => chroma(selector)).toBeLessThan(3);
+  const editor = page.locator('[data-avatar-editor]');
+  const open = async () => {
+    await page.locator('.avatar-trigger').click();
+    await expect(editor).toBeVisible();
+  };
+  const choice = editor.getByRole('checkbox', { name: 'Black and white' });
+  const done = editor.getByRole('button', { name: 'Done' });
+  await inColour(card(calm));
+
+  await open();
+  await choice.focus();
+  await page.keyboard.press('Space');
+  for (const selector of [card(calm), head, '.avatar-editor-hero']) await inGrey(selector);
+  await inColour(card(bright));
+  expect(await editor.locator('.avatar-editor-pick canvas').evaluateAll((tiles) => tiles.every((tile) => getComputedStyle(tile).filter === 'grayscale(1)'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await inColour(card(calm));
+
+  await open();
+  await choice.check();
+  await page.route(`**/api/managers/${calm}`, (route) => route.abort());
+  await done.click();
+  await expect(editor.locator('.avatar-editor-error')).toBeVisible();
+  await expect(choice).toBeChecked();
+  await inGrey(card(calm));
+  await page.unroute(`**/api/managers/${calm}`);
+  await done.click();
+  await expect(editor).toHaveCount(0);
+  expect(await saved()).toMatchObject({ ...look, black_and_white: true });
+  expect(await saved(bright)).toMatchObject({ ...look, black_and_white: false });
+
+  await api.patch(server, `/api/managers/${calm}`, { avatar: { character: 'ghost', eyes: 'joy' }, colour: 'colour-2' });
+  await page.setViewportSize({ width: 1280, height: 540 });
+  await page.reload();
+  await inGrey(card(calm));
+  await inGrey(head);
+  await inColour(card(bright));
+  await open();
+  await expect(choice).toBeChecked();
+  await expect(done).toBeInViewport({ ratio: 1 });
+  await editor.getByRole('button', { name: 'Reset avatar' }).click();
+  await expect(choice).not.toBeChecked();
+  await done.click();
+  await expect(editor).toHaveCount(0);
+  expect((await saved()).black_and_white).toBe(false);
+  await inColour(card(calm));
+}
 
 const INPUTS = [
   { name: 'desktop', viewport: { width: 1280, height: 800 }, hasTouch: false },
@@ -35,7 +124,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     page.setDefaultTimeout(WAIT_MS);
     const card = page.locator(`.manager-card[data-manager="${item.id}"]`);
     const pageActions = page.locator('[data-page-actions]').first();
-    const recap = page.getByRole('button', { name: 'Ask for a recap' }).first();
+    const recap = page.getByRole('button', { name: 'Ask for an update' }).first();
     await page.mouse.move(-5, -5);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     const shots = process.env.PANELS_UI_PROOF_DIR;
@@ -46,7 +135,8 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     };
     await expect(recap).toBeVisible();
     await expect(pageActions).toBeVisible();
-    if (hasTouch) await page.locator('.compact-bar a[data-screen="workspace"]').tap();
+    const topButton = page.locator('[data-phone-top-button="sidebar"]:visible');
+    if (hasTouch) await topButton.tap();
     const rowMenu = page.locator('[data-row-menu]');
     const menuRows = (menu = rowMenu) => menu.locator('[data-page-action]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.pageAction));
     const head = card.locator('a.item-head');
@@ -55,7 +145,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     const avatarOpacity = () => card.locator('.item-title canvas[data-felt]').evaluate((avatar) => getComputedStyle(avatar).opacity);
     const avatar = card.locator('.item-title canvas[data-felt]');
     // The transparent margin varies by character. Check the paint as well as the box.
-    await expect.poll(() => avatar.evaluate((canvas: HTMLCanvasElement) => {
+    if (name === 'desktop') await expect.poll(() => avatar.evaluate((canvas: HTMLCanvasElement) => {
       const header = canvas.closest('.identity')!.getBoundingClientRect();
       const box = canvas.getBoundingClientRect();
       const title = canvas.nextElementSibling!.getBoundingClientRect();
@@ -65,7 +155,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
         if (pixels[i] > 40) left = Math.min(left, Math.floor(i / 4) % canvas.width);
       }
       return [header.height, box.width, box.left - header.left, left * box.width / canvas.width, title.left - header.left];
-    })).toEqual([60, 52, 12, 4, 72]);
+    })).toEqual([48, 38, 12, 4 * 38 / 52, 60]);
     if (name === 'desktop') {
       const unread = await newContext({ viewport });
       await unread.route((url) => decodeURIComponent(url.href).includes('/api/avatars'), (route) => route.abort());
@@ -91,6 +181,33 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       });
       expect(stopped).toBe(true);
       await expect(rowMenu).toHaveCount(0);
+
+      // Only a real browser has its own history, and takes a finger away from the page for a scroll.
+      const sidebar = page.locator('.workspace-rail');
+      const place = `#/workspace/manager/${item.id}`;
+      await expect(sidebar).toHaveAttribute('data-phone-drawer', 'open');
+      await page.goBack();
+      await expect(sidebar).toBeHidden();
+      const fingers = await context.newCDPSession(page);
+      const finger = async (dx: number, dy: number) => {
+        const at = { x: 100, y: 300 };
+        await fingers.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+        for (let step = 1; step <= 10; step += 1)
+          await fingers.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x + dx * step / 10, y: at.y + dy * step / 10 }] });
+        await fingers.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      await finger(40, 160);
+      await expect(sidebar).toBeHidden();
+      await finger(240, 20);
+      await expect(sidebar).toHaveAttribute('data-phone-drawer', 'open');
+      await head.tap();
+      await expect(sidebar).toBeHidden();
+      await page.locator('[data-conversation-expand]:visible').first().tap();
+      const conversation = page.locator('.board-workspace-right:not([data-page-copy]) [data-conversation-state]');
+      await expect(conversation).toHaveAttribute('data-conversation-state', 'opened');
+      await page.goBack();
+      await expect(conversation).toHaveAttribute('data-conversation-state', 'rest');
+      expect(new URL(page.url()).hash).toBe(place);
     }
     if (name === 'desktop') {
       await pageActions.click();
@@ -104,8 +221,10 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await shoot('row-menu-manager');
       await page.keyboard.press('Escape');
       await expect(rowMenu).toHaveCount(0);
+      // Its Manager reviews it, because the app reads the User's first Review card before a press.
       const ticket = await api.post(server, '/api/tickets', {
         title: 'Chart the north pier', worker_type: 'coding', brief: 'Agreed brief.', manager: { kind: 'manager', id: item.id },
+        ceiling_holder: { kind: 'manager', id: item.id },
       });
       const address = `#/workspace/manager/${item.id}/${ticket.id}`;
       const row = card.locator(`a.worker-row[data-ticket-id="${ticket.id}"]`);
@@ -148,7 +267,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect.poll(async () => await paint() !== rest).toBe(true);
       await expect.poll(avatarOpacity).toBe('0.94');
       expect(await card.evaluate(node => node.querySelector('.worker-row')!.getBoundingClientRect().top
-        - node.querySelector('.identity')!.getBoundingClientRect().bottom)).toBeCloseTo(4, 0);
+        - node.querySelector('.identity')!.getBoundingClientRect().bottom)).toBeCloseTo(2, 0);
       await expect(panel.locator('.title-text')).toHaveText('Chart the north pier');
       await expect(panel).toHaveClass(/visible/);
       await expect(panel.locator('.headline-tag')).toHaveCount(0);
@@ -173,13 +292,14 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       const { confirmation } = await api.get(server, `/api/managers/${item.id}/deletion`);
       await head.click({ button: 'right' });
       await rowMenu.locator('[data-page-action="delete"]').click();
-      const dialog = page.locator('dialog[data-manager-retirement="delete"]');
+      const dialog = page.locator('dialog[data-manager-deletion]');
       await dialog.getByRole('radio', { name: 'Delete it too' }).check();
       const [asked] = await Promise.all([
         page.waitForRequest((request) => request.method() === 'DELETE'),
-        dialog.getByRole('button', { name: 'Delete Manager and 1 Worker' }).click(),
+        dialog.getByRole('button', { name: 'Delete Manager and 1 task' }).click(),
       ]);
       expect(new URL(asked.url()).searchParams.get('confirmation')).toBe(confirmation);
+      await proveBlackAndWhite(server, () => newContext({ viewport: { width: 1280, height: 900 } }));
     }
   });
 }

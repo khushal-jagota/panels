@@ -1,4 +1,4 @@
-import type { RemovedMachineWithWork } from "../../../../server/machines/contracts";
+import type { RemovedMachineWithWork, WorksAlone } from "../../../../server/machines/contracts";
 export const MACHINE_ICONS = ["server", "laptop", "desktop", "cloud"] as const;
 export const MACHINE_COLORS = ["jade", "orchid", "sand", "cyan", "rose", "plum", "lime", "stone"] as const;
 export type MachineIcon = typeof MACHINE_ICONS[number];
@@ -15,6 +15,7 @@ export interface Machine {
   running_workers: number | null;
   waiting_tickets: number;
   server_address_command?: string | null;
+  works_alone?: WorksAlone | null;
 }
 export interface MachinesResponse { machines: Machine[]; removed_with_work: RemovedMachineWithWork[] }
 

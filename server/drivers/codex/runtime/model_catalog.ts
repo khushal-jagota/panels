@@ -5,6 +5,8 @@ import { CodexAppServerClient, CodexAppServerError } from './client.ts';
 import { CodexModelCatalogUnavailable } from './contracts.ts';
 import type { CodexModelCatalog, CodexModel } from './contracts.ts';
 import { child_environment } from './environment.ts';
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
+import { app_server_arguments } from './home_sign_in.ts';
 import { ModelCatalogCleanupFailed } from '../../../conversation/backends/catalog_cleanup.ts';
 import * as P from './protocol.ts';
 import {
@@ -20,6 +22,7 @@ export interface ModelCatalogOptions {
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
   child_processes: OwnedChildProcesses;
   signal?: AbortSignal;
+  home_sign_in?: HomeSignInOnMachine;
   client_factory?: (
     options: ConstructorParameters<typeof CodexAppServerClient>[0],
   ) => CatalogClient;
@@ -62,7 +65,7 @@ export async function probe_codex_model_catalog(
     let complete = false;
     cancel.signal.throwIfAborted();
     await client.start({
-      argv: [executable, 'app-server'],
+      argv: [executable, ...app_server_arguments(options.home_sign_in)],
       environment: child_environment({
         inherited: options.environment ?? process.env,
       }),

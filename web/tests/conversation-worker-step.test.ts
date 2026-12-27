@@ -36,21 +36,21 @@ function drawRefused(step = opener.worker_step): string {
 }
 
 describe("a Worker step opener", () => {
-  it("keeps the owner's decision and its note in Focus, and every decision and the folded brief in Full", () => {
+  it("keeps the owner's decision, with its note closed, in Focus, and every decision and the folded brief in Full", () => {
     const focus = draw("focus");
     expect(focus).toContain("Sent back Wireframe");
-    expect(focus).toContain("by User");
-    // The note's words render through the markdown worker, so SSR shows their place.
-    expect(focus.match(/data-conversation-step-decision-note/g)).toHaveLength(1);
+    expect(focus).toContain("by you");
+    expect(focus.match(/aria-expanded="false"/g)).toHaveLength(1);
+    expect(focus).not.toContain("data-conversation-message-words");
     expect(focus).not.toContain("Approved Plan");
-    expect(focus).not.toContain("Worker brief");
+    expect(focus).not.toContain("Task brief");
     expect(focus).not.toContain("Message received");
 
     const full = draw("full");
     expect(full).toContain("Sent back Wireframe");
     expect(full).toContain("Approved Plan");
     expect(full).toContain("by The Boss");
-    expect(full).toContain("Worker brief");
+    expect(full).toContain("Task brief");
     expect(full).toContain("Work ticket t_synthetic — the brief.");
   });
 
@@ -58,84 +58,93 @@ describe("a Worker step opener", () => {
     const html = drawRefused();
     expect(html).toContain("Approved Plan");
     expect(html).toContain("by The Boss");
-    expect(html).toMatch(/Not delivered<span[^>]*>[^<]*<\/span>the Worker did not start/);
+    expect(html).toMatch(/Not delivered\. The task did not start/);
     expect(html).not.toContain(">backend_did_not_start");
     expect(html).not.toContain("This turn failed");
     expect(html).not.toContain("Try again");
     const older = drawRefused({ ...opener.worker_step, decisions: [], brief: "Whole opener" });
-    expect(older).toContain("Worker brief");
-    expect(older).toContain("the Worker did not start");
+    expect(older).toContain("Task brief");
+    expect(older).toContain("The task did not start");
 
     const bossApproval = (status: UnresolvedDecisionFeedback["status"]): UnresolvedDecisionFeedback => ({
       decision_id: "d1", status, message: "Chief approved the Brief proposal.",
       decision: "approve", field_label: "Brief", decided_by: { kind: "chief", id: "chief" }, decided_by_label: "Chief",
     });
     expect(workerErrorWords("could not start (backend_did_not_start)", [bossApproval("refused")], "Mac 1")).toEqual({
-      line: "The Worker could not start.",
-      body: ["Mac 1 did not start the Worker.", "The Boss's approval of Brief did not reach it."],
+      line: "This task couldn’t start.",
+      body: ["Mac 1 did not start the task.", "The Boss’s approval of Brief did not reach it."],
       warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
     });
     // A cause that the person can cure takes the line, and names the machine and the cure.
     const cause = (reason: string) => workerErrorWords(`could not start (${reason}`, [], "Mac 1");
     expect(cause("git_missing): Git is missing on Studio server.")).toMatchObject({
       line: "Git is missing on Studio server.",
-      body: ["The Worker could not start. Install Git there, then press Restart and retry."],
+      body: ["This task couldn’t start. Install Git there, then press Restart and retry."],
       warn: null,
     });
-    expect(cause("github_not_connected): GitHub is not connected on Mac no. 2. The Worker could not get acorn-books/shop.")).toMatchObject({
-      line: "GitHub is not connected on Mac no. 2.",
-      body: ["The Worker could not get acorn-books/shop."],
-      action: { kind: "connect_github", words: "Connect GitHub" },
+    expect(cause("github_not_connected): GitHub is not connected. The Worker could not get acorn-books/shop.")).toMatchObject({
+      line: "GitHub is not connected.",
+      body: ["This task could not get acorn-books/shop."],
+      action: "Connect GitHub",
     });
-    expect(cause("github_other_account): Git on Studio server cannot open acorn-books/shop. Git there uses the account sam, not mira.")).toMatchObject({
-      line: "Git on Studio server cannot open acorn-books/shop.",
-      body: ["Git there uses the account sam."],
-      action: { kind: "use_for_git", words: "Use mira instead" },
-    });
+    for (const [name, line, body, rest = ""] of [
+      ["account_not_signed_in", 'The account "Work" is not signed in on Mac no. 2.', "This task couldn’t start."],
+      ["account_removed", 'The account "Work" was removed.', "Choose another account, then press Restart and retry."],
+      ["account_not_in_cloud", 'A cloud computer cannot use the account "Work".', 'Choose the account "Personal" here, then press Restart and retry.', ' Choose the account "Personal" (--account "Personal").'],
+      ["machine_code_old", "Update Regular Staff on Mac no. 2 first.", "This task couldn’t start."],
+    ]) expect(cause(`${name}): ${line}${rest}`)).toMatchObject({ line, body: [body] });
     // Any other text of the machine stays in the record.
     expect(cause("backend_did_not_start): spawn claude EACCES")).toMatchObject({
-      line: "The Worker could not start.", body: ["Mac 1 did not start the Worker."],
+      line: "This task couldn’t start.", body: ["Mac 1 did not start the task."],
     });
+    const limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.";
+    expect(workerErrorWords(`the turn failed: ${limit}`, [], "Mac 1").body).toEqual([
+      limit, "Press Restart and retry after the limit resets. Another Codex model does not help, but a backend that does not use this account can, in a new conversation."]);
+    expect(workerErrorWords("the turn failed: Claude is at its usage limit for this model.", [], "Mac 1").body).toEqual([
+      "Claude is at its usage limit for this model.", "Choose another model in the conversation, or press Restart and retry after the limit resets."]);
+    // A sentence with an account name says that the program has several, so another one is a way on.
+    expect(workerErrorWords('the turn failed: Claude account "Work" is at its usage limit.', [], "Mac 1").body[1]).toBe(
+      "Press Restart and retry after the limit resets, or choose another account. Another Claude model does not help, but a backend that does not use this account can, in a new conversation.");
     const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
-    expect(uncertain.line).toBe("The Boss's approval of Brief may not have reached the Worker.");
+    expect(uncertain.line).toBe("The Boss’s approval of Brief may not have reached the task.");
     expect(uncertain.warn).toBe(MAY_RECEIVE_TWICE);
     // Uncertain delivery with ZERO decision feedback keeps the duplicate-send warning with or without a separate fixed detail.
     const lineLimit = "Agent output exceeded the 50 MiB line limit. Regular Staff closed the connection.";
     const unsupported = "The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.";
     expect(workerErrorWords("delivery uncertain", [], "Mac 1")).toEqual({
-      line: "The latest message may not have reached the Worker.",
+      line: "The latest message may not have reached the task.",
       body: ["Mac 1 lost contact while it was sent."],
       warn: MAY_RECEIVE_TWICE, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
     });
     expect(workerErrorWords("delivery uncertain", [], "Mac 1", lineLimit)).toEqual({
-      line: "The latest message may not have reached the Worker.",
+      line: "The latest message may not have reached the task.",
       body: ["Mac 1 lost contact while it was sent.", lineLimit],
       warn: MAY_RECEIVE_TWICE, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
     });
     expect(workerErrorWords(`could not start (output_line_limit): ${lineLimit}`, [], "Mac 1")).toEqual({
-      line: "The Worker could not start.",
+      line: "This task couldn’t start.",
       body: [lineLimit],
       warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
     });
     expect(workerErrorWords(`could not start (resume_option_unsupported): ${unsupported}`, [], "Mac 1")).toEqual({
-      line: "The Worker could not start.",
+      line: "This task couldn’t start.",
       body: [unsupported],
       warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
     });
     expect(workerErrorWords(`the resume opener was refused (backend_did_not_start): ${lineLimit}`, [], "Mac 1")).toEqual({
-      line: "The Worker stopped with an error.",
+      line: "This task is stuck.",
       body: ["It was interrupted, and it could not pick up its work again.", lineLimit],
       warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
     });
     expect(workerErrorWords(`The recovery prompt was refused (backend_did_not_start). ${lineLimit}`, [], "Mac 1")).toEqual({
-      line: "The Worker stopped with an error.",
+      line: "This task is stuck.",
       body: [lineLimit],
       warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
     });
     // An uncertain recovery keeps the duplicate-send warning and shows only a fixed cause.
     for (const [detail, shown] of [[lineLimit, [lineLimit]], ["command-id-1", []]] as const)
       expect(workerErrorWords(`Recovery delivery is uncertain. ${detail}`, [], "Mac 1")).toEqual({
-        line: "The latest message may not have reached the Worker.",
+        line: "The latest message may not have reached the task.",
         body: ["Mac 1 lost contact while it was sent.", ...shown],
         warn: MAY_RECEIVE_TWICE, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
       });

@@ -10,22 +10,16 @@ export function mediaSizeOf(piece: { width?: number; height?: number }): MediaSi
   return side(width) && side(height) ? { width, height } : null;
 }
 
-export function mediaFrame(size: MediaSize | null): { kind: "sized" | "fixed"; style: string | undefined } {
-  return size
-    ? { kind: "sized", style: `--media-w: ${size.width}px; --media-ratio: ${size.width} / ${size.height}` }
-    : { kind: "fixed", style: undefined };
-}
-
 /** Hide a picture or video until it can be drawn, then let the CSS fade it in.
  *  An element that already loaded, or failed, shows at once. `shown` hears it once, unless it failed. */
-export function revealWhenLoaded(element: HTMLImageElement | HTMLVideoElement, shown?: () => void) {
+export function revealWhenLoaded(element: HTMLImageElement | HTMLVideoElement, shown?: (element: HTMLImageElement | HTMLVideoElement) => void) {
   const ready = element instanceof HTMLImageElement
     ? () => element.complete
     : () => element.readyState >= HTMLMediaElement.HAVE_METADATA || element.error !== null;
   const show = (event?: Event) => {
     if (element.dataset.mediaLoaded !== undefined) return;
     element.dataset.mediaLoaded = "";
-    if (event?.type !== "error") shown?.();
+    if (event?.type !== "error") shown?.(element);
   };
   element.dataset.mediaReveal = "";
   if (ready()) show();

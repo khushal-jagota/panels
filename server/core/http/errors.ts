@@ -6,6 +6,9 @@ export class HttpError extends Error {
     this.statusCode = statusCode;
     this.detail = detail;
   }
+  toPayload() {
+    return { detail: this.detail };
+  }
 }
 export class ResponseDepthError extends Error {}
 export function log_server_error(

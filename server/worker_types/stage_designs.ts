@@ -39,7 +39,7 @@ export function keep_stage_designs<
     }
     const sha256 = createHash('sha256').update(html).digest('hex');
     tx.run('INSERT OR IGNORE INTO stage_designs VALUES(?,?)', [sha256, html]);
-    return { ...stage, design: { html: sha256 } };
+    return { ...stage, design: { ...design, html: sha256 } };
   });
   return { ...workflow, stages };
 }
@@ -50,6 +50,7 @@ export function remove_unused_stage_designs(tx: TransactionSql): void {
     `DELETE FROM stage_designs WHERE NOT EXISTS (
        SELECT 1 FROM tickets WHERE instr(workflow_json,stage_designs.sha256)
        UNION ALL SELECT 1 FROM worker_types WHERE instr(definition_json,stage_designs.sha256)
+       UNION ALL SELECT 1 FROM stage_versions WHERE instr(text_json,stage_designs.sha256)
        UNION ALL SELECT 1 FROM manager_schedules WHERE instr(ticket,stage_designs.sha256)
        UNION ALL SELECT 1 FROM proposal_messages
          WHERE instr(before_json,stage_designs.sha256) OR instr(after_json,stage_designs.sha256))`,

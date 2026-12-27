@@ -111,6 +111,20 @@ export class MachineMaintenance
   private busy(counts: ReturnType<MachineMaintenance['counts']>): boolean {
     return counts.active !== 0 || counts.callbacks !== 0 || counts.unresolved !== 0;
   }
+  /** An outcome that nobody can prove does not count, because it can stay so for good. */
+  works(): boolean {
+    const { native_children, commands, sources, command_runs } = this.dependencies;
+    return (
+      native_children
+        .retained_children()
+        .some((child) => child.active_turn !== null || child.background_task_ids.size > 0) ||
+      commands()
+        .records()
+        .some((record) => record.task !== null) ||
+      sources.count() > 0 ||
+      command_runs.running() > 0
+    );
+  }
   quiesce(signal: AbortSignal): Promise<Quiescence> {
     assert_active(signal);
     this.assert_open();

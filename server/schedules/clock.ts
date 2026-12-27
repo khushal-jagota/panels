@@ -48,7 +48,7 @@ export function run_due(tx: TransactionSql, id: string, now: number) {
         last = tx.savepoint((scope) => create_scheduled_ticket(scope, actor, ticket, now));
         result = 'created';
       } else {
-        const text = `Scheduled wake “${name}” · ${when(latest, timing.zone, 'year')} ${timing.zone}\n${note}`;
+        const text = `Scheduled wake “${name}”, ${when(latest, timing.zone, 'year')} ${timing.zone}\n${note}`;
         tx.savepoint((scope) =>
           write_schedule_notice(scope, id, actor, text, now, 'schedule_wake'),
         );

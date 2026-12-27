@@ -54,13 +54,7 @@ struct ConversationItemRow<Details: View>: View {
                 .fill(focusBubble ? PanelsTheme.Focus.bubble : isOpen ? fill : .clear)
                 // Shrink only the surface. The output keeps its line breaks until it disappears.
                 .frame(width: compact ? bubbleWidth : nil)
-                .overlay {
-                    if focusBubble {
-                        RoundedRectangle(cornerRadius: compact ? PanelsTheme.Focus.radius : radius,
-                                         style: compact ? .circular : .continuous).strokeBorder(PanelsTheme.cardEdge)
-                            .frame(width: compact ? bubbleWidth : nil)
-                    }
-                }
+                .focusBubbleShadow(focusBubble)
                 .padding(.horizontal, compact ? 8 : 0)
         }
         .overlay(alignment: .topTrailing) {
@@ -112,9 +106,14 @@ struct ConversationItemRow<Details: View>: View {
         } else { standardSentence }
     }
 
-    private var standardSentence: some View {
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        return HStack(alignment: stacked ? .top : .center, spacing: 8) {
+    @ViewBuilder private var standardSentence: some View {
+        if line.wraps, !dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) { sentence(stacked: false); sentence(stacked: true) }
+        } else { sentence(stacked: dynamicTypeSize.isAccessibilitySize) }
+    }
+
+    private func sentence(stacked: Bool) -> some View {
+        HStack(alignment: stacked ? .top : .center, spacing: 8) {
             Group {
                 switch line.status {
                 case .done: ConversationItemIcon(mark: line.mark).foregroundStyle(PanelsTheme.Item.quiet)
@@ -122,7 +121,7 @@ struct ConversationItemRow<Details: View>: View {
                 case .waiting: ConversationItemRing(turning: turning, color: PanelsTheme.Item.accent)
                 }
             }
-            .padding(.top, stacked ? 12 : 0)
+            .padding(.top, !stacked ? 0 : dynamicTypeSize.isAccessibilitySize ? 12 : 5)
             let label = Text(line.displayLabel)
                 .foregroundStyle(line.status == .waiting ? PanelsTheme.Item.accent : PanelsTheme.Item.label)
             let preview = line.displayPreview.flatMap { $0.isEmpty ? nil : $0 }.map {
@@ -230,9 +229,10 @@ extension ConversationItemWords where Content == PanelsSelectableTextWrapper {
 }
 struct PanelsSelectableTextWrapper: View {
     let text: String
+    var monospaced = false
     @ScaledMetric(relativeTo: .footnote) private var size = PanelsTheme.Item.metaSize
     var body: some View {
-        PanelsSelectableText(text, font: .systemFont(ofSize: size), color: UIColor(PanelsTheme.Item.quiet))
+        PanelsSelectableText(text, font: monospaced ? .monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size), color: UIColor(PanelsTheme.Item.quiet))
     }
 }
 

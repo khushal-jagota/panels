@@ -36,6 +36,8 @@ export const EXTERNAL_RUNTIME_ENVIRONMENT_KEYS: ReadonlySet<string> = new Set([
   'PLAN_AUTOMATIC_TICKETS_CREATED_AFTER',
   'PLAN_NOTIFICATIONS_ENABLED',
   'PLAN_READ_THREADS_LISTS',
+  'PLAN_SHOW_SELF_IMPROVING_STAFF',
+  'PLAN_SHOW_UNTRIED_SERVICES',
   'PLAN_DISPATCHER_LOCK_PATH',
   'PLAN_LOGS_DIR',
   'PLAN_BACKUP_DIR',
@@ -80,6 +82,7 @@ export interface Config {
   trusted_ingress_canonical_origin: string | null;
   /** Empty means no list. */
   package_list_url: string;
+  push_service_url: string;
   /** Without trusted ingress, one more name of the home, for example through the owner's proxy. */
   home_name: string | null;
   /** Only the public demo sets this, in code. It holds fictional work. */
@@ -92,7 +95,8 @@ export interface Config {
   test_mode: boolean;
   fake_now: string | null;
   app_sha: string | null;
-  credential_key_path: string;
+  /** Only the move to Connections reads this file. It goes when no backup needs it. */
+  old_credential_key_path: string;
   measure_source_timeout_seconds: number;
   workspace_root: string | null;
   ticket_scratch_root: string | null;
@@ -237,7 +241,7 @@ export function installer_unit_environment(env: Readonly<NodeJS.ProcessEnv>): {
 export function applicationRootFromEnvironment(env: NodeJS.ProcessEnv = process.env): string {
   return env.PLAN_APP_ROOT ?? fileURLToPath(new URL('../../', import.meta.url));
 }
-/** A server move brings the key as this private file, because the new service has no such variable. */
+/** An older server brought the key as this file when it moved. The first start saves it as a key. */
 function saved_voice_key(state_root: string): string | null {
   const path = join(state_root, VOICE_KEY_FILE);
   return existsSync(path) ? readFileSync(path, 'utf8').trim() || null : null;
@@ -253,6 +257,8 @@ export function loadConfig(
   if (file !== null && (typeof file !== 'object' || Array.isArray(file)))
     throw new PlannerError('validation', `config root must be a mapping: ${path}`);
   const values = (file ?? {}) as Record<string, unknown>;
+  // A person who empties this line turns the service off, and YAML reads an empty value as null.
+  if (values.push_service_url === null) values.push_service_url = '';
   const raw = (key: string, variable: string, fallback?: unknown): unknown =>
     env[variable] ?? values[key] ?? fallback;
   const text = (key: string, variable: string, fallback: string): string =>
@@ -414,6 +420,11 @@ export function loadConfig(
       'PLAN_PACKAGE_LIST_URL',
       test_mode ? '' : 'https://packages.regularstaff.com',
     ),
+    push_service_url: text(
+      'push_service_url',
+      'PLAN_PUSH_SERVICE_URL',
+      test_mode ? '' : 'https://push.regularstaff.com',
+    ).trim(),
     home_name: optional('home_name', 'PLAN_HOME_NAME'),
     voice_transcription_base_url: text(
       'voice_transcription_base_url',
@@ -425,11 +436,11 @@ export function loadConfig(
       'PLAN_VOICE_TRANSCRIPTION_MODEL',
       'whisper-large-v3-turbo',
     ),
-    voice_transcription_api_key: env.PLAN_GROQ_API_KEY || saved_voice_key(state_root),
+    voice_transcription_api_key: env.PLAN_GROQ_API_KEY?.trim() || saved_voice_key(state_root),
     test_mode,
     fake_now: test_mode ? env.PLAN_FAKE_NOW || null : null,
     app_sha,
-    credential_key_path: server_path(
+    old_credential_key_path: server_path(
       'credential_key_path',
       'PLAN_CREDENTIAL_KEY_PATH',
       server_root ? 'credential-secrets/key' : join(dirname(db_path), 'credential-secrets', 'key'),

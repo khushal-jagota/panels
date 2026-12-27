@@ -6,6 +6,7 @@
  * than nothing.
  */
 
+import { MACHINE_KEY_LOGIN } from "../../../../server/shared/drivers";
 import type { BackendSignIn, BackendSnapshot } from "./wire";
 
 /**
@@ -65,23 +66,20 @@ export type MachineLogin =
   | { state: "in"; account: string | null }
   | { state: "out" | "unconfirmed" | "unknown" };
 export function machineLogin(snapshot: BackendSnapshot): MachineLogin {
-  const identity = snapshot.identity;
-  if (snapshot.readiness) {
-    switch (snapshot.readiness.login.state) {
-      case "signed_in": return { state: "in", account: identity?.account_label ?? null };
-      case "signed_out": return { state: "out" };
-      case "unconfirmed": return { state: "unconfirmed" };
-      default: return { state: "unknown" };
-    }
+  switch (snapshot.readiness.login.state) {
+    case "signed_in": return { state: "in", account: snapshot.identity?.account_label ?? null };
+    case "signed_out": return { state: "out" };
+    case "unconfirmed": return { state: "unconfirmed" };
+    default: return { state: "unknown" };
   }
-  if (identity?.status === "authenticated") return { state: "in", account: identity.account_label };
-  if (identity?.status === "unauthenticated") return { state: "out" };
-  if (identity?.status === "unknown") return identity.detail ? { state: "unconfirmed" } : { state: "unknown" };
-  return { state: "unknown" };
 }
 export function machineNeedsSignIn(snapshot: BackendSnapshot): boolean {
   const state = machineLogin(snapshot).state;
   return state === "out" || state === "unconfirmed";
+}
+
+export function usesMachineKey(snapshot: BackendSnapshot): boolean {
+  return snapshot.identity?.detail === MACHINE_KEY_LOGIN;
 }
 
 export type MachineLoginEntry = {
@@ -94,7 +92,7 @@ function names(list: readonly string[]): string {
 }
 /**
  * Who a backend is signed in as, across machines, said once per state: "Signed in as
- * ana@work.example on Studio server and MacBook · Old laptop is away". Machines that do not
+ * ana@work.example on Studio server and MacBook. Old laptop is away". Machines that do not
  * run the backend, and cards that cannot say, add nothing. A backend that no machine is known
  * to run says nothing about an away machine either. Null when nothing is known.
  */
@@ -112,7 +110,7 @@ export function loginSummary(entries: readonly MachineLoginEntry[]): string | nu
   }
   const parts = [...groups].map(([text, list]) =>
     text === "away" ? `${names(list)} ${list.length > 1 ? "are" : "is"} away` : `${text} on ${names(list)}`);
-  return parts.length > 0 ? parts.join(" · ") : null;
+  return parts.length > 0 ? parts.join(". ") : null;
 }
 
 /** One machine a backend row can act on: Regular Staff can sign the backend in there, or install
@@ -125,7 +123,7 @@ export type RowMenuItem = "switch" | "sign_out" | "sign_in_again" | "sign_in_els
  * - Sign in, as the primary action, while any available machine needs it. It ticks only those
  *   machines (`signIn`).
  * - A quiet menu while any available machine is not signed out: another account and sign-out,
- *   or, for an agent that cannot sign out, a fresh sign-in on those machines (`signedIn`).
+ *   or, where nothing can sign out, a fresh sign-in on those machines (`signedIn`).
  * - An agent that no machine has gets Sign in too. One that some machine has gets a quiet menu
  *   item for the machines without it (`missing`).
  */
@@ -137,7 +135,8 @@ export function rowSignInActions(machines: readonly RowMachine[], signsOut: bool
   if (!machines.some(machine => machine.snapshot.installed)) return { signIn: missing, signedIn: new Set(), missing, menu: [] };
   const signIn = new Set(available.filter(machine => machineNeedsSignIn(machine.snapshot)).map(machine => machine.machineId));
   const signedIn = new Set(available.filter(machine => machineLogin(machine.snapshot).state !== "out").map(machine => machine.machineId));
-  const menu: RowMenuItem[] = signedIn.size === 0 ? [] : signsOut ? ["switch", "sign_out"] : ["sign_in_again"];
+  const canSignOut = signsOut && available.some(machine => signedIn.has(machine.machineId) && !usesMachineKey(machine.snapshot));
+  const menu: RowMenuItem[] = signedIn.size === 0 ? [] : canSignOut ? ["switch", "sign_out"] : ["sign_in_again"];
   if (missing.size > 0) menu.unshift("sign_in_elsewhere");
   return { signIn, signedIn, missing, menu };
 }

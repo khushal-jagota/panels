@@ -22,17 +22,34 @@ export function count_range(
   return `${range} ${min === max && max === 1 ? one : many}`;
 }
 
+/** The parts that the sealed frame draws (`web/src/lib/proposalCard/frameParts.css`). */
+export const BASIC_PARTS = `Plain HTML already has the look of Regular Staff, in light and dark. Write these plain, and choose no colour, size or edge for them:
+- Buttons: <button>, class="main" for the one main thing, class="quiet" for a small one, class="danger" for one that deletes. disabled is off. aria-busy="true" shows that it works. aria-pressed on a row of buttons switches a view. Put a row of buttons in a <p>.
+- Fields: <label>Name <input></label>, textarea, select, checkbox, radio, <input type="checkbox" role="switch">, <input type="range">. For a wrong value: aria-invalid="true", with a <small> after it that says why.
+- A fold that opens into a card: <details><summary>Costs <small>3 lines</small></summary>...</details>.
+- Also h1 to h4, p, small, a, lists, table, progress, meter, blockquote, code, pre, kbd, mark, fieldset. class="n" on th and td is a column of numbers.
+Colour names, for what you draw yourself: var(--strong) for what matters most, var(--text), var(--quiet), var(--line) for a hairline, var(--fill) behind a small item, var(--field) for a sunken area, var(--on-strong) for words on var(--strong), var(--good) and var(--bad) for a result, var(--series-1) to var(--series-4) in a chart.
+A whole page with its own <!doctype html> or <html> gets only the colour names.`;
+
+/** How a page asks. `assets/htmlAnswers.js` reads the form. */
+const ASK_IN_HTML = `To ask the User for choices or text, put the fields in <form data-answers>. Give each field a name in words that you will understand in the answer.
+Buttons with the same name are one choice: <button name="Layout" value="Tabs">Tabs</button>. For a reason under each one: <button name="Plan" value="Now"><b>Move now</b><small>The flat is free</small></button>. Regular Staff marks the chosen one. To start with your pick, give its button aria-pressed="true". For a control of your own, keep its value in a hidden field, and draw it again when that field gets a change event.
+The answers come back under the note of the decision. A field that the User did not change comes back as it stands. Add no send or copy button, and give a whole page a <title>.`;
+
+const PAGE_LINKS = `A link to a page of Regular Staff opens that page when the User presses it: <a href="#/workspace/TICKET_ID">, <a href="#/workspace/manager/MANAGER_ID">, #/review or #/settings. A script cannot open it. The iPhone app opens it after its next update.`;
+
 const HTML_HELP = `HTML, shown straight on the card, in light and dark. Write it here, or give one file: @artifacts/name.html
 Scripts work, but it cannot reach Regular Staff. Put everything inside it, also pictures and scripts, because it cannot see your files.
-Plain h2, p, small, table, button, input and select already look like Regular Staff. Write them plain. Add CSS only for what they cannot do.
+${PAGE_LINKS}
+${BASIC_PARTS}
 - The card is the frame. Put no box, border, band or shadow around your content, no outer padding and no page background.
 - The label above names this part. Start with the content, and say each thing once.
 - One thing is large: the result, in an h1. A large number always has its label above it, which says what the number is: <small>Visitors each day</small><h1>1,240</h1>. The rest is plain text or small. Separate with space, not with lines or bars. Start everything at the left edge, also on a wide screen.
-- Regular Staff gives everything the same width. Set no width, max-width or table-layout for text, controls and tables. Align a column of numbers right. Mark the chosen row of a table with aria-selected="true".
-- For a few fixed options, use a row of buttons with aria-pressed. For an amount, use input type=range. Regular Staff draws its datalist as marks: <option value="4" label="$4">. Add no other marks.
-- Colours: var(--strong) for what matters most, var(--text), var(--quiet), var(--line) for a hairline, var(--fill) behind a small chosen item, var(--good) and var(--bad) for a result, var(--series-1) to var(--series-4) in a chart.
+- Regular Staff gives everything the same width. Set no width, max-width or table-layout for text, controls and tables. Mark the chosen row of a table with aria-selected="true".
+- For an amount, use input type=range. Regular Staff draws its datalist as marks: <option value="4" label="$4">. Add no other marks. It shows no number, so write the chosen amount next to it.
 - A picture of a real thing, such as a sign or an app screen, has its own colours. Set all of them, also its background.
-If you make your own drag, set touch-action: none on the piece that moves.`;
+If you make your own drag, set touch-action: none on the piece that moves.
+${ASK_IN_HTML}`;
 
 const table_start = (columns: readonly string[]) =>
   [`| ${columns.join(' | ')} |`, `|${columns.map(() => '---').join('|')}|`] as const;
@@ -42,8 +59,10 @@ export function part_rule(part: ProposalPart): string {
   switch (part.kind) {
     case 'text':
       return part.max_characters
-        ? `Text, at most ${part.max_characters} characters (about ${words(part.max_characters)} words).`
-        : 'Text.';
+        ? `Words and Markdown links only, at most ${part.max_characters} characters (about ${words(part.max_characters)} words).`
+        : 'Words and Markdown links only.';
+    case 'anything':
+      return `Text, pictures, films and HTML, in any mix. HTML in the text shows live. Show a file with ![Name](artifacts/page.html), also a picture or a film.\n${ASK_IN_HTML}`;
     case 'number':
       return `One number${part.unit ? `, in ${part.unit}` : ''}, with no words.`;
     case 'choice':
@@ -103,7 +122,7 @@ const cells = (line: string) =>
     .split(/(?<!\\)\|/)
     .map((cell) => cell.trim().replaceAll('\\|', '|'));
 /** `![caption](path)`, one on each line. */
-const image_line = (line: string) => /^!\[(.*)\]\(<?(.+?)>?\)$/.exec(line.trim());
+const read_image_line = (line: string) => /^!\[(.*)\]\(<?(.+?)>?\)$/.exec(line.trim());
 /** A bare path, or the target of a Markdown link. */
 export const file_reference = (text: string) =>
   /\(<?(.+?)>?\)$/.exec(text.trim())?.[1] ?? text.trim();
@@ -115,7 +134,10 @@ export interface PartReading {
   readonly problems: readonly string[];
 }
 /** Says why a named image, file or HTML file cannot be used, or null when it can. */
-export type FindReference = (path: string, kind: 'images' | 'file' | 'html') => string | null;
+export type FindReference = (
+  path: string,
+  kind: 'images' | 'file' | 'html' | 'anything',
+) => string | null;
 
 const wrong = (...problems: string[]): PartReading => ({ value: null, problems });
 const good = (value: PartValue): PartReading => ({ value, problems: [] });
@@ -123,6 +145,8 @@ const good = (value: PartValue): PartReading => ({ value, problems: [] });
 /** Read one part. Its content is not empty. */
 export function read_part(part: SimplePart, text: string, find: FindReference): PartReading {
   switch (part.kind) {
+    case 'anything':
+      return good(text);
     case 'text': {
       const length = [...text].length;
       return part.max_characters && length > part.max_characters
@@ -163,7 +187,7 @@ export function read_part(part: SimplePart, text: string, find: FindReference): 
       const problems: string[] = [];
       const images: { caption: string; path: string }[] = [];
       for (const line of text.split('\n').filter((candidate) => candidate.trim())) {
-        const found = image_line(line);
+        const found = read_image_line(line);
         if (!found) {
           problems.push(
             `"${shown(line, 50)}" is not an image line. Write ![caption](artifacts/name.png).`,

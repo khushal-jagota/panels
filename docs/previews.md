@@ -8,6 +8,8 @@ A preview lets the owner open a running application from a Ticket. The applicati
 - A proxy. The server relays HTTP and WebSocket traffic to the Ticket's machine. Machine code forwards it to the app on loopback.
 - The `panels preview` commands. The steps are in [the preview runbook](../ops/runbooks/application-preview.md).
 
+If the channel between the machine and the home is cut, the machine connects the same preview again at the same address. Until then the address answers 503. Both ends stop after 120 seconds. The machine stops earlier when the app is gone. A preview that was stopped, or whose Ticket ended or moved, stays ended.
+
 The proxy does not rewrite pages or strip the prefix, so the app must serve under that exact base path. Previews need trusted Tailscale ingress on the live host.
 
 ## Trust

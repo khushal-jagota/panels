@@ -13,6 +13,7 @@
   import type { SettingsSection } from "../../lib/settings/address";
   import { returnPlace } from "../../lib/settings/returnPlace";
   import { stageSidebar, toggleStageSidebar, type StageDrawer } from "../../lib/stage/frame.svelte";
+  import { chooseInSidebar, phonePlace } from "../../lib/phone/travel.svelte";
   import { registerEscapeCloser, registerShortcut } from "../../lib/keyboard/layer.svelte";
   import { isMacPlatform, shortcutAttributes } from "../../lib/keyboard/shortcuts";
 
@@ -29,8 +30,12 @@
 
   $effect(() => {
     void place;
-    drawer = settingsSection !== null ? "settings" : null;
+    drawer = restingDrawer();
   });
+  /** The wide layout keeps the Settings list open while a Settings page is. A phone has a page for it. */
+  function restingDrawer(): StageDrawer | null {
+    return settingsSection !== null && !phonePlace.on ? "settings" : null;
+  }
 
   let shown = $state<StageDrawer | null>(null);
   $effect(() => { if (drawer) shown = drawer; });
@@ -47,14 +52,14 @@
   });
 
   function toggle(kind: "settled" | "usage"): void {
-    drawer = drawer === kind ? (settingsSection !== null ? "settings" : null) : kind;
+    drawer = drawer === kind ? restingDrawer() : kind;
   }
 
   // The page's address closes the card. With Usage already on screen the address stays the same,
   // so the press closes it. A press that opens a new tab or window leaves the card open.
   function fullUsagePressed(event: MouseEvent): void {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (settingsSection === "usage") drawer = "settings";
+    if (settingsSection === "usage") drawer = restingDrawer();
   }
 
   $effect(() => {
@@ -96,7 +101,9 @@
   });
 
   function settingsPressed(): void {
-    if (drawer !== "settings") {
+    if (phonePlace.on) {
+      chooseInSidebar("#/settings");
+    } else if (drawer !== "settings") {
       drawer = "settings";
     } else if (settingsSection !== null) {
       window.location.hash = returnPlace();
@@ -153,9 +160,7 @@
        240px of that and covers the update card's foot, so its content stays readable. */
     --stage-drawer-most:calc(100cqh - var(--stage-row-height) - 2 * var(--stage-gap));
     --stage-drawer-room:max(min(240px, var(--stage-drawer-most)), var(--stage-drawer-most) - var(--rail-status-height, 0px)); }
-  .stage-card { position:relative; isolation:isolate; border-radius:var(--stage-radius); }
-  .stage-card::before { content:""; position:absolute; inset:0; z-index:-1; border-radius:inherit; background-color:var(--surface-rail); pointer-events:none;
-    transition:background-color var(--motion-fast) var(--motion-ease); }
+  .stage-card { position:relative; isolation:isolate; border-radius:var(--stage-radius); background-color:var(--surface-rail); }
   .stage-card > * { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
   /* The drawer opens upward from the row: its box takes its card's height and the gap under it,
      and the row stays where it is. Both stop at the room the sidebar has, so the row never leaves
@@ -187,31 +192,26 @@
     transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast), color var(--motion-fast) var(--motion-ease), margin var(--timing-move-duration) var(--timing-ease); }
   .stage-review-icon :global(svg) { display:block; width:18px; height:18px; }
   /* Something waits: the number and the icon take one colour, here and on the Review page. */
-  .stage-review-count, .stage-review-count ~ .stage-review-icon { color:var(--accent-bright); }
+  .stage-review-count, .stage-review-count ~ .stage-review-icon { color:var(--review-pending); }
   .stage-review--together .stage-review-clear + .stage-review-space--mid + .stage-review-icon { margin-left:0; }
   .stage-card > .stage-review-words { transition:max-width var(--timing-move-duration) var(--timing-ease), margin var(--timing-move-duration) var(--timing-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-base), color var(--motion-fast) var(--motion-ease); }
   .stage-review[aria-current="page"], .stage-review[aria-current="page"] .stage-review-words { color:var(--tone-strong); }
-  .stage-review[aria-current="page"] .stage-review-icon { color:var(--tone-secondary); }
-  /* :where keeps this rule as weak as the hover glyph below, so the icon still turns yellow on hover. */
-  .stage-review[aria-current="page"] .stage-review-count,
-  .stage-review[aria-current="page"] :where(.stage-review-count) ~ .stage-review-icon { color:var(--accent-text); }
+  .stage-review[aria-current="page"] { --review-pending:var(--review-pending-open); }
+  .stage-review[aria-current="page"] .stage-review-clear ~ .stage-review-icon { color:var(--tone-secondary); }
   .stage-places { flex:none; display:flex; align-items:center; gap:2px; padding:6px; }
   .stage-place { position:relative; flex:none; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
   .stage-place :global(svg) { width:18px; height:18px; }
   .stage-place:hover { background:var(--wash-hover); color:var(--tone-strong); }
-  .stage-place:is([aria-expanded="true"]) { background:var(--wash-selected); color:var(--tone-strong); }
-  /* A deep tile on hover, one colour per place, the glyph in its partner colour (DESIGN.md,
-     "Character in the frame"). On the Review page the card is held down instead, so it stays as it is. */
-  .stage-review:not([aria-current]):hover { color:var(--place-tile-review-ink); }
-  .stage-review:not([aria-current]):hover::before { background-color:var(--place-tile-review); }
-  .stage-review:not([aria-current]):hover :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
-  .stage-review:not([aria-current]):hover .stage-review-icon { color:var(--place-tile-review-glyph); }
-  .stage-place[data-stage-place="settled"]:hover { background:var(--place-tile-settled); color:var(--place-tile-settled-glyph); }
-  .stage-place[data-stage-place="usage"]:hover { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
-  .stage-place[data-stage-place="settings"]:hover { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
+  .stage-place[data-stage-place="settled"]:is(:hover, [aria-expanded="true"]) { background:var(--place-tile-settled); color:var(--place-tile-settled-glyph); }
+  .stage-place[data-stage-place="usage"]:is(:hover, [aria-expanded="true"]) { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
+  .stage-place[data-stage-place="settings"]:is(:hover, [aria-expanded="true"]) { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
+  /* Open: the place keeps its colour and stays pushed in. */
+  .stage-place[aria-expanded="true"] { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); }
   :is(.stage-review, .stage-place):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
-  @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card::before, .stage-card > *, .stage-card > .stage-review-words { transition:none; } }
+  @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card > *, .stage-card > .stage-review-words { transition:none; } }
+  @media (max-width: 265px) { .stage-review-count ~ .stage-review-icon { display:none; } }
   @media (max-width: 720px) {
-    .stage-review, .stage-place:not([data-stage-place="settled"]) { display:none; }
+    /* One Manager stays in view over an open drawer. */
+    .stage-bottom-card { --stage-drawer-most:calc(100cqh - var(--stage-row-height) - 3 * var(--stage-gap) - 104px); margin-bottom:max(var(--stage-gap), env(safe-area-inset-bottom)); }
   }
 </style>

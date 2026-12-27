@@ -1,3 +1,5 @@
+import type { CloudState } from "../../server/shared/cloud";
+import { cloudStatusLine } from "../src/lib/cloud/words";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { askWaitingFor, conversationState, copyText, dockStatusFrom, type ConversationStateFacts, type DockStatus, interruptedFrom, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../src/lib/conversation/dockPresentation";
@@ -10,7 +12,7 @@ describe("the opened pane's top bar", () => {
   it("names who the conversation is with, from the page or else the role", () => {
     expect(paneTitleFor("Vylo pricing and launch", "Manager")).toBe("Vylo pricing and launch");
     expect(paneTitleFor("  ", "Chief")).toBe("The Boss");
-    expect(paneTitleFor(null, "Worker")).toBe("Worker");
+    expect(paneTitleFor(null, "Worker")).toBe("Task");
   });
 
   it("shows one clock for the turn and its background work, leaving asks to the ask card", () => {
@@ -18,8 +20,8 @@ describe("the opened pane's top bar", () => {
     for (const activity of ["working", "background"] as const)
       expect(paneHeadStatus({ ...quiet, activity, elapsed: "2m 14s" })).toEqual({ state: "working", text: "Working for 2m 14s", mark: "spinner" });
     expect(paneHeadStatus({ ...quiet, activity: "waiting_for_you" })).toBeNull();
-    expect(conversationState({ ...quiet, activity: "waiting_for_you", waitingFor: "approval" })).toMatchObject({ state: "waiting", text: "Needs User permission", mark: "dot" });
-    expect(conversationState({ ...quiet, waitingOnPage: "approval" }).text).toBe("Needs User review");
+    expect(conversationState({ ...quiet, activity: "waiting_for_you", waitingFor: "approval" })).toMatchObject({ state: "waiting", text: "Needs your permission", mark: "dot" });
+    expect(conversationState({ ...quiet, waitingOnPage: "approval" }).text).toBe("Needs your review");
     for (const facts of [{ workerSetup: true }, { activity: "starting" as const }])
       expect(paneHeadStatus({ ...quiet, ...facts })).toMatchObject({ state: "setting-up", text: "Setting up", mark: "spinner" });
     // A machine Panels cannot read says the dock's words, with a still dot and no clock,
@@ -28,7 +30,7 @@ describe("the opened pane's top bar", () => {
       expect(paneHeadStatus({ ...quiet, ...facts, activityUncertain: true }))
         .toEqual({ state: "offline", text: "Machine offline", mark: "dot" });
     }
-    expect(paneHeadStatus({ ...quiet, activity: "working", readOnly: true })?.text).toBe("Past conversation · read only");
+    expect(paneHeadStatus({ ...quiet, activity: "working", readOnly: true })?.text).toBe("Past conversation, read only");
   });
 
   it("says a failure honestly, from what last happened", () => {
@@ -38,7 +40,7 @@ describe("the opened pane's top bar", () => {
     expect(paneFailureFrom({ lastBoundaryFailed: false, latestKind: "prompt" })).toBeNull();
     expect(paneFailureFrom({ lastBoundaryFailed: false, latestKind: "prompt_uncertain" })).toBeNull();
     expect(paneHeadStatus({ ...quiet, failure: "turn_failed" })).toBeNull();
-    expect(conversationState({ ...quiet, failure: "turn_failed" })).toMatchObject({ state: "failed", text: "Turn failed", mark: "alert" });
+    expect(conversationState({ ...quiet, failure: "turn_failed" })).toMatchObject({ state: "failed", text: "That didn’t work", mark: "alert" });
     expect(conversationState({ ...quiet, failure: "not_delivered" })).toMatchObject({ state: "undelivered", text: "Message not delivered", mark: "alert" });
     expect(paneHeadStatus({ ...quiet, failure: "turn_failed", readOnly: true })?.state).toBe("read-only");
   });
@@ -72,7 +74,7 @@ describe("the dock's status line", () => {
   it("says the agent's activity, whatever else waits", () => {
     expect(status({ workerSetup: true })).toEqual({ kind: "setting-up", clock: null });
     const firstCopy = dockStatusFrom({ ...clocks, setupClock: "1m 12s", conversation: { ...quiet, workerSetup: true, firstCopy: true } });
-    expect(rest(firstCopy)).toContain("Getting the code for the first time · ");
+    expect(rest(firstCopy)).toContain("Getting the code for the first time for ");
     expect(rest(firstCopy)).toContain("1m 12s");
     expect(rest(firstCopy)).toContain('data-conversation-system-mark="spinner"');
     expect(status({ activity: "working" })).toEqual({ kind: "working", clock: "2m 14s" });
@@ -92,9 +94,19 @@ describe("the dock's status line", () => {
     expect(status({ workerSetup: true, ...proposal }).kind).toBe("setting-up");
     expect(status({ workerSetup: true, failure: "turn_failed" }).kind).toBe("setting-up");
   });
-  it("says only Machine offline while the machine cannot be read, setting up or not", () => {
+  it("says only Machine offline while the machine cannot be read, and what a cloud computer does instead", () => {
     expect(status({ activityUncertain: true, workerSetup: true }, true)).toEqual({ kind: "offline", clock: null });
     expect(status({ activityUncertain: true, activity: "working" }, true)).toEqual({ kind: "offline", clock: null });
+    const cloud = (state: CloudState, facts: Partial<ConversationStateFacts> = {}) => {
+      const line = cloudStatusLine({ state, since_ms: 1, problem: null });
+      return rest(dockStatusFrom({ ...clocks, offline: line === null, conversation: { ...quiet, activityUncertain: line === null, ...facts }, cloud: line && { line, clock: line.since_ms === null ? null : "18s" } }));
+    };
+    expect(cloud("asleep")).toContain("Asleep");
+    expect(cloud("asleep")).not.toContain('data-conversation-system-mark="spinner"');
+    expect(cloud("asleep", { activity: "waiting_for_you", waitingFor: "answer" })).toContain("Needs your answer");
+    expect(cloud("waking", { workerSetup: true })).toMatch(/Waking the cloud computer for .*18s/);
+    expect(cloud("waking")).toContain('data-conversation-system-mark="spinner"');
+    expect(cloud("working")).toContain("Machine offline");
   });
   const rest = (status: DockStatus, props: Record<string, unknown> = {}) =>
     render(ConversationDockRow, { props: { onToggle: () => {}, status, ...props } }).body.replace(/<!--[^]*?-->/g, "");
@@ -107,7 +119,7 @@ describe("the dock's status line", () => {
       const waitingFor = askWaitingFor({ pending_permission: permission, pending_user_input });
       expect(waitingFor).toBe(pending_user_input ? "answer" : "approval");
       const facts = { ...quiet, activity: "waiting_for_you" as const, waitingFor, elapsed: "41s" };
-      const words = waitingFor === "approval" ? "Needs User permission" : "Needs User answer";
+      const words = waitingFor === "approval" ? "Needs your permission" : "Needs your answer";
       const dock = dockStatusFrom({ conversation: facts, offline: false, turnClock: "41s" });
       const readers = { closed: rest(dock), open: rest(dock, { opened: true }), state: conversationState(facts).text };
       for (const html of Object.values(readers)) {

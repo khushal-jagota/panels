@@ -22,6 +22,11 @@ export interface MailboxRunner {
   inspect_work_move?(
     request: import('../../wire.generated.ts').WorkMoveSourceRequest,
   ): Promise<import('../../wire.generated.ts').WorkMoveSourceResult>;
+  /** Gets the further repositories of a Ticket, or reads what its checkouts and GitHub have. */
+  ticket_code?(
+    request: import('../../wire.generated.ts').TicketCodeRequest,
+    signal: AbortSignal,
+  ): Promise<import('../../wire.generated.ts').TicketCodeResult>;
   /** Cancel only this waiter, never the runner's planned-replay gate. */
   planned_replay_finished(signal: AbortSignal): Promise<void>;
   /** Abort stops owned native work and joins its actual custody, not only this waiter.
@@ -53,11 +58,18 @@ export interface MailboxPreviews {
     request: import('../../wire.generated.ts').PreviewRequest,
   ): Promise<import('../../wire.generated.ts').PreviewResult>;
 }
+/** Messages and contacts of this Mac, for the memory of the home. */
+export interface MailboxMacSources {
+  answer(
+    request: import('../../wire.generated.ts').MacSourcesRequest,
+  ): Promise<import('../../wire.generated.ts').MacSourcesResult>;
+}
 export interface QueueDependencies {
   readonly report_failure?: import('../../../failure_records/contracts.ts').ReportFailure;
   runner: MailboxRunner;
   catalog: MailboxCatalog;
   previews?: MailboxPreviews;
+  mac_sources?: MailboxMacSources;
   journal: AsyncCommandJournal;
   result_finished(): void;
   on_failure(error: Error): void;

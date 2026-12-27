@@ -1,5 +1,5 @@
 import type { PendingAsk } from '../../shared/navigation.ts';
-import type { ReviewSkipMarks } from '../../review_skips/contracts.ts';
+import type { ReviewSkipMarks, WaitingClaimsCard } from '../../review_skips/contracts.ts';
 
 export interface ReviewQueueProposal {
   identity: string;
@@ -49,6 +49,8 @@ export interface ReviewQueueTicketEntry {
   manager_id: string | null;
   project_id: string | null;
   waiting_since: number;
+  /** The position that The Boss gave the entry, before every entry with none. */
+  place: number | null;
   skipped: boolean;
   skip_mark: ReviewSkipMarks;
   proposal: ReviewQueueProposal | null;
@@ -65,6 +67,8 @@ export interface ReviewQueueConversationEntry {
   project_id: string | null;
   title: string;
   waiting_since: number;
+  /** The position that The Boss gave the entry, before every entry with none. */
+  place: number | null;
   skipped: boolean;
   skip_mark: ReviewSkipMarks;
   message: ReviewQueueMessage | null;
@@ -89,6 +93,8 @@ export type ReviewQueueResponse =
       scope: string | null;
       counts: ReviewQueueCounts;
       entries: ReviewQueueEntry[];
+      /** The last card. An installed iPhone app stops at an entry of an unknown kind. */
+      claims: WaitingClaimsCard | null;
     }
   | {
       available: false;
@@ -96,4 +102,5 @@ export type ReviewQueueResponse =
       scope: null;
       counts: null;
       entries: [];
+      claims: null;
     };

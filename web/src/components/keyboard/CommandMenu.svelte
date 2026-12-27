@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { USER_REVIEW } from "../../../../server/tickets/logic/status_presentation";
   import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
   import { linkLabels } from "../../lib/markdownLinks";
   import { tick } from "svelte";
@@ -10,6 +11,7 @@
   import { workspaceAddress } from "../../lib/workspaceAddress";
   import { stageSidebar } from "../../lib/stage/frame.svelte";
   import { RAIL_FOCUS_CHOICES, railFocus } from "../../lib/railFocus.svelte";
+  import { claimsCards } from "../../lib/review/claimsCards";
   import { closeDialog, dropDialog, openDialog } from "../../lib/motion/presence";
 
   let { place }: { place: "review" | "settings" | "other" } = $props();
@@ -48,7 +50,7 @@
 
   const PAGE_ACTIONS: { id: ShortcutId; name: string }[] = [
     { id: "approve", name: "Approve" }, { id: "sendBack", name: "Send back" }, { id: "skip", name: "Skip" },
-    { id: "openTicket", name: "Open Worker" }, { id: "conversation", name: "Open conversation" }, { id: "lens", name: "Focus or Full" },
+    { id: "openTicket", name: "Open task" }, { id: "conversation", name: "Open conversation" }, { id: "lens", name: "Focus or Full" },
     { id: "reviewNew", name: NEW_RETURN_LABEL }, { id: "reviewSkipped", name: SKIPPED_RETURN_LABEL },
   ];
 
@@ -61,7 +63,7 @@
   const groups = $derived.by((): [string, Row[]][] => {
     if (!open && !closing) return [];
     const presentation = navigation?.selectors.effective ? navigation.presentationFor(navigation.selectors.effective) : null;
-    const waiting = presentation?.globalCounts?.review ?? 0;
+    const waiting = (presentation?.globalCounts?.review ?? 0) + $claimsCards;
     const here = PAGE_ACTIONS.flatMap(({ id, name }) => pageAction(id, name));
     const places: Row[] = [
       ...(place === "review" ? [] : [{ label: "Review", detail: waiting ? `${waiting} waiting` : "Nothing waiting", key: "review" as const, run: () => runShortcut("review") }]),
@@ -81,8 +83,8 @@
         label: manager.title, detail: manager.project ?? undefined,
         run: () => { window.location.hash = workspaceAddress({ kind: "manager", id: manager.id }); },
       }))]);
-      all.push(["Workers", presentation.tickets.filter((ticket) => !ticket.terminal).map((ticket) => ({
-        label: ticket.title, detail: ticket.awaiting_approval ? "Needs User review" : ticket.stage_label ?? ticket.stage,
+      all.push(["Tasks", presentation.tickets.filter((ticket) => !ticket.terminal).map((ticket) => ({
+        label: ticket.title, detail: ticket.awaiting_approval ? USER_REVIEW : ticket.stage_label ?? ticket.stage,
         run: () => { window.location.hash = workspaceAddress({ kind: "ticket", id: ticket.id }); },
       }))]);
     }

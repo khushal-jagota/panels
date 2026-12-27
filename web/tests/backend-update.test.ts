@@ -4,6 +4,7 @@ import { createRawSnippet, flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 import BackendSettings from "../src/components/settings/BackendSettings.svelte";
 import { queries } from "../src/lib/queryCatalogue";
+import { readiness } from "./support/backendReadiness";
 import { DRIVERS } from "./support/drivers";
 
 // Risk: the row hides a working updater or sends the click to the home after a machine switch.
@@ -20,6 +21,7 @@ it("updates only the selected machine even for current and unknown versions", as
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     const url = new URL(path, "https://panels.test");
     if (url.pathname === "/api/machines") return Response.json({ machines });
+    if (url.pathname === "/api/agent-accounts") return Response.json({ accounts: [], removed_accounts: [] });
     const id = url.searchParams.get("machine_id");
     if (init?.method && init.method !== "GET") {
       writes.push(`${init.method} ${path}`);
@@ -29,12 +31,12 @@ it("updates only the selected machine even for current and unknown versions", as
     }
     const current = { latest_version: "1", update_available: false, update_command: "synthetic update" };
     return Response.json({ backends: [
-      { backend_key: "codex", installed: true, version: "1",
+      { backend_key: "codex", installed: true, version: "1", readiness: readiness(),
         update_advisory: id === "home" ? current : { ...current, latest_version: null } },
-      { backend_key: "claude", installed: true, version: "1",
+      { backend_key: "claude", installed: true, version: "1", readiness: readiness(),
         update_advisory: id === "home" ? { ...current, latest_version: "2", update_available: true }
           : { ...current, update_command: null } },
-      { backend_key: "missing", installed: false, diagnoses: [], update_advisory: current }
+      { backend_key: "missing", installed: false, readiness: readiness("unknown", "Missing is not installed."), diagnoses: [], update_advisory: current }
     ] });
   });
   const app = mount(QueryClientProvider, { target: document.body, props: {
@@ -46,7 +48,7 @@ it("updates only the selected machine even for current and unknown versions", as
   const button = (label: string) => document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
   try {
     await expect.poll(() => button("Update Codex on Home")?.disabled).toBe(false);
-    expect(document.body.textContent).toContain("Up to date");
+    expect(document.body.textContent).toContain("up to date");
     expect(button("Update Claude on Home")?.disabled).toBe(false);
     button("Update Codex on Home")!.click();
     flushSync();
@@ -60,7 +62,7 @@ it("updates only the selected machine even for current and unknown versions", as
     Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'))
       .find(item => item.textContent.trim() === "Studio")!.click();
     await expect.poll(() => button("Update Codex on Studio")?.disabled).toBe(false);
-    expect(document.body.textContent).toContain("Latest version unavailable.");
+    expect(document.body.textContent).toContain("latest version unavailable.");
     expect(document.querySelectorAll('[aria-label^="Update "]')).toHaveLength(1);
     button("Update Codex on Studio")!.click();
     await expect.poll(() => button("Cancel Codex update on Studio")).toBeTruthy();

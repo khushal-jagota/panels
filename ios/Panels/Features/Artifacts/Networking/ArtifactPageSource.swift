@@ -10,10 +10,14 @@ import WebKit
     private let server: String
     private let remotePage: URL
     private var running: Set<ObjectIdentifier> = []
+    /// No program asked first when the home last said so. Otherwise the agent of this copy can be one that asks.
+    let isClosed: Bool
+    /// The copy has no login and no way to the home. Its styles and pictures come from the copy.
+    private static let closedPolicy = "default-src \(scheme): data: blob:; style-src 'unsafe-inline' \(scheme): data: blob:; script-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
 
-    init?(client: APIClient, target: ArtifactTarget) {
+    init?(client: APIClient, target: ArtifactTarget, isClosed: Bool) {
         guard let remotePage = try? client.artifactURL(target) else { return nil }
-        self.client = client; self.target = target; self.remotePage = remotePage
+        self.isClosed = isClosed; self.client = client; self.target = target; self.remotePage = remotePage
         server = LocalStore.server(client.baseURL)
     }
 
@@ -45,10 +49,9 @@ import WebKit
             guard running.contains(id) else { return }
             guard let data else { task.didFailWithError(URLError(.notConnectedToInternet)); return }
             let type = UTType(filenameExtension: (url.path as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
-                "Content-Type": type.hasPrefix("text/") ? type + "; charset=utf-8" : type,
-                "Content-Length": String(data.count),
-            ])!)
+            var headers = ["Content-Type": type.hasPrefix("text/") ? type + "; charset=utf-8" : type, "Content-Length": String(data.count)]
+            if isClosed { headers["Content-Security-Policy"] = Self.closedPolicy }
+            task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!)
             task.didReceive(data)
             task.didFinish()
         }

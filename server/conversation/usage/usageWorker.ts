@@ -61,10 +61,7 @@ port.on('message', (message: UsageWorkerRequest) => {
     else pending?.resolve(message.value);
     return;
   }
-  const task =
-    message.kind === 'summary'
-      ? engine.readSummary(message.input, message.settings, message.directories)
-      : engine.refreshRates();
+  const task = engine.readSummary(message.input, message.settings, message.directories);
   void task.then(
     (value) => send({ kind: 'result', id: message.id, value }),
     (error: unknown) => send({ kind: 'error', id: message.id, error: errorBody(error) }),

@@ -590,6 +590,25 @@ export function cleanup_uncertainties(
     return uncertain;
   });
 }
+/** True if a record of this machine names the added account and does not prove that its agent ended. */
+export function agent_can_still_run(
+  root: string,
+  added_account: string,
+  runtime: WorkerSupervisionRuntime,
+): Promise<boolean> {
+  return runtime.operation(async () => {
+    for (const path of await paths(root)) {
+      // A record that nobody can read names no account.
+      const record = await records.read(path).catch(() => null);
+      if (record?.added_account !== added_account || record.state === 'complete' || record.killed)
+        continue;
+      const context = await runtime.context(runtime.clock() + INSPECTION_SECONDS);
+      if (context.host.host !== record.host) continue;
+      if (!(await inspect_record(path, { runtime, context })).complete) return true;
+    }
+    return false;
+  });
+}
 /** Finishes one record that this program does not hold. It never stops a launch with a live owner. */
 async function reconcile_record(
   path: string,

@@ -300,6 +300,8 @@ export async function create_production_operator_dependencies(
     case 'reset':
     case 'remove':
       return path_inputs();
+    case 'take-over-machines':
+      return { ...(await path_inputs()), home, environment: snapshot };
     case 'backup-current': {
       const paths = await path_inputs();
       return {

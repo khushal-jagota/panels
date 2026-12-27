@@ -8,7 +8,9 @@ import {
   AttachmentUploadError,
   type UploadDestination,
 } from '../conversation/attachment_uploads/contracts.ts';
-import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import type { SentPiece } from '../conversation/http.ts';
+import { owner_message_pieces, type AttachedFile } from './owner_message_files.ts';
 
 export { principal };
 function destination(
@@ -16,13 +18,13 @@ function destination(
   target: Principal,
   message_id: string,
 ): UploadDestination {
-  if (target.kind === 'owner' || target.kind === 'unidentified')
-    throw new PlannerError('validation', 'Files require an agent recipient.');
+  if (['unidentified', 'agent', 'reviewer'].includes(target.kind))
+    throw new PlannerError('validation', 'Files require a recipient.');
   if (context.principal.kind === 'unidentified')
     throw new PlannerError('agent_forbidden', 'Attachments require an identified sender.');
   admitMessage(context.principal, target);
   return {
-    kind: target.kind,
+    kind: target.kind as UploadDestination['kind'],
     id: target.id,
     expected_conversation_id: null,
     message_scope: JSON.stringify([
@@ -57,9 +59,19 @@ export async function receive_message_attachment(
       destination: target,
       filename: query.filename,
       byte_count,
+      any_size: query.any_size === 'true',
     });
     const ready = await uploads.transfer(reserved.upload_id, chunks);
     return { upload_id: ready.upload_id };
+  } catch (error) {
+    if (error instanceof AttachmentUploadError) throw new PlannerError('validation', error.message);
+    throw error;
+  }
+}
+
+function attached_file(uploads: AttachmentUploadService, upload_id: string): AttachedFile {
+  try {
+    return { upload_id, filename: uploads.status(upload_id).filename };
   } catch (error) {
     if (error instanceof AttachmentUploadError) throw new PlannerError('validation', error.message);
     throw error;
@@ -80,16 +92,26 @@ export function scoped_message_attachments(
     throw new PlannerError('validation', 'Attachment upload IDs must be a nonempty list.');
   if (!message_id?.trim())
     throw new PlannerError('validation', 'Attachments require a message ID.');
+  const upload_ids = refs as string[];
+  const uploads = new AttachmentUploadService(database, db_path);
+  const pieces: SentPiece[] =
+    target.kind === 'owner'
+      ? owner_message_pieces(
+          message,
+          upload_ids.map((upload_id) => attached_file(uploads, upload_id)),
+        )
+      : [
+          { piece: 'text', text: message },
+          ...upload_ids.map((upload_id) => ({ piece: 'attachment_upload' as const, upload_id })),
+        ];
   return new AttachmentSendAdmission(
     database,
     db_path,
     destination(context, target, message_id),
-    [
-      { piece: 'text', text: message },
-      ...refs.map((upload_id: string) => ({ piece: 'attachment_upload' as const, upload_id })),
-    ],
+    pieces,
     message_id,
     target,
     context.principal,
+    uploads,
   );
 }

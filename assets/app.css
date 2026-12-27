@@ -8,6 +8,10 @@ html {
   overflow: clip;
 }
 
+/* Keep the workspace visible until the update picture paints. */
+html[data-update-page] { color-scheme: normal; }
+html[data-update-page] body { background: transparent; }
+
 body {
   height: 100dvh;
   overflow: clip;
@@ -206,10 +210,6 @@ strong {
  * included, so use clip. */
 .shell { position:relative; height:100dvh; min-height:0; display:flex; flex-direction:column; overflow:clip; }
 .shell-content { flex:1; min-width:0; min-height:0; padding:0; }
-.sheet-item svg { width:18px; height:18px; flex:none; }
-.count-badge { position:absolute; top:-2px; right:-2px; min-width:18px; height:18px; padding:0 5px; border-radius:var(--radius-pill); background:var(--accent-bright); color:var(--surface-ink); box-shadow:0 0 0 2px var(--surface-1); font-size:var(--type-small); font-weight:var(--weight-needs-you); line-height:18px; text-align:center; font-variant-numeric:tabular-nums; }
-:root[data-theme="light"] .count-badge { color:var(--paper-card); }
-.count-badge.hidden { display:none; }
 .focus-switch { position:relative; flex:none; display:block; width:66px; height:32px; margin:0 0 0 auto; padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; touch-action:none; user-select:none; }
 .focus-switch:hover { background:var(--wash-hover); }
 .focus-switch-track { position:absolute; left:5px; top:6px; display:block; width:56px; height:20px; border-radius:var(--radius-pill); background:var(--surface-input); box-shadow:inset 0 0 0 1px rgb(var(--lift-rgb) / 8%); transition:background var(--motion-fast) var(--motion-ease); }
@@ -260,36 +260,11 @@ strong {
 @media (prefers-reduced-motion:reduce) {
   .focus-switch :is(.focus-switch-knob, .focus-switch-track), .focus-switch-stop::before { transition:none; }
 }
-.compact-bar { display:none; }
-.compact-status { display:none; }
 .destination-pane { display:flex; flex-direction:column; flex:1; width:100%; height:100%; min-width:0; min-height:0; overflow:auto; }
 .destination-pane--document { padding:var(--page-gutter); }
+@media (max-width:720px) { .destination-pane--document { padding-block:0; } }
 .board-workspace-right.board-workspace-right--destination { padding:0; background:var(--surface-1); }
 .destination-pane > div:not(.quiet-line) { flex:1; min-height:0; }
-.sheet-grab { display:none; width:34px; height:4px; margin:var(--space-1) auto var(--space-2); border-radius:var(--radius-pill); background:var(--border-color); }
-@media(max-width:720px) {
-  .rail-foot { display:none; }
-  .compact-bar { position:relative; display:block; flex:none; z-index:12; background:var(--surface-2); border-top:var(--border-hairline) solid var(--border-color); padding-bottom:env(safe-area-inset-bottom); }
-  .compact-bar-row { display:flex; align-items:stretch; }
-  .compact-status { position:relative; z-index:1; display:block; flex:none; margin-top:-1px; padding:0 var(--stage-gap); background:var(--surface-1); }
-  .bar-item { position:relative; flex:1; display:flex; align-items:center; justify-content:center; gap:var(--space-2); min-height:var(--shell-nav-height); padding:var(--space-3) var(--space-2); border:0; background:transparent; color:var(--text-faintest); font:inherit; font-size:var(--type-sm); cursor:pointer; text-decoration:none; }
-  .bar-item[aria-current="page"] { color:var(--text-strong); font-weight:var(--weight-title); }
-  .bar-item:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:-2px; }
-  .bar-item .count-badge { position:static; box-shadow:none; }
-  .bar-caret { color:var(--text-faintest); font-size:var(--type-small); }
-  .destination-sheet { position:absolute; z-index:14; inset:auto 0 100%; max-height:calc(100dvh - var(--shell-nav-height)); overflow:auto; padding:var(--space-2) var(--space-3) var(--space-5); border-top:var(--border-hairline) solid var(--border-color); border-radius:var(--radius-lg) var(--radius-lg) 0 0; background:var(--surface-2); box-shadow:var(--shadow-float); }
-  .sheet-grab { display:block; }
-  .sheet-group { padding:var(--space-2) var(--space-2) var(--space-1); color:var(--text-faintest); font-size:var(--type-xs); letter-spacing:var(--tracking-label); text-transform:uppercase; }
-  .sheet-item { display:flex; align-items:center; gap:var(--space-3); width:100%; padding:var(--space-3) var(--space-2); border:0; border-radius:var(--radius-sm); background:transparent; color:var(--text-muted); font:inherit; font-size:var(--type-md); text-align:left; cursor:pointer; text-decoration:none; }
-  .sheet-item:hover { background-image:var(--interaction-hover); color:var(--text-strong); }
-  .sheet-item[aria-current="page"] { color:var(--text-strong); background:var(--surface-recessed); }
-  .sheet-item svg { color:var(--text-faintest); }
-  .compact-scrim { position:absolute; z-index:11; inset:0; width:100%; padding:0; border:0; background:var(--scrim); }
-  /* While the owner writes in the open conversation it fills the screen, so its composer
-     stands directly above the keyboard, never with the bar between them. */
-  .shell:has([data-conversation-dock-state="opened"] [data-conversation-input]:focus) :is(.compact-bar, .compact-status) { display:none; }
-}
-
 .ticket-row-backlog { margin-left: auto; padding-left: var(--space-2); color: var(--text-faintest); font-size: var(--type-sm); }
 
 
@@ -437,7 +412,6 @@ strong {
 
 .markdown table :is(th, td),
 .markdown table :is(th, td) *,
-.markdown table a.file-preview-artifact-link,
 .chat-thread .markdown table a {
   overflow-wrap: normal;
   word-break: normal;
@@ -468,12 +442,21 @@ strong {
   vertical-align: middle;
 }
 
-.markdown a:not(.pv-act) {
+/* The one text link: dusty rose at rest, a cobalt block under the pointer. A link with no class of
+ * its own is one, and so is a link in Markdown. A button that reads as a link takes `text-link`.
+ * A link drawn as a button, row, tab or title has its own class and is not one.
+ * `#text-link` matches nothing: it lifts the rule above every local style, so none can change the
+ * look of a link. */
+:is(#text-link, a:not([class]), a[class^="svelte-"], .markdown a:not(.pv-act), .text-link:not(:disabled)) {
   color: var(--link-ink);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
   text-decoration: underline;
   text-decoration-color: var(--link-underline);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
   border-radius: 2px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
@@ -483,11 +466,21 @@ strong {
     background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
 }
 
-.markdown a:not(.pv-act):hover {
+:is(#text-link, a:not([class]), a[class^="svelte-"], .markdown a:not(.pv-act), .text-link:not(:disabled)):hover {
   color: var(--link-hover-ink);
   text-decoration-color: transparent;
   background-color: var(--link-hover-block);
   box-shadow: 0 0 0 2px var(--link-hover-block);
+}
+
+:is(#text-link, a:not([class]), a[class^="svelte-"], .markdown a:not(.pv-act), .text-link:not(:disabled)):focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* Code in a link takes the colour of the link. */
+:is(#text-link, a:not([class]), a[class^="svelte-"], .markdown a:not(.pv-act), .text-link:not(:disabled)) code {
+  color: inherit;
 }
 
 .file-preview {
@@ -508,20 +501,7 @@ strong {
   margin: 0;
 }
 
-.file-preview-link {
-  color: var(--tone-strong);
-  text-decoration: underline;
-  text-decoration-color: var(--tone-faint);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.2em;
-  overflow-wrap: anywhere;
-}
-
-.file-preview-link:hover {
-  text-decoration-color: var(--tone-secondary);
-}
-
-.file-preview-name-link {
+[data-file-name-link] {
   display: none;
 }
 
@@ -529,8 +509,8 @@ strong {
    no frame and no duration. The name is what tells the reader which file it is, and it
    stays when the media fails, where it names the file the failure belongs to. A block,
    because an inline box drops the margin that separates it from the player. */
-.file-preview--embedded.file-preview--managed[data-file-preview-kind="video"] > .file-preview-name-link,
-.file-preview--embedded.file-preview--managed[data-file-preview-kind="audio"] > .file-preview-name-link {
+.file-preview--embedded.file-preview--managed[data-file-preview-kind="video"] > [data-file-name-link],
+.file-preview--embedded.file-preview--managed[data-file-preview-kind="audio"] > [data-file-name-link] {
   display: block;
   margin-block-end: var(--space-1);
 }
@@ -546,34 +526,13 @@ strong {
   border-radius: var(--radius-md);
 }
 
-.file-preview-artifact-link,
-.markdown a.file-preview-artifact-link {
-  color: var(--link-artifact);
-  font-weight: var(--link-artifact-weight);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--link-artifact) 55%, transparent);
-  text-decoration-thickness: var(--border-hairline);
-  text-underline-offset: var(--link-artifact-underline-offset);
-  overflow-wrap: anywhere;
-}
-.file-preview-artifact-link:hover { text-decoration-color: var(--link-artifact); }
-.markdown a.file-preview-artifact-link { color: var(--link-ink); text-decoration-color: var(--link-underline); }
-.markdown a.file-preview-artifact-link:hover { color: var(--link-hover-ink); text-decoration-color: transparent; }
-.file-preview-artifact-link:focus { outline: 0; }
-.file-preview-artifact-link:focus-visible {
-  outline: var(--focus-width) solid var(--focus-ring);
-  outline-offset: var(--focus-offset);
-  border-radius: var(--radius-sm);
-}
-
 .file-preview-media {
   position: relative;
   display: block;
-  width: fit-content;
-  max-width: var(--media-max-width);
+  max-width: 100%;
   padding: 0;
   border: 0;
-  background: transparent;
+  background: var(--surface-2);
   border-radius: var(--radius-lg);
   overflow: hidden;
   line-height: 0;
@@ -591,15 +550,15 @@ strong {
 .file-preview-media:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
 .file-preview-media > .file-preview-image,
 .file-preview-media > .file-preview-video-poster {
-  display: block;
-  max-width: 100%;
-  max-height: var(--media-max-height);
-  width: auto;
-  height: auto;
-  object-fit: contain;
-  border-radius: var(--radius-lg);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  min-width: 0;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 0;
 }
-.file-preview-media > .file-preview-video-poster { background: var(--surface-2); }
 .file-preview-media-play {
   position: absolute;
   left: 50%;
@@ -629,85 +588,22 @@ strong {
   line-height: var(--media-duration-line-height);
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 600px) {
-  .file-preview-media { max-width: 100%; }
-  .file-preview-media > .file-preview-image,
-  .file-preview-media > .file-preview-video-poster { max-height: var(--media-max-height-phone); }
-}
-
-/* A picture or video takes its final box before it loads, so nothing around it moves.
-   With a recorded size the box has the media's own shape, never upscaled, within the
-   largest box its place allows. A conversation fits media without a size into one fixed
-   frame (below). The media fades in inside its box. */
-.chat-image-frame { display: block; overflow: auto; object-fit: scale-down; }
-.file-preview-media, .chat-image-frame { --media-box-width: 28rem; --media-box-height: var(--media-max-height); }
-@media (max-width: 600px) { .file-preview-media, .chat-image-frame { --media-box-height: var(--media-max-height-phone); } }
-:is(.file-preview-media, .chat-image-frame)[data-media-frame="sized"] {
-  width: min(var(--media-w), var(--media-box-width), calc(var(--media-box-height) * var(--media-ratio)));
-  aspect-ratio: var(--media-ratio);
-  background: var(--surface-2);
-}
-.file-preview-media[data-media-frame="sized"] > :is(.file-preview-image, .file-preview-video-poster) {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  min-width: 0;
-  object-fit: cover;
-}
-/* Outside a conversation a picture without a size has no box until it loads. Its ring, and its message if it
-   fails, stand in the height that the reader already keeps for it (lib/visibleContent). */
-.file-preview-media[data-media-frame="fixed"]:has(> [data-file-wait]) {
-  width: min(100%, var(--media-box-width));
-  height: 100%;
-  min-height: 10rem;
-}
-:is([data-conversation-pane], .review-message-card, .review-outgoing-reply) :is(.file-preview-media, .chat-image-frame)[data-media-frame="fixed"] {
-  width: var(--media-box-width);
-  height: var(--media-box-height);
-  background: var(--surface-2);
-}
-:is([data-conversation-pane], .review-message-card, .review-outgoing-reply) .file-preview-media[data-media-frame="fixed"] > :is(.file-preview-image, .file-preview-video-poster) {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  object-fit: scale-down;
-}
-.file-preview-media > .file-preview-backdrop {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.file-preview-media[data-media-frame] > :is(.file-preview-image, .file-preview-video-poster) { position: relative; }
-/* The box is the placeholder. A video's own fill would cover the local copy under it. */
-.file-preview-media[data-media-frame] > .file-preview-video-poster { background: transparent; }
+/* A picture or film takes its box from lib/pictureSize.ts before it loads, and it fades in there. */
+.text-picture { object-fit: cover; object-position: top; }
+.text-picture.opens { cursor: zoom-in; }
 .file-preview-media > [data-media-reveal] { transition: opacity var(--motion-base) var(--motion-ease); }
 .file-preview-media > [data-media-reveal]:not([data-media-loaded]) { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .file-preview-media > [data-media-reveal] { transition: none; } }
 
-.file-preview-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-1);
-  width: var(--media-grid-width);
+.file-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
   margin-block: var(--space-2) var(--space-3);
 }
-.file-preview-grid > br { display: none; }
-.file-preview-grid > *, .file-preview-grid .file-preview { min-width: 0; margin: 0; }
-.file-preview-grid .file-preview-media,
-.file-preview-grid :is(.file-preview-media, .chat-image-frame)[data-media-frame] { width: 100%; height: auto; max-width: none; aspect-ratio: 1; border-radius: var(--radius-md); }
-.file-preview-grid .file-preview-media > .file-preview-image,
-.file-preview-grid .file-preview-media > .file-preview-video-poster,
-.file-preview-grid .file-preview-media[data-media-frame] > :is(.file-preview-image, .file-preview-video-poster) {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  min-width: 0;
-  object-fit: cover;
-  border-radius: 0;
-}
-.file-preview-grid .file-preview-media-play { width: var(--media-play-size-grid); height: var(--media-play-size-grid); }
+.file-preview-row > br { display: none; }
+.file-preview-row > *, .file-preview-row .file-preview { min-width: 0; margin: 0; }
 
 .file-preview-audio {
   display: block;
@@ -773,7 +669,7 @@ strong {
 .pv-act { position:relative; z-index:1; flex:none; display:inline-flex; align-items:center; height:var(--button-height); color:var(--tone-secondary); font-size:var(--type-button); font-weight:var(--weight-button); white-space:nowrap; text-decoration:none; padding:0 var(--button-pad-x); border-radius:var(--button-radius); }
 @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .pv-act:hover { background:var(--button-ghost-fill-hover); color:var(--tone-strong); } }
 .pv-act:focus-visible, .file-preview-play:focus-visible, .file-preview-seek:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(var(--space-1) / 2); }
-.file-preview--embedded .file-preview-name-link { display:block; margin-block-end:var(--space-1); }
+.file-preview--embedded [data-file-name-link] { display:block; margin-block-end:var(--space-1); }
 .file-preview-media-download { display:inline-block; margin-block-end:var(--space-1); }
 .file-preview-play { display:grid; place-items:center; flex:none; width:var(--space-7); height:var(--space-7); padding:0; border:0; border-radius:var(--radius-pill); background:var(--text-strong); color:var(--surface-ink); cursor:pointer; }
 .file-preview-play svg { width:var(--space-5); height:var(--space-5); fill:currentColor; }
@@ -1106,6 +1002,11 @@ select {
   color: var(--text-faintest);
 }
 
+/* A part that arrived later stands under these keys. */
+[data-deck-part] > .review-keys {
+  padding-bottom: var(--space-5);
+}
+
 .review-keys kbd {
   display: inline-block;
   min-width: 20px;
@@ -1289,13 +1190,6 @@ select {
 .board-workspace-right--chief {
   padding: 0;
   background: var(--surface-1);
-}
-
-/* The way back to the rail. Below 720px the rail is hidden, so the Ticket pane
- * owns the whole screen and this is the only route back. Above 720px the rail is
- * beside the pane already. */
-.board-workspace-back {
-  display: none;
 }
 
 .board-workspace-empty-inspector {
@@ -2594,60 +2488,9 @@ a.artifact-chip:hover,
  * screen makes it not fit, and taking it away would take the composer, the one line of
  * what happened last, and any permission ask waiting on the person with it. */
 @media (max-width: 720px) {
-  .board-workspace-shell {
-    grid-template-columns: 1fr;
-  }
-  .board-workspace-left {
-    border-right: 0;
-    border-bottom: var(--border-hairline) solid var(--border-color);
-    padding: var(--space-5);
-  }
   .board-workspace-right {
-    display: none;
-  }
-
-  .board-workspace-shell--chief .board-workspace-left {
-    display: none;
-  }
-
-  .board-workspace-shell--item .board-workspace-left {
-    display: none;
-  }
-
-  .board-workspace-shell--ticket .board-workspace-left {
-    display: none;
-  }
-
-  .board-workspace-right.board-workspace-right--item,
-  .board-workspace-right.board-workspace-right--chief {
-    display: flex;
     padding: 0;
-  }
-
-  .board-workspace-right.board-workspace-right--ticket {
-    display: flex;
-    padding: 0;
-  }
-
-  .board-workspace-right.board-workspace-right--utility {
-    display: flex;
-    padding: var(--space-5);
-  }
-
-  .board-workspace-back {
-    display: block;
-    flex: none;
-    padding: var(--space-4) var(--page-gutter) 0;
-    color: var(--text-faintest);
-    font-size: var(--type-sm);
-    text-decoration: none;
-  }
-
-}
-
-@media (max-width: 720px) {
-  .board-workspace-left {
-    padding: var(--space-4) var(--page-gutter) var(--space-7);
+    background: var(--surface-1);
   }
 }
 
@@ -2981,6 +2824,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .workspace-ticket-bucket { display:flex; flex-direction:column; }
 .workspace-ticket-bucket .worker-row { box-sizing:border-box; position:relative; display:grid; grid-template-columns:minmax(0,1fr) var(--rail-mark-column); align-items:start; column-gap:0; width:100%; min-height:var(--rail-row-height); padding:var(--rail-row-pad-top) var(--rail-pad) var(--rail-row-pad-bottom); margin:0; border:0; border-radius:var(--radius-md); background:none; text-align:left; color:var(--rail-tone-rest); font:inherit; font-size:var(--type-row); font-weight:var(--weight-body); line-height:var(--rail-row-line); cursor:pointer; transition:color var(--motion-fast) var(--motion-ease); }
 .workspace-ticket-bucket a.worker-row { text-decoration:none; }
+@media (min-width:721px) { .workspace-ticket-bucket .worker-row { padding-left:var(--rail-row-indent); } }
 .workspace-ticket-bucket .ticket-row-title { grid-column:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 /* Every mark in a row's mark column (the Review icon, the dot, the working mark) stands in one
    14px box (WorkerRow's .rail-mark), centred, so a dot and an icon share one centre line (owner). */
@@ -3188,9 +3032,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
   line-height: var(--leading-body);
 }
 
+.review-page-head { margin-bottom: var(--space-4); }
+
 @media (min-width: 721px) {
   .review-page-head { min-height: var(--page-head-height); margin-bottom: var(--page-body-gap); }
-  .review-page-head .review-recap { margin-bottom: 0; }
   .review-screen .review-page-head .review-ticket-title { margin-top: 0; }
   .manager-page .manager-column .manager-workers { margin-top: var(--page-body-gap); }
 }
@@ -3699,16 +3544,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-narration-code-ink);
 }
 
-.chat-thread .markdown a { overflow-wrap: anywhere; }
-.chat-thread .markdown a:not(.file-preview-artifact-link, .pv-act) {
-  text-underline-offset: 3px;
-}
-.chat-thread .markdown a:focus-visible {
-  outline: var(--cv-focus-width) solid var(--cv-accent);
-  outline-offset: var(--cv-focus-offset);
-  border-radius: var(--cv-r-sm);
-}
-
 .chat-thread .markdown table {
   font-size: var(--cv-type-prose);
   line-height: var(--cv-leading-prose);
@@ -3740,8 +3575,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .markdown :is(th, td)[align="right"] { text-align: right; }
 .chat-thread .markdown :is(th, td)[align="center"] { text-align: center; }
 
-.c2-streaming .markdown > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
-.c2-streaming .markdown > :is(ul, ol):last-child > li:last-child::after {
+.c2-streaming .message-part:last-child .markdown > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+.c2-streaming .message-part:last-child .markdown > :is(ul, ol):last-child > li:last-child::after {
   content: "";
   display: inline-block;
   inline-size: 2px;
@@ -3753,8 +3588,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 @keyframes cv-caret { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .c2-streaming .markdown > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
-  .c2-streaming .markdown > :is(ul, ol):last-child > li:last-child::after { animation: none; }
+  .c2-streaming .message-part:last-child .markdown > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+  .c2-streaming .message-part:last-child .markdown > :is(ul, ol):last-child > li:last-child::after { animation: none; }
 }
 
 .chat-a {
@@ -3791,15 +3626,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .chat-a .markdown :not(pre) > code.cv-code-before-punctuation { padding-inline-end: 0.15em; }
 .chat-thread .chat-a .markdown :not(pre) > code.cv-code-after-punctuation { padding-inline-start: 1px; }
 .chat-thread .chat-a .markdown li > code.cv-code-leads { margin-inline-start: 0; }
-.chat-thread .chat-a .markdown a.cv-ticket-ref {
-  font-family: var(--cv-mono);
-  font-size: var(--cv-type-code);
-  color: var(--cv-t3);
-  text-decoration: none;
-  background: none;
-}
-.chat-thread .chat-a .markdown a.cv-ticket-ref:hover { color: var(--cv-t2); text-decoration: underline; text-underline-offset: 3px; }
-
 .chat-thread .chat-a .markdown .markdown-code { border-color: transparent; border-radius: var(--cv-r-md); }
 .chat-thread .chat-a .markdown .markdown-code-head { min-height: 32px; padding: 2px 4px 0 14px; font-size: var(--cv-type-caption); }
 .chat-thread .chat-a .markdown .markdown-code-copy { height: 28px; padding: 0 10px; font-size: var(--cv-type-caption); }
@@ -3877,15 +3703,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 [data-conversation-pane] .file-preview-media { border-radius: var(--cv-r-lg); }
 [data-conversation-pane] .file-preview-media::after { box-shadow: inset 0 0 0 1px var(--cv-media-edge); }
 [data-conversation-pane] .markdown img { outline: 1px solid rgb(var(--lift-rgb) / 10%); outline-offset: -1px; }
-:is(.chat-u, .chat-qrow) .file-preview-media { max-width: min(100%, 320px); --media-box-width: 320px; --media-box-height: 200px; }
-:is(.chat-u, .chat-qrow) .file-preview-media > :is(.file-preview-image, .file-preview-video-poster) {
-  max-width: 100%;
-  max-height: 200px;
-  border-radius: var(--cv-r-lg);
-}
-/* In pixels, so the bubble that measures the grid measures 320, not the pictures' own widths. */
-:is(.chat-u, .chat-qrow) .file-preview-grid { width: 320px; max-width: 100%; gap: var(--cv-s1); margin: 0; }
-:is(.chat-u, .chat-qrow) .file-preview-grid .file-preview-media { max-width: none; border-radius: var(--cv-r-md); }
 
 .chat-box-stack { display: grid; min-width: 0; max-width: 100%; }
 .chat-box {
@@ -4122,7 +3939,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 [data-conversation-composer] .chat-foot .listbox-picker-chevron { display: none; }
 [data-conversation-composer] .chat-foot .model-picker-face { color: inherit; font-weight: inherit; }
 [data-conversation-composer] .chat-foot .model-picker-effort { color: inherit; font-weight: inherit; text-transform: capitalize; }
-[data-conversation-composer] .chat-foot .model-picker-effort::before { content: "· "; }
 .chat-submit {
   flex: none;
   display: flex;
@@ -4326,11 +4142,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* A Ticket's or a Manager's reading area starts under the line, so its open conversation can still
    * reach the top; anything else in the panel (a destination, a loading or failed page) starts under it. */
   :is(.ticket-reading, .manager-reading) { margin-top: var(--stage-card-height); }
-  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-root])) { padding-top: var(--stage-card-height); }
-  /* A Review card is a whole page under a clear line: it draws its own (ReviewTopLine). */
-  .board-workspace-right:has([data-review-root]) > .stage-top-line { background: none; pointer-events: none; }
-  .board-workspace-right:has([data-review-root]) > .stage-top-line::after { display: none; }
-  .board-workspace-right:has([data-review-root]) > .stage-top-line .page-line-controls { pointer-events: auto; }
+  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-root], [data-memory-setup])) { padding-top: var(--stage-card-height); }
+  /* A Review card is a whole page under a clear line: it draws its own (ReviewTopLine). The setup of the memory is one too. */
+  .board-workspace-right:has([data-review-root], [data-memory-setup]) > .stage-top-line { background: none; pointer-events: none; }
+  .board-workspace-right:has([data-review-root], [data-memory-setup]) > .stage-top-line::after { display: none; }
+  .board-workspace-right:has([data-review-root], [data-memory-setup]) > .stage-top-line .page-line-controls { pointer-events: auto; }
   .destination-pane--document { padding-top: 0; }
   :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
   .manager-page .manager-column .manager-workspace-head .manager-workspace-title { margin-top: 0; }
@@ -4338,7 +4154,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* The open conversation runs to the panel's top, under the top line, which names it and
    * holds its options; its transcript scrolls away under the line's fade. */
   [data-conversation-dock-state="opened"] > .conversation-layer { padding-top: var(--stage-card-height); }
-  .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting])):not(:has([data-conversation-dock-state="opened"])) > .stage-top-line { visibility: hidden; }
+  .board-workspace-right:has(.ticket-artifact:not([data-artifact-waiting], [data-deck-leaving] *)):not(:has([data-conversation-dock-state="opened"])) > .stage-top-line { visibility: hidden; }
   :is(.ticket-reading, .manager-reading) > .ticket-artifact { top: calc(-1 * var(--stage-card-height)); }
   .ticket-artifact-bar {
     flex: none;
@@ -4356,6 +4172,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
   .board-workspace-shell--rail-hidden .ticket-artifact-footer { display: none; }
 }
 
+/* Over the whole window, the open picture also covers the button that brings the sidebar back. */
+.board-workspace-shell--rail-hidden:has([data-media-viewer]) > .stage-top-card { visibility: hidden; }
 /* In the desktop app, a full-window layer's controls must stay out of the window's drag region. */
 :root[data-desktop-window] .media-viewer-bar { margin-top: var(--window-top-row); }
 :root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .stage-top-line-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }
@@ -4428,18 +4246,18 @@ details:not([open]) > summary > .manager-workspace-chevron {
     /* The gray keys. */
     :is(#key,
       /* proposal card */
-      .sp-full, .sp-close,
+      .sp-full, .sp-close, .sp-fold > summary,
       /* setup */
       button.join, button.home,
       /* sidebar */
-      .identity, .worker-row, .settled-row, .settings-sections-item, [data-size="slim"] > .card-button, .action[data-request-recap-action]:not(.popover-panel *),
+      .identity, .worker-row, .settled-row, .stage-review, .settings-sections-item, [data-size="slim"] > .card-button, .action[data-request-recap-action]:not(.popover-panel *),
       /* pages */
       .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .package-card:not(:has(button:hover)), .make-package, .machine-swatches button, .sign-in-machine, .github-code button, .settings-model-control .listbox-picker-trigger, .file-wait-again, .pick, button.tile, .stage-path-item, .question-remove, .proposal-shape, .usage-card-refresh, .clear[data-clear],
       .page-actions-trigger, .request-recap-action, .pv-act, .ticket-artifact-step, .media-viewer-button, .avatar-editor-tool, .avatar-editor-pick, .avatar-editor .swatch,
       .button:is(.button--secondary, .button--quiet, .button--outline, .button--ghost, .button--pill):not([data-accept], [data-send-back], [data-review-move-save]),
       /* conversation */
       a.cv-item-row, .cv-item-copy, .markdown-code-copy, .message-action, .cv-message-menu-more, .cv-icon-button, .cv-jump, .chat-head-collapse, .cv-ask-row, .cv-ask-stop, [data-user-input-decline],
-      .cv-file-preview, .cv-file-download, .c2-failed-copy, .c2-failed-next > button, .c2-undelivered-act, .k-reveal, .k-btn.second,
+      .message-card-download, .c2-failed-copy, .c2-failed-next > button, .c2-undelivered-act, .k-reveal, .k-btn.second,
       .cv-button:is(.cv-button--secondary, .cv-button--ghost, .cv-button--outline), .cv-btn:is(.cv-btn--secondary, .cv-btn--ghost),
       .chat-add-btn, .chat-voice-mic:not(.has-ask.is-compact *), .chat-foot .listbox-picker-trigger, .chat-att-x, .chat-qrow-act, .chat-qrow-more, .chat-qrow-x,
       /* menus */
@@ -4456,7 +4274,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
       &:is(:active, [data-key="down"]) { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow), inset 0 0 0 99px var(--key-press-fill); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
     }
     /* These have a bright color of their own under the pointer. They keep it. */
-    :is(#key, .stage-review, .stage-place, .stage-sidebar-button, .stage-reviewer :is(.listbox-picker-trigger, .reviewer-key), .c2-rest-control, .chat-send:is(.on, .stop):not(.chat-ask-send),
+    :is(#key, .stage-place, .stage-sidebar-button, .stage-reviewer :is(.listbox-picker-trigger, .reviewer-key), .c2-rest-control, .chat-send:is(.on, .stop):not(.chat-ask-send),
       .button:is(.button--primary, [data-accept], [data-send-back], [data-review-move-save]), .cv-button--primary, .cv-btn--primary)& {
       transition:var(--key-motion);
       &:hover { box-shadow:var(--key-bright-shadow); translate:0 var(--key-lift); }
@@ -4476,7 +4294,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 
   /* Selected, or its menu is open: held down. */
   :is(#key, .settings-sections-item[aria-current], :is(.chat-foot, .settings-model-control) .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], button.home[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
-    .button[aria-haspopup][aria-expanded="true"], .stage-reviewer [data-reviewer-heading][aria-expanded="true"], :is(.stage-place, .chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more, .provider-filter-key)[aria-expanded="true"]):not([data-key="down"]) {
+    .button[aria-haspopup][aria-expanded="true"], .stage-reviewer [data-reviewer-heading][aria-expanded="true"], :is(.chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more, .provider-filter-key)[aria-expanded="true"]):not([data-key="down"]) {
     background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); transition:var(--key-motion);
   }
   :is(#key, .stage-reviewer [data-reviewer-heading][aria-expanded="true"]:not([data-key="down"])) .label { color:var(--tone-secondary); }
@@ -4503,12 +4321,20 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* The shadow of a row falls on the next card, not under it. */
   .manager-card:has(.identity:hover, .worker-row:hover) { z-index:2; }
 
-  /* "To review" is a whole card, and its fill is a layer under the words. */
-  :is(#key, .stage-review)::before { transition:var(--key-motion); }
+  /* Only a free hover lights the tile. The pointer stays over it during a press. */
   :is(#key, .stage-review):hover:not([aria-current]) { overflow:visible; }
-  :is(#key, .stage-review):hover:not([aria-current])::before { box-shadow:var(--key-bright-shadow); }
-  :is(#key, .stage-review):is(:active:not([aria-current]), [data-key="down"])::before { box-shadow:var(--key-bright-press-shadow); transition-duration:var(--motion-fast); }
-  :is(#key, .stage-review[aria-current]:not([data-key="down"]))::before { background:var(--key-held-card); box-shadow:var(--key-held-shadow); }
+  :is(#key, .stage-review):hover:not([aria-current], :active, [data-key="down"]) {
+    background-color:var(--place-tile-review);
+    box-shadow:var(--key-bright-shadow);
+    & :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
+    & .stage-review-icon { color:var(--place-tile-review-glyph); }
+  }
+  /* Change ink and fill together so pale hover text never lingers on the light card. */
+  :is(#key, .stage-review):is(:active, [data-key="down"]) {
+    transition-property:box-shadow, translate;
+    & :is(.stage-review-words, .stage-review-icon) { transition:none; }
+  }
+  :is(#key, .stage-review[aria-current]:not([data-key="down"])) { background:var(--key-held-card); box-shadow:var(--key-held-shadow); transition:var(--key-motion); }
   /* The places also fade after the drawer moves. */
   :is(#key, .stage-place) { transition:var(--key-motion), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
 
@@ -4538,7 +4364,4 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* An open list does not cut the shadow of its last line, nor a slot or a card the key inside it. */
   .page-fold.open:has(.page-line:hover), .status-slot[data-open] > div:has([data-size="slim"] > .card-button:enabled:hover) { overflow:visible; }
   :is([data-size="slim"] > .card-button:enabled, .action[data-request-recap-action]:not([aria-disabled="true"])):hover { overflow:visible; }
-
-  /* A link in a message takes its hover color, so its words stay readable on the cobalt block. */
-  :is(#key, .markdown a:not(.pv-act, .cv-ticket-ref)):hover { color:var(--link-hover-ink); }
 }

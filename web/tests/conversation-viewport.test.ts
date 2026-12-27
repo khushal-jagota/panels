@@ -8,6 +8,8 @@ describe("where a placed thread belongs", () => {
     const saved = thread.captureIntent();
     thread.startGesture("up", 599);
     expect(saved()).toBe(false);
+    // The browser has moved before it delivers the first scroll event.
+    thread.startGesture("up", 149);
     thread.scrollEnd();
     thread.scroll(149, 599, false);
     expect(thread.layout(false)).toBe("stay");

@@ -21,6 +21,33 @@ export const hermes_agent_driver: AgentDriver<null> = {
       environment_name: 'HERMES_HOME',
       default_path: '~/.hermes',
       isolated_directory_name: 'hermes',
+      skills: { directory: 'skills', form: 'links' },
+    },
+    // The login is in `auth.json`.
+    accounts: 'several',
+    access: {
+      modes: [
+        {
+          id: 'default',
+          label: 'Ask before edits',
+          detail:
+            'Asks before file changes and risky commands. After one minute, it takes no answer as a no.',
+          acts: 'asks',
+        },
+        {
+          id: 'accept_edits',
+          label: 'Accept Edits',
+          detail: 'Changes files in its own folder. Asks for sensitive files and risky commands.',
+          acts: 'asks',
+        },
+        {
+          id: 'dont_ask',
+          label: 'Don’t Ask',
+          detail: 'Changes files anywhere. Asks for sensitive files and risky commands.',
+          acts: 'asks',
+        },
+      ],
+      starts_with: 'default',
     },
     launcher_environment_names: ['PLAN_HERMES_EXECUTABLE'],
     reserved_environment_prefixes: ['HERMES_'],
@@ -48,13 +75,28 @@ export const hermes_agent_driver: AgentDriver<null> = {
       link: /https:\/\/portal\.nousresearch\.com\/\S*user_code=\S+/,
       code: /enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
-    // No logout command. auth.json holds every provider, so this signs all of them out.
-    sign_out: { kind: 'remove_files', paths: ['auth.json'] },
+    sign_out: {
+      kind: 'command',
+      arguments: ['auth', 'logout', 'nous'],
+      keeps_other_providers: true,
+    },
+    // The question before a removal names the agents that stop.
+    sign_out_warning: 'Running Hermes Agent chats of this account stop.',
+    removal_sign_out: {
+      ends: 'some_logins',
+      // NousResearch/hermes-agent: `hermes_cli/auth.py` and `hermes_cli/auth_nous.py`.
+      login_files: ['auth.json', 'shared/nous_auth.json'],
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {
     ...ACP_CHILD_CAPABILITIES,
-    sessions: { ...ACP_CHILD_CAPABILITIES.sessions, requiresVerifiedResume: true },
+    sessions: {
+      ...ACP_CHILD_CAPABILITIES.sessions,
+      requiresVerifiedResume: true,
+      fixesAccessAtStart: true,
+    },
+    turns: { ...ACP_CHILD_CAPABILITIES.turns, permissionAskLimitSeconds: 60 },
   },
   config: NO_DRIVER_CONFIG,
   plan_selection_transition: acp_selection_transition,

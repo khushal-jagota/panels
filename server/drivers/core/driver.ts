@@ -1,6 +1,7 @@
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
 import type { BackendUsageAdapter } from '../../conversation/backend_usage/contracts.ts';
-import type { StopOptions } from '../../lifecycle/contracts.ts';
+import type { OwnedOneShotChildren, StopOptions } from '../../lifecycle/contracts.ts';
+import type { SmallAgentCall } from '../../small_agent/contracts.ts';
 import type { BackendCapabilities } from './capabilities.ts';
 import type { DriverClientDefinition } from './client.ts';
 import type { ExecutorDriver } from './executor.ts';
@@ -36,6 +37,15 @@ export interface AgentDriver<Config> {
     | { readonly kind: 'completed_tool'; readonly titles: readonly string[] }
     | { readonly kind: 'background_start'; readonly id_prefix: string };
   transcript_usage?(environment: DriverHost['environment']): Promise<TranscriptUsageSource>;
+  /** Only for a program that can run one question with no tools, no settings and no saved chat. */
+  answer_question?(
+    call: SmallAgentCall,
+    host: {
+      readonly children: OwnedOneShotChildren;
+      readonly environment: DriverHost['environment'];
+      readonly signal: AbortSignal;
+    },
+  ): Promise<string>;
 }
 export type AnyAgentDriver = AgentDriver<any>;
 

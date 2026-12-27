@@ -58,6 +58,10 @@ describe('Mac Worker launchd custody', () => {
       )
       .mockResolvedValueOnce(outcome(0, 'gui = {}'));
     await expect(jobs.status(job, 2)).resolves.toBe('absent');
+    run.mockResolvedValueOnce(outcome(0, 'state = running\n pid = 123'));
+    expect(await jobs.running_pid(job, 2)).toBe(123);
+    run.mockResolvedValueOnce(outcome(0, 'state = running'));
+    await expect(jobs.running_pid(job, 2)).rejects.toThrow('PID');
   });
   test('only an accepted removal counts as a kill, after launchd had its time to send it', async () => {
     let now = 0;

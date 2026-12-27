@@ -49,6 +49,7 @@ interface AvatarRow {
   avatar_eyes: string | null;
   colour_default: AvatarColour;
   colour: AvatarColour | null;
+  black_and_white: number;
 }
 function entry(row: AvatarRow): AvatarEntry {
   const avatar_default = stored_avatar(row.avatar_default_character, row.avatar_default_eyes);
@@ -93,6 +94,11 @@ export function read_avatars(sql: ReadSql): AvatarsResponse {
   );
   return {
     chief: read_chief_avatar(sql),
-    managers: rows.map((row) => ({ id: row.id, settled: Boolean(row.settled), ...entry(row) })),
+    managers: rows.map((row) => ({
+      id: row.id,
+      settled: Boolean(row.settled),
+      ...entry(row),
+      black_and_white: Boolean(row.black_and_white),
+    })),
   };
 }

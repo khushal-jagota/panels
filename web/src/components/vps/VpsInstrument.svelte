@@ -25,7 +25,7 @@
     <p class="instrument-of">
       {#if loading}<VpsSkeleton shape="detail" />
       {:else if secondary}{secondary.value}{secondary.unit ? ` ${secondary.unit}` : ''} {id === 'io' ? 'read' : 'out'}
-      {:else if instrument}{instrument.details.join(' · ')}{/if}
+      {:else if instrument}{instrument.details.join(', ')}{/if}
     </p>
     {#if loading && (id === 'cpu' || id === 'memory' || id === 'io')}<p class="waiting"><VpsSkeleton shape="detail" /></p>
     {:else if instrument?.waiting}

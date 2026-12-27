@@ -110,6 +110,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
       test_mode: true,
       ios_home_compatibility_level: 2,
       app_sha: 'a'.repeat(40),
+      self_improving_staff_is_shown: false,
       compatibility: CLIENT_COMPATIBILITY,
       screens: null,
       waiting_screens: null,

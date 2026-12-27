@@ -4,7 +4,9 @@
 receives bounded chunks, and records ready or failed transfer outcomes. Every file type
 uses this service with the same 250 MiB limit, including empty files. Media inspection
 chooses a representation. A failed or unavailable video probe keeps the file as an
-opaque attachment instead of refusing it. Supported small raster images retain native
+opaque attachment instead of refusing it. If `ffprobe` is missing, the status of a ready video
+carries a `notice` for the person, with the install command for this computer.
+Supported small raster images retain native
 image delivery within its existing budget; larger images remain file references. `preflight`, `adopt`, and `finish` retain the existing two-phase adoption
 path and accepted-file pinning.
 

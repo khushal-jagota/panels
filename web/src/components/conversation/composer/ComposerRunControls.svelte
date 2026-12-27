@@ -14,11 +14,13 @@
     beforeSubmit,
     asking = false,
     askCommitReady = false,
-    onRetry
+    onRetry,
+    onSaveAccount
   }: {
     asking?: boolean;
     askCommitReady?: boolean;
     onRetry?: () => Promise<void>;
+    onSaveAccount?: (accountId: string) => void;
     view: ComposerRunControlsView;
     intents: ComposerRunControlIntents;
     snapshots: readonly import("../../../lib/conversation/wire").BackendSnapshot[];
@@ -29,18 +31,20 @@
 <UnifiedModelPicker
   readError={view.readError}
   {onRetry}
+  {onSaveAccount}
   chevron="none"
   align="right"
   view={view.picker}
   bind:snapshots
   models={view.pickerSource.models}
   backendEffortOptions={view.pickerSource.backendEffortOptions}
+  preferUsedProviders
   showUsage
   tonedMark
   disabled={view.disabled}
   attributes={{ "data-conversation-picker-model": "" }}
   afterChoose={() => {}}
-  onChooseBackend={(backend) => intents.chooseBackend(backend)}
+  onChooseBackend={intents.chooseBackend}
   onChooseModel={intents.chooseModel}
 />
 

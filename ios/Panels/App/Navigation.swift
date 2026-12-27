@@ -1,9 +1,5 @@
 import SwiftUI
 
-enum AppDestination: Hashable {
-    case review, chief, manager(String), settings
-}
-
 struct OpenRouteAction {
     let open: (AppRoute) -> Void
     func callAsFunction(_ route: AppRoute) { open(route) }
@@ -33,6 +29,7 @@ struct ProseLinkNavigation: ViewModifier {
             else { openRoute(route) }
             return .handled
         })
+        .environment(\.artifactDock, dock)
     }
 }
 
@@ -59,7 +56,8 @@ struct RouteStack<Root: View>: View {
         return NavigationStack(path: $path) {
             root()
                 .modifier(ServerConnectionBannerInset())
-                .navigationDestination(for: AppRoute.self) { RouteDestination(route: $0).modifier(ServerConnectionBannerInset()) }
+                .navigationDestination(for: AppRoute.self) { RouteDestination(route: $0).modifier(ServerConnectionBannerInset()).readsBarSide() }
+                .readsBarSide()
         }
         .environment(\.openRoute, actions.openRoute)
         .environment(\.closeArtifacts, actions.closeArtifacts)
@@ -117,6 +115,11 @@ struct RouteDestination: View {
         case .archived: ArchivedManagersView()
         case .machines: MachinesView()
         case .backends: BackendsView()
+        case .connections: ConnectionsView()
+        case .memory: MemoryPage()
+        case .memoryChannels(let account): MemoryChannelsPage(account: account)
+        case .connection(let service): ConnectionServiceView(service: service, accountID: nil)
+        case .connectionAccount(let service, let account): ConnectionServiceView(service: service, accountID: account)
         }
     }
 }

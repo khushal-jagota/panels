@@ -1,14 +1,25 @@
 # Voice transcription
 
 `transcribe_conversation_audio` returns words from browser-held audio. It does not
-create a conversation or store an audio file. Configuration supplies the provider
+create a conversation or keep an audio file. Configuration supplies the provider
 URL, model, and key. `VoiceTranscriptionAdapters` supplies silence trim and one
 OpenAI-compatible multipart request. Tests inject both adapters.
 
-The key check precedes trim. Without a key the route answers 501, and the web app then offers no Retry. A successful trim below 1,024 bytes returns an empty
-transcript without a provider request. A missing, failed, timed-out, or empty trim
-preserves the original audio. Whole-transcript silence phrases are filtered after
-the provider answers. Real messages that contain those phrases remain intact.
+The key check precedes trim. Without a key the route answers 501, and the web app
+then offers no Retry. Trim reads the recording from a temporary file, not a pipe,
+because a long iPhone recording has its index at the end. The file is deleted when
+the step ends, also after an error or a cancel. A server that dies during the step
+leaves it in the system temporary folder.
+
+A result below 1,024 bytes is silence only if ffmpeg reported no error: then the
+transcript is empty and there is no provider request. With an error, the route
+answers 400 "The recording could not be read.", and the apps keep the recording
+for a Retry. A larger result goes to the provider, also when ffmpeg could read
+only part of the recording. A missing, timed-out, or killed trim sends the
+original audio with its own type and file name. Whole-transcript silence phrases
+are filtered after the provider answers. Real messages that contain those phrases
+remain intact. Each empty or unreadable answer logs its reason, size, and length
+if known, and never the words or the sound.
 
 The production adapter owns the ffmpeg process group, bounds it to 5 seconds,
 and waits for the parent exit after timeout or cancellation. It closes inherited

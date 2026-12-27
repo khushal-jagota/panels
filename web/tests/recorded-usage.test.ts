@@ -55,9 +55,9 @@ describe("T3 Svelte presentation", () => {
   it("draws each account's windows as % left with its reset, plan and driver accent", () => {
     const now = Date.parse("2026-11-26T12:00:00Z");
     const body = render(UsageLedger, { props: { drivers: DRIVERS, now, accounts: [
-      account("claude", { plan: "Max", windows: [weekly(89.6, 10), weekly(91, 9, "seven_day_fable", "7 days · Fable")] }),
+      account("claude", { plan: "Max", windows: [weekly(89.6, 10), { ...weekly(91, 9, "seven_day_fable", "7 days · Fable"), model_scope: "Fable" }] }),
     ] } }).body;
-    for (const text of ["Claude", "owner@example.com", "Max", "10% left", "9% left", "resets 5d 8h", "7 days · Fable", "--account-color: #d97757"])
+    for (const text of ["Claude", "owner@example.com", "Max", "10% left", "9% left", "resets 5d 8h", "7 days (Fable)", "--account-color: #d97757"])
       expect(body).toContain(text);
     expect(body.match(/class="window[^"]*is-spent/g)).toHaveLength(1);
     expect(body).not.toContain("VPS 1");
@@ -77,8 +77,8 @@ describe("T3 Svelte presentation", () => {
     expect(body).toContain("data-usage-placeholder");
     expect(body.match(/class="fill/g)).toHaveLength(1);
     expect(body).toContain("54% left");
-    expect(body).toContain("Couldn’t refresh · figures from 3 h ago");
-    expect(body).toContain("Couldn’t refresh · not signed in");
+    expect(body).toContain("Couldn’t refresh, figures from 3 h ago");
+    expect(body).toContain("Couldn’t refresh: not signed in");
     expect(body).toContain("No figures for this account yet.");
     const value = { observed_at: "2026-11-26T11:48:00Z", accounts: [], refresh: { running: true, accounts_checking: 2, accounts_in_run: 3 } };
     expect(observedLine(value, now)).toBe("Checking 2 of 3 accounts…");
@@ -92,7 +92,7 @@ describe("T3 Svelte presentation", () => {
       .toEqual(["just now", "30 min ago", "23 h ago", "1 d ago", "1 d ago", "1 d ago", "2 d ago", "40 d ago"]);
     expect(observedLine({ observed_at: new Date(hoursAgo(30)).toISOString(), accounts: [], refresh: { running: false, accounts_checking: 0, accounts_in_run: 0 } }, now)).toBe("Observed 1 d ago");
     const device = { kind: "browser" as const, name: null, added_at: 0, last_used_at: hoursAgo(30) / 1000, this_device: false };
-    expect(deviceText(device, new Date(now)).description).toBe("Last used 1 d ago · Browser");
+    expect(deviceText(device, new Date(now)).description).toBe("Last used 1 d ago, Browser");
   });
 });
 

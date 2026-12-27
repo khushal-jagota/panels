@@ -26,7 +26,8 @@ import type {
 } from '../../../wire.generated.ts';
 import { MAX_TOOL_DETAIL_CHARACTERS } from '../../configuration.ts';
 import { MachineChildAdmissionRefused } from '../contracts.ts';
-import { without_known_keys } from '../../../../conversation/backends/known_keys.ts';
+import { text_without_keys } from './key_redaction.ts';
+import type { MachineSecrets } from './key_redaction.ts';
 import type { OwedOutput } from '../command_contracts.ts';
 
 export const CHILD_START_FAILED = 'child_start_failed';
@@ -84,7 +85,11 @@ export function outcome(
         : result,
   };
 }
-export function error_outcome(command: ChildCommand, error: unknown): CommandOutcome {
+export function error_outcome(
+  command: ChildCommand,
+  error: unknown,
+  machine_secrets: MachineSecrets = [],
+): CommandOutcome {
   const refusal = refusals.find(([kind]) => error instanceof kind);
   const name =
     error instanceof Error
@@ -94,7 +99,7 @@ export function error_outcome(command: ChildCommand, error: unknown): CommandOut
       : 'Error';
   return outcome(command, refusal ? 'refused' : 'uncertain', {
     error_type: refusal?.[1] ?? name,
-    error_message: bounded_detail(without_known_keys(error_message(error))),
+    error_message: bounded_detail(text_without_keys(error_message(error), machine_secrets)),
     ...(error instanceof AgentNotInstalled ? { refusal_code: error.refusal_code } : {}),
     ...(error instanceof PromptAttachmentUnsupported
       ? { refusal_subtype: ATTACHMENT_REFUSAL_SUBTYPE }

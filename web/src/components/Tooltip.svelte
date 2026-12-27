@@ -39,12 +39,13 @@
     const control = over?.control;
     if (!control?.isConnected || !tip) return;
     const next = tooltipWords(control, over!.title.text());
-    // A link has its own preview, whose buttons have tooltips. An open popover speaks only through what is in it.
+    // One thing shows one box, so a thing with its own preview has no tooltip, on it or inside it. It says
+    // so with `data-has-preview`, or it is a link. An open popover speaks only through what is in it.
     const panel = control.closest<HTMLElement>(".popover-panel:not(.rail-hover-panel)");
     // Beside a menu, so that it covers no row. In any other popover it stands at its control.
     const menu = panel?.matches('[role="menu"], .listbox-picker-panel') ? panel : null;
     const open = document.querySelector(".popover-panel:popover-open:not(.rail-hover-panel, .link-hover)");
-    if (!next || (linkHover.link && !control.closest("[data-link-hover]")) || (open && !panel)) return hide();
+    if (!next || control.closest("[data-has-preview]") || (linkHover.link && !control.closest("[data-link-hover]")) || (open && !panel)) return hide();
     const moves = !shown && performance.now() - hiddenAt >= SWITCH_GRACE_MS;
     clearTimeout(closing);
     words = next;
@@ -86,10 +87,23 @@
       else if (switching) void show();
       else timer = setTimeout(() => void show(), TOOLTIP_DELAY_MS);
     }
+    // A cut name has no other way to be read whole with the keyboard.
+    function focus(event: FocusEvent): void {
+      const control = event.target instanceof Element && event.target.matches(":focus-visible") ? event.target.closest<HTMLElement>("[data-cut-name][title]") : null;
+      if (!control || control === over?.control) return;
+      leave();
+      const box = control.getBoundingClientRect();
+      pointerX = box.left + box.width / 2;
+      over = { control, title: holdTitle(control, () => { if (shown) void show(); }) };
+      timer = setTimeout(() => void show(), TOOLTIP_DELAY_MS);
+    }
+    function blur(event: FocusEvent): void { if (over && event.target === over.control) leave(); }
     // A press ends it here, and nothing shows at once after it.
     function press(): void { hide(); hiddenAt = -Infinity; }
     function scroll(event: Event): void { if (shown && over && (event.target as Node).contains(over.control)) press(); }
     document.addEventListener("pointerover", enter);
+    document.addEventListener("focusin", focus);
+    document.addEventListener("focusout", blur);
     document.documentElement.addEventListener("pointerleave", leave);
     document.addEventListener("pointerdown", press, true);
     window.addEventListener("keydown", press, true);
@@ -99,6 +113,8 @@
       leave();
       clearTimeout(closing);
       document.removeEventListener("pointerover", enter);
+      document.removeEventListener("focusin", focus);
+      document.removeEventListener("focusout", blur);
       document.documentElement.removeEventListener("pointerleave", leave);
       document.removeEventListener("pointerdown", press, true);
       window.removeEventListener("keydown", press, true);

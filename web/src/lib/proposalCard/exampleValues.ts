@@ -2,12 +2,12 @@
  *  result, and the sample of `panels structure preview` for each part that this result cannot fill. */
 import type { StageExample } from "../../../../server/proposal_editor/contracts.ts";
 import { card_values } from "../../../../server/tickets/logic/proposal_parts/card.ts";
-import type { ProposalStructure } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
-import { filed_values, send_html_apart } from "../../../../server/tickets/logic/proposal_parts/filing.ts";
+import { is_one_text, type ProposalStructure } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
+import { change_references, filed_values } from "../../../../server/tickets/logic/proposal_parts/filing.ts";
 import { sample_filing } from "../../../../server/tickets/logic/proposal_parts/sample.ts";
 import { cardValue, type CardValues, type ProposalPart } from "./layout";
 
-/** The part that keeps the free text of a stage when it gets its first other part. */
+/** The part that keeps the text of a default stage when it gets its first other part. */
 export const SUMMARY = "summary";
 
 const MOST_SAMPLES = 12;
@@ -27,8 +27,11 @@ export function sampleValues(full: ProposalStructure, limit = MOST_SAMPLES): Car
   });
   const structure = full.map(few);
   const sample = sample_filing(structure);
-  const { text, html } = send_html_apart(structure, sample.text);
-  const files = new Map([...sample.files, ...html]);
+  const files = new Map(sample.files);
+  const text = change_references(structure, sample.text, {
+    html: (html, name) => { files.set(name, html); return name; },
+    file: () => null
+  });
   const type = (path: string) => (path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".txt") ? "text/plain" : "text/html");
   return card_values(structure, filed_values(structure, text), {
     text: (value) => value,
@@ -57,7 +60,7 @@ export function exampleValues(structure: ProposalStructure, example: StageExampl
   for (const part of structure) {
     const value = example?.card ? cardValue(example.card.values, part.id) : undefined;
     if (value !== undefined && fits(part, old.get(part.id), value)) values[part.id] = value;
-    else if (part.id === SUMMARY && part.kind === "text" && example?.text) values[part.id] = example.text;
+    else if (example?.text && (part.kind === "anything" || (part.kind === "text" && (part.id === SUMMARY || is_one_text(structure))))) values[part.id] = example.text;
   }
   return values;
 }

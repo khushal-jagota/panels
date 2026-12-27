@@ -4,19 +4,18 @@ import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
 import { OWNERSHIP_FILE } from '../contracts.ts';
-import {
-  BUILD_CACHE_DIRECTORY,
-  WORKTREE_DIRECTORY,
-  ticket_worktree,
-} from '../../files/logic/ticket_folder.ts';
+import { BUILD_CACHE_DIRECTORY, ticket_worktree } from '../../files/logic/ticket_folder.ts';
 import type {
   CheckoutHeads,
+  OriginCommits,
+  TicketHeads,
   WorkspaceMarker,
   WorkspaceOptions,
   WorkspaceState,
   WorkspaceSafetyInspection,
 } from '../contracts.ts';
 import { remove_darwin_workspace } from './darwin_removal.ts';
+import { further_checkouts } from './further_folders.ts';
 import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
 import {
   admit,
@@ -89,16 +88,16 @@ export async function inspect_workspace_safety(
   options: WorkspaceOptions = {},
   own_work: OwnWork = 'protect',
 ): Promise<WorkspaceSafetyInspection> {
-  const advertised_refs = new Map<string, ReadonlyMap<string, string>>();
+  const origin_commits = new Map<string, OriginCommits>();
   const reason = await workspace_safety_problem(
     root,
     states,
     active_ticket_ids,
     options,
-    advertised_refs,
+    origin_commits,
     own_work,
   );
-  return { reason, advertised_refs };
+  return { reason, origin_commits };
 }
 
 async function workspace_safety_problem(
@@ -106,7 +105,7 @@ async function workspace_safety_problem(
   states: ReadonlyMap<string, WorkspaceState> | undefined,
   active_ticket_ids: ReadonlySet<string>,
   options: WorkspaceOptions,
-  advertised_refs: Map<string, ReadonlyMap<string, string>>,
+  origin_commits: Map<string, OriginCommits>,
   own_work: OwnWork,
 ): Promise<string | null> {
   const protect = own_work === 'protect';
@@ -184,35 +183,81 @@ async function workspace_safety_problem(
       const remotes = await git(checkout, ['remote'], options);
       if (remotes.returncode || !remotes.stdout.trim().split('\n').includes('origin'))
         return `no origin copy can be verified for ${checkout}`;
-      const advertised = await git(checkout, ['ls-remote', '--heads', '--tags', 'origin'], options);
-      if (advertised.returncode) return `remote verification failed for ${checkout}`;
-      const advertisement = new Map<string, string>();
-      advertised_refs.set(checkout, advertisement);
-      for (const line of advertised.stdout.trim().split('\n').filter(Boolean)) {
-        const [revision, ref] = line.split(/\s+/);
-        if (revision && ref) advertisement.set(ref, revision);
-      }
-      const hashes = await remote_commits(checkout, [...new Set(advertisement.values())], options);
+      const advertised = await advertised_commits(checkout, options);
+      if (advertised === null) return `remote verification failed for ${checkout}`;
+      const hashes = await remote_commits(checkout, [...advertised.branches_and_tags], options);
       if (typeof hashes === 'string') return hashes;
       if (!hashes.size) return `no remote copy can be verified for ${checkout}`;
-      const refs = ['HEAD'];
-      const marker_root = basename(root) === WORKTREE_DIRECTORY ? dirname(root) : root;
-      const marker_path = join(marker_root, OWNERSHIP_FILE);
-      if (checkout === ticket_worktree(marker_root) && (await entry_stat(marker_path))?.isFile()) {
-        const marker = await json<WorkspaceMarker>(marker_path);
-        if (marker.branch) refs.push(`refs/heads/${marker.branch}`);
-      }
-      const unpublished = await git(
-        checkout,
-        ['rev-list', '-n', '1', ...refs, '--not', ...[...hashes].sort()],
-        options,
-      );
-      if (unpublished.returncode) return `Git cannot compare remote work for ${checkout}`;
-      if (unpublished.stdout.trim()) return `unpushed work in ${checkout}`;
+      const published = { ...advertised, branches_and_tags: hashes };
+      origin_commits.set(checkout, published);
+      const head = await git(checkout, ['rev-parse', '--verify', 'HEAD^{commit}'], options);
+      const unpublished =
+        head.returncode === 0
+          ? await has_unpublished_commits(checkout, [head.stdout.trim()], published, options)
+          : null;
+      if (unpublished === null) return `Git cannot compare remote work for ${checkout}`;
+      if (unpublished) return `unpushed work in ${checkout}`;
     } catch (error) {
       return `Git inspection failed for ${checkout}: ${String(error)}`;
     }
   return null;
+}
+
+/** GitHub keeps refs/pull/<n>/head after it deletes a merged branch. */
+async function advertised_commits(
+  checkout: string,
+  options: WorkspaceOptions,
+): Promise<OriginCommits | null> {
+  const advertised = await git(
+    checkout,
+    ['ls-remote', 'origin', 'refs/heads/*', 'refs/tags/*', 'refs/pull/*/head'],
+    options,
+  );
+  if (advertised.returncode) return null;
+  const pull_requests = new Set<string>(),
+    branches_and_tags = new Set<string>();
+  for (const line of advertised.stdout.trim().split('\n').filter(Boolean)) {
+    const [revision, ref] = line.split(/\s+/);
+    if (!revision || !ref) continue;
+    (ref.startsWith('refs/pull/') ? pull_requests : branches_and_tags).add(revision);
+  }
+  return { branches_and_tags, pull_requests };
+}
+/** Null when Git cannot compare. */
+export async function has_unpublished_commits(
+  checkout: string,
+  tips: readonly string[],
+  { branches_and_tags, pull_requests }: OriginCommits,
+  options: WorkspaceOptions,
+): Promise<boolean | null> {
+  const remaining = tips.filter((tip) => !pull_requests.has(tip) && !branches_and_tags.has(tip));
+  if (!remaining.length) return false;
+  const unpublished = await git(
+    checkout,
+    ['rev-list', '-n', '1', ...remaining, '--not', ...[...branches_and_tags].sort()],
+    options,
+  );
+  return unpublished.returncode ? null : unpublished.stdout.trim() !== '';
+}
+/** A linked worktree shares its branches with its source repository, so they stay there. */
+export async function unpushed_branches(
+  checkout: string,
+  published: OriginCommits | undefined,
+  options: WorkspaceOptions,
+): Promise<string | null> {
+  if (!(await entry_stat(join(checkout, '.git')))?.isDirectory()) return null;
+  const refs = await git(
+    checkout,
+    ['for-each-ref', '--format=%(objectname)', 'refs/heads'],
+    options,
+  );
+  const tips = [...new Set(refs.stdout.split('\n').filter(Boolean))];
+  const unpublished =
+    refs.returncode || !published
+      ? null
+      : await has_unpublished_commits(checkout, tips, published, options);
+  if (unpublished === null) return `Git cannot compare remote work for ${checkout}`;
+  return unpublished ? `unpushed work in ${checkout}` : null;
 }
 
 export async function remote_commits(
@@ -265,36 +310,67 @@ export async function checkout_heads(
   return { branch: ref.slice('refs/heads/'.length), revision, tips };
 }
 
-/** GitHub keeps refs/pull/<n>/head after it deletes a merged branch. */
-export async function published_checkout(
+/** Null when Git cannot tell. `readable` leaves out a further checkout that has no answer. */
+export async function ticket_heads(
+  root: string,
+  options: WorkspaceOptions,
+  scope: 'every' | 'readable' = 'every',
+): Promise<TicketHeads | null> {
+  const main = await checkout_heads(ticket_worktree(root), options);
+  if (main === null) return null;
+  const further: Record<string, CheckoutHeads> = {};
+  for (const [name, checkout] of await further_checkouts(root)) {
+    const heads = await checkout_heads(checkout, options);
+    if (heads !== null) further[name] = heads;
+    else if (scope === 'every') return null;
+  }
+  return { ...main, further };
+}
+/** What cleanup can take: every checkout of the Ticket, or a reason to keep them all. */
+export async function published_checkouts(
   root: string,
   options: WorkspaceOptions = {},
-): Promise<string | CheckoutHeads> {
+): Promise<string | TicketHeads> {
   root = admit(root, options);
   const recorded = await recorded_checkout_problem(root, options);
   if (recorded) return recorded;
-  const checkout = ticket_worktree(root);
+  const main = await published_checkout(ticket_worktree(root), options);
+  if (typeof main === 'string') return main;
+  const further: Record<string, CheckoutHeads> = {};
+  for (const [name, checkout] of await further_checkouts(root)) {
+    const heads = await published_checkout(checkout, options);
+    if (typeof heads === 'string') return heads;
+    further[name] = heads;
+  }
+  return { ...main, further };
+}
+/** A linked worktree shares its stash with its source repository, so nothing is lost with it. */
+export async function stashed_work(
+  checkout: string,
+  options: WorkspaceOptions,
+): Promise<string | null> {
+  if (!(await entry_stat(join(checkout, '.git')))?.isDirectory()) return null;
+  const stash = await git(checkout, ['stash', 'list'], options);
+  if (stash.returncode) return `Git cannot read the stash of ${checkout}`;
+  return stash.stdout.trim() ? `stashed work in ${checkout}` : null;
+}
+async function published_checkout(
+  checkout: string,
+  options: WorkspaceOptions,
+): Promise<string | CheckoutHeads> {
   try {
     const tracked = await git(checkout, ['ls-files', '--stage'], options);
     if (tracked.returncode) return `Git cannot inspect tracked work in ${checkout}`;
     if (tracked.stdout.split('\n').some((line) => line.startsWith('160000 ')))
       return `submodules require User review before cleanup: ${checkout}`;
+    const stashed = await stashed_work(checkout, options);
+    if (stashed) return stashed;
     const remotes = await git(checkout, ['remote'], options);
     if (remotes.returncode || !remotes.stdout.trim().split('\n').includes('origin'))
       return `no origin copy can be verified for ${checkout}`;
-    const advertised = await git(
-      checkout,
-      ['ls-remote', 'origin', 'refs/heads/*', 'refs/tags/*', 'refs/pull/*/head'],
-      options,
-    );
-    if (advertised.returncode) return `remote verification failed for ${checkout}`;
-    const pull_requests = new Set<string>(),
-      branches_and_tags = new Set<string>();
-    for (const line of advertised.stdout.trim().split('\n').filter(Boolean)) {
-      const [revision, ref] = line.split(/\s+/);
-      if (!revision || !ref) continue;
-      (ref.startsWith('refs/pull/') ? pull_requests : branches_and_tags).add(revision);
-    }
+    const advertised = await advertised_commits(checkout, options);
+    if (advertised === null) return `remote verification failed for ${checkout}`;
+    const { branches_and_tags, pull_requests } = advertised;
     const published = await checkout_heads(checkout, options);
     if (!published) return `Git cannot identify the current branch in ${checkout}`;
     const { tips } = published;

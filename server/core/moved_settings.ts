@@ -12,6 +12,7 @@ export const MOVED_SETTINGS: Readonly<Record<string, string>> = {
   notifications_enabled: 'PLAN_NOTIFICATIONS_ENABLED',
   measure_source_timeout_seconds: 'PLAN_MEASURE_SOURCE_TIMEOUT_SECONDS',
   package_list_url: 'PLAN_PACKAGE_LIST_URL',
+  push_service_url: 'PLAN_PUSH_SERVICE_URL',
   voice_transcription_base_url: 'PLAN_VOICE_TRANSCRIPTION_BASE_URL',
   voice_transcription_model: 'PLAN_VOICE_TRANSCRIPTION_MODEL',
   apns_key_id: 'PLAN_APNS_KEY_ID',
@@ -52,7 +53,8 @@ export function settings_to_move(
     if (value != null) settings[name] = String(value);
   }
   const local_settings: string[] = [];
-  if (is_loopback_address(settings.package_list_url ?? '')) local_settings.push('package_list_url');
+  for (const name of ['package_list_url', 'push_service_url'])
+    if (is_loopback_address(settings[name] ?? '')) local_settings.push(name);
   // Its key and model belong to that service, and the key must not go to another one.
   if (is_loopback_address(settings.voice_transcription_base_url ?? ''))
     local_settings.push(...VOICE_SERVICE);
@@ -61,7 +63,7 @@ export function settings_to_move(
 }
 
 /** Where a server in its own folder finds each secret when no setting names another place. */
-export const CREDENTIAL_KEY_FILE = 'credential-secrets/key';
 export const APNS_KEY_FILE = 'secrets/apns-key.p8';
 export const UPDATE_TOKEN_FILE = 'secrets/update-token';
+/** Only a move by an older server made this one. */
 export const VOICE_KEY_FILE = 'secrets/voice-transcription-key';

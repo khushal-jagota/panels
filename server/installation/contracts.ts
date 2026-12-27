@@ -56,6 +56,10 @@ export interface HomeInstallHost {
   readonly uid: number;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly command: HomeCommand;
+  /** One plain line as each step starts. The Mac app shows the latest line as its progress. */
+  readonly report_step?: (text: string) => void;
+  /** Take away the crontab line that the machine code of this unit file wrote. */
+  readonly remove_comeback?: (unit: string) => boolean;
 }
 export interface HomeInstallDependencies extends HomeInstallHost {
   readonly execution: ReleaseExecution;
@@ -89,12 +93,12 @@ export interface HomeInstallDependencies extends HomeInstallHost {
     started_ms: number,
   ) => Promise<void>;
   readonly healthy: (port: number, revision: string, signal: AbortSignal) => Promise<boolean>;
+  /** Mac only: see `names_mac_app`. A new install has it. */
   readonly service: (
     request: HomeInstallRequest,
     host: HomeInstallHost,
+    form: { readonly names_app: boolean },
   ) => Promise<HomeServicePlan>;
-  /** One plain line as each step starts. The Mac app shows the latest line as its progress. */
-  readonly report_step?: (text: string) => void;
 }
 /** Stop and remove the home services of `root`, refusing any service that names another root. */
 export type HomeServiceRemoval = (
@@ -103,6 +107,58 @@ export type HomeServiceRemoval = (
   host: HomeInstallHost,
   execution: ReleaseExecution,
 ) => Promise<void>;
+/** The machine code that works for a home. It came with a home, or a join installed it. */
+export interface HomeMachine {
+  /** The data folder of the machine code. */
+  readonly root: string;
+  /** The home that it came with, or null after a join. After a move back it is another home. */
+  readonly installed_with: { readonly root: string; readonly service: string } | null;
+}
+export interface HomePlace {
+  readonly root: string;
+  readonly service: string;
+  readonly machines: readonly HomeMachine[];
+}
+/** Something outside the home's folder that a removal left there. */
+export interface LeftThing {
+  /** A path, or a name when it has none. */
+  readonly what: string;
+  readonly reason: string;
+}
+export type HomePartRole = 'home' | 'machine' | 'schedule' | 'home_update' | 'machine_update';
+/** One service or job of a home, as the system has it now. */
+export interface HomePart {
+  readonly role: HomePartRole;
+  /** The name that the system shows. */
+  readonly name: string;
+  readonly at_login: boolean;
+  /** The system runs it, or starts it again by itself. */
+  readonly runs: boolean;
+}
+/** Turns the parts of one home on and off. Each step can run again. No step deletes a job's settings. */
+export interface HomeServiceControl {
+  /** Only parts that exist. It refuses a name that another installation uses. */
+  parts(home: HomePlace): Promise<HomePart[]>;
+  leave_login(part: HomePart): Promise<void>;
+  /** Waits up to the stop limit of a service. After that, `parts` says whether it still runs. */
+  stop(part: HomePart): Promise<void>;
+  enter_login(part: HomePart): Promise<void>;
+  start(part: HomePart): Promise<void>;
+  /**
+   * What still starts this home from outside its folder after it left the login, and what looks like
+   * that but has no proof.
+   */
+  start_files(home: HomePlace): Promise<{
+    readonly own: readonly string[];
+    /** The units with a crontab line. */
+    readonly comeback_units: readonly string[];
+    readonly unsure: readonly string[];
+  }>;
+  /** The variables in the start file of the home, or of the machine code in its folder. */
+  environment(home: HomePlace, part: 'home' | 'machine'): Promise<Record<string, string>>;
+  /** The system reads its start files again. */
+  forget_files(): Promise<void>;
+}
 /**
  * The move mode installs a held server around copied state. It has no database creation, no
  * credential and no machine code, because the target machine already runs machine code.

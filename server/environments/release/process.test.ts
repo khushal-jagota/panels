@@ -1,6 +1,6 @@
 import { LINUX_HOME } from './contracts.ts';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { create as create_tar } from 'tar';
@@ -222,8 +222,57 @@ test('builder isolates npm configuration and retains its deadline through final 
       { public_cli_entrypoint: 'server/cli/main.ts' },
       execution,
     );
-    await expect(pending).rejects.toThrow('private npm configuration passed');
+    await expect(pending).rejects.toThrow(/^web: [^]*private npm configuration passed/);
     await expect(stat(candidate)).rejects.toMatchObject({ code: 'ENOENT' });
+    // The server packages fail while npm still installs the web packages.
+    const web_ended = join(root, 'web-ended');
+    for (const [name, preinstall] of [
+      ['server', 'echo the first failure >&2; exit 24'],
+      ['web', `sleep 2; pwd > ${web_ended}; exit 25`],
+    ] as const)
+      for (const file of ['package.json', 'package-lock.json']) {
+        const metadata = { name: `fixture-${name}`, version: '1.0.0', scripts: { preinstall } };
+        await writeFile(
+          join(source, name, file),
+          JSON.stringify(
+            file === 'package.json'
+              ? metadata
+              : { lockfileVersion: 3, packages: { '': { ...metadata, hasInstallScript: true } } },
+          ),
+        );
+      }
+    await run_release_command(
+      ['git', '-C', source, '-c', 'user.name=Test', '-c', 'user.email=test@example.com'].concat([
+        'commit',
+        '-qam',
+        'failing packages',
+      ]),
+      { timeout_seconds: null },
+      execution,
+    );
+    const failing = (
+      await run_release_command(
+        ['git', '-C', source, 'rev-parse', 'HEAD'],
+        { timeout_seconds: null },
+        execution,
+      )
+    ).stdout.trim();
+    pending = build_exported_app(
+      source,
+      {
+        requested_sha: failing,
+        candidate_app: candidate,
+        install_dependencies: true,
+        target: LINUX_HOME,
+      },
+      { public_cli_entrypoint: 'server/cli/main.ts' },
+      execution,
+    );
+    await expect(pending).rejects.toThrow(/^server: [^]*the first failure/);
+    await expect(stat((await readFile(web_ended, 'utf8')).trim())).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect((await readdir(root)).sort()).toEqual(['source', 'web-ended']);
     cleanup.after = (path) => {
       if (
         typeof path !== 'string' ||
@@ -238,7 +287,7 @@ test('builder isolates npm configuration and retains its deadline through final 
     pending = build_exported_app(
       source,
       {
-        requested_sha: sha,
+        requested_sha: failing,
         candidate_app: candidate,
         install_dependencies: false,
         target: LINUX_HOME,

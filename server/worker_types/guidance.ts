@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
 import { frontmatter_bounds } from '../skills/logic.ts';
+import {
+  has_worker_parts,
+  is_one_text,
+  shape_of,
+} from '../tickets/logic/proposal_parts/contracts.ts';
+import { after_fail_words, MAX_REPAIRS } from './contracts.ts';
 import type {
   StageDefinition,
   StageOwnershipMode,
@@ -19,8 +25,12 @@ export function worker_stage({
   is_terminal,
   ownership_mode,
   instructions,
+  learned,
   command,
+  after_fail,
   structure,
+  design,
+  repeats,
 }: StageDefinition): Pick<
   StageDefinition,
   | 'id'
@@ -29,8 +39,11 @@ export function worker_stage({
   | 'is_terminal'
   | 'ownership_mode'
   | 'instructions'
+  | 'learned'
   | 'command'
+  | 'after_fail'
   | 'structure'
+  | 'repeats'
 > {
   return {
     id,
@@ -39,8 +52,12 @@ export function worker_stage({
     is_terminal,
     ownership_mode,
     instructions,
+    ...(learned ? { learned } : {}),
     ...(command === undefined ? {} : { command }),
-    ...(structure ? { structure } : {}),
+    ...(after_fail === undefined ? {} : { after_fail }),
+    // The Worker brought these parts itself, so they are no change of its stages.
+    ...(structure && !has_worker_parts({ design }) ? { structure } : {}),
+    ...(repeats ? { repeats } : {}),
   };
 }
 
@@ -48,14 +65,26 @@ export function render_stage(stage: ReturnType<typeof worker_stage>): string[] {
   const sections = [
     `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage_owner_label(stage.ownership_mode)}. Result: \`${stage.gating_field || 'none'}\`.`,
   ];
+  if (stage.repeats) {
+    sections.push(
+      `A new round of \`${stage.repeats}\` after a send back or a fail. The same instructions apply.`,
+    );
+    return sections;
+  }
   if (stage.command)
     sections.push(
       `Regular Staff runs this command in the worktree, and its output is the proposal. Do not change the checkout while it runs.\n\n\`\`\`sh\n${stage.command.text}\n\`\`\``,
     );
-  if (stage.instructions) sections.push(stage.instructions);
-  if (stage.structure)
+  if (stage.after_fail)
     sections.push(
-      `This result has parts: ${stage.structure.map((part) => (part as { id: string }).id).join(', ')}. The rules for each part come with the step.`,
+      `After a fail: ${after_fail_words(stage.after_fail)}. Regular Staff adds these stages itself, ${MAX_REPAIRS} times at most. Then it tells the supervisor.`,
+    );
+  if (stage.learned) sections.push(stage.learned);
+  if (stage.instructions) sections.push(stage.instructions);
+  const shape = shape_of(stage);
+  if (!is_one_text(shape))
+    sections.push(
+      `This result has parts: ${shape.map((part) => part.id).join(', ')}. The rules for each part come with the step.`,
     );
   return sections;
 }
@@ -183,26 +212,30 @@ function guide_meaning(guide: string): string {
 // A specialist can be the source of the saved instructions or a later, different version.
 // Keep its complete text. Only omit a second copy if every saved stage matches.
 export function render_worker_guide(workflow: WorkflowDefinition, specialist: string): string {
-  const guide = render_workflow_guide(workflow);
-  let saved = guide;
+  let saved = render_workflow_guide(workflow);
+  // The specialist text describes each stage once.
+  const once = { ...workflow, stages: workflow.stages.filter((stage) => !stage.repeats) };
+  const guide = render_workflow_guide(once);
   if (specialist) {
     const [, body] = frontmatter_bounds(specialist);
     const structure = {
       ...workflow,
       guidance: '',
-      stages: workflow.stages.map((stage) => ({ ...stage, instructions: '' })),
+      stages: once.stages.map((stage) => ({ ...stage, instructions: '', learned: '' })),
     };
     const converted = convert_existing_skill(structure, specialist);
     if (
       guide_meaning(body) === guide_meaning(guide) ||
       (converted.guidance === workflow.guidance &&
-        converted.stages.every(
-          (stage, i) => stage.instructions === workflow.stages[i].instructions,
-        ))
+        once.stages.every((stage) => !stage.learned) &&
+        converted.stages.every((stage, i) => stage.instructions === once.stages[i].instructions))
     ) {
       saved =
         'The specialist text above supplies the saved instructions.\n' +
-        render_workflow_guide(structure);
+        render_workflow_guide({
+          ...structure,
+          stages: workflow.stages.map((stage) => ({ ...stage, instructions: '', learned: '' })),
+        });
     }
   }
   return specialist + '\n\n[Ticket workflow guidance]\n' + saved + '\n[/Ticket workflow guidance]';

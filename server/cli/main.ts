@@ -2,6 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import type { Writable } from 'node:stream';
+import { with_kept_identity } from '../agent_identity/kept_identity.ts';
 import { create_commands } from './commands.ts';
 import type { CommandResult, Invocation } from './contracts.ts';
 import { CliFailure, MissingResponseValue } from './errors.ts';
@@ -13,6 +14,7 @@ export async function run(
   stdin?: () => Promise<Buffer>,
   write_stderr?: Invocation['write_stderr'],
 ): Promise<CommandResult> {
+  environment = with_kept_identity(environment);
   const stdin_is_terminal = stdin === undefined && process.stdin.isTTY === true;
   stdin ??= async () => {
     const chunks: Buffer[] = [];
@@ -38,9 +40,13 @@ export async function run(
         return await (await import('../tickets/card_cli/index.ts')).run_card_command(invocation);
       case 'page':
         return await (await import('../managers/page_cli/index.ts')).run_page_command(invocation);
+      case 'review-page':
+        return await (
+          await import('../managers/review_page_cli/index.ts')
+        ).run_review_page_command(invocation);
       case 'credential':
         return await (
-          await import('../credentials/cli/index.ts')
+          await import('../connections/keys/cli/index.ts')
         ).run_credential_command(invocation);
       case 'measure':
         return await (await import('../measures/cli/index.ts')).run_measure_command(invocation);
@@ -48,12 +54,26 @@ export async function run(
         return await (await import('../attention/cli/index.ts')).run_attention_command(invocation);
       case 'package':
         return await (await import('../packages/cli.ts')).run_package_command(invocation);
+      case 'account':
+        return await (
+          await import('../agent_accounts/cli/index.ts')
+        ).run_account_command(invocation);
       case 'schedule':
         return await (await import('../schedules/cli.ts')).run_schedule_command(invocation);
+      case 'watch':
+        return await (await import('../watches/cli.ts')).run_watch_command(invocation);
       case 'measure-source':
         return await (
           await import('../measure_sources/cli/index.ts')
         ).run_measure_source_command(invocation);
+      case 'service':
+        if (parsed.command.path[1] === 'as')
+          return await (await import('../github/cli.ts')).run_as_account(invocation);
+        return await (await import('../connections/cli/index.ts')).run_service_command(invocation);
+      case 'agent-sign-in':
+        return await (
+          await import('../agent_sign_ins/cli/index.ts')
+        ).run_agent_sign_in_command(invocation);
       case 'connection':
         return await (
           await import('../environments/vps_metrics/cli.ts')
@@ -68,10 +88,12 @@ export async function run(
         ).run_conversation_search(invocation);
       case 'preview':
         return await (await import('../previews/cli/index.ts')).run_preview_command(invocation);
-      case 'ready-command':
-        return await (await import('../ready_commands/cli.ts')).run_ready_command(invocation);
       case 'file':
         return await (await import('../files/cli/index.ts')).run_file_command(invocation);
+      case 'memory':
+        return await (await import('../memory/cli/index.ts')).run_memory_command(invocation);
+      case 'iphone-code':
+        return await (await import('../machines/iphone_code_cli.ts')).run_iphone_code(invocation);
       case 'dataset':
         return await (await import('../datasets/cli/index.ts')).run_dataset_command(invocation);
     }

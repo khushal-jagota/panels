@@ -157,7 +157,8 @@ extension NavigationPresentation {
         switch holder.kind {
         case "chief": name = chief?.label ?? RoleName.boss
         case "manager": name = managerTitles[holder.id] ?? "the Manager"
-        default: name = "the Worker"
+        case "agent": name = principal.agentName ?? "an agent"
+        default: name = "the task"
         }
         return MovedReviewer(name: name, principal: principal)
     }

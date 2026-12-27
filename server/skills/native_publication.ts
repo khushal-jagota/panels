@@ -2,13 +2,14 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   readlinkSync,
   realpathSync,
   rmSync,
   symlinkSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { path_is_within } from '../core/path_containment.ts';
 import { randomUUID } from 'node:crypto';
 import { decode_native_path, native_path_bytes } from '../executor/machine/platform.ts';
@@ -111,9 +112,10 @@ export interface NativePublicationDirectory {
   list(): { name: string; target: string | null }[];
   read(name: string): string | null | undefined;
   assert_current(): void;
-  unlink(name: string): void;
-  symlink(name: string, target: string): void;
-  rename(source: string, target: string): void;
+  is_current(name: string): boolean;
+  remove(name: string): void;
+  create(name: string, target: string): void;
+  replace(source: string, target: string): void;
 }
 export type NativePublicationPolicy =
   | { kind: 'server' }
@@ -153,8 +155,22 @@ export function resolve_native_skill_path(path: string, active = new Set<string>
   }
   return current;
 }
-const TEMPORARY_SKILL_LINK =
+const TEMPORARY_SKILL =
   /^\.panels-skill-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+export const temporary_skill_name = () => '.panels-skill-' + randomUUID();
+/** Names, inside a copied skill, the machine's own skill that it came from. */
+export const COPY_MARKER = '.panels-copied-from';
+/** Null for a folder that a person made, also when they copied one of ours to another name. */
+export function copied_skill_source(folder: string, name: string): string | null | undefined {
+  const entry = stat(join(folder, name));
+  if (entry === null) return undefined;
+  const marker = join(folder, name, COPY_MARKER);
+  if (!entry.isDirectory() || !stat(marker)?.isFile()) return null;
+  const source = readFileSync(marker, 'utf8');
+  return isAbsolute(source) && (basename(source) === name || TEMPORARY_SKILL.test(name))
+    ? source
+    : null;
+}
 export function prepare_native_skill_publication(
   home: string,
   source_directory: string,
@@ -194,7 +210,7 @@ export function prepare_native_skill_publication(
       const name = reserved.get(entry.name.toLowerCase());
       const ours = entry.target !== null && owned(entry.target); // Resolve every link, including unrelated loops, before mutation.
       if (name !== undefined && (entry.name !== name || !ours)) conflict(entry.name);
-      if (ours && (!wanted.has(entry.name) || TEMPORARY_SKILL_LINK.test(entry.name)))
+      if (ours && (!wanted.has(entry.name) || TEMPORARY_SKILL.test(entry.name)))
         remove.push({ name: entry.name, target: entry.target! });
     }
     return { entries, remove };
@@ -212,28 +228,28 @@ export function prepare_native_skill_publication(
         throw new Error('Native skills folder changed before publication.');
       for (const entry of initial.remove) {
         check(entry.name, entry.target);
-        directory.unlink(entry.name);
+        directory.remove(entry.name);
       }
       for (const name of wanted) {
         const expected = initial.entries.find((entry) => entry.name === name)?.target;
         const target = join(source, name);
         if (!owned(target)) conflict(name);
-        if (expected === target) continue;
+        if (expected === target && directory.is_current(name)) continue;
         if (expected === null) return conflict(name);
         check(name, expected);
-        const temporary = '.panels-skill-' + randomUUID();
-        directory.symlink(temporary, target);
+        const temporary = temporary_skill_name();
+        directory.create(temporary, target);
         let installed = false;
         try {
           check(temporary, target);
           // This immediate recheck is not a conditional-inode rename or an account lock.
           check(name, expected);
-          directory.rename(temporary, name);
+          directory.replace(temporary, name);
           installed = true;
         } finally {
           if (!installed && directory.read(temporary) === target) {
             check(temporary, target);
-            directory.unlink(temporary);
+            directory.remove(temporary);
           }
         }
       }

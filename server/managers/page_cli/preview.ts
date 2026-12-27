@@ -4,6 +4,7 @@ import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, send } from '../../cli/http.ts';
 import { CliFailure } from '../../cli/errors.ts';
 import { open_web_preview, PREVIEW_ORIGIN, type WebPreview } from '../../cli/web_preview.ts';
+import { FILE_PART_QUERY } from '../../files/contracts.ts';
 import { executor_client_settings } from '../../core/config.ts';
 import type { CurrentViewSnapshot } from '../../shared/navigation.ts';
 import { rescopeFromSnapshots } from '../../shared/rescopeFrame.ts';
@@ -48,7 +49,7 @@ function failure_message(error: unknown): string {
   }
 }
 
-class Reads {
+export class Reads {
   open = 0;
   last = Date.now();
   readonly failed = new Map<string, string>();
@@ -56,11 +57,18 @@ class Reads {
   constructor(invocation: Invocation) {
     this.invocation = invocation;
   }
-  async get(path: string): Promise<{ value: unknown } | { failure: string }> {
+  get(path: string): Promise<{ value: unknown } | { failure: string }> {
+    return this.read('GET', path);
+  }
+  async read(
+    method: 'GET' | 'POST',
+    path: string,
+    json_body?: unknown,
+  ): Promise<{ value: unknown } | { failure: string }> {
     this.open++;
     try {
       const quiet = { ...this.invocation, values: { ...this.invocation.values, as_json: true } };
-      return { value: await send(quiet, 'GET', path) };
+      return { value: await send(quiet, method, path, json_body ? { json_body } : {}) };
     } catch (error) {
       const message = failure_message(error),
         route = path.split('?')[0]!;
@@ -75,7 +83,9 @@ class Reads {
     const deadline = Date.now() + SETTLE_MS;
     while (Date.now() < deadline) {
       const ready = await page.evaluate(
-        () => document.documentElement.dataset.panelsReady === 'true',
+        () =>
+          document.documentElement.dataset.panelsReady === 'true' &&
+          !document.querySelector('[data-live-page] [data-html-loading]'),
       );
       if (ready && this.open === 0 && Date.now() - this.last >= QUIET_MS) return;
       await page.waitForTimeout(100);
@@ -83,7 +93,7 @@ class Reads {
   }
 }
 
-async function serve(
+export async function serve(
   invocation: Invocation,
   preview: WebPreview,
   reads: Reads,
@@ -91,8 +101,13 @@ async function serve(
 ): Promise<void> {
   const request = route.request();
   const url = new URL(request.url());
-  if (url.origin !== PREVIEW_ORIGIN) return route.abort();
-  if (url.pathname.startsWith('/api/')) {
+  // HTML on a page loads files over https, as it does for the owner.
+  if (url.origin !== PREVIEW_ORIGIN)
+    return url.protocol === 'https:' && request.method() === 'GET'
+      ? route.continue()
+      : route.abort();
+  const page_html = url.pathname.startsWith('/files/') && url.searchParams.has(FILE_PART_QUERY);
+  if (url.pathname.startsWith('/api/') || page_html) {
     if (request.method() !== 'GET')
       return route.fulfill({
         status: 403,
@@ -114,7 +129,7 @@ async function serve(
   return preview.serve_app(route);
 }
 
-function answer_live(reads: Reads, socket: WebSocketRoute): void {
+export function answer_live(reads: Reads, socket: WebSocketRoute): void {
   let seq = 0;
   const send_frame = (sub: string | null, kind: string, data?: unknown) =>
     socket.send(JSON.stringify({ seq: ++seq, sub, kind, data }));

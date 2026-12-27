@@ -1,4 +1,6 @@
 import { SvelteMap } from "svelte/reactivity";
+import type { AfterFail } from "../../../../server/shared/workflow";
+import type { StageReviewerSetting } from "../../../../server/shared/agentReviewer";
 import { PlannerFetchError } from "../api";
 import type { StageOwnershipMode, WorkerTypeRecord, WorkerTypeRecordStage } from "../types";
 import { isEmpty, partAt, typedPath, undoPatch, unchangedPieces, valuesAt, withOrderLeft, withRestored, withoutNewer, type ProposalPatch, type StageProposal } from "./proposalEdits";
@@ -112,7 +114,7 @@ export class WorkflowSaves {
   /* ---------- Edits ---------- */
 
   /** `from` is the value that the person started from. */
-  type(change: Extract<WorkflowChange, { kind: "text" | "questions" | "name" }>, from: unknown): void {
+  type(change: Extract<WorkflowChange, { kind: "text" | "learned" | "questions" | "name" }>, from: unknown): void {
     if (change.kind === "name") this.notes.delete(change.stage);
     const key = partKey(change);
     const older = this.edits.find((edit) => partKey(edit.change) === key && edit.state !== "sending");
@@ -171,6 +173,14 @@ export class WorkflowSaves {
 
   own(stage: string, value: StageOwnershipMode): void {
     this.#choose({ kind: "owner", stage, value });
+  }
+
+  review(stage: string, value: StageReviewerSetting | undefined): void {
+    this.#choose({ kind: "reviewer", stage, value });
+  }
+
+  afterFail(stage: string, value: AfterFail | undefined): void {
+    this.#choose({ kind: "after_fail", stage, value });
   }
 
   move(stage: string, before: string): void {
@@ -404,7 +414,7 @@ export class WorkflowSaves {
       return;
     }
     // Long text and a new stage stay on the page with Try again. A choice and a new name go back.
-    if (change.kind === "text" || change.kind === "questions" || change.kind === "add") this.#put(edit, { state: "failed", error });
+    if (change.kind === "text" || change.kind === "learned" || change.kind === "questions" || change.kind === "add") this.#put(edit, { state: "failed", error });
     else this.#giveBack(edit, note);
   }
 

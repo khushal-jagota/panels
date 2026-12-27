@@ -1,6 +1,7 @@
 /**
  * Deletes what Regular Staff put on this machine. Each step can run again after a failure or a
- * restart. The person's files, the agents, their sign-ins and Tailscale are never named.
+ * restart. The person's files, the agents, their own sign-ins and Tailscale are never named. The
+ * logins of added accounts are in this machine's folder, and `sign_out.ts` ends them first.
  */
 import { spawn } from 'node:child_process';
 import { lstat, readFile, readlink, realpath, rm, rmdir, unlink } from 'node:fs/promises';
@@ -15,12 +16,14 @@ import { remove_linux_home_service } from '../../../installation/linux.ts';
 import { production_home_dependencies } from '../../../installation/production.ts';
 import type { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import type { MachineServerRecord } from '../../../server_link/contracts.ts';
+import { copied_skill_source } from '../../../skills/native_publication.ts';
 import { machine_server_path } from '../../../server_link/machine.ts';
 import { credential_path } from '../../credential_file.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import { error_code } from '../file_metadata.ts';
 import { mac_installation_paths } from '../platform.ts';
 import { old_server_command, old_servers } from '../server_move/old_servers.ts';
+import { remove_service_manager_comeback } from '../runtime/service_manager_comeback.ts';
 import { inventory, mac_simctl } from '../simulators/simctl.ts';
 import { account_skill_homes } from '../skills/legacy_server_links.ts';
 import { absent, is_old_server_of, names_in, own_scratch_folders } from './owned.ts';
@@ -35,6 +38,14 @@ export interface EraseOptions {
 const darwin = process.platform === 'darwin';
 const account_home = ({ environment }: Pick<EraseOptions, 'environment'>) =>
   environment.HOME || homedir();
+/** For the person. */
+export function erase_failure(error: unknown): string {
+  const { path, code } = error as NodeJS.ErrnoException;
+  if (path && ['EACCES', 'EPERM'].includes(code ?? ''))
+    return `This account has no right to delete ${path}.`;
+  if (path) return `It cannot delete ${path}.`;
+  return error instanceof Error ? error.message : String(error);
+}
 /** A link goes alone. Its target belongs to somebody else. */
 export async function remove_tree(path: string): Promise<void> {
   const info = await lstat(path).catch((error: unknown) => {
@@ -142,24 +153,39 @@ async function remove_old_server(
       if (!absent(error) && error_code(error) !== 'ENOTEMPTY') throw error;
     });
 }
-/** Only links into this machine's own skills. The agents keep every other skill. */
-async function remove_skill_links({ paths, environment }: EraseOptions): Promise<void> {
+/** Only links to this machine's own skills and copies of them. The agents keep every other skill. */
+export async function own_skills({
+  paths,
+  environment,
+}: Pick<EraseOptions, 'paths' | 'environment'>): Promise<string[]> {
+  const found: string[] = [];
   for (const { path, skills_directory } of account_skill_homes(environment)) {
     const folder = join(path, skills_directory);
     for (const name of await names_in(folder)) {
       const target = await readlink(join(folder, name)).catch(() => null);
-      if (target === null) continue;
+      if (target === null) {
+        const copied = copied_skill_source(folder, name);
+        if (copied && path_is_within(paths.skills, copied)) found.push(join(folder, name));
+        continue;
+      }
       const source = isAbsolute(target) ? target : resolve(folder, target);
-      if (path_is_within(paths.skills, source)) await unlink(join(folder, name));
+      if (path_is_within(paths.skills, source)) found.push(join(folder, name));
     }
   }
+  return found;
 }
-async function remove_simulators({ paths, child_processes }: EraseOptions): Promise<void> {
+export async function own_simulators(paths: ExecutorPaths): Promise<string[]> {
   const names = await names_in(join(paths.root, 'simulator-clones'));
-  const ours = new Set(names.map((name) => basename(name, '.json').toUpperCase()));
-  if (!ours.size) return;
+  return names.map((name) => basename(name, '.json').toUpperCase());
+}
+export async function remove_simulators(
+  own: readonly string[],
+  child_processes: ChildProcesses,
+): Promise<void> {
+  if (!own.length) return;
   const simctl = mac_simctl(child_processes);
-  for (const { udid } of await inventory(simctl)) if (ours.has(udid)) await simctl('delete', udid);
+  for (const { udid } of await inventory(simctl))
+    if (own.includes(udid)) await simctl('delete', udid);
 }
 /** After this, only the machine's key, its server, the order and the start file are left. */
 export async function erase_contents(
@@ -168,8 +194,8 @@ export async function erase_contents(
   server: MachineServerRecord,
 ): Promise<void> {
   const { paths } = options;
-  await remove_skill_links(options);
-  if (darwin) await remove_simulators(options);
+  for (const path of await own_skills(options)) await remove_tree(path);
+  if (darwin) await remove_simulators(await own_simulators(paths), options.child_processes);
   for (const path of plan.scratch) await remove_tree(path);
   if (plan.servers.length) {
     const command = await old_server_command(
@@ -221,7 +247,10 @@ export async function finish_erase(options: EraseOptions, plan: ErasePlan): Prom
       { environment, timeout_seconds: 30, allow_nonzero: true },
       { child_processes, signal, deadline: null },
     );
-  if (!darwin) await systemctl('disable', basename(start_file));
+  if (!darwin) {
+    remove_service_manager_comeback(start_file);
+    await systemctl('disable', basename(start_file));
+  }
   await rm(start_file, { force: true });
   if (plan.start_file_target !== null) {
     await rm(plan.start_file_target, { force: true });

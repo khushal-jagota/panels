@@ -1,4 +1,5 @@
 import { items, list, messagesReady, nameOf, put, read } from "./storage";
+import { deleteUnusedFiles, identity, unusedFiles } from "./fileReferences";
 import type { PendingAttachment } from '../conversation/attachmentUploads/contracts';
 
 export interface RefusedUploadWrite { id: string; input: string; method: string; body: BodyInit | null }
@@ -13,9 +14,7 @@ const safe = new Map<string, string | true>();
 const owners = new Set<() => void>();
 let pending = Promise.resolve();
 let loaded = false;
-export function identity(value: PendingAttachment): string {
-  return value.fileKey ?? JSON.stringify([value.destination.kind, value.destination.id, value.destination.expected_conversation_id, value.id, value.fileName]);
-}
+export { identity } from "./fileReferences";
 function snapshot(value: PendingAttachment): PendingAttachment {
   return { id: value.id, fileKey: value.fileKey, fileName: value.fileName, byteCount: value.byteCount, mediaType: value.mediaType,
     destination: { ...value.destination }, uploadId: value.uploadId, phase: value.phase,
@@ -28,11 +27,45 @@ export function rememberAttachmentFile(value: PendingAttachment): void {
 }
 export function forgetAttachmentFile(value: PendingAttachment): void {
   const id = identity(value);
-  known.delete(id); savedFiles.delete(id); restored.delete(id); safe.delete(id);
+  release(id);
   if (typeof indexedDB !== 'undefined' && typeof sessionStorage !== 'undefined') {
     pending = pending.then(async () => { await messagesReady(); await put(nameOf('file', id), undefined); }).catch(() => undefined);
   }
 }
+// The tab that got the receipt can differ from the one holding the original File.
+const releases = typeof window !== "undefined" && window.BroadcastChannel
+  ? new window.BroadcastChannel("panels-file-releases") : null;
+if (releases) releases.onmessage = ({ data }) => {
+  if (data.scope === nameOf("file")) data.keys.forEach(release);
+};
+
+function release(id: string): void {
+  const file = restored.get(id);
+  if (file?.previewUrl) URL.revokeObjectURL(file.previewUrl);
+  if (file?.localVideoUrl) URL.revokeObjectURL(file.localVideoUrl);
+  known.delete(id); savedFiles.delete(id); restored.delete(id); safe.delete(id);
+}
+
+export function uploadFileKeys(uploads: ReadonlySet<string>): Record<string, string> {
+  const keys: Record<string, string> = {};
+  for (const [key, file] of known) {
+    if (file.uploadId && uploads.has(file.uploadId)) keys[file.uploadId] = key;
+  }
+  return keys;
+}
+
+/** A decision can finish in a different window, after the draft has gone. */
+export function releaseSubmittedFiles(keys: string[], after?: { drafts?: Promise<void>; decision?: string }): void {
+  if (!keys.length || typeof indexedDB === "undefined") return;
+  pending = pending.then(async () => {
+    await messagesReady();
+    await after?.drafts;
+    const removed = await deleteUnusedFiles(keys, after?.decision);
+    removed.forEach(release);
+    if (removed.size) releases?.postMessage({ scope: nameOf("file"), keys: [...removed] });
+  }).catch(() => undefined);
+}
+
 /** Write at attachment intake and when a transfer ends. Progress never recopies a large Blob.
  *  A failed write is tried again before a send and before an update. */
 export function checkpointAttachmentFiles(): void {
@@ -113,6 +146,8 @@ export function takeRefusedAttachment(value: PendingAttachment): string | true |
 export async function restoreFiles(refusals: readonly RefusedUploadWrite[]): Promise<void> {
   if (!loaded) {
     const entries = await list<StoredAttachment>(nameOf('file'));
+    // Work from this snapshot only. A new upload can start before its draft is saved.
+    if (entries.length) void unusedFiles(entries.map(entry => entry.attachment)).then(releaseSubmittedFiles).catch(() => undefined);
     for (const entry of entries) {
       const value = entry.attachment;
       value.phase = value.phase === 'ready' ? 'validating' : 'interrupted';

@@ -28,6 +28,8 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var audioDuration: TimeInterval? = nil
     var draftID: String?
     var decisionDraftUpdatedAt: Date?
+    /// The words in the note box, when the message also carries answers from a page.
+    var decisionNoteAlone: String?
     /// New approvals carry the attachment version even when no saved version matches; older saved
     /// decisions use content comparison.
     struct DecisionAttachmentVersion: Codable, Sendable { let updatedAt: Date? }
@@ -68,10 +70,11 @@ struct AskAnswer: Codable, Sendable, Equatable {
         case permission(askID: String, optionID: String)
         case userInput(requestID: String)
         case decline(requestID: String)
+        case connection(cardID: String, answer: String)
 
         var id: String {
             switch self {
-            case .permission(let id, _), .userInput(let id), .decline(let id): id
+            case .permission(let id, _), .userInput(let id), .decline(let id), .connection(let id, _): id
             }
         }
     }

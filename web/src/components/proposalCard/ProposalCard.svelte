@@ -1,11 +1,16 @@
 <script lang="ts">
-  /** A proposal with parts, as a card. It needs only the data of the card: the parts, their values
-   *  and the design. */
+  /** A proposal of any shape. It needs only the data of the card: the parts, their values and the
+   *  design. One text without a design is the text itself. */
   import { untrack } from "svelte";
+  import { is_one_text } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
   import { markdownLinkHrefs } from "../../lib/markdownPipeline";
-  import { designSource } from "../../lib/proposalCard/designSource";
+  import { openMediaViewer } from "../../lib/mediaViewer.svelte";
+  import { cardPictures } from "../../lib/proposalCard/pictures";
+  import { designSource, isClosedDesign } from "../../lib/proposalCard/designSource";
   import { cardRows, cardValue, type CardValues, type FileValue, type CardRow, type ProposalCard, type ProposalPart } from "../../lib/proposalCard/layout";
+  import TextWithPictures from "../TextWithPictures.svelte";
   import "./card.css";
+  import "../../lib/proposalCard/fold.css";
   import CardPart from "./CardPart.svelte";
   import { setCardContext } from "./context";
   import SealedFrame from "./SealedFrame.svelte";
@@ -14,18 +19,24 @@
   // A new card is a new component. Its values change under it only while a person edits its parts.
   const first = untrack(() => card);
   const shown = $derived(editing ? card : first);
+  const text = $derived(!editing && !card.design && is_one_text(card.structure) ? cardValue(card.values, card.structure[0]!.id) : undefined);
 
   function linksOf(parts: readonly ProposalPart[], values: CardValues): string[] {
     return parts.flatMap((part) => {
       const value = cardValue(values, part.id);
       if (value === undefined) return [];
-      if (part.kind === "text") return markdownLinkHrefs(value as string);
+      if (part.kind === "text" || part.kind === "anything") return markdownLinkHrefs(value as string);
       if (part.kind === "table") return (value as string[][]).flat().flatMap(markdownLinkHrefs);
       if (part.kind === "file") return [(value as FileValue).address];
       return part.kind === "items" ? (value as CardValues[]).flatMap((item) => linksOf(part.parts, item)) : [];
     });
   }
-  setCardContext({ edited: first.edited_at !== null, editing: untrack(() => editing) });
+  const pictures = $derived(cardPictures(shown.structure, shown.values));
+  function openPicture(address: string, from: HTMLElement | null): void {
+    const at = pictures.findIndex((picture) => picture.href === address);
+    if (at >= 0) openMediaViewer(pictures, at, from);
+  }
+  setCardContext({ edited: first.edited_at !== null, editing: untrack(() => editing), openPicture });
   const design = $derived(shown.design && "html" in shown.design ? shown.design.html : null);
   /** Its first part names a row, so a row that moves keeps its elements. */
   const rowKey = (row: CardRow): string =>
@@ -46,10 +57,13 @@
   </div>
 {/snippet}
 
-<div class="sp-box" data-proposal-card>
+{#if text !== undefined}<TextWithPictures text={String(text)} />{:else}
+<div class="sp-box">
   {#if design}
-    {#key editing && JSON.stringify([design, shown.structure])}<SealedFrame id={design} title="Proposal" read={() => designSource(shown, design)} files={new Set(linksOf(shown.structure, shown.values))}>
+    {#key editing && JSON.stringify([design, shown.structure])}<SealedFrame id={design} title="Proposal" read={() => designSource(shown, design)} isClosed={() => isClosedDesign(shown, design)} files={new Set(linksOf(shown.structure, shown.values))}
+      onpicture={(at) => { if (!editing && pictures[at]) openMediaViewer(pictures, at, null); }}>
       {#snippet instead()}{@render standard()}{/snippet}
     </SealedFrame>{/key}
   {:else}{@render standard()}{/if}
 </div>
+{/if}

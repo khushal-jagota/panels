@@ -1,3 +1,4 @@
+import { readiness } from "./backendReadiness";
 import type {ConversationViewItem,ConversationViewPage,ConversationViewRow,ConversationViewStatus,ViewPageCursor,ViewRowBody} from '../../src/lib/conversation/view/contracts';
 import { VIEW_PROJECTION_VERSION } from '../../src/lib/conversation/view/contracts';
 export function installConversationViewReaderFixture(id='bounded-reader', options: {search?: string; baseUrl?: string} = {}):void {
@@ -40,7 +41,7 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
   (window as any).__returnProbe=returnProbe;
   const calls:string[]=[];
   (window as any).__viewCalls=calls;
-  const status:ConversationViewStatus={diagnostics_expired:false,runtime_epoch:'fixture',revision:0,activity_at_unix_milliseconds:null,waiting_messages_revision:0,authority:'current',activity:'idle',turn_key:null,turn_running:false,stopped_without_ending:false,background_tasks:[],pending_permission:null,pending_user_input:null,plan:null,live_output:null,live_tool_key:null,live_tool_progress:null,rest:{latest_happened:{kind:'agent_message',sender_label:null,excerpt:'Latest owner answer'},latest_turn:null,latest_tool:null,permission_title_excerpt:null,latest_owner_message_sequence:2000,latest_owner_message_preview:"Latest owner answer",last_boundary_failed:false,plan_progress:{total_count:0,completed_count:0,current_position:null,current_text_excerpt:null,has_unfinished_entry:false}}};
+  const status:ConversationViewStatus={diagnostics_expired:false,runtime_epoch:'fixture',revision:0,activity_at_unix_milliseconds:null,waiting_messages_revision:0,authority:'current',activity:'idle',turn_key:null,turn_running:false,stopped_without_ending:false,background_tasks:[],pending_permission:null,pending_user_input:null,plan:null,live_output:null,live_tool_key:null,live_tool_progress:null,answered_pages:[],rest:{latest_happened:{kind:'agent_message',sender_label:null,excerpt:'Latest owner answer'},latest_turn:null,latest_tool:null,permission_title_excerpt:null,latest_owner_message_sequence:2000,latest_owner_message_preview:"Latest owner answer",last_boundary_failed:false,plan_progress:{total_count:0,completed_count:0,current_position:null,current_text_excerpt:null,has_unfinished_entry:false}}};
   if (previewClock) {
     const started = Date.now() - 240_000;
     status.turn_key = 'preview-turn'; status.turn_running = true; status.activity = 'working';
@@ -169,7 +170,7 @@ export function installConversationViewReaderFixture(id='bounded-reader', option
   window.fetch=async(input,init)=>{
     const value=String(input);if(!value.startsWith('/api/conversation/'))return originalFetch(input,init);
     calls.push(value);const url=new URL(value,baseUrl);
-    if(url.pathname==='/api/conversation/backends')return Response.json({backends:previewClock?[{backend_key:'codex',installed:true,available_models:[{model_id:'sample-primary',display_name:'Sample Primary',reasoning_effort_options:['medium']},{model_id:'sample-alternate',display_name:'Sample Alternate',reasoning_effort_options:['medium']}],reasoning_effort_options:['medium']}]:[]});
+    if(url.pathname==='/api/conversation/backends')return Response.json({backends:previewClock?[{backend_key:'codex',installed:true,readiness:readiness(),available_models:[{model_id:'sample-primary',display_name:'Sample Primary',reasoning_effort_options:['medium']},{model_id:'sample-alternate',display_name:'Sample Alternate',reasoning_effort_options:['medium']}],reasoning_effort_options:['medium']}]:[]});
     if(url.pathname.endsWith('/view/body/content')){
       const reference=JSON.parse(url.searchParams.get('reference')!);
       if(String(reference.body_id).startsWith('return:')){

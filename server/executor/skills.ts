@@ -9,6 +9,7 @@ export const ROLE_SKILL_NAMES = {
   ticket: 'panels-worker',
   chief: 'panels-chief-of-staff',
   manager: 'panels-manager',
+  reviewer: null,
   conversation: null,
 } as const;
 export function validate_skill_snapshot(

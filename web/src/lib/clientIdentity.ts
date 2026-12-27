@@ -53,7 +53,7 @@ export function browserClientIdentity(): ClientIdentity {
     ? 'development'
     : document.querySelector<HTMLMetaElement>('meta[name="panels-app-sha"]')?.content.trim() || 'development';
   const name = typeof navigator === 'undefined' ? null : browserName(navigator.userAgent);
-  return { kind: 'browser', device_id: deviceId(), version, ...(name ? { name } : {}) };
+  return { kind: 'browser', device_id: deviceId(), version, closed_pages: 1, ...(name ? { name } : {}) };
 }
 
 export function clientIdentityHeaders(headers?: HeadersInit): Record<string, string> {
@@ -131,16 +131,16 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
   const refuseSignIn = () => Response.json({ error: {
     code: "update_in_progress", message: "Wait for the update to finish, then try again."
   } }, { status: 503 });
-  // A credential write waits in memory only. Its secret never goes to storage, also across a restart.
+  // A key or a sign-in waits in memory only. It never goes to storage, also across a restart.
   // The outbox keeps its own writes and sends them again, so a copy here would be a second sender.
   // A voice recording waits in memory too. `voiceNotes` keeps it, and words sent for later would reach no draft.
-  const keepable = !keptInOutbox && !path.startsWith("/api/credentials/") && path !== "/api/conversation/voice-transcriptions";
+  const keepable = !keptInOutbox && !/^\/api\/(credentials|connections)(\/|$)/.test(path) && path !== "/api/conversation/voice-transcriptions";
   let retained: string | null = null;
   try {
     for (;;) {
       if (updateWrite && (get(updatePause).blocked || isUpdateScreenReplacement())) {
         if (ticketDelete) return Response.json({ error: {
-          code: "update_in_progress", message: "Wait for the update to finish before you delete a Worker."
+          code: "update_in_progress", message: "Wait for the update to finish before you delete a task."
         } }, { status: 503 });
         if (signInWrite) return refuseSignIn();
         if (keepable) retained ??= await retainRefusedWrite(input, init);

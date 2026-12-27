@@ -117,7 +117,7 @@ import XCTest
         XCTAssertFalse(editor.hasProblem, "The answer was lost, and the home has the text")
 
         editor.choose(ownership: "user", of: "needs_plan"); await editor.finish()
-        XCTAssertEqual(editor.notices, [.init(stage: "needs_plan", words: "Not saved · Refused.")])
+        XCTAssertEqual(editor.notices, [.init(stage: "needs_plan", words: "Not saved. Refused.")])
         XCTAssertEqual(editor.shown, home.record)
         editor.type(part, .string("Mine 2")); editor.remove("needs_plan"); await editor.finish()
         XCTAssertEqual(text(editor.shown), "Mine 2"); XCTAssertEqual(editor.removed, nil)
@@ -127,7 +127,7 @@ import XCTest
         await editor.finish()
         XCTAssertEqual(editor.notices, [], "The same order there is not a conflict")
         editor.choose(ownership: "user", of: "needs_plan"); home.change(.ownership("needs_plan"), .string("paired")); await editor.finish()
-        XCTAssertEqual(editor.notices.last?.words, "Not saved · This changed somewhere else.")
+        XCTAssertEqual(editor.notices.last?.words, "Not saved. This changed somewhere else.")
         XCTAssertEqual(editor.shown, home.record)
     }
 

@@ -15,7 +15,7 @@ export interface ScriptedInstanceControls {
   readonly capabilities: {
     readonly sessions: {
       supportsModelSwitchInSession: boolean;
-      fixesDangerousModeAtStart?: boolean;
+      fixesAccessAtStart?: boolean;
     };
     readonly turns: { supportsActiveSteering: boolean; wakesOnBackgroundCompletion: boolean };
   };
@@ -57,6 +57,7 @@ export function scripted_instance_controls(
 export function scripted_manifest(name: string): DriverManifest {
   return {
     executable: { name },
+    accounts: 'one',
     launcher_environment_names: [],
     status_recipe: {
       executable_name: name,

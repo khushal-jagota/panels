@@ -24,7 +24,7 @@
     const movedTo = machineId && record?.machine_id && record.machine_id !== machineId ? machineName(record.locale, record.machine_id, machines.data?.machines) : null;
     if (item.agent?.kind === "chief") return { ...item, title: CHIEF_LABEL, href: workspaceAddress({kind:"chief"}), movedTo };
     if (item.agent?.kind === "manager") return { ...item, title: recordManagers[index]?.data?.title ?? "Manager", href: workspaceAddress({kind:"manager",id:item.agent.id}), movedTo };
-    return { ...item, title: record?.title ?? "Affected Worker", href: workspaceAddress({kind:"ticket",id:item.ticket_id}), movedTo };
+    return { ...item, title: record?.title ?? "Affected task", href: workspaceAddress({kind:"ticket",id:item.ticket_id}), movedTo };
   }).filter(item => !ticket || item.movedTo === null));
   const legacyCleanup = $derived(health?.legacy_cleanup_notice);
 </script>
@@ -60,6 +60,4 @@
   .machine-status-title { color:var(--text-strong); font-weight:660; }
   .machine-version { color:var(--text-default); }
   .machine-contact { color:var(--text-muted); }
-  .machine-contact a { color:var(--link-ink); text-decoration:underline; text-decoration-color:var(--link-underline); text-decoration-thickness:1px; text-underline-offset:0.2em; border-radius:2px; box-shadow:0 0 0 2px transparent; transition:color var(--motion-fast) var(--motion-ease), text-decoration-color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease); }
-  .machine-contact a:hover { color:var(--link-hover-ink); text-decoration-color:transparent; background-color:var(--link-hover-block); box-shadow:0 0 0 2px var(--link-hover-block); }
 </style>

@@ -6,6 +6,8 @@
   import { createConversationDismissal } from "../lib/conversation/dismissal";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import type { ViewerTarget } from "../lib/filePreview";
+  import type { SendOwner } from "../lib/conversation/ownerSend";
+  import { keepLayer } from "../lib/phone/travel.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
 
   let {
@@ -14,6 +16,7 @@
     conversation,
     openedFile = null,
     onOpenFile,
+    owner,
     class: className = "",
     ...attributes
   }: HTMLAttributes<HTMLDivElement> & {
@@ -22,6 +25,8 @@
     conversation: Snippet;
     openedFile?: ViewerTarget | null;
     onOpenFile?: (file: ViewerTarget | null) => void;
+    /** The agent of the conversation. */
+    owner?: SendOwner;
   } = $props();
 
   const dismissal = createConversationDismissal(() => { conversationState = "rest"; });
@@ -36,6 +41,7 @@
     dismissConversation: () => { conversationState = "rest"; },
     root: () => paneRoot
   });
+  keepLayer("file", () => onOpenFile ? null : heldFile !== null, open => { if (!open) void artifact.close(); });
 </script>
 
 <svelte:window onkeydown={artifact.closeOnEscape} />
@@ -56,12 +62,13 @@
         history={artifact.history}
         onRefresh={artifact.refresh}
         onClose={() => void artifact.close()}
+        answersTo={artifact.origin === "conversation" || artifact.shown.kind === "conversation-file" ? owner : null}
         revealed={artifact.revealed}
         onReveal={artifact.reveal}
       />
     {/if}
   </div>
-  <div class="conversation-layer">
+  <div class="conversation-layer" data-artifact-origin="conversation">
     <div class="conversation-column">{@render conversation()}</div>
   </div>
 </div>

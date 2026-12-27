@@ -90,6 +90,16 @@ export class MachineServerLink implements ServerLinkAdmission {
       address === current.server_url
     )
       return current;
+    return this.save((before) => ({
+      ...accept_server_location(before, location, origin),
+      server_url: accept_address ? validate_server_address(origin) : before.server_url,
+    }));
+  }
+  /** A person said which home this is, so an identity of another server does not refuse it. */
+  take_over(next: MachineServerRecord): void {
+    this.save(() => next);
+  }
+  private save(change: (before: MachineServerRecord) => MachineServerRecord): MachineServerRecord {
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
     const lock = openSync(join(this.root, 'server-link.lock'), 'a', 0o600);
     if (flock(lock, 'exclusive') !== 0) {
@@ -98,11 +108,7 @@ export class MachineServerLink implements ServerLinkAdmission {
     }
     try {
       const before = this.read();
-      const accepted = accept_server_location(before, location, origin);
-      const next = {
-        ...accepted,
-        server_url: accept_address ? validate_server_address(origin) : before.server_url,
-      };
+      const next = change(before);
       if (JSON.stringify(next) !== JSON.stringify(before)) {
         const temporary = join(this.root, `.server-link-${randomUUID()}.json`);
         try {

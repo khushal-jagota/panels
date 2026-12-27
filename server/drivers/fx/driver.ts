@@ -16,7 +16,11 @@ export const fx_driver: AgentDriver<null> = {
       environment_name: 'FX_HOME',
       default_path: '~/.fx',
       isolated_directory_name: 'fx',
+      // fx skips a skill that is a symbolic link, with a warning that nobody sees.
+      skills: { directory: 'skills', form: 'copies' },
     },
+    // On a Mac, fx keeps its login in one keychain entry.
+    accounts: 'one',
     launcher_environment_names: ['PLAN_FX_EXECUTABLE'],
     reserved_environment_prefixes: ['FX_'],
     // Another tool, a JSON viewer, has this name too.
@@ -46,6 +50,17 @@ export const fx_driver: AgentDriver<null> = {
       arguments: ['login', 'vercel'],
       link: /https:\/\/vercel\.com\/oauth\/device\S*/,
       code: /Code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    home_sign_in: {
+      company: 'Vercel',
+      page: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys%3FshowCreateKeyModal',
+      pays: 'use',
+      environment_name: 'AI_GATEWAY_API_KEY',
+      test: {
+        address: 'https://ai-gateway.vercel.sh/v1/credits',
+        refused: [{ status: 401 }],
+      },
+      models: { 'vercel/auto': 'Auto' },
     },
   },
   home_instructions_file: 'AGENTS.md',

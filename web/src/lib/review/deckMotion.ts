@@ -1,8 +1,10 @@
 import type { TransitionConfig } from "svelte/transition";
 import { viewerFades } from "../artifactViewer.svelte";
-import { move, valueNow } from "../motion/engine";
+import { tick } from "svelte";
+import type { Moved } from "../phone/drag";
+import { move, release, valueNow } from "../motion/engine";
 import { untilMoved } from "../motion/presence";
-import { MAKE_ROOM_MS, TIMINGS, timingProgress } from "../motion/timings";
+import { MAKE_ROOM_MS, TIMINGS } from "../motion/timings";
 import { depth } from "../pageSwipe/logic/depth";
 
 export const DECK_CONTEXT = Symbol("review-deck");
@@ -80,6 +82,40 @@ function goUnder(page: HTMLElement, moved: HTMLElement): TransitionConfig {
 export class Deck {
   covering = false;
   layerExit: "drop" | "under" = "drop";
+  /** How far left a finger took the card that it skips, in px. The next card follows it in. */
+  swiped: number | null = null;
+}
+
+const placeOf = (node: HTMLElement) => node.closest<HTMLElement>("[data-deck-place]")!;
+/** At this part of the width, a slow finger skips. */
+const SKIP_PART = 0.3;
+
+/** A finger that takes the card to the left. The card returns if `skip` does not make it leave. */
+export function swipeCard(card: HTMLElement, deck: Deck, skip: () => void): Moved {
+  const place = placeOf(card), width = place.clientWidth;
+  const from = 1 + Math.min(0, valueNow(place, "x")) / width;
+  const xAt = (part: number) => (part - 1) * width;
+  const back = (part: number) => {
+    place.style.removeProperty("transform");
+    move(place, { x: 0 }, "move", { from: { x: xAt(part) } });
+  };
+  release(place);
+  return {
+    reach: width, at: from, middle: 1 - SKIP_PART,
+    draw(part) { place.style.transform = `translate3d(${xAt(part)}px, 0, 0)`; },
+    end(part, stays) {
+      if (stays) { back(part); return; }
+      deck.swiped = -xAt(part);
+      place.dataset.deckSwiped = "";
+      skip();
+      void tick().then(() => {
+        deck.swiped = null;
+        if (card.hasAttribute(LEAVING)) return;
+        delete place.dataset.deckSwiped;
+        back(part);
+      });
+    },
+  };
 }
 
 type DeckParams = { deck: Deck };
@@ -88,15 +124,33 @@ export function deckItemOut(node: HTMLElement, { deck }: DeckParams): Transition
   leaves(node);
   if (deck.covering) node.style.visibility = "hidden";
   if (reducedMotion()) return { duration: readDeckTokens(node).fade, css: (t) => `opacity:${t}` };
-  return goUnder(node, node.closest<HTMLElement>("[data-deck-place]")!);
+  const place = placeOf(node);
+  if (deck.swiped !== null) return untilMoved(node, move(place, { x: -place.clientWidth }, "move", { from: { x: -deck.swiped }, hold: true }));
+  return goUnder(node, place);
 }
 
-export function deckItemIn(node: HTMLElement): TransitionConfig {
+export function deckItemIn(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
   if (reducedMotion()) return { duration: readDeckTokens(node).fade, css: (t) => `opacity:${t}` };
+  if (deck.swiped !== null) {
+    const place = placeOf(node);
+    return { duration: move(place, { x: 0 }, "move", { from: { x: place.clientWidth - deck.swiped } }).duration };
+  }
   // The owner's name passes the actions that keep still, so it shows once it is clear of them.
   const place = node.querySelector("[data-review-place]");
   if (place) move(place, { opacity: 1 }, "state", { from: { opacity: 0 }, delay: MAKE_ROOM_MS });
   return { duration: move(node, { x: 0 }, "move", { from: { x: depth(0, node.clientWidth).front } }).duration };
+}
+
+/** The keys for the parts of one card. A part that comes back while it still leaves must get a new
+ *  element: Svelte would take back the leaving one, which stays pinned, unseen and closed to presses. */
+export function partSlots(): <T extends { id: string }>(parts: T[]) => (T & { slot: string })[] {
+  const times = new Map<string, number>();
+  let shown = new Set<string>();
+  return (parts) => {
+    for (const { id } of parts) if (!shown.has(id)) times.set(id, (times.get(id) ?? 0) + 1);
+    shown = new Set(parts.map((part) => part.id));
+    return parts.map((part) => ({ ...part, slot: `${part.id}:${times.get(part.id)}` }));
+  };
 }
 
 export function deckPartOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
@@ -117,22 +171,6 @@ export function deckPartOut(node: HTMLElement, { deck }: DeckParams): Transition
   return untilMoved(node, move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }));
 }
 
-export function deckGapOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
-  if (deck.covering || reducedMotion()) return { duration: 0 };
-  node.setAttribute(LEAVING, "");
-  const style = getComputedStyle(node);
-  const height = node.offsetHeight;
-  const marginTop = parseFloat(style.marginTop) || 0;
-  const marginBottom = parseFloat(style.marginBottom) || 0;
-  const { duration, easing } = timingProgress("move");
-  return {
-    delay: GAP_DELAY_MS,
-    duration,
-    easing,
-    css: (t) => `overflow:hidden;opacity:${t};height:${height * t}px;margin-top:${marginTop * t}px;margin-bottom:${marginBottom * t}px`
-  };
-}
-
 export function deckLayerIn(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
   if (viewerFades()) return { duration: 0 };
   deck.covering = true;
@@ -147,11 +185,11 @@ export function deckLayerOut(node: HTMLElement, { deck }: DeckParams): Transitio
   // The card and its parts under the file have left by now. What leaves next is seen. A file that
   // opened on a phone can close on a wide window, so this comes first.
   deck.covering = false;
-  if (viewerFades()) return { duration: 0 };
-  node.setAttribute(LEAVING, "");
-  const tokens = readDeckTokens(node);
   const under = deck.layerExit === "under";
   deck.layerExit = "drop";
+  if (!under && viewerFades()) return { duration: 0 };
+  node.setAttribute(LEAVING, "");
+  const tokens = readDeckTokens(node);
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
   if (under) {
     node.style.zIndex = "-1";

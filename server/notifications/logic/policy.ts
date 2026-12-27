@@ -5,10 +5,10 @@ import type { AttentionEdge, NotificationIntent } from '../contracts.ts';
 import { NOTIFICATION_TYPE_BY_ID } from '../contracts.ts';
 import { notification_label } from './preview.ts';
 const REASONS: Record<string, string> = {
-  awaiting_reply: 'has a message for the User',
-  awaiting_approval: 'needs User review',
-  assigned: 'has a Paired stage',
-  errored: 'has an error',
+  awaiting_reply: 'has a message for you',
+  awaiting_approval: 'is ready for your review',
+  assigned: 'is with you',
+  errored: 'is stuck',
 };
 export function subject_destination(subject: { kind: string; id: string }): string {
   if (subject.kind === 'ticket') return ticket_destination(subject.id);
@@ -18,7 +18,7 @@ export function subject_destination(subject: { kind: string; id: string }): stri
 }
 export function decide_notification(
   edge: AttentionEdge,
-  options: { enabled: boolean },
+  options: { enabled: boolean; urgent?: boolean },
 ): NotificationIntent | null {
   if (!NOTIFICATION_TYPE_BY_ID.has(edge.key.notification_type))
     throw new Error(`unknown notification type: ${edge.key.notification_type}`);
@@ -44,8 +44,9 @@ export function decide_notification(
     body: message
       ? message.preview
       : approval
-        ? `${edge.stage_label} needs User review.`
+        ? `${edge.stage_label} is ready for your review.`
         : `${notification_label(edge.subject_label)} ${reason}.`,
+    ...(options.urgent ? { urgent: true } : {}),
     reply: message?.reply ?? null,
     route: subject_destination(edge.subject),
     tag: kind === 'chief' ? 'panels-agent-chief_of_staff' : `panels-${kind}-${edge.subject.id}`,

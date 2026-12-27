@@ -8,7 +8,7 @@
  * (`no_answer`). A discarded message leaves the ledger, and its row says what happened.
  */
 import { messageContentOf, type HeldPrompt, type OwnerSendBody, type OwnerSendOutcome,
-  type PendingMessage, type PromptDeliveryFate, type PromptDeliveryMode, type PromptQueueReason } from "../wire";
+  type PendingMessage, type PromptDeliveryFate, type PromptDeliveryMode, type PromptQueueReason, type SelectionChange } from "../wire";
 import type { PendingAttachment } from "../attachmentUploads/contracts";
 import type { ConversationLens } from "../lens";
 import type { RefusalCode } from "../view/contracts";
@@ -25,11 +25,11 @@ export type SentMessageFate =
   | { kind: "checking" }
   | { kind: "no_answer"; neverArrived?: true }
   | { kind: "accepted" }
-  | { kind: "held"; heldPromptId: string | null; position: number; count: number; queueReason: PromptQueueReason | null }
+  | { kind: "held"; heldPromptId: string | null; position: number; count: number; queueReason: PromptQueueReason | null; selectionChange?: SelectionChange }
   | { kind: "delivered" }
   /** Not sent. `local` is a refusal this browser made, such as a failed upload. `rowOnly`: a row
    *  says it, and home did not yet say whether the row's conversation stays. */
-  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; savedSessionMissing?: boolean; attachmentNotSupported?: boolean; code?: RefusalCode; rowOnly?: true }
+  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; savedSessionMissing?: boolean; attachmentNotSupported?: boolean; pageAnswered?: boolean; code?: RefusalCode; rowOnly?: true }
   | { kind: "uncertain" };
 
 export type SentMessage = {
@@ -55,6 +55,8 @@ export type SentMessage = {
   composerAttempt?: ComposerSendAttempt;
   postedAtUnixMilliseconds?: number;
   failedChecks?: number;
+  /** Where the conversation holds the delivered message, once a receipt said so. */
+  rowSequence?: number;
   fate: SentMessageFate;
 };
 
@@ -132,6 +134,14 @@ export function hasNoConversation(message: SentMessage): boolean {
     && ["sending", "checking", "no_answer", "refused"].includes(message.fate.kind);
 }
 
+/** The loaded rows start after the message's own row, so only the history above them brings it.
+ *  A turn has the sequence of the message that opened it, and a page can start between the two.
+ *  Ask only about a message whose row is not loaded. */
+export function isInEarlierHistory(message: SentMessage, loadedFromSequence: number | null): boolean {
+  return message.fate.kind === "delivered" && message.rowSequence !== undefined
+    && loadedFromSequence !== null && loadedFromSequence >= message.rowSequence;
+}
+
 const STEP: Record<SentMessageFate["kind"], number> = {
   waiting: 0, sending: 1, checking: 1, no_answer: 1, accepted: 2, held: 3, delivered: 4, refused: 4, uncertain: 4
 };
@@ -142,10 +152,10 @@ export function refusedByHome(message: SentMessage): boolean {
   return message.fate.kind === "refused" && !message.fate.local;
 }
 
-/** Refused because the conversation lost its saved session, or because the agent cannot read an
- *  attachment. Neither offers Try again. */
+/** Refused because the conversation lost its saved session, because the agent cannot read an
+ *  attachment, or because the page has its answer. None offers Try again. */
 export function cannotGoAgain(message: SentMessage): boolean {
-  return message.fate.kind === "refused" && (message.fate.savedSessionMissing === true || message.fate.attachmentNotSupported === true);
+  return message.fate.kind === "refused" && (message.fate.savedSessionMissing === true || message.fate.attachmentNotSupported === true || message.fate.pageAnswered === true);
 }
 
 export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): SentMessageFate | null {
@@ -160,7 +170,8 @@ export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): Sen
     case "suppressed": if (laterRead) return null;
     // falls through
     case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED, ...(answer.fate === "refused" && answer.saved_session_missing ? { savedSessionMissing: true } : {}),
-      ...(answer.fate === "refused" && answer.refusal_reason === "attachment_not_supported" ? { attachmentNotSupported: true } : {}) };
+      ...(answer.fate === "refused" && answer.refusal_reason === "attachment_not_supported" ? { attachmentNotSupported: true } : {}),
+      ...(answer.fate === "refused" && answer.refusal_reason === "page_answered" ? { pageAnswered: true } : {}) };
   }
 }
 
@@ -194,7 +205,7 @@ export type SentMessageInput =
   | { kind: "no_answer"; messageId: string }
   | { kind: "refused"; messageId: string; reason: string; detail?: string; machineOffline?: boolean; local?: boolean }
   | { kind: "owner_send"; messageId: string; outcome: OwnerSendOutcome | null }
-  | { kind: "receipts"; receipts: readonly { sender_message_id: string; fate: MessageOutcomeRowKind }[] }
+  | { kind: "receipts"; receipts: readonly { sender_message_id: string; source_sequence: number; fate: MessageOutcomeRowKind }[] }
   /** The rows drawn for one conversation. A message whose row is drawn leaves; without a
    *  transcript, a delivered message has nothing left to show. A row can go with its conversation,
    *  so a message in `refused` stays until home says that the conversation stays. */
@@ -306,7 +317,9 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         const message = next.messages[index]!;
         // A receipt gives no reason, so it adds nothing to a refusal home already explained.
         if (receipt.fate === "prompt_refused" && refusedByHome(message)) continue;
-        const moved = moveTo(message, fateOfReceipt(receipt.fate));
+        let moved = moveTo(message, fateOfReceipt(receipt.fate));
+        if (moved?.fate.kind === "delivered" && receipt.fate === "prompt" && moved.rowSequence !== receipt.source_sequence)
+          moved = { ...moved, rowSequence: receipt.source_sequence };
         if (moved === message) continue;
         const list = [...next.messages];
         if (moved === null) list.splice(index, 1); else list[index] = moved;
@@ -356,7 +369,8 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       for (const [index, held] of input.held.entries()) {
         const id = held.sender_message_id ?? `held:${held.held_prompt_id}`;
         const fate: SentMessageFate = { kind: "held", heldPromptId: held.held_prompt_id, position: index + 1,
-          count: input.held.length, queueReason: held.queue_reason };
+          count: input.held.length, queueReason: held.queue_reason,
+          ...(held.selection_change ? { selectionChange: held.selection_change } : {}) };
         place(id, fate, () => ({
           messageId: id, restored: true, fromServer: true, shownInLenses: input.shownInLenses(held),
           conversationId: input.conversationId, content: messageContentOf(held), senderLabel: held.sender_label,

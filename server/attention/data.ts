@@ -165,7 +165,9 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
     const sender = payload.sender;
     if (row.kind === 'user_input_answered' || row.kind === 'permission_answered') {
       if (item.kind !== 'ticket') continue;
-      if (payload.answered_by_dangerous_mode === true) continue;
+      // No person gave these.
+      if (payload.answered_by_dangerous_mode === true || payload.answered_by_time_limit === true)
+        continue;
       kind = 'owner_answer';
     } else if (row.kind === 'prompt') {
       if (

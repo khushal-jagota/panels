@@ -21,11 +21,14 @@ import {
   type WebContents,
   type MenuItemConstructorOptions,
 } from 'electron';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, parse } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   ADDRESS_PAGE_HOST,
   ADDRESS_PAGE_URL,
+  OPENING_HOST,
+  OPENING_URL,
   SCREENS_HOST,
   SCREEN_RECOVERY_HOST,
   SCREEN_RECOVERY_URL,
@@ -41,8 +44,8 @@ import { readMacTailscale } from './mac_tailscale';
 import { readSetupScript } from './server_setup';
 import { ServerSetupRun } from './server_setup_run';
 import { NewServerWatch, SETUP_SCRIPT_URL, terminalCommand } from './server_setup_terminal';
-import { ThisMacQuestion, type KeptQuestion, type OpenQuestion } from './this_mac/question';
-import { canJoinHome, SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_mac/setup';
+import { ThisMacQuestion, type KeptQuestion, type OpenQuestion } from './this_computer/question';
+import { canJoinHome, removeSetupLeftovers, SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_computer/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
 import { homeRequest, movedServer, ownerAnswer, serverIdentity, sharedAddress } from './home_api';
 import { readJson, writeJson } from './stored_json';
@@ -53,7 +56,8 @@ import { holdNotificationStream, onDeviceRemoved } from './notifications';
 import { eraseThisMac, homeRemovedThisMac } from './device_removal';
 import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersServer, serverAddress, serverScope } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
-import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
+import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady, type EarlyWindow } from './window_activation';
+import { claimLinuxDataFolder } from './single_instance';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
 import { ConfirmedSave } from './updates/failures';
@@ -87,6 +91,11 @@ if (process.env.PANELS_DESKTOP_USER_DATA) app.setPath('userData', process.env.PA
 // The lock and the confirmation belong to the same user data directory.
 // Direct launches can bypass macOS's normal single-instance behavior.
 if (packagedMac && !app.requestSingleInstanceLock()) app.exit(0);
+const linux = process.platform === 'linux';
+let folderProblem: unknown = null;
+if (linux) try {
+  if (!claimLinuxDataFolder()) app.exit(0);
+} catch (error) { folderProblem = error; }
 
 registerAppScheme();
 
@@ -125,7 +134,7 @@ const updateRun = desktopUpdateRun({
     const address = serverAddress();
     return address ? desktopUpdateServer(address) : null;
   },
-  checkMac: async () => shellUpdates?.checkForOffer() ?? false,
+  checkMac: async signal => shellUpdates?.checkForOffer(signal) ?? false,
   installMac: (...args) => shellUpdates!.installForUpdate(...args),
   changed: () => {
     Menu.setApplicationMenu(applicationMenu());
@@ -327,21 +336,23 @@ async function openScreensWindow(screen: () => string, reconnect = false): Promi
 async function leaveScreens(setup = ADDRESS_PAGE_URL): Promise<void> {
   const contents = mainWindow?.webContents;
   if (!contents) return;
-  const onSetup = new URL(contents.getURL() || ADDRESS_PAGE_URL).host === ADDRESS_PAGE_HOST;
-  if (!onSetup || contents.isLoadingMainFrame()) await contents.loadURL(setup);
+  const host = new URL(contents.getURL() || ADDRESS_PAGE_URL).host;
+  // The opening page holds nothing, and the start replaces it.
+  if (host === OPENING_HOST) return;
+  if (host !== ADDRESS_PAGE_HOST || contents.isLoadingMainFrame()) await contents.loadURL(setup);
 }
 
-function closeModal(): void {
+function closeModal(failed = false): void {
   if (!modal) return;
   const previous = modal;
   modal = null;
-  previous.close();
+  previous.close(failed);
   Menu.setApplicationMenu(applicationMenu());
 }
 
-function dismissOffer(): void {
+function dismissOffer(failed = false): void {
   updateRun.dismiss();
-  closeModal();
+  closeModal(failed);
 }
 
 async function openUpdatePage(): Promise<void> {
@@ -351,8 +362,8 @@ async function openUpdatePage(): Promise<void> {
     openWindow(DESKTOP_UPDATE_URL);
     return;
   }
-  const page = updateModal(window, () => {
-    if (!protecting && !updateRun.current()) dismissOffer();
+  const page = updateModal(window, failed => {
+    if (modal === page && !protecting && !updateRun.current()) dismissOffer(failed);
   });
   modal = page;
   Menu.setApplicationMenu(applicationMenu());
@@ -361,8 +372,7 @@ async function openUpdatePage(): Promise<void> {
   } catch (error) {
     if (modal !== page) return;
     console.warn('Desktop update page:', error);
-    closeModal();
-    void dialog.showMessageBox(window, { type: 'warning', message: 'Regular Staff could not open the update. Try again.' });
+    dismissOffer(true);
   }
 }
 
@@ -373,6 +383,7 @@ async function confirmUpdate(): Promise<DesktopUpdateView> {
     return { phase: 'failed', status: null, mac: false, restored: false, retry: false, detail: SETUP_RUNNING };
   const page = modal;
   if (page) {
+    page.ready();
     protecting = true;
     try {
       const saved = await prepareScreenReplacement({ mac: offer.mac === 'available' });
@@ -719,8 +730,11 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('desktopUpdate'), async (event, action: unknown) => {
     assertUpdatePage(event);
     switch (action) {
-      case 'open': await updateRun.loadOffer(); break;
-      case 'ready': if (modal) modal.show(); else showRestoredWindow?.(); break;
+      case 'open': await updateRun.loadOffer(modal?.openedAt); break;
+      case 'ready': if (modal) modal.ready(); else showRestoredWindow?.(); break;
+      case 'openFailed':
+        if (modal && !protecting && !updateRun.current()) dismissOffer(true);
+        break;
       case 'status': break;
       case 'confirm': return confirmUpdate();
       case 'retry': await updateRun.retry(); break;
@@ -992,10 +1006,46 @@ function applicationMenu(): Menu {
   return menu;
 }
 
-void app.whenReady().then(async () => {
+/** Pictures that a page made go to Downloads without a dialog each, as in a browser. */
+function savePagePicturesToDownloads(): void {
+  session.defaultSession.on('will-download', (_event, item) => {
+    if (!item.getURL().startsWith('blob:')) return;
+    const folder = app.getPath('downloads'), { name, ext } = parse(item.getFilename());
+    let path = join(folder, name + ext);
+    for (let copy = 1; existsSync(path); copy++) path = join(folder, `${name} (${copy})${ext}`);
+    item.setSavePath(path);
+  });
+}
+
+const earlyWindow: EarlyWindow = {
+  open: () => { openWindow(OPENING_URL); },
+  waiting: () => mainWindow !== null && ['', OPENING_URL].includes(mainWindow.webContents.getURL()),
+};
+
+/** A start that stops on Linux has no other sign. The person tries again or quits. */
+async function sayStartFailed(error: unknown): Promise<void> {
+  console.error('Desktop start:', error);
+  if (mainWindow) openWindow(`${OPENING_URL}?stopped`);
+  const options = {
+    type: 'error' as const,
+    message: 'Regular Staff could not open.',
+    detail: error instanceof Error ? error.message : String(error),
+    buttons: ['Try Again', 'Quit'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = await (mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options));
+  if (response === 0) app.relaunch();
+  app.exit(0);
+}
+
+const started = app.whenReady().then(async () => {
+  if (folderProblem) throw folderProblem;
   if (!await prepareApplicationLocation()) return;
   handleAppScheme({ compare: () => compareServer(serverChangeHost), lost: serverLost });
   answerPermissionRequests();
+  savePagePicturesToDownloads();
   powerMonitor.on('resume', () => {
     const resumedAt = Date.now();
     serverLost();
@@ -1047,13 +1097,21 @@ void app.whenReady().then(async () => {
   });
   answerBridgeCalls();
   Menu.setApplicationMenu(applicationMenu());
+  // Dock activation and a direct second launch share the closed-window route.
+  const followActivation = () => handleWindowActivation(app, () => mainWindow, () => {
+    if (serverSetup.view().phase !== 'idle') openWindow(ADDRESS_PAGE_URL);
+    else void openScreensWindow(lastScreenUrl);
+  });
+  // The Linux window is open from here, so a second start can already bring it forward.
+  if (linux) followActivation();
   await openFirstWindow(updateRun, openWindow, async () => {
     await compareServer(serverChangeHost);
     const first = await openingPage(reopenedUpdated ? () => withUpdatedMark(lastScreenUrl()) : lastScreenUrl);
     await screens.connect();
     return first;
-  });
+  }, linux ? earlyWindow : undefined);
   startingFirstWindow = false;
+  void removeSetupLeftovers();
   screenInterval = setInterval(() => {
     if (!modal) void screens.check();
     checkConfirmedUpdate();
@@ -1062,12 +1120,9 @@ void app.whenReady().then(async () => {
   screenInterval.unref();
   onDeviceRemoved(() => void eraseIfRemoved());
   holdNotificationStream(openRoute);
-  // Dock activation and a direct second launch share the closed-window route.
-  handleWindowActivation(app, () => mainWindow, () => {
-    if (serverSetup.view().phase !== 'idle') openWindow(ADDRESS_PAGE_URL);
-    else void openScreensWindow(lastScreenUrl);
-  });
+  if (!linux) followActivation();
 });
+if (linux) started.catch(sayStartFailed);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

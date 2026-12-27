@@ -25,6 +25,8 @@ struct SettingsWorkerTypes: Decodable, Sendable {
 struct SettingsModelWords: Equatable {
     let model: String
     let effort: String?
+    /// Said after the reasoning, in a quieter tone.
+    var account: String? = nil
 
     init(_ configuration: EmployeeConfiguration, in backend: TicketBackend?, backendLabel: String) {
         func set(_ value: String?) -> String? { value.flatMap { $0.isEmpty ? nil : $0 } }
@@ -34,7 +36,7 @@ struct SettingsModelWords: Equatable {
         effort = hasLevels ? set(configuration.employeeLaunchReasoningEffort) : nil
     }
 
-    var text: String { [model, effort].compactMap { $0 }.joined(separator: " ") }
+    var text: String { [model, effort, account].compactMap { $0 }.joined(separator: " ") }
 
     /// The web's search: each word must be in the name, the model or the level.
     static func matches(_ search: String, in values: [String]) -> Bool {
@@ -79,13 +81,15 @@ extension APIClient {
             let value: EmployeeConfiguration
             var editedFrom: EmployeeConfiguration?
             enum CodingKeys: String, CodingKey {
-                case backend = "employee_backend", model = "employee_launch_model", effort = "employee_launch_reasoning_effort", editedFrom = "edited_from"
+                case backend = "employee_backend", model = "employee_launch_model", effort = "employee_launch_reasoning_effort", account = "employee_account_id", editedFrom = "edited_from"
             }
             func encode(to encoder: Encoder) throws {
                 var out = encoder.container(keyedBy: CodingKeys.self)
                 try out.encode(value.employeeBackend, forKey: .backend)
                 try out.encode(value.employeeLaunchModel, forKey: .model)
                 try out.encode(value.employeeLaunchReasoningEffort, forKey: .effort)
+                // An older home refuses a key that it does not know, and a home that knows it keeps the saved account.
+                try out.encodeIfPresent(value.employeeAccountId, forKey: .account)
                 if let editedFrom { try out.encode(Setup(value: editedFrom), forKey: .editedFrom) }
             }
         }
@@ -136,6 +140,9 @@ enum SettingsServerAddress {
         struct Binding: Codable, Sendable {
             let storage: URL
             let proof: HomeLocation
+            /// The move number of each address that the person left without a move of the home. An
+            /// address that announced a move is not here.
+            var left: [String: Int]?
         }
         var selected: SavedHome
         var homes: [String: Binding] = [:]
@@ -188,19 +195,25 @@ enum SettingsServerAddress {
         defaults.set(url.absoluteString, forKey: key)
     }
 
-    @MainActor static func select(_ home: SavedHome, newDeviceID: String? = nil, originalAddress: URL? = nil, in defaults: UserDefaults = .standard) throws {
+    @MainActor static func select(_ home: SavedHome, newDeviceID: String? = nil, originalAddress: URL? = nil, announced: Bool = false, in defaults: UserDefaults = .standard) throws {
         var next = book(in: defaults) ?? Book(selected: home)
         if let proof = home.location {
             let prior = next.homes[proof.id]
-            guard proof.address == home.address, proof.number >= (prior?.proof.number ?? 0) else {
+            let origin = LocalStore.origin(home.address)
+            var left = prior?.left ?? [:]
+            // The person can always go back to an address that they left themselves.
+            guard proof.address == home.address, proof.number >= (left.removeValue(forKey: origin) ?? prior?.proof.number ?? 0) else {
                 throw URLError(.badServerResponse)
+            }
+            if let prior, !announced, originalAddress == nil, LocalStore.origin(prior.proof.address) != origin {
+                left[LocalStore.origin(prior.proof.address)] = prior.proof.number
             }
             let first = originalAddress ?? home.address
             let occupied = next.homes.values.contains { LocalStore.origin($0.storage) == LocalStore.origin(first) }
             let storage = prior?.storage ?? (occupied ? URL(string: "https://\(UUID().uuidString).invalid")! : first)
             if let originalAddress { next.origins[LocalStore.origin(originalAddress)] = proof.id }
-            next.origins[LocalStore.origin(home.address)] = proof.id
-            next.homes[proof.id] = .init(storage: storage, proof: proof)
+            next.origins[origin] = proof.id
+            next.homes[proof.id] = .init(storage: storage, proof: proof, left: left.isEmpty ? nil : left)
         } else if next.homes.values.contains(where: { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }) {
             throw URLError(.badServerResponse)
         }
@@ -240,7 +253,7 @@ enum SettingsServerAddress {
             return
         }
         if saved.location != proof {
-            try select(SavedHome(address: proof.address, location: proof), in: defaults)
+            try select(SavedHome(address: proof.address, location: proof), announced: true, in: defaults)
         }
     }
 
@@ -330,7 +343,7 @@ enum LaunchModelOwner: Hashable, Sendable {
 @MainActor final class LaunchModelSave {
     enum Refusal: LocalizedError {
         case changedElsewhere, refused
-        var errorDescription: String? { self == .changedElsewhere ? "Not saved · This changed somewhere else." : "Not saved" }
+        var errorDescription: String? { self == .changedElsewhere ? "Not saved. This changed somewhere else." : "Not saved" }
     }
     let owner: LaunchModelOwner
     private(set) var opened: EmployeeConfiguration
@@ -340,11 +353,12 @@ enum LaunchModelOwner: Hashable, Sendable {
 
     /// An edit of the level alone keeps the saved model's own ID. The home needs a named model,
     /// so one that was never set goes with its name.
-    func next(_ picks: ModelChoice, on card: TicketBackend) -> EmployeeConfiguration? {
+    func next(_ picks: ModelChoice, on card: TicketBackend, accounts: AgentAccounts? = nil) -> EmployeeConfiguration? {
         guard let row = picks.picked(in: card) else { return nil }
-        let saved = card.id == opened.employeeBackend ? opened.employeeLaunchModel : nil
+        let saved = card.backendKey == opened.employeeBackend ? opened.employeeLaunchModel : nil
         let model = saved.flatMap { card.keeps($0, picked: row.id) ? $0 : nil } ?? row.id
-        return .init(employeeBackend: card.id, employeeLaunchModel: model, employeeLaunchReasoningEffort: picks.effort.isEmpty ? nil : picks.effort)
+        return .init(employeeBackend: card.backendKey, employeeLaunchModel: model, employeeLaunchReasoningEffort: picks.effort.isEmpty ? nil : picks.effort,
+                     employeeAccountId: card.accountToSave(replacing: opened.employeeAccountId, of: opened.employeeBackend, in: accounts))
     }
 
     func isStored(_ next: EmployeeConfiguration, using client: APIClient) async throws -> Bool {
@@ -372,6 +386,16 @@ enum LaunchModelOwner: Hashable, Sendable {
     private(set) var isSaving = false
     private(set) var error: String?
     private var failedChange: Bool?
+    private let resource: ResourceRegistration<SettingsDangerousMode>
+    private let send: @MainActor (APIClient, Bool) async throws -> SettingsDangerousMode
+
+    init(_ resource: ResourceRegistration<SettingsDangerousMode> = SettingsResources.dangerousMode,
+         send: @escaping @MainActor (APIClient, Bool) async throws -> SettingsDangerousMode = { try await $0.setDangerousMode(enabled: $1) }) {
+        self.resource = resource; self.send = send
+    }
+    static func connections() -> DangerousModeEditor {
+        .init(ConnectionResources.dangerousMode) { try await $0.setConnectionDangerousMode(enabled: $1) }
+    }
 
     func save(enabled: Bool, using client: APIClient, resources: ResourceOwner) async {
         guard !isSaving else { return }
@@ -381,9 +405,9 @@ enum LaunchModelOwner: Hashable, Sendable {
         let generation = resources.admissionGeneration
         defer { isSaving = false }
         do {
-            let result = try await client.setDangerousMode(enabled: enabled)
+            let result = try await send(client, enabled)
             guard generation == resources.admissionGeneration else { return }
-            resources.handle(SettingsResources.dangerousMode).accept(result)
+            resources.handle(resource).accept(result)
         } catch {
             guard generation == resources.admissionGeneration else { return }
             self.error = ServerActionFailure.message(error)
@@ -439,4 +463,11 @@ enum LaunchModelOwner: Hashable, Sendable {
     }
 
     func resetError() { error = nil; failedChange = nil }
+}
+
+enum TaskTypeName {
+    /// Agents read the saved name "New Worker type" in the `panels` command.
+    static func shown(_ label: String) -> String {
+        label == "New Worker type" ? "New task type" : label
+    }
 }

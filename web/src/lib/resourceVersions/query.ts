@@ -8,6 +8,8 @@ export type ResourceQueryData<T = unknown> = {
   epoch: string | null;
   revision: string | null;
   decodedBytes: number;
+  /** When the read of this body began. */
+  readStartedAt?: number;
 };
 
 /** How a reader names the long text it holds, and puts it back into a body that left it out. */
@@ -22,6 +24,7 @@ export function resourceQuery<T>(queryKey: readonly unknown[], path: string, ver
     meta: { resourceBody: true, resourceKey: versioned ? path : undefined },
     queryFn: async ({ signal, client }) => {
       const metadata: { decodedBytes?: number } = {};
+      const readStartedAt = Date.now();
       if (versioned) {
         const previous = text && client.getQueryData<ResourceQueryData<T>>(queryKey);
         const held = previous && text.name(previous.body);
@@ -31,12 +34,12 @@ export function resourceQuery<T>(queryKey: readonly unknown[], path: string, ver
           throw new Error('Invalid resource response');
         }
         const body = held ? text.restore(result.body as T, previous.body) : result.body as T;
-        return { body, epoch: result.epoch, revision: result.revision,
+        return { body, epoch: result.epoch, revision: result.revision, readStartedAt,
           // The cache holds the text that this answer left out.
           decodedBytes: Math.max(metadata.decodedBytes ?? 0, body === result.body ? 0 : previous?.decodedBytes ?? 0) };
       }
       const body = await fetchJson<T>(path, { signal, responseMetadata: metadata });
-      return { body, epoch: null, revision: null, decodedBytes: metadata.decodedBytes ?? 0 };
+      return { body, epoch: null, revision: null, readStartedAt, decodedBytes: metadata.decodedBytes ?? 0 };
     },
     select: (result) => result.body
   });

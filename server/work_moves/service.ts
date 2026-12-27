@@ -27,11 +27,14 @@ import { setTimeout as pause } from 'node:timers/promises';
 import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
+import { awake } from '../cloud/bound.ts';
+import { is_unborn_cloud_computer } from '../cloud/data.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { leave_removed_machine, pushed_branches } from './removed_machine.ts';
 import { text_message_content, type MessageContent } from '../conversation/message_content.ts';
 import { quote_messages } from '../conversation/deploy_interruptions/logic/quote.ts';
 import { is_command_stage } from '../runtime/command_step_start.ts';
+import { account_refusal_for_move } from '../agent_accounts/index.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { machine_is_removed, read_machine, read_present_machine } from '../machines/data.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
@@ -56,6 +59,7 @@ import type {
   WorkMoveSource,
 } from './contracts.ts';
 import { read_work, write_work_destination } from './data.ts';
+import { restart_review } from './reviews.ts';
 
 export interface WorkMoveServices {
   database: Database;
@@ -104,20 +108,6 @@ function move_note(source: WorkMoveSource, machine: string): string | undefined 
   return parts.length ? parts.join(' ') : undefined;
 }
 /** The record holds the full reason, such as the file of a home that did not arrive. */
-function refusal_words(
-  database: Database,
-  conversation_id: string,
-  { refusal_reason }: PromptDeliveryRefused,
-): string {
-  const refused = database.read((sql) =>
-    sql.get<{ detail: string | null }>(
-      "SELECT json_extract(payload,'$.refusal_detail') AS detail FROM conversation_events " +
-        "WHERE conversation_id=? AND kind='prompt_delivery_refused' ORDER BY sequence DESC LIMIT 1",
-      [conversation_id],
-    ),
-  );
-  return refused?.detail ?? refusal_reason;
-}
 /** A stopped command ends within its machine's own stop budget. */
 const COMMAND_STOP_LIMIT_MS = 30_000;
 /**
@@ -152,7 +142,7 @@ function first_message(database: Database, owner: WorkMoveOwner) {
     (owner.kind === 'ticket'
       ? 'Read your full Ticket record and workflow, including settled stage text, the pending proposal, recap and relevant history. Preserve every approval gate and backlog pause. This message only restores context. Wait for the next authorized Worker step before substantive work. '
       : owner.kind === 'manager'
-        ? 'Read your Manager page, goal, recap and current child Tickets through Regular Staff before you act. Continue only work that the record authorizes. '
+        ? 'Read your Manager page, recap and current child Tickets through Regular Staff before you act. Continue only work that the record authorizes. '
         : 'Read your current page for The Boss, recap and Manager and Ticket records through Regular Staff before you act. Continue only work that the record authorizes. ') +
     '\n\nCanonical record:\n' +
     JSON.stringify(record);
@@ -206,7 +196,7 @@ export async function move_work(
   let title = owner.kind === 'chief' ? CHIEF_LABEL : owner.id;
   let moved = false;
   let note: string | undefined;
-  let source_removed = false;
+  let source_gives_no_answer = false;
   let left_removed_machine = services.left_removed_machine === true;
   const read_movable_work = () =>
     database.read((sql) => {
@@ -218,8 +208,10 @@ export async function move_work(
       read_present_machine(sql, machine_id);
       if (work.machine_id === machine_id) return work;
       // A removed machine gives no answer and no proof. The person said that it is gone.
-      source_removed = machine_is_removed(sql, work.machine_id);
-      const machines = source_removed ? [machine_id] : [machine_id, work.machine_id];
+      // A cloud computer that never started has nothing to prove.
+      source_gives_no_answer =
+        machine_is_removed(sql, work.machine_id) || is_unborn_cloud_computer(sql, work.machine_id);
+      const machines = source_gives_no_answer ? [machine_id] : [machine_id, work.machine_id];
       for (const selected of machines)
         if (!can_execute_machine(selected, sql) || !machine_is_present(sql, Date.now(), selected))
           throw new PlannerError('validation', machine_unavailable_reason(selected, sql));
@@ -246,19 +238,34 @@ export async function move_work(
             );
       if (!machine_can_run(machine_driver_kinds(sql, machine_id), work.backend))
         throw new PlannerError('validation', 'The selected machine cannot run this backend.');
-      if (work.model !== null) require_usable_model(sql, work.backend, work.model, machine_id);
+      const { backend, model, account_id } = work;
+      const refusal = account_refusal_for_move(sql, { program: backend, account_id, machine_id });
+      if (refusal !== null) throw new PlannerError('validation', refusal);
+      if (model !== null) require_usable_model(sql, backend, model, machine_id, account_id);
       return work;
     });
   let home_move: HomeMove | undefined;
   let release_agent = () => {};
+  let release_review = () => {};
+  const stop_reviews = (): readonly string[] => {
+    if (owner.kind !== 'ticket') return [];
+    const stopped = restart_review(database, owner.id);
+    release_review = stopped.release;
+    return stopped.conversation_ids;
+  };
   let stays_on: string | undefined;
   let stopped_conversation: string | null = null;
   const recipient = owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner));
   try {
+    const machines = database.read((sql) => {
+      const source = read_work(sql, owner).machine_id;
+      return is_unborn_cloud_computer(sql, source) ? [machine_id] : [machine_id, source];
+    });
+    await Promise.all(machines.map((id) => awake(database, id)));
     // Before the stop, and before messages wait: a refusal here leaves the Worker as it was. The
     // source check after the stop waits again, for the files that the Worker wrote last.
     const source = read_movable_work();
-    if (source_removed) {
+    if (source_gives_no_answer) {
       // Nothing there can answer, and a home that waits at the server needs no collection.
     } else if (owner.kind === 'ticket' && source.machine_id !== machine_id)
       await registry.work_move_files_sent(source.machine_id, owner.id);
@@ -270,11 +277,19 @@ export async function move_work(
       owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${supervisor_agent_key(owner)}`,
       async () => {
         const previous = read_movable_work();
-        if (previous.machine_id !== machine_id && source_removed) {
+        if (previous.machine_id !== machine_id && source_gives_no_answer) {
           progress('recording');
           const branches = await pushed_branches(database, [owner]);
+          for (const id of stop_reviews())
+            await system.leave_removed_machine(id, { for_good: true });
           database.write((tx) => {
             requireAbove(tx, services.principal, workTarget(owner));
+            const source = read_work(tx, owner).machine_id;
+            if (!machine_is_removed(tx, source) && !is_unborn_cloud_computer(tx, source))
+              throw new PlannerError(
+                'validation',
+                'The cloud computer started a moment ago. Try the move again.',
+              );
             leave_removed_machine(tx, owner, machine_id, branches, now());
           });
           left_removed_machine = true;
@@ -303,8 +318,11 @@ export async function move_work(
               principal: services.principal,
             });
           }
-          if (owner.kind === 'ticket')
+          if (owner.kind === 'ticket') {
+            for (const id of stop_reviews())
+              await system.kill(id, { reason: 'work_moved', principal: services.principal });
             await stop_command_run(database, owner.id, previous.machine_id, now);
+          }
           // The stop is proven, so the stored block ends here. A move that fails later, or a server
           // that stops, leaves the agent on its machine, ready for a message. A command stage keeps
           // the block: without it, the stopped command starts again there by itself.
@@ -384,7 +402,7 @@ export async function move_work(
           if (fate instanceof PromptDeliveryRefused)
             throw new PlannerError(
               'validation',
-              `The work moved, but its new conversation refused the recovery prompt: ${refusal_words(database, conversation_id, fate)}`,
+              `The work moved, but its new conversation refused the recovery prompt: ${conversations.refusal_words(database, conversation_id, fate)}`,
             );
         } else {
           const values =
@@ -415,7 +433,7 @@ export async function move_work(
           if (delivered.fate instanceof PromptDeliveryRefused)
             throw new PlannerError(
               'validation',
-              `The work moved, but its new conversation refused the recovery prompt: ${refusal_words(database, created_conversation_id, delivered.fate)}`,
+              `The work moved, but its new conversation refused the recovery prompt: ${conversations.refusal_words(database, created_conversation_id, delivered.fate)}`,
             );
         }
         return {
@@ -452,6 +470,7 @@ export async function move_work(
     };
   } finally {
     release_agent();
+    release_review();
     if (stopped_conversation !== null) {
       const conversation_id: string = stopped_conversation;
       system.end_move(conversation_id, { moved });

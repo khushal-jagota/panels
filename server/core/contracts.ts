@@ -38,6 +38,7 @@ export class PlannerError extends Error {
           stale_claim: 409,
           revision_conflict: 409,
           already_running: 409,
+          page_answered: 409,
           gateway_offline: 503,
           update_in_progress: 503,
           package_list_unavailable: 503,

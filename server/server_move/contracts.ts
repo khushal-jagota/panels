@@ -1,4 +1,5 @@
 import type { ChecksumManifest } from '../environments/server_state/contracts.ts';
+import { INSTALLED_NAMES } from '../installation/names.ts';
 
 export type ServerMovePlatform = 'darwin' | 'linux';
 
@@ -158,4 +159,4 @@ export const SERVER_MOVE_DIRECTORY = 'server-move';
  * end before that.
  */
 export const SERVER_MOVE_PAUSE_LIMIT_SECONDS = 300;
-export const SERVER_MOVE_DEFAULT_SERVICE = 'com.panels.home';
+export const SERVER_MOVE_DEFAULT_SERVICE = INSTALLED_NAMES.home_service.newest;

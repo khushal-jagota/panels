@@ -1,5 +1,6 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import { supports_executor_versions } from '../execution_identity.ts';
+import { is_cloud_computer } from '../cloud/data.ts';
 import { machine_is_removed, read_machine } from '../machines/data.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
@@ -55,6 +56,8 @@ export function can_execute_machine(machine_id: string, connection: ReadSql): bo
  */
 export function machine_can_never_join(machine_id: string, sql: ReadSql): boolean {
   if (machine_id === home_machine_id(sql)) return false;
+  // Its credential comes with its setup.
+  if (!machine_is_removed(sql, machine_id) && is_cloud_computer(sql, machine_id)) return false;
   return !sql.get(
     'SELECT 1 FROM machine_executor_credentials WHERE machine_id=? AND credential_sha256 IS NOT NULL',
     [machine_id],

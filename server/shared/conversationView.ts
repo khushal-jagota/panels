@@ -1,6 +1,7 @@
 import type { ConversationActivity } from '../conversation/activity.ts';
 import type { PromptDeliveryMode, MessageOutcomeRowKind } from './conversation.ts';
 import type { PrincipalValue as ViewPrincipal } from './identity.ts';
+import type { ConnectionPermission, ToolChoice, ToolEffect } from './connections.ts';
 
 export const VIEW_PROTOCOL_VERSION = 1;
 export const VIEW_PROJECTION_VERSION = 9;
@@ -14,6 +15,7 @@ export type ViewRowKind =
   | 'background_task_started'
   | 'background_task_ended'
   | 'credential_request'
+  | 'connection_card'
   | 'prompt'
   | 'prompt_refused'
   | 'prompt_uncertain'
@@ -96,6 +98,8 @@ export interface PromptRowBody {
   mode: PromptDeliveryMode;
   sent_at_unix_milliseconds: number;
   worker_step?: ViewWorkerStepOpener;
+  /** Panels added this text from the memory, with so many pages. */
+  memory_pages?: number;
 }
 
 export interface ViewWorkerStepOpener {
@@ -206,6 +210,8 @@ export interface PermissionRowBody {
   answered_option_label: string | null;
   answer_fate: 'saved' | 'applied' | 'unconfirmed';
   answered_by_dangerous_mode?: boolean;
+  /** Nobody answered in time, and this agent takes that as a no. */
+  answered_by_time_limit?: boolean;
 }
 
 export interface UserInputOption {
@@ -303,6 +309,8 @@ export interface ProposalFiledRowBody {
   ticket_id: string;
   ticket_title: string;
   field_label: string;
+  /** Its whole text at the filing. Older events do not have it. */
+  text?: string;
 }
 
 export interface ProposalDecidedRowBody {
@@ -372,11 +380,118 @@ export interface CredentialRequestRowBody {
   delivery: RequestDelivery | null;
 }
 
+export interface ConnectionCardAccount {
+  service: string;
+  service_name: string;
+  account_id: string;
+  account_name: string | null;
+}
+/** What the card asks or tells. */
+export type ConnectionCard =
+  | {
+      type: 'sign_in';
+      service: string;
+      service_name: string;
+      account_id: string | null;
+      account_name: string | null;
+      reason: string;
+    }
+  | (ConnectionCardAccount & {
+      type: 'action';
+      /** Null is a request to the service outside its list of tools. */
+      tool: string | null;
+      description: string | null;
+      effect: ToolEffect;
+      /** One `git` or `gh` request can use more tools. `tool` is the one that asks. */
+      tools: Array<{ tool: string; effect: ToolEffect }>;
+      /** The whole request, as JSON text. */
+      input: string;
+      /** Who does it after "Allow once". A program of the service is `git` or `gh`. */
+      done_by: 'connector' | 'program' | 'agent';
+      /** The agent did its one repeat. */
+      used: boolean;
+      outcome: 'running' | 'done' | 'failed' | 'unknown' | null;
+      failure: string | null;
+    })
+  | (ConnectionCardAccount & {
+      type: 'script';
+      script_id: string;
+      script_name: string;
+      script_sha256: string;
+    })
+  | (ConnectionCardAccount & {
+      type: 'permission_change';
+      change_id: string;
+      before: ConnectionPermission;
+      after: ConnectionPermission;
+      tools: Array<{ tool: string; before: ToolChoice | null; after: ToolChoice }>;
+    })
+  | {
+      /** A Ticket in the cloud waits for the one setup of cloud computers. */
+      type: 'cloud_setup';
+      ticket_id: string;
+      ticket_title: string;
+      /** The agent of the Ticket. Its sign-in is the last step. */
+      backend_key: string;
+    }
+  | {
+      /** An agent that asks first wrote something that Regular Staff runs. */
+      type: 'command';
+      approval_id: string;
+      runs: 'command' | 'watch_script' | 'chart_script';
+      name: string;
+      text: string;
+      /** The saved keys that a command gets. */
+      secret_names: string[];
+      /** Where it runs, if the chat does not say it: a Ticket or a Worker type. */
+      place: string | null;
+      /** A yes also counts in later Tickets of the agent that wrote it. */
+      counts_later: boolean;
+      /** The accounts that a watch script asks for. The answer counts for them too. */
+      accounts: ConnectionCardAccount[];
+    };
+
+/** The home chooses the words of a card, so that each app says the same. */
+export interface ConnectionCardWords {
+  title: string;
+  line: string | null;
+  /** What a person sees when the row opens, such as the reason of a failure. */
+  detail: string | null;
+  /** Null while the card waits. */
+  settled: string | null;
+  /** What a request is about, such as the subject of a mail. */
+  about: string | null;
+  /** Who gets it, with each cc and bcc. It starts with "To", or with "Cc" or "Bcc". */
+  recipients: string | null;
+}
+export interface ConnectionCardRowBody {
+  kind: 'connection_card';
+  card_id: string;
+  card: ConnectionCard;
+  words: ConnectionCardWords;
+  state:
+    | 'pending'
+    | 'connected'
+    | 'allowed_once'
+    | 'always_allowed'
+    | 'everything_allowed'
+    | 'allowed_by_dangerous_mode'
+    /** The program of the agent does not ask any more. */
+    | 'allowed_by_program_mode'
+    | 'declined'
+    /** The account went away, a permission now blocks it, or the conversation ended. */
+    | 'canceled'
+    | 'changed'
+    | 'undone';
+  delivery: RequestDelivery | null;
+}
+
 export type ViewRowBody =
   | AgentTurnStartedRowBody
   | BackgroundTaskStartedRowBody
   | BackgroundTaskEndedRowBody
   | CredentialRequestRowBody
+  | ConnectionCardRowBody
   | PromptRowBody
   | RefusedPromptRowBody
   | UndeliveredPromptRowBody
@@ -432,6 +547,8 @@ export type LinkedMedia = Record<
 
 export interface ConversationViewRow {
   linked_media?: LinkedMedia;
+  /** The places of the live pages in this message. The home keeps a copy of each one. */
+  pages?: number[];
   kind: 'row';
   key: string;
   row_kind: ViewRowKind;
@@ -601,6 +718,8 @@ export interface ConversationViewStatus {
   live_output: ViewLiveOutput | null;
   live_tool_key: string | null;
   live_tool_progress: ViewBodyReference | null;
+  /** "sequence:place" of each live page that has the User's answer. */
+  answered_pages: string[];
 }
 
 export interface ConversationViewSnapshot {

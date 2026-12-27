@@ -4,6 +4,7 @@
   import { uploadPresentation } from '../lib/conversation/sentMessages/display';
   import type { SentMessage } from '../lib/conversation/sentMessages/fate';
   import type { ReviewReplyComposer } from '../lib/review/replyComposer.svelte';
+  import { messageNotDelivered } from '../lib/conversation/transcript';
   import { returnedReplyNote } from '../lib/review/replyRecovery.svelte';
 
   /** The destination's one line, as another screen left it: messages waiting their turn, and
@@ -34,7 +35,7 @@
         data-review-sent-line={message.messageId} data-review-sent-line-state={failed ? 'failed' : 'waiting'}>
         <span class="review-sent-line-words">{wordsOf(message) || 'Attachment'}</span>
         {#if failed}
-          <span class="review-sent-line-note">{failure?.startsWith("Not delivered") ? failure : "Not delivered · " + failure}</span>
+          <span class="review-sent-line-note">{failure?.startsWith("Not delivered") ? failure : messageNotDelivered(failure ?? "")}</span>
           <span class="review-sent-line-actions">
             {#if !own}<button type="button" data-review-sent-line-retry disabled={busy} onclick={() => void act(() => composer.retryInLine(message))}>Try again</button>{/if}
             <button type="button" data-review-sent-line-edit disabled={busy} onclick={() => void act(() => composer.edit(message))}>Edit</button>

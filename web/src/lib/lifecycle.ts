@@ -9,6 +9,7 @@ import {
 } from "./ui";
 import type { StageOwnershipMode, TicketDetail } from "./types";
 
+import { after_fail_words, MAX_REPAIRS } from "../../../server/shared/workflow";
 import type { WorkflowControlsManifest, WorkerTypeManifest as WorkerManifest } from "../../../server/shared/workflow";
 export type { ManifestStage, FieldDefinition as ManifestField } from "../../../server/shared/workflow";
 export type WorkflowManifest = WorkflowControlsManifest & { guidance?: string };
@@ -179,4 +180,14 @@ export function isCommandStage(detail: Pick<TicketDetail, "stage" | "workflow"> 
  */
 export function canSendBack(detail: Pick<TicketDetail, "conversation_id" | "stage" | "workflow">): boolean {
   return Boolean(detail.conversation_id) || isCommandStage(detail);
+}
+
+/** What a command stage does after a fail, or null when its next fail stops the Ticket. */
+export function afterFailWords(detail: Pick<TicketDetail, "workflow" | "field_approvals">, stageId: string): string | null {
+  const stages = detail.workflow?.stages ?? [];
+  const stage = stages.find(({ id }) => id === stageId);
+  if (!stage?.after_fail) return null;
+  const first = stage.repeats ?? stage.id;
+  const fails = stages.filter((round) => (round.repeats ?? round.id) === first && detail.field_approvals?.[round.gating_field ?? ""]?.method === "failed");
+  return fails.length < MAX_REPAIRS ? after_fail_words(stage.after_fail) : null;
 }

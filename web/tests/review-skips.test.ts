@@ -164,7 +164,13 @@ describe('unsent review skip buffer', () => {
     // Keep an accepted skip in the mask until a queue read shows it, or the card counts as new in
     // between.
     expect(Object.keys(tab.store.unseen('server-1'))).toEqual([skipKey({ kind: 'ticket', id: 'x' })]);
-    tab.store.settle('server-1', () => false);
+    const accepted: number[] = [];
+    tab.store.settle('server-1', (entry, acceptedAt) => {
+      accepted.push(acceptedAt - entry.at);
+      return false;
+    });
+    expect(accepted).toEqual([expect.any(Number)]);
+    expect(accepted[0]).toBeGreaterThanOrEqual(0);
     expect(Object.keys(tab.store.unseen('server-1'))).toHaveLength(1);
     tab.store.settle('server-1', () => true);
     expect(tab.store.unseen('server-1')).toEqual({});
@@ -438,6 +444,7 @@ describe('projectWebReviewQueue', () => {
       scope: null,
       entries: [],
       counts: null,
+      claims: null,
     };
     expect(projectWebReviewQueue(unavailable, emptyOutbox())).toMatchObject({
       available: false,
@@ -455,6 +462,7 @@ describe('projectWebReviewQueue', () => {
       available: true,
       installation_id: 'started-1',
       scope: 'server-1',
+      claims: null,
       entries: [
         {
           kind: 'ticket',
@@ -464,6 +472,7 @@ describe('projectWebReviewQueue', () => {
           project_id: 'project_a',
           manager_id: null,
           waiting_since: 100,
+          place: null,
           skipped: false,
           skip_mark: ticketMark,
           proposal: {
@@ -504,6 +513,7 @@ describe('projectWebReviewQueue', () => {
           project_id: 'project_b',
           title: 'Manager 1',
           waiting_since: 200,
+          place: null,
           skipped: true,
           skip_mark: messageMark,
           message: {
@@ -533,13 +543,20 @@ describe('projectWebReviewQueue', () => {
       ['ticket:t1', false, null],
       ['message:c2', true, 'm1'],
     ]);
+    const placed = { ...response, entries: [response.entries[0], { ...response.entries[1], place: 0 }] };
+    expect(projectWebReviewQueue(placed, emptyOutbox()).cards.map((card) => card.key)).toEqual(['message:c2', 'ticket:t1']);
+    // Risk: the claims of the night stand before a proposal, or the count leaves them out.
+    const claims = { claims: 7, newest: 9, waiting_since: 1, skipped: false };
+    const withClaims = projectWebReviewQueue({ ...placed, claims }, emptyOutbox());
+    expect(withClaims.cards.map((card) => card.key)).toEqual(['message:c2', 'ticket:t1', 'claims']);
+    expect(withClaims.summary).toEqual({ new: 2, skipped: 1 });
 
     const wholeSkip = skipEntry('t1', 1, ticketMark);
     const pendingWhole = emptyOutbox({ skips: { [skipKey(wholeSkip)]: wholeSkip } });
     const withPendingSkip = projectWebReviewQueue(response, pendingWhole);
     expect(withPendingSkip.summary).toEqual({ new: 0, skipped: 2 });
     expect(withPendingSkip.cards[0].skipped).toBe(true);
-    expect(skipShownByQueue(response, wholeSkip)).toBe(false);
+    expect(skipShownByQueue(response, wholeSkip, 1)).toBe(false);
     const ticket = response.entries[0];
     if (ticket.kind !== 'ticket' || !ticket.proposal) throw new Error('Expected a proposal');
     const message = ticket.messages[0];
@@ -550,8 +567,12 @@ describe('projectWebReviewQueue', () => {
       proposal: { ...ticket.proposal, skipped: true },
       messages: [skippedMessage],
     };
-    expect(skipShownByQueue({ ...response, entries: [caughtUp] }, wholeSkip)).toBe(true);
-    expect(skipShownByQueue({ ...response, entries: [response.entries[1]] }, wholeSkip)).toBe(true);
+    expect(skipShownByQueue({ ...response, entries: [caughtUp] }, wholeSkip, 1)).toBe(true);
+    expect(skipShownByQueue({ ...response, entries: [response.entries[1]] }, wholeSkip, 1)).toBe(true);
+    // Risk: The Boss moves the card back to new before this page reads the skip, and the accepted
+    // skip then hides the card until a reload.
+    expect(skipShownByQueue({ ...response, readStartedAt: 5 }, wholeSkip, 5)).toBe(false);
+    expect(skipShownByQueue({ ...response, readStartedAt: 6 }, wholeSkip, 5)).toBe(true);
 
     const mixed = { ...ticket, messages: [skippedMessage] };
     const beforeRefresh = { ...response, entries: [mixed] };
@@ -568,8 +589,8 @@ describe('projectWebReviewQueue', () => {
 
     const messageSkip = skipEntry('t1', 1, message.skip_mark);
     const pending = emptyOutbox({ decisions, skips: { [skipKey(messageSkip)]: messageSkip } });
-    expect(skipShownByQueue(response, messageSkip)).toBe(false);
-    expect(skipShownByQueue(beforeRefresh, messageSkip)).toBe(true);
+    expect(skipShownByQueue(response, messageSkip, 1)).toBe(false);
+    expect(skipShownByQueue(beforeRefresh, messageSkip, 1)).toBe(true);
     expect(projectWebReviewQueue({ ...response, entries: [ticket] }, pending).summary).toEqual(decided.summary);
 
     const newerMessage = { ...message, latest_sequence: 6, skip_mark: emptyMarks({ messages: { c1: 6 } }) };

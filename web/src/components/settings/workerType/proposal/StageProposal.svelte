@@ -2,6 +2,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { flushSync, untrack } from "svelte";
   import { design_address } from "../../../../../../server/tickets/logic/proposal_parts/addresses.ts";
+  import { ANYTHING, design_of } from "../../../../../../server/tickets/logic/proposal_parts/contracts.ts";
   import { move, release } from "../../../../lib/motion/engine";
   import { MAKE_ROOM_MS } from "../../../../lib/motion/timings";
   import { exampleValues } from "../../../../lib/proposalCard/exampleValues";
@@ -14,7 +15,6 @@
   import { proposalOf, stageOf } from "../../../../lib/settings/workflowEdits";
   import type { WorkflowSaves } from "../../../../lib/settings/workflowSaves.svelte";
   import Button from "../../../Button.svelte";
-  import MarkdownBlock from "../../../MarkdownBlock.svelte";
   import ProposalCard from "../../../proposalCard/ProposalCard.svelte";
   import PartDetails from "./PartDetails.svelte";
 
@@ -33,7 +33,6 @@
     onundo: () => void;
   } = $props();
 
-  const FREE_TEXT = "The first draft is ready.\n\n- It covers all points of the Brief.\n- One question is still open.";
   /** The fill of a part goes this far around it. */
   const FILL_PX = 8;
   /** Room that the details need, before they are drawn. */
@@ -50,13 +49,14 @@
     const left = stageOf(saves.shown, stage);
     return left ? proposalOf(left) : {};
   });
-  const structure = $derived(proposal.structure);
+  const structure = $derived(proposal.structure ?? ANYTHING);
   const html = $derived(htmlOf(proposal));
-  const card = $derived.by((): Card | null => structure ? {
+  const card = $derived<Card>({
     structure, values: exampleValues(structure, example.data), edited_at: null,
-    design: html === null ? proposal.design ?? null : { html: design_address(html) }
-  } : null);
-  const canEdit = $derived(structure !== undefined && html === null);
+    design: html === null ? design_of(proposal) : { html: design_address(html) }
+  });
+  /** The default has no part of its own to change. */
+  const canEdit = $derived(proposal.structure !== undefined && html === null);
 
   let paper = $state<HTMLElement>();
   const nodes = (path?: string): HTMLElement[] =>
@@ -86,7 +86,7 @@
       return [`${path} ${number}`, { node, at: { x: box.left - around.left, y: box.top - around.top } }];
     }));
   }
-  const arrangement = $derived(JSON.stringify([proposal.design ?? null, structure?.map((part) => [part.id, part.kind === "items" ? part.parts.map(({ id }) => id) : 0]) ?? null]));
+  const arrangement = $derived(JSON.stringify([proposal.design ?? null, structure.map((part) => [part.id, part.kind === "items" ? part.parts.map(({ id }) => id) : 0])]));
   let was: ReturnType<typeof places> | null = null;
   let isDrawn = false;
   $effect.pre(() => { void arrangement; if (isDrawn && paper) was = untrack(places); });
@@ -254,9 +254,8 @@
   <h3>Proposal{#if editor.canUndo && !talkHasUndo}<Button variant="ghost" class="proposal-undo" onclick={() => editor.undo()}>Undo</Button>{/if}</h3>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="paper" data-can-edit={canEdit || undefined} bind:this={paper} onclickcapture={press} oncontextmenucapture={menu} onkeydown={key} onpointerdown={take} {@attach keepTouchStill}>
-    {#if !card}<div class="prose"><MarkdownBlock text={example.data?.text || FREE_TEXT} /></div>
-    {:else if html !== null}{#key card}<ProposalCard {card} />{/key}
-    {:else}<ProposalCard {card} editing />{/if}
+    {#if canEdit}<ProposalCard {card} editing />
+    {:else}{#key card}<div class="prose"><ProposalCard {card} /></div>{/key}{/if}
   </div>
 </section>
 {#if editor.details}{#key editor.details}<PartDetails {editor} details={editor.details} {trigger} onclose={closeDetails} />{/key}{/if}
@@ -277,7 +276,7 @@
   .paper :global(:is(.sp-facts, .sp-item) [data-path]::before), .paper :global(:is(.sp-facts, .sp-item) [data-path]::after) { inset:-6px -8px -5px; }
   .paper :global([data-lead][data-kind="choice"] + [data-lead]::before), .paper :global([data-lead][data-kind="choice"] + [data-lead]::after) { inset-block:-5px -8px; }
   /* A row that runs to the edge of the card has a fill that runs there too. */
-  .paper :global([data-path]:has(> :is(.sp-items, .sp-images)[data-as="strip"])::before), .paper :global([data-path]:has(> :is(.sp-items, .sp-images)[data-as="strip"])::after) { inset-inline:calc(-1 * var(--page-card-pad)); border-radius:0; }
+  .paper :global([data-path]:has(> :is(.sp-items[data-as="strip"], .sp-strip))::before), .paper :global([data-path]:has(> :is(.sp-items[data-as="strip"], .sp-strip))::after) { inset-inline:calc(-1 * var(--page-card-pad)); border-radius:0; }
   .paper :global([data-path][data-open-part]::before) { background:var(--wash-selected); }
   @media (hover:hover) { :global(body:not([data-part-drag])) .paper :global([data-path]:hover:not(:has([data-path]:is(:hover, [data-open-part])))::before) { background:var(--wash-selected); } }
   .paper :global([data-path][data-in-hand]) { opacity:.3; }

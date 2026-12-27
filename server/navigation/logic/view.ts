@@ -90,7 +90,16 @@ export function parseView(input: unknown): ViewRequest {
   let total = 0;
   for (const window of input.windows) {
     if (
-      !fields(window, ['section', 'owner', 'group', 'child_filter', 'anchor', 'direction', 'limit'])
+      !fields(window, [
+        'section',
+        'owner',
+        'group',
+        'child_filter',
+        'anchor',
+        'direction',
+        'limit',
+        ...(object(window) && 'start' in window ? ['start'] : []),
+      ])
     )
       fail('invalid window fields');
     if (
@@ -111,6 +120,14 @@ export function parseView(input: unknown): ViewRequest {
       Number(window.limit) > VIEW_CONFIG.maximum_window_rows
     )
       fail('invalid window bounds');
+    if (
+      window.start !== undefined &&
+      (!Number.isSafeInteger(window.start) ||
+        Number(window.start) < 0 ||
+        window.anchor !== null ||
+        window.direction !== 'after')
+    )
+      fail('invalid window start');
     if (
       window.anchor !== null &&
       (typeof window.anchor !== 'string' || [...window.anchor].length > 8192)

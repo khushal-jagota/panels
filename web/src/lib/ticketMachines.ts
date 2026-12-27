@@ -45,7 +45,7 @@ export type ExecutorHealth = MachineStatus & {
   mode: "local" | "remote";
 };
 /** `savedName` comes with the Ticket. A removed machine is on no list any more. */
-export function machineName(locale?: TicketLocale, machineId?: string | null, machines?: readonly Machine[], savedName?: string | null): string {
+export function machineName(locale?: TicketLocale, machineId?: string | null, machines?: readonly Pick<Machine, "machine_id" | "name">[], savedName?: string | null): string {
   const stored = (machineId ? machines?.find(machine => machine.machine_id === machineId)?.name : undefined) ?? savedName;
   return stored || (locale === EXTERNAL_LOCALE ? "Remote machine" : locale === "vps" ? "Home" : "Machine");
 }
@@ -58,7 +58,7 @@ export function machineActivityKnown(health: ExecutorHealth | undefined): boolea
 export function measuredContact(health: MachineStatus | undefined): string {
   if (health?.last_contact_at_ms == null) return "Last contact: unknown.";
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return `Last contact: ${new Intl.DateTimeFormat(undefined, {dateStyle:"medium",timeStyle:"medium",timeZone:timezone}).format(health.last_contact_at_ms)} · ${timezone}.`;
+  return `Last contact: ${new Intl.DateTimeFormat(undefined, {dateStyle:"medium",timeStyle:"medium",timeZone:timezone}).format(health.last_contact_at_ms)} (${timezone}).`;
 }
 
 // The time today, and the day too on another day, in the browser's own style. The viewer's
@@ -96,5 +96,5 @@ export function machineTicketActivityLabel(health: MachineStatus | undefined, ti
   return ticket.group === "agent" ? `Waiting for ${name}` : null;
 }
 export function machineVersionDescription(identity: ExecutorIdentity): string {
-  return `${identity.application_revision.slice(0, 12)} · protocol ${identity.protocol_version} · outbox ${identity.spool_format_version}`;
+  return `${identity.application_revision.slice(0, 12)}, protocol ${identity.protocol_version}, outbox ${identity.spool_format_version}`;
 }

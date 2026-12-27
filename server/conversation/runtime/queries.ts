@@ -89,6 +89,10 @@ export async function agent_program_runs(
   return state !== undefined && (state.running_turn !== null || has_agent_program(state));
 }
 
+export function any_turn_runs(host: SqliteProcessConversationSystem): boolean {
+  return [...host.conversations.values()].some((state) => state.running_turn !== null);
+}
+
 export async function is_running(
   host: SqliteProcessConversationSystem,
   conversation_id: string,

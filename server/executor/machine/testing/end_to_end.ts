@@ -164,6 +164,7 @@ const bindings: MachineHostBindings = {
   adapters(owners) {
     const host = create_machine_adapter_host({
       ...owners,
+      executor_root: configuration.paths.root,
       drivers,
       environment: input.environment,
       panels_server_url: server_address,

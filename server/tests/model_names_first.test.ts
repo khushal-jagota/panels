@@ -1,3 +1,4 @@
+import { read_account } from '../conversation/account_readings/index.ts';
 /** The real machine catalog, home relay and saved card, with one scripted agent process. */
 import {
   chmodSync,
@@ -43,9 +44,15 @@ const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const folder = __dirname + '/';
 const plan = () => JSON.parse(readFileSync(folder + 'plan.json', 'utf8'));
 const log = (line) => appendFileSync(folder + 'log', line + '\\n');
-if(process.argv.includes('logout')) process.exit(0);
+if(process.argv.includes('logout') || process.argv.includes('list')) process.exit(0);
 if(process.argv.includes('--version')) { console.log('1.10.0'); process.exit(0); }
-if (process.argv.includes('login') && (process.argv[1].endsWith('/pi') || process.argv[1].endsWith('/mastracode'))) {
+if (process.argv.includes('add') && process.argv[1].endsWith('/hermes')) {
+  console.log('https://portal.nousresearch.com/device?user_code=TEST-0000 enter code: TEST-0000');
+  setInterval(()=>{},1000);
+} else if (process.argv.includes('login') && process.argv[1].endsWith('/grok')) {
+  console.log('https://cursor.com/api/auth/login?test=1');
+  setInterval(()=>{},1000);
+} else if (process.argv.includes('login') && (process.argv[1].endsWith('/pi') || process.argv[1].endsWith('/mastracode'))) {
   const offer = () => {
     console.log('Open https://auth.openai.com/codex/device and '+ (process.stdin.isTTY ? 'enter' : 'Enter') +' code: TEST-0000');
     setInterval(()=>{if(!plan().hold_login) process.exit(plan().login_failed ? 1 : 0)},25);
@@ -92,6 +99,11 @@ if (process.argv.includes('login') && (process.argv[1].endsWith('/pi') || proces
       const state = plan();
       if (state.no_session) return log('no session');
       if (state.signed_out) return send({ id, error: { code: -32000, message: 'Authentication required' } });
+      if (process.argv[1].endsWith('/hermes')) return send({ id, result: {
+        sessionId: 's',
+        ...(state.models.length ? { models: { currentModelId: state.models[0], availableModels: state.models.map((modelId) => ({ modelId, name: modelId })) } } : {}),
+        _meta: { hermes: { sessionProvenance: { acpSessionId: 's', currentHermesSessionId: 's' } } },
+      } });
       return send({ id, result: { sessionId: 's', configOptions: session(state.models[0], state.models) } });
     }
     if (method !== 'session/set_config_option') return;
@@ -126,7 +138,14 @@ afterEach(async () => {
   for (const close of closing.splice(0)) await close();
 });
 async function home_with(
-  kind: 'opencode' | 'factory_droid' | 'muse_code' | 'pi_coding_agent' | 'mastracode',
+  kind:
+    | 'opencode'
+    | 'factory_droid'
+    | 'muse_code'
+    | 'pi_coding_agent'
+    | 'mastracode'
+    | 'hermes_agent'
+    | 'grok_build',
   command: string,
   first: Plan,
 ) {
@@ -191,16 +210,18 @@ async function home_with(
     service = this;
     return snapshot.apply(this, input);
   });
+  const host = create_machine_adapter_host({
+    executor_root: folder,
+    drivers,
+    environment: { HOME: folder, PATH: process.env.PATH },
+    executable_path: () => executable,
+    child_processes,
+    one_shot_children,
+    panels_server_url: 'http://127.0.0.1:9',
+    worker_supervision: null as never,
+  });
   const machine = create_machine_catalog({
-    host: create_machine_adapter_host({
-      drivers,
-      environment: { HOME: folder, PATH: process.env.PATH },
-      executable_path: () => executable,
-      child_processes,
-      one_shot_children,
-      panels_server_url: 'http://127.0.0.1:9',
-      worker_supervision: null as never,
-    }),
+    host,
     environment: probes,
     child_processes,
     one_shot_children,
@@ -237,12 +258,11 @@ async function home_with(
     },
   );
   const saved = () =>
-    database.read(
-      (sql) =>
-        sql.get<{ snapshot_json: string }>(
-          'SELECT snapshot_json FROM machine_backend_snapshots WHERE backend_key=?',
-          [key],
-        )!.snapshot_json,
+    database.read((sql) =>
+      JSON.stringify(
+        read_account(sql, { machine_id: HOME_MACHINE_ID, backend_key: key, account_id: key })
+          .snapshot,
+      ),
     );
   const levels = () =>
     Object.fromEntries(
@@ -269,6 +289,7 @@ async function home_with(
     log,
     executable,
     probes,
+    provider_home: host.drivers[0]!.host.home!,
     clear_log: () => rmSync(join(folder, 'log'), { force: true }),
     /** The machine's own service, after a first read. */
     snapshots: () => service!,
@@ -279,12 +300,18 @@ async function home_with(
     waits,
     saved,
     async readiness(signed_out = false) {
-      await relay.snapshot(key, { refresh: true, after_change: true, signed_out });
-      return snapshot_json(JSON.parse(saved()), null, {
-        driver: null,
-        can_sign_in: true,
-        reports_allowance_usage: false,
-      }).readiness;
+      await relay.snapshot(key, { account_id: key, refresh: true, after_change: true, signed_out });
+      return snapshot_json(
+        JSON.parse(saved()),
+        null,
+        {
+          driver: null,
+          can_sign_in: true,
+          reports_allowance_usage: false,
+        },
+        undefined,
+        key,
+      ).readiness;
     },
     levels,
     control,
@@ -299,7 +326,7 @@ async function names_then_levels() {
   const rejected_model = 'rejected-probe-model';
   const models = ['now', 'slow', rejected_model];
   const home = await home_with('opencode', 'opencode', { models, held: ['slow'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.levels()).toEqual({ now: both, slow: null, [rejected_model]: null });
   expect(JSON.parse(home.saved()).model_read).toBe('pending');
 
@@ -318,7 +345,7 @@ async function names_then_levels() {
 
   // The next names leave out the refused choice before the agent refuses it again.
   home.plan({ models, held: ['slow', rejected_model] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.levels()).toEqual({ now: both, slow: both });
   expect(home.saved()).not.toContain(rejected_model);
 
@@ -331,7 +358,7 @@ async function names_then_levels() {
     { model_id: 'slow', reasoning_effort_options: both },
   ]);
   home.plan({ models, held: ['slow', rejected_model] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.saved()).not.toContain(rejected_model);
 
   // The agent accepts it now, so neither the gap nor its warning stays.
@@ -346,10 +373,10 @@ async function names_then_levels() {
 // away leaves an agent behind.
 async function newer_read_stops_the_older() {
   const home = await home_with('opencode', 'opencode', { models: ['old', 'slow'], held: ['slow'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   await vi.waitFor(() => expect(home.log()).toEqual(['start', 'ask slow']));
   home.plan({ models: ['new', 'slow'], held: ['slow'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.log().slice(0, 4)).toEqual(['start', 'ask slow', 'stopped', 'start']);
   expect(home.levels()).toEqual({ new: both, slow: null });
   await home.machine.settle();
@@ -358,7 +385,7 @@ async function newer_read_stops_the_older() {
 
   // The home goes away after the names. The agent ends when its models answer, with nobody to collect
   // them. This does not prove the time limit of a model that never answers.
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   await home.relay.stop({ deadline: performance.now() / 1000 + 5 });
   home.plan({ models: ['new', 'slow'] });
   await vi.waitFor(() => expect(home.log().filter((line) => line === 'stopped')).toHaveLength(3));
@@ -369,8 +396,8 @@ async function newer_read_stops_the_older() {
 // the old models then stay.
 async function a_waiting_refresh_asks_again() {
   const home = await home_with('opencode', 'opencode', { models: ['old', 'slow'], held: ['slow'] });
-  const background = home.relay.snapshot(home.key);
-  const refresh = home.relay.snapshot(home.key, { refresh: true });
+  const background = home.relay.snapshot(home.key, { account_id: home.key });
+  const refresh = home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   await background;
   home.plan({ models: ['new'] });
   expect((await refresh).available_models.map(({ model_id }) => model_id)).toEqual(['new']);
@@ -379,7 +406,11 @@ async function a_waiting_refresh_asks_again() {
   const before = home.requests.length;
   home.relay.connected();
   home.plan({ models: ['installed'] });
-  const installed = await home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  const installed = await home.relay.snapshot(home.key, {
+    account_id: home.key,
+    refresh: true,
+    after_change: true,
+  });
   expect(installed.available_models.map((model) => model.model_id)).toEqual(['installed']);
   expect(home.requests.length).toBeGreaterThan(before);
 }
@@ -391,7 +422,7 @@ async function a_cancelled_check_stops_its_agent_first() {
   const home = await home_with('opencode', 'opencode', { models, held: ['slow'], stop_ms: 200 });
   const { snapshots } = home;
   home.plan({ models });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   home.plan({ models, held: ['slow'], stop_ms: 200 });
   home.clear_log();
   const check = new AbortController();
@@ -444,7 +475,7 @@ async function a_cancelled_check_stops_its_agent_first() {
 // Risk: a card that stays incomplete makes the home ask for ever.
 async function one_follow_up() {
   const home = await home_with('opencode', 'opencode', { models: ['now'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   const card = JSON.parse(home.saved());
   for (const [model_read, reads] of [
     [undefined, 1],
@@ -458,7 +489,7 @@ async function one_follow_up() {
       command_id: 'list',
       model_list: { ...card, models_complete: false, model_read },
     }));
-    await home.relay.snapshot(home.key, { refresh: true });
+    await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(home.requests, String(model_read)).toHaveLength(reads);
   }
@@ -468,7 +499,7 @@ async function one_follow_up() {
 // passes them on to the other machines of the new account.
 async function accounts_never_share_a_list() {
   const home = await home_with('opencode', 'opencode', { models: ['now'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   const { backend_key: _, ...draft } = JSON.parse(home.saved());
   const login = (status: string, account_label: string | null) => ({
     status,
@@ -492,7 +523,9 @@ async function accounts_never_share_a_list() {
     command_id: 'list',
     model_list: { ...prior, ...nothing, profile_key: 'new-profile' },
   }));
-  expect((await home.relay.snapshot(home.key, { refresh: true })).available_models).toEqual([]);
+  expect(
+    (await home.relay.snapshot(home.key, { account_id: home.key, refresh: true })).available_models,
+  ).toEqual([]);
   const lists = [
     {},
     ...['pending', 'levels_missing', 'model_refused'].map((model_read) => ({
@@ -560,10 +593,10 @@ async function accounts_never_share_a_list() {
         command_id: 'list',
         model_list: { ...home_cards.shift(), backend_key: home.key },
       }));
-      await home.relay.snapshot(home.key, { refresh: true });
+      await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
       await vi.waitFor(() => expect(home_cards).toHaveLength(1));
       await new Promise((resolve) => setTimeout(resolve, 5));
-      await home.relay.snapshot(home.key, { refresh: true });
+      await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
       expect(JSON.parse(home.saved()), about).toMatchObject({ ...expected, identity: shown });
     }
 }
@@ -614,10 +647,16 @@ async function sign_in_needs_the_real_models() {
 // A cached list can survive logout. Only the new login command can supersede the refusal.
 async function command_login_after_logout() {
   const home = await home_with('muse_code', 'muse', { models: ['cached'] });
-  const refresh = () => home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  const refresh = () =>
+    home.relay.snapshot(home.key, { account_id: home.key, refresh: true, after_change: true });
   expect((await refresh()).identity).toBeNull();
   await home.control('sign_out');
-  await home.relay.snapshot(home.key, { refresh: true, after_change: true, signed_out: true });
+  await home.relay.snapshot(home.key, {
+    account_id: home.key,
+    refresh: true,
+    after_change: true,
+    signed_out: true,
+  });
   expect((await refresh()).identity?.status).toBe('unauthenticated');
   home.plan({ models: ['cached'], hold_login: true });
   const started = (await home.control('sign_in_start')).sign_in;
@@ -646,15 +685,42 @@ async function command_login_after_logout() {
   expect((await refresh()).identity?.status).toBe('unauthenticated');
 }
 
-// The switch must replace a logout only when this provider's command succeeds.
-async function provider_switch(kind: 'pi_coding_agent' | 'mastracode', command: string) {
+// A stale switch must leave a shared store intact. Pi still signs out before login.
+async function provider_switch(
+  kind: 'pi_coding_agent' | 'mastracode' | 'hermes_agent' | 'grok_build',
+  command: string,
+) {
   const models = ['cached'];
   const home = await home_with(kind, command, { models });
   const read = home.readiness;
-  expect((await read()).selectable, kind).toBe(true);
-  expect(await home.control('sign_out')).toMatchObject({ sign_in: null });
-  expect((await read(true)).login.state).toBe('signed_out');
-  for (const outcome of ['failed', 'cancelled', 'confirmed']) {
+  const store = join(home.provider_home, 'auth.json');
+  const logins = JSON.stringify({ providers: { original: {}, unrelated: { account: 'other' } } });
+  if (kind === 'pi_coding_agent' || kind === 'mastracode')
+    expect((await read()).selectable, kind).toBe(true);
+  if (kind === 'pi_coding_agent') {
+    expect(await home.control('sign_out')).toMatchObject({ sign_in: null });
+    expect((await read(true)).login.state).toBe('signed_out');
+  } else {
+    mkdirSync(home.provider_home, { recursive: true });
+    writeFileSync(store, logins);
+    expect(await home.control('sign_out')).toMatchObject(
+      kind === 'mastracode' ? { error: { status: 503 } } : { sign_in: null },
+    );
+    expect(readFileSync(store, 'utf8')).toBe(logins);
+    if (kind === 'hermes_agent') {
+      // Another provider still gives models after the sign-out of Nous.
+      expect(await read(true)).toMatchObject({ selectable: true, login: { state: 'unknown' } });
+      home.plan({ models: [] });
+      expect(await read(true)).toMatchObject({ selectable: false, login: { state: 'signed_out' } });
+    }
+  }
+  const outcomes =
+    kind === 'pi_coding_agent'
+      ? ['failed', 'cancelled', 'confirmed']
+      : kind === 'mastracode'
+        ? ['confirmed', 'failed', 'cancelled']
+        : ['cancelled'];
+  for (const outcome of outcomes) {
     home.plan({ models, hold_login: true });
     const { sign_in: started } = await home.control('sign_in_start');
     expect(started, kind).toMatchObject({ state: 'pending' });
@@ -669,9 +735,12 @@ async function provider_switch(kind: 'pi_coding_agent' | 'mastracode', command: 
         }),
       { timeout: 5000 },
     );
+    if (kind !== 'pi_coding_agent') expect(readFileSync(store, 'utf8')).toBe(logins);
+    if (kind === 'hermes_agent' || kind === 'grok_build') continue;
+    const signed_in = kind === 'mastracode' || outcome === 'confirmed';
     expect(await read(), kind + ' ' + outcome).toMatchObject({
-      selectable: outcome === 'confirmed',
-      login: { state: outcome === 'confirmed' ? 'signed_in' : 'signed_out' },
+      selectable: signed_in,
+      login: { state: signed_in ? 'signed_in' : 'signed_out' },
     });
   }
 }
@@ -680,7 +749,7 @@ async function provider_switch(kind: 'pi_coding_agent' | 'mastracode', command: 
 // end that wait.
 async function factory_droid_asks_no_levels() {
   const home = await home_with('factory_droid', 'droid', { models: ['a', 'b'], held: ['b'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.log().filter((line) => line.startsWith('ask'))).toEqual([]);
   expect(JSON.parse(home.saved())).toMatchObject({ models_complete: true });
   expect(home.saved()).not.toContain('model_read');
@@ -699,6 +768,8 @@ test('the names come first, and one agent and one more read bring the levels', a
     command_login_after_logout,
     () => provider_switch('pi_coding_agent', 'pi'),
     () => provider_switch('mastracode', 'mastracode'),
+    () => provider_switch('hermes_agent', 'hermes'),
+    () => provider_switch('grok_build', 'grok'),
     factory_droid_asks_no_levels,
   ]) {
     await scenario();

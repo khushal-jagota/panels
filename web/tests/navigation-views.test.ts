@@ -161,7 +161,7 @@ describe('bounded navigation owner',()=>{
     const owner=createScopedNavigationOwner({transport,reconnectDelayMs:100000});
     try{
       const started=owner.start();const initial=snapshot(connections[0].request,'1');
-      const window=(id:string)=>({window_id:id,request:viewWindow('unread'),members:[{kind:'project' as const,id:'p'}],total:1,previous:null,next:null,forward_overlap:null,backward_overlap:null});
+      const window=(id:string)=>({window_id:id,request:viewWindow('unread'),members:[{kind:'project' as const,id:'p'}],total:1,first_position:0,previous:null,next:null,forward_overlap:null,backward_overlap:null});
       initial.content.windows=[window('held')];connections[0].send(initial);await started;
       owner.setDemand('selected',{selected:{kind:'ticket',id:'next'},windows:[]});await flush();
       expect(connections).toHaveLength(1);expect(updates).toHaveLength(1);
@@ -265,23 +265,23 @@ it('asks for the same whole sidebar on every page and admits only the rows close
     expect(sidebar()).toEqual(original);
     expect(owner.getRequest().windows).toContainEqual(managerPage);
 
-    const chiefWindow=(key:typeof WORK_ITEM_TICKET_GROUPS[number]['key'],open:boolean,anchor:string|null=null)=>
-      ticketsCardWindow(chief,key,key==='assigned'?2:95,open,{anchor,direction:'after'});
-    const closed=WORK_ITEM_TICKET_GROUPS.map(({key})=>chiefWindow(key,key==='assigned','old-page'));
+    const chiefWindow=(key:typeof WORK_ITEM_TICKET_GROUPS[number]['key'],open:boolean,start=0)=>
+      ticketsCardWindow(chief,key,key==='assigned'?2:95,open,start);
+    const closed=WORK_ITEM_TICKET_GROUPS.map(({key})=>chiefWindow(key,key==='assigned',1));
     owner.setDemand('page',{selected:chief,windows:closed});
     const windows=owner.getRequest().windows;
     expect(sidebar()).toEqual(original);
-    expect(windows.filter(w=>w.section==='children'&&w.limit>0).map(w=>[w.group,w.anchor]))
-      .toEqual([['assigned','old-page']]);
+    expect(windows.filter(w=>w.section==='children'&&w.limit>0).map(w=>[w.group,w.start]))
+      .toEqual([['assigned',1]]);
     expect(windows.find(w=>w.group==='assigned')!.limit).toBe(2);
     expect(windows.filter(w=>w.section==='children')).toHaveLength(closed.length);
-    const open=WORK_ITEM_TICKET_GROUPS.map(({key})=>chiefWindow(key,true,key==='agent'?'next-page':null));
+    const open=WORK_ITEM_TICKET_GROUPS.map(({key})=>chiefWindow(key,true,key==='agent'?30:0));
     owner.setDemand('page',{selected:chief,windows:open});
     owner.prioritizeWindow(open.find(w=>w.group==='agent'));
     const heavy=owner.getRequest().windows;
     expect(sidebar()).toEqual(original);
     expect(heavy.filter(w=>w.owner?.kind==='chief').every(w=>w.limit>0)).toBe(true);
-    expect(heavy.find(w=>w.group==='agent')).toMatchObject({anchor:'next-page',direction:'after'});
+    expect(heavy.find(w=>w.group==='agent')).toMatchObject({start:30,anchor:null});
     expect(heavy.reduce((sum,w)=>sum+w.limit,0)).toBe(256);
 
     owner.setDemand('page',{selected:managers[0],windows:[managerPage]});

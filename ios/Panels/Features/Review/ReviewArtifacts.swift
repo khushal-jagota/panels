@@ -33,6 +33,7 @@ struct ReviewArtifactDock: ViewModifier {
                 // The inset draws two views on top of each other, which hides the notes behind the buttons.
                 if visible, let session, let savedWork, let item {
                     VStack(spacing: 0) { dock(item, session: session, savedWork: savedWork) }
+                        .environment(\.reviewEnded, session.ended(item) { skip(item, session: session, opensNewVersion: $0) })
                 }
             }
             // The covered card stops asking for its Ticket, so the artifact on top asks for it.
@@ -80,15 +81,8 @@ struct ReviewArtifactDock: ViewModifier {
             let decision = session.decisions.decision(for: item)
             let refusal = session.returnedDecision(item.id), returned = refusal?.shown(on: decision.ticket)
             let notice = session.notice?.item.id == item.id ? session.notice : nil
-            let olderHome = notice == nil && returned?.homeTooOld != true ? decision.olderHome : nil
-            if notice != nil || olderHome != nil || (returned == nil && decision.changed && decision.error != nil) {
-                notes {
-                    if let notice { ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.") }
-                    if let olderHome { ReviewInlineNote(tone: .info, title: olderHome) }
-                    if notice == nil, returned == nil, decision.changed, let error = decision.error {
-                        Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
+            if returned?.homeTooOld != true, let olderHome = decision.olderHome {
+                notes { ReviewInlineNote(tone: .info, title: olderHome) }
             }
             ReviewDock {
                 Button("Skip") { skip(item, session: session) }
@@ -112,11 +106,13 @@ struct ReviewArtifactDock: ViewModifier {
             .background(PanelsTheme.Web.surface)
     }
 
-    private func skip(_ item: ReviewItem, session: ReviewSession) {
+    private func skip(_ item: ReviewItem, session: ReviewSession, opensNewVersion: Bool = false) {
         guard !left, session.presents(item, at: presentation ?? -1) else { return }
         left = true
         closeArtifacts()
-        withoutAnimation { session.skip(item, store: store) }
+        withoutAnimation {
+            if opensNewVersion { session.openNewVersion(item) } else { session.skip(item, store: store) }
+        }
     }
 
     /// Handled here, in the card's order within one turn: the queue holds the card, the

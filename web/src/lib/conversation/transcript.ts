@@ -1,3 +1,5 @@
+import { read_start_failure } from "../../../../server/ticket_workspaces/start_failures.ts";
+import { formatDuration } from "../../../../server/shared/workedLine";
 import type {
   AutomaticCompactionResult,
   ConversationTurnEnding,
@@ -9,7 +11,7 @@ import type {
   RecordedUserInputAnswers,
   UserInputQuestion
 } from "./wire";
-import type { CredentialRequestRowBody, RefusalCode, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
+import type { ConnectionCardRowBody, CredentialRequestRowBody, RefusalCode, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
 import { isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 
 export type PermissionAskState = "live" | "answered" | "dead";
@@ -32,6 +34,7 @@ export type TranscriptRow =
       launchesSubagent: boolean;
     }
   | { key: string; kind: "background_task_ended"; sequence: number; createdAt: number; taskDescription: string; taskStatus: string }
+  | { key: string; kind: 'connection_card'; sequence: number; createdAt: number; card: ConnectionCardRowBody }
   | { key: string; kind: 'credential_request'; sequence: number; createdAt: number; request: CredentialRequestRowBody }
   | {
       key: string;
@@ -49,6 +52,7 @@ export type TranscriptRow =
        */
       sentAtUnixMilliseconds: number;
       workerStep?: ViewWorkerStepOpener | null;
+      memoryPages?: number;
     }
   | {
       key: string;
@@ -144,7 +148,8 @@ export type TranscriptRow =
       state: PermissionAskState;
       deadReason: PermissionAskDeadReason | null;
       answeredOptionLabel: string | null;
-      answeredByDangerousMode?: boolean;
+      /** Null: a person answered. The last name is on rows from before each program had its choice. */
+      answeredBy?: "dangerous_mode" | "time_limit" | null;
       answerFate?: "saved" | "applied" | "unconfirmed";
     }
   | {
@@ -186,7 +191,7 @@ export type TranscriptRow =
   | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | { key: string; kind: "ticket_created"; sequence: number; createdAt: number; ticketId: string; title: string }
   | { key: string; kind: "package_drafted"; sequence: number; createdAt: number; managerId: string; title: string }
-  | { key: string; kind: "proposal_filed"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string }
+  | { key: string; kind: "proposal_filed"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; text: string | null }
   | { key: string; kind: "proposal_decided"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; decision: "approve" | "send_back" }
   | {
       key: string;
@@ -235,6 +240,7 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   recipient_unavailable: "the recipient no longer exists",
   machine_unavailable: "its machine can no longer join",
   conversation_save_failed: "the conversation could not save",
+  page_answered: "this page has its answer already",
   home_restarted_before_acceptance: "Regular Staff restarted before it accepted this message",
   recipient_conversation_replaced: "the recipient's conversation was replaced"
 };
@@ -253,10 +259,23 @@ export function refusalSentence(reason: PromptDeliveryRefusalReason, detail?: st
   return detail?.trim() || REFUSAL_SENTENCES[reason] || "the backend could not receive the message";
 }
 
-export function workerStepRefusal(reason: PromptDeliveryRefusalReason): string {
-  if (reason === "backend_did_not_start") return "the Worker did not start";
-  if (reason === "model_resolution_failed") return "the Worker's model is unavailable";
-  return REFUSAL_SENTENCES[reason] ?? "the Worker could not receive it";
+const NEW_CONVERSATION_ON_FIRST_ACCOUNT = "In a new conversation, choose the agent in the model menu.";
+
+/** Why an agent did not start, when the home knows it and a person can cure it. */
+export function startRefusal(detail: string | null | undefined): { why: string; line: string; needsNewConversation: boolean } | null {
+  const known = detail ? read_start_failure(detail, "this machine") : null;
+  if (known === null) return null;
+  if (known.cause !== "account_not_in_cloud") return { why: known.sentence, line: known.sentence, needsNewConversation: false };
+  const why = known.sentence.replace(/ Choose the account ".*$/, "");
+  return { why, line: `${why} ${NEW_CONVERSATION_ON_FIRST_ACCOUNT}`, needsNewConversation: true };
+}
+
+export function workerStepRefusal(reason: PromptDeliveryRefusalReason, detail?: string | null): string {
+  const known = startRefusal(detail);
+  if (known !== null) return known.why.replace(/\.$/, "");
+  if (reason === "backend_did_not_start") return "the task did not start";
+  if (reason === "model_resolution_failed") return "the task’s model is unavailable";
+  return REFUSAL_SENTENCES[reason] ?? "the task couldn’t receive it";
 }
 
 export const PROMPT_DISCARDED_SENTENCE = "discarded without being delivered";
@@ -270,14 +289,11 @@ export type TranscriptStatus = {
    *  It is said, not offered as a control: only things the person can actually do. */
   next?: string | null;
   brief?: string | null;
-  /** Whether the backend's own words are shown open. They are when the sentence above
-   *  could not name a cause, so the words are the only explanation there is. */
-  detailOpen?: boolean;
   /** The one real next step the status offers as a control, when there is one the person
    *  can take from the thread. "choose-model" opens the composer's model picker.
    *  "new-conversation" is in the conversation's own menu, so a failed turn says `next` under
-   *  its line instead of drawing a second control. */
-  action?: "choose-model" | "new-conversation" | "sign-in" | null;
+   *  its line instead of drawing a second control. "wait" has no control, so its `next` is said too. */
+  action?: "choose-model" | "new-conversation" | "sign-in" | "wait" | null;
 };
 
 /** The saved session is gone for good. New conversation discards the queue and does not carry
@@ -295,11 +311,26 @@ const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, (
   [/Agent output exceeded the 50 MiB line limit\./, "Agent output exceeded the 50 MiB line limit. Regular Staff closed the connection.", () => "Send a message to try again."],
   [/The installed agent CLI rejected resume without history\./, "The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.", () => "Update the CLI, then send a message to try again."],
   [/rate[ _-]?limit|usage limit|quota|too many requests|\b429\b/i, "The turn stopped because the model's rate limit was reached.", rateLimitNextStep, "choose-model"],
+  [/^The [\w .-]+ account has ended\./, "The turn stopped because the account has ended.", () => "Set up the agent again on its machine, then start a new conversation."],
   [SIGNED_OUT, "The turn stopped because the provider would not accept the sign-in.", () => "Sign in to the provider again, then send a message.", "sign-in"],
   [/disconnect|connection (?:reset|closed|refused|lost)|network|socket hang up|econnreset|timed out|timeout/i, "The turn stopped because the connection to the model dropped.", () => "Send a message to try again."],
   [/exited with code|exited unexpectedly|crashed|was killed|\bsignal\b|sigkill|sigterm/i, "The turn stopped because the backend process exited.", () => "Send a message to start it again."]
 ];
 const TURN_FAILURE_UNNAMED = "The turn stopped because of an error.";
+
+/** The server's own sentence for a used-up allowance (`account_limit_message`). It names the tool,
+ *  the account when the tool has several, and the reset time, so it is shown as it is. */
+const USAGE_LIMIT = /^(?:the turn failed: )?(([\w .-]+?)( account "[^"\n]+")? is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)$/;
+/** The server's sentence for the limit of a ChatGPT plan (`name_chatgpt_limit`). */
+const CHATGPT_LIMIT = /^(?:the turn failed: )?(ChatGPT's usage limit is reached\. See Settings > Usage in ChatGPT for the reset time and the app limit\.)$/;
+/** The sentence names the account only while the tool has several. */
+export type UsageLimit = { sentence: string; tool: string; severalAccounts: boolean; thisModelOnly: boolean };
+export function usageLimit(said: string | null): UsageLimit | null {
+  const chatgpt = CHATGPT_LIMIT.exec(said?.trim() ?? "");
+  if (chatgpt) return { sentence: chatgpt[1]!, tool: "ChatGPT", severalAccounts: false, thisModelOnly: false };
+  const match = USAGE_LIMIT.exec(said?.trim() ?? "");
+  return match ? { sentence: match[1]!, tool: match[2]!, severalAccounts: match[3] !== undefined, thisModelOnly: match[4] !== undefined } : null;
+}
 
 /**
  * The provider's reset time is relative to the failure, so quote it as the provider's and never
@@ -322,6 +353,8 @@ export function rateLimitBrief(said: string): string {
 
 export function turnFailureSentence(errorSummary: string | null): string {
   const said = errorSummary?.trim() ?? "";
+  const limit = usageLimit(said);
+  if (limit) return limit.sentence;
   for (const [pattern, sentence] of TURN_FAILURE_CAUSES) if (pattern.test(said)) return sentence;
   return TURN_FAILURE_UNNAMED;
 }
@@ -338,6 +371,15 @@ export function turnEndingStatus(
   }
   if (ending === "failed") {
     const said = errorSummary?.trim() || null;
+    const limit = usageLimit(said);
+    if (limit) return {
+      tone: "error", title: limit.sentence, detail: null,
+      next: limit.thisModelOnly
+        ? limit.severalAccounts ? "Choose another model, use another account in a new conversation, or send a message after the limit resets."
+          : "Choose another model, or send a message after the limit resets."
+        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but ${limit.severalAccounts ? "another account, or " : ""}a backend that does not use this account${limit.severalAccounts ? "," : ""} can, in a new conversation.`,
+      action: limit.thisModelOnly ? "choose-model" : "wait"
+    };
     const cause = TURN_FAILURE_CAUSES.find(([pattern]) => pattern.test(said ?? ""));
     return {
       tone: "error",
@@ -345,8 +387,7 @@ export function turnEndingStatus(
       detail: said,
       next: cause ? cause[2](said ?? "") : "Send a message to try again.",
       action: cause?.[3] ?? null,
-      brief: cause?.[3] === "choose-model" ? rateLimitBrief(said ?? "") : null,
-      detailOpen: cause === undefined
+      brief: cause?.[3] === "choose-model" ? rateLimitBrief(said ?? "") : null
     };
   }
   if (ending === "interrupted") {
@@ -435,6 +476,10 @@ export function promptOutcomeStatus(
     return { tone: "error", title: messageNotDelivered(SAVED_SESSION_MISSING), detail: row.sentence.trim() || null,
       next: SAVED_SESSION_MISSING_NEXT, action: "new-conversation" };
   }
+  const known = startRefusal(row.sentence);
+  if (known !== null)
+    return { tone: "error", title: messageNotDelivered(known.line), detail: null,
+      action: known.needsNewConversation ? "new-conversation" : "choose-model" };
   const plain = REFUSAL_SENTENCES[row.reason] ?? "the backend could not receive the message";
   return {
     tone: "error",
@@ -466,26 +511,6 @@ export function askDeadSentence(reason: PermissionAskDeadReason | null): string 
 export const TURN_STOPPED_SENTENCE = "turn stopped without an ending";
 
 export type ToolCallRow = Extract<TranscriptRow, { kind: "tool_call" }>;
-
-/** A length of time, in the one format this pane says them in.
- *
- * Whole seconds throughout: the record keeps integer unix seconds, so a tenth of a second
- * is not a thing anybody here can know. Under a minute is just seconds; under an hour it is
- * minutes and seconds, with the seconds left off when there are none; from an hour it is
- * hours and minutes.
- */
-export function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return remainder === 0 ? `${minutes}m` : `${minutes}m ${remainder}s`;
-}
-
-export function workedSentence(durationSeconds: number | null): string {
-  if (durationSeconds === null || durationSeconds <= 0) return "Worked";
-  return `Worked for ${formatDuration(durationSeconds)}`;
-}
 
 /**
  * A timer aimed exactly at a second can fire early and repeat a number, so the tick is aimed 20

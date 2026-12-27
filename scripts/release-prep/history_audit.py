@@ -57,11 +57,15 @@ if reference:
 receipts = ("message_id,request_digest from messages where sender_kind='owner' and request_digest is not null"
             if query("select 1 from sqlite_master where name='messages'").fetchone()
             else "message_id,body_digest from owner_send_receipts where json_extract(response,'$.fate')!='queued'")
+# ts_20270213_connection_keys keeps the old values until the first start seals them again.
+old_keys = ("key_id,hex(ciphertext),hex(nonce),hex(encryption_context) from connection_keys_to_move"
+            if query("select 1 from sqlite_master where name='connection_keys_to_move'").fetchone()
+            else "id,hex(ciphertext),hex(nonce),hex(encryption_context) from credentials")
 for table, columns in {
     'conversations': 'conversation_id,latest_sequence,owner_read_through_sequence',
     'conversation_expired_ranges': '*',
     'owner_send_receipts': receipts,
-    'credentials': 'id,hex(ciphertext),hex(nonce),hex(encryption_context)',
+    'credentials': old_keys,
     'tickets': 'id,stage,field_values,pending_proposal,proposal_id,is_backlogged',
     'managers': 'id,settled,title',
 }.items():

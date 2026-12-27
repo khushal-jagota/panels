@@ -1,3 +1,5 @@
+import type { RemovedAgentAccount } from "../agentAccounts";
+import { accountCards, accountDetail, chosenAccountId, type AccountCard } from "./accountCards";
 import { readWarning } from "./backendCardLine";
 import { effortOptionsFor, modelDisplayName, reasoningDescriptor } from "./composer";
 import type { DriverPresentation } from "../drivers/contracts";
@@ -14,15 +16,23 @@ export type ModelPickerChoice = Readonly<{
 }>;
 
 export type ModelPickerBackend = Readonly<{
-  key: ConversationBackendKey;
+  /** The ID of the account, or the key of the program where an owner has no account. */
+  key: string;
+  program: ConversationBackendKey;
   name: string;
+  /** Only while its program has several accounts. It then stands for the name of the program. */
+  account: string | null;
+  detail?: string;
   mark: BackendMarkPresentation;
   reason?: string | null;
 }>;
 
 export type ModelPickerView = Readonly<{
-  backendKey: ConversationBackendKey | null;
+  /** The key of the chosen row. */
+  backendKey: string | null;
+  program: ConversationBackendKey | null;
   backendName: string;
+  account: string | null;
   backendMark: BackendMarkPresentation | null;
   offersReasoning: boolean;
   modelValue: string;
@@ -46,6 +56,9 @@ export type ModelPickerView = Readonly<{
 
 export type ModelPickerInput = Readonly<{
   backendKey: ConversationBackendKey | null;
+  /** The account of the choice. Null: the default. Absent: the owner has no account, so each program has one row. */
+  accountId?: string | null;
+  removedAccounts?: readonly RemovedAgentAccount[];
   drivers: readonly DriverPresentation[] | undefined;
   model: string | null;
   reasoningEffort: string | null;
@@ -65,28 +78,24 @@ export function modelIsEnabled(model: BackendModel): boolean {
   return model.enabled !== false;
 }
 
-function unavailableReason(snapshot: BackendSnapshot, name: string): string | null {
-  if (snapshot.readiness) return snapshot.readiness.selectable ? null : snapshot.readiness.reason;
-  if (!snapshot.installed) return snapshot.diagnoses[0] ?? `${name} is not installed.`;
-  if (snapshot.identity?.status === "unauthenticated") {
-    return snapshot.identity.detail ?? `${name} is not signed in.`;
-  }
-  if (!snapshot.available_models.some(modelIsEnabled)) {
-    return snapshot.diagnoses[0] ?? `${name} has no available models on this machine.`;
-  }
-  return null;
+function unavailableReason({ readiness }: BackendSnapshot): string | null {
+  return readiness.selectable ? null : readiness.reason;
 }
 
 function pickerBackends(input: ModelPickerInput): ModelPickerBackend[] {
-  const available = new Set(input.backends
-    .map(card => card.backend_key));
+  const cards = pickerCards(input);
+  const available = new Set(cards.map(card => card.backend_key));
   const order = new Set(input.drivers?.map(driver => driver.driver_kind));
   for (const key of available) order.add(key);
-  return [...order].filter(key => available.has(key)).map(key => {
-    const name = pickerLabel(key, input);
-    const card = input.backends.find(candidate => candidate.backend_key === key)!;
-    return { key, name, mark: backendMark(key, input.drivers), reason: unavailableReason(card, name) };
-  });
+  return [...order].filter(key => available.has(key)).flatMap(key => cards.filter(card => card.backend_key === key).map(card => ({
+    key: card.account_id, program: key, name: card.account_name ?? pickerLabel(key, input), account: card.account_name,
+    ...(card.account_name === null ? {} : { detail: accountDetail(card) }),
+    mark: backendMark(key, input.drivers), reason: unavailableReason(card)
+  })));
+}
+
+function pickerCards(input: Pick<ModelPickerInput, "backends" | "accountId">): AccountCard[] {
+  return accountCards(input.accountId === undefined ? input.backends.map(card => ({ ...card, accounts: undefined })) : input.backends);
 }
 
 function pickerLabel(key: string, input: ModelPickerInput): string {
@@ -99,12 +108,15 @@ function pickerLabel(key: string, input: ModelPickerInput): string {
 }
 
 export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
-  const snapshot = input.backends.find(
-    (candidate) => candidate.backend_key === input.backendKey
-  );
+  const key = input.backendKey === null || input.accountId === undefined ? input.backendKey
+    : chosenAccountId(input.backends, input.backendKey, input.accountId);
+  const row = pickerCards(input).find(card => card.account_id === key);
+  // A removed account has no card of its own. The card of its program still knows the models.
+  const snapshot = row ?? input.backends.find(card => card.backend_key === input.backendKey);
+  const account = row?.account_name ?? input.removedAccounts?.find(removed => removed.account_id === key)?.name ?? null;
   const catalogModels = input.models ?? snapshot?.available_models ?? [];
   const name = input.backendKey === null ? "" : pickerLabel(input.backendKey, input);
-  const unavailable = snapshot && unavailableReason(snapshot, name);
+  const unavailable = snapshot && unavailableReason(snapshot);
   const models = unavailable != null ? [] : catalogModels.filter(modelIsEnabled);
   const backendEffortOptions =
     input.backendEffortOptions ?? snapshot?.reasoning_effort_options ?? [];
@@ -138,8 +150,10 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     name: modelDisplayName(catalogModels, candidate.model_id)!
   });
   return {
-    backendKey: input.backendKey,
+    backendKey: key,
+    program: input.backendKey,
     backendName: name,
+    account,
     backendMark: input.backendKey === null ? null : backendMark(input.backendKey, input.drivers),
     offersReasoning,
     modelValue,
@@ -154,7 +168,7 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     emptyReason: models.length ? null : input.backendKey === null
       ? (backends.length ? "Choose a backend." : "No backends available on this machine.")
       : unavailable ?? `${name} model list is unavailable.`,
-    incompleteReason: readWarning(snapshot?.readiness?.models) ?? (models.length > 0 ? incompleteModelsReason(snapshot, name) : null),
+    incompleteReason: readWarning(snapshot?.readiness.models) ?? (models.length > 0 ? incompleteModelsReason(snapshot, name) : null),
     efforts,
     levelsUnread,
     defaultModel,

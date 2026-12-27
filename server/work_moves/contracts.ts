@@ -7,6 +7,13 @@ export interface WorkMoveRequest {
 export interface WorkMoveProof {
   published_branch: string | null;
   published_revision: string | null;
+  /** One for each further checkout that the source has. */
+  further?: FurtherProof[];
+}
+export interface FurtherProof {
+  name: string;
+  published_branch: string;
+  published_revision: string;
 }
 export interface WorkMoveSource extends WorkMoveProof {
   /** The files that the home refused. They stay on the source machine. */

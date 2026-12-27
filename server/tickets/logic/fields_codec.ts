@@ -1,5 +1,6 @@
 import { is_record as object } from '../../core/records.ts';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
+import { isReviewerKind } from '../../shared/identity.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
 import type {
   PendingTicketProposal,
@@ -100,25 +101,40 @@ export function approvals_from_json(raw: string, values: TicketFieldValues): Tic
   require(object(obj));
   const approvals: TicketFieldApprovals = {};
   for (const [key, item] of Object.entries(obj)) {
-    require(object(item) && exact(item, ['method', 'principal', 'display_label']));
-    require(['explicit_accept', 'auto_accept', 'unknown'].includes(String(item.method)));
+    require(
+      object(item) &&
+        exact(item, [
+          'method',
+          'principal',
+          'display_label',
+          ...(item.method === 'sent_back' ? ['sent_back'] : []),
+        ]),
+    );
+    require(
+      ['explicit_accept', 'auto_accept', 'sent_back', 'failed', 'unknown'].includes(
+        String(item.method),
+      ),
+    );
+    if (item.method === 'sent_back')
+      require(object(item.sent_back) && typeof item.sent_back.operation_id === 'string');
     let principal: Principal | null = null;
     if (item.principal !== null) {
       require(object(item.principal) && exact(item.principal, ['kind', 'id']));
       require(
         typeof item.principal.id === 'string' &&
-          ['owner', 'chief', 'manager', 'ticket'].includes(String(item.principal.kind)),
+          (isReviewerKind(item.principal.kind) || item.principal.kind === 'ticket'),
       );
       principal = item.principal as unknown as Principal;
     }
     require(
       typeof item.display_label === 'string' &&
-        (item.method === 'explicit_accept') === (principal !== null),
+        (item.method === 'explicit_accept' || item.method === 'sent_back') === (principal !== null),
     );
     approvals[key] = {
       method: item.method,
       principal,
       display_label: item.display_label,
+      ...(item.sent_back ? { sent_back: item.sent_back } : {}),
     } as TicketFieldApproval;
   }
   return Object.fromEntries(

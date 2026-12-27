@@ -8,7 +8,7 @@
   let {
     icon, name, meta, open = $bindable(false), onToggle, children, ...rest
   }: {
-    icon: "folder" | "flag";
+    icon: "folder" | "flag" | "code";
     name: string;
     meta?: string;
     open?: boolean;

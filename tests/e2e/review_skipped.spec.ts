@@ -48,9 +48,9 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await skip();
   const second = await text();
   expect(second).not.toBe(first);
-  await expect(page.locator(TOP_LINE).getByRole('button', { name: 'Review skipped (1)', exact: true })).toBeVisible();
+  await expect(page.locator('[data-review-pass]')).toHaveCount(0);
   await captureSuccess(page, 'review-skipped-stage-top-line.png');
-  await shot('1-skipped-one-band-button');
+  await shot('1-skipped-no-band-button');
 
   // Risk: a skip waits under a name that ends with the server process, so a restart strands it. Only
   // a real restart gives the names that a device meets after each update.
@@ -86,10 +86,9 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await page.reload();
   await startReviewNew(page);
   await expect(title()).toHaveText(first);
-  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (2)');
   await shot('4-changed-item-is-new-again');
 
-  await page.locator(`${TOP_LINE} [data-review-pass]`).first().click();
+  await page.keyboard.press('Shift+S');
   await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review new');
   await expect(title()).not.toHaveText(first);
   await shot('5-skipped-pass-band-button');
@@ -111,31 +110,40 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await settleAnimations(other);
   await other.keyboard.press('s');
   await expect(reviewFront(other).locator('[data-review-final-status]')).toContainText('3 skipped');
-  await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review skipped (3)');
+  await expect.poll(async () => (await api.get(server, '/api/review-skips')).entries.length, { timeout: WAIT_MS }).toBe(3);
   await expect(title()).toHaveText(first);
   await shot('7-other-tab-skip-keeps-card');
+  const refresh = page.locator(TOP_LINE).locator('[data-review-refresh]');
+  await expect(refresh).toBeVisible();
+  await captureSuccess(page, 'review-refresh.png');
+  await refresh.click();
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('3 skipped');
+  await expect(refresh).toHaveCount(0);
 });
 
 test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_card_on_both', async ({ signalServer, newContext }) => {
   const server = signalServer;
   const tickets = await waitingMessages(server, 2);
-  const open = async () => {
-    const page = await openReviewPass(await newContext(), server, '[data-review-card][data-review-loaded="true"]');
+  const open = async (options?: Parameters<typeof newContext>[0]) => {
+    const page = await openReviewPass(await newContext(options), server, '[data-review-card][data-review-loaded="true"]');
     page.setDefaultTimeout(WAIT_MS);
     return page;
   };
-  const phone = await open(), desk = await open();
+  const phone = await open({ viewport: { width: 390, height: 820 }, hasTouch: true }), desk = await open();
   const title = (page: typeof phone) => page.locator(`${CARD} .review-ticket-title`).first();
-  const band = (page: typeof phone) => page.locator(`${TOP_LINE} [data-review-pass]`);
   const first = ((await title(phone).textContent()) ?? '').trim();
   await expect(title(desk)).toHaveText(first);
-  await phone.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
+  // On a phone, a finger that goes left is Skip.
+  const finger = await phone.context().newCDPSession(phone);
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 320, y: 300 }] });
+  for (let step = 1; step <= 10; step += 1)
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 320 - 20 * step, y: 300 }] });
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(title(phone)).not.toHaveText(first);
-  await expect(band(desk).first()).toHaveText('Review skipped (1)');
+  await expect.poll(async () => (await api.get(server, '/api/review-skips')).entries.length, { timeout: WAIT_MS }).toBe(1);
   await desk.reload();
   await startReviewNew(desk);
   await expect(title(desk)).not.toHaveText(first);
-  await expect(band(desk).first()).toHaveText('Review skipped (1)');
 
   const changed = Number(first.replace('Ticket ', ''));
   await connectedMessage(server, `skipped-${changed}`, ticketPrincipal(tickets[changed - 1]), 'Another question?');
@@ -143,7 +151,6 @@ test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_ca
     await page.reload();
     await startReviewNew(page);
     await expect(title(page)).toHaveText(first);
-    await expect(band(page)).toHaveCount(0);
   }
 });
 
@@ -176,9 +183,9 @@ async function arrivesWhileOpen(page: Page, server: ServerHandle, conversation: 
 }
 
 test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ signalServer, newContext }) => {
-  // The card reads its messages once. The queue, the bar under a file and Skip see a newer message
-  // that arrives meanwhile. Only a real browser on a real server runs the card, the file bar and the
-  // live queue read together.
+  // A message that arrives meanwhile gets a card of its own below. The bar under a file and each card
+  // act only on their own messages. Only a real browser on a real server runs the cards, the file bar
+  // and the live queue read together.
   const server = signalServer;
   const [ticket] = await waitingMessages(server, 1);
   const conversation = 'skipped-1';
@@ -197,33 +204,91 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question one?');
   await expect(file).toBeVisible();
   await expect(reviewFront(page).locator('[data-review-ticket-card]')).toHaveAttribute('data-ticket-id', ticket);
-  await expect(page.locator(FRONT).getByText('Unseen question one?')).toHaveCount(0);
   await page.locator('[data-artifact-bar] [data-review-mark-read]').click();
-  await expect(final).toHaveText('1 new. Ready to review.');
+  await expect(file).toHaveCount(0);
+  const cards = page.locator(`${FRONT} [data-deck-part]:not([data-deck-leaving]) [data-review-card]`);
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('Unseen question one?');
 
-  // The next pass shows it. Skip covers what the card shows, and a newer message stays new.
-  await startReviewNew(page);
-  await expect(page.locator(FRONT).getByText('Unseen question one?')).toBeVisible();
+  // A newer message stands below in a card of its own, and nothing above it moves.
+  const readThrough = async () => (await api.get(server, `/api/conversation/conversations/${conversation}`)).owner_read_through_sequence;
+  await settleAnimations(page);
+  const older = cards.filter({ hasText: 'Unseen question one?' });
+  await older.locator('[data-review-reply]').fill('Half a reply');
+  const top = (await older.boundingBox())!.y;
+  const readBefore = await readThrough();
   await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question two?');
+  const newer = cards.filter({ hasText: 'Unseen question two?' });
+  await expect(newer.getByRole('heading', { name: 'New message' })).toBeVisible();
+  await settleAnimations(page);
+  expect((await older.boundingBox())!.y).toBeCloseTo(top, 0);
+  await expect(newer.locator('[data-review-reply]')).toHaveValue('');
+  await captureSuccess(page, 'review-new-message.png');
+
+  // A reply to the newer one leaves the older question unread, here and on the server.
+  await newer.locator('[data-review-reply]').fill('Yes to the second.');
+  await newer.locator('[data-review-send]').click();
+  await expect(cards).toHaveCount(1);
+  await expect(older.locator('[data-review-reply]')).toHaveValue('Half a reply');
+  expect(await readThrough()).toBe(readBefore);
   await page.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
-  await expect(final).toHaveText('1 new. Ready to review.');
+  await expect(final).toHaveText('1 skipped. Nothing new.');
 
   // Skip under a file skips what the card showed, though closing the file makes the card read again.
-  const skipUnderFile = async () => {
+  const skipUnderFile = async (behindTheFile?: string) => {
     await page.locator('a[href*="unseen.md"]').last().click();
     await expect(page.locator('[data-artifact-bar] [data-review-mark-read]')).toBeVisible();
+    if (behindTheFile) {
+      await arrivesWhileOpen(page, server, conversation, ticket, behindTheFile);
+      await expect(cards.filter({ hasText: behindTheFile })).toHaveCount(1);
+    }
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('s');
   };
-  await connectedMessage(server, conversation, ticketPrincipal(ticket), `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md) again.`);
+  await arrivesWhileOpen(page, server, conversation, ticket, `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md) again.`);
   await startReviewNew(page);
   await expect(page.locator(FRONT).getByText('Unseen question two?')).toBeVisible();
   await skipUnderFile();
   await expect(final).toHaveText('1 skipped. Nothing new.');
-  // And it leaves a message that arrived while the card was open new.
+  // And a message that came in behind the file stays new.
   await reviewFront(page).locator('[data-review-return="skipped"]').click();
   await expect(page.locator(FRONT).getByText('Unseen question two?')).toBeVisible();
-  await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question three?');
-  await skipUnderFile();
+  await skipUnderFile('Unseen question three?');
   await expect(final).toHaveText('1 new. Ready to review.');
+
+  // Read on its own page, the message leaves the queue, and the card still shows it on the way back.
+  const readOnItsPage = async (text: string) => {
+    await startReviewNew(page);
+    await expect(page.locator(FRONT).getByText(text)).toBeVisible();
+    await page.keyboard.press('o');
+    await page.locator('[data-conversation-expand]').first().click();
+    await expect.poll(async () => latestSequence(await api.get(server, '/api/review/queue'), conversation), { timeout: WAIT_MS }).toBe(0);
+  };
+  await readOnItsPage('Unseen question three?');
+  await page.goBack();
+  await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
+  // A message that comes while another page is open shows beside it.
+  await page.goto(`${server.base}/#/backlog`);
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), 'Unseen question four?');
+  await page.locator('a[href="#/review"]').first().click();
+  await expect(page.locator(FRONT).getByText('Unseen question four?')).toBeVisible();
+  await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
+  await reviewFront(page).locator('[data-review-mark-read]').click();
+  await expect(final).toHaveText('All clear. Nothing to review.');
+
+  // Finished elsewhere, the card does not come back: by a reply from another device that still waits
+  // for the busy Worker, and by the backlog.
+  const reply = { content: [{ piece: 'text', text: 'From the phone.' }], sender_label: 'User', mode: 'queue', sender_message_id: 'phone-reply' };
+  await post(server, `/api/test/signals/${conversation}/start`);
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), 'Unseen question five?');
+  await readOnItsPage('Unseen question five?');
+  await post(server, `/api/tickets/${ticket}/conversation/send`, reply);
+  expect((await api.get(server, `/api/conversation/conversations/${conversation}`)).held_prompts).toHaveLength(1);
+  await page.goBack();
+  await expect(final).toHaveText('All clear. Nothing to review.');
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), 'Unseen question six?');
+  await readOnItsPage('Unseen question six?');
+  await post(server, `/api/tickets/${ticket}/backlog`);
+  await page.goBack();
+  await expect(final).toHaveText('All clear. Nothing to review.');
 });

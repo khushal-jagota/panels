@@ -39,6 +39,15 @@ export function canonicalReviewAddress(sql: ReadSql, conversationId: string): st
     )?.id ?? null
   );
 }
+/** Whether Review can show a message of this conversation: its owner is live and still uses it. */
+export function conversationIsReviewed(sql: ReadSql, conversationId: string): boolean {
+  const addressId = canonicalReviewAddress(sql, conversationId);
+  const address = addressId === null ? null : record(sql, ['address', addressId]);
+  const owner = address && record(sql, [address.owner_kind, address.owner_id]);
+  if (!owner) return false;
+  if (address.owner_kind === 'ticket' && owner.conversation_id !== conversationId) return false;
+  return reviewOwnerIsLive(sql, address.owner_kind, owner);
+}
 function ticketUnreadMessage(sql: ReadSql, ticketId: string, ticket: Fact): ReviewMessage | null {
   const conversationId = ticket.conversation_id;
   if (!conversationId) return null;

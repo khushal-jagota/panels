@@ -9,7 +9,10 @@ import {
   refusal_code,
 } from '../contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
-import type { CredentialRequestRowBody } from '../../shared/conversationView.ts';
+import type {
+  ConnectionCardRowBody,
+  CredentialRequestRowBody,
+} from '../../shared/conversationView.ts';
 import {
   message_content_from_stored,
   message_content_json_entries,
@@ -151,6 +154,15 @@ function stored_permission_option(option: E.PermissionAskOption) {
   return { option_id: option.option_id, label: option.label, option_kind: option.option_kind };
 }
 
+/** Only the home writes a card, so this checks its shape and not each word in it. */
+export function connection_card_snapshot(value: unknown): ConnectionCardRowBody {
+  const row = record(value);
+  if (required(row, 'kind') !== 'connection_card') throw new Error('invalid connection card');
+  text(row, 'card_id');
+  text(row, 'state');
+  text(record(required(row, 'card')), 'type');
+  return value as ConnectionCardRowBody;
+}
 /** Decodes the public metadata snapshot only. Secret storage and request rules belong to credentials. */
 export function credentialSnapshot(value: unknown): CredentialRequestRowBody {
   try {
@@ -296,6 +308,7 @@ export function conversation_event_payload_from_canonical_json(
         system_generated:
           'system_generated' in stored ? boolean(stored, 'system_generated') : false,
         step_decisions: step_decisions(stored),
+        memory_pages: optionalNumber(stored, 'memory_pages', true),
       });
     case 'prompt_delivery_refused':
       return new E.PromptDeliveryRefusedEventPayload({
@@ -335,6 +348,7 @@ export function conversation_event_payload_from_canonical_json(
         ...fields,
         sender: fields.sender,
         recipient: fields.recipient,
+        urgent: 'urgent' in stored && boolean(stored, 'urgent'),
         content: message_content_from_stored(stored),
         sender_label: text(stored, 'sender_label'),
       });
@@ -396,7 +410,12 @@ export function conversation_event_payload_from_canonical_json(
         fate: choice(stored.fate === undefined ? 'applied' : stored.fate, AnswerFate, 'AnswerFate'),
         answer_id: stored.answer_id as string | null | undefined,
         operation_id: stored.operation_id as string | null | undefined,
-        answered_by_dangerous_mode: stored.answered_by_dangerous_mode === true,
+        answered_by:
+          stored.answered_by_dangerous_mode === true
+            ? 'dangerous_mode'
+            : stored.answered_by_time_limit === true
+              ? 'time_limit'
+              : null,
       });
     case 'answer_applied':
       return new E.AnswerAppliedEventPayload({ answer_id: text(stored, 'answer_id') });
@@ -462,12 +481,17 @@ export function conversation_event_payload_from_canonical_json(
         answer_id: stored.answer_id as string | null | undefined,
         operation_id: stored.operation_id as string | null | undefined,
         user_input_action,
+        answered_by: principal(stored, 'answered_by'),
         answers: parsed,
       });
     }
     case 'credential_request':
       return new E.CredentialRequestEventPayload({
         request: credentialSnapshot(required(stored, 'request')),
+      });
+    case 'connection_card':
+      return new E.ConnectionCardEventPayload({
+        card: connection_card_snapshot(required(stored, 'card')),
       });
     case 'user_input_failed':
       return new E.UserInputFailedEventPayload({
@@ -522,6 +546,7 @@ export function conversation_event_payload_from_canonical_json(
         ticket_id: text(stored, 'ticket_id'),
         ticket_title: text(stored, 'ticket_title'),
         field_label: text(stored, 'field_label'),
+        ...('text' in stored ? { text: optionalText(stored, 'text') } : {}),
       });
     case 'proposal_decided': {
       const decision = text(stored, 'decision');
@@ -546,6 +571,7 @@ export function conversation_event_payload_from_canonical_json(
             ? null
             : choice(result, E.AutomaticCompactionResult, 'AutomaticCompactionResult'),
         saved_session_missing: stored.saved_session_missing === true,
+        sign_in_needed: stored.sign_in_needed === true,
       });
     }
   }
@@ -592,6 +618,8 @@ export function conversation_event_payload_json_object(
       };
     case 'credential_request':
       return { request: payload.request };
+    case 'connection_card':
+      return { card: payload.card };
     case 'prompt':
     case 'prompt_delivery_refused':
     case 'prompt_delivery_uncertain':
@@ -622,6 +650,7 @@ export function conversation_event_payload_json_object(
           ? {
               ...minted('reconciles_sequence', payload.reconciles_sequence),
               ...(payload.system_generated ? { system_generated: true } : {}),
+              ...minted('memory_pages', payload.memory_pages),
             }
           : {}),
         ...(payload.kind !== 'prompt_discarded' && payload.step_decisions.length
@@ -657,6 +686,7 @@ export function conversation_event_payload_json_object(
         sender_label: payload.sender_label,
         ...senderEntries(payload),
         ...principals(payload),
+        ...(payload.kind === 'message_to_owner' && payload.urgent ? { urgent: true } : {}),
         ...(payload.kind === 'message_to_agent' && payload.delivery_failure !== null
           ? { delivery_failure: payload.delivery_failure }
           : {}),
@@ -698,7 +728,7 @@ export function conversation_event_payload_json_object(
         option_id: payload.option_id,
         ...(payload.answer_id === null ? {} : { fate: payload.fate, answer_id: payload.answer_id }),
         ...(payload.operation_id === null ? {} : { operation_id: payload.operation_id }),
-        ...(payload.answered_by_dangerous_mode ? { answered_by_dangerous_mode: true } : {}),
+        ...(payload.answered_by === null ? {} : { [`answered_by_${payload.answered_by}`]: true }),
       };
     case 'answer_applied':
       return { answer_id: payload.answer_id };
@@ -731,6 +761,7 @@ export function conversation_event_payload_json_object(
         ...(payload.user_input_action === UserInputAction.decline
           ? { user_input_action: payload.user_input_action }
           : {}),
+        ...minted('answered_by', payload.answered_by),
         answers: Object.fromEntries(
           payload.answers.map((answer) => [
             answer.question_id,
@@ -776,6 +807,7 @@ export function conversation_event_payload_json_object(
         ticket_id: payload.ticket_id,
         ticket_title: payload.ticket_title,
         field_label: payload.field_label,
+        ...(payload.text === undefined ? {} : { text: payload.text }),
       };
     case 'proposal_decided':
       return {
@@ -794,6 +826,7 @@ export function conversation_event_payload_json_object(
         error_summary: payload.error_summary,
         ...minted('automatic_compaction_result', payload.automatic_compaction_result),
         ...(payload.saved_session_missing ? { saved_session_missing: true } : {}),
+        ...(payload.sign_in_needed ? { sign_in_needed: true } : {}),
       };
   }
 }

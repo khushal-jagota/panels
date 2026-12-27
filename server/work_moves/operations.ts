@@ -1,3 +1,5 @@
+import { require_account } from '../agent_accounts/choice.ts';
+import { require_home_sign_in } from '../agent_sign_ins/agents.ts';
 import { isAbove, requireAbove } from '../core/authority/service.ts';
 import { panels, workTarget } from '../core/authority/logic.ts';
 /** Durable move progress; the existing move service remains the relocation authority. */
@@ -5,7 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { read_present_machine } from '../machines/data.ts';
+import { cloud_computers, CLOUD_DESTINATION } from '../cloud/bound.ts';
+import { require_cloud_on } from '../cloud/switch.ts';
+import { read_present_machine, refuse_used_cloud_computer } from '../machines/data.ts';
 import { read_manager } from '../managers/data.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner, WorkMovePhase } from './contracts.ts';
@@ -134,7 +138,13 @@ export function create_operation(
 ): WorkMoveOperation {
   return services.database.write((tx) => {
     requireAbove(tx, services.principal, workTarget(owner));
-    read_present_machine(tx, machine_id);
+    const to_cloud = machine_id === CLOUD_DESTINATION;
+    if (to_cloud) refuse_without_setup(services.database, tx, owner);
+    if (!to_cloud) {
+      read_present_machine(tx, machine_id);
+      if (owner === undefined || read_work(tx, owner).machine_id !== machine_id)
+        refuse_used_cloud_computer(tx, machine_id);
+    }
     if (owner === undefined && work_move_status(tx).move_everything_machine_id !== machine_id)
       throw new PlannerError(
         'validation',
@@ -153,8 +163,24 @@ export function create_operation(
           ? { operation_id: conflict.operation_id }
           : {},
       );
-    return write_new_operation(tx, machine_id, owners, owner === undefined);
+    const destination = to_cloud ? cloud_computers(services.database).reserve(tx) : machine_id;
+    return write_new_operation(tx, destination, owners, owner === undefined);
   });
+}
+/** The work stays on its old machine until the end of a move, so no card can ask for the setup. */
+function refuse_without_setup(database: Database, tx: ReadSql, owner?: WorkMoveOwner): void {
+  const cloud = cloud_computers(database);
+  require_cloud_on(tx);
+  if (owner !== undefined) {
+    const { backend, account_id } = read_work(tx, owner);
+    require_home_sign_in(backend);
+    require_account(tx, backend, account_id, CLOUD_DESTINATION);
+  }
+  if (owner !== undefined && cloud.needs_setup(tx, read_work(tx, owner).backend))
+    throw new PlannerError(
+      'validation',
+      'The cloud is not set up yet, so the work stays where it is. A person sets it up in Settings, Machines, Cloud, "Set up". Then try the move again.',
+    );
 }
 export function write_new_operation(
   tx: TransactionSql,

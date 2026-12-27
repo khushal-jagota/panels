@@ -16,7 +16,7 @@ import XCTest
         let session = ReviewSession()
         var shown = item()
         shown.latestOwnerMessageSequence = 66
-        session.update(review: .init(items: [shown]), store: store, savedWork: savedWork, session: 0, connected: false)
+        session.update(review: .init(items: [shown]), store: store, savedWork: savedWork, connected: false)
         session.startPass(.new)
         let decision = session.messageDecisions.decision(for: shown, savedWork: savedWork)
         await decision.load(item: shown, api: api)
@@ -48,23 +48,24 @@ import XCTest
         await fulfillment(of: [heldSend.started], timeout: 3)
 
         let bound = try XCTUnwrap(decision.acceptedReplyThrough)
-        session.resolve(shown, coverage: .reply(through: bound))
+        session.resolve(shown, coverage: .messages(through: bound))
         var newer = shown
         newer.latestOwnerMessageSequence = 67
         XCTAssertEqual(newer.id, shown.id)
         stub.newMessage = true
-        session.update(review: .init(items: [newer]), store: store, savedWork: savedWork, session: 0, connected: false)
-        XCTAssertEqual(session.cards, [newer])
+        session.update(review: .init(items: [newer]), store: store, savedWork: savedWork, connected: false)
+        var unseen = newer; unseen.ownerReadThroughSequence = 66
+        XCTAssertEqual(session.cards, [unseen])
         heldRead.release.signal()
         await refresh.value
         XCTAssertEqual(decision.through, 67)
         XCTAssertEqual(decision.acceptedReplyThrough, 66)
         decision.clearAcceptedDraft()
         session.finishExit(shown)
-        XCTAssertEqual(session.shown, newer)
+        XCTAssertEqual(session.shown, unseen)
         let reopened = session.messageDecisions.decision(for: newer, savedWork: savedWork)
-        await reopened.load(item: newer, api: api, shownAt: .now)
-        XCTAssertEqual(reopened.through, 67)
+        await reopened.load(item: unseen, api: api, shownAt: .now)
+        XCTAssertEqual(reopened.messages.map(\.sequence), [67], "Only the message that the reply did not cover")
         XCTAssertFalse(reopened.accepted)
         XCTAssertEqual(reopened.composer.draft, "")
         heldSend.release.signal()
@@ -255,6 +256,7 @@ import XCTest
         stub.newMessage = true
         await open.load(item: item(), api: api, shownAt: .now)
         XCTAssertEqual(open.messages.map(\.sequence), Array(2...67))
+        XCTAssertEqual(open.runs.map { $0.map(\.sequence) }, [Array(2...66), [67]], "The late message has a card of its own")
         XCTAssertEqual(open.skipThrough, 66)
         XCTAssertEqual(open.markReadThrough, 66)
         open.present(through: open.through)
@@ -267,6 +269,13 @@ import XCTest
         XCTAssertTrue(reopened.loaded)
         XCTAssertTrue(reopened.messages.isEmpty)
         XCTAssertNil(reopened.error)
+        // The queue raises the mark while the home still holds the finished messages.
+        stub.readMark = 1
+        let next = ReviewMessageDecision()
+        var finished = item(); finished.ownerReadThroughSequence = 66
+        await next.load(item: finished, api: api, shownAt: .now)
+        XCTAssertEqual(next.runs.map { $0.map(\.sequence) }, [[67]])
+        XCTAssertTrue(next.isCurrent(for: finished))
     }
 
     func testUnreadFaultDisablesUnseenMarkReadAndKeepsSavedText() async throws {
@@ -338,7 +347,7 @@ import XCTest
         let session = ReviewSession()
         let app = AppStore(baseURL: api.baseURL)
         let work = ReviewSavedWork()
-        session.update(review: review, store: app, savedWork: work, session: 0, connected: false)
+        session.update(review: review, store: app, savedWork: work, connected: false)
         session.startPass(.new)
         XCTAssertEqual(session.shown?.latestOwnerMessageSequence, 7)
         let delivery = ReviewRequestGate("owner-read")
@@ -351,13 +360,13 @@ import XCTest
             resolved.fulfill()
         }, feedback: { XCTAssertTrue($0) })
         await fulfillment(of: [resolved, delivery.started], timeout: 3)
-        XCTAssertTrue(session.cards.isEmpty)
-        let server = LocalStore.server(api.baseURL)
-        XCTAssertEqual(Outbox.shared.entries(server).first?.readThroughSequence, 5)
         var remaining = card
         remaining.ownerReadThroughSequence = 5
-        session.update(review: .init(items: [remaining]), store: app, savedWork: work, session: 1, connected: true)
-        XCTAssertEqual(session.cards, [remaining], "Only the tapped mark can release the rest of the card")
+        XCTAssertEqual(session.shown, remaining, "The message that this phone never read still waits")
+        let server = LocalStore.server(api.baseURL)
+        XCTAssertEqual(Outbox.shared.entries(server).first?.readThroughSequence, 5)
+        session.update(review: .init(items: [remaining]), store: app, savedWork: work, connected: true)
+        XCTAssertEqual(session.cards, [remaining], "The applied mark changes nothing on the phone")
         delivery.release.signal()
         let deadline = ContinuousClock.now + .seconds(3)
         while stub.bodies.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
@@ -385,7 +394,7 @@ import XCTest
         XCTAssertTrue(saved, "The reply counts at once")
         try await waitForReply(decision, state: .failed, api: api)
         XCTAssertEqual(decision.attempt?.state, .failed)
-        XCTAssertEqual(decision.attempt?.note, "Not sent · Server returned HTTP 422.")
+        XCTAssertEqual(decision.attempt?.note, "Not sent. Unsupported or invalid conversation image")
         XCTAssertEqual(decision.attempt?.message?.content.last?.mediaType, "image/jpeg")
         let preparedPhoto = decision.composer.attachments.first
         let originalID = try XCTUnwrap(decision.attemptID)
@@ -709,7 +718,7 @@ import XCTest
         XCTAssertEqual(chat.composer.attachments.first?.data, "YWJj")
         let sent = await reopened.sendAnswer(api: api)
         XCTAssertTrue(sent)
-        XCTAssertEqual(reopened.foldedAnswer(banner: .offline), "Dark, Blue, Ochre, sample.txt, photo.png · Goes when you’re back online")
+        XCTAssertEqual(reopened.foldedAnswer(banner: .offline), "Dark, Blue, Ochre, sample.txt, photo.png. Goes when you’re back online.")
         let duplicate = await decision.sendAnswer(api: api)
         XCTAssertFalse(duplicate)
         let deadline = ContinuousClock.now + .seconds(5)
@@ -772,7 +781,7 @@ import XCTest
 
         XCTAssertFalse(decision.decline(.init(requestId: "earlier", questions: [colour], canDecline: true), api: api))
         XCTAssertTrue(decision.decline(input, api: api))
-        XCTAssertEqual(decision.foldedAnswer(banner: nil), "Declined · Answered")
+        XCTAssertEqual(decision.foldedAnswer(banner: nil), "Declined. Answered.")
         XCTAssertFalse(decision.decline(input, api: api))
         let deadline = ContinuousClock.now + .seconds(5)
         while ReviewMessageProtocol.state.bodies.isEmpty, ContinuousClock.now < deadline {

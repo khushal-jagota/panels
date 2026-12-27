@@ -1,11 +1,18 @@
-export const WORKER_STATUS_LABEL = 'Worker owned';
-export const USER_REVIEW = 'Needs User review';
+import { reviewerLabel, type PrincipalValue } from '../../shared/identity.ts';
+
+/** The status words on the screens. Agents read `agent_status_words.ts`. */
+export const WORKER_STATUS_LABEL = 'With staff';
+export const USER_REVIEW = 'Needs your review';
 export const MANAGER_REVIEW = 'Needs Manager review';
-export const USER_PERMISSION = 'Needs User permission';
+export const USER_PERMISSION = 'Needs your permission';
+/** The released iPhone app finds a permission request by this exact text. */
+export const PERMISSION_WIRE_LABEL = 'Needs User permission';
+export const PAIRED = 'With you';
+export const BACKLOGGED = 'For later';
 export const IDLE = 'Idle';
-export const ERRORED = 'Errored';
-export const TURN_FAILED = 'Turn failed';
-export const USER_ANSWER = 'Needs User answer';
+export const ERRORED = 'Stuck';
+export const TURN_FAILED = 'That didn’t work';
+export const USER_ANSWER = 'Needs your answer';
 
 /**
  * An approval moves a Ticket one stage, so it ends the Ticket only when the next stage is
@@ -29,19 +36,21 @@ export function approvalWords(ends: boolean) {
 /** Old receipts keep the role labels that were current when the decision was made. */
 export function approvalLabel(
   approval: {
+    method?: string;
     principal?: { kind?: string } | null;
     display_label: string;
   },
   ends: boolean,
 ): string {
-  const { done } = approvalWords(ends);
+  const done =
+    approval.method === 'sent_back' ? 'sent it back' : approvalWords(ends).done.toLowerCase();
   switch (approval.principal?.kind) {
     case 'owner':
-      return `${done} by User`;
+      return `You ${done}`;
     case 'chief':
-      return `${done} by The Boss`;
+      return `The Boss ${done}`;
     case 'manager':
-      return `${done} by Manager`;
+      return `Manager ${done}`;
     default:
       return approval.display_label;
   }
@@ -50,14 +59,6 @@ export function approvalLabel(
 // Older servers and protected decision receipts can still supply the former status name.
 export function isAgentOwnedStatus(status: string | null | undefined): boolean {
   return status === 'agent_owned' || status === 'agent';
-}
-
-export function ticketStatusLabel(status: string, reviewer?: string): string {
-  if (status === 'awaiting_approval' && reviewer)
-    return reviewer === 'owner' ? USER_REVIEW : MANAGER_REVIEW;
-  if (isAgentOwnedStatus(status)) return WORKER_STATUS_LABEL;
-  const text = String(status).replace(/_/g, ' ');
-  return text ? text[0].toUpperCase() + text.slice(1) : '';
 }
 
 export type TicketStatus = 'awaiting_approval' | 'errored' | 'agent_owned' | 'blocked' | 'empty';
@@ -126,9 +127,10 @@ export function ticket_actions(value: Facts, parentSettled: boolean) {
     awaiting_approval: parked && owner,
     awaiting_agent_approval,
     assigned: available && value.stage_ownership === 'user' && !awaiting_agent_approval,
+    review_proposal: parked && owner && !parentSettled,
     review_messages: available && !parentSettled,
     review_requests: active && !parentSettled,
-    deferred_proposal: deferred && owner && value.proposal_field != null,
+    deferred_proposal: deferred && owner && !parentSettled && value.proposal_field != null,
     deferred_messages: deferred && !parentSettled,
   };
 }
@@ -198,29 +200,40 @@ export function decide_ticket_presentation(
   };
 }
 
+/** A review that does not wait for the User. */
+export function staffReviewLabel(holder?: PrincipalValue | null): string {
+  return holder?.kind === 'agent' ? `${reviewerLabel(holder)} review` : MANAGER_REVIEW;
+}
+
+/** The label that the server sends. A screen reads a waiting request with `waitingRequestLabel`. */
 export function currentStageLabel(
   facts: Pick<TicketPresentation, 'group' | 'agent_state'>,
   backlogged: boolean,
   questionKind?: string,
+  holder?: PrincipalValue | null,
 ): string {
-  if (backlogged) return 'Backlogged';
+  if (backlogged) return BACKLOGGED;
   switch (facts.group) {
     case 'awaiting_approval':
       return USER_REVIEW;
     case 'status_awaiting_approval':
-      return MANAGER_REVIEW;
+      return staffReviewLabel(holder);
     case 'awaiting_answer':
-      return questionKind === 'permission' ? USER_PERMISSION : USER_ANSWER;
+      return questionKind === 'permission' ? PERMISSION_WIRE_LABEL : USER_ANSWER;
     case 'blocked':
       return 'Blocked';
     case 'errored':
       return ERRORED;
     case 'assigned':
-      return 'Paired';
+      return PAIRED;
   }
   if (facts.agent_state === 'setting_up') return 'Setting up';
   if (facts.agent_state === 'running_command') return 'Running command';
   return facts.agent_state === 'working' ? 'Working' : IDLE;
+}
+
+export function waitingRequestLabel(sent: string | undefined): string {
+  return sent === PERMISSION_WIRE_LABEL ? USER_PERMISSION : USER_ANSWER;
 }
 
 export function stageMarkerStatus(group: TicketGroup, status: string) {

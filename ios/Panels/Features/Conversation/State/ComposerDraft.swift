@@ -32,7 +32,29 @@ import UniformTypeIdentifiers
     private(set) var persistenceOwner: ConversationOwner?
     private var restoring = false
     private(set) var customDraftID: String?
-    var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.savedName ?? "") }
+    var draftKey: String { customDraftID ?? Self.messageBox(of: persistenceOwner) }
+    private static func messageBox(of owner: ConversationOwner?) -> String { "conversation:" + (owner?.savedName ?? "") }
+    /// Its words and files go below what the message box of `owner` holds. A voice note that is not
+    /// written out yet still needs this draft.
+    func moveToMessageBox(of owner: ConversationOwner) {
+        refreshPendingVoice()
+        guard let server = filesDraft.server, !hasPendingVoice else { return }
+        let box = Self.messageBox(of: owner)
+        if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let text = [store.draft(server: server, id: box) ?? "", draft].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            store.saveDraft(text, server: server, id: box)
+            store.notifyDraftChanged(server: server, id: box, text: text)
+            draft = ""
+        }
+        guard !attachments.isEmpty || !filesInPreparation.isEmpty else { return }
+        let held = (try? store.record(server: server, kind: "attachments", id: box))
+            .flatMap { try? JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
+        do { try store.saveFinishedFile(held + attachments, server: server, id: box) }
+        catch { sendError = "Attachments could not be saved: \(error.localizedDescription)"; return }
+        // A file still in preparation lands in the box too.
+        store.moveFilesInPreparation(from: filesDraft, to: .init(server: server, id: box))
+        attachments = []
+    }
     var voiceDraftID: String? { persistenceAPI == nil ? nil : draftKey }
     var textDraft: LocalStore.FilesDraft { filesDraft }
     /// A returning decision field can still send edits based on the text before dictation.
@@ -220,12 +242,10 @@ import UniformTypeIdentifiers
         kept = prepared.savedFile
         return prepared
     }
-    /// The file belongs to the draft that it was picked for, even if navigation or a reviewer
-    /// change comes first.
+    /// The file goes to the draft that it was picked for, or to the draft that its note moved to.
     private func addFile(_ fileName: String, kind: LocalStore.FilePreparation.Kind, tileOnFailure: Bool = true,
                          prepare: @escaping @MainActor (UUID) async throws -> ConversationSend.Piece) async -> ConversationSend.Piece? {
         if let filesOff { sendError = filesOff; return nil }
-        let origin = filesDraft
         let identity = UUID()
         let store = self.store
         let (results, result) = AsyncThrowingStream<ConversationSend.Piece, Error>.makeStream()
@@ -237,19 +257,19 @@ import UniformTypeIdentifiers
             } catch { result.finish(throwing: error) }
         }
         // Remove ends the wait at once, even if the load itself does not stop.
-        store.beginPreparation(fileName, kind: kind, for: origin, identity: identity) { work.cancel(); result.finish() }
+        store.beginPreparation(fileName, kind: kind, for: filesDraft, identity: identity) { work.cancel(); result.finish() }
         defer { store.endPreparation(identity) }
         do {
             var ready: ConversationSend.Piece?
             for try await piece in results { ready = piece }
             guard let ready, store.isInPreparation(identity) else { return nil }
-            try await finish(ready, preparation: identity, in: origin)
+            try await finish(ready, preparation: identity)
             return store.isInPreparation(identity) ? ready : nil
         } catch {
-            guard store.isInPreparation(identity) else { return nil }
-            if !tileOnFailure, store.currentDraft(origin) == filesDraft { sendError = error.localizedDescription; return nil }
+            guard let draft = store.draftOfPreparation(identity) else { return nil }
+            if !tileOnFailure, draft == filesDraft { sendError = error.localizedDescription; return nil }
             do {
-                try await finish(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription), preparation: identity, in: origin)
+                try await finish(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription), preparation: identity)
             } catch { sendError = "Attachment could not be saved: \(error.localizedDescription)" }
             return nil
         }
@@ -269,9 +289,8 @@ import UniformTypeIdentifiers
         if let unsaved = store.unsavedFiles(of: draft) { return DraftFiles(page: unsaved, saved: nil) }
         return DraftFiles(page: nil, saved: try store.record(server: server, kind: "attachments", id: draft.id)?.payload)
     }
-    private func finish(_ piece: ConversationSend.Piece, preparation identity: UUID, in origin: LocalStore.FilesDraft) async throws {
-        while store.isInPreparation(identity) {
-            let draft = store.currentDraft(origin)
+    private func finish(_ piece: ConversationSend.Piece, preparation identity: UUID) async throws {
+        while let draft = store.draftOfPreparation(identity) {
             let list = try files(of: draft)
             var next = try await list.pieces() + [piece]
             if piece.piece == "image" {
@@ -279,7 +298,7 @@ import UniformTypeIdentifiers
                     alreadyPrepared: preparedAttachments + [piece], in: LocalStore.directory, imageWorkStarted: imageWorkStarted)
             }
             // Another file can arrive, or leave, during this work, and so can this one.
-            guard store.isInPreparation(identity), store.currentDraft(origin) == draft, try files(of: draft) == list else { continue }
+            guard store.draftOfPreparation(identity) == draft, try files(of: draft) == list else { continue }
             if piece.piece == "image", draft == filesDraft { preparedAttachments = next }
             guard let server = draft.server else { attachments = next; return }
             do { try store.saveFinishedFile(next, server: server, id: draft.id) }

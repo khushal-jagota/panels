@@ -31,8 +31,11 @@ async function waitingTicket(server: ServerHandle, projectId: string, title: str
     next_ceiling: 'needs_what_changes',
     next_holder: { kind: 'owner', id: 'owner' },
   });
-  await proposeAsWorker(server, id, 'Proposal body.');
+  await proposeAsWorker(server, id, Array.from({ length: 40 }, (_, line) => `Line ${line}.`).join('\n\n'));
 }
+
+const QUEUE_READ = /resource-body\?key=%2Fapi%2Freview%2Fqueue/;
+const CARD_READ = /resource-body\?key=%2Fapi%2Ftickets%2F[^&]*%2Fworkspace/;
 
 type Shown = { items: number; ready: boolean };
 
@@ -60,10 +63,19 @@ for (const queue of ['empty', 'items'] as const) {
       }
       const context = await newContext();
       await context.addInitScript(RECORD);
+      let cardRead = false;
+      context.on('requestfinished', (request) => { if (CARD_READ.test(request.url())) cardRead = true; });
       const page = await openPage(context, server, '#/usage', 'body');
       page.setDefaultTimeout(WAIT_MS);
       await page.evaluate(() => { (window as unknown as { __shown: Shown[] }).__shown.length = 0; });
       const review = page.locator('a[data-screen="review"]:visible');
+      // Risk: a press waits for the server, though the app already holds the queue and the first card.
+      let answer = () => {};
+      if (queue === 'items') {
+        await expect.poll(() => cardRead).toBe(true);
+        const answered = new Promise<void>((resolve) => { answer = resolve; });
+        for (const read of [CARD_READ, QUEUE_READ]) await context.route(read, async (route) => { await answered; await route.continue(); });
+      }
       await review.click();
       await page.waitForSelector('[data-screen="review"] [data-deck-item]');
       const frames = process.env.FRAMES_DIR ? `${process.env.FRAMES_DIR}/${queue}-${entry.replace(/ /g, '-')}` : null;
@@ -81,7 +93,23 @@ for (const queue of ['empty', 'items'] as const) {
       if (queue === 'items') {
         await captureSuccess(page, 'review-summary-desktop.png');
         await startReviewNew(page);
-        await expect(page.locator('[data-review-ticket-card]')).toBeVisible();
+        await expect(page.locator('[data-review-ticket-card] [data-review-item-type="proposal"]')).toBeVisible();
+        answer();
+
+        // Risk: Review forgets the card, or draws the summary first and moves to the card.
+        await settleAnimations(page);
+        const scroll = page.locator('[data-deck-scroll]');
+        const title = await page.locator('.review-ticket-title').innerText();
+        await scroll.evaluate((node) => { node.scrollTop = 300; });
+        await page.keyboard.press('o');
+        await expect(scroll).toHaveCount(0);
+        await page.evaluate(() => { (window as unknown as { __shown: Shown[] }).__shown.length = 0; });
+        await page.goBack();
+        await expect(page.locator('.review-ticket-title')).toHaveText(title);
+        await expect.poll(() => scroll.evaluate((node) => node.scrollTop)).toBe(300);
+        const returned = await page.evaluate(() => (window as unknown as { __shown: Shown[] }).__shown);
+        expect(Math.max(...returned.map((frame) => frame.items)), 'the card alone on every frame').toBe(1);
+
         await review.click();
         await expect(finalCount.first()).toBeVisible();
       }

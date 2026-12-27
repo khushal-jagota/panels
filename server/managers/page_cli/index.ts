@@ -1,6 +1,7 @@
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, json, send } from '../../cli/http.ts';
 import { read_json_input } from '../../cli/input.ts';
+import { send_page_files } from '../../cli/page_files.ts';
 
 const response = (data: unknown, as_json: boolean): CommandResult =>
   emit(data, as_json, json(data, { ensure_ascii: false, indent: 2 }));
@@ -47,7 +48,20 @@ export async function run_page_command(invocation: Invocation): Promise<CommandR
           },
         );
       }
-      return response(await send(invocation, 'PATCH', target, { json_body: body }), as_json);
+      const { chief, manager_id } = invocation.values;
+      const { files, missing } = await send_page_files(
+        invocation,
+        chief ? { kind: 'chief', id: 'chief' } : { kind: 'manager', id: manager_id },
+        body.page,
+      );
+      const json_body = files ? { ...body, files } : body;
+      const saved = response(await send(invocation, 'PATCH', target, { json_body }), as_json);
+      return missing.length
+        ? {
+            ...saved,
+            stderr: `The HTML shows without these files, because they were not found or are not files of its owner: ${missing.join(', ')}.\n`,
+          }
+        : saved;
     }
     default:
       throw new Error(`No page command handler for ${path}`);

@@ -17,8 +17,8 @@ import Observation
         var words: String {
             switch self {
             case .failed(let words): words
-            case .changed: "Not saved · The saved text is different now."
-            case .removed: "Not saved · This stage was removed."
+            case .changed: "Not saved. The saved text is different now."
+            case .removed: "Not saved. This stage was removed."
             }
         }
     }
@@ -53,7 +53,7 @@ import Observation
 
     static let undoSeconds = 8.0
     static let newName = "New stage"
-    private static let changedElsewhere = "Not saved · This changed somewhere else."
+    private static let changedElsewhere = "Not saved. This changed somewhere else."
     private static let unknown = "The server did not answer. The change can still be saved."
 
     private let home: Home

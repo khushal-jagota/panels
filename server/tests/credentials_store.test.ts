@@ -1,4 +1,13 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -6,185 +15,171 @@ import Fastify from 'fastify';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { registerArea } from '../core/authority/register.ts';
-import { routes } from '../credentials/routes.ts';
+import { routes } from '../connections/keys/routes.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
-import { fixture, fixture_path } from './ticket_fixture.ts';
-import {
-  create_credential_in_transaction,
-  rename_credential,
-  replace_credential_in_transaction,
-} from '../credentials/actions.ts';
-import { DatabaseCredentialResolver, FileCredentialCipher } from '../credentials/store.ts';
-import { read_metadata } from '../credentials/data.ts';
-import {
-  associated_data,
-  encode_secret,
-  validate_encryption_context,
-} from '../credentials/logic/validation.ts';
-import type { CredentialMetadata, CredentialSecret } from '../credentials/contracts.ts';
+import { fixture } from './ticket_fixture.ts';
+import { connection_paths } from '../connections/vault.ts';
+import { SavedKeys } from '../connections/keys/index.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
+import type { CredentialMetadata, CredentialSecret } from '../connections/keys/contracts.ts';
 
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-function key_path(): string {
+function private_folder(): string {
   const root = mkdtempSync(join(tmpdir(), 'panels-credential-key-'));
   roots.push(root);
-  return join(root, 'private', 'key');
+  return root;
 }
-test('Python-produced cipher vectors pin exact associated data and decrypt with a synthetic key', () => {
+interface OldKey {
+  metadata: CredentialMetadata;
+  associated_data_hex: string;
+  nonce_hex: string;
+  ciphertext_hex: string;
+  secret: CredentialSecret;
+}
+// Risk: the update loses a saved key, or deletes the file that an older backup needs. An earlier
+// server produced these encrypted values.
+test('the first start moves each old value, and the old key file stays while a backup needs it', () => {
   const oracle = JSON.parse(
-    readFileSync(join(import.meta.dirname, '../credentials/fixtures/python-cipher.json'), 'utf8'),
-  ) as {
-    key_hex: string;
-    credentials: Array<{
-      metadata: CredentialMetadata;
-      version: number;
-      associated_data_hex: string;
-      canonical_associated_data_hex: string;
-      nonce_hex: string;
-      ciphertext_hex: string;
-      secret: CredentialSecret;
-    }>;
-  };
-  const key = key_path();
-  mkdirSync(dirname(key), { mode: 0o700 });
-  writeFileSync(key, Buffer.from(oracle.key_hex, 'hex'), { mode: 0o600 });
-  const cipher = new FileCredentialCipher(key, true);
-  for (const vector of oracle.credentials) {
-    const context = Buffer.from(vector.associated_data_hex, 'hex');
-    expect(
-      associated_data(vector.metadata).equals(
-        Buffer.from(vector.canonical_associated_data_hex, 'hex'),
-      ),
-    ).toBe(true);
-    validate_encryption_context(vector.metadata, {
-      version: vector.version,
-      associated_data: context,
-    });
-    const recovered = cipher.decrypt(
-      {
-        nonce: Buffer.from(vector.nonce_hex, 'hex'),
-        ciphertext: Buffer.from(vector.ciphertext_hex, 'hex'),
-      },
-      context,
-    );
-    expect(encode_secret(recovered).equals(encode_secret(vector.secret))).toBe(true);
-  }
-});
-
-test('wrong keys and stale revisions leave ciphertext and metadata unchanged', () => {
-  const database = fixture();
-  const key = key_path();
-  const options = { now: 100, key_path: key };
-  const metadata = database.write((tx) =>
-    create_credential_in_transaction(
-      tx,
-      {
-        reference: { scheme: 'local', name: 'saved' },
-        auth_kind: 'bearer',
-        secret: { kind: 'bearer', token: 'synthetic-token' },
-      },
-      options,
+    readFileSync(
+      join(import.meta.dirname, '../connections/keys/fixtures/python-cipher.json'),
+      'utf8',
     ),
-  );
+  ) as { key_hex: string; credentials: OldKey[] };
+  const root = private_folder();
+  const old_file = join(root, 'credential-secrets/key');
+  const config = {
+    db_path: join(root, 'db.sqlite'),
+    old_credential_key_path: old_file,
+    backup_dir: join(root, 'backups'),
+  };
+  const { key } = connection_paths(config.db_path);
+  const database = fixture();
+  const saved_keys = new SavedKeys(database, config, () => 100);
+  const insert = (id: string, { metadata, ...old }: OldKey) =>
+    database.write((tx) => {
+      tx.run('INSERT INTO connection_keys VALUES(?,?,?,NULL,?,1,2)', [
+        id,
+        id,
+        metadata.auth_kind,
+        7,
+      ]);
+      tx.run('INSERT INTO connection_keys_to_move VALUES(?,?,?,?)', [
+        id,
+        Buffer.from(old.associated_data_hex, 'hex'),
+        Buffer.from(old.nonce_hex, 'hex'),
+        Buffer.from(old.ciphertext_hex, 'hex'),
+      ]);
+    });
+  oracle.credentials.forEach((old, index) => insert(`old_${index}`, old));
+  const waiting = () =>
+    database.read((sql) => sql.all('SELECT key_id FROM connection_keys_to_move')).length;
+
+  // Without its file nothing moves and nothing is lost.
+  saved_keys.move_old_values();
+  expect(waiting()).toBe(oracle.credentials.length);
+  // Risk: a new password takes the place of the old one, and the old username is lost with it.
+  saved_keys.replace_value('old_2', { name: 'password', value: 'newer' }, 7);
+  expect(waiting()).toBe(oracle.credentials.length);
+  expect(saved_keys.get('old_2')).toBeNull();
+  mkdirSync(dirname(old_file), { mode: 0o700 });
+  writeFileSync(old_file, Buffer.from(oracle.key_hex, 'hex'), { mode: 0o600 });
+  saved_keys.remove_old_key_files();
+  expect(existsSync(old_file)).toBe(true);
+
+  saved_keys.move_old_values();
+  expect(waiting()).toBe(0);
   expect(statSync(key).mode & 0o777).toBe(0o600);
   expect(statSync(dirname(key)).mode & 0o777).toBe(0o700);
-  const original = database.read((sql) => sql.all('SELECT * FROM credentials'));
-  const originalKey = readFileSync(key);
-  writeFileSync(key, Buffer.alloc(32, 7));
-  expect(() =>
-    database.write((tx) =>
-      replace_credential_in_transaction(
-        tx,
-        metadata.id,
-        { kind: 'bearer', token: 'replacement' },
-        1,
-        options,
-      ),
-    ),
-  ).toThrow('credential could not be decrypted');
-  expect(() =>
-    database.write((tx) =>
-      create_credential_in_transaction(
-        tx,
-        {
-          reference: { scheme: 'local', name: 'second' },
-          auth_kind: 'bearer',
-          secret: { kind: 'bearer', token: 'second' },
-        },
-        options,
-      ),
-    ),
-  ).toThrow('credential could not be decrypted');
-  writeFileSync(key, originalKey);
-  expect(() =>
-    database.write((tx) => rename_credential(tx, metadata.id, 'changed', 2, options)),
-  ).toThrow('credential changed');
-  expect(database.read((sql) => sql.all('SELECT * FROM credentials'))).toEqual(original);
-  expect(database.read((sql) => read_metadata(sql, metadata.id)).revision).toBe(1);
+  oracle.credentials.forEach((old, index) => {
+    const name = `old_${index}`;
+    const { metadata, secret } = saved_keys.resolve({ scheme: 'local', name });
+    const replaced = index === 2;
+    expect(secret).toEqual({ ...old.secret, ...(replaced && { password: 'newer' }) });
+    expect(metadata).toMatchObject({
+      ...{ id: name, created_at: 1 },
+      ...(replaced ? { revision: 8, updated_at: 100 } : { revision: 7, updated_at: 2 }),
+    });
+  });
+
+  const backup = (name: string, table: string) => {
+    mkdirSync(join(config.backup_dir, name), { recursive: true });
+    const saved = new DatabaseSync(join(config.backup_dir, name, 'database.sqlite'));
+    saved.exec(`CREATE TABLE ${table}(id)`);
+    saved.close();
+  };
+  const old_setting = join(root, 'secrets/voice');
+  mkdirSync(dirname(old_setting));
+  writeFileSync(old_setting, 'synthetic');
+  saved_keys.move_in('voice', 'synthetic', old_setting);
+  backup('snapshot-new', 'connection_keys');
+  backup('snapshot-old', 'credentials');
+  saved_keys.remove_old_key_files();
+  expect(existsSync(old_file) && existsSync(old_setting)).toBe(true);
+  writeFileSync(join(config.backup_dir, 'snapshot-old/database.sqlite'), 'damaged');
+  saved_keys.remove_old_key_files();
+  expect(existsSync(old_file)).toBe(true);
+  rmSync(join(config.backup_dir, 'snapshot-old'), { recursive: true });
+  saved_keys.remove_old_key_files();
+  expect(existsSync(dirname(old_file)) || existsSync(old_setting)).toBe(false);
 });
 
-// The provider refuses a pasted key that keeps its trailing spaces or its Bearer prefix.
-test('a saved key loses the spaces and the Bearer prefix that a paste brings', () => {
+// Risks: the provider refuses a pasted key that keeps its trailing spaces or its Bearer prefix. The
+// first write of any kind makes the home think that its logins are lost. A key that the User removed
+// comes back from an old setting.
+test('a saved key loses what a paste brings, and only a real loss counts as one', () => {
   const database = fixture();
-  const key = key_path();
-  const options = { now: 100, key_path: key };
-  const stored = (name: string) =>
-    database.read(
-      (sql) =>
-        new DatabaseCredentialResolver(sql, new FileCredentialCipher(key, true)).resolve({
-          scheme: 'local',
-          name,
-        }).secret,
-    );
-  const bearer = database.write((tx) =>
-    create_credential_in_transaction(
-      tx,
-      {
-        reference: { scheme: 'local', name: 'pasted' },
-        auth_kind: 'bearer',
-        secret: { kind: 'bearer', token: '  Bearer phx_synthetic  ' },
-      },
-      options,
-    ),
-  );
-  expect(stored('pasted')).toEqual({ kind: 'bearer', token: 'phx_synthetic' });
-  database.write((tx) =>
-    replace_credential_in_transaction(
-      tx,
-      bearer.id,
-      { kind: 'bearer', token: 'sk_synthetic \n' },
-      1,
-      options,
-    ),
-  );
-  expect(stored('pasted')).toEqual({ kind: 'bearer', token: 'sk_synthetic' });
-  database.write((tx) =>
-    create_credential_in_transaction(
-      tx,
-      {
-        reference: { scheme: 'local', name: 'header' },
-        auth_kind: 'header',
-        secret: { kind: 'header', header_name: 'X-Api-Key', value: ' Bearer kept ' },
-      },
-      options,
-    ),
-  );
-  expect(stored('header')).toEqual({
+  const db_path = join(private_folder(), 'db.sqlite');
+  const { directory, key } = connection_paths(db_path);
+  const saved_keys = saved_keys_at(database, db_path);
+  // An agent sends a file for a tool before the first key and the first sign-in.
+  const incoming = join(directory, 'incoming');
+  mkdirSync(incoming, { recursive: true });
+  const { id } = saved_keys.save({
+    reference: { scheme: 'local', name: 'pasted' },
+    auth_kind: 'bearer',
+    secret: { kind: 'bearer', token: '  Bearer phx_synthetic  ' },
+  });
+  expect(existsSync(incoming)).toBe(true);
+  expect(saved_keys.get('pasted')).toEqual({ kind: 'bearer', token: 'phx_synthetic' });
+  saved_keys.replace_value(id, { name: 'token', value: 'sk_synthetic \n' }, 1);
+  expect(saved_keys.get('pasted')).toEqual({ kind: 'bearer', token: 'sk_synthetic' });
+  saved_keys.save({
+    reference: { scheme: 'local', name: 'header' },
+    auth_kind: 'header',
+    secret: { kind: 'header', header_name: 'X-Api-Key', value: ' Bearer kept ' },
+  });
+  expect(saved_keys.get('header')).toEqual({
     kind: 'header',
     header_name: 'X-Api-Key',
     value: 'Bearer kept',
   });
+
+  // A setting of only spaces is no key, and a move of it would stop the start of the home.
+  const spaces = { PLAN_TEST_MODE: '1', PLAN_DB_PATH: db_path, PLAN_GROQ_API_KEY: ' ' };
+  expect(loadConfig(undefined, spaces).voice_transcription_api_key).toBeNull();
+  saved_keys.move_in('from a setting', 'old_synthetic', join(directory, 'none'));
+  expect(saved_keys.get('from a setting')).toEqual({ kind: 'bearer', token: 'old_synthetic' });
+  saved_keys.remove(saved_keys.resolve({ scheme: 'local', name: 'from a setting' }).metadata.id);
+  saved_keys.move_in('from a setting', 'old_synthetic', join(directory, 'none'));
+  expect(saved_keys.get('from a setting')).toBeNull();
+
+  // The key file is gone. The next write makes a new one, and the logins that nothing opens go aside.
+  writeFileSync(join(directory, 'connect.sqlite'), 'logins');
+  rmSync(key);
+  expect(saved_keys.get('pasted')).toBeNull();
+  saved_keys.replace_value(id, { name: 'token', value: 'third_synthetic' }, 2);
+  expect(saved_keys.get('pasted')).toEqual({ kind: 'bearer', token: 'third_synthetic' });
+  expect(existsSync(join(directory + '.no-key', 'connect.sqlite'))).toBe(true);
 });
 
 test('private HTTP parsing rejects malformed bytes without secret reflection for the owner and Chief', async () => {
   const database = fixture();
-  const key = key_path();
-  const config = loadConfig(join(dirname(key), 'absent.yaml'), {
-    PLAN_DB_PATH: fixture_path(database),
-    PLAN_CREDENTIAL_KEY_PATH: key,
+  const config = loadConfig(undefined, {
+    PLAN_DB_PATH: join(private_folder(), 'db.sqlite'),
     PLAN_TEST_MODE: '1',
     PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   });

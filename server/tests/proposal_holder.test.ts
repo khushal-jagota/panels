@@ -72,14 +72,17 @@ function review(db: Database): string[] {
       .all<{ id: string }>('SELECT id FROM tickets ORDER BY id')
       .map((row) => data.read_ticket(sql, row.id))
       .filter((t) =>
-        eligibleForOwnerReview({
-          ticket_status: t.ticket_status,
-          is_backlogged: t.is_backlogged,
-          ceiling_holder: { kind: t.ceiling_holder.kind, id: t.ceiling_holder.id },
-          gating_field: gating_field(t.workflow, t.stage),
-          proposal_field: t.pending_proposal?.field ?? null,
-          proposal_created_at: t.pending_proposal?.created_at ?? null,
-        }),
+        eligibleForOwnerReview(
+          {
+            ticket_status: t.ticket_status,
+            is_backlogged: t.is_backlogged,
+            ceiling_holder: { kind: t.ceiling_holder.kind, id: t.ceiling_holder.id },
+            gating_field: gating_field(t.workflow, t.stage),
+            proposal_field: t.pending_proposal?.field ?? null,
+            proposal_created_at: t.pending_proposal?.created_at ?? null,
+          },
+          false,
+        ),
       )
       .map((t) => t.id),
   );
@@ -101,7 +104,7 @@ test('ticket_cannot_hold_or_decide_its_own_ceiling', () => {
     t = park(db, OWNER),
     self = worker(t.id);
   expect(() => accept_at_writer(db, t, self, now)).toThrow(
-    "The Reviewer must be the User or the Ticket's direct supervisor (a Manager or The Boss).",
+    "The Reviewer must be the User, the Ticket's direct supervisor (a Manager or The Boss) or an agent.",
   );
   expect(() =>
     db.read((sql) =>
@@ -241,7 +244,7 @@ test('invalid_holder_edits_refuse_before_or_after_a_manager_move', () => {
     { ceiling_holder: { kind: 'manager' as const, id: joined } },
     { manager_id: joined, ceiling_holder: t.ceiling_holder },
   ]) {
-    expect(() => edit(db, t, e, OWNER, 30)).toThrow('must be the User or');
+    expect(() => edit(db, t, e, OWNER, 30)).toThrow('must be the User, the');
     expect(dump(db)).toEqual(before);
   }
 });
@@ -266,7 +269,7 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
     );
     const before = dump(db);
     expect(() => edit(db, t, { ceiling_holder: stranger }, OWNER, 22)).toThrow(
-      'must be the User or',
+      'must be the User, the',
     );
     expect(dump(db)).toEqual(before);
     // An approval that names no Reviewer cannot keep one who can no longer review the Ticket.
@@ -310,7 +313,7 @@ test('a Worker cannot decide another Ticket or hold a review', () => {
         });
       else if (operation === 'edit') edit(db, target, { ceiling_holder: holder }, OWNER, 30);
       else accept_at_writer(db, target, holder, 30);
-    }).toThrow('must be the User or');
+    }).toThrow('must be the User, the');
     expect(dump(db)).toEqual(before);
   }
 });

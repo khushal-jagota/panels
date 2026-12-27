@@ -1,3 +1,4 @@
+import type { StartAccess } from '../../agent_access/contracts.ts';
 import type { QuotedMessage } from '../../message_delivery/data/moved_messages.ts';
 import type { ToldStages } from '../record/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
@@ -21,6 +22,7 @@ import type { ConversationMessageFiles } from '../message_files.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
 import type { Deferred } from '../../core/deferred.ts';
 import type { SelectionChange } from '../logic/run_choice.ts';
+import type { BroughtPages, Talk } from '../../memory/contracts.ts';
 
 export type ConversationPhase = 'idle' | 'starting' | 'running' | 'ending' | 'draining';
 export interface Message {
@@ -51,6 +53,8 @@ export interface Message {
   /** What the first message of a move quotes, until an agent finished a turn that had it. */
   readonly quoted_messages?: readonly QuotedMessage[];
   readonly told_stages?: ToldStages;
+  /** The memory brought this text with so many pages; carried onto its prompt row. */
+  readonly memory_pages?: number;
   /** The earlier row this message resends; carried onto its prompt row. */
   readonly reconciles_sequence?: number | null;
   readonly notification_reply?: NotificationReplySource;
@@ -116,8 +120,14 @@ export interface ConversationCoreOptions {
   readonly publish_event?: (event: StoredConversationEvent) => void;
   readonly publish_frame?: (conversation_id: string, frame: ConversationLiveTailFrame) => void;
   readonly publish_status_changed?: (conversation_id: string) => void;
+  /** How this agent program starts now. Absent means that it asks. */
+  readonly access_at_start?: (program: string) => StartAccess;
+  /** Can an agent of this program act now without a yes? Absent means no. */
+  readonly acts_without_a_yes?: (program: string) => boolean;
   /** Whether the owner's Dangerous mode is on now. Absent means off. */
   readonly dangerous_mode?: () => boolean;
+  /** What the memory brings for the message that goes now. It reads the talk only if it can. */
+  readonly bring_memories?: (read_talk: () => Talk | null) => Promise<BroughtPages | null>;
   readonly emit_change?: () => void;
   readonly save_attempt?: SaveAttempt;
   readonly require_runtime_ownership?: () => void;

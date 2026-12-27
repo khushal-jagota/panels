@@ -41,7 +41,7 @@
   ];
   const REVIEW: Row[] = [
     { name: "Approve", id: "approve" }, { name: "Send back", id: "sendBack" }, { name: "Choose stage, then reviewer", caps: ["↑↓", "↩"] },
-    { name: "Skip", id: "skip" }, { name: "Open Worker", id: "openTicket" },
+    { name: "Skip", id: "skip" }, { name: "Open task", id: "openTicket" },
     { name: NEW_RETURN_LABEL, id: "reviewNew" }, { name: SKIPPED_RETURN_LABEL, id: "reviewSkipped" },
   ];
 

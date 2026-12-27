@@ -84,6 +84,12 @@ export function ticketAddress(id: string): string {
   return `#/workspace/${id}`;
 }
 
+/** The Panels address of a file that an agent named by its path on disk. */
+export function fileAddressOnDisk(address: string): string | null {
+  const file = DISK_FILE.exec(address);
+  return file ? `/files/${file[1]}` : null;
+}
+
 function bareFileHref(path: string): string | null {
   try {
     const target = targetFromHref(path);
@@ -100,12 +106,12 @@ export function linksThroughPanels(source: string): string {
     if (start === undefined || end === undefined) return;
     if (node.type === "link" || node.type === "image") {
       const url = node.url ?? "";
-      const disk = DISK_FILE.exec(url);
+      const disk = fileAddressOnDisk(url);
       const ticket = TICKET_ADDRESS.exec(url);
       const token = source.slice(start, end);
       const open = token.lastIndexOf("](");
       if ((disk || ticket) && open >= 0 && token.endsWith(")")) {
-        edits.push({ start: start + open + 2, end: end - 1, value: disk ? `/files/${disk[1]}` : ticketAddress(ticket![1]) });
+        edits.push({ start: start + open + 2, end: end - 1, value: disk ?? ticketAddress(ticket![1]) });
       } else if (node.type === "link" && /^file:/i.test(url)) {
         const words = (node.children ?? []).map((child) => child.value ?? "").join("").replace(/`/g, "");
         if (words) edits.push({ start, end, value: "`" + words + "`" });
@@ -113,7 +119,7 @@ export function linksThroughPanels(source: string): string {
       return false;
     }
     if (node.type === "inlineCode" && isTicketId(node.value ?? "") && !ancestors.some((a) => a.type === "link")) {
-      edits.push({ start, end, value: `[${node.value}](${ticketAddress(node.value!)})` });
+      edits.push({ start, end, value: `[\`${node.value}\`](${ticketAddress(node.value!)})` });
       return;
     }
     if (node.type !== "text" || ancestors.some((a) => a.type === "link" || a.type === "linkReference")) return;
@@ -176,10 +182,6 @@ const SHORT_CELL = 16;
 const OPENING = /[(\[“"‘']$/;
 
 export function presentAgentText(root: HTMLElement): void {
-  for (const link of root.querySelectorAll<HTMLAnchorElement>('a[href^="#/workspace/t_"]')) {
-    const id = link.getAttribute("href")!.slice("#/workspace/".length);
-    if (link.textContent === id) link.classList.add("cv-ticket-ref");
-  }
   for (const cell of root.querySelectorAll<HTMLElement>("td, th")) {
     if ((cell.textContent ?? "").trim().length <= SHORT_CELL) cell.classList.add("cv-cell-short");
   }

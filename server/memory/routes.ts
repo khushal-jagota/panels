@@ -1,0 +1,149 @@
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { AreaServices } from '../core/authority/register.ts';
+import { PlannerError } from '../core/contracts.ts';
+import {
+  MAC_SOURCES,
+  NIGHT_INTERVALS,
+  SEARCH_SERVICES,
+  SETUP_STEPS,
+  type MacSource,
+  type SearchKey,
+} from './contracts.ts';
+import type { Memory } from './memory.ts';
+import type { MemoryService } from './service.ts';
+
+const MODEL_SCHEMA = {
+  type: ['object', 'null'],
+  additionalProperties: false,
+  required: ['backend_key', 'model_id'],
+  properties: { backend_key: { type: 'string' }, model_id: { type: ['string', 'null'] } },
+} as const;
+const CHOICES_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    enabled: { type: 'boolean' },
+    only_my_taste: { type: 'boolean' },
+    notes_model: MODEL_SCHEMA,
+    memory_model: MODEL_SCHEMA,
+    days_between_nights: { type: 'integer', enum: [...NIGHT_INTERVALS] },
+    time_zone: { type: 'string', minLength: 1 },
+    brings_at_start: { type: 'boolean' },
+    brings_with_messages: { type: 'boolean' },
+    suggests_claims: { type: 'boolean' },
+    setup_step: { enum: [...SETUP_STEPS, null] },
+    /** Absent keeps the saved key. Null removes it. */
+    search_key: {
+      type: ['object', 'null'],
+      additionalProperties: false,
+      required: ['service', 'key'],
+      properties: {
+        service: { enum: Object.keys(SEARCH_SERVICES) },
+        // A header holds the key, so it has no space and no other line.
+        key: { type: 'string', pattern: '^[!-~]+$' },
+      },
+    },
+  },
+} as const;
+const SOURCE_SCHEMA = {
+  type: 'object',
+  properties: { source: { type: 'string', enum: [...MAC_SOURCES] } },
+} as const;
+/** Null turns the source off. */
+const MACHINE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['machine_id'],
+  properties: { machine_id: { type: ['string', 'null'] } },
+} as const;
+const JUDGE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['claims', 'accepted'],
+  properties: {
+    claims: { type: 'array', items: { type: 'integer' } },
+    accepted: { type: 'boolean' },
+  },
+} as const;
+type ChoicesBody = Parameters<MemoryService['change']>[0] & {
+  readonly search_key?: SearchKey | null;
+};
+
+export function create_memory_routes({
+  front: memory,
+  learning,
+}: Memory): FastifyPluginAsync<AreaServices> {
+  return async (app, services) => {
+    const caller = (request: FastifyRequest) => services.identity(request).principal;
+    // The shared rule already refuses a Worker and a Manager here, but not The Boss.
+    const only_the_user = (request: FastifyRequest) => {
+      const { kind } = caller(request);
+      if (kind !== 'owner')
+        throw new PlannerError('agent_forbidden', 'Only the User can do this', {
+          principal_kind: kind,
+        });
+    };
+    const view = async () => ({ ...(await memory.view()), learning: learning.view() });
+    app.get('/memory', view);
+    app.get('/memory/tokens', async () => ({ tokens: await memory.tokens() }));
+    app.put('/memory', { schema: { body: CHOICES_SCHEMA } }, async (request) => {
+      only_the_user(request);
+      const { search_key, ...choices } = request.body as ChoicesBody;
+      await memory.change(choices, search_key);
+      return view();
+    });
+    app.post('/memory/try-again', async (request) => {
+      only_the_user(request);
+      memory.try_again();
+      learning.try_again();
+      return view();
+    });
+    app.post('/memory/learning/try-again', async (request) => {
+      only_the_user(request);
+      learning.try_again();
+      return view();
+    });
+    app.get('/memory/learning/not-used', async (request) => {
+      only_the_user(request);
+      return { lessons: learning.not_used() };
+    });
+    app.post('/memory/allow-removal', async (request) => {
+      only_the_user(request);
+      learning.allow_removal();
+      return view();
+    });
+    app.get('/memory/claims', async () => ({ claims: memory.claims() }));
+    app.post('/memory/claims/judge', { schema: { body: JUDGE_SCHEMA } }, async (request) => {
+      only_the_user(request);
+      const { claims, accepted } = request.body as { claims: number[]; accepted: boolean };
+      memory.judge(claims, accepted);
+      return { claims: memory.claims() };
+    });
+    app.put(
+      '/memory/mac-sources/:source',
+      { schema: { params: SOURCE_SCHEMA, body: MACHINE_SCHEMA } },
+      async (request) => {
+        only_the_user(request);
+        const { source } = request.params as { source: MacSource };
+        memory.connect(source, (request.body as { machine_id: string | null }).machine_id);
+        return view();
+      },
+    );
+    app.post(
+      '/memory/mac-sources/:source/allow',
+      { schema: { params: SOURCE_SCHEMA } },
+      async (request) => {
+        only_the_user(request);
+        memory.allow((request.params as { source: MacSource }).source);
+        return view();
+      },
+    );
+    app.get('/memory/commands', async (request) => ({
+      commands: await memory.commands(caller(request)),
+    }));
+    app.post('/memory/commands/:name', async (request) => {
+      const { name } = request.params as { name: string };
+      return memory.use(caller(request), name, request.body ?? {});
+    });
+  };
+}

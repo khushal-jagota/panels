@@ -88,6 +88,10 @@ export interface ThisMacSetupView {
   /** The sentence that the person's own panels command stays, or null when there is none. */
   kept_command_note: string | null;
   moved?: true;
+  /** No data arrives, and the download goes on when the line is back. */
+  no_connection?: true;
+  /** This macOS is too old for a home or for agents. The app can still use a home elsewhere. */
+  mac_too_old?: true;
 }
 
 /** What the person gives for a server setup. An empty password means the Mac's own SSH key. */
@@ -144,7 +148,7 @@ export interface PanelsBridge {
   /** Bundled update page only: a picture of the screen behind it, and the Mac app's version. */
   desktopUpdatePage(): Promise<{ backdrop: string | null; version: string }>;
   /** Bundled update page only. The native process owns the offer and confirmed run. */
-  desktopUpdate(action: 'open' | 'ready' | 'status' | 'confirm' | 'retry' | 'dismiss'): Promise<DesktopUpdateView>;
+  desktopUpdate(action: 'open' | 'openFailed' | 'ready' | 'status' | 'confirm' | 'retry' | 'dismiss'): Promise<DesktopUpdateView>;
   /** Native recovery page only: retry the rejected screen copy. */
   retryScreens(): Promise<boolean>;
   /** Setup only: the default local address. Does not connect. */

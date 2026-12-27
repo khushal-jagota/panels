@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
+import { reduceSentMessages, type SentMessage } from "../src/lib/conversation/sentMessages/fate";
+import { TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../src/lib/conversation/sentMessages/display";
 import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
@@ -29,13 +30,25 @@ describe("what a status says", () => {
       detail: rateLimited,
       next: "The provider said the limit resets in 41m. Send a message after that, or choose another model.",
       action: "choose-model",
-      brief: "The model's rate limit was reached. It resets in 41m.",
-      detailOpen: false
+      brief: "The model's rate limit was reached. It resets in 41m."
     });
     expect(turnFailureSentence("codex app-server exited with code 1")).toBe("The turn stopped because the backend process exited.");
+    expect(turnFailureSentence("The Cline account has ended. Run `cline local`.")).toBe("The turn stopped because the account has ended.");
     expect(turnFailureSentence("something nobody has seen")).toBe("The turn stopped because of an error.");
-    expect(turnEndingStatus("failed", "something nobody has seen")?.detailOpen).toBe(true);
     expect(turnEndingStatus("failed", "429 Too Many Requests")?.next).toBe("Send a message once the limit resets, or choose another model.");
+    // The server's sentence for a used-up allowance is shown itself, and its next step is true.
+    const limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.";
+    expect(turnEndingStatus("failed", limit)).toMatchObject({ title: limit, detail: null, action: "wait", next: expect.stringContaining("Another Codex model does not help") });
+    expect(turnFailureSentence(limit)).toBe(limit);
+    const named = limit.replace("Codex is", 'Codex account "Work 2" is');
+    expect(turnEndingStatus("failed", named)).toMatchObject({ title: named, action: "wait", next: expect.stringContaining("Another Codex model does not help") });
+    const chatgpt = "ChatGPT's usage limit is reached. See Settings > Usage in ChatGPT for the reset time and the app limit.";
+    expect(turnEndingStatus("failed", chatgpt)).toMatchObject({ title: chatgpt, detail: null, action: "wait", next: expect.stringContaining("Another ChatGPT model does not help") });
+    expect(turnFailureSentence(`the turn failed: ${chatgpt}`)).toBe(chatgpt);
+    const forModel = "Claude is at its usage limit for this model.";
+    expect(turnEndingStatus("failed", forModel)).toMatchObject({ title: forModel, action: "choose-model" });
+    const spend = "You've hit your monthly spend limit · your weekly limit resets 8pm (UTC)";
+    expect(turnEndingStatus("failed", spend)).toMatchObject({ title: "The turn stopped because of an error.", detail: spend });
     const actions = (sentence: string) => [
       turnEndingStatus("failed", sentence)?.action,
       promptOutcomeStatus({ kind: "prompt_refused", reason: "backend_did_not_start", sentence }).action
@@ -57,7 +70,7 @@ describe("a turn's status line", () => {
   it("a failed turn is one line that opens onto the backend's words, with its next step under it", () => {
     const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", rateLimited)!, role: "alert" } }).body;
     expect(html).toContain('data-conversation-status-tone="error"');
-    expect(html).toMatch(/This turn failed<span aria-hidden="true">( · )<\/span><span data-conversation-status-next="">The model's rate limit was reached\. It resets in 41m<\/span>/);
+    expect(html).toMatch(/This turn failed\. <span data-conversation-status-next="">The model's rate limit was reached\. It resets in 41m<\/span>/);
     expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*data-conversation-status-details/);
     expect(html).not.toMatch(/>Details</);
     expect(html).not.toMatch(/<pre data-conversation-status-detail/);
@@ -68,14 +81,18 @@ describe("a turn's status line", () => {
     expect(missing).toContain("The saved session is missing");
     expect(missing).toMatch(/data-conversation-status-new-conversation[^>]*>If this is the active conversation, use Edit.*without this history\./);
     expect(missing).not.toMatch(/data-conversation-status-choose-model|try again/i);
+    const limited = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.")! } }).body;
+    expect(limited).toContain("Codex is at its usage limit. It resets on 26 December at 14:00 UTC");
+    expect(limited).toMatch(/data-conversation-status-wait[^>]*>Send a message after the limit resets\./);
+    expect(limited).not.toContain("data-conversation-status-choose-model");
     const signedOut = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "401 Unauthorized")! } }).body;
     expect(signedOut).toMatch(/data-conversation-status-sign-in[^>]*>Sign in</);
   });
 
-  it("opens the backend's words at once when they are the only explanation", () => {
+  it("keeps the backend's words closed when they are the only explanation", () => {
     const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "something nobody has seen")! } }).body;
-    expect(html).toMatch(/aria-expanded="true"/);
-    expect(html).toMatch(/<pre data-conversation-status-detail[^>]*>something nobody has seen<\/pre>/);
+    expect(html).toMatch(/aria-expanded="false"/);
+    expect(html).not.toContain("something nobody has seen");
   });
 
   // The spinner follows the server's word that the turn runs, not the rhythm of live frames:
@@ -83,7 +100,7 @@ describe("a turn's status line", () => {
   afterEach(() => vi.useRealTimers());
   it("a running turn with no update for 30 s still turns; a turn that is no longer running draws no spinner", () => {
     vi.useFakeTimers();
-    const props = { onToggle: () => {}, opened: true, status: { kind: "working", clock: "2m 14s" } as const };
+    const props = { onToggle: () => {}, opened: true, lens: "full" as const, status: { kind: "working", clock: "2m 14s" } as const };
     const first = render(ConversationDockRow, { props }).body;
     vi.advanceTimersByTime(30_000);
     const quiet = render(ConversationDockRow, { props }).body;
@@ -105,13 +122,13 @@ describe("a message's system lines", () => {
     expect(bubble).not.toContain("c2-undelivered");
     const line = html.slice(html.indexOf('class="c2-undelivered'));
     expect(line).toContain('role="alert"');
-    expect(line).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The backend did not start<\/span>/);
+    expect(line).toMatch(/Not delivered. The backend did not start<\/span>/);
     // A missing agent has its name and the next step in the line. Another model helps only where
     // the machine has another agent.
     const missing = (refusalCode: "agent_not_installed" | "no_agent_installed") => {
       const row = { ...base, kind: "prompt_refused" as const, reason: "backend_did_not_start" as const, refusalCode,
         sentence: "Codex is not installed on this machine. Install it in Settings, Backends." };
-      expect(draw(row)).toMatch(/ · <\/span>Codex is not installed on this machine\. Install it in Settings, Backends<\/span>/);
+      expect(draw(row)).toMatch(/\. Codex is not installed on this machine\. Install it in Settings, Backends<\/span>/);
       return promptOutcomeStatus(row).action;
     };
     expect(missing("agent_not_installed")).toBe("choose-model");
@@ -127,24 +144,35 @@ describe("a message's system lines", () => {
       fate: { kind: "refused", reason: "The machine is offline", detail: "Waiting for Build host", machineOffline: true } };
     const html = render(UserMessage, { props: { lens: "full", local, conversationId: "c", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
     expect(html).not.toContain("is-failed");
-    expect(html).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The machine is offline/);
+    expect(html).toMatch(/Not delivered. The machine is offline/);
     expect(html).toMatch(/data-conversation-held-send-again="m1"[^>]*>Try again</);
     expect(html).not.toContain("data-conversation-held-stop-drawing");
     expect(html).toContain('title="Waiting for Build host"');
   });
 
-  it("ordinary and steered messages have no status line", () => {
+  // Risk: a steer that changes the model waits, and nothing says why or offers the switch.
+  it("only a waiting steer that changes the model has a line, which names the switch and offers Send now", () => {
+    const actions = { running: () => true, canSteer: () => true, models: () => [], discard: () => undefined, promote: () => undefined, editHeld: () => undefined, canEditHeld: () => true } satisfies TranscriptSendActions;
+    const waiting = (selection_change: { model: string; reasoning_effort: string | null } | null) => {
+      const { messages: [local] } = reduceSentMessages({ messages: [], settledIds: [] }, { kind: "view", conversationId: "c", drawn: new Set(), pending: [], shownInLenses: () => ["full"],
+        held: [{ held_prompt_id: "h", sender_message_id: "m", sender_label: "owner", sent_at_unix_milliseconds: 1, requested_mode: "steer", queue_reason: "run_change", text: "words", selection_change }] });
+      return render(UserMessage, { props: { lens: "full", local, conversationId: "c", ownSenderLabel: "owner" }, context: new Map([[TRANSCRIPT_SEND_ACTIONS, actions]]) }).body.replace(/<!--.*?-->/g, "");
+    };
+    const html = waiting({ model: "claude-opus-5-6", reasoning_effort: "high" });
+    expect(html).toContain("Switches to Claude Opus 5.6 High when this turn ends");
+    expect(html).toMatch(/data-conversation-held-switch[^>]*>Send now to switch</);
+    expect(waiting(null)).not.toContain("data-conversation-held-switch");
+    // Ordinary and steered messages have no status line.
     expect(draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
     expect(draw({ ...base, kind: "prompt", mode: "steer", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
   });
 
-  it("a message from Panels is one item, \"Panels system\" and the message", () => {
+  it("a message from Panels is one closed item, \"Regular Staff system\"", () => {
     const html = draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000, senderLabel: "Panels" });
     expect(html).toContain('data-conversation-message-from="panels"');
     expect(html).toMatch(/cv-item-label[^>]*>Regular Staff system<\/span>/);
-    // The browser fills the Markdown host after mount.
-    expect(html).toMatch(/data-conversation-note[^]*class="markdown-host/);
-    expect(html).not.toContain("aria-expanded");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain("markdown-host");
     expect(html).not.toContain("c2-bubble");
   });
 

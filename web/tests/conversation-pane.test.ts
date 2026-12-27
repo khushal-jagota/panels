@@ -28,8 +28,8 @@ function held(key: string, text: string): SentMessage {
 describe("a waiting ask in the docked conversation", () => {
   it("is the composer at rest, and the dock line gives it the preview's room", () => {
     for (const [props, label] of [
-      [{ ask }, "Needs User permission"],
-      [{ userInput }, "Needs User answer"]
+      [{ ask }, "Needs your permission"],
+      [{ userInput }, "Needs your answer"]
     ] as const) {
       const body = render(PaneWithQueryClient, { props: { ...base, conversationState: "rest", ...props } }).body;
       expect(body).toContain(label);
@@ -66,6 +66,17 @@ describe("a pending key request", () => {
     expect(body.slice(box)).not.toContain("data-credential-request");
     expect(body).toContain("data-conversation-input");
     expect(body).not.toContain("data-conversation-ask-open");
+  });
+});
+
+// Risk: the open Focus conversation says "Working" twice, or Full loses its only clock.
+describe("the dock's working line", () => {
+  it("leaves only the open Focus conversation", () => {
+    const line = (conversationState: "rest" | "opened", lens: "focus" | "full") =>
+      render(PaneWithQueryClient, { props: { ...base, conversationState, lens, running: true } }).body.includes("data-conversation-rest-line");
+    expect(line("rest", "focus")).toBe(true);
+    expect(line("opened", "focus")).toBe(false);
+    expect(line("opened", "full")).toBe(true);
   });
 });
 
@@ -109,7 +120,7 @@ describe("queued messages in the pane", () => {
     const tray = body.slice(stack, body.indexOf("data-conversation-box"));
     expect(tray).toContain("After that, log each 429");
     expect(tray).not.toContain("c2-bubble");
-    expect(tray).not.toContain("Queued ·");
+    expect(tray).not.toContain("Queued,");
     expect(tray).not.toContain("data-conversation-held-more");
   });
 
@@ -122,7 +133,7 @@ describe("queued messages in the pane", () => {
     const { body } = render(PaneWithQueryClient, {
       props: { ...base, conversationState: "opened", running: true, outgoingMessages, onDiscardHeldPrompt: async () => true }
     });
-    expect(body).toContain("Trail · East.png");
+    expect(body).toContain("Trail, East.png");
     expect(body).toContain("West.png");
     expect(body).not.toContain("0 images");
     expect(body).toContain("data-conversation-held-edit");
