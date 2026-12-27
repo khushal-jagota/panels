@@ -16,6 +16,25 @@ import { assert_release_execution } from './process.ts';
 import { validate_app_manifest, validate_app_sha, validate_app_tree } from './identity.ts';
 import { resolved_path } from '../paths.ts';
 import { execve } from './posix.ts';
+import {
+  COMMAND_ENTRYPOINT,
+  STRIPPED_SOURCE_LOADER,
+  write_stripped_source,
+} from './stripped_source.ts';
+
+/** The shell reads the revision, because a Node process only for that costs 40 ms at each command. */
+const READ_APP_SHA = `PLAN_APP_SHA=
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in *'"app_sha":'*)
+    value=\${line#*'"app_sha":'}
+    value=\${value#*\\"}
+    PLAN_APP_SHA=\${value%%\\"*}
+    break;;
+  esac
+done < "$root/manifest.json"
+case "$PLAN_APP_SHA" in *[!0123456789abcdef]*) PLAN_APP_SHA=;; esac
+if [ "\${#PLAN_APP_SHA}" -ne 40 ]; then echo 'Invalid application revision' >&2; exit 1; fi
+`;
 
 export async function validate_public_cli_entrypoint(root: string, input: string): Promise<void> {
   if (!input || isAbsolute(input) || input.split('/').includes('..'))
@@ -58,6 +77,8 @@ export async function write_app_entrypoints(
     darwin_loader_environment +
     '\n';
   assert_release_execution(execution);
+  if (input === COMMAND_ENTRYPOINT) await write_stripped_source(root);
+  assert_release_execution(execution);
   await mkdir(join(root, 'bin'), { recursive: true });
   assert_release_execution(execution);
   await writeFile(
@@ -65,9 +86,11 @@ export async function write_app_entrypoints(
     prefix +
       'export PLAN_APP_ROOT="$root"\n' +
       node_environment +
-      `PLAN_APP_SHA=$(${node} -e 'const m=require(process.argv[1]);if(!/^[0-9a-f]{40}$/.test(m.app_sha))throw Error("Invalid application revision");process.stdout.write(m.app_sha)' "$root/manifest.json")\n` +
+      READ_APP_SHA +
       'export PLAN_APP_SHA\n' +
-      `exec "$root"/${shell_quote(input)} "$@"\n`,
+      (input === COMMAND_ENTRYPOINT
+        ? `exec ${node} --require "$root/${STRIPPED_SOURCE_LOADER}" "$root/${input}" "$@"\n`
+        : `exec "$root"/${shell_quote(input)} "$@"\n`),
   );
   assert_release_execution(execution);
   await writeFile(

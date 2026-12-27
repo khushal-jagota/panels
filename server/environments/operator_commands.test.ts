@@ -315,6 +315,10 @@ test('installed launcher runs nightly backup and applied maintenance on private 
       fileURLToPath(module_url('./release/launcher_main.ts')),
       join(app, 'server/environments/release/launcher_main.ts'),
     );
+    await copyFile(
+      fileURLToPath(module_url('../cli/stripped_source.cjs')),
+      join(app, 'server/cli/stripped_source.cjs'),
+    );
     const revision = 'a'.repeat(40);
     await write_app_entrypoints(
       app,

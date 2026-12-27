@@ -1,5 +1,6 @@
 /** The files of its own Ticket that a proposal links to. */
-import { managed_href, managed_target_path, markdown_hrefs } from '../../../files/catalog/links.ts';
+import { managed_href, managed_target_path } from '../../../files/catalog/managed_href.ts';
+import { markdown_hrefs } from '../../../files/catalog/links.ts';
 import { FILED_FOLDER } from './addresses.ts';
 
 /** The path inside the Ticket folder, or null for any other link and for a copy that Panels keeps. */
