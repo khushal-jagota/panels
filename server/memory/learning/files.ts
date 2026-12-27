@@ -1,4 +1,5 @@
 /** What the User saw of each proposal. Panels clears these files after seven days. */
+import { clean_text } from '../secrets.ts';
 import { readdirSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, extname, join } from 'node:path';
@@ -39,11 +40,16 @@ export async function read_proposal_files(
   const { database, db_path } = context;
   const texts: { path: string; text: string }[] = [];
   const pictures: { name: string; bytes: Uint8Array }[] = [];
+  let changed = false;
   const add = (path: string, read: () => Buffer) => {
     const kind = extname(path).toLowerCase();
     try {
-      if (TEXTS.has(kind)) texts.push({ path, text: read().toString('utf8') });
-      else if (PICTURES.has(kind))
+      if (TEXTS.has(kind)) {
+        const original = read().toString('utf8');
+        const text = clean_text(original);
+        changed ||= text !== original;
+        texts.push({ path: clean_text(path), text });
+      } else if (PICTURES.has(kind))
         pictures.push({ name: `${field}-${basename(path)}`, bytes: read() });
     } catch {
       // The file is gone. An old Ticket has only its text.
@@ -62,7 +68,8 @@ export async function read_proposal_files(
   }
   for (const path of linked_files(ticket_id, text))
     add(path, () => readFileSync(resolveFile(db_path, 'ticket', ticket_id, path, 'artifacts')));
-  if (filed) pictures.push(...(await card_pictures(context, ticket_id, field)));
+  if (filed && !changed && clean_text(filed.text) === filed.text)
+    pictures.push(...(await card_pictures(context, ticket_id, field)));
   return { texts, pictures };
 }
 
