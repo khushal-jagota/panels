@@ -1,3 +1,4 @@
+import { OWNER } from '../core/contracts.ts';
 import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -111,7 +112,7 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
     expect(agents().get('research')).toEqual(['claude', '']);
 
     // The types of a package follow the same rule, also after a third choice.
-    await add_packages(services, ['coding']);
+    await add_packages(services, ['coding'], OWNER);
     expect(agents().get('coder')).toEqual(['opencode', 'other-model']);
     choose_agent(services, 'opencode', 'free-model');
     expect(agents().get('coder')).toEqual(['opencode', 'free-model']);
@@ -119,7 +120,7 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
 
     // The server stopped before the mark, or the page lost the answer. The same Add repairs it.
     save_types_with_chosen_agent(path, []);
-    await add_packages(services, ['coding']);
+    await add_packages(services, ['coding'], OWNER);
     choose_agent(services, 'opencode', 'other-model');
     expect(agents().get('coder')).toEqual(['opencode', 'other-model']);
 

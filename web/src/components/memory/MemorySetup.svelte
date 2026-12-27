@@ -4,7 +4,7 @@
   import { untrack } from "svelte";
   import { askForSignIn } from "../../lib/conversation/signInRequest";
   import { modelDisplayName } from "../../lib/conversation/composer";
-  import { chosenModel, modelIdOf, saveMemory, searchKeyFailure, searchService, setupFailure, setupState, SETUP_STEPS, signedOutAgents,
+  import { chosenModel, modelIdOf, saveMemory, searchKeyFailure, searchService, setupState, SETUP_STEPS, signedOutAgents,
     type MemoryChoices, type MemoryView, type ModelUse, type SearchKey, type SearchServiceId, type SetupStep } from "../../lib/memory/memory";
   import { learnsFrom, WHAT_IT_LEARNS } from "../../lib/memory/sources";
   import { queries } from "../../lib/queryCatalogue";
@@ -146,7 +146,7 @@
         {#snippet buttons()}<Button variant={key.trim() ? "primary" : "secondary"} disabled={saving} onclick={() => void saveKey()}>{key.trim() ? (saving ? "Checking" : "Continue") : "Skip"}</Button>{@render failure()}{/snippet}
       </OfficeStep>
     {:else if setup === "failed"}
-      <OfficeStep name="failed" title="It did not turn on." lead={setupFailure(view.problem)}>
+      <OfficeStep name="failed" title="It did not turn on." lead={view.problem?.setup_text}>
         {#snippet buttons()}<Button variant="primary" disabled={saving} onclick={turnOn}>Try again</Button><Button disabled={saving} onclick={() => change("models")}>Choose other models</Button>{@render failure()}{/snippet}
       </OfficeStep>
     {:else}

@@ -1,7 +1,7 @@
 ---
 description: Answer what waits for you and give new work, away from your desk.
 ---
-Work that needs your answer waits for it, so two hours away from your desk can be two hours in which that work does not move. With Regular Staff on your iPhone, you answer from where you are and the work goes on.
+Answer from where you are, and the work goes on. Regular Staff on your iPhone shows you what waits for you and takes new work, on the train or in a queue.
 
 ## Answer what waits
 
@@ -21,21 +21,19 @@ You can also start from another app. Share a link, photo, video or file, choose 
 
 ## Connect your iPhone
 
-You need iOS 18 or newer. The app is a beta version, which you get through TestFlight, Apple's app for trying betas.
-
-1. Install Tailscale on your iPhone, and sign in with the same account as on the computer where your agents run. Tailscale is a private network between your own devices.
-2. [Get Regular Staff for iPhone on TestFlight](https://testflight.apple.com/join/xggptFBx), and open it.
+1. Install Tailscale on your iPhone, and sign in with the same account as on your Mac or server. Tailscale is a private network between your own devices.
+2. [Get Regular Staff for iPhone on TestFlight](https://testflight.apple.com/join/xggptFBx), and open it. TestFlight is Apple's app for beta versions, and this one runs on iOS 18 or newer.
 3. On your computer, open Regular Staff, go to Settings and choose **Add iPhone**. If your Mac is not ready for [[Your other devices|other devices]] yet, the app takes you through that first.
 4. Scan the code with your iPhone, and confirm the connection.
 
 ## Get notifications
 
-In this version, the iPhone app does not send you notifications. You can get them from the browser version of Regular Staff, added to your Home Screen. [[Notifications]] has the steps.
+Your iPhone can tell you when something needs you. Add the browser version of Regular Staff to your Home Screen, and the notifications come from there. [[Notifications]] has the steps.
 
 Keep both: the app to work in, and the Home Screen version to tell you when to look.
 
-## When the signal is bad
+## Without a signal
 
-Your agents work on your computer, not on your phone. You can close the app or lose the signal, and they go on. The computer must stay on: [[Does my computer have to stay on?|read why]].
+Your agents work on your Mac or [[Does my computer have to stay on?|in the cloud]], not on your phone. You can close the app or lose the signal, and they go on.
 
 Without a connection, you can still read what the app already loaded. Your answers and messages wait on the phone. The app sends them when it is open and can reach your computer again.

@@ -13,6 +13,14 @@ struct ConversationTailWaits {
     }
 }
 
+/// The reader's place in a chat. An iPhone Duo that opens or closes shows the chat in another view,
+/// which starts at the same row.
+@MainActor final class ConversationThreadPlace {
+    weak var reader: AnyObject?
+    var now: (() -> (id: String, top: CGFloat)?)?
+    var left: (id: String, top: CGFloat)?
+}
+
 @MainActor @Observable final class ConversationModel {
     @ObservationIgnored private let outbox: Outbox
     private var store: LocalStore { outbox.store }
@@ -25,12 +33,14 @@ struct ConversationTailWaits {
     }
     var machineLocale: String?
     var machineId: String?
+    @ObservationIgnored let pages = ChatPages()
     var conversationMachineId: String?
     var presentedMachineId: String? { conversationMachineId ?? machineId }
     var conversationID: String? {
         didSet {
             guard oldValue != conversationID else { return }
             credentialDrafts.removeAll()
+            pages.reset()
             restoreLens()
             invalidateReader()
         }
@@ -62,7 +72,9 @@ struct ConversationTailWaits {
             // Restore the question without granting the display live runtime authority.
             retainRequests([saved.status.pendingPermission, saved.status.pendingUserInput].compactMap { $0 })
             if let page = saved.page {
+                foldedTurns = saved.foldedTurns ?? [:]
                 items = page.items; older = page.older
+                openingDue = true
                 loadedLens = lens; loadedConversationID = id; pageProjectionVersion = page.projectionVersion
                 admitHistoryScope(page.scope ?? .init(kind: "timeline", key: nil), keys: Set(items.map(\.key)))
                 retainDisplay(openingAtLatest: true)
@@ -97,7 +109,7 @@ struct ConversationTailWaits {
         heldPrompts = []; pendingMessages = []; seenInQueue = []; machineWaitingReason = nil; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; settledSequences = [:]; newestPageStart = nil
         outgoingAttachments = [:]
-        backendKey = nil; selectedModel = nil; reasoningEffort = nil
+        backendKey = nil; accountID = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
         syncOutbox()
     }
@@ -287,6 +299,7 @@ struct ConversationTailWaits {
         }.value
     }
     private func needsTrim(_ next: [ConversationItem], sizes: [String: (body: ConversationBody, count: Int)]) -> Bool {
+        let next = fold(next).items
         if next.count > ConversationRetention.itemLimit { return true }
         let result = ConversationRetention.retain(next, bodies: expandedBodies, visible: visibleRows,
             oversizedKey: oversizedBodyKey) { [self] key, body in
@@ -297,8 +310,21 @@ struct ConversationTailWaits {
         return result.removedOldest || result.removedNewest
     }
 
+    private func fold(_ next: [ConversationItem]) -> (items: [ConversationItem], held: [String: FoldedTurns]) {
+        lens == .full ? (next, foldedTurns) : FoldedTurns.fold(next, held: foldedTurns, backgroundKey: backgroundTurnKey(lastKnownStatus))
+    }
+    /// A folded turn that home sends again is in the count already.
+    private func isFolded(_ item: ConversationItem) -> Bool {
+        guard item.kind == "turn", let order = item.order, !foldedTurns.isEmpty else { return false }
+        return items.contains { held in
+            guard let first = foldedTurns[held.key]?.first, let last = held.order else { return false }
+            return (first.sequence, first.slot) <= (order.sequence, order.slot) && (order.sequence, order.slot) < (last.sequence, last.slot)
+        }
+    }
+
     private func retainDisplay(openingAtLatest: Bool = false) {
-        let retained = ConversationRetention.retain(items, bodies: expandedBodies, visible: visibleRows, openingAtLatest: openingAtLatest, oversizedKey: oversizedBodyKey) { [self] key, body in
+        let folded = fold(items)
+        let retained = ConversationRetention.retain(folded.items, bodies: expandedBodies, visible: visibleRows, openingAtLatest: openingAtLatest, oversizedKey: oversizedBodyKey) { [self] key, body in
             if let previous = displayByteSizes[key], previous.body == body { return previous.count }
             let count = (try? displayByteEncoder.encode(body).count) ?? 0
             displayByteSizes[key] = (body, count)
@@ -308,7 +334,8 @@ struct ConversationTailWaits {
             deferWindow(items)
             return
         }
-        if retained.removedOldest, let first = retained.items.first?.order, let projection = pageProjectionVersion ?? older?.projectionVersion {
+        foldedTurns = folded.held
+        if retained.removedOldest, let oldest = retained.items.first, let first = foldedTurns[oldest.key]?.first ?? oldest.order, let projection = pageProjectionVersion ?? older?.projectionVersion {
             older = ConversationCursor(projectionVersion: projection, lens: lens.rawValue,
                 scope: .init(kind: "timeline", key: nil), order: first)
         }
@@ -316,6 +343,7 @@ struct ConversationTailWaits {
         items = retained.items; expandedBodies = retained.bodies
         if let key = oversizedBodyKey, retained.bodies[key] == nil { releaseOversizedBody() }
         let keys = Set(items.map(\.key))
+        foldedTurns = foldedTurns.filter { keys.contains($0.key) }
         currentRemoteKeys.formIntersection(keys)
         bodyErrors = bodyErrors.filter { keys.contains($0.key) }
         historyScopes.retain(keys)
@@ -347,10 +375,11 @@ struct ConversationTailWaits {
         let stale = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: status.rest,
             pendingPermission: pendingRequests.first { $0.kind == "permission" },
             pendingUserInput: pendingRequests.first { $0.kind == "user_input" })
-        let saved = ConversationDisplaySnapshot(schema: 1, conversationID: id, lens: lens.rawValue,
-            page: loaded ? ConversationPage(items: items, older: older, projectionVersion: pageProjectionVersion) : savedDisplay(id, api: api)?.page,
-            status: stale)
-        let write = DisplayWrite(snapshot: saved, server: LocalStore.server(api.baseURL), id: displayID(id), generation: readerGeneration)
+        let saved = loaded ? nil : savedDisplay(id, api: api)
+        let next = ConversationDisplaySnapshot(schema: 1, conversationID: id, lens: lens.rawValue,
+            page: loaded ? ConversationPage(items: items, older: older, projectionVersion: pageProjectionVersion) : saved?.page,
+            status: stale, foldedTurns: loaded ? foldedTurns : saved?.foldedTurns)
+        let write = DisplayWrite(snapshot: next, server: LocalStore.server(api.baseURL), id: displayID(id), generation: readerGeneration)
         lastDisplaySave = .now
         if displayEncodingTask != nil { pendingDisplayWrite = write }
         else { encodeDisplay(write) }
@@ -483,6 +512,7 @@ struct ConversationTailWaits {
     func syncOutbox() {
         closeAnsweredCards()
         guard let api = composer.persistenceAPI, let owner = composer.persistenceOwner else { return }
+        pages.readSent(server: LocalStore.server(api.baseURL), conversationID: conversationID, store: store)
         let previous = Dictionary(outgoing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let received = Set(items.compactMap(\.senderMessageId))
         let delivered = Set(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId))
@@ -587,6 +617,7 @@ struct ConversationTailWaits {
     }
 
     var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items); readConnectionAsk() } } }
+    private(set) var foldedTurns: [String: FoldedTurns] = [:] { didSet { if oldValue != foldedTurns { projectionRevision += 1 } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1; readConnectionAsk() } } }
     /// A part of the chat that did not load. A `lost` read never got its answer over the
     /// connection, so it runs again by itself when the live stream returns.
@@ -682,7 +713,9 @@ struct ConversationTailWaits {
 
     /// A saved display never fills it.
     private(set) var lastKnownStatus: ConversationStatus? {
-        didSet { if backgroundTurnKey(oldValue) != backgroundTurnKey(lastKnownStatus) { projectionRevision += 1 } }
+        didSet {
+            if backgroundTurnKey(oldValue) != backgroundTurnKey(lastKnownStatus) || oldValue?.rest.backgroundWork != lastKnownStatus?.rest.backgroundWork { projectionRevision += 1 }
+        }
     }
     func forgetLastKnownStatus() { lastKnownStatus = nil }
 
@@ -690,6 +723,7 @@ struct ConversationTailWaits {
         didSet {
             if status == nil || status?.authority == "current" {
                 lastKnownStatus = status
+                pages.read(status)
                 retainRequests(status?.requests ?? [])
             }
         }
@@ -752,6 +786,8 @@ struct ConversationTailWaits {
     }
     /// The message whose menu asked for a new conversation. The page asks the User first.
     var newConversationFor: String?
+    /// The line about a saved account asks for a new conversation. The page asks the User first.
+    var asksForNewConversation = false
     /// `takesMessage`: a message that cannot go goes back to the box, so there is a draft.
     func resetWarning(takesMessage: Bool = false) -> String {
         var words = ["This ends the current one."]
@@ -780,6 +816,8 @@ struct ConversationTailWaits {
     }
     private var outgoingAttachments: [String: [ConversationSend.Piece]] = [:]
     var backendKey: String?
+    /// The account of this conversation, or the one that a new conversation starts on.
+    var accountID: String?
     var selectedModel: String?
     var reasoningEffort: String?
     // The server holds a message that names a different model until a new turn, so only a real
@@ -787,14 +825,16 @@ struct ConversationTailWaits {
     private var runningModel: String?
     private var runningEffort: String?
     /// The model sheet's Use button. A pick of what already runs keeps the saved ID, or no ID.
-    func choose(_ choice: ModelChoice, on card: TicketBackend) {
-        if card.id != backendKey || !card.keeps(selectedModel, picked: choice.model) { selectedModel = choice.model }
-        backendKey = card.id
+    func choose(_ choice: ModelChoice, on card: TicketBackend, account: String? = nil) {
+        if card.backendKey != backendKey || !card.keeps(selectedModel, picked: choice.model) { selectedModel = choice.model }
+        backendKey = card.backendKey
+        if conversationID == nil { accountID = account }
         reasoningEffort = choice.effort.isEmpty ? nil : choice.effort
     }
     private func configureIntent(_ message: inout ConversationSend) {
         message.mode = effectiveDeliveryMode
         message.backendKey = conversationID == nil ? backendKey : nil
+        message.accountId = conversationID == nil ? accountID : nil
         message.model = conversationID == nil || selectedModel != runningModel ? selectedModel : nil
         let effortChanged = conversationID == nil || reasoningEffort != runningEffort
         message.reasoningEffort = effortChanged ? reasoningEffort : nil
@@ -819,7 +859,9 @@ struct ConversationTailWaits {
         let rows: [ConversationRow]
         let lens: ConversationLens
         let openedTurns: [Int: String]
+        let backgroundWork: ConversationStatus.BackgroundWork?
         let backgroundKey: String?
+        let foldedTurns: [String: FoldedTurns]
     }
     @ObservationIgnored private var projectedLayoutInput: LayoutInput?
     @ObservationIgnored private var projectedLayout = ConversationThreadLayout(rows: [], lens: .focus)
@@ -843,11 +885,13 @@ struct ConversationTailWaits {
         for item in items where item.kind == "turn" {
             if let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
         }
-        let input = LayoutInput(rows: projectedRows, lens: lens, openedTurns: openedTurns, backgroundKey: backgroundTurnKey(lastKnownStatus))
+        let input = LayoutInput(rows: projectedRows, lens: lens, openedTurns: openedTurns, backgroundWork: lastKnownStatus?.rest.backgroundWork,
+                                backgroundKey: backgroundTurnKey(lastKnownStatus), foldedTurns: foldedTurns)
         // The thread compares its rows by their layout, so rows that did not change keep it.
         if input != projectedLayoutInput {
             projectedLayoutInput = input
-            projectedLayout = ConversationThreadLayout(rows: input.rows, lens: input.lens, openedTurns: input.openedTurns, backgroundKey: input.backgroundKey)
+            projectedLayout = ConversationThreadLayout(rows: input.rows, lens: input.lens, openedTurns: input.openedTurns, backgroundWork: input.backgroundWork,
+                                                       backgroundKey: input.backgroundKey, foldedTurns: input.foldedTurns)
         }
         var names: [String: String] = [:], durations: [String: Double] = [:]
         var lastCommand: String?
@@ -887,7 +931,7 @@ struct ConversationTailWaits {
             guard !supersededIDs.contains(item.id) || arrived.contains(item.id) else { return nil }
             let scope = item.historyScope
             if item.kind == "turn" {
-                if lens != .full && item.settled == true && item.ending == "interrupted" { return nil }
+                if lens != .full && item.settled == true && (item.ending == "interrupted" || item.stopped == true) { return nil }
                 if item.settled == true && item.stopped == true && (item.toolCallCount ?? 0) == 0 && (item.foldedMessageCount ?? 0) == 0 { return nil }
                 return ConversationRow(id: item.id, text: "", own: false, note: nil, item: item,
                     presentation: .turn, scopeExpanded: lens == .full || scope.map { expandedScopes.contains($0) } == true,
@@ -921,7 +965,7 @@ struct ConversationTailWaits {
             guard let body else {
                 return item.body?.reference == nil ? nil : ConversationRow(id: item.id, text: "Read message", own: false, note: nil, item: item)
             }
-            guard !body.text.isEmpty || body.content?.contains(where: { $0.piece != "text" }) == true else { return nil }
+            guard !body.shownText.isEmpty || body.content?.contains(where: { $0.piece != "text" }) == true else { return nil }
             let local = outgoing.first { $0.id == item.senderMessageId }
             let note: String?
             var undelivered: Undelivered?
@@ -949,7 +993,7 @@ struct ConversationTailWaits {
             case "ticket_created": presentation = .ticket
             default: presentation = .system
             }
-            return ConversationRow(id: rowID(item.id), text: body.text, own: body.isOwnerPrompt, note: note,
+            return ConversationRow(id: rowID(item.id), text: body.shownText, own: body.isOwnerPrompt, note: note,
                 senderLabel: body.isPrompt && !body.isOwnerPrompt ? body.senderLabel : nil,
                 messageID: undelivered == nil ? nil : local?.id, undelivered: undelivered, saved: local?.saved, item: item, body: body,
                 pieces: body.content ?? [], presentation: presentation,
@@ -968,7 +1012,7 @@ struct ConversationTailWaits {
             if let at = local.firstIndex(where: { $0.id == message.senderMessageId }) { return localRow(local.remove(at: at)) }
             guard message.body.isShownWaiting(in: lens), !received.contains(message.senderMessageId),
                   settledMessageIDs[message.senderMessageId] == nil else { return nil }
-            return ConversationRow(id: message.senderMessageId, text: message.body.text, own: message.body.isOwnerPrompt, note: nil,
+            return ConversationRow(id: message.senderMessageId, text: message.body.shownText, own: message.body.isOwnerPrompt, note: nil,
                 senderLabel: message.body.isOwnerPrompt ? nil : message.body.senderLabel,
                 item: ConversationItem(kind: "row", key: message.senderMessageId, senderMessageId: message.senderMessageId, turnKey: nil,
                     sourceSequence: nil, body: .init(kind: "inline", value: message.body, reference: nil), rowKind: message.body.kind),
@@ -1022,6 +1066,7 @@ struct ConversationTailWaits {
             selectedModel = configuration.model
             reasoningEffort = configuration.reasoningEffort
         }
+        accountID = configuration.accountId
         runningModel = configuration.model
         runningEffort = configuration.reasoningEffort
         supportsSteer = configuration.supportsSteer
@@ -1232,7 +1277,7 @@ struct ConversationTailWaits {
 
     func applyHeldChange(_ result: ConversationHeldChange, senderID: String) {
         if result.discarded == true || result.fate == "suppressed" { leaveQueue(senderID) }
-        if result.discarded == true { setNote(senderID, ConversationItemPresentation.discardedNote) }
+        if result.discarded == true { discardedLater(senderID) }
         else if result.fate == "suppressed", !outgoing.contains(where: { $0.id == senderID }) {
             composer.sendError = ConversationDelivery.suppressedNote(result.reason)
         } else if let fate = result.fate {
@@ -1408,6 +1453,7 @@ struct ConversationTailWaits {
                 for key in admittedKeys {
                     guard let item = upserts[key] else { continue }
                     if let at = next.firstIndex(where: { $0.key == key }) { next[at] = item; continue }
+                    if isFolded(item) { continue }
                     let at = next.firstIndex { other in
                         guard let order = item.order, let otherOrder = other.order else { return false }
                         return (order.sequence, order.slot) < (otherOrder.sequence, otherOrder.slot)
@@ -1511,7 +1557,8 @@ struct ConversationTailWaits {
             windowState = .current
             displayByteSizes.merge(sizes) { _, new in new }
             pageProjectionVersion = snapshot.page.projectionVersion ?? snapshot.page.older?.projectionVersion
-            if !sameWindow { visibleRows = [] }
+            if !sameWindow { visibleRows = []; foldedTurns = [:] }
+            if !sameWindow || openingDue { openingDue = false; openingPagesLeft = Self.pagesAtOnce; openingWindow += 1 }
             if !sameWindow { historyGeneration += 1; releaseOversizedBody(); items = []; expandedBodies = [:]; hasNewerHistory = false; replaceHistoryOnSnapshot = false; loadedConversationID = id; loadedLens = requestedLens; older = snapshot.page.older; liveRow = nil; liveTurnKey = nil }
             settleLiveRow(candidates: snapshot.page.items, output: snapshot.status.liveOutput)
             // A reconnect can resend the whole window during a drag. Only
@@ -1639,7 +1686,7 @@ struct ConversationTailWaits {
                 refusedLater(senderID, note: ConversationDelivery.refusalNote(body?.reason, detail: body?.refusalDetail),
                     savedSessionMissing: body?.savedSessionMissing == true)
             case "prompt_uncertain": uncertainLater(senderID)
-            case "prompt_discarded": setNote(senderID, ConversationItemPresentation.discardedNote)
+            case "prompt_discarded": discardedLater(senderID)
             default: break
             }
         }
@@ -1666,7 +1713,7 @@ struct ConversationTailWaits {
             switch receipt.fate {
             case "prompt_uncertain": uncertainLater(receipt.senderMessageId)
             case "prompt_refused": refusedLater(receipt.senderMessageId, note: "Not delivered")
-            case "prompt_discarded": setNote(receipt.senderMessageId, ConversationItemPresentation.discardedNote)
+            case "prompt_discarded": discardedLater(receipt.senderMessageId)
             default: break
             }
         }
@@ -1687,6 +1734,14 @@ struct ConversationTailWaits {
         let reopened = (try? store.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true
         let marked = savedSessionMissing && (try? store.outgoing.markSavedSessionMissing(server: server, id: senderID, note: note)) == true
         if reopened || marked { syncOutbox() }
+    }
+    private func discardedLater(_ senderID: String) {
+        setNote(senderID, ConversationItemPresentation.discardedNote)
+        guard let api = composer.persistenceAPI else { return }
+        let server = LocalStore.server(api.baseURL)
+        guard (try? store.outgoing.summary(server: server, id: senderID))?.answersPage != nil else { return }
+        try? store.outgoing.reopenPage(server: server, id: senderID)
+        pages.readSent(server: server, conversationID: conversationID, store: store)
     }
     private func uncertainLater(_ senderID: String) {
         guard let api = composer.persistenceAPI, let saved = outgoing.first(where: { $0.id == senderID })?.saved,
@@ -1760,8 +1815,30 @@ struct ConversationTailWaits {
             }
         }
     }
+    // Quiet turns share one line, so a whole page can add nothing to read. A read then goes on, but
+    // only for a few pages, so a chat never reads its whole history by itself.
+    static let pagesAtOnce = 3
+    @ObservationIgnored private var openingPagesLeft = 0
+    @ObservationIgnored private var openingDue = false
+    /// Changes when a chat opens with fresh rows from home.
+    private(set) var openingWindow = 0
+    private var readableRows: Set<String> { Set(threadLayout.shown.lazy.filter { $0.presentation != .turn }.map(\.id)) }
+
     func loadOlder(using service: any ConversationServing) async {
-        guard !loadingOlder, let id = conversationID, let cursor = older else { return }
+        let before = readableRows
+        for _ in 0..<Self.pagesAtOnce {
+            guard await loadOlderPage(using: service), readableRows.isSubset(of: before) else { return }
+        }
+    }
+    /// The pages that a chat reads by itself as it opens.
+    func loadOpening(using service: any ConversationServing) async {
+        while openingPagesLeft > 0, !items.isEmpty, readableRows.isEmpty {
+            openingPagesLeft -= 1
+            guard await loadOlderPage(using: service) else { return }
+        }
+    }
+    private func loadOlderPage(using service: any ConversationServing) async -> Bool {
+        guard !Task.isCancelled, !loadingOlder, let id = conversationID, let cursor = older else { return false }
         let generation = readerGeneration
         let history = historyGeneration
         loadingOlder = true
@@ -1770,10 +1847,10 @@ struct ConversationTailWaits {
             let page = try await service.conversationPage(id, cursor: cursor)
             let sizes = await bodySizes(for: page.items)
             try await waitForRest(generation: generation)
-            guard generation == readerGeneration, history == historyGeneration, cursor.lens == lens.rawValue, id == conversationID else { return }
+            guard generation == readerGeneration, history == historyGeneration, cursor.lens == lens.rawValue, id == conversationID else { return false }
             let keys = Set(items.map(\.key))
             let earlier = page.items.filter { !keys.contains($0.key) }
-            guard hasVisibleItem(in: items) || !needsTrim(earlier + items, sizes: sizes) else { return }
+            guard hasVisibleItem(in: items) || !needsTrim(earlier + items, sizes: sizes) else { return false }
             displayByteSizes.merge(sizes) { _, new in new }
             items.insert(contentsOf: earlier, at: 0)
             older = page.older
@@ -1782,7 +1859,11 @@ struct ConversationTailWaits {
             admitHistoryScope(page.scope ?? cursor.scope, keys: Set(page.items.map(\.key)))
             retainDisplay()
             saveDisplay()
-        } catch { if !Task.isCancelled, generation == readerGeneration, history == historyGeneration { reportReadFailure(error) } }
+            return true
+        } catch {
+            if !Task.isCancelled, generation == readerGeneration, history == historyGeneration { reportReadFailure(error) }
+            return false
+        }
     }
     enum TicketTitle: Equatable { case title(String), deleted }
     private(set) var ticketTitles: [String: TicketTitle] = [:]

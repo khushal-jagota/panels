@@ -15,7 +15,7 @@ export interface ScriptedInstanceControls {
   readonly capabilities: {
     readonly sessions: {
       supportsModelSwitchInSession: boolean;
-      fixesDangerousModeAtStart?: boolean;
+      fixesAccessAtStart?: boolean;
     };
     readonly turns: { supportsActiveSteering: boolean; wakesOnBackgroundCompletion: boolean };
   };

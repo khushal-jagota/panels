@@ -1,5 +1,10 @@
 import { ownerReceipt } from '../core/authority/logic.ts';
-import { require_unanswered, save_page_answers } from '../conversation/message_pages/data.ts';
+import {
+  page_answered_by,
+  require_unanswered,
+  save_page_answers,
+  type AnsweredPage,
+} from '../conversation/message_pages/data.ts';
 import { answer_at_acceptance } from './acceptance.ts';
 import { own_recipient_delivery } from './lifetime.ts';
 import { OwnerSendRefusalReason, type OwnerSendOutcome } from './contracts.ts';
@@ -73,6 +78,12 @@ export function owner_send_outcome(
   const { conversation_id } = row;
   const state = row.state === 'waiting' || row.state === 'sending' ? 'pending' : row.state;
   const text = (value: unknown) => (typeof value === 'string' ? value : null);
+  const answers_page =
+    state === 'refused'
+      ? (answer.answers_page as AnsweredPage | undefined)
+      : state === 'uncertain'
+        ? database.read((sql) => page_answered_by(sql, message_id))
+        : null;
   return {
     message_id,
     conversation_id,
@@ -90,6 +101,7 @@ export function owner_send_outcome(
     ...(state === 'refused' && answer.saved_session_missing === true
       ? { saved_session_missing: true as const }
       : {}),
+    ...(answers_page && { answers_page }),
     ...(database.read((sql) => refusal_has_push(sql, row.message_order, Date.now() / 1000))
       ? { refusal_has_push: true as const }
       : {}),

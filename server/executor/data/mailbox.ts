@@ -8,6 +8,7 @@ import {
  * Row fences do not authenticate an executor. These helpers never own a connection.
  */
 import { randomUUID } from 'node:crypto';
+import { forget_unwritten_frame } from '../../managers/data.ts';
 import { current_manager_id } from '../../managers/id_replacements.ts';
 import { close_settled_worker_setups } from '../../tickets/core/worker_setups.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -139,7 +140,9 @@ function insert(
       command.command_id,
       incarnation,
       // The legacy read_model_list storage bucket also holds non-native mailbox work.
-      child?.operation === 'prepare_steer_files' ? 'read_model_list' : operation(command),
+      child?.operation === 'prepare_steer_files' || child?.operation === 'change_access'
+        ? 'read_model_list'
+        : operation(command),
       child?.child.conversation_id ?? null,
       child?.child.child_id ?? null,
       turn_number,
@@ -160,6 +163,15 @@ function insert(
   link_message_command(tx, command.command_id, operation(command));
   return decode_json(body, 'MailboxCommand');
 }
+/** The machine wrote the skills of a start to its disk, and nothing reads their text from an answered start. */
+const FORGET_SKILL_TEXT =
+  ",command_json=json_replace(command_json,'$.child_command.arguments.canonical_skill_snapshot.sources',json('[]'))";
+function without_skill_text(command: WireValue<'ChildCommand'>): WireValue<'ChildCommand'> {
+  const start = command.arguments;
+  if (start.kind !== 'start') return command;
+  const canonical_skill_snapshot = { ...start.canonical_skill_snapshot, sources: [] };
+  return { ...command, arguments: { ...start, canonical_skill_snapshot } };
+}
 export function insert_child_command(
   tx: TransactionSql,
   command: WireValue<'ChildCommand'>,
@@ -172,7 +184,11 @@ export function insert_child_command(
     require_incarnation_owner(tx, command.arguments.source.executor_incarnation, machine_id);
   const existing = read_command_row(tx, command.command_id);
   if (existing !== null) {
-    if (!equivalent(existing.command.child_command, command))
+    const kept = existing.command.child_command;
+    if (
+      !equivalent(kept, command) &&
+      !(existing.state === 'finished' && equivalent(kept, without_skill_text(command)))
+    )
       throw new ExecutorValidationError('command identity reused with different content');
     return existing.command;
   }
@@ -1024,6 +1040,22 @@ function close_setups_of_settled_starts(
       close_settled_worker_setups(tx, row.conversation_id, Math.floor(now / 1000));
   }
 }
+/** Older machine code ignores the frame and does not name it in its result, so the home keeps it. */
+function forget_written_frames(tx: TransactionSql, settled: MailboxSettlements): void {
+  for (const [{ child_command }, { child_outcome }] of settled) {
+    const start = child_command?.arguments;
+    if (
+      start?.kind !== 'start' ||
+      start.manager_frame === undefined ||
+      child_outcome?.result.manager_frame_written !== true
+    )
+      continue;
+    const identity = new Map(
+      start.resolved_start.role_materials?.identity_environment_variables ?? [],
+    );
+    forget_unwritten_frame(tx, identity.get('PLAN_MANAGER_ID')!, start.manager_frame);
+  }
+}
 export function fetch(
   tx: TransactionSql,
   incarnation: string,
@@ -1329,7 +1361,7 @@ export function record(
       continue;
     }
     tx.run(
-      "UPDATE executor_commands SET state='finished',outcome_json=?,finished_at_ms=? WHERE command_id=?",
+      `UPDATE executor_commands SET state='finished',outcome_json=?,finished_at_ms=?${command?.operation === 'start' ? FORGET_SKILL_TEXT : ''} WHERE command_id=?`,
       [outcome_json(value), now, value.command_id],
     );
     if (command != null && outcome != null)
@@ -1337,6 +1369,7 @@ export function record(
     settled.push([row!.command, value]);
   }
   close_setups_of_settled_starts(tx, settled, now);
+  forget_written_frames(tx, settled);
   return { reply: { recorded, rejected }, settled };
 }
 export function withdraw(

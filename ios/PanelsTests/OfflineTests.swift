@@ -759,6 +759,23 @@ import UserNotifications
         XCTAssertEqual(model.rows.map(\.id), ["waiting", "refused", "unconfirmed"])
         XCTAssertNil(model.rows[2].undelivered)
         XCTAssertNil(Outbox.shared.work(server, id: "unconfirmed"))
+        // The answer of a live page keeps its page when it goes again. A page that has its answer takes no other.
+        let page = AnsweredPage(sequence: 7, place: 0, fields: [.init(name: "Size", values: ["Small"])])
+        for (id, note) in [("again", "Not delivered. The backend did not start"), ("late", "Not sent. This page has its answer already")] {
+            var answer = message(id, .failed, note: note)
+            answer.message?.answersPage = page
+            try Outbox.shared.save(answer, server: server)
+        }
+        model.syncOutbox()
+        func actions(_ id: String) -> [Undelivered.Action]? { model.rows.first { $0.id == id }?.undelivered?.actions }
+        XCTAssertEqual(actions("late"), [.copyMessage, .dismiss])
+        XCTAssertEqual(actions("again"), [.tryAgain, .chooseModel, .copyMessage, .copyError, .dismiss])
+        XCTAssertEqual(model.pages.sent, [:], "A refused answer leaves the page open")
+        await model.retry("again")
+        XCTAssertEqual(model.pages.sent, ["7:0": [.init(name: "Size", values: ["Small"])]])
+        let sent = try XCTUnwrap(Outbox.shared.entries(server).compactMap(\.message).first { $0.answersPage != nil && $0.content.words == "again" })
+        let body = try JSONSerialization.jsonObject(with: ConversationSendBody(sent).data) as? NSDictionary
+        XCTAssertEqual(body?["answers_page"] as? NSDictionary, ["sequence": 7, "place": 0, "fields": [["Size", ["Small"]]]])
     }
 }
 
@@ -1081,6 +1098,29 @@ import UserNotifications
         XCTAssertNil(store.draft(server: isolated, id: "chief"))
         XCTAssertTrue(outbox.entries(isolated).isEmpty)
         XCTAssertNotNil(try store.outgoing.work(server: server, id: "unsent"))
+    }
+
+    /// A person can go back to an address that they left. After an announced move, the new address stays.
+    func testThePersonCanGoBackToAnEarlierAddressButAnOldAddressDoesNotWinOverAMove() throws {
+        let suite = "earlier-address-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let first = URL(string: "https://first.invalid")!, second = URL(string: "https://second.invalid")!, third = URL(string: "https://third.invalid")!
+        func go(to address: URL, _ number: Int) throws {
+            try SettingsServerAddress.select(SavedHome(address: address, location: HomeLocation(address: address, id: "fern", number: number)), in: defaults)
+        }
+        try go(to: first, 5)
+        try go(to: second, 9_007_199_254_740_991)
+        try go(to: first, 5)
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults), first)
+        try go(to: second, 9_007_199_254_740_991)
+        try go(to: first, 5)
+
+        // The first address announces a move.
+        let saved = try XCTUnwrap(SettingsServerAddress.selection(in: defaults))
+        try SettingsServerAddress.confirm(HomeLocation(address: third, id: "fern", number: 6), replacing: saved, in: defaults)
+        XCTAssertThrowsError(try go(to: first, 5))
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults), third)
     }
 
     /// Risk: the User types the saved server in another spelling, and the unsent message stays
@@ -2166,6 +2206,37 @@ import UserNotifications
         try await settle(model)
         XCTAssertTrue(model.composer.attachments.isEmpty)
         XCTAssertNil(model.composer.sendError)
+    }
+
+    /// Risk: the phone shows a page as answered for a day after its answer left the queue.
+    func testAWithdrawnAnswerOpensItsPageAgainFromEitherDevice() async throws {
+        let (model, outbox) = chat()
+        func answer(_ id: String) throws {
+            var work = message(id)
+            work.message?.answersPage = AnsweredPage(sequence: 7, place: 0, fields: [.init(name: "Size", values: ["Small"])])
+            work.state = .sent
+            try store.outgoing.save(work, server: server)
+            model.syncOutbox()
+            XCTAssertEqual(Array(model.pages.sent.keys), ["7:0"])
+        }
+        let removed = try APIClient.decoder().decode(ConversationHeldChange.self, from: Data(#"{"discarded":true}"#.utf8))
+        try answer("here")
+        model.applyHeldChange(removed, senderID: "here")
+        XCTAssertEqual(model.pages.sent, [:])
+
+        try answer("in-chat")
+        OfflineProtocol.state.viewReceipts = ["in-chat": "prompt_discarded"]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.pages.sent, [:])
+
+        try answer("elsewhere")
+        OfflineProtocol.state.ownerOutcomes = ["elsewhere": ["outcome": "pending"]]
+        await outbox.readOpenResults(api: api)
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: "elsewhere")?.answersPage, "7:0", "It still waits in the queue")
+        OfflineProtocol.state.ownerOutcomes = ["elsewhere": ["outcome": "discarded"]]
+        await outbox.readOpenResults(api: api)
+        model.syncOutbox()
+        XCTAssertEqual(model.pages.sent, [:])
     }
 
     /// Risk: a queued message from another device is dropped as out of date, and nothing on the
@@ -3817,9 +3888,9 @@ import UserNotifications
         XCTAssertEqual(store.draft(server: server, id: "leaving-draft"), "Recorded words")
     }
 
-    /// Risk: a silent recording that waited offline must still show "No speech heard. Try again."
-    /// when it finishes later, and must not leak that error onto another draft.
-    func testEmptyTranscriptAfterOfflineWaitShowsNoSpeechSentence() async throws {
+    /// Risk: a silent recording that waited offline must keep its sound for Retry when no
+    /// speech is heard, and must not show that failure on another draft.
+    func testEmptyTranscriptKeepsTheRecordingForRetry() async throws {
         let file = "test-\(UUID()).m4a"
         let url = LocalStore.directory.appendingPathComponent(file)
         try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
@@ -3839,11 +3910,20 @@ import UserNotifications
         OfflineProtocol.state.voiceTranscript = ""
         await outbox.drain(api: api)
         recorder.restore(api: api, draftID: "silent-draft", savedWork: outbox.entries(server, draftID: "silent-draft"))
-        XCTAssertEqual(recorder.phase, .idle)
-        XCTAssertEqual(recorder.error, "No speech heard. Try again.")
+        XCTAssertEqual(recorder.phase, .failed)
+        XCTAssertEqual(recorder.error, "No speech heard")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
 
         recorder.restore(api: api, draftID: "other-draft", savedWork: [])
+        XCTAssertEqual(recorder.phase, .idle)
         XCTAssertNil(recorder.error)
+
+        recorder.restore(api: api, draftID: "silent-draft", savedWork: outbox.entries(server, draftID: "silent-draft"))
+        OfflineProtocol.state.voiceTranscript = "Recorded words"
+        _ = await recorder.transcribe(api: api)
+        for _ in 0..<500 where outbox.work(server, id: "silent-voice")?.state != .sent { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.draft(server: server, id: "silent-draft"), "Recorded words")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 #endif
 }

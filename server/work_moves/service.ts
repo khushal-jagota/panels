@@ -142,7 +142,7 @@ function first_message(database: Database, owner: WorkMoveOwner) {
     (owner.kind === 'ticket'
       ? 'Read your full Ticket record and workflow, including settled stage text, the pending proposal, recap and relevant history. Preserve every approval gate and backlog pause. This message only restores context. Wait for the next authorized Worker step before substantive work. '
       : owner.kind === 'manager'
-        ? 'Read your Manager page, goal, recap and current child Tickets through Regular Staff before you act. Continue only work that the record authorizes. '
+        ? 'Read your Manager page, recap and current child Tickets through Regular Staff before you act. Continue only work that the record authorizes. '
         : 'Read your current page for The Boss, recap and Manager and Ticket records through Regular Staff before you act. Continue only work that the record authorizes. ') +
     '\n\nCanonical record:\n' +
     JSON.stringify(record);

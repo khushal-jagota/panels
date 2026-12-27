@@ -19,7 +19,7 @@ export const oh_my_pi_driver: AgentDriver<null> = {
       isolated_directory_name: 'omp',
       skills: { directory: 'skills', form: 'links' },
     },
-    // The login is in `agent.db`. One key in the keychain encrypts the logins of all folders.
+    // The login is in `agent.db`. For an added account, no key of the keychain encrypts it.
     accounts: 'several',
     launcher_environment_names: ['PLAN_OMP_EXECUTABLE'],
     reserved_environment_prefixes: ['OMP_'],

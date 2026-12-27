@@ -44,7 +44,7 @@ const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const folder = __dirname + '/';
 const plan = () => JSON.parse(readFileSync(folder + 'plan.json', 'utf8'));
 const log = (line) => appendFileSync(folder + 'log', line + '\\n');
-if(process.argv.includes('logout')) process.exit(0);
+if(process.argv.includes('logout') || process.argv.includes('list')) process.exit(0);
 if(process.argv.includes('--version')) { console.log('1.10.0'); process.exit(0); }
 if (process.argv.includes('add') && process.argv[1].endsWith('/hermes')) {
   console.log('https://portal.nousresearch.com/device?user_code=TEST-0000 enter code: TEST-0000');
@@ -99,6 +99,11 @@ if (process.argv.includes('add') && process.argv[1].endsWith('/hermes')) {
       const state = plan();
       if (state.no_session) return log('no session');
       if (state.signed_out) return send({ id, error: { code: -32000, message: 'Authentication required' } });
+      if (process.argv[1].endsWith('/hermes')) return send({ id, result: {
+        sessionId: 's',
+        ...(state.models.length ? { models: { currentModelId: state.models[0], availableModels: state.models.map((modelId) => ({ modelId, name: modelId })) } } : {}),
+        _meta: { hermes: { sessionProvenance: { acpSessionId: 's', currentHermesSessionId: 's' } } },
+      } });
       return send({ id, result: { sessionId: 's', configOptions: session(state.models[0], state.models) } });
     }
     if (method !== 'session/set_config_option') return;
@@ -698,8 +703,16 @@ async function provider_switch(
   } else {
     mkdirSync(home.provider_home, { recursive: true });
     writeFileSync(store, logins);
-    expect(await home.control('sign_out')).toMatchObject({ error: { status: 503 } });
+    expect(await home.control('sign_out')).toMatchObject(
+      kind === 'mastracode' ? { error: { status: 503 } } : { sign_in: null },
+    );
     expect(readFileSync(store, 'utf8')).toBe(logins);
+    if (kind === 'hermes_agent') {
+      // Another provider still gives models after the sign-out of Nous.
+      expect(await read(true)).toMatchObject({ selectable: true, login: { state: 'unknown' } });
+      home.plan({ models: [] });
+      expect(await read(true)).toMatchObject({ selectable: false, login: { state: 'signed_out' } });
+    }
   }
   const outcomes =
     kind === 'pi_coding_agent'

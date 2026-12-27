@@ -3,7 +3,9 @@ import { fixture, now } from '../tests/ticket_fixture.ts';
 import { mark } from '../agent_sign_ins/data.ts';
 import { insert_cloud_computer } from '../cloud/data.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
+import { drivers_json } from '../drivers/http/presentation.ts';
 import {
   account_for_start,
   account_name_to_show,
@@ -34,6 +36,20 @@ test('each program has one default account, and only a program that keeps logins
       expect(() => add(driver_kind, 'Work')).toThrow(/can have one account only\.$/);
   }
   expect(BUILT_IN_MANIFESTS.some(({ manifest }) => manifest.accounts === 'one')).toBe(true);
+  // Risk: "Add account" shows for an agent whose accounts nobody proved to stay apart.
+  const { drivers } = drivers_json(BUILT_IN_DRIVERS);
+  const offered = drivers.filter((driver) => driver.offers_add_account);
+  expect(offered.map((driver) => driver.driver_kind).sort()).toEqual(['claude', 'codex']);
+  expect(offered.every((driver) => driver.several_accounts)).toBe(true);
+  // Risk: a person reads "Signed out" and thinks that the provider ended the login.
+  const proven = drivers.filter((driver) => driver.signs_out && !driver.provider_can_list_login);
+  expect(proven.map((driver) => driver.driver_kind).sort()).toEqual(['claude', 'codex']);
+  // Risk: a sign-out does more than the person read before it.
+  const warned = drivers.filter((driver) => driver.sign_out_warning);
+  expect(warned.map((driver) => [driver.driver_kind, driver.sign_out_warning]).sort()).toEqual([
+    ['codex', 'This can also sign you out of Codex on your other computers.'],
+    ['hermes_agent', 'Running Hermes Agent chats of this account stop.'],
+  ]);
   const shown = (on = ORIGINAL_MAC_MACHINE_ID) =>
     database.read((sql) => account_name_to_show(sql, 'claude', 'claude', on));
   expect(shown()).toBeNull();

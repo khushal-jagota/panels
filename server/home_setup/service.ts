@@ -1,3 +1,4 @@
+import type { Principal } from '../core/contracts.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { AreaServices } from '../core/authority/register.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
@@ -60,11 +61,15 @@ function ready_card(sql: ReadSql, key: string): AgentCard | null {
  * The types of a package get the agent of The Boss where their own is not ready, as all types do.
  * A package that is here already is done, but its types can still miss their mark in the note.
  */
-export async function add_packages(services: AreaServices, ids: readonly string[]): Promise<void> {
+export async function add_packages(
+  services: AreaServices,
+  ids: readonly string[],
+  author: Principal,
+): Promise<void> {
   for (const id of ids) {
     const { package: source, added_manager_id } = await read_package(services, id);
     if (added_manager_id === null)
-      await add_package(services, id).catch(async (error: unknown) => {
+      await add_package(services, id, author).catch(async (error: unknown) => {
         // Another window can be first.
         if ((await read_package(services, id)).added_manager_id === null) throw error;
       });

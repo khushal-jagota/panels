@@ -59,6 +59,10 @@ export interface KeptWorkOptions {
   ) => Promise<readonly string[] | null>;
   readonly git: WorkspaceOptions['git_execution'];
   readonly server: () => MachineServerRecord;
+  /** The other servers of the account to search. Without it, each one that this machine held. */
+  readonly servers?: readonly { readonly root: string }[];
+  /** Unsaved work that the removal of the added accounts found. */
+  readonly in_login_folders?: readonly KeptWorkItem[];
 }
 /** Some agents leave a hidden folder with only their own lock. */
 async function holds_only_locks(folder: string): Promise<boolean> {
@@ -70,6 +74,7 @@ export class KeptWorkSearch {
   private readonly items: KeptWorkItem[] = [];
   constructor(options: KeptWorkOptions) {
     this.options = options;
+    this.items.push(...(options.in_login_folders ?? []));
   }
   private keep(owner_id: string, path: string, reason: string): void {
     this.items.push({ owner_id, path, reason });
@@ -77,7 +82,9 @@ export class KeptWorkSearch {
   async find(signal: AbortSignal): Promise<KeptWork> {
     const { paths, home } = this.options;
     const platform = process.platform === 'darwin' ? 'darwin' : 'linux';
-    const servers = await old_servers({ platform, home, saved_folders: paths.server_folders });
+    const servers =
+      this.options.servers ??
+      (await old_servers({ platform, home, saved_folders: paths.server_folders }));
     const searches: (() => Promise<void>)[] = [];
     const add_tickets = async (root: string, own: boolean) => {
       for (const name of await names_in(root)) {

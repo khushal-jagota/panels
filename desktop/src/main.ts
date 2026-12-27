@@ -44,8 +44,8 @@ import { readMacTailscale } from './mac_tailscale';
 import { readSetupScript } from './server_setup';
 import { ServerSetupRun } from './server_setup_run';
 import { NewServerWatch, SETUP_SCRIPT_URL, terminalCommand } from './server_setup_terminal';
-import { ThisMacQuestion, type KeptQuestion, type OpenQuestion } from './this_mac/question';
-import { canJoinHome, SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_mac/setup';
+import { ThisMacQuestion, type KeptQuestion, type OpenQuestion } from './this_computer/question';
+import { canJoinHome, removeSetupLeftovers, SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_computer/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
 import { homeRequest, movedServer, ownerAnswer, serverIdentity, sharedAddress } from './home_api';
 import { readJson, writeJson } from './stored_json';
@@ -1111,6 +1111,7 @@ const started = app.whenReady().then(async () => {
     return first;
   }, linux ? earlyWindow : undefined);
   startingFirstWindow = false;
+  void removeSetupLeftovers();
   screenInterval = setInterval(() => {
     if (!modal) void screens.check();
     checkConfirmedUpdate();

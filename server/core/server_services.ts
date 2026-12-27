@@ -9,6 +9,10 @@ import type { CloudComputers } from '../cloud/index.ts';
 import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
 import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
+import { Subagents } from '../subagents/index.ts';
+import { create_subagent_routes } from '../subagents/routes.ts';
+import { CommandApprovals } from '../command_approvals/index.ts';
+import { create_command_approval_routes } from '../command_approvals/routes.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
@@ -175,6 +179,15 @@ export class ServerServices {
     (value) => value.settled(),
   );
   readonly cloud_setup = this.resources.service<CloudSetup>('cloud setup', (value) => value.stop());
+  readonly command_approvals = this.resources.service<CommandApprovals>(
+    'command approvals',
+    (value) => value.stop(),
+  );
+  readonly subagents = this.resources.service<Subagents>(
+    'sub-agents',
+    (value) => value.stop(),
+    (value) => value.settled(),
+  );
   readonly app = this.resources.service<FastifyInstance>('HTTP server', (value) => value.close());
   readonly credentials = this.resources.service<CredentialRequestOperations>(
     'credential requests',
@@ -290,8 +303,8 @@ export class ServerServices {
     const publication = new SignalPublicationCoordinator({
       database,
       require_runtime_ownership: this.requireOwnership,
-      published: (tx, conversation_id, attention) =>
-        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention),
+      published: (tx, conversation_id, attention, before) =>
+        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention, before),
     });
     this.publication = publication;
     areas.bindPublication(publication);
@@ -551,8 +564,20 @@ export class ServerServices {
       const setup = new CloudSetup({ database, changes, cards });
       bind_cloud_setup(database, setup);
       this.cloud_setup.own(setup);
+      this.command_approvals.own(
+        new CommandApprovals({
+          database,
+          changes,
+          connections,
+          now: () => context.clock.nowUnix(),
+        }),
+      );
     }
+    if (connections && core)
+      this.subagents.own(new Subagents({ database, changes, core, cards: connections.cards }));
     const cloud_setup = this.cloud_setup.value;
+    const subagents = this.subagents.value;
+    const command_approvals = this.command_approvals.value;
     this.assert_startup_open();
     const testAreas =
       typeof options.testAreas === 'function'
@@ -596,6 +621,10 @@ export class ServerServices {
         ...(cloud_setup
           ? [{ prefix: '/api', routes: create_cloud_setup_routes(cloud_setup) }]
           : []),
+        ...(command_approvals
+          ? [{ prefix: '/api', routes: create_command_approval_routes(command_approvals) }]
+          : []),
+        ...(subagents ? [{ prefix: '/api', routes: create_subagent_routes(subagents) }] : []),
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
@@ -724,6 +753,7 @@ export class ServerServices {
           context.clock,
           integrity_issues,
         );
+        await core.settle_permission_asks_after_restart();
         await core.tell_agents_of_background_tasks_lost_at_restart();
       });
       await run_automatic_recovery(core, context.database);
@@ -823,8 +853,11 @@ export class ServerServices {
         const background_ready = begin_startup_phase('background services');
         await background.start();
         background_ready();
+        this.credentials.value?.start_deliveries();
         this.connections.value?.start_checks();
         this.cloud_setup.value?.start();
+        this.command_approvals.value?.start();
+        this.subagents.value?.start_looking();
         if (this.runs_the_agents()) {
           this.cloud.value?.start();
           this.agent_sign_ins.value?.start_keeping();

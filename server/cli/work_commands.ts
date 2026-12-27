@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { CHIEF_LABEL, reviewerLabel } from '../shared/identity.ts';
 import { agentReviewerChoice } from '../shared/agentReviewer.ts';
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
@@ -11,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { send_proposal_files } from './proposal_files.ts';
+import { is_of_another } from '../files/cli/links.ts';
 import { read_design_files, write_design_files } from './stage_designs.ts';
 import { read_served_file } from '../files/cli/index.ts';
 import { design_address } from '../tickets/logic/proposal_parts/addresses.ts';
@@ -350,6 +352,18 @@ async function card_design(inv: Invocation, data: Body, field: string): Promise<
   );
   const html = card?.design?.html;
   return html ? (await read_served_file(inv, html)).toString('utf8') : null;
+}
+/** The parts and the design of one proposal, with the HTML in place of its file name. */
+async function read_card_file(inv: Invocation, ticket_id: string, file: string) {
+  if (is_of_another(resolve(file), `tickets/${ticket_id}/`))
+    fail_validation(
+      inv,
+      `${file} is in the folder of another agent. Make a card file of your own.`,
+    );
+  const from_file = { ...inv, values: { ...inv.values, input_json: file } };
+  const card = await read_json_input(from_file, 'card file');
+  await read_design_files(from_file, [card], ticket_id);
+  return card;
 }
 const read_design = async (inv: Invocation, sha256: string) =>
   (await read_served_file(inv, design_address(sha256))).toString('utf8');
@@ -723,7 +737,7 @@ async function list_managers(inv: Invocation): Promise<CommandResult> {
   if (!page.complete) output.push(...paging_lines(page));
   return raw(output.join('\n') + '\n');
 }
-const MANAGER_PARTS = ['goal', 'recap'];
+const MANAGER_PARTS = ['recap'];
 async function manager_show(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
   const positional = [v.manager_id, ...(v.part_names ?? [])].filter(
@@ -773,10 +787,7 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
     page_edit: `panels page edit --manager ${id}`,
   });
   header.tickets = need_counts_display(response_field(inv, data, 'ticket_needs'));
-  const parts: RecordParts = new Map([
-    ['goal', part(data.goal)],
-    ['recap', part(data.recap)],
-  ]);
+  const parts: RecordParts = new Map([['recap', part(data.recap)]]);
   return emit_record(inv, header, parts, positional);
 }
 async function review(inv: Invocation): Promise<CommandResult> {
@@ -960,6 +971,59 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           data.message_id,
         ),
       );
+    case 'subagent start': {
+      const account_id =
+        v.account == null
+          ? null
+          : await account_id_for(
+              inv,
+              v.backend,
+              v.account,
+              (await send(inv, 'GET', '/api/subagents')).machine_id,
+            );
+      data = await send(inv, 'POST', '/api/subagents', {
+        json_body: {
+          program: v.backend,
+          model: v.model ?? null,
+          reasoning_effort: v.reasoning_effort ?? null,
+          account_id,
+          title: v.title,
+          task: await read_text(inv, { inline: 'message', label: 'task' }),
+        },
+      });
+      return emit(
+        data,
+        as_json,
+        `${data.name} works now as ${data.subagent_id}. You get its report as a message, so you can go on or end your turn.`,
+      );
+    }
+    case 'subagent message':
+      data = await send(inv, 'POST', `/api/subagents/${quote(v.subagent_id)}/message`, {
+        json_body: { text: await read_text(inv, { inline: 'message', label: 'message' }) },
+      });
+      return emit(data, as_json, 'Your message is on its way. You get its report as a message.');
+    case 'subagent stop':
+      data = await send(inv, 'POST', `/api/subagents/${quote(v.subagent_id)}/stop`);
+      return emit(data, as_json, `${data.subagent_id} stopped. A new message lets it go on.`);
+    case 'subagent list':
+      data = await send(inv, 'GET', '/api/subagents');
+      return emit(
+        data,
+        as_json,
+        data.subagents.length
+          ? data.subagents
+              .map(
+                (one: Body) =>
+                  `${one.subagent_id} · ${scalar(one.name)} · ${one.works ? 'works' : 'does not work now'}`,
+              )
+              .concat(
+                data.older_left_out
+                  ? `${data.older_left_out} older ones are left out. You can still use the ID of each one.`
+                  : [],
+              )
+              .join('\n')
+          : 'You have no sub-agent of Regular Staff.',
+      );
     case 'wait-for-checks':
       data = await send(inv, 'POST', '/api/github/check-waits', { json_body: { url: v.url } });
       return emit(
@@ -1039,7 +1103,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
                         ? 'Manager'
                         : agent.kind === 'reviewer'
                           ? 'Reviewer'
-                          : 'unknown',
+                          : agent.kind === 'subagent'
+                            ? 'Sub-agent'
+                            : 'unknown',
                     agent.title ?? agent.id ?? 'unknown',
                   ]),
               agent.machine_name ?? agent.machine_id ?? 'unknown',
@@ -1384,9 +1450,16 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket propose': {
       const tid = own_ticket(inv);
       const body = await read_text(inv, { inline: 'message', label: 'proposal' });
-      const { missing = [], ...filed } = await send_proposal_files(inv, tid, body!);
+      const card = v.card == null ? null : await read_card_file(inv, tid, v.card);
+      const { missing = [], ...filed } = await send_proposal_files(
+        inv,
+        tid,
+        body!,
+        card?.structure,
+      );
       const json_body: Record<string, unknown> = {
         ...filed,
+        ...(card && { card }),
         // Always sent: a request without it comes from a CLI that cannot name a note.
         read_note: v.read_note ?? null,
       };
@@ -1606,7 +1679,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'manager create': {
       const body: Body = {
         title: v.title,
-        goal: v.goal_file != null ? await read_named_file(inv, v.goal_file) : '',
+        frame: v.frame_file != null ? await read_named_file(inv, v.frame_file) : '',
       };
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'manager create needs --backend and --model together, or neither');
@@ -1631,7 +1704,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       if (v.project_id != null) body.project_id = v.project_id;
       data = await send(inv, 'POST', '/api/managers', { json_body: body });
       let human = `Created manager ${scalar(data.id)}.`;
-      if (data.startup == null) human += ' Idle (no goal).';
+      if (data.startup == null) human += ' Idle (no frame).';
       else {
         const startup = data.startup;
         const fate = startup.fate;
@@ -1644,7 +1717,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           human += `\nThe manager is saved. Inspect: panels manager show ${scalar(data.id)}`;
           human += ['uncertain', 'failed'].includes(fate)
             ? '\nCheck its conversation before any resend. Do not create it again.'
-            : `\nRetry on this manager: panels send-message --manager ${scalar(data.id)} --message "<goal>"`;
+            : `\nRetry on this manager: panels send-message --manager ${scalar(data.id)} --message "Start now."`;
         }
       }
       return emit(data, as_json, human);
@@ -1730,17 +1803,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             : ''),
       );
     case 'manager archive':
-      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, {
-        json_body: drop_none({ tickets_to: v.tickets_to }),
-      });
-      return emit(
-        data,
-        as_json,
-        `${scalar(v.manager_id)} archived` +
-          (data.moved_ticket_ids.length
-            ? `. ${plural(data.moved_ticket_ids.length, 'open Ticket', 'open Tickets')} moved to ${scalar(v.tickets_to)}`
-            : ''),
-      );
+      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, { json_body: {} });
+      return emit(data, as_json, `${scalar(v.manager_id)} and its Workers archived`);
     case 'manager restore':
       data = await send(inv, 'POST', `/api/managers/${v.manager_id}/restore`);
       return emit(data, as_json, `${scalar(v.manager_id)} active`);

@@ -1,7 +1,14 @@
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
+import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
+import { profile_arguments, write_allowed_command_rules } from './access.ts';
+import { READ_ONLY_NAMES } from '../../../agent_access/program_settings.ts';
+import { plain_command } from './asks.ts';
 import { JsonNumber } from '../../../core/http/numeric_json.ts';
 import { decode_notification } from './protocol.ts';
 import { ASK_WITHDRAWAL_TIMEOUT_SECONDS } from './adapter_configuration.ts';
@@ -39,6 +46,8 @@ async function setup(
     worker?: boolean;
     notice?: B.SessionNotice;
     before_thread?: (methods: string[]) => Promise<void>;
+    asks_first_in?: string;
+    older_codex?: boolean;
   } = {},
 ) {
   let handler!: CodexServerMessageHandler;
@@ -49,7 +58,7 @@ async function setup(
   const client: CodexClient = {
     is_alive: true,
     end_reason: null,
-    async start() {},
+    start: vi.fn(async () => {}),
     async stop() {},
     async request(method, params) {
       calls.push([method, params]);
@@ -57,7 +66,13 @@ async function setup(
         await handler.on_notification('thread/started', {
           thread: { id: 'thread', parentThreadId: null },
         });
-        return { thread: { id: 'thread', ephemeral: false }, model: 'server-choice' };
+        const { permissions } = params as { permissions?: string };
+        return {
+          thread: { id: 'thread', ephemeral: false },
+          model: 'server-choice',
+          activePermissionProfile:
+            permissions && !started.older_codex ? { id: permissions, extends: ':workspace' } : null,
+        };
       }
       if (method === 'skills/list') return { data: [] };
       if (method === 'plugin/installed') return { marketplaces: [] };
@@ -87,7 +102,9 @@ async function setup(
     backend_key: parse_backend_instance_id('codex'),
     model: started.model ?? 'test-model',
     reasoning_effort: started.reasoning_effort === undefined ? 'low' : started.reasoning_effort,
-    workspace_folder: '/tmp',
+    workspace_folder: started.asks_first_in ?? '/tmp',
+    asks_first: started.asks_first_in !== undefined,
+    mode: 'approve_for_me',
     access: ConversationAccess.full,
     role_materials: started.worker
       ? {
@@ -205,6 +222,103 @@ test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', asy
     await state.child.stop();
     await input.close();
   }
+});
+
+test('Codex starts in its sandbox and asks in plain words, or does not start if it cannot ask first', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'codex-asks-first-'));
+  const [, profile] = profile_arguments();
+  for (const name of READ_ONLY_NAMES) expect(profile).toContain(`"${name}"="read"`);
+  await expect(
+    setup(undefined, undefined, { asks_first_in: folder, older_codex: true }),
+  ).rejects.toThrow('This version of Codex cannot work in a mode that asks');
+  // Its folder of rules is a link.
+  await mkdir(join(folder, 'agent/.codex'), { recursive: true });
+  await mkdir(join(folder, 'other'));
+  await symlink(join(folder, 'other'), join(folder, 'agent/.codex/rules'));
+  await expect(write_allowed_command_rules(join(folder, 'agent'))).rejects.toThrow('is a link');
+  expect(await readdir(join(folder, 'other'))).toEqual([]);
+  // The sandbox of a stopped command left the first one. The second one is of a person.
+  await writeFile(join(folder, '.claude'), '', { mode: 0o444 });
+  await writeFile(join(folder, 'opencode.json'), '');
+  const state = await setup(undefined, undefined, { asks_first_in: folder });
+  try {
+    expect(state.client.start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        argv: [
+          '/never/run/codex',
+          'app-server',
+          '-c',
+          `projects={${JSON.stringify(folder)}={trust_level="trusted"}}`,
+          ...profile_arguments(),
+        ],
+      }),
+    );
+    const rules = await readFile(join(folder, '.codex/rules/panels.rules'), 'utf8');
+    expect(rules).toContain('prefix_rule(pattern=["panels","ticket","show"], decision="allow")\n');
+    expect(rules.match(/^prefix_rule/gm)).toHaveLength(ALLOWED_PANELS_COMMANDS.length);
+    expect(state.calls.find(([method]) => method === 'thread/start')![1]).toMatchObject({
+      approvalPolicy: 'on-request',
+      approvalsReviewer: 'auto_review',
+      permissions: 'asks_first',
+    });
+    const writing = state.prompt();
+    await Promise.resolve();
+    state.reply(1, { turn: { id: 'native', status: 'inProgress' } });
+    await writing;
+    expect(state.calls.find(([method]) => method === 'turn/start')![1]).toMatchObject({
+      approvalPolicy: 'on-request',
+      approvalsReviewer: 'auto_review',
+      permissions: 'asks_first',
+    });
+    const ask = (params: object) =>
+      state.handler.on_server_request('item/commandExecution/requestApproval', 1, {
+        threadId: 'thread',
+        turnId: 'native',
+        itemId: 'item',
+        ...params,
+      } as never);
+    await ask({ command: "/bin/bash -lc 'git push origin main'", reason: 'Publish the branch.' });
+    await ask({ command: 'curl', networkApprovalContext: { host: 'example.com' } });
+    const changes = [
+      { path: '/elsewhere/a', kind: { type: 'add' } },
+      { path: '/elsewhere/b', kind: { type: 'update', move_path: '/elsewhere/c' } },
+    ];
+    const item = { type: 'fileChange', id: 'files', changes, status: 'inProgress' };
+    const step = { threadId: 'thread', turnId: 'native', item };
+    await state.handler.on_notification('item/started', decode_notification('item/started', step)!);
+    await state.handler.on_server_request('item/fileChange/requestApproval', 2, {
+      ...{ threadId: 'thread', turnId: 'native', itemId: 'files' },
+      ...{ reason: null, grantRoot: null },
+    });
+    const asks = state.report.mock.calls.flatMap(([, event]) =>
+      event instanceof B.PermissionAskRaised ? [event.ask] : [],
+    );
+    expect(asks).toMatchObject([
+      { title: 'Run a command', detail: 'git push origin main', reason: 'Publish the branch.' },
+      { title: 'Use the internet', detail: 'example.com' },
+      {
+        title: 'Change files',
+        detail: 'add /elsewhere/a\nupdate /elsewhere/b and move it to /elsewhere/c',
+      },
+    ]);
+    await state.child.stop();
+    const left = (await readdir(folder)).sort();
+    expect(left).toEqual(['.codex', 'agent', 'opencode.json', 'other']);
+  } finally {
+    await state.child.stop();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('the question for a command shows what the agent wrote', () => {
+  for (const [given, shown] of [
+    [`/bin/bash -lc "echo \\"hi\\" '\\$HOME'"`, `echo "hi" '$HOME'`],
+    [`bash -c 'it'"'"'s'`, `it's`],
+    // More than one word after the shell is not one command, so a person reads all of it.
+    [`bash -c 'echo a' b`, `bash -c 'echo a' b`],
+    ['git status', 'git status'],
+  ] as const)
+    expect(plain_command(given), given).toBe(shown);
 });
 
 async function thread_starts_with_its_effort(cursor: string | null, method: string) {

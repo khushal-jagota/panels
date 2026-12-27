@@ -208,3 +208,6 @@ export function file_type(filename: string): { mime: string; precompressed: bool
   }
   return { mime: types[extension.toLowerCase()] ?? 'application/octet-stream', precompressed };
 }
+/** A player loads each address of a playlist by itself. */
+export const is_playlist = (filename: string): boolean =>
+  /mpegurl/i.test(file_type(filename).mime) || /\.m3u8?$/i.test(filename);

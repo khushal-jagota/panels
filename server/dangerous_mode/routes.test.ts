@@ -42,9 +42,9 @@ async function host() {
   config.trusted_ingress_allowed_login = 'owner@example.test';
   config.trusted_ingress_canonical_origin = 'https://panels.example';
   installMiddleware(app, config);
-  const settle = vi.fn(async () => {});
+  const settle = vi.fn(async () => ({}));
   const conversationSystem = {
-    settle_permission_asks_for_dangerous_mode: settle,
+    apply_program_access: settle,
   } as unknown as ConversationSystem;
   registerArea(
     app,

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { CHIEF, PlannerError } from '../core/contracts.ts';
+import type { Principal } from '../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { SentPiece } from '../conversation/http.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
@@ -116,7 +117,7 @@ export function answer_proposal_message(
   database: Database,
   message_id: string,
   body: Record<string, unknown>,
-  options: { now: number; database_parent: string },
+  options: { now: number; database_parent: string; author: Principal },
 ): { message_id: string; saved: boolean } {
   const { answer, change = null } = body;
   if (typeof answer !== 'string' || !answer.trim())

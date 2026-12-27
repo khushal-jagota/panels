@@ -53,6 +53,8 @@ export interface RemoteChildCommands {
   prepare_steer_files?(
     command: WireTypes['ChildCommand'],
   ): Promise<WireTypes['CommandOutcome'] | null>;
+  takes_agent_access(): boolean;
+  change_access(command: WireTypes['ChildCommand']): Promise<WireTypes['CommandOutcome'] | null>;
   /** A machine that fetched a steer and gave no answer in time can still answer later. */
   deliver_steer(
     command: WireTypes['ChildCommand'],
@@ -120,7 +122,9 @@ const REPLACED_MESSAGE = 'The machine process that owned this agent was replaced
 /** Says when the machine must bring a moved Ticket's files or a moved home before the start. */
 type TicketFilesSupplier = (
   start: ResolvedConversationStart,
-) => ReturnType<typeof moved_files_request> | ReturnType<typeof awaited_home_request>;
+) =>
+  | ReturnType<typeof moved_files_request>
+  | (ReturnType<typeof awaited_home_request> & { manager_frame?: string });
 export class MachineRemoteChild implements BackendChild {
   readonly reference: ChildReference;
   readonly event_sink: BackendEventSink | null;
@@ -470,6 +474,24 @@ export class MachineRemoteChild implements BackendChild {
         ? outcome.result.process_session_identity
         : undefined;
     return 'unconfirmed';
+  }
+  async change_access({ asks_first = false, mode }: backend.ChangedAccess): Promise<void> {
+    if (!this.commands.takes_agent_access()) {
+      if (asks_first)
+        throw new Error(
+          'This machine must finish its update before its agents can take this mode.',
+        );
+      return;
+    }
+    const outcome = await this.commands.change_access(
+      this.command({ kind: 'change_access', asks_first, ...(mode === undefined ? {} : { mode }) }),
+    );
+    if (outcome === null) throw new Error('The machine did not confirm the new access in time.');
+    raise_for(outcome);
+  }
+  saved_start() {
+    const saved = this.commands.start_command(this.reference)?.arguments;
+    return saved?.kind === 'start' ? saved.resolved_start : null;
   }
   private async save_answer(answer: WireTypes['DurableAnswer']): Promise<AnswerFate> {
     const arguments_: ChildCommandArguments & { kind: ChildOperation } =

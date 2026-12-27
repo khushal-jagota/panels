@@ -28,14 +28,20 @@ export function tool_label(service: string, tool: string): string {
 
 /** The web and the iPhone app both show these words as they are. */
 export function card_words(
-  body: Pick<ConnectionCardRowBody, 'card' | 'state'>,
+  body: Pick<ConnectionCardRowBody, 'card' | 'state' | 'subagent'>,
 ): ConnectionCardWords {
   const { card } = body;
   const request =
     card.type === 'action'
       ? request_words(card.input, card.tool === null)
       : { about: null, recipients: null };
-  return { ...own_words(body), ...request };
+  const words = own_words(body);
+  const asker = body.subagent && `The sub-agent “${body.subagent.name}” asks.`;
+  return {
+    ...words,
+    ...(asker && { line: [asker, words.line].filter(Boolean).join(' ') }),
+    ...request,
+  };
 }
 function own_words({
   card,
@@ -57,6 +63,59 @@ function own_words({
             : state === 'declined'
               ? 'You declined the setup'
               : 'The setup did not happen.',
+    };
+  if (card.type === 'command') {
+    const what = card.runs === 'command' ? 'command' : 'script';
+    const keys = card.secret_names.join(', ');
+    const uses = card.accounts.map(
+      ({ service_name, account_name }) =>
+        `It uses ${service_name}${account_name ? ` with ${account_name}` : ''}.`,
+    );
+    const parts = uses.length ? `${what} or an account` : what;
+    return {
+      title: `Let Regular Staff run the ${what} “${card.name}”`,
+      line: [
+        card.place,
+        `If the ${parts} changes, it asks again.`,
+        card.counts_later && 'A yes also counts in later Tickets of this agent.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      detail: ['It runs with full access.', keys && `Its saved keys: ${keys}.`, ...uses]
+        .filter(Boolean)
+        .join(' '),
+      settled:
+        state === 'pending'
+          ? null
+          : state === 'declined'
+            ? `You said no. The ${what} does not run.`
+            : state === 'allowed_by_program_mode' || state === 'allowed_by_dangerous_mode'
+              ? [
+                  state === 'allowed_by_program_mode'
+                    ? 'Allowed, because the agent program does not ask.'
+                    : 'Allowed while Dangerous mode is on.',
+                  ...card.accounts.map(({ service_name }) => `${service_name} still asks.`),
+                ].join(' ')
+              : state === 'canceled'
+                ? `Canceled. The ${what} did not run.`
+                : `${what === 'command' ? 'Command' : 'Script'} allowed.`,
+    };
+  }
+  if (card.type === 'subagent_ask')
+    return {
+      title: card.title,
+      line: card.reason,
+      detail: card.detail,
+      settled:
+        state === 'pending'
+          ? null
+          : state === 'declined'
+            ? 'You said no.'
+            : state === 'allowed_once'
+              ? 'Allowed once.'
+              : state === 'allowed_by_dangerous_mode'
+                ? 'Allowed while Dangerous mode is on.'
+                : 'Canceled. The sub-agent does not wait for this now.',
     };
   const who = card.account_name ?? card.service_name;
   if (card.type === 'sign_in')

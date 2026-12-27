@@ -122,6 +122,7 @@
     if (ended?.newVersion) return "The Worker filed a new version. It is below.";
     if (errorCode(detail.error) === "not_found") return "This task was deleted.";
     if (!healthyDetail) return "This no longer waits for you.";
+    if (healthyDetail.manager_archived_at != null) return "This task was archived with its Manager.";
     if (healthyDetail.is_backlogged) return "This task was saved for later.";
     // A move to another Reviewer gives the same proposal a new ID.
     const reviewer = healthyDetail.pending_proposal?.field === field ? healthyDetail.stage_reviewers?.[healthyDetail.stage] : null;

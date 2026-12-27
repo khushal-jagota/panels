@@ -14,8 +14,8 @@ Self-improving staff keeps what you said, and passes it on.
 1. **You work as usual.** You tell a Worker to put the result first.
 2. **It takes a note.** When the [[Tickets|Ticket]] is Done, a small AI model reads it once and writes down what you want, with your exact words. It does the same once a day for your talks with [[The Boss]] and your [[Managers]]. It learns from your words, and not from what agents say.
 3. **It writes guidance.** From the notes, a second model writes short guidance for each kind of work, such as "Start with the result. Keep it short."
-4. **You read it first.** The guidance goes to the Workers only after your yes. You can change it.
-5. **The next Worker starts with it.** It knows from the first moment that you want the result first. It can still get this wrong, but you are no longer the only one who remembers.
+4. **You read the first one.** The first guidance for each kind of work goes to the Workers after your yes. Later it keeps getting better by itself. In Settings, you can change a text, lock it, or go back to an older version. After you go back, the next new text waits for your yes.
+5. **The next Worker starts with it.** It knows from the first moment that you want the result first.
 
 You can also turn on some of your accounts, so that your staff learns your people, promises and plans. It only reads them.
 
@@ -23,7 +23,7 @@ You can also turn on some of your accounts, so that your staff learns your peopl
 
 - **What:** its notes, your words, the conversation and proposals of the finished Tickets, and what it reads from the accounts that you turn on.
 - **Where:** on your home computer, and in its [[Backups|backups]].
-- **Who can look it up:** all your agents. This is not limited to the guidance that you approved.
+- **Who can look it up:** all your agents, wherever they work.
 - **What goes to your AI company:** what your agents read to write the notes and the guidance, and what they look up.
 - **What goes to a search service:** nothing, unless you add a search key. With a key, the text of the memory also goes to the service that you chose.
 - **Turning it off deletes nothing.** The learning and the lookups stop, and what it has stays. If you turn off one account, what it learned from it stays too.
@@ -36,7 +36,7 @@ Open Settings, **Self-improving staff**, or press the card in the sidebar. Then 
 
 | Choice | What you decide |
 | --- | --- |
-| What it learns | **Your taste and your work**: what you like, and how you want each job done. **Only your taste**: what you like, and nothing about jobs. |
+| What it learns | **Your taste and your work**: what you like, and how you want each job done. **Only your taste**: what you like. It makes no lessons about jobs, and still keeps notes of finished work. |
 | Two models | One takes the notes, and one keeps the memory. Each comes from an agent that you have. |
 | Your accounts | Which ones it reads. You can skip this. |
 | A search key | Without one, your staff searches by exact words. With one, it also finds things that mean the same. You can skip this. |

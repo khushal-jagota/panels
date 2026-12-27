@@ -345,7 +345,7 @@ test('a changed ZIP or stale TestFlight reading keeps the release in draft', asy
   }
 });
 
-test('staging runs fast suites and only the main release path schedules installed upgrades', async () => {
+test('staging runs fast suites, and only the main release path takes a Mac for each merge', async () => {
   async function workflow(name: string) {
     return parse(
       await readFile(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'),
@@ -365,7 +365,8 @@ test('staging runs fast suites and only the main release path schedules installe
     'linux-upgrade',
     'mac-upgrade',
     'mac-join',
-    'first-install',
+    'first-install-linux',
+    'first-install-mac',
     'machine-compatibility-linux',
     'machine-compatibility-darwin',
     'web-suite',
@@ -374,7 +375,7 @@ test('staging runs fast suites and only the main release path schedules installe
   expect(release.jobs['release-gate'].needs).toEqual(expect.arrayContaining(choices));
   for (const job of choices) {
     expect(release.jobs[job].needs).toContain('inventory');
-    expect(release.jobs[job].if).toContain(`'${job.replace(/-(linux|darwin)$/, '')}'`);
+    expect(release.jobs[job].if).toContain(`'${job.replace(/-(linux|darwin|mac)$/, '')}'`);
   }
   // Each half must start without the other system's package.
   expect(release.jobs['machine-compatibility-linux'].needs).toEqual([
@@ -382,7 +383,23 @@ test('staging runs fast suites and only the main release path schedules installe
     'linux-executor',
   ]);
   expect(release.jobs['machine-compatibility-darwin'].needs).toEqual(['inventory', 'mac']);
+  expect(release.jobs['first-install-linux'].needs).toEqual([
+    'inventory',
+    'linux',
+    'linux-executor',
+  ]);
+  expect(release.jobs['first-install-mac'].needs).toEqual(['inventory', 'mac']);
   expect(release.jobs.receipt.needs).toEqual(['select', 'sign']);
   expect(release.jobs.inventory.if).toContain("github.event_name != 'push'");
   expect(staging.jobs['mac-upgrade']).toBeUndefined();
+  // GitHub has few free Macs, and a release waits for the same ones.
+  const desktop = await workflow('desktop');
+  const nightly = await workflow('desktop-staging');
+  expect(desktop.on.push.branches).toEqual(['main']);
+  expect(nightly.on.push.paths).toEqual([
+    'desktop/**',
+    '.github/workflows/desktop.yml',
+    '.github/workflows/desktop-staging.yml',
+  ]);
+  expect(desktop.jobs.publish.needs).toEqual(['app-checks', 'signed-mac-app']);
 });

@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { desktopRelease, newestDesktopRelease } from './logic';
 import type { DesktopRelease } from './contracts';
-import { REPOSITORY, REPOSITORY_API } from '../this_mac/release';
+import { REPOSITORY, REPOSITORY_API } from '../this_computer/release';
 
 
 export async function updateFeed(signal?: AbortSignal): Promise<string> {

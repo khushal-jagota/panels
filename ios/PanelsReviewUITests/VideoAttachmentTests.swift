@@ -85,8 +85,8 @@ final class VideoAttachmentTests: XCTestCase {
         XCTAssertEqual((landed["sends"] as? [[String: Any]])?.count, 1)
         let thread = app.collectionViews["conversation-thread"]
         await fulfillment(of: [
-            expectation(for: ready, evaluatedWith: thread.buttons["conversation-image"]),
-            expectation(for: ready, evaluatedWith: thread.buttons["conversation-video"])
+            expectation(for: ready, evaluatedWith: thread.buttons["picture"]),
+            expectation(for: ready, evaluatedWith: thread.buttons["picture-film"])
         ], timeout: 10)
         capture("photo-and-video-delivered")
     }

@@ -1,6 +1,7 @@
 /** The files of its own Ticket that a proposal links to. */
-import { managed_href, managed_target_path, markdown_hrefs } from '../../../files/catalog/links.ts';
-import { FILED_FOLDER } from './addresses.ts';
+import { managed_href, managed_target_path } from '../../../files/catalog/managed_href.ts';
+import { markdown_hrefs } from '../../../files/catalog/links.ts';
+import { FILED_FOLDER, filed_address } from './addresses.ts';
 
 /** The path inside the Ticket folder, or null for any other link and for a copy that Panels keeps. */
 function own_file(ticket_id: string, reference: string): string | null {
@@ -50,4 +51,22 @@ export function move_links(
     const place = /#\/preview\b/.test(target) ? '' : (/[?#].*$/.exec(target)?.[0] ?? '');
     return groups[at]! + in_markdown + place;
   });
+}
+
+/** The text without its links to these files. A link keeps its words. A form that Markdown cannot
+ *  drop, such as a bare address, gets one that opens nothing. */
+export function drop_links(ticket_id: string, text: string, paths: readonly string[]): string {
+  if (!paths.length) return text;
+  const nothing = 'no-copy';
+  return move_links(
+    ticket_id,
+    text,
+    new Map(paths.map((path) => [path, filed_address(ticket_id, nothing, path)])),
+  ).replace(
+    new RegExp(
+      String.raw`!?\[([^\[\]]*)\]\([ \t]*<?/files/tickets/${ticket_id}/${FILED_FOLDER}/${nothing}/[^)]*\)`,
+      'g',
+    ),
+    '$1',
+  );
 }

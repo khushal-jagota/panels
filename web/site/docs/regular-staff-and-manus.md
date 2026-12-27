@@ -1,56 +1,40 @@
 ---
-description: Manus makes the thing for you. Regular Staff runs your own agents on your project, and stops where you choose.
+description: Get a staff that stays with your project after the first version, and learns how you like it.
 ---
-Manus makes the thing for you, in its own service. Regular Staff runs your own agents on your own project, and each job stops at the steps that you chose.
+Regular Staff stays with your project. Agents build a thing, look after it, see what goes wrong and make it better, and a Manager learns how you like things on the way.
 
-## Two ways to get work done
+It is easy now to have a website made. The work starts the day after: a reader finds a mistake, the newsletter needs a text, and something breaks on a phone. That is what a staff is for.
 
-[Manus](https://manus.im/) is a service that makes finished things, such as websites, slides and videos. Its own agent does the work, in its cloud or [on your computer](https://manus.im/docs/features/desktop) with its app, Manus Studio. Its credits pay for the work.
+## A newsletter that keeps going
 
-Regular Staff is a free app that runs agents such as Claude Code and Codex on your computer, with the AI plan that you already have.
+You want readers of your website to sign up for a newsletter. You add the [[Packages|Coding package]] and tell the [[Managers|Manager]] of your website.
 
-## Where Manus is better
+1. A [[Workers|Worker]] plans a box that opens over the page. You want it at the end of each article, so you send the plan back. Nothing is built yet.
+2. The Worker builds it. The Manager signs up as a test, sees that nothing says "it worked", and sends the box back.
+3. You see the finished box, and approve it.
 
-Choose Manus if you want something made, with little to set up:
+The box is ready, and the job goes on:
 
-- **Nothing to install.** In its cloud version, the work goes on while your computer is off.
-- **A website from one description.** It can [build the site, host it and publish it](https://manus.im/docs/website-builder/getting-started), and you can click a part of the page to change it.
-- **More than code.** It has ready tools for [slides](https://manus.im/docs/features/slides) and [video](https://manus.im/docs/features/video-editor).
-- **More devices.** It has [apps](https://manus.im/download) for iPhone, Android and Windows. Our [[iPhone|iPhone app]] is a beta, we have no Android app, and from Windows you [[Can I use it on Windows?|use Regular Staff in a browser]].
-- **A yes before it acts.** On your computer, you can set it to [ask you before it acts](https://manus.im/docs/features/desktop).
+4. Each Monday, the Manager [[Schedules|starts the next newsletter]]. One agent writes it, and another one checks each fact and each link.
+5. You read it before it goes out. You say "shorter, and the offer first" one time. The Manager writes that down, and next Monday it is shorter, with the offer first.
+6. After some weeks, you only look at the ones that you want to see.
 
-## You choose who says yes at each step
+You had one idea. It became something that runs. [[How Regular Staff becomes more autonomous without you losing control]] shows how you get there.
 
-Say you want readers of your website to sign up for your newsletter. In Manus, you ask for the box in a task. Manus Studio can [work on the website in a folder on your computer](https://manus.im/docs/website-builder/build-locally). Manus can show you a plan that you change before it builds. You watch a preview, and ask for more changes until it is right.
+## Many projects, one calm place
 
-In Regular Staff, each job has [[Stages|steps]], and for each step you choose who says yes: you, a [[Managers|Manager]] or nobody.
+Your website, your mail and your next event can each have a Manager, and they work at the same time. What needs you from all of them comes one card at a time in [[Review]].
 
-For the same box, you add the [[Packages|Coding package]], which gives you a Manager: an agent that looks after your website. You write to it:
+Your staff works on your Mac, on a server in the cloud, or [[Cloud computers|on a cloud computer for one task]]. It uses the AI plan that you have, with agents such as Claude Code and Codex. You [[Connections|connect each account one time]], and choose there what must ask you first.
 
-> Add a box where readers can sign up for my newsletter. Show me the plan, and show me the finished change before you merge it.
+## Who Manus is for
 
-1. The Manager starts a [[Workers|Worker]] that has this one job.
-2. The Worker reads your code and brings you a plan. The box opens over the page. That is a fair guess, but you want it at the end of each article, so you send the plan back. Nothing is built yet.
-3. The new plan puts the box at the end of each article. You approve it.
-4. The Worker builds the box, checks it and shows you the result. You send it back with one note: "After a person signs up, nothing tells them that it worked."
-5. The Worker adds a short thank-you message and shows you the result again. You approve it.
-6. The change goes into your code, and the Worker is done.
+[Manus](https://manus.im/) is a service that makes finished things, such as [websites](https://manus.im/docs/website-builder/getting-started), [slides](https://manus.im/docs/features/slides) and [videos](https://manus.im/docs/features/video-editor). Its own agent does the work, in its cloud or [on your computer](https://manus.im/docs/features/desktop), and credits pay for it.
 
-With ten jobs like this, the Manager checks the steps that you left to it, and can send work back. You see the steps that you kept, from all your jobs, in one list, [[Review]]. That is **More agents. Less to watch.**
+**Choose Manus** if you want one thing made from one description, such as a deck or a video.
 
-Manus has something close: a [main task](https://manus.im/docs/features/parallel-tasks) can read the results of other tasks and send them changes. In Regular Staff, you also say who judges each step.
+**Choose Regular Staff** if the thing must live and get better. The app is free.
 
-## Which one to choose
-
-| | Manus | Regular Staff |
-| --- | --- | --- |
-| **Good for** | Having the thing made for you | Judging each change at the steps that you chose |
-| **Who does the work** | The Manus agent | Agents such as Claude Code and Codex |
-| **Where it runs** | Its cloud, or your computer | Your Mac or your Linux server |
-| **What you pay** | A free plan, or [paid plans](https://help.manus.im/en/articles/11711111-what-is-the-current-membership-pricing-for-manus) with more credits. With [your own API key](https://manus.im/docs/models/manus-flex) (beta), your provider bills the model | Nothing for the app. You pay your AI company |
-
-Choose Manus to get a site, a deck or a video made for you. Choose Regular Staff to hand out jobs and judge each one. You [[Install it|install it]] on a Mac with Apple silicon or a Linux server, and that computer [[Does my computer have to stay on?|stays on]] while the agents work.
-
-You can use both: Manus for your decks, and Regular Staff for your project.
+You can use both: have the deck made in Manus, and leave the project to your staff. [[Install it]] and begin with the part that you always put off.
 
 _Checked on 25 December 2026. What we say about Manus comes from its [website](https://manus.im/) and its [docs](https://manus.im/docs). It changes often, so check there for what is new._

@@ -39,15 +39,14 @@ File names use lowercase letters, digits and hyphens. A file name, and the name 
   "line": "Plans a trip, day by day.",
   "how_it_works": "Finds the route, plans each day around one main thing and tells you what to book first.",
   "responsible_for": "The dates, the route and every booking.",
-  "goal": "What the new Manager is for.",
   "questions": ["Where do you want to go, and when?"],
   "instructions": [{ "title": "How I plan", "path": "rules/planning.md" }],
   "ticket_types": [{ "line": "Takes a trip from an idea to a full plan.", "path": "types/trip.json" }]
 }
 \`\`\`
 
-- \`title\` has at most ${TEXT_LIMITS.title} characters, and \`line\` has at most ${TEXT_LIMITS.line}. They stand on the card. \`goal\` has no limit.
-- \`how_it_works\` and \`responsible_for\` are one sentence each, with at most ${TEXT_LIMITS.how_it_works} characters.
+- \`title\` has at most ${TEXT_LIMITS.title} characters, and \`line\` has at most ${TEXT_LIMITS.line}. They stand on the card.
+- \`how_it_works\` and \`responsible_for\` are one sentence each. They also tell the new Manager what it is for. Each has at most ${TEXT_LIMITS.how_it_works} characters.
 - Each instruction needs a title of at most ${TEXT_LIMITS.instruction_title} characters.
 - A package has at most ${PACKAGE_MAX_TICKET_TYPES} Worker types. Each one needs a line of at most ${TEXT_LIMITS.ticket_type_line} characters. The \`label\` in its file has at most ${TEXT_LIMITS.ticket_type_label}.
 - Each stage and each list of items can have up to ${PACKAGE_MAX_PARTS} proposal parts. A layout can have up to ${PACKAGE_MAX_PARTS} entries and name up to ${PACKAGE_MAX_PARTS} parts, including those in folds and columns.

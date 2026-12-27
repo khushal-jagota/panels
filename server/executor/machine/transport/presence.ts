@@ -1,6 +1,7 @@
 /** Local presence and the independently scheduled lease to the VPS. */
 import type { SimulatorClones } from '../simulators/clones.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { Dirent } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -48,27 +49,25 @@ const WORKSPACE_STATES_READ_INTERVAL_SECONDS = 60;
  * folder, the folders of other machines' Tickets hold only served files. The server answers for
  * them once their Ticket ends. A folder that holds exactly `logs` is left out: cleanup keeps it
  * whatever its state says (`only logs remain` in ticket_workspaces/filesystem/retirement.ts), so
- * asking the home about it costs bytes and decides nothing. The list is read from disk on every
- * pass, so a folder that gains any file is listed again.
+ * asking the home about it costs bytes and decides nothing.
  */
 async function local_workspace_ticket_ids(root: string): Promise<string[]> {
-  let names: string[];
+  let names: Dirent[];
   try {
     const status = await lstat(root);
     if (!status.isDirectory() || status.isSymbolicLink()) return [];
-    names = await readdir(root);
+    names = await readdir(root, { withFileTypes: true });
   } catch (error) {
     if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return [];
     throw error;
   }
   const owners = new Set<string>();
   const pattern = new RegExp(`^(${TICKET_ID_PATTERN})(?:-|$)`);
-  for (const name of names) {
+  for (const entry of names) {
+    const { name } = entry;
     const match = pattern.exec(name);
-    if (!match) continue;
+    if (!match || !entry.isDirectory()) continue;
     try {
-      const status = await lstat(join(root, name));
-      if (!status.isDirectory() || status.isSymbolicLink()) continue;
       // The same exact test as the cleanup: one entry, named logs. A folder that cannot be
       // read stays listed, as cleanup decides about it folder by folder.
       const entries = await readdir(join(root, name)).catch((error: NodeJS.ErrnoException) => {
@@ -168,6 +167,8 @@ export interface MachineLeaseOptions {
   };
   readonly can_sleep: () => boolean;
   readonly deleted_manager_folders: { cleanup(signal: AbortSignal): Promise<void> };
+  readonly removed_accounts?: { cleanup(signal: AbortSignal): Promise<void> };
+  readonly deleted_chat_folders?: { cleanup(signal: AbortSignal): Promise<void> };
   readonly updates: { offer(update: MacUpdateCheck): void };
   /** Each accepted lease hands its server move notice, or null, to the move runner. */
   readonly server_move?: { notice(notice: ServerMoveNotice | null): void };
@@ -213,6 +214,8 @@ export class MachineLeaseLoop {
   /** The home's last answer for the listed folders, kept for one read interval. */
   private workspace_states:
     { ids: string; states: WorkspaceState[]; at_vps_ms: number; read_at: number } | undefined;
+  private folder_list:
+    { version: string | null; read_at: number; ids: readonly string[] } | undefined;
   private closed = false;
   constructor(options: MachineLeaseOptions) {
     this.options = options;
@@ -266,12 +269,14 @@ export class MachineLeaseLoop {
       ticket_code: true,
       command_runs: true,
       agent_accounts: true,
+      agent_access: true,
       prepare_steer_files: true,
       manager_workspace_handoff: true,
       brings_ticket_files: true,
       brings_homes: true,
       can_sleep: this.options.can_sleep(),
       starts_reviewers: true,
+      starts_subagents: true,
       removes_itself: true,
       ...(this.options.holds_old_server ? { holds_old_server: true } : {}),
       ...(this.options.mac_sources ? { mac_sources: true } : {}),
@@ -370,7 +375,12 @@ export class MachineLeaseLoop {
       },
     );
     try {
-      resolve(this.cleanup_manager_folders().then(() => this.cleanup_workspaces()));
+      resolve(
+        this.cleanup_manager_folders()
+          .then(() => this.cleanup_accounts())
+          .then(() => this.cleanup_chat_folders())
+          .then(() => this.cleanup_workspaces()),
+      );
     } catch (error) {
       reject(error);
     }
@@ -384,11 +394,50 @@ export class MachineLeaseLoop {
         this.options.warn(`Manager folder cleanup failed: ${failure_detail(error)}`);
     }
   }
+  private async cleanup_accounts(): Promise<void> {
+    const signal = this.cancellation.signal;
+    try {
+      await this.options.removed_accounts?.cleanup(signal);
+    } catch (error) {
+      if (!(signal.aborted && is_shutdown_business_cancellation(error)))
+        this.options.warn(`Account folder cleanup failed: ${failure_detail(error)}`);
+    }
+  }
+  private async cleanup_chat_folders(): Promise<void> {
+    const signal = this.cancellation.signal;
+    try {
+      await this.options.deleted_chat_folders?.cleanup(signal);
+    } catch (error) {
+      if (!(signal.aborted && is_shutdown_business_cancellation(error)))
+        this.options.warn(`Conversation folder cleanup failed: ${failure_detail(error)}`);
+    }
+  }
+  /**
+   * The listed folders. A folder that comes or goes changes the root, and then the list is read
+   * again at once. Only a folder that held `logs` alone can gain a file without a change of the
+   * root, so the list is also read again each minute.
+   */
+  private async workspace_folders(root: string): Promise<readonly string[]> {
+    const status = await lstat(root, { bigint: true }).catch(() => null);
+    const version = status && [status.dev, status.ino, status.mtimeNs, status.nlink].join(' ');
+    const read_at = performance.now() / 1000;
+    const kept = this.folder_list;
+    if (
+      kept &&
+      version !== null &&
+      kept.version === version &&
+      read_at < kept.read_at + WORKSPACE_STATES_READ_INTERVAL_SECONDS
+    )
+      return kept.ids;
+    const ids = await local_workspace_ticket_ids(root);
+    this.folder_list = { version, read_at, ids };
+    return ids;
+  }
   private async cleanup_workspaces(): Promise<void> {
     const { runner, client, workspace_root, warn } = this.options;
     const signal = this.cancellation.signal;
     try {
-      const folders = await local_workspace_ticket_ids(workspace_root);
+      const folders = await this.workspace_folders(workspace_root);
       const clones = await this.options.simulators?.ticket_ids();
       const ids = clones?.length ? [...new Set([...folders, ...clones])].sort() : folders;
       signal.throwIfAborted();

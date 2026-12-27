@@ -125,7 +125,7 @@ async function populate(
     }),
   );
   const manager = async (title: string, project_id: string) =>
-    id(await request('POST', '/api/managers', { title, goal: '', project_id }));
+    id(await request('POST', '/api/managers', { title, frame: '', project_id }));
   const ma = await manager('Alpha 2', p1);
   const mb = await manager('Alpha 10', p1);
   await manager('Äpfel', p2);

@@ -22,7 +22,7 @@ import tempfile
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import panels_install
 
@@ -188,6 +188,25 @@ class ExistingInstall(unittest.TestCase):
                     "systemctl --user enable --now proof.service proof.machine.service "
                     "proof.backup.timer proof.maintenance.timer proof.stall-watchdog.timer"
                 ))
+            for state, answer, words in (
+                ("off", {"answer": "refused", "reason": "An update runs."}, "An update runs."),
+                ("on", None, "systemctl --user enable --now"),
+            ):
+                homes = {"homes": [{"root": str(root.resolve()), "state": state}]}
+                with patch.object(panels_install, "ask_home", side_effect=[homes, answer]), \
+                     patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
+                    self.assertIn(words, said())
+            failed = panels_install.HomeDidNotAnswer("The home did not answer.")
+            with patch.object(panels_install, "ask_home", side_effect=failed), \
+                 patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
+                self.assertIn("systemctl --user enable --now", said())
+            homes["homes"][0]["state"] = "off"
+            with patch.object(panels_install, "ask_home", side_effect=[
+                homes, {"answer": "on", "address": "http://127.0.0.1:18999"},
+            ]) as asked, self.assertRaises(SystemExit) as end:
+                panels_install.refuse_existing(root, "proof", 8767, "linux")
+            self.assertEqual(end.exception.code, 0)
+            self.assertEqual(asked.call_args.args[1], {"command": "turn_on", "root": str(root)})
 
     def test_a_second_run_never_names_what_another_install_uses(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, \
@@ -234,6 +253,28 @@ class ExistingInstall(unittest.TestCase):
             files[0].write_text(f"[Service]\nWorkingDirectory={root}-other\n")
             self.assertTrue(said(installer_pid=ended.pid).endswith(f"rm -rf {root}"))
 
+            # --remove-unfinished passes only a folder that the release's installer can remove.
+            def goes_on() -> None:
+                self.assertIsNone(
+                    panels_install.refuse_existing(root, "proof", 8767, "linux", True)
+                )
+
+            files[0].write_text(f"[Service]\nWorkingDirectory={root}\n")
+            with self.assertRaisesRegex(ValueError, "Remove what it left with this command"):
+                goes_on()
+            for file in files:
+                file.unlink()
+            goes_on()
+            said()
+            with self.assertRaisesRegex(ValueError, "still running"):
+                goes_on()
+            path.rename(f"{path}.new")
+            goes_on()
+            (root / "data").mkdir()
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                goes_on()
+            (root / "data").rmdir()
+
             unproven = [said(installer_pid=ended.pid, service=None), said(root="/elsewhere")]
             path.write_text("{")
             for text in (*unproven, refusal()):
@@ -242,29 +283,51 @@ class ExistingInstall(unittest.TestCase):
 
 
 class HostChecks(unittest.TestCase):
-    def test_the_names_for_an_old_python_are_the_accepted_systems(self) -> None:
-        contract = (
-            Path(__file__).parents[1] / "server/environments/updates/logic/runtime_contract.ts"
-        ).read_text()
-        accepted = re.findall(r"distribution: '(\w+)', version: '([\d.]+)', minimum_glibc", contract)
-        self.assertEqual(
-            sorted(panels_install.LINUX_SYSTEMS),
-            sorted(f"{name.capitalize()} {version}" for name, version in accepted),
-        )
+    def test_only_a_missing_need_stops_a_system(self) -> None:
+        repository = Path(__file__).parents[1] / "server/environments"
+        systems = json.loads((repository / "release/testing/linux_systems.json").read_text())
+        source = (repository / "updates/logic/runtime_contract.ts").read_text()
+        platforms = [
+            {"distribution": name, "version": version, "minimum_glibc": glibc,
+             **({"codename": codename} if codename else {})}
+            for name, version, glibc, codename in re.findall(
+                r"distribution: '(\w+)', version: '([\d.]+)', minimum_glibc: '([\d.]+)'"
+                r"(?:, codename: '(\w+)')?", source)
+        ]
+        needs = {"cpu_features": [], "external_libraries": [], "external_executables": []}
+        old = {"system": "linux", "platforms": platforms, **needs}
+        minimum = re.search(r"MINIMUM_GLIBC = '([\d.]+)'", source)[1]
+        new = {**old, "minimum_glibc": minimum}
+        download = Mock(side_effect=InterruptedError)
+        for system in systems:
+            lines = "\n".join(system["os_release"])
+            release = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', lines, re.MULTILINE))
+            with self.subTest(source=system["source"]), \
+                 patch.object(panels_install.platform, "freedesktop_os_release", return_value=release), \
+                 patch.object(panels_install.platform, "libc_ver", return_value=("glibc", system["glibc"])), \
+                 patch.object(Path, "read_text", return_value="flags : sse2\n"), \
+                 patch.object(panels_install, "_get", download):
+                def attempt(contract):
+                    download.reset_mock()
+                    receipt = {"artifact_id": 1, "manifest": {"runtime_contract": contract}}
+                    panels_install.download_release(receipt, "home", Path("/nonexistent"))
 
-    def test_another_system_is_refused_before_the_download(self) -> None:
-        receipt = {"artifact_id": 1, "manifest": {"runtime_contract": {
-            "system": "linux",
-            "platforms": [{"distribution": "ubuntu", "version": "24.04", "minimum_glibc": "2.39"}],
-        }}}
-        with patch.object(panels_install.platform, "freedesktop_os_release", return_value={
-            "ID": "fedora", "NAME": "Fedora Linux", "VERSION_ID": "45",
-        }), patch.object(panels_install, "_get") as download:
-            with self.assertRaisesRegex(
-                ValueError, "does not run on Fedora Linux 45. It runs on Ubuntu 24.04."
-            ):
-                panels_install.download_release(receipt, "home", Path("/nonexistent"))
-        download.assert_not_called()
+                if system["glibc"] == "2.35":
+                    with self.assertRaisesRegex(ValueError, f"too old: glibc 2.35. .* glibc {minimum} or"):
+                        attempt(new)
+                    download.assert_not_called()
+                    continue
+                with self.assertRaises(InterruptedError):
+                    attempt(new)
+                self.assertEqual(panels_install.tested_linux(new), system["tested"])
+                # The home of an older package updates only on the exact systems that it names.
+                if release["ID"] in ("ubuntu", "debian", "fedora"):
+                    with self.assertRaises(InterruptedError):
+                        attempt(old)
+                else:
+                    with self.assertRaisesRegex(ValueError, "does not run on .* It runs on Debian 13"):
+                        attempt(old)
+                    download.assert_not_called()
 
     def test_each_disk_has_its_own_need(self) -> None:
         with tempfile.TemporaryDirectory() as sandbox:
@@ -402,6 +465,41 @@ class HomeInstallRequest(unittest.TestCase):
                     self.assertIn("PanelsHome/app/bin/panels", output.getvalue())
                 self.assertEqual(environment["KEPT"], "yes")
                 self.assertFalse(outside.keys() & environment.keys())
+
+
+    def test_an_interruption_after_the_installer_ended_says_that_it_is_installed(self) -> None:
+        class CleanupInterrupted(tempfile.TemporaryDirectory):
+            def __exit__(self, *_: object) -> None:
+                self.cleanup()
+                raise KeyboardInterrupt
+
+        def unpack(_archive: Path, payload: Path, _digest: str, _command: str) -> None:
+            node = payload / "node/bin/node"
+            node.parent.mkdir(parents=True)
+            node.touch(mode=0o755)
+
+        for failure, end in (
+            (None, panels_install.STOPPED_TOO_LATE), (KeyboardInterrupt, panels_install.STOPPED)
+        ):
+            with (
+                self.subTest(end=end),
+                tempfile.TemporaryDirectory() as temporary,
+                patch.object(Path, "home", return_value=Path(temporary)),
+                patch.object(sys, "argv", ["panels-install", "home"]),
+                patch.object(panels_install, "host_target", return_value="darwin"),
+                patch.object(panels_install, "preflight"),
+                patch.object(panels_install, "select_publication", return_value=(
+                    Path(temporary) / "archive", {"revision": "a" * 40, "archive_sha256": "b" * 64}
+                )),
+                patch.object(panels_install, "extract_bootstrap", side_effect=unpack),
+                patch.object(panels_install, "run_installer", side_effect=failure),
+                patch.object(panels_install.tempfile, "TemporaryDirectory", CleanupInterrupted),
+                patch("sys.stdout", new_callable=io.StringIO),
+                patch("sys.stderr", new_callable=io.StringIO) as errors,
+            ):
+                with self.assertRaises(SystemExit):
+                    panels_install.main()
+                self.assertEqual(errors.getvalue(), f"\n{end}\n")
 
 
 class PermanentReleaseSource(unittest.TestCase):

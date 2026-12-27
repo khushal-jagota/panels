@@ -1,50 +1,42 @@
 ---
-description: Lindy takes office work off your plate. Regular Staff is for changes to your website or app, with your yes at the steps that you choose.
+description: Get a staff for all of your business, with every account and every permission in one place, on the AI plan that you have.
 ---
-Choose Lindy to take office work off your plate. Choose Regular Staff when the job is a change to your own website or app, and you want to say yes to the plan and to the result.
+Regular Staff gives your business a whole staff: agents for the mail, the website, the reports and the next project. You connect your accounts one time, set what they can do in one place, and a Manager checks the work and learns how you like it.
 
-## Where Lindy is better
+A business is many tools and many small rules: who can send, who can pay, who must be asked. You do not want to explain them again to each new agent. Here you say them once.
 
-[Lindy](https://www.lindy.ai/) is an "AI employee" for the work of a business. For email, meetings, sales and reports, it does more than Regular Staff does:
+## Every account in one place
 
-- **It is ready in minutes.** It runs in the cloud, so your own computer can be off.
-- **It works where your business works.** It connects to more than 3,000 tools. You can text it, or ask it in Slack or Teams.
-- **It can talk.** It makes and answers phone calls, and it takes notes in your meetings.
+You connect your mail, your calendar or your shop in [[Connections]], from [[What you can connect|more than 1,700 services]]. For each account you choose: go ahead, ask me before a change, or only these tools. For your mail, this can mean that agents read freely and ask before they send, and that the tool that deletes is off.
 
-## Lindy can work on your website too
+Regular Staff takes care of the rest. Every agent starts with the permissions that you set, on your Mac, on a server in the cloud and on a [[Cloud computers|one-off cloud computer]].
 
-Lindy can [build apps](https://docs.lindy.ai/teammate/apps), and it can [work with your code on GitHub](https://www.lindy.ai/integrations/github). You ask in a chat, follow the job there and ask for changes there. By default, it [asks before it sends or changes something outside](https://docs.lindy.ai/integrations/overview#when-lindy-asks-for-approval), and you can change that. For a job that repeats, you can [save the steps as a skill](https://docs.lindy.ai/teammate/skills).
+## You choose who checks each step
 
-So both can take on a job. They differ in how it comes back to you.
+Your business closes for the holidays. You add the [[Packages|Coding package]] and write to the [[Managers|Manager]] of your website:
 
-## In Regular Staff, the job has steps
+> Put a notice on our website that we are closed for the holidays, and open again on 2 January. Show me the plan, and show me the finished change.
 
-Say your business closes for the holidays, and your website must say so. You add the [[Packages|Coding package]], which gives you a [[Managers|Manager]]: an agent that looks after your website. You write to it:
+1. A [[Workers|Worker]] plans a notice that stays until you take it down. You want it to go away by itself on 2 January, so you send the plan back. Nothing is built yet.
+2. The Worker builds it. The Manager opens it on a phone, sees that it covers the menu, and sends it back.
+3. You see a notice that works everywhere, and approve it.
 
-> Put a notice on our website that we are closed for the holidays, and open again on 2 January. Show me the plan, and show me the finished change before you merge it.
+Meanwhile, another Manager writes to the customers who have an open order. You read the first letter and change one sentence. It writes that down, and the other letters start from there.
 
-1. The Manager starts a [[Workers|Worker]], an agent that has this one job.
-2. The Worker reads your code and brings you a plan. The notice stays up until you take it down. That is a fair guess, but you want it to go away by itself on 2 January. You send the plan back. Nothing is built yet.
-3. The new plan has the end date. You approve it.
-4. The Worker builds the notice, checks it and shows you the result. On a phone, the notice covers the menu. You send it back with one note.
-5. The Worker repairs it. You approve, and the change goes into your code.
+Two jobs or ten, the ones that need you wait in one list, [[Review]]. The rest is done and checked. **More agents. Less to watch.**
 
-The steps were there from the start. You chose which two need your yes.
+## It costs what you pay already
 
-## With ten jobs, you do not watch ten
+Regular Staff is free. The work runs on [[Can I use my Claude or ChatGPT plan?|the Claude or ChatGPT plan that you have]], so there is no second bill for the AI.
 
-Ten jobs in chats are ten chats to read. In Regular Staff, you choose who says yes at each step: you, the Manager, or no review. The Manager can check a step and send the work back. The plans and results that you kept for yourself wait in one list, [[Review]].
+## Who Lindy is for
 
-That is what we mean by **More agents. Less to watch.**
+[Lindy](https://www.lindy.ai/) is an "AI employee" for office work such as email, meetings and sales. It works in its own cloud, makes and answers phone calls, and takes notes in your meetings. It costs [from $49.99 a month for each active user](https://www.lindy.ai/pricing), with a set number of credits.
 
-## What you pay and what you need
+**Choose Lindy** if you want an AI on your phone line and in your meetings.
 
-**Lindy** costs [from $49.99 a month for each active user](https://www.lindy.ai/pricing), with a set number of credits that its work uses. You can try it free first.
+**Choose Regular Staff** if you want the whole business looked after, your way.
 
-**Regular Staff** is free, but the AI is not. You pay your AI company, such as Anthropic for Claude or OpenAI for ChatGPT, and the work counts against [[Can I use my Claude or ChatGPT plan?|your plan there]].
-
-For Regular Staff, you also need a Mac with Apple silicon or a Linux server, and it must stay on while the agents work. Windows works through a browser. Coding is the one package that you can add today. The [[iPhone|iPhone app]] is a beta that needs Tailscale, a private network for your own devices, and it sends no notifications. The browser version on your Home Screen [[Notifications|can notify you]].
-
-You can also keep both: Lindy for your inbox and your calendar, and Regular Staff for your website.
+You can use both: Lindy for the calls, and your staff for the work that comes out of them. [[Install it]] and hand over the first job.
 
 _Checked on 25 December 2026. What we say about Lindy comes from its [website](https://www.lindy.ai/), its [pricing page](https://www.lindy.ai/pricing) and its [docs](https://docs.lindy.ai/). It changes often, so check there for what is new._

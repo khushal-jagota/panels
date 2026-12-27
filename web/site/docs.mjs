@@ -12,6 +12,7 @@ import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { SKIP, visit } from "unist-util-visit";
 import { GROUPS, HELD, MENU_TITLES } from "./docs/list.mjs";
+import { with_services } from "./services.mjs";
 
 const folder = resolve(dirname(fileURLToPath(import.meta.url)), "docs");
 const pictures = resolve(folder, "../../../site/pictures/docs");
@@ -80,7 +81,7 @@ export function docs(with_held = false) {
     const found = /^---\ndescription: (.+)\n---\n([^]+)$/.exec(readFileSync(resolve(folder, file), "utf8"));
     if (!page) problems.push(`${file}: docs/list.mjs has no page with this name`);
     else if (!found) problems.push(`${file}: the first lines must be ---, description: one sentence, ---`);
-    else written.set(page.title, { ...page, description: found[1], source: found[2].trim() });
+    else written.set(page.title, { ...page, description: found[1], source: with_services(found[2].trim()) });
   }
 
   for (const page of names.values()) if (!written.has(page.title)) problems.push(`${page.slug}.md: this page is in docs/list.mjs, but it has no file`);

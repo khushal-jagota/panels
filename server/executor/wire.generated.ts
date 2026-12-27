@@ -13,6 +13,12 @@ export type AcceptanceReceipt = {
   submission_id: string;
 };
 export type AccountLimit = { resets_at: string | null; this_model_only: boolean };
+export type AgentAccountFolder = {
+  account_id: string;
+  outcome?: 'deleted' | 'sign_out_failed';
+  program: string;
+  stays_because?: string;
+};
 export type AgentMessageCompleted = { content: MessageContent };
 export type AgentMessageDelta = { text_delta: string };
 export type AgentTurnStarted = { native_timer?: boolean; reason: string };
@@ -130,6 +136,7 @@ export type BackendSnapshot = {
   installed: boolean;
   login_failed?: boolean;
   login_good_at?: string;
+  missing_sandbox_tools?: { install_command: string | null; names: string[] };
   model_read?: 'pending' | 'levels_missing' | 'model_refused';
   models_complete?: boolean;
   models_failed?: boolean;
@@ -167,6 +174,7 @@ export type CanonicalSkillSnapshot = {
   sources: CanonicalSkillSource[];
 };
 export type CanonicalSkillSource = { skill_name: string; source_text: string };
+export type ChangeAccess = { asks_first: boolean; kind?: 'change_access'; mode?: string };
 export type ChildCommand = {
   arguments: ChildCommandArguments;
   child: ChildReference;
@@ -185,6 +193,7 @@ export type ChildCommandArguments = (
   | AnswerUserInput
   | StopRun
   | RecheckCleanup
+  | ChangeAccess
 ) & { kind: string };
 export type ChildOperation =
   | 'start'
@@ -195,7 +204,8 @@ export type ChildOperation =
   | 'answer_permission_ask'
   | 'answer_user_input'
   | 'stop'
-  | 'recheck_cleanup';
+  | 'recheck_cleanup'
+  | 'change_access';
 export type ChildReference = {
   child_id: string;
   conversation_id: string;
@@ -395,7 +405,12 @@ export type ItemSubmission = { envelope: QueuedEnvelope; sender_refusal?: string
 export type JsonObject = { [key: string]: JsonValue };
 export type JsonValue =
   boolean | number | string | JsonValue[] | { [key: string]: JsonValue } | null;
-export type KeptWork = { count: number; erase_error?: string; items: KeptWorkItem[] };
+export type KeptWork = {
+  account_folders?: AgentAccountFolder[];
+  count: number;
+  erase_error?: string;
+  items: KeptWorkItem[];
+};
 export type KeptWorkItem = { owner_id: string; path: string; reason: string };
 export type LeaseRefused = {
   error: JsonObject;
@@ -415,6 +430,7 @@ export type LeaseReply = {
 };
 export type LeaseRequest = {
   admission_stopped: boolean;
+  agent_access?: boolean;
   agent_accounts?: boolean;
   backend_controls?: boolean;
   backend_installs?: boolean;
@@ -441,6 +457,7 @@ export type LeaseRequest = {
   removes_itself?: boolean;
   simulator_public_key?: string;
   starts_reviewers?: boolean;
+  starts_subagents?: boolean;
   ticket_code?: boolean;
   ticket_previews?: boolean;
   waiting_conversations: WaitingConversation[];
@@ -605,9 +622,11 @@ export type RejectedCommandResult = { command_id: string; reason: string };
 export type ResolvedConversationStart = {
   access: ConversationAccess;
   account_id?: string;
+  asks_first?: boolean;
   backend_key: ConversationBackendKey;
   conversation_id: string;
   dangerous_mode?: boolean;
+  mode?: string;
   model: string;
   reasoning_effort: string | null;
   role_materials: ConversationRoleMaterials | null;
@@ -632,6 +651,7 @@ export type StartRun = {
   canonical_skill_snapshot: CanonicalSkillSnapshot;
   home_list?: HomeList;
   kind?: 'start';
+  manager_frame?: string;
   move_id?: string;
   move_note?: string;
   previous_manager_id?: string;
@@ -799,10 +819,12 @@ export type WorkspaceState = {
 export type WorkspaceStatesReply = {
   at_vps_ms: number;
   deleted_manager_ids?: string[];
+  removed_accounts?: AgentAccountFolder[];
   simulator_public_key?: string;
   states: WorkspaceState[];
 };
 export type WorkspaceStatesRequest = {
+  account_folders?: AgentAccountFolder[];
   manager_ids?: string[];
   simulator_issuer?: string;
   ticket_ids: string[];

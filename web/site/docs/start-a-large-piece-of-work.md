@@ -1,9 +1,7 @@
 ---
 description: Turn one big idea into finished parts, without splitting it yourself.
 ---
-You want something big, such as "let a whole team share one account in our app". An AI that builds it in one go has to guess your answers on the way. Can the team see what each person made before they joined? Who pays? You find a wrong guess late, when everything is already built on it.
-
-You do not have to split the work yourself. You decide what every part depends on, agree to the parts, and judge the whole before it goes into your main code.
+Say the big idea, such as "let a whole team share one account in our app". Your staff splits it into parts, builds them side by side and puts them together. What comes to you are the few questions that shape all of it, and the finished whole.
 
 If your idea is two or three changes that do not depend on each other, ask for each one. [[Run many Workers at once]] helps with that.
 
@@ -15,9 +13,9 @@ Write to your Coding [[Managers|Manager]]. Say what must be true at the end, why
 
 > A whole team must be able to share one account in our app. Today each person pays alone and cannot see what the others made. People who work alone must notice no change. Plan it first. Show me the list of parts before any of them starts.
 
-## 2. Ask to hold the parts back
+## 2. Say when it goes in
 
-Without a word from you, each finished part goes into your main code on its own. Half of a team account can then be in your code while the other half does not exist. Say this too:
+Parts can go into your main code one after the other, or all together at the end. For one big feature, all together is best. Say it in the same message:
 
 > Put the parts together on a branch of their own. Do not merge them into the main code until I say yes to the whole.
 
@@ -48,7 +46,7 @@ Parts that do not wait for each other run at the same time. Each one plans, buil
 
 ## 6. Check the whole
 
-Parts that work alone can still fail together. An invited person joins the team, for example, and is still asked to pay. So ask the Manager:
+At the end, one agent uses the whole thing as a person would: it invites somebody, joins the team and looks at who pays. Ask the Manager:
 
 > When the parts are done, check the whole thing before it goes into the main code.
 

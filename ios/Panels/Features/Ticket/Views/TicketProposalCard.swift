@@ -129,6 +129,7 @@ struct TicketArtifactDecision: View {
     var body: some View {
         Group {
             if let ticket = resource.value?.detail, let workflow = ticket.workflow,
+               ticket.managerArchivedAt == nil,
                let proposal = ticket.pendingProposal, proposal.sameContent(as: source) {
                 let presentation = TicketPresentation(ticket: ticket, manifest: workflow)
                 ReviewDock {

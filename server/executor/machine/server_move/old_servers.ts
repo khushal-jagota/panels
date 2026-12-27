@@ -25,7 +25,7 @@ import { parse_server_location } from '../../../server_link/logic.ts';
 import type { ServerFolders } from '../configuration.ts';
 import { FREE_PORT_SEARCH } from './configuration.ts';
 import { ServerMoveFailure } from './contracts.ts';
-import { server_install_root } from './logic.ts';
+import { server_install_root, usual_server_roots } from './logic.ts';
 
 const missing = (error: unknown) =>
   ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
@@ -33,13 +33,28 @@ const missing = (error: unknown) =>
 export function old_server_data_folder(folders: ServerFolders): string {
   return dirname(dirname(folders.tickets));
 }
-/**
- * Where the server of this data folder says it is, or null without a readable answer. It never
- * changes the folder. A stopped server left everything in the main file, so SQLite must not make
- * its side files there. A running server has frames in its log, so the read joins them. A log
- * without its index, as in a copied folder, is no answer, because a read makes the index.
- */
+/** Where the server of this data folder says it is, or null without a readable answer. */
 export function read_old_server_location(data_folder: string): ServerLocation | null {
+  return read_server_database(data_folder, (database) =>
+    parse_server_location(
+      database
+        .prepare(
+          'SELECT server_id, move_number, server_url, state FROM server_link WHERE singleton = 1',
+        )
+        .get(),
+    ),
+  );
+}
+/**
+ * One read, or null without a readable answer. It never changes the folder. A stopped server left
+ * everything in the main file, so SQLite must not make its side files there. A running server has
+ * frames in its log, so the read joins them. A log without its index, as in a copied folder, is no
+ * answer, because a read makes the index.
+ */
+export function read_server_database<T>(
+  data_folder: string,
+  read: (database: DatabaseSync) => T,
+): T | null {
   const path = join(data_folder, 'planner.db');
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return null;
   const url = pathToFileURL(path);
@@ -49,18 +64,12 @@ export function read_old_server_location(data_folder: string): ServerLocation | 
   try {
     const database = new DatabaseSync(url, { readOnly: true });
     try {
-      return parse_server_location(
-        database
-          .prepare(
-            'SELECT server_id, move_number, server_url, state FROM server_link WHERE singleton = 1',
-          )
-          .get(),
-      );
+      return read(database);
     } finally {
       database.close();
     }
   } catch (error) {
-    console.warn(`The server record in ${data_folder} could not be read`, error);
+    console.warn(`The database in ${data_folder} could not be read`, error);
     return null;
   }
 }
@@ -102,24 +111,30 @@ export interface ServerPlaceOptions {
   /** The server folders that this machine works in, when it was installed with its server. */
   readonly saved_folders: ServerFolders | null;
 }
-/**
- * Every server folder that this machine knows: the default one, its numbered siblings, and the one
- * of its first server, which can be anywhere.
- */
-async function server_roots(options: ServerPlaceOptions): Promise<string[]> {
-  const first = server_install_root(options.platform, options.home);
-  const names = await readdir(dirname(first)).catch((error: unknown) => {
-    if (missing(error)) return [];
-    throw error;
-  });
-  const roots = names
-    .filter(
-      (name) =>
+/** The default server folder and its numbered siblings. */
+async function usual_roots(platform: ServerMovePlatform, home: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const first of usual_server_roots(platform, home)) {
+    const names = await readdir(dirname(first)).catch((error: unknown) => {
+      if (missing(error)) return [];
+      throw error;
+    });
+    for (const name of names)
+      if (
         name === basename(first) ||
         (name.startsWith(basename(first) + '-') &&
-          /^[1-9]\d*$/.test(name.slice(basename(first).length + 1))),
-    )
-    .map((name) => join(dirname(first), name));
+          /^[1-9]\d*$/.test(name.slice(basename(first).length + 1)))
+      )
+        found.push(join(dirname(first), name));
+  }
+  return found;
+}
+/**
+ * Every server folder that this machine knows: the usual ones, and the one of its first server,
+ * which can be anywhere.
+ */
+async function server_roots(options: ServerPlaceOptions): Promise<string[]> {
+  const roots = await usual_roots(options.platform, options.home);
   if (options.saved_folders === null) return roots;
   const own = dirname(old_server_data_folder(options.saved_folders));
   return roots.includes(own) || !existsSync(own) ? roots : [...roots, own];
@@ -247,17 +262,50 @@ export async function point_command_at(command: PanelsCommand, root: string): Pr
   }
 }
 
+/** The names of the start files of this account, without their ending. */
+async function start_names(options: ServerPlaceOptions): Promise<string[]> {
+  const suffix = options.platform === 'darwin' ? '.plist' : '.service';
+  return (await start_files(options, '')).flatMap((name) =>
+    name.endsWith(suffix) ? [name.slice(0, -suffix.length)] : [],
+  );
+}
+export interface InstalledServer {
+  readonly root: string;
+  /** Null when no start file is left. */
+  readonly service: string | null;
+}
 /** The folders of old servers, with the service name of each one that still has start files. */
 export async function old_servers(
   options: Omit<ServerPlaceOptions, 'server_id'>,
-): Promise<{ root: string; service: string | null }[]> {
+): Promise<InstalledServer[]> {
   const place = { ...options, server_id: '' };
-  const suffix = options.platform === 'darwin' ? '.plist' : '.service';
-  const names = (await start_files(place, '')).flatMap((name) =>
-    name.endsWith(suffix) ? [name.slice(0, -suffix.length)] : [],
+  return with_services(place, await server_roots(place));
+}
+/** The servers of this account, also in a folder that the person chose if a start file names it. */
+export async function account_servers(
+  platform: ServerMovePlatform,
+  home: string,
+): Promise<(InstalledServer & { readonly usual_folder: boolean })[]> {
+  const place = { platform, home, server_id: '', saved_folders: null };
+  const usual = await usual_roots(platform, home);
+  const roots = new Set(usual);
+  for (const name of await start_names(place)) {
+    const root = await service_root(place, name).catch(() => null);
+    if (root !== null) roots.add(root);
+  }
+  const servers = await with_services(
+    place,
+    [...roots].filter((root) => existsSync(join(root, 'data/planner.db'))),
   );
+  return servers.map((server) => ({ ...server, usual_folder: usual.includes(server.root) }));
+}
+async function with_services(
+  place: ServerPlaceOptions,
+  roots: readonly string[],
+): Promise<InstalledServer[]> {
+  const names = await start_names(place);
   return Promise.all(
-    (await server_roots(place)).map(async (root) => {
+    roots.map(async (root) => {
       const services: string[] = [];
       for (const name of names)
         if ((await service_root(place, name).catch(() => null)) === root) services.push(name);

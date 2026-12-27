@@ -53,10 +53,10 @@ export function deviceText(
   };
 }
 
-/** When a Manager was archived, in Unix seconds, and the done Tickets that it keeps. */
-export function archivedText(archived_at: number, done: number, now: Date = new Date()): string {
+/** When a Manager was archived, in Unix seconds, and the Tickets that it keeps. */
+export function archivedText(archived_at: number, tickets: number, now: Date = new Date()): string {
   const day = archivedDay(archived_at, now);
-  return done ? `Archived ${day}, ${done} done ${done === 1 ? "task" : "tasks"}` : `Archived ${day}`;
+  return tickets ? `Archived ${day} with ${tickets} ${tickets === 1 ? "task" : "tasks"}` : `Archived ${day}`;
 }
 export function archivedDay(archived_at: number, now: Date = new Date()): string {
   return dayLabel(new Date(archived_at * 1000), now);

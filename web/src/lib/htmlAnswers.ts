@@ -12,6 +12,8 @@ export type PageAnswers = {
   /** The words that were last sent from this page in a chat. */
   sent?: string;
 };
+/** The button of a question that a person pressed. Only our own script in the frame says it. */
+export type AnswerPress = { name: string; value: string; words: string };
 export type AnswersMessage = PageAnswers & {
   /** The page just opened and waits for the answers that were kept. */
   first: boolean;
@@ -37,23 +39,34 @@ const written = (values: readonly string[]) => values.map((value) => value.trim(
 const oneLine = (text: string) => text.replace(/[\s\u0085]+/g, " ").trim();
 const indented = (text: string) => text.replace(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/g, "\n  ");
 
-/** One line for each answer. A field that the person emptied says so. */
-export function answerLines({ fields, initial, hidden }: PageAnswers): string[] {
+/** What goes from one page: its title, and each field with its words. A field that the person emptied says so. */
+export type GoingAnswers = { title: string; answers: { name: string; words: string }[] };
+export function goingAnswers({ title, fields, initial, hidden }: PageAnswers): GoingAnswers {
   const before = new Map(initial);
-  return fields.flatMap(([name, values]) => {
+  const answers = fields.flatMap(([name, values]) => {
     const words = written(values);
     if (!words.length && !written(before.get(name) ?? []).length) return [];
     if (hidden.includes(name) && JSON.stringify(values) === JSON.stringify(before.get(name))) return [];
-    return `- ${oneLine(name)}: ${indented(words.join(", ")) || "(empty)"}`;
+    return [{ name: oneLine(name), words: words.join(", ") || "(empty)" }];
   });
+  return { title: oneLine(title), answers };
+}
+
+/** What goes to the agent after this press, or null when the page says another answer than its button.
+ *  The button can show other words than its value, and then both go. */
+export function pressedText(page: PageAnswers, { name, value, words }: AnswerPress): string | null {
+  if (JSON.stringify(page.fields) !== JSON.stringify([[name, [value]]])) return null;
+  const shown = oneLine(words);
+  const isSame = !shown || shown.toLowerCase() === oneLine(value).toLowerCase();
+  return answersText([isSame ? page : { ...page, fields: [[name, [`${shown} (${value})`]]] }]) || null;
 }
 
 export const answersChanged = ({ fields, initial }: PageAnswers): boolean => JSON.stringify(fields) !== JSON.stringify(initial);
 
 export function answersText(pages: readonly PageAnswers[]): string {
   return pages.flatMap((page) => {
-    const lines = answerLines(page);
-    const title = oneLine(page.title);
+    const { title, answers } = goingAnswers(page);
+    const lines = answers.map(({ name, words }) => `- ${name}: ${indented(words)}`);
     return lines.length ? `${title ? `Answers in “${title}”` : "Answers"}:\n${lines.join("\n")}` : [];
   }).join("\n\n");
 }

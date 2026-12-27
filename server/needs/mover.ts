@@ -247,9 +247,7 @@ async function send_submission(
       if (recipient.kind === 'manager') {
         const item = database.read((sql) => read_manager(sql, recipient.id).item);
         if (item.archived_at !== null) {
-          database.write((tx) =>
-            needs.settle_submission(tx, submission.submission_id, 'delivered', now()),
-          );
+          database.write((tx) => needs.return_submission(tx, submission.submission_id, now()));
           return 'not_sent';
         }
         agent_key = item.manager_agent_key;

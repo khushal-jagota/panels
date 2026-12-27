@@ -1,6 +1,7 @@
 import { forget } from '../conversation/account_readings/index.ts';
 /** Remove a machine that answers, or say that a lost one is gone. */
 import { now_ms } from '../executor/clock.ts';
+import { keep_removal_reports } from '../agent_accounts/removal_notices.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { MailboxSettlements, WireValue } from '../executor/contracts.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
@@ -331,10 +332,15 @@ export class MachineRemovals {
  * The only thing that the server takes from a removed machine. An empty report ends the notice.
  * A restored home can list the machine again. Then only its half-done removal is kept.
  */
-export function record_kept_work(tx: TransactionSql, machine_id: string, kept: KeptWork): void {
+export function record_kept_work(
+  tx: TransactionSql,
+  machine_id: string,
+  { account_folders = [], ...kept }: KeptWork,
+): void {
   if (!machine_is_removed(tx, machine_id) && kept.erase_error === undefined) return;
   // It deleted its copy before it looked for work, so each report says that no login is left there.
   forget_copies(tx, machine_id);
+  keep_removal_reports(tx, machine_id, account_folders, Math.floor(now_ms() / 1000));
   tx.run('UPDATE machines SET kept_work_json=? WHERE machine_id=?', [
     kept.count || kept.erase_error !== undefined ? JSON.stringify(kept) : null,
     machine_id,

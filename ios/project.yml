@@ -25,6 +25,10 @@ targets:
         type: folder
         buildPhase: resources
         group: Artwork
+      - path: ../assets/memory-setup
+        type: folder
+        buildPhase: resources
+        group: Artwork
       - path: ../web/src/lib/avatars/felt
         type: folder
         buildPhase: resources
@@ -38,6 +42,12 @@ targets:
         buildPhase: resources
         group: ProposalCard
       - path: ../assets/htmlAnswers.js
+        buildPhase: resources
+        group: ProposalCard
+      - path: ../server/files/closed_page/says_left_out.js
+        buildPhase: resources
+        group: ProposalCard
+      - path: ../server/files/closed_page/without_scripts.js
         buildPhase: resources
         group: ProposalCard
       - path: ../web/src/lib/proposalCard/insideFrame.css

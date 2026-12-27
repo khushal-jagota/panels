@@ -19,7 +19,7 @@ import { checked_source, export_app } from '../../../environments/release/build.
 import type { ReleaseExecution } from '../../../environments/release/contracts.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
 import { add_mac_helper } from '../../../memory/release_programs.ts';
-import { mac_launcher_bundle, MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
+import { mac_launcher_bundle, MAC_APP_NAME, MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import {
   MAC_RUNTIME_ARCHIVE_NAME,
   MAX_MAC_RUNTIME_ARCHIVE_BYTES,
@@ -40,8 +40,8 @@ export interface MacPackageOptions {
  * run.
  */
 async function mac_launcher_app(app: string): Promise<void> {
-  if (basename(app) !== 'Panels TypeScript.app' || !(await lstat(app)).isDirectory())
-    throw new Error('The launcher input must be a Panels TypeScript.app directory.');
+  if (basename(app) !== MAC_APP_NAME || !(await lstat(app)).isDirectory())
+    throw new Error('The launcher input must be a ' + MAC_APP_NAME + ' directory.');
   const info = await readFile(join(app, 'Contents/Info.plist'), 'utf8');
   if (!info.includes(`<string>${mac_launcher_bundle().bundle_id}</string>`))
     throw new Error('The launcher app has a different bundle identity.');

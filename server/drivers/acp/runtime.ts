@@ -11,10 +11,26 @@ import { acp_home_key } from './home_key.ts';
 import type { DriverCreateInput, DriverInstance } from '../core/driver.ts';
 import type { DriverHost } from '../core/host.ts';
 import type { ExecutorDriver, ExecutorDriverHost } from '../core/executor.ts';
+import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
+type ConversationHost = Pick<
+  ExecutorDriverHost,
+  'executable' | 'environment' | 'child_processes' | 'make_chat_folder'
+>;
+export interface AcpConversation {
+  readonly host: ConversationHost;
+  readonly start: ResolvedConversationStart;
+  /** Null for a new session. */
+  readonly session_id: string | null;
+}
 export function acp_runtime(
   source: AcpCatalog,
   flavor: Omit<AcpFlavor, 'launch'>,
   configuration: (environment: DriverHost['environment']) => (readonly [string, string])[],
+  /** Changes the values of one conversation, for an agent with a home for each conversation. */
+  for_conversation?: (
+    values: (readonly [string, string])[],
+    conversation: AcpConversation,
+  ) => Promise<(readonly [string, string])[]>,
 ) {
   function child_factory(
     host: Pick<
@@ -25,6 +41,7 @@ export function acp_runtime(
       | 'child_processes'
       | 'worker_supervision'
       | 'home_sign_in'
+      | 'make_chat_folder'
     >,
     root?: string,
   ) {
@@ -44,12 +61,14 @@ export function acp_runtime(
             : own;
         },
         home_key: acp_home_key(source.driver, host.home_sign_in),
-        launch: () => {
-          const overrides = [...configuration(host.environment), ...home_environment(source, host)];
+        launch: async (start, session_id = null) => {
+          let overrides = [...configuration(host.environment), ...home_environment(source, host)];
           overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
           if (root) overrides.push(worker_process_root_environment(root));
+          if (for_conversation)
+            overrides = await for_conversation(overrides, { host, start, session_id });
           return {
-            argv: acp_command(source, host.executable),
+            argv: acp_command(source, host),
             environment_overrides: overrides,
             inherited_environment: host.environment,
           };

@@ -40,7 +40,7 @@ The recipient waits, not the single notice: each failure in a row makes the wait
 
 A machine that is offline or busy is no failure. Offline notices wait briefly each time. When every start place is in use, the mover looks again shortly.
 
-When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses notices to the current review holder. Former-holder notices, completion notices and error alerts can still go out.
+When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses notices to the current review holder. An archive pauses every notice to the Manager and to its Workers until a restore. Former-holder notices, completion notices and error alerts can still go out.
 
 ## Code
 

@@ -46,6 +46,8 @@ import SwiftData
     var deliveryUncertain: Bool = false
     /// The refusal put the words back in the box that they came from.
     var wordsInBox: Bool = false
+    /// The live page that the message answers, as `AnsweredPage.key`.
+    var answersPage: String? = nil
 
     init(key: String, server: String, work: PendingWork, sequence: Int64) {
         let owner = work.owner.map(Self.ownerKey)
@@ -62,6 +64,7 @@ import SwiftData
         ownerKey = owner
         conversationID = destination
         askID = work.askAnswer?.request.id
+        answersPage = work.message?.answersPage?.key
         ownerReadThroughSequence = through
         kind = work.kind.rawValue
         state = work.state.rawValue
@@ -137,6 +140,7 @@ final class OutgoingStore {
         let wordsInBox: Bool
         let notificationReply: Bool
         let resultKnown: Bool
+        let answersPage: String?
         init(_ value: OutgoingMetadata) {
             id = value.identity; ownerKey = value.ownerKey; conversationID = value.conversationID; ownerReadThroughSequence = value.ownerReadThroughSequence
             askID = value.askID
@@ -150,6 +154,7 @@ final class OutgoingStore {
             refusalHasPush = value.refusalHasPush
             deliveryUncertain = value.deliveryUncertain; wordsInBox = value.wordsInBox
             notificationReply = value.notificationReply; resultKnown = value.replyOutcomeKnown
+            answersPage = value.answersPage
         }
         var refused: Bool { state == PendingWork.State.failed.rawValue }
         var gaveUp: Bool { refused && unsettledAttempts > 0 }
@@ -388,7 +393,7 @@ final class OutgoingStore {
         }).filter {
             if $0.possiblyArrived { return true }
             guard !$0.refused, !$0.resultKnown else { return false }
-            return try $0.sentFromReview || startedConversation(server, $0.id)
+            return try $0.sentFromReview || $0.answersPage != nil || startedConversation(server, $0.id)
         }
     }
     func failedReplies(server: String) throws -> [Summary] {
@@ -401,6 +406,13 @@ final class OutgoingStore {
             guard let row = try metadata(server, id), row.state == "sent" else { return }
             row.replyOutcomeKnown = true
             if uncertain { Self.markUncertain(row) }
+        }
+    }
+    /// Someone took the message out of the queue, so its page takes an answer again.
+    func reopenPage(server: String, id: String) throws {
+        try transaction(server) {
+            guard let row = try metadata(server, id), row.answersPage != nil else { return }
+            row.answersPage = nil
         }
     }
     /// The home recorded these messages. Each one that possibly arrived is settled now.
@@ -440,11 +452,13 @@ final class OutgoingStore {
             work.message = ConversationSend(conversationId: metadata.conversationID, content: message.content,
                 senderLabel: message.senderLabel, mode: message.mode,
                 backendKey: metadata.omitCreationSettings ? nil : message.backendKey,
+                accountId: metadata.omitCreationSettings ? nil : message.accountId,
                 model: metadata.omitModel ? nil : message.model,
                 reasoningEffort: metadata.omitEffort ? nil : message.reasoningEffort,
                 reasoningEffortIsSet: !metadata.omitEffort && message.reasoningEffortIsSet,
                 senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
-                ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence)
+                ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence,
+                answersPage: message.answersPage)
         }
         if let refused = metadata.refusedSequence { work.message?.reconcilesSequence = refused }
         return work

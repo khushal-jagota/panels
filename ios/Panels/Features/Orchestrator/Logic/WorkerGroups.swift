@@ -30,13 +30,13 @@ enum WorkerGroup: String, CaseIterable, Identifiable {
         switch self {
         case .approval: UserAttentionLabel.review
         case .answer: UserAttentionLabel.answer
-        case .yours: "Paired"
-        case .errored: "Errored"
-        case .agent: "Worker owned"
+        case .yours: "With you"
+        case .errored: "Stuck"
+        case .agent: "With staff"
         case .agentApproval: "Needs Manager review"
         case .empty: "Empty"
         case .blocked: "Blocked"
-        case .backlogged: "Backlogged"
+        case .backlogged: "For later"
         case .done: "Done"
         }
     }
@@ -46,6 +46,9 @@ enum WorkerGroup: String, CaseIterable, Identifiable {
         case .approval: "Needs Your Approval"
         case .answer: "Needs Your Answer"
         case .agent: "Agent owned"
+        case .yours: "Paired"
+        case .errored: "Errored"
+        case .backlogged: "Backlogged"
         case .agentApproval: "Awaiting an Agent’s Approval"
         default: title
         }
@@ -71,9 +74,9 @@ enum TicketRowMark: String {
     case message = "Unread message"
     case review = "Needs your approval"
     case answer = "Needs your answer"
-    case permission = "Needs User permission"
-    case paired = "Paired"
-    case errored = "Errored"
+    case permission = "Needs your permission"
+    case paired = "With you"
+    case errored = "Stuck"
     case agentReview = "Awaiting an agent's approval"
     case working = "Working"
     case runningCommand = "Running command"
@@ -96,7 +99,7 @@ enum TicketRowMark: String {
         if ticket.awaitingApproval && !decided { return .review }
         switch ticket.group {
         case "awaiting_answer":
-            return (stageDisplay ?? ticket.stageDisplay)?.label == UserAttentionLabel.permission ? .permission : .answer
+            return (stageDisplay ?? ticket.stageDisplay)?.label == UserAttentionLabel.permissionFromServer ? .permission : .answer
         case "assigned": return .paired
         case "errored": return .errored
         default: break

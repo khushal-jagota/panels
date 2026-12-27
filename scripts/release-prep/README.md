@@ -24,6 +24,12 @@ If no extra check applies, use `Release checks: none`.
 A missing, repeated or unknown choice blocks qualification. An edit to the description starts a new run.
 For a manual rehearsal, enter the same list or `none` in the workflow input.
 
+## Retry an interrupted release check
+
+For a confirmed runner or checkout interruption on the current release pull request, use **Re-run failed jobs** in the original run. For a single interrupted job, use `gh run rerun RUN_ID --job JOB_ID` with its numeric job ID. GitHub keeps successful outputs and runs dependents again. Check the original cause before a retry. Investigate test failures.
+
+If a package has expired, retry its build so every dependent check gets the new package. A different head, merge tree or check selection needs fresh qualification. Never retry publication to fix first-install files.
+
 ## Withdraw a release
 
 A first install reads `newest.json`, or the file of one commit, from the permanent release `installation-files`. It does not see a pre-release mark on the release itself. Withdraw a release in this order:
@@ -45,6 +51,8 @@ The method: copy live read-only (`copy_and_sanitize.py`), admit the hosted build
 Set `CANDIDATE_SHA` (`readiness.py`, `snapshot_flow.py`, `update_from_live.py`), `LIVE_SHA` (`live_snapshot.py`, `update_from_live.py`, `copy_machine.sh`) and optionally `UNIT_PREFIX` (`launch_copy.sh`) to full SHAs and a private worker unit prefix. The scripts refuse the live port 8767.
 
 ## Keep the copy safe
+
+Create a mode-0700 .release-checks folder in the checkout. In a private Linux network namespace run `python3 -I scripts/release-prep/copy_and_sanitize.py ROOT ROOT/report.json --live`. Use a new absolute child path for ROOT. For a fixture, replace --live with the absolute path of a sibling containing the fictional data. Test both schemas with `python3 -I scripts/release-prep/private_backup_test.py OLD_SCHEMA NEW_SCHEMA` in the same isolation. The separate measurement harness keeps its existing two arguments and pre-created root.
 
 - Run `copy_and_sanitize.py` before the first private startup. Recipient recovery can resume a delivery even when dispatch is off. Check the sanitized row counts and foreign keys.
 - The sanitizer keeps the rows of saved keys with random secret bytes and prints their fingerprint. Compare it after the schema steps when a step changes their tables. Check the sanitizer list against the schema again when a release adds tables that hold secrets.
@@ -71,7 +79,7 @@ Set `CANDIDATE_SHA` (`readiness.py`, `snapshot_flow.py`, `update_from_live.py`),
 - **Home machine.** Use `enroll_home_machine.py` for a new private credential. Use the actual installed revision and executor build. Supply the candidate executor through the private feed. Check the socket and both leases. The copy lacks agent logins. A refused launch can follow an accepted send.
 - **Machine update.** The copy machine runs live's supervisor, which installs runtimes under `<copy>/mdata/updates/releases` and reports the runtime's own revision. `MACH_REV` alone does not make the home machine current, and the press is then refused with "The release has no package for this home machine". Pass the first-install package's `machine/linux-executor-publication.json` and `machine/panels-linux-executor.tar.gz` to `release_publication.py`. The copy machine then really prefetches and switches to the candidate runtime.
 - **Packaged upgrade.** Start the private supervisor on the prior installed executor package. Check both the revision and the build ID in its lease against the old publication before you press Install. A source-only child without a build ID can make retained update reports stale.
-- **Stop.** `stop_copy.py` takes the unit as a fourth argument and counts only processes in that unit's cgroup. Without it, the installer, which runs the copy's Node, counts as a process that did not stop, and the installer rolls back.
+- **Stop.** `stop_copy.py` takes the unit as a fourth argument and stops only that private user unit after matching its recorded PID and counts only processes in its cgroup. Without it, the installer, which runs the copy's Node, counts as a process that did not stop, and the installer rolls back.
 - **Release feed.** The server hard-codes `https://api.github.com`, for the release list and the asset download. On the copy only, run `python3 -I point_at_feed.py <release app folder> <feed port>`. It fails when it finds no address to change. Then rewrite the copy's `manifest.json` digest with `redigest_copy.ts` (the launcher refuses a changed tree otherwise) and restart the copy. Set `REHEARSAL_LIVE_RELEASE_JSON` to the release record supplied with the copy. `release_publication.py` writes a publication for an admitted `.app-next-<sha>`. `release_feed.py` serves it. Set `REHEARSAL_RELEASE_REPOSITORY` for both scripts to match `PLAN_UPDATE_REPOSITORY` in the copy's `extra_env`.
 - **Private CA.** For the hosted qualification feed with its private CA, set `REHEARSAL_HOME_ENTRYPOINT=panels` in the copy's extra environment. The packaged CLI retains the proxy and CA settings that the normal launcher clears.
 - **Press and watch.** Press with `POST /api/updates/install {"app_sha"}`. `watch_update.py` records health, `writes_admitted`, `write_pause_reason`, the marker and the record. `press_probe.py` also sends an owner message and an ordinary write during the snapshot and reads the machine's lease time.
@@ -167,3 +175,11 @@ A Mac Ticket can rehearse the executor against a synthetic Linux home when the D
 - Run `node scripts/release-prep/mac_linux_fixture.mjs <fixture-root> <VPS-port> <managed-file-root>`. Record the PID from `pid`. The process writes `ready` after the listener opens.
 - Send only the fixture certificate and the mode-0600 `inputs/machine-credential.json` to the Mac Ticket. The fixture's HTTPS `GET /__fixture/status` returns the lease and completed upload responses.
 - After the Mac check, stop the fixture and SSH forward by their recorded PIDs. Check both listeners and remove the private fixture and its credential.
+
+## Compare the account and access upgrade
+
+Run these commands from the checkout under the same isolated Linux network and private user unit as the rehearsal. Use one job at a time.
+
+- For the old saved-key schema, run `node scripts/release-prep/key_rehearsal.mjs SOURCE_DATA_DIRECTORY`. This opens the specified source read-only. Only the saved rows enter an in-memory database. It tests conversion and opening again with and without the files. It prints counts and removes its temporary vault. Use `node scripts/release-prep/restore_keys.mjs` to test actual backups and restores with nine fictional rows.
+- Run `node scripts/release-prep/opencode_signout.mjs OLD_CHECKOUT NEW_CHECKOUT` with absolute paths and dependencies installed. The fixture models two provider logins and another provider. Check that the selected logins disappear and the other one remains.
+- Keep the sanitized input at ROOT/data/planner.db. Put its disposable copy at ROOT/replay/planner.db and run schema_timed.mjs on that copy only. On Linux the report includes start and end CPU counters, disk bytes read and load. Run `python3 -I scripts/release-prep/compare_rehearsal.py ROOT` for the upgrade from ts_20270208_retire_paired through ts_20270220_command_approvals. Keep only the counts after cleanup.

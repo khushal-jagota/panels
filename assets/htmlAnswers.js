@@ -46,13 +46,31 @@
     last = text;
     parent.postMessage({ panels: "answers", first, title: document.title, fields, initial, form, hidden: hiddenNames() }, "*");
   };
+  /** The ring of a chosen button must be seen on the fill that the page gives it. */
+  const seen = new WeakSet();
+  const markOwnFills = (buttons) => {
+    const fresh = buttons.filter((one) => !seen.has(one));
+    if (!fresh.length) return;
+    const probe = document.body.appendChild(document.createElement("i"));
+    const ours = ["--fill", "--button-primary-fill"].map((name) => {
+      probe.style.backgroundColor = `var(${name})`;
+      return getComputedStyle(probe).backgroundColor;
+    });
+    probe.remove();
+    for (const one of fresh) {
+      seen.add(one);
+      one.toggleAttribute("data-panels-own-fill", !ours.includes(getComputedStyle(one).backgroundColor));
+    }
+  };
   const look = () => {
     const found = controls();
+    markOwnFills(found.filter(isButton));
     for (const one of found) if (isButton(one)) {
       // A submit button would act on Enter in a text box.
       if (one.type !== "button") one.type = "button";
       if (!one.hasAttribute("aria-pressed")) one.setAttribute("aria-pressed", "false");
     }
+    if (state === "locked") return lock();
     if (!found.length || state === "asked") return;
     if (state === "open") return say(false);
     state = "asked";
@@ -78,10 +96,34 @@
     }
   };
 
+  /** The page has its one answer: its forms show it and take no other. */
+  let answer = [];
+  let shown = 0;
+  /** A control can stand outside its form. */
+  const setInert = (inert) => { for (const one of [...document.querySelectorAll("form[data-answers]"), ...controls()]) if (one.inert !== inert) one.inert = inert; };
+  const lock = () => {
+    setInert(true);
+    // The page can make its controls later.
+    if (controls().length === shown) return;
+    shown = controls().length;
+    fill(answer);
+  };
+
   let waiting = 0;
   const later = () => { waiting ||= setTimeout(() => { waiting = 0; look(); }); };
   addEventListener("message", ({ source, data }) => {
-    if (source !== parent || data?.panels !== "fill" || data.part || state !== "asked") return;
+    if (source !== parent || data?.panels !== "fill" || data.part) return;
+    if (data.lock) {
+      state = "locked";
+      answer = data.fields;
+      shown = 0;
+      return look();
+    }
+    if (data.lock === false && state === "locked") {
+      setInert(false);
+      state = "asked";
+    }
+    if (state !== "asked") return;
     state = "open";
     if (data.fields) fill(data.fields);
     // A kept answer can have no place in the page. What the page holds now is what counts.

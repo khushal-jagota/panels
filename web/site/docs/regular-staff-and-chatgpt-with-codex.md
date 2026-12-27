@@ -1,49 +1,37 @@
 ---
-description: Keep Codex and your ChatGPT plan. Choose whether to work in each chat, or to judge what comes back.
+description: Keep Codex and your ChatGPT plan, and get a staff around it that hands out the work, checks it and learns how you like it.
 ---
-Regular Staff runs Codex for you, with your own ChatGPT sign-in. So you do not have to give up Codex. You choose what part you play: work in each chat and in the code, or judge the plans and results that come back.
+Regular Staff turns Codex into a staff. You sign in with the ChatGPT plan that you have, and a Manager hands out the work to as many Codex agents as you need, checks it and learns how you like things.
 
-Regular Staff is a free app that runs AI agents on your computer. It uses the ChatGPT plan that you have, [[Can I use my Claude or ChatGPT plan?|if the plan includes Codex]], with the [[Costs and limits|same limits]].
+One Codex chat does what you ask. Then it waits for you to read, to correct and to ask again. With five chats, the waiting is most of the day. In a staff, somebody else keeps the work moving.
 
-## When ChatGPT is the better choice
+## A "Cancel order" button
 
-In the ChatGPT app, you choose [Codex in the sidebar](https://learn.chatgpt.com/docs/app) to work on code. Stay there if you like to steer each chat yourself, or if these matter to you:
+You have a web shop. With the [[Packages|Coding package]], you tell the [[Managers|Manager]] that people must be able to cancel an order, and that you want to see the plan and the finished change.
 
-- **One app for all of it.** Chat, office files and code are in one place.
-- **Work while your computer sleeps.** Tasks in [Codex Cloud](https://learn.chatgpt.com/docs/cloud) go on.
-- **Windows.** The app runs on your Windows PC.
-- **A check before risky actions.** By default, [a second AI checks](https://learn.chatgpt.com/docs/permission-modes) an action that needs approval, before Codex does it.
+1. **The plan.** A [[Workers|Worker]] wants to cancel each order at once, also one that is on its way. You send it back: "A shipped order cannot be canceled." Your code is not changed yet.
+2. **The check.** The Worker builds the button. The Manager tries it, and sees that the page does not say when the money comes back. It sends the work back.
+3. **The result.** You see a button that does the right thing and says so. You approve, and it goes into your code.
 
-## The difference
+The rule about shipped orders was yours to make, so the plan came to you. The rest did not need you. With ten jobs like this, the moments that matter come to you one card at a time in [[Review]], and the Manager takes the others.
 
-Both can give you a plan before the work, and both show what waits for you. In ChatGPT, you can [ask for a plan with `/plan`](https://learn.chatgpt.com/docs/prompting), and [Activity](https://learn.chatgpt.com/docs/notifications) lists the chats that wait.
+## Codex does more here
 
-In Regular Staff, each job has set [[Stages|steps]]. For each step, you choose who says yes before the job goes on. The plan or the result itself waits for you in one list, [[Review]].
+- **It works next to other agents.** Codex can build, Claude can design, and one can check the other, each on [[AI accounts|your own account]].
+- **It works on more than code.** "Every Friday, write the news for our customers, and show it to me before it goes out." The Manager [[Schedules|starts it each week]] and remembers what you changed last time.
+- **It finds the work.** The Manager can read the mail from your customers and your error reports, and [[Find and fix a bug|put the worst bug first]].
+- **It works where you want.** On your Mac, on a server in the cloud, or [[Cloud computers|on a cloud computer that one task gets for itself]].
 
-## One change, step by step
+You set your accounts and permissions one time, [[Connections|in one place]]. Every agent starts with them.
 
-Say you have a web shop, and you want a "Cancel order" button. With the [[Packages|Coding package]], you give the job to a [[Workers|Worker]] and ask to see two things: the plan and the finished change.
+## Who the ChatGPT app is for
 
-1. **The plan comes to you.** In the plan, a press on the button cancels the order at once, also an order that is on its way. You send it back: "A shipped order cannot be canceled." Your code is not changed yet.
-2. **You approve the new plan.** The Worker builds the button and checks it.
-3. **The result comes to you.** After a cancel, the page does not say what happens to the money. You send it back with one note: "Say when the money comes back."
-4. **You approve the repaired result.** Then the change goes into your code.
+In the [ChatGPT app](https://learn.chatgpt.com/docs/app), chat, office files and Codex are in one place. You can ask for a plan with [`/plan`](https://learn.chatgpt.com/docs/prompting), use [helper agents](https://learn.chatgpt.com/docs/agent-configuration/subagents), and run tasks in [Codex Cloud](https://learn.chatgpt.com/docs/cloud). It also has dots: see [[Regular Staff and Dots]].
 
-You can do this in one Codex chat too: ask for a plan, correct it, then correct the result. For one job, the two are close. In Regular Staff, the two stops are part of the job.
+**Choose the ChatGPT app** if you like to steer each chat yourself.
 
-## Ten jobs
+**Choose Regular Staff** if you want more done than you can steer.
 
-Now say that you have ten such jobs. You do not want ten plans and ten results to read.
-
-For each step, you say who answers: you, a [[Managers|Manager]] or nobody. A Manager is an agent that reads the plan or the result, then approves it or sends it back. You see the steps that you kept. More agents. Less to watch.
-
-ChatGPT has agents that check work too. You can ask it to [use helper agents](https://learn.chatgpt.com/docs/agent-configuration/subagents) to review a change, and it can [review pull requests](https://learn.chatgpt.com/docs/third-party/github). It also has dots, an agent that stays on and works for you: see [[Regular Staff and Dots]].
-
-## Which one to choose
-
-- **Choose ChatGPT** if you like to work in one or two chats that you steer, or if you need Windows, cloud tasks or the check before actions.
-- **Choose Regular Staff** if you have many jobs and want to judge what comes back. It also runs Claude Code, and the work of both agents waits in one Review.
-
-For Regular Staff, you need a Mac with Apple silicon or a Linux server, which [[Does my computer have to stay on?|stays on]] while the agents work. In the [ChatGPT phone app](https://learn.chatgpt.com/docs/mobile), you can approve what Codex asks to do and read the changed code. Our [[iPhone|iPhone app]] is still a beta without notifications.
+You can use both. They share [[Can I use my Claude or ChatGPT plan?|your ChatGPT plan]], and Regular Staff itself is free. [[Install it]], sign in with ChatGPT and hand over the first job.
 
 _Checked on 25 December 2026. What we say about ChatGPT comes from OpenAI's [docs](https://learn.chatgpt.com/docs/app). It changes often, so check there for what is new._

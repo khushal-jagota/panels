@@ -1,7 +1,11 @@
 /** The sealed page that holds HTML of an agent or an author. It has no login, no storage and no
  *  view of Panels. All that it says is a message, which the page reads with care. */
 import baseCss from "./insideFrame.css?raw";
+import partsCss from "./frameParts.css?raw";
+import foldCss from "./fold.css?raw";
+import names from "./frameNames.json";
 import script from "./insideFrame.js?raw";
+import type { AnswerPress } from "../htmlAnswers";
 import { parseShellDestination } from "../shellDestination";
 import answersScript from "../../../../assets/htmlAnswers.js?raw";
 import staysStillScript from "../../../../assets/htmlStaysStill.js?raw";
@@ -11,19 +15,16 @@ export const FRAME_SEAL = "allow-scripts allow-forms";
 const FRAME_POLICY = "default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss: data: blob:; form-action 'none'";
 export const FRAME_HEIGHT_LIMIT = 20_000;
 
-const TOKENS = {
-  link: "--link-ink", "link-underline": "--link-underline", "link-hover": "--link-hover-block", "link-hover-ink": "--link-hover-ink",
-  strong: "--tone-strong", text: "--tone-primary", quiet: "--tone-tertiary", line: "--border-color",
-  fill: "--surface-input-hover", page: "--page-card-fill", accent: "--tone-strong",
-  good: "--accent-done", bad: "--accent-error",
-  "series-1": "--chart-series-sky", "series-2": "--chart-series-orange",
-  "series-3": "--chart-series-teal", "series-4": "--chart-series-violet",
-} as const;
+/** The app tokens that the styles of the parts use. */
+const PART_TOKENS = [...new Set([...(partsCss + foldCss).matchAll(/var\((--[\w-]+)/g)].map(([, token]) => token!))]
+  .filter((token) => token !== "--at" && !(token.slice(2) in names));
 
 /** The colours of the page as a style rule. The names are the ones that the guide gives a writer. */
 export function frameThemeCss(theme: "light" | "dark", wholePage = false, root: Element = document.documentElement): string {
   const page = getComputedStyle(root);
-  const colours = Object.entries(TOKENS).map(([name, token]) => `--${name}:${page.getPropertyValue(token).trim()};`);
+  const given = [...Object.entries(names).map(([name, token]) => [`--${name}`, token] as const),
+    ...(wholePage ? [] : PART_TOKENS.map((token) => [token, token] as const))];
+  const colours = given.map(([name, token]) => `${name}:${page.getPropertyValue(token).trim()};`);
   const knob = theme === "light" ? "#fff" : "var(--strong)";
   return `@layer panels{:root{${wholePage ? "" : `color-scheme:${theme}!important;`}--panels-knob:${knob};${colours.join("")}}}`;
 }
@@ -33,9 +34,16 @@ export const isWholePage = (html: string): boolean => /^\s*(?:<!--(?:(?!-->)[^])
 /** The height of a whole page counts the margin of its last element. */
 const WHOLE_PAGE_CSS = "body{display:flow-root}";
 
+/** What stands before the HTML of the writer. */
+export const frameStart = (themeCss: string, holds: "part" | "design" | "page"): { attributes: string; styles: string } => ({
+  attributes: (holds === "part" ? "" : ` data-panels-${holds}`) + (holds === "page" ? "" : " data-panels-parts"),
+  styles: `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss + foldCss + partsCss}}</style>`,
+});
+
 export function frameDocument(html: string, themeCss: string, holds: "part" | "design" | "page"): string {
-  return `<!doctype html><html${holds === "part" ? "" : ` data-panels-${holds}`}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="viewport" content="width=device-width">` +
-    `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss}}</style><script>${script}\n${staysStillScript}\n${answersScript}</script>${html}`;
+  const { attributes, styles } = frameStart(themeCss, holds);
+  return `<!doctype html><html${attributes}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="viewport" content="width=device-width">` +
+    `${styles}<script>${script}\n${staysStillScript}\n${answersScript}</script>${html}`;
 }
 
 export type FrameMessage =
@@ -60,8 +68,12 @@ export type FramePress = {
   age: number;
   /** The link under the press. `direct` then says that a pointer went down and up on that link. */
   href?: string;
+  /** In a design: the picture of the card under the press. */
+  picture?: number;
   /** In a design: the press was in HTML of an agent, inside a part. */
   inPart?: boolean;
+  /** A pointer went down and up on this button of a question. */
+  answer?: AnswerPress;
 } & Partial<FrameAct>;
 
 /** A press on a button that names an action, `<button data-panels="name">`. The HTML wrote all but
@@ -76,6 +88,8 @@ export type FrameAct = {
   /** True only if a pointer went down and up on this button. Enter, Space and a label can come from
    *  a focus that the HTML moved, so an action that creates or sends something asks first. */
   direct: boolean;
+  /** The page of an agent that asks first. The page around the frame says it. */
+  closed?: boolean;
   /** The place of the button in the frame. */
   at: { left: number; top: number; width: number; height: number };
 };

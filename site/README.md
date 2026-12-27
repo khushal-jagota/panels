@@ -16,6 +16,8 @@ The buttons are felt. The six `pictures/key-*.webp` files are three colours of w
 
 The **Ask AI** button floats on the docs and on the landing page. It opens Claude or ChatGPT with a first message, or copies the message. The message names `https://regularstaff.com/docs/`, and asks the AI to open the pages that it needs. It uses no key and no server of ours. On a small screen, the button in the docs goes away while you read down.
 
+`0a8176e03443fcdbb08457c9d6a7d701.txt` proves to IndexNow (Bing and others) that a message about new pages comes from us. The value is public. Keep the file at the root of the website.
+
 ## The parts that come from the app
 
 `web/site/` builds the packages section of `index.html`, all of `packages.html`, all of `docs/`, `characters/`, `sitemap.xml` and `pictures/grain.png`. The characters, scenes and colours are the code of the app. It also writes the light colours of the app into `index.html`. Where the page draws the app, write `var(--app-<name>)` for the token `--<name>` in `assets/tokens.css`, never a colour value, and put no filter or gradient over the screen, because that changes its whites. The chart keeps its own blue and the ink of its dates. After a change there, or in `web/site/`, run this and commit the result:
@@ -44,6 +46,7 @@ The iPhone app's connect link also lives here:
 - `connect.html`, served at `/connect`: the page that the code from Add iPhone opens when the app is not installed. It sends the person to the TestFlight invite. The home's address follows `#` in the link, so the site never receives it.
 - `.well-known/apple-app-site-association`: Apple's file that lets the Camera open `/connect` straight in the app. It names the app as `FB99BBDJBA.com.khushaljagota.panels`.
 - `_headers`: Cloudflare Pages serves the Apple file as `application/json`. It also sends the content security policy. Pages reads this file and does not serve it.
+- `_redirects`: sends the old address of a renamed page of the docs to the new one. The build writes it from `MOVED` in `web/site/docs/list.mjs`. Pages reads this file and does not serve it.
 
 The page links to them by relative paths. Only the preview tags (`canonical`, `og:url`, `og:image`) use the absolute address https://regularstaff.com, because chat apps need a full address.
 

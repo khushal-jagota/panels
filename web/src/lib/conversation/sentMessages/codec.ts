@@ -59,7 +59,8 @@ function fateFrom(value: unknown): SentMessageFate | null {
     ...(fate.local === true ? { local: true } : {}), ...(fate.rowOnly === true ? { rowOnly: true } : {}),
     ...(fate.code === "agent_not_installed" || fate.code === "no_agent_installed" ? { code: fate.code } : {}),
     ...(fate.savedSessionMissing === true ? { savedSessionMissing: true } : {}),
-    ...(fate.attachmentNotSupported === true ? { attachmentNotSupported: true } : {}) };
+    ...(fate.attachmentNotSupported === true ? { attachmentNotSupported: true } : {}),
+    ...(fate.pageAnswered === true ? { pageAnswered: true } : {}) };
   if (fate.kind === "held") return { kind: "held", heldPromptId: typeof fate.heldPromptId === "string" ? fate.heldPromptId : null,
     position: typeof fate.position === "number" ? fate.position : 0, count: typeof fate.count === "number" ? fate.count : 0,
     queueReason: typeof fate.queueReason === "string" ? fate.queueReason as never : null };

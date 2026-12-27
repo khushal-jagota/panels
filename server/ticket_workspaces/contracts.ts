@@ -5,9 +5,14 @@ export const RETENTION_SECONDS = 7 * 24 * 60 * 60;
 export const MIRROR_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 export const NPM_DEPENDENCY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 export const OWNERSHIP_FILE = '.panels-workspace.json';
+export interface OriginCommits {
+  readonly branches_and_tags: ReadonlySet<string>;
+  /** Only the exact heads count, so that no check downloads every pull request. */
+  readonly pull_requests: ReadonlySet<string>;
+}
 export interface WorkspaceSafetyInspection {
   readonly reason: string | null;
-  readonly advertised_refs: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  readonly origin_commits: ReadonlyMap<string, OriginCommits>;
 }
 export interface WorkspaceState {
   readonly ticket_id: string;
@@ -50,6 +55,10 @@ export interface WorkspaceOptions {
   on_fresh_copy?: (delivered: () => void) => void;
   /** The Ticket moved here. Its start must not wait for a starting branch that is gone. */
   after_move?: boolean;
+  /** The agent that starts here asks first. */
+  checkout_asks_first?: boolean;
+  /** The Ticket folder of a call that also works in a repository outside of it. */
+  ticket_folder?: string;
   /** A checkout does not start from where the Worker expects it. */
   tell_worker?: (words: string) => Promise<void>;
   defer_clone?: (finish: (signal: AbortSignal) => Promise<void>) => void;
@@ -111,6 +120,8 @@ export interface WorkspaceMarker extends WorkspaceIdentity, RecoveredMove {
   further?: Record<string, FurtherCheckout>;
   checkout_kind?: 'clone';
   fresh_copy_notice?: boolean;
+  /** An agent that asks first works or worked here. It never goes away again. */
+  asked_first?: true;
   /** The Ticket moved here and has no checkout yet. */
   after_move?: boolean;
   temporary?: string;

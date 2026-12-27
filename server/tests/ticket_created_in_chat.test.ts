@@ -9,6 +9,7 @@ import { loadConfig } from '../core/config.ts';
 import { RealClock } from '../core/clock.ts';
 import { manager_agent_key } from '../managers/supervisors.ts';
 import { create_manager } from '../managers/data.ts';
+import { is_record } from '../core/records.ts';
 import { CODING_PACKAGE } from '../packages/coding/package.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket, read_ticket_by_conversation_id } from '../tickets/data/index.ts';
@@ -150,7 +151,7 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     expect(f.store.read_events_after(chat, 0).map((row) => row.payload)).toEqual([
       expect.objectContaining({ kind: 'ticket_created' }),
       expect.objectContaining({ kind: 'ticket_created' }),
-      { kind: 'proposal_filed', ...named },
+      { kind: 'proposal_filed', ...named, text: 'The plan' },
     ]);
     for (const decision of ['approve', 'send_back']) {
       const old = await app.inject({
@@ -208,7 +209,21 @@ test('an agent creation records the real Ticket in the chat that asked, and only
         manager_agent_key(orchard),
       ]),
     );
-    const { avatar: _avatar, colour: _colour, ...draft } = CODING_PACKAGE;
+    const { avatar: _avatar, colour: _colour, ...text } = CODING_PACKAGE;
+    // A Manager must take the HTML of a card out of its own package.
+    const draft = {
+      ...text,
+      ticket_types: text.ticket_types.map(({ line, definition }) => ({
+        line,
+        definition: {
+          ...definition,
+          stages: definition.stages.map((stage) => {
+            const { design, ...rest } = stage;
+            return is_record(design) && 'html' in design ? rest : stage;
+          }),
+        },
+      })),
+    };
     for (const line of ['First line', 'Second line']) {
       const before = changes;
       const saved = await app.inject({
@@ -276,10 +291,21 @@ test('an agent creation records the real Ticket in the chat that asked, and only
       tx.run(
         `INSERT INTO connection_cards SELECT 'later',conversation_id,requester_kind,requester_id,account_id,
           json_set(body,'$.card_id','later','$.card',json(?)),result,created_at+1,updated_at FROM connection_cards`,
-        [JSON.stringify({ type: 'sign_in', service: 's', service_name: 'S', reason: 'r' })],
+        [
+          JSON.stringify({
+            type: 'script',
+            service: 's',
+            service_name: 'S',
+            account_id: 'a',
+            account_name: null,
+            script_id: 'i',
+            script_name: 'n',
+            script_sha256: 'h',
+          }),
+        ],
       ),
     );
-    expect(shown()).toBe('sign_in');
+    expect(shown()).toBe('script');
     database.write((tx) => tx.run("DELETE FROM connection_cards WHERE card_id='later'"));
     // The card asks for both Tickets, so it goes to the other one when its own leaves the cloud.
     database.write((tx) =>

@@ -137,8 +137,8 @@
     {:else if item.row.kind === "package_drafted"}
       <PackageDraftRow managerId={item.row.managerId} title={item.row.title} />
     {:else if item.row.kind === "proposal_filed" || item.row.kind === "proposal_decided"}
-      <ProposalRow ticketId={item.row.ticketId} ticketTitle={item.row.ticketTitle} fieldLabel={item.row.fieldLabel}
-        decision={item.row.kind === "proposal_decided" ? item.row.decision : null} />
+      <ProposalRow ticketId={item.row.ticketId} ticketTitle={item.row.ticketTitle} fieldLabel={item.row.fieldLabel} {conversationId} sequence={item.row.sequence}
+        opens={item.row.kind === "proposal_filed" && !!item.row.text} decision={item.row.kind === "proposal_decided" ? item.row.decision : null} />
     {:else if item.row.kind === "command_reply"}
       <!-- The backend answered a slash command itself. Its words are kept whole, quiet and
            in the tool voice, because they are the backend's output rather than the agent's. -->

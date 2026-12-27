@@ -1,10 +1,11 @@
 /** Writes one page of the docs as HTML, and all pages as one text for an AI. */
+import { SEARCH_TITLES } from "./docs/list.mjs";
 /** @typedef {import("./docs.mjs").Page} Page */
 
 /** Each group has one colour. */
 /** @type {Record<string, string>} */
 const COLOURS = {
-  "Start here": "colour-gold", "Who does what": "colour-6", "How work moves": "colour-3", "Guides": "colour-7", "How to get good work": "colour-1",
+  "Start here": "colour-gold", "Get started": "colour-2", "Who does what": "colour-6", "How work moves": "colour-3", "Guides": "colour-7", "How to get good work": "colour-1",
   "Using it": "colour-4", "Your setup": "colour-11", "Short answers": "colour-9", "Compare": "colour-12", "Help": "colour-8",
 };
 const is_overview = (/** @type {Page} */ page) => page.title === page.group;
@@ -52,7 +53,7 @@ export function docs_page(/** @type {Page} */ page, /** @type {Page[]} */ pages)
   const parent = pages.find((one) => one.title === page.under);
   const crumb = parent ? `<a href="${parent.address}">${safe(`${page.group}: ${parent.menu}`)}</a>`
     : overview ? `<a href="${overview.address}">${safe(page.group)}</a>` : safe(page.group);
-  const address = new URL(page.address, SITE).href, title = `${safe(page.title)} · Regular Staff docs`, line = safe(page.description);
+  const address = new URL(page.address, SITE).href, named = SEARCH_TITLES[page.title] ?? page.title, title = safe(named.includes("Regular Staff") ? named : `${named} · Regular Staff`), line = safe(page.description);
   const brand = '<a class="brand" href="../"><img src="./logo.webp" width="30" height="30" alt="">Regular Staff</a>';
   const headings = page.sections.map(({ id, title: name }) => `<a href="#${id}">${safe(name.replace(/^\d\. /, ""))}</a>`);
   if (back.length) headings.push('<a href="#back">Pages that link here</a>');

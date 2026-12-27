@@ -36,6 +36,7 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'keys/routes.ts': /^server\/areas\.ts$/,
   'keys/requests/data.ts': /^server\/areas\.ts$/,
   'cards/data.ts': /^server\/areas\.ts$/,
+  'restored.ts': /^server\/areas\.ts$/,
   'copies.ts': /^server\/(?:app\.ts$|cloud\/data\.ts$|executor\/app_transport\.ts$|machines\/)/,
   'request.ts': /^server\/executor\/machine\/ipc\//,
   'replica/door.ts': /^server\/(?:executor\/machine|github\/relay)\//,
@@ -47,14 +48,13 @@ const connection_path = /['"`][^'"`\s]*\bconnections\/([\w/.-]+\.ts)['"`]/;
 const connector_package = /['"`]@oomol-lab\/open-connector/;
 /** `areas.ts` puts two of these records into the conversations, and has no SQL. */
 const connection_tables =
-  /\bconnection_(?:accounts|copies|tool_choices|script_approvals|permission_changes|cards|card_delivery_attempts|files|dangerous_mode|store|keys|key_values|keys_to_move|key_requests|key_request_delivery_attempts|private_texts)\b/;
+  /\bconnection_(?:accounts|copies|tool_choices|permission_changes|cards|card_delivery_attempts|files|dangerous_mode|store|keys|key_values|keys_to_move|key_requests|key_request_delivery_attempts|private_texts)\b/;
 const connection_table_owners =
   /^server\/(?:areas\.ts$|connections\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;
 const connector_owners =
   /^server\/connections\/(?:connector\/|accounts\/|act\.ts$|replica\/machine\.ts$|service\.ts$|compose\.ts$|testing\/(?:connector_borders|plain_addresses)\.ts$)/;
-const permission_tables =
-  /\bconnection_(?:tool_choices|script_approvals|permission_changes|dangerous_mode)\b/;
+const permission_tables = /\bconnection_(?:tool_choices|permission_changes|dangerous_mode)\b/;
 const permission_table_owners =
   /^server\/(?:connections\/permissions\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 /** For one line, or for one whole import that has more lines. */

@@ -20,7 +20,7 @@
   import { backendStatus } from "../../lib/settings/statusText";
   import { withinScreenWait } from "../../lib/mutate";
   import { loadBackendPageSnapshots } from "../../lib/conversation/backendRefresh";
-  import { backendCanBeInstalled, backendCanBeSignedIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
+  import { backendCanBeInstalled, backendCanBeSignedIn, loginSummary, rowSignInActions, usesMachineKey } from "../../lib/conversation/backendSignIn";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { backendLabel, driverFor } from "../../lib/drivers/presentation";
@@ -69,8 +69,7 @@
   }));
   const cardOf = (cards: readonly BackendSnapshot[], row: Row): AccountCard | undefined =>
     accountCards(cards).find(card => card.backend_key === row.key && card.account_id === row.id);
-  const offersAdd = (row: Row) => row.first && addAccountIsShown()
-    && drivers.data?.drivers.find(driver => driver.driver_kind === row.key)?.several_accounts === true;
+  const offersAdd = (row: Row) => row.first && addAccountIsShown(driverFor(row.key, drivers.data?.drivers));
   const hasBackends = $derived(drivers.data !== undefined || backends.length > 0);
   const driversFailed = $derived(shownReadError(drivers.error, hasBackends) !== null);
   let refreshing = $state(false);
@@ -111,6 +110,7 @@
       const snapshot = cardOf(cards, row);
       if (snapshot === undefined) return [];
       if (!snapshot.installed && !(action === "sign_in" && backendCanBeInstalled(snapshot))) return [];
+      if (action === "sign_out" && usesMachineKey(snapshot)) return [];
       if (snapshot.installed && action !== "sign_out" && !backendCanBeSignedIn(snapshot)) return [];
       return [{ machineId: machine.machine_id, name: machine.name, available: machine.available, snapshot }];
     });
@@ -119,10 +119,12 @@
     return drivers.data?.drivers.find(driver => driver.driver_kind === key)?.signs_out === true;
   }
   function openSheet(row: Row, action: SheetAction, tick?: ReadonlySet<string>): void {
+    const driver = driverFor(row.key, drivers.data?.drivers);
     // A new try starts here. What the last one said is over.
     if (results[row.key]?.outcome === "failed") delete results[row.key];
     sheetAccount = row.first ? undefined : row.id;
-    sheet.open({ key: row.key, label: nameOf(row), canAddAccount: offersAdd({ ...row, first: true }) }, action, sheetChoices(row, action), tick);
+    sheet.open({ key: row.key, label: nameOf(row), canAddAccount: offersAdd({ ...row, first: true }),
+      providerCanListLogin: driver?.provider_can_list_login === true, signOutWarning: driver?.sign_out_warning }, action, sheetChoices(row, action), tick);
   }
   const nameOf = (row: Row) => row.account === null ? row.label : `${row.label} ${row.account.name}`;
   async function changeAccount(row: Row, change: () => Promise<unknown>): Promise<void> {
@@ -147,7 +149,9 @@
     if (backend) openSheet({ ...backend, id: account.account_id, account, first: false }, "sign_in");
   }
   let noticeError = $state<string | null>(null);
-  const notices = $derived(accounts.data?.removal_notices?.filter(notice => notice.machine_name === machine?.name) ?? []);
+  // A removed machine has no page of its own, so its notices show on each page.
+  const notices = $derived(!machines.data ? [] : accounts.data?.removal_notices?.filter(notice => notice.machine_name === machine?.name
+    || !machines.data.machines.some(listed => listed.name === notice.machine_name)) ?? []);
   async function closeNotice(noticeId: string): Promise<void> {
     noticeError = null;
     try { await closeRemovalNotice(noticeId); } catch (error) { noticeError = errorMessage(error); }

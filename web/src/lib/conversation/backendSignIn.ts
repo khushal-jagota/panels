@@ -6,6 +6,7 @@
  * than nothing.
  */
 
+import { MACHINE_KEY_LOGIN } from "../../../../server/shared/drivers";
 import type { BackendSignIn, BackendSnapshot } from "./wire";
 
 /**
@@ -77,6 +78,10 @@ export function machineNeedsSignIn(snapshot: BackendSnapshot): boolean {
   return state === "out" || state === "unconfirmed";
 }
 
+export function usesMachineKey(snapshot: BackendSnapshot): boolean {
+  return snapshot.identity?.detail === MACHINE_KEY_LOGIN;
+}
+
 export type MachineLoginEntry = {
   name: string;
   available: boolean;
@@ -118,7 +123,7 @@ export type RowMenuItem = "switch" | "sign_out" | "sign_in_again" | "sign_in_els
  * - Sign in, as the primary action, while any available machine needs it. It ticks only those
  *   machines (`signIn`).
  * - A quiet menu while any available machine is not signed out: another account and sign-out,
- *   or, for an agent that cannot sign out, a fresh sign-in on those machines (`signedIn`).
+ *   or, where nothing can sign out, a fresh sign-in on those machines (`signedIn`).
  * - An agent that no machine has gets Sign in too. One that some machine has gets a quiet menu
  *   item for the machines without it (`missing`).
  */
@@ -130,7 +135,8 @@ export function rowSignInActions(machines: readonly RowMachine[], signsOut: bool
   if (!machines.some(machine => machine.snapshot.installed)) return { signIn: missing, signedIn: new Set(), missing, menu: [] };
   const signIn = new Set(available.filter(machine => machineNeedsSignIn(machine.snapshot)).map(machine => machine.machineId));
   const signedIn = new Set(available.filter(machine => machineLogin(machine.snapshot).state !== "out").map(machine => machine.machineId));
-  const menu: RowMenuItem[] = signedIn.size === 0 ? [] : signsOut ? ["switch", "sign_out"] : ["sign_in_again"];
+  const canSignOut = signsOut && available.some(machine => signedIn.has(machine.machineId) && !usesMachineKey(machine.snapshot));
+  const menu: RowMenuItem[] = signedIn.size === 0 ? [] : canSignOut ? ["switch", "sign_out"] : ["sign_in_again"];
   if (missing.size > 0) menu.unshift("sign_in_elsewhere");
   return { signIn, signedIn, missing, menu };
 }

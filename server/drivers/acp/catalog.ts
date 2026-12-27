@@ -15,7 +15,11 @@ import {
   APP_CARD_READ_LIMIT_SECONDS,
   MODEL_CATALOG_PROBE_TIMEOUT_SECONDS,
 } from '../../conversation/snapshot/configuration.ts';
-import type { CatalogAnswer, CatalogReader } from '../../conversation/snapshot/contracts.ts';
+import {
+  model_read_facts,
+  type CatalogAnswer,
+  type CatalogReader,
+} from '../../conversation/snapshot/contracts.ts';
 import { enter_first_start } from '../core/first_start.ts';
 import { spawn_owned_process, type OwnedProcess } from '../../lifecycle/owned_processes.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
@@ -31,14 +35,22 @@ import type { AnyAgentDriver } from '../core/driver.ts';
 import { home_sign_in_environment, with_home_sign_in } from '../core/home_sign_in.ts';
 
 type Host = Pick<ExecutorDriverHost, 'environment' | 'child_processes' | 'home_sign_in'>;
+type LeftoverHost = Pick<ExecutorDriverHost, 'executable' | 'child_processes'>;
 export interface AcpCatalog extends Partial<ModelListRecipe> {
   driver: AnyAgentDriver;
-  readonly launch_args: readonly string[];
+  readonly launch_args:
+    readonly string[] | ((environment: Host['environment']) => readonly string[]);
   environment(
     environment: Host['environment'],
     cwd: string,
     signal?: AbortSignal,
   ): Promise<readonly (readonly [string, string])[]>;
+  /** Ends what the agent leaves running with this environment, after the agent itself ended. */
+  stop_leftover?(
+    host: LeftoverHost,
+    environment: Readonly<Record<string, string>>,
+    stop_options: () => StopOptions | undefined,
+  ): Promise<void>;
   /** For an agent that does not give its models as session options. */
   read_models?(session: NewSessionResponse): Promise<CatalogAnswer>;
   sign_in_error?(error: unknown): string | null;
@@ -67,8 +79,14 @@ export const home_environment = (catalog: AcpCatalog, host: Pick<Host, 'home_sig
     ? [...catalog.home_sign_in.environment, home_sign_in_environment(host.home_sign_in)]
     : [];
 
-export function acp_command(catalog: AcpCatalog, executable: string) {
-  return [executable, ...catalog.launch_args];
+export function acp_command(
+  { launch_args }: AcpCatalog,
+  { executable, environment }: { executable: string; environment: Host['environment'] },
+) {
+  return [
+    executable,
+    ...(typeof launch_args === 'function' ? launch_args(environment) : launch_args),
+  ];
 }
 
 /** How far a discovery probe reached before it failed. */
@@ -153,8 +171,9 @@ async function probe(
   let owned: OwnedProcess | undefined;
   let client: AcpClient | undefined;
   let end_first_start: ((did_answer: boolean) => void) | undefined;
+  let environment: Record<string, string> | undefined;
   try {
-    const environment = acp_child_environment(
+    environment = acp_child_environment(
       [
         ...(await catalog.environment(host.environment, cwd, signal)),
         ...home_environment(catalog, host),
@@ -165,7 +184,7 @@ async function probe(
     );
     end_first_start = await enter_first_start(executable, signal);
     signal.throwIfAborted();
-    owned = await spawn_owned_process(acp_command(catalog, executable), {
+    owned = await spawn_owned_process(acp_command(catalog, { ...host, executable }), {
       child_processes: host.child_processes,
       working_directory: cwd,
       environment,
@@ -208,7 +227,18 @@ async function probe(
     );
     const unusable = catalog.unusable_session?.(initialized, session);
     if (unusable) return answer({ identity: identity('unauthenticated', null, unusable) });
-    if (catalog.read_models) return await catalog.read_models(session);
+    if (catalog.read_models) {
+      const models = await catalog.read_models(session);
+      // The end of such an agent takes seconds, and the app does not wait for it.
+      if (catalog.stop_leftover)
+        report({
+          ...models,
+          complete: false,
+          model_read: 'pending',
+          [model_read_facts]: { unread: new Set(), hidden: new Set(), refusal: null },
+        });
+      return models;
+    }
     const { no_models = `${catalog.driver.client.label} offered no models.` } = catalog;
     return await read_model_list(
       session.configOptions ?? [],
@@ -229,6 +259,12 @@ async function probe(
     client?.close();
     try {
       await owned?.stop(stop_options());
+      if (owned && environment)
+        await catalog
+          .stop_leftover?.({ ...host, executable }, environment, stop_options)
+          .catch((error: unknown) =>
+            console.warn(`${catalog.driver.client.label} left a process of a model list:`, error),
+          );
     } finally {
       end_first_start?.(false);
       await rm(cwd, { recursive: true, force: true });

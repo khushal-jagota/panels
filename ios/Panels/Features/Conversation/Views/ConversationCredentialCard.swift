@@ -33,7 +33,7 @@ struct ConversationCredentialCard: View {
     }
 
     private func quietLine(_ text: String) -> some View {
-        PanelsSelectableText(text, font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.faint))
+        PanelsSelectableText(text, font: dynamicTypeSize.uiFont(.subheadline), color: UIColor(PanelsTheme.faint))
     }
 
     @ViewBuilder private func settled(_ current: ConversationBody, draft: CredentialRequestDraft) -> some View {

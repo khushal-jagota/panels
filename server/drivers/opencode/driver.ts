@@ -64,9 +64,10 @@ export const opencode_driver: AgentDriver<null> = {
         XDG_CACHE_HOME: 'xdg-cache',
       },
     },
-    // The login is in `opencode/auth.json` below the data root.
+    // Below the data root, the login is in `opencode/opencode.db`, or in `opencode/auth.json` for OpenCode 1.
     accounts: 'several',
     launcher_environment_names: ['PLAN_OPENCODE_EXECUTABLE', 'OPENCODE_CONFIG'],
+    shared_service_arguments: ['serve', '--service'],
     reserved_environment_prefixes: ['OPENCODE_'],
     account_install: {
       kind: 'npm',
@@ -96,7 +97,20 @@ export const opencode_driver: AgentDriver<null> = {
       link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
       code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
-    sign_out: { kind: 'command', arguments: ['auth', 'logout', 'openai'] },
+    sign_out: {
+      kind: 'each_saved_login',
+      // At its first start, OpenCode 2 takes over the logins of OpenCode 1.
+      list_arguments: ['auth', 'list', '--standalone'],
+      arguments: ['auth', 'logout', 'openai', '{login}', '--standalone'],
+      // OpenCode 1 refuses `--standalone`.
+      older_arguments: ['auth', 'logout', 'openai'],
+    },
+    removal_sign_out: {
+      ends: 'some_logins',
+      // `configuration.ts` has the source of the first one. OpenCode 2 keeps its logins in the
+      // database: `packages/cli/src/database-path.ts` and `packages/core/src/credential.ts`.
+      login_files: ['xdg-data/opencode/auth.json', 'xdg-data/opencode/opencode.db'],
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: ACP_CHILD_CAPABILITIES,

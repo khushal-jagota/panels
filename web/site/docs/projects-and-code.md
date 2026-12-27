@@ -1,7 +1,7 @@
 ---
 description: Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made.
 ---
-A [[Workers|Worker]] does not work in your folder. It gets its own copy of your code from GitHub, on its own branch. So you can go on working in your files, and other Workers can work at the same time.
+Each [[Workers|Worker]] gets its own copy of your code from GitHub, on its own branch. So you go on working in your files, and as many Workers as you like work at the same time.
 
 The copy is where a Worker does its job. [[Permissions]] shows how to choose what an agent can reach.
 
@@ -9,7 +9,7 @@ The copy is where a Worker does its job. [[Permissions]] shows how to choose wha
 
 The copy has only what is on GitHub. If the work builds on your latest edits, commit and push them before you ask. If they are not ready for your main branch, push them on a branch of their own, and [start from that branch](#details).
 
-Never push secrets. A file that Git ignores, such as `.env` with your keys, is not in the copy, and that is right. If the Worker needs a key, it asks you for it with a card in the chat. [[Permissions]] says what the card protects.
+Your secrets stay with you: a file that Git ignores, such as `.env` with your keys, is not in the copy. If the Worker needs a key, it asks you for it with a card in the chat. [[Permissions]] says what the card protects.
 
 ## Say which code
 
@@ -19,6 +19,10 @@ A project is how Regular Staff knows which code to copy.
 2. Open **Settings**, **Projects**, press **Add repositories** and choose your code. Each repository that you choose becomes a project, unless you choose **One project together**.
 
 A Worker takes the project of its [[Managers|Manager]]. The Manager from the [[Packages|Coding package]] starts without one, so tell it in the chat which project is its job.
+
+## Several repositories in one project
+
+Your app and its server are often two repositories. Put them in one project, and one [[Workers|Worker]] changes both in one job. See [[One job across several repositories]].
 
 ## Get the change back
 

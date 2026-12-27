@@ -4,6 +4,18 @@ import UniformTypeIdentifiers
 @testable import Panels
 
 final class TicketTests: XCTestCase {
+    /// Risk: the Reviewer key and a passed step name the wrong person.
+    func testReviewWordsNameWhoReviewsAndWhoDecided() {
+        let people = [Principal(kind: "owner", id: "owner"), Principal(kind: "manager", id: "m_wren"), Principal(kind: "chief", id: "chief"), nil]
+        XCTAssertEqual(people.map(ReviewWords.waiting), ["Your review", "Manager review", "The Boss’s review", "No review"])
+        func passed(_ method: String, by principal: Principal?, label: String? = nil) -> String {
+            ReviewWords.passed(FieldApproval(method: method, principal: principal, displayLabel: "Approved by User"), label: label)
+        }
+        XCTAssertEqual(passed("approved", by: people[0], label: "You approved"), "You approved")
+        XCTAssertEqual(passed("approved", by: people[0]), "Approved by User", "An older home sends only its own words")
+        XCTAssertEqual([passed("failed", by: nil), passed("auto_accept", by: nil), passed("approved", by: nil)], ["Failed", "Not reviewed", "Reviewed"])
+    }
+
     private func fixtureData() throws -> Data {
         #if SWIFT_PACKAGE
         let url = try XCTUnwrap(Bundle.module.url(forResource: "ticket-full", withExtension: "json", subdirectory: "Fixtures"))
@@ -29,8 +41,22 @@ final class TicketTests: XCTestCase {
         XCTAssertEqual(presentation.currentField, "wireframe")
         XCTAssertEqual(presentation.currentStage?.label, "Draw it")
         let discard = try XCTUnwrap(TicketResources.detail("broken").discardOnFailure)
+        XCTAssertTrue(discard(APIError(status: 0, message: "Broken task: Worker type is missing")))
         XCTAssertTrue(discard(APIError(status: 0, message: "Broken Worker: Worker type is missing")))
         XCTAssertTrue(discard(APIError(status: 0, message: "Broken Ticket: Worker type is missing")))
+    }
+
+    func testFiledProposalHasDecisionsOnlyWhileTheHomeSaysThatItWaits() throws {
+        let ticket = try ticket()
+        let proposal = try XCTUnwrap(ticket.pendingProposal)
+        func answer(_ id: String) throws -> FiledProposalBody {
+            try APIClient.decoder().decode(FiledProposalBody.self, from: Data(#"{"value":"Plan","proposal_id":\#(id),"files_without_copy":["plan.html"]}"#.utf8))
+        }
+        XCTAssertEqual(try answer("\(proposal.proposalID)").waiting(in: ticket), proposal)
+        XCTAssertNil(try answer("\(proposal.proposalID + 1)").waiting(in: ticket))
+        let replaced = try answer("null")
+        XCTAssertNil(replaced.waiting(in: ticket))
+        XCTAssertEqual(replaced.filesWithoutCopy, ["plan.html"])
     }
 
     func testWritesUseExistingEndpointsAndKeepReviewerOnlyChangeNarrow() async throws {

@@ -80,12 +80,18 @@ test('a block stops new steps, an unblock opens the next step, and only a confir
   expect(await world.ticket(blocker)).toMatchObject({ blocked: false });
 });
 
-test('backlog stops new steps, and resume opens the waiting step', async () => {
+test('backlog stops new steps and quiets a parked owner review, and resume brings both back', async () => {
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_implementation' });
+  const parked = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
   await world.settle();
+  await world.work(parked, 'What changes.');
+  await world.settle();
+  expect(world.attention(parked).on).toEqual(['awaiting_approval']);
   world.take();
   expect((await world.owner.backlog(ticket)).status).toBe(200);
+  expect((await world.owner.backlog(parked)).status).toBe(200);
+  expect(world.attention(parked).on).toEqual([]);
   await world.work(ticket, 'What changes.');
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
@@ -95,26 +101,15 @@ test('backlog stops new steps, and resume opens the waiting step', async () => {
   });
   expect(world.take()).toEqual([]);
   expect((await world.owner.resume(ticket)).status).toBe(200);
+  expect((await world.owner.resume(parked)).status).toBe(200);
+  expect(world.attention(parked)).toEqual({
+    on: ['awaiting_approval'],
+    raised: { awaiting_approval: 2 },
+  });
   await world.settle();
   expect(world.take()).toMatchObject([
     { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_implementation' },
   ]);
-});
-
-test('backlog quiets a parked owner review, and resume asks again', async () => {
-  const world = await open_world();
-  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
-  await world.settle();
-  await world.work(ticket, 'What changes.');
-  await world.settle();
-  expect(world.attention(ticket).on).toEqual(['awaiting_approval']);
-  expect((await world.owner.backlog(ticket)).status).toBe(200);
-  expect(world.attention(ticket).on).toEqual([]);
-  expect((await world.owner.resume(ticket)).status).toBe(200);
-  expect(world.attention(ticket)).toEqual({
-    on: ['awaiting_approval'],
-    raised: { awaiting_approval: 2 },
-  });
 });
 
 test('the final approval tells the Chief once and starts no further Worker turn (#23)', async () => {
@@ -283,3 +278,96 @@ test("a Worker's message that the backend refuses tells that Worker", async () =
   await world.settle();
   expect(world.take()).toEqual([]);
 });
+
+// Distinct risk: a Worker that an archive stops loses its step, its proposal or its question, or
+// still asks for a person. A backlog does not stop a turn, and a delete does not bring one back.
+test('an archive stops the Workers of a Manager where they are, and a restore brings them back', async () => {
+  const world = await open_world();
+  const manager = await world.create_manager();
+  const options = {
+    supervisor: { manager },
+    ceiling: 'needs_what_changes',
+    holder: 'owner',
+  } as const;
+  const busy = await world.create({ ...options, title: 'Busy' });
+  const asks = await world.create({ ...options, title: 'Asks' });
+  const waits = await world.create({ ...options, title: 'Waits' });
+  const outside = await world.create({ title: 'Outside', blocked_by: [busy] });
+  await world.settle();
+  await world.work(waits, 'What changes.');
+  await world.ask_questions(asks);
+  await world.settle();
+  const own = [busy, asks, waits];
+  const alerts = () => own.map((ticket) => world.attention(ticket));
+  const before = alerts();
+  expect(before[1]!.on).not.toEqual([]);
+  expect(before[2]!.on).toEqual(['awaiting_approval']);
+  const shown = async () => {
+    const { list, sidebar } = await world.open_work();
+    const review = JSON.stringify(await world.review());
+    return own.map((id) => [list.includes(id), sidebar.includes(id), review.includes(id)]);
+  };
+  expect(await shown()).toEqual([
+    [true, true, false],
+    [true, true, true],
+    [true, true, true],
+  ]);
+  const chats = await Promise.all(own.map(async (id) => (await world.ticket(id)).conversation_id));
+  world.take();
+
+  // More rounds than the resumes in a row that a step can take: an archive is no fault of it.
+  for (let round = 0; round < 5; round++) {
+    expect((await world.archive_manager(manager)).status).toBe(200);
+    await world.settle();
+    expect(world.take()).toEqual([]);
+    for (const id of own) expect(await world.turn_running(id)).toBe(false);
+    expect(await shown()).toEqual(own.map(() => [false, false, false]));
+    expect(alerts().map(({ on }) => on)).toEqual([[], [], []]);
+    expect((await world.owner.approve(waits)).body.error.message).toContain('is archived');
+    expect((await world.owner.message({ ticket: busy }, 'Go on.')).status).toBe(400);
+    expect(await world.ticket(waits)).toMatchObject({
+      manager_id: manager,
+      pending_proposal: { field: 'what_changes' },
+    });
+    expect(await world.ticket(outside)).toMatchObject({
+      blocked: true,
+      blocker_summary: { blocked_by: [{ ticket_id: busy, archived: true }] },
+    });
+
+    expect((await world.restore_manager(manager)).status).toBe(200);
+    await world.settle();
+    const resumed = world.take().filter(({ to }) => own.some((id) => to === `ticket:${id}`));
+    expect(resumed.map(({ to }) => to).sort()).toEqual(
+      [busy, asks].map((id) => `ticket:${id}`).sort(),
+    );
+    expect(resumed[0]!.text).toContain('its Manager was archived');
+  }
+  expect(
+    await Promise.all(own.map(async (id) => (await world.ticket(id)).conversation_id)),
+  ).toEqual(chats);
+  // The proposal waits again, without a second alert for it.
+  expect(world.attention(waits)).toEqual(before[2]);
+  expect((await world.owner.approve(waits, { ceiling: 'none' })).status).toBe(200);
+
+  // What a person wrote to a busy agent waits through the archive and a server restart.
+  world.stop_steering();
+  expect((await world.owner.message({ manager }, 'Hold this turn open.')).status).toBe(200);
+  for (const to of [{ ticket: busy }, { manager }])
+    expect((await world.owner.message(to, 'Also check the tap.')).body.fate).toBe('queued');
+  world.take();
+  const waiting = () =>
+    world.take().flatMap(({ to, text }) => (text.includes('Also check the tap.') ? [to] : []));
+  expect((await world.archive_manager(manager)).status).toBe(200);
+  await world.settle();
+  expect(world.messages_to_deliver()).toBe(0);
+  await world.restart();
+  await world.settle();
+  expect(waiting()).toEqual([]);
+  expect((await world.restore_manager(manager)).status).toBe(200);
+  await world.settle();
+  await world.end_turn(busy);
+  await world.settle();
+  expect(waiting().sort()).toEqual([`manager:${manager}`, `ticket:${busy}`]);
+  await world.work(busy, 'What changes.');
+  expect(await world.ticket(busy)).toMatchObject({ pending_proposal: { field: 'what_changes' } });
+}, 60_000);

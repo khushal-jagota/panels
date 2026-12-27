@@ -47,7 +47,7 @@ test('a backlog pauses a review notice, and a queued one is dropped until resume
     tickets.set_ticket_backlog(tx, ticket.id, { is_backlogged: true, principal: OWNER, now }),
   );
   expect(db.write((tx) => needs.admit_notice_submission(tx, queued.submission_id, now + 1))).toBe(
-    'ticket_backlogged',
+    'ticket_put_away',
   );
   expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 2 }))).toEqual([]);
   fail_step(db, ticket.id, 'actual failure', now + 3);

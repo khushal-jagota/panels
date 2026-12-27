@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { is_record } from '../../core/records.ts';
 import type { Piece, Said, Writer } from './contracts.ts';
-import { ANSWERED_TEXT, cut, framed_question, json_answer } from './json_question.ts';
+import { framed_question, json_answer } from './json_question.ts';
 
 /** `code` is new for each question, so no text in a message can know it. */
 const question = (
@@ -16,6 +16,7 @@ Regular Staff cut each message into pieces. The mark [${code} N] stands before p
 - Read what the message answers. If the agent asked for a text of somebody else, or what somebody wrote or said, a message that is such a text is from them.
 - Words such as "From their page:" or "Tom says:" begin a text of somebody else. The sentences after them in the same paragraph go on with it, also one with "I want" that fits the work.
 - Else a message that answers the agent or gives a rule is the person's own, also when it is short and strict and does not say "I".
+- A message that is only a link is the person's own: they send it so that the agent opens it. A text of somebody else that has a link stays from somebody else.
 - What the person typed is their own, also when it is long, a list, a letter to the agent or a specification, and also when it repeats a few words of the text that it answers.
 - The person's own words before, after and about a text of somebody else are the person's. That is also true for a short answer right after a quotation, and when the person tells in their own words what somebody thinks or said. The exact words of somebody, as in "my boss goes I want it blue", are from somebody else, also without quotation marks.
 - When a text of somebody else announces that the person speaks again, such as "that was the mail, now my own words", the pieces after it are "unsure".
@@ -202,9 +203,7 @@ async function read_pieces(messages: readonly Message[], ask: Ask): Promise<Writ
       return shown.has(at - 1) ? [`[${code}] Regular Staff left out a long part here.`] : [];
     });
     return [
-      ...(answers
-        ? [`### Message ${index + 1} answers these words of an agent\n${answers}\n`]
-        : []),
+      ...(answers ? [`### What message ${index + 1} answers\n${answers}\n`] : []),
       `### Message ${index + 1}`,
       ...lines,
     ].join('\n');
@@ -217,17 +216,20 @@ async function read_twice(messages: readonly Message[], ask: Ask): Promise<Write
   if (!messages.some(({ shown }) => shown.size)) return [];
   const first = await read_pieces(messages, ask);
   if (!first.includes('person')) return first;
-  const second = await read_pieces(messages, ask).catch((error: unknown): Writer[] => {
-    // An agent that did not answer at all is asked again later, with the whole work.
-    if (!(error instanceof NoClearAnswer)) throw error;
-    return [];
-  });
+  const read_again = () =>
+    read_pieces(messages, ask).catch((error: unknown): null => {
+      // An agent that did not answer at all is asked again later, with the whole work.
+      if (!(error instanceof NoClearAnswer)) throw error;
+      return null;
+    });
+  // One wrong count would take away the words of a whole day.
+  const second = (await read_again()) ?? (await read_again()) ?? [];
   return first.map((by, at) => (by === second[at] ? by : 'unsure'));
 }
 /**
  * The pieces of each message. Only a piece that two readings give to the person counts as theirs.
- * After an unclear second reading, no word counts. Without a clear first one, or if the agent does
- * not answer, this throws and the work waits.
+ * An unclear second reading is asked for once more, and after another unclear one no word counts.
+ * Without a clear first one, or if the agent does not answer, this throws and the work waits.
  */
 export async function who_wrote(
   said: readonly Said[],
@@ -235,12 +237,11 @@ export async function who_wrote(
 ): Promise<readonly (readonly Piece[])[]> {
   const messages = said.map(({ text, answers }): Message => {
     const pieces = pieces_of(text);
-    const answered = answers?.text ?? '';
     return {
       text,
-      answers: cut(answered, ANSWERED_TEXT),
+      answers: answers?.text ?? '',
       pieces,
-      repeated: repeats(pieces, answered),
+      repeated: repeats(pieces, answers?.words ?? ''),
       shown: shown_pieces(pieces),
     };
   });

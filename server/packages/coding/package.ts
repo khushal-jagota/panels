@@ -12,7 +12,6 @@ export const CODING_PACKAGE: Package = {
   how_it_works:
     'Splits an idea into pieces, gives each one to a Worker, and checks what comes back.',
   responsible_for: 'The plan, the order of the work and its quality.',
-  goal: "Turn the User's ideas into finished code. Own the plan, the order of the work and its quality.",
   avatar: { character: 'terminal', eyes: 'deadpan' },
   colour: 'colour-4',
   questions: [

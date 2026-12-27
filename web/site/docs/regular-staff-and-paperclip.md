@@ -1,56 +1,41 @@
 ---
-description: Paperclip is for running a company of agents. Regular Staff is for handing out jobs and deciding at the steps you choose.
+description: Get a staff that is ready when you say what you want. You build no company first.
 ---
-Paperclip is for running a company of AI agents toward a goal. Regular Staff is for handing over jobs, and judging each one at the steps that you chose.
+In Regular Staff, you say what you want, and the staff is there. A Manager takes the work, hands it out, checks it and learns how you like things. You draw no org chart, hire nobody and write no goals first.
 
-The two are close. Both are free and use your own AI accounts, such as Claude or ChatGPT. Both run agents on your computer or a server. In both, a person or an agent can check work and send it back.
+You want the work done. Running the ones who do it can become a job of its own, and that is the job that we take from you.
 
-## In Paperclip, you run a company
+## From one sentence to finished work
 
-[Paperclip](https://paperclip.ing/) gives your agents an org chart, goals, tasks and budgets. Its makers put it as ["Manage business goals, not pull requests"](https://github.com/paperclipai/paperclip).
+You have a shop on the web, and people order things that are gone. On a Mac, you download the app, sign in with the AI account that you have, and add the [[Packages|Coding package]]. Then you write to [[The Boss]]:
 
-You name the company and hire its first agent, the CEO. Then you [talk through what you want](https://docs.paperclip.ing/guides/getting-started/your-first-company/) with it, and it suggests a task. The CEO can hand work to other agents and ask to hire more. You set the direction and [approve the big calls](https://docs.paperclip.ing/guides/day-to-day/approvals/), such as a strategy.
+> People order things that are sold out. Fix that. Show me the plan, and show me the finished change.
 
-## Where Paperclip is better
+1. The Boss gives it to the [[Managers|Manager]] of your shop, which starts a [[Workers|Worker]].
+2. The Worker plans to hide the sold-out products. You want people to see them, so you send the plan back: "Keep them in the list, with a Sold out label." Nothing is built yet.
+3. The Worker builds it. The Manager sees that the label covers the price on a phone, and sends it back.
+4. You see the finished shop, and approve it.
 
-Choose Paperclip if you want that company. It is built for it, and it does these things better:
+Next week you write: "Tell the people who asked for the blue vase when it is back." It is another kind of work, and you ask for it in the same way.
 
-- **Review stages that the app enforces.** You name a reviewer or an approver on a task, and [the app sends the work to them](https://docs.paperclip.ing/guides/power/execution-policy/) before the task can count as done.
-- **Spending limits.** If you pay for each use, a [monthly budget can pause an agent](https://docs.paperclip.ing/guides/day-to-day/costs/) when it reaches the limit.
-- **More kinds of agents.** It also runs [others](https://docs.paperclip.ing/guides/org/agent-adapters/), such as Cursor and OpenClaw.
-- **Several people.** You can [invite others](https://docs.paperclip.ing/guides/org/members-and-access/) into the same company.
-- **Windows.** It [runs on Windows](https://docs.paperclip.ing/guides/welcome/what-is-paperclip/) too.
+## It grows with you
 
-## In Regular Staff, you give out jobs
+You do not plan the staff, and it still becomes one. The mail gets a Manager when you need it, and so does the event in May. Each has its own character, its own page and its own memory of what you said. You can tune the [[Stages|steps]] of a job and choose [[Reviewers|who checks each one]], or leave that to them.
 
-Say you have a shop on the web, and people order things that are gone. You add the [[Packages|Coding package]], which gives you a [[Managers|Manager]]: an agent that looks after your shop. You write to it:
+You see what you kept for yourself, one card at a time in [[Review]]. And you set your accounts and what must ask you first [[Connections|in one place for all of them]], on your Mac and in the cloud.
 
-> Show which products are sold out. Show me the plan, and show me the finished change before you merge it.
+## Who Paperclip is for
 
-1. The Manager starts a [[Workers|Worker]] that has this one job.
-2. The Worker reads your code and brings you a plan: hide the sold-out products. That is a fair guess, but you want people to see them. You send the plan back: "Keep them in the list, with a Sold out label." Nothing is built yet.
-3. You approve the new plan.
-4. The Worker builds the change, checks it and shows it to you.
-5. You see that on a phone the label covers the price. You send it back with that one note.
-6. The Worker repairs it. You approve, the change goes into your code, and the job is done.
-
-Paperclip can do this too. You turn on [Plan mode](https://docs.paperclip.ing/guides/day-to-day/work-modes/) for a plan first, and set yourself as the approver of the task. In Regular Staff, a change comes with its [[Stages|steps]] from the first job, and each step has a [[Reviewers|Reviewer]]: you, a Manager or nobody.
-
-That matters when the jobs add up. With ten of them, the Manager checks the steps that you gave to it and sends weak work back. You see the steps that you kept, in one list, [[Review]]. **More agents. Less to watch.**
-
-## Which one to choose
-
-Decide which part you want: to run the company, or to decide on the work.
+[Paperclip](https://paperclip.ing/) gives your agents an org chart, goals, tasks and budgets. You name a company and [hire its first agent, the CEO](https://docs.paperclip.ing/guides/getting-started/your-first-company/), which can ask to hire more. You set the direction and [approve the big calls](https://docs.paperclip.ing/guides/day-to-day/approvals/). It is free, and you [install it in a terminal](https://docs.paperclip.ing/guides/getting-started/installation/).
 
 | | Paperclip | Regular Staff |
 | --- | --- | --- |
-| **You look after** | A company: its goals, agents and budgets | Your jobs, and the steps that you kept |
-| **A plan before the work** | You choose Plan mode | A step of the job |
-| **To install** | [A terminal command](https://docs.paperclip.ing/guides/getting-started/installation/), with Node.js | [[Install it\|A Mac app]], or one command on a Linux server |
-| **On Windows** | It runs there | The browser, with the agents on a Mac or Linux server |
+| **You begin with** | A company and its CEO | One sentence to The Boss |
+| **You look after** | Goals, agents and budgets | What you want, and the steps that you kept |
+| **A plan before the work** | [Plan mode](https://docs.paperclip.ing/guides/day-to-day/work-modes/), when you choose it | A step of each job with the Coding package |
 
-You can also use both: keep your company in Paperclip, and give the changes to your shop to Regular Staff.
+**Choose Paperclip** if you want to design a company of agents and run it.
 
-When you run either one yourself, the computer that runs your agents must stay on.
+**Choose Regular Staff** if you have work and want it done well. It is free too. [[Install it]] and write your first sentence.
 
 _Checked on 25 December 2026. What we say about Paperclip comes from its [docs](https://docs.paperclip.ing/) and its [repository](https://github.com/paperclipai/paperclip). It changes often, so check there for what is new._

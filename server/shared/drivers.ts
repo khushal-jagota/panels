@@ -17,10 +17,17 @@ export type DriverPresentation = {
   accent_color: string;
   checks_for_updates: boolean;
   signs_out?: boolean;
+  /** Nothing proves that its sign-out ends the login at the provider. */
+  provider_can_list_login?: true;
+  /** A sentence to show before a sign-out. */
+  sign_out_warning?: string;
   several_accounts?: boolean;
+  offers_add_account?: true;
 };
 
 export type DriversResponse = {
   drivers: DriverPresentation[];
   default_backend_instance_id: string;
 };
+/** The detail of a login that is only the key in the machine's environment. No sign-out ends it. */
+export const MACHINE_KEY_LOGIN = 'API key';

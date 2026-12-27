@@ -52,7 +52,12 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRemoteChild } from './home_remote_child.ts';
 import { awaited_home_request } from '../work_moves/homes_data.ts';
+import { read_unwritten_frame } from '../managers/data.ts';
 import { previous_manager_id } from '../managers/id_replacements.ts';
+
+const ACCESS_CHANGE_ANSWER_SECONDS = 10;
+export const MACHINE_CANNOT_ASK_FIRST =
+  'Update this machine, then send a message again. Its version does not know the mode of this agent program.';
 interface Drain {
   reference: ChildReference;
   replaced_by: string;
@@ -132,6 +137,8 @@ export class MachineRuns {
   create(options: Parameters<BackendChildFactory>[0]): MachineRemoteChild {
     this.admit();
     const owner = this.require_current_owner(options.resolved_start);
+    if (options.resolved_start.asks_first && !this.presence.agent_access())
+      throw new BackendSpawnFailed(MACHINE_CANNOT_ASK_FIRST);
     const previous =
       owner.kind === 'manager'
         ? this.database.read((sql) => previous_manager_id(sql, owner.id))
@@ -182,7 +189,7 @@ export class MachineRuns {
   ): WireValue<'WorkspaceRepository'> | null => {
     this.admit();
     const owner = this.require_current_owner(start);
-    const ticket_id = workspace_ticket(owner);
+    const ticket_id = workspace_ticket(owner, start);
     if (ticket_id === null) return null;
     return this.database.read((sql) => read_ticket_workspace_repository(sql, ticket_id));
   };
@@ -191,7 +198,7 @@ export class MachineRuns {
     this.admit();
     const owner = this.require_current_owner(start);
     if (owner.kind === 'conversation') return {};
-    const ticket_id = workspace_ticket(owner);
+    const ticket_id = workspace_ticket(owner, start);
     if (ticket_id === null) {
       const request = this.database.read((sql) => awaited_home_request(sql, owner.id));
       // Older machine code would start the agent in an empty home.
@@ -199,7 +206,8 @@ export class MachineRuns {
         throw new BackendSpawnFailed(
           'Update this machine, then send a message again. Its machine code cannot bring the moved home.',
         );
-      return request;
+      const manager_frame = this.database.read((sql) => read_unwritten_frame(sql, owner.id));
+      return manager_frame ? { ...request, manager_frame } : request;
     }
     const request = this.database.read((sql) => moved_files_request(sql, ticket_id));
     // Older machine code would start the Worker without the files.
@@ -254,6 +262,11 @@ export class MachineRuns {
       if (principal?.kind !== 'reviewer')
         throw new BackendSpawnFailed('This review does not need its agent any more');
       return { kind: 'reviewer', id: principal.id };
+    }
+    if (actor === 'subagent') {
+      if (principal?.kind !== 'subagent')
+        throw new BackendSpawnFailed('The work of this sub-agent ended');
+      return { kind: 'subagent', id: principal.id };
     }
     if (actor === 'chief') {
       if (principal?.kind !== 'chief')
@@ -370,6 +383,22 @@ export class MachineRuns {
       )
         throw new ExecutorValidationError('Prompt outcome does not match its command');
       return outcome;
+    });
+  }
+  /** Without it, the machine starts these programs with full access and cannot change that. */
+  takes_agent_access(): boolean {
+    return this.presence.agent_access();
+  }
+  /** Null: no answer in time. */
+  change_access(command: WireValue<'ChildCommand'>): Promise<WireValue<'CommandOutcome'> | null> {
+    return this.own(async () => {
+      if (!(await this.put(command))) return null;
+      const result = await this.mailbox.wait_result(
+        command.command_id,
+        ACCESS_CHANGE_ANSWER_SECONDS,
+        { signal: this.cancellation.signal },
+      );
+      return result?.child_outcome ?? null;
     });
   }
   supports_steer_file_preparation(child: ChildReference): boolean {

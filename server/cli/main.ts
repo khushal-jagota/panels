@@ -2,6 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import type { Writable } from 'node:stream';
+import { with_kept_identity } from '../agent_identity/kept_identity.ts';
 import { create_commands } from './commands.ts';
 import type { CommandResult, Invocation } from './contracts.ts';
 import { CliFailure, MissingResponseValue } from './errors.ts';
@@ -13,6 +14,7 @@ export async function run(
   stdin?: () => Promise<Buffer>,
   write_stderr?: Invocation['write_stderr'],
 ): Promise<CommandResult> {
+  environment = with_kept_identity(environment);
   const stdin_is_terminal = stdin === undefined && process.stdin.isTTY === true;
   stdin ??= async () => {
     const chunks: Buffer[] = [];
@@ -24,6 +26,17 @@ export async function run(
     const parsed = parse(argv, create_commands, environment);
     if (parsed.help) return { exit_code: 0, stdout: parsed.help, stderr: '' };
     invocation = { ...parsed, environment, stdin, stdin_is_terminal, write_stderr };
+    if (environment.PLAN_LAUNCH_TOKEN || environment.PLAN_EXECUTOR_CAPABILITY) {
+      const { shared_service_above } = await import('./shared_service.ts');
+      const service = shared_service_above(Number(environment.PLAN_EXECUTOR_PROCESS));
+      if (service !== null) {
+        const { fail_validation } = await import('./http.ts');
+        fail_validation(
+          invocation,
+          `This terminal runs in a shared ${service} server, and \`panels\` does not run there. Run the command in the chat itself.`,
+        );
+      }
+    }
     switch (parsed.command.path[0]) {
       case 'api':
         return await (await import('./api.ts')).run_api_command(invocation);

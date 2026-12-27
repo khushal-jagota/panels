@@ -1,6 +1,6 @@
 import type { RequestContext } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
-import type { ToolEffect } from '../shared/connections.ts';
+import type { ScriptCovers, ToolEffect } from '../shared/connections.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 
 /** A program that a person can allow once. A changed script has another SHA-256. */
@@ -14,6 +14,13 @@ export interface BuiltInScript {
   built_in: string;
   /** What a person reads in the permissions of the account. */
   name: string;
+}
+export interface ScriptApproval {
+  built_in: boolean;
+  script_id: string;
+  /** Null for a script of Regular Staff itself. */
+  sha256: string | null;
+  covers: ScriptCovers;
 }
 /** Who asks. A context comes from the signed-in request, never from a field that a caller fills in. */
 export type Caller = RequestContext | BuiltInScript;
@@ -38,7 +45,8 @@ export type ActionResult = { state: 'done'; result: unknown } | FailedAction;
 export type ActionAnswer = ActionResult | { state: 'waiting'; card_id: string };
 export type SignInAsked =
   { state: 'connected'; account_id: string } | { state: 'waiting'; card_id: string };
-export type CardAnswer = 'once' | 'always' | 'everything' | 'decline';
+/** Only the card of a command takes `allow_command`. */
+export type CardAnswer = 'once' | 'always' | 'everything' | 'allow_command' | 'decline';
 /** One tool that a request uses. The home names its effect, never the agent. */
 export interface AskedTool {
   tool: string;
@@ -55,7 +63,7 @@ export interface ShortCodeAttempt {
   poll(): Promise<
     | { readonly state: 'waiting' }
     /** `message` is for the person, when there is more to say than that it failed. */
-    | { readonly state: 'failed'; readonly message?: string }
+    | { readonly state: 'failed' | 'timed_out' | 'not_approved'; readonly message?: string }
     /** `person` is needed only if the connector gets no copy, because nothing else knows the name. */
     | { readonly state: 'approved'; readonly login: string; readonly person?: string }
   >;
@@ -109,6 +117,8 @@ export interface ServiceProgram {
     start(entered: Readonly<Record<string, string>> | null): Promise<ShortCodeAttempt>;
     /** Ends a login of the short code at the service. False: the service did not confirm it. */
     end(login: string): Promise<boolean>;
+    /** `end` can also end the other logins of the person, so a new sign-in leaves the old one alone. */
+    readonly end_can_end_others?: true;
   };
   readonly for_the_home_only?: ForTheHomeOnly;
 }

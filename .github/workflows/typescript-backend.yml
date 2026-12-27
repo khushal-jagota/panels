@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # Each push gets its own group, so that a later merge never cancels its run.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.run_id) || github.ref }}
-  cancel-in-progress: true
+  # Staging pushes replace only the waiting run. Each pull request has its own queue.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
   contents: read
@@ -29,8 +29,6 @@ jobs:
 
   browser:
     name: Browser gates (${{ matrix.backend }}, Node 22)
-    # Browser gates run on each merge into staging, on the schedule and on manual runs, not on
-    # pull requests.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30

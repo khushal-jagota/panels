@@ -17,6 +17,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import { compact } from '../logic/json.ts';
 import { derive_ticket_status } from '../../tickets/logic/status_presentation.ts';
 import {
+  asksInReview,
   currentAttention,
   hasColumn,
   lifecycleSummary,
@@ -71,7 +72,8 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
     );
     if (agent?.conversation_id) add('conversation', agent.conversation_id);
   } else if (table === 'projects') add('project', id);
-  else if (table === 'worker_types')
+  else if (table === 'worker_types' && !hasColumn(sql, 'tickets', 'workflow_json'))
+    // A Ticket with its own workflow copy shows nothing of this row.
     for (const ticket of sql.all<{ id: string }>(
       'SELECT id FROM tickets WHERE worker_type=? ORDER BY id',
       [id],
@@ -351,6 +353,7 @@ export function derive(
       dep('navigation_signal_publications', id);
       value.attention = currentAttention(sql, id);
       const ask = value.attention.current.awaiting_answer ? pendingAsk(sql, id) : null;
+      value.asks_in_review = asksInReview(sql, id);
       value.pending_ask = ask?.body ?? null;
       value.pending_ask_identity = ask?.identity ?? null;
       value.latest_ask_at = ask?.created_at;

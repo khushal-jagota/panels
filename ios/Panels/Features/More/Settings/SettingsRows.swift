@@ -104,7 +104,7 @@ struct SettingsModelValue: View {
         HStack(spacing: PanelsTheme.Space.sm) {
             if let backend { ConversationBackendMark(backend: backend).accessibilityHidden(words.model == store.backendLabel(backend)) }
             (Text(words.model).foregroundStyle(PanelsTheme.muted)
-                + Text(words.effort.map { " " + $0 } ?? "").foregroundStyle(PanelsTheme.faint))
+                + Text([words.effort, words.account].compactMap { $0 }.map { " " + $0 }.joined()).foregroundStyle(PanelsTheme.faint))
                 .font(.subheadline).multilineTextAlignment(.trailing)
         }
     }
@@ -119,38 +119,75 @@ struct SettingsHeading: View {
 }
 
 /// The description stays laid out underneath the failure, so the row keeps its height and no row
-/// below it moves.
+/// below it moves. At accessibility text sizes the row grows instead, so the failure is never cut.
 private struct SettingsSwitchDetail: View {
     let description: String
     let failure: String?
     let retryIdentifier: String
     let retry: () async -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // Full width, so a short description still leaves the failure the whole line.
+        if typeSize.isAccessibilitySize {
+            ZStack(alignment: .topLeading) {
+                words
+                if let failure {
+                    VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) { message(failure); retryButton }
+                        .font(PanelsTheme.TypeScale.small)
+                }
+            }
+        } else {
+            words.overlay(alignment: .topLeading) {
+                if let failure {
+                    HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) { message(failure); retryButton }
+                        .font(PanelsTheme.TypeScale.small)
+                }
+            }
+        }
+    }
+
+    // Full width, so a short description still leaves the failure the whole line.
+    private var words: some View {
         Text(description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(failure == nil ? 1 : 0)
             .accessibilityHidden(failure != nil)
-            .overlay(alignment: .topLeading) {
-                if let failure {
-                    HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                        Text(ServerActionFailure.unsaved(failure)).foregroundStyle(PanelsTheme.error)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityLabel(ServerActionFailure.unsaved(failure, mark: ". "))
-                        // Borderless, so a tap on the rest of the row does not retry.
-                        Button("Try again") { Task { await retry() } }
-                            .buttonStyle(.borderless).foregroundStyle(PanelsTheme.Item.action).fixedSize()
-                            .accessibilityIdentifier(retryIdentifier)
-                    }.font(PanelsTheme.TypeScale.small)
-                }
-            }
+    }
+
+    private func message(_ failure: String) -> some View {
+        Text(ServerActionFailure.unsaved(failure)).foregroundStyle(PanelsTheme.error)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(ServerActionFailure.unsaved(failure, mark: ". "))
+    }
+
+    // Borderless, so a tap on the rest of the row does not retry.
+    private var retryButton: some View {
+        Button("Try again") { Task { await retry() } }
+            .buttonStyle(.borderless).foregroundStyle(PanelsTheme.Item.action).fixedSize()
+            .accessibilityIdentifier(retryIdentifier)
+    }
+}
+
+/// A row's name, with quiet words after it. One text, so the words wrap with the name at large text sizes.
+struct SettingsRowTitle: View {
+    let title: String
+    var tag: String?
+    var color = PanelsTheme.text
+
+    var body: some View {
+        let name = Text(title).foregroundStyle(color)
+        if let tag { Text("\(name)  \(Text(tag).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted))") }
+        else { name }
     }
 }
 
 struct SettingsSwitchRow: View {
     let title: String
+    /// What kind of thing the row is, in quiet words after the title.
+    var tag: String?
     let description: String
+    /// What is wrong now, under the description.
+    var problem: String?
     var titleColor = PanelsTheme.text
     var tint = PanelsTheme.accent
     let isOn: Bool
@@ -163,12 +200,13 @@ struct SettingsSwitchRow: View {
     var body: some View {
         Toggle(isOn: Binding(get: { isOn }, set: { save($0) })) {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text(title).foregroundStyle(titleColor)
+                SettingsRowTitle(title: title, tag: tag, color: titleColor)
                 SettingsSwitchDetail(description: description, failure: failure, retryIdentifier: identifier + ".retry", retry: retry)
+                if let problem { Text(problem).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
             }
         }
         .tint(tint)
-        .systemCopyText(title + "\n" + (failure.map { ServerActionFailure.unsaved($0, mark: ": ") } ?? description))
+        .systemCopyText([title, failure.map { ServerActionFailure.unsaved($0, mark: ": ") } ?? description, problem].compactMap { $0 }.joined(separator: "\n"))
         .disabled(isSaving)
         .accessibilityIdentifier(identifier)
     }

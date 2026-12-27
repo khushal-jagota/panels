@@ -1,14 +1,16 @@
 <script lang="ts">
+  import { kept } from "../../lib/keptPage.svelte";
   import { createQuery } from "@tanstack/svelte-query";
-  import { NIGHT_INTERVALS, type MemoryProblem, type NightInterval } from "../../../../server/memory/contracts";
+  import { NIGHT_INTERVALS, type NightInterval } from "../../../../server/memory/contracts";
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { saveFailureText } from "../../lib/settings/saveFailure";
-  import { allowRemoval, MEMORY_NAME, readNotesAgain, saveMemory, searchKeyFailure, searchService, SETUP_HREF, setupFailure, setupState, tryMemoryAgain,
+  import { allowRemoval, MEMORY_NAME, readNotesAgain, saveMemory, searchKeyFailure, searchService, SETUP_HREF, setupState, tryMemoryAgain,
     type ModelChoice, type MemoryChoices, type ModelUse, type SearchKey, type SearchServiceId } from "../../lib/memory/memory";
   import { formatTokens } from "../../lib/usage/usageFormat";
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
+  import LessonsNotUsed from "../memory/LessonsNotUsed.svelte";
   import MemoryModelRow from "../memory/MemoryModelRow.svelte";
   import SearchServices from "../memory/SearchServices.svelte";
   import SegmentedControl from "../SegmentedControl.svelte";
@@ -46,7 +48,7 @@
     intervalError = null;
     try { await save({ days_between_nights: Number(value) as NightInterval }); } catch (failure) { intervalError = saveFailureText(failure, NOT_SAVED); }
   }
-  let period = $state<string | null>("week");
+  const period = kept<string | null>("period", "week");
   let trying = $state(false);
   const REQUESTS = {
     all: { ask: tryMemoryAgain, refused: "Could not try again." },
@@ -78,21 +80,6 @@
     catch (failure) { keyError = searchKeyFailure(failure); }
     finally { saving = false; }
   }
-  const PROBLEMS = {
-    not_in_package: ["this installation does not have its programs.", ""],
-    disk_is_full: ["the disk of the home machine is almost full.", "The memory needs 1 GB of free space. Regular Staff tries again each minute."],
-    no_model: ["its agent has no model for this.", "Choose two models here. Regular Staff still searches and saves what it knows."],
-      } as const;
-  const day = (time: string) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
-  function problemText(problem: Exclude<MemoryProblem, { kind: "did_not_answer" }>): readonly [string, string] {
-    switch (problem.kind) {
-      case "signed_out": return [`Learning has stopped: ${problem.agent_label} is signed out.`, ""];
-      case "did_not_start": return [problem.copied_at === null ? "Learning has stopped: it could not start." : `Learning has stopped: the copy of the memory from ${day(problem.copied_at)} did not load.`, "Regular Staff tries again each minute."];
-      case "old_copy": return [problem.copied_at === null ? "The backup has no copy of the memory yet." : `The backup has an older copy of the memory, from ${day(problem.copied_at)}.`, choices?.enabled ? "The memory itself works. The next backup tries again." : "A new copy needs the memory on."];
-      case "night_failed": return ["The last night did not finish.", "It runs again at its next time. Your agent can be at its usage limit."];
-      default: return [`Learning has stopped: ${PROBLEMS[problem.kind][0]}`, PROBLEMS[problem.kind][1]];
-    }
-  }
 </script>
 
 <SettingsPage title={MEMORY_NAME}>
@@ -104,7 +91,7 @@
     {:else if choices === null || setup === "unfinished" || setup === "failed"}
       <SettingsSection first>
         {#if setup === "failed"}
-          <SettingsRow label="It did not turn on" description={setupFailure(view.problem)}>{#snippet control()}<Button variant="primary" href={SETUP_HREF}>Open</Button>{/snippet}</SettingsRow>
+          <SettingsRow label="It did not turn on" description={view.problem?.setup_text}>{#snippet control()}<Button variant="primary" href={SETUP_HREF}>Open</Button>{/snippet}</SettingsRow>
         {:else if setup === "unfinished"}
           <SettingsRow label="Setup is not finished" description="Nothing is read yet.">{#snippet control()}<Button variant="primary" href={SETUP_HREF}>Continue</Button>{/snippet}</SettingsRow>
         {:else}
@@ -116,8 +103,8 @@
         {@const problem = view.problem}
         <SettingsSection first>
           <SettingsRow danger role="alert" error={errorOf("all")}
-            label={problemText(problem)[0]}>
-            {#snippet description()}{#if problem.kind === "signed_out"}Sign in under <a href={settingsHref("backends")}>Backends</a>, then try again.{:else}{problemText(problem)[1]}{/if}{/snippet}
+            label={problem.title}>
+            {#snippet description()}{#each problem.text.split("Backends") as part, index (index)}{#if index}<a href={settingsHref("backends")}>Backends</a>{/if}{part}{/each}{/snippet}
             {#snippet control()}{#if problem.kind !== "not_in_package" && problem.kind !== "old_copy"}<Button disabled={trying} onclick={() => void send("all")}>Try again</Button>{/if}{/snippet}
           </SettingsRow>
         </SettingsSection>
@@ -138,7 +125,7 @@
         </SettingsSection>
       {/if}
       <SettingsSection first={!view.problem && !view.learning.set_aside && !view.learning.first_removal}>
-        {#if setup === "starting"}<SettingsRow label="Turning on">{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
+        {#if setup === "starting" || view.activity === "starting"}<SettingsRow label={setup === "starting" ? "Turning on" : "Starting"}>{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
         <SettingsSwitchRow label="Learn from my work" description="Off stops the whole memory. Your staff then cannot search it. What it has stays." rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
         <SettingsSwitchRow label="Only my taste" description="Makes no lessons about jobs and does not change the guidance. It still keeps notes of finished work." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
       </SettingsSection>
@@ -159,11 +146,12 @@
             value={String(choices.days_between_nights)} onchange={value => void chooseInterval(value)} />{/snippet}
         </SettingsRow>
         <SettingsSwitchRow label="Suggest claims" description="After each night it lists who believes what, and how sure they are. A claim counts only after you accept it in Review. Uses more tokens." rowId="memory:claims" checked={choices.suggests_claims} save={suggests_claims => save({ suggests_claims })} />
+        <LessonsNotUsed />
       </SettingsSection>
       <SettingsSection title="Tokens">
-        {#snippet action()}<SegmentedControl name="Token period" options={[...PERIODS]} bind:value={period} />{/snippet}
+        {#snippet action()}<SegmentedControl name="Token period" options={[...PERIODS]} bind:value={period.value} />{/snippet}
         <div class="memory-tokens" data-memory-tokens>
-          {#if tokens.data?.tokens && view.activity === "on"}<strong>{formatTokens(tokens.data.tokens[period as "day"])}</strong>{/if}
+          {#if tokens.data?.tokens && view.activity === "on"}<strong>{formatTokens(tokens.data.tokens[period.value as "day"])}</strong>{/if}
           <span>{view.activity === "on" ? "Not part of your normal usage. Failed calls and search are not counted." : choices.enabled ? "The count shows when it has started." : "The count shows when it is on."}</span>
         </div>
       </SettingsSection>

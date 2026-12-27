@@ -166,7 +166,7 @@ export class AcpBackendChild implements BackendChild {
     let launch: AcpLaunch;
     let home_key: AcpLaunch['environment_overrides'];
     try {
-      launch = await this.flavor.launch(resolved_start);
+      launch = await this.flavor.launch(resolved_start, options.vendor_session_cursor);
       home_key = (await this.flavor.home_key?.environment()) ?? [];
       this.secrets = home_key.map(([, key]) => key);
     } catch (error) {
@@ -314,6 +314,8 @@ export class AcpBackendChild implements BackendChild {
         binding.resolve();
       }
       this.require_running();
+      const mode = this.flavor.session_mode?.(resolved_start);
+      if (mode !== undefined) await config.start_mode(mode);
       if (this.start_failure_without_secret !== null)
         this.start_failure_without_secret = `${this.flavor.label} did not take the model ${resolved_start.model} or its reasoning effort.`;
       if (!this.flavor.use_agent_defaults) await config.start_values(resolved_start);

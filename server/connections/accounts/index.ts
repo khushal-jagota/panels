@@ -6,7 +6,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import { NotTaken } from '../../core/http/not_taken.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
-import { origin_conversation } from '../../request_cards/origin.ts';
+import { chat_of_cards, origin_conversation } from '../../request_cards/origin.ts';
 import type {
   CloudAccount,
   ConnectAttempt,
@@ -23,6 +23,7 @@ import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
 import type { Logins } from './logins.ts';
 import { own_account_id } from './logic/account_identity.ts';
+import { has_string } from './logic/has_string.ts';
 import { is_same_login, signed_in_again } from './logic/made_for.ts';
 import type { NewLogin, SignInState, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
 
@@ -120,6 +121,20 @@ export class Accounts {
       named,
     );
   }
+  /** The accounts that a program names in its text, with a name that `find` takes. */
+  named_in(text: string): AccountRow[] {
+    const rows = this.runtime.database.read(data.list_accounts);
+    return rows.filter((row) =>
+      [row.account_id, ...data.names_of(row)].some((name) => {
+        if (!has_string(text.toLowerCase(), name.toLowerCase())) return false;
+        try {
+          return this.find(name).account_id === row.account_id;
+        } catch {
+          return false;
+        }
+      }),
+    );
+  }
   /** For the home itself, which already has the ID. */
   read(account_id: string): AccountRow {
     return this.runtime.database.read((sql) => data.read_account(sql, account_id));
@@ -164,8 +179,9 @@ export class Accounts {
     const origin = ctx.conversationId;
     if (origin === null) throw invalid('Only an agent in its conversation can ask for a sign-in.');
     const known = this.runtime.service(service);
-    return await cards.record(origin, (tx): EventMutation<SignInAsked> => {
-      const conversation = origin_conversation(tx, ctx);
+    const chat = this.runtime.database.read((sql) => chat_of_cards(sql, origin));
+    return await cards.record(chat, (tx): EventMutation<SignInAsked> => {
+      const conversation = chat_of_cards(tx, origin_conversation(tx, ctx));
       const accounts = data
         .list_accounts(tx)
         .filter(
@@ -453,13 +469,12 @@ export class Accounts {
     if (replaced) {
       if (replaced.connector_id) await this.forget_login(replaced.connector_id);
       if (this.runtime.logins.own_login(replaced) !== own_login)
-        await this.runtime.ways(service).end(replaced);
+        await this.runtime.ways(service).end_replaced(replaced);
     }
-    await cards.close(
+    await cards.end_sign_ins(
       (card) =>
-        card.type === 'sign_in' &&
         card.service === service &&
-        (card.account_id === null || card.account_id === row.account_id),
+        (card.known_account_id === null || card.known_account_id === row.account_id),
       `${row.service_name} is connected. Continue the work.`,
       (body) => {
         body.state = 'connected';

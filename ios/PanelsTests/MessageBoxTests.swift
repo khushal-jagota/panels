@@ -87,6 +87,23 @@ import XCTest
         XCTAssertTrue(try box().isFirstResponder, "The box takes the keyboard after a send")
     }
 
+    func testTheCursorGoesAfterAChosenCommandAndStaysWhereWordsAreAdded() async throws {
+        let box = try box()
+        box.becomeFirstResponder()
+        try await settle()
+        box.insertText("/")
+        XCTAssertEqual(page.draft.commandQuery, "")
+        page.draft.draft = "/plan "
+        page.draft.commandQuery = nil
+        try await settle()
+        box.insertText("now")
+        XCTAssertEqual(page.draft.draft, "/plan now")
+        box.selectedRange = NSRange(location: 1, length: 0)
+        page.draft.commandQuery = nil
+        page.draft.draft = "/plan now, spoken words"
+        XCTAssertEqual(box.selectedRange.location, 1, "Spoken words must not move the cursor")
+    }
+
     func testTheBoxGrowsWithItsLinesAndGetsSmallAgain() async throws {
         let box = try box()
         box.becomeFirstResponder()

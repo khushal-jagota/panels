@@ -141,7 +141,7 @@ It also has a menu for page actions. On proposal cards, Skip stays beside that m
 If space runs out, the pass switch and then Open move into the menu.
 Other cards keep Skip below their content. Each swipe or Skip affects one card.
 Delete asks for confirmation. Cancel keeps the draft.
-After Delete or Backlog, the queue drops all cards for that Ticket. Review shows
+After Delete or Save for later, the queue drops all cards for that Ticket. Review shows
 the next card in the same pass or the summary.
 
 Review uses the system font throughout and two button
@@ -196,8 +196,8 @@ longer than that waits for the connection, as does a card whose ask is larger th
 ### Proposal card
 
 The proposal starts with the stage and Reviewer on one line, the same header as on the Ticket page.
-The Reviewer button and Reviewer sheets show a face beside User, Manager and The Boss, and the mark of its tool beside an agent, when the line fits, and omit faces at accessibility text sizes.
-The Reviewer opens a sheet that moves this review: a choice between User, The Boss or the Manager, and an agent, whose line opens the model sheet,
+The Reviewer key says whose review it is, for example "Your review", and then shows the face. Reviewer sheets show a face beside You, Manager and The Boss, and the mark of its tool beside an agent, when the line fits, and omit faces at accessibility text sizes.
+The Reviewer opens a sheet that moves this review: a choice between You, The Boss or the Manager, and an agent, whose line opens the model sheet,
 and an optional note for them. The keyboard stays closed until a press on the note. Change sends the move
 and the note in one edit, after a read of the Ticket. If the proposal changed, nothing moves and the
 sheet says so. Review holds the card while the sheet is open, so a new proposal cannot appear under a tap.
@@ -213,7 +213,7 @@ know a part, or the server sends no parts, the text of the proposal shows. The f
 change, so the phone reads each file once and keeps it with the
 [saved artifacts](Offline.md#artifacts). For the cards that are read ahead, it saves the HTML first and
 then the images.
-The first paragraph leads. A long recap opens from three lines. An editable Brief shows Worker setup.
+The first paragraph leads. A long recap opens from three lines. An editable Brief shows Task setup.
 The note, Send back and Approve sit inside the card. The two decisions share a quiet fill.
 The approval that ends the Ticket says Finish, here and on the Ticket page: the next saved stage is Done.
 At accessibility text sizes, the controls stay above the keyboard and the decisions stack.

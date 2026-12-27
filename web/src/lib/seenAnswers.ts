@@ -1,5 +1,8 @@
 export const READ_AGAIN = { message: "The answers are different now. Read them, then press again." };
 
+/** How long new answers from the page of an agent that asks first stand before a press can send them. */
+export const READ_MS = 1000;
+
 /** The person sees the words that go. */
 export class SeenAnswers {
   private seen: string | null = null;

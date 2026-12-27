@@ -1,52 +1,33 @@
 ---
-description: A dot looks after your day. Regular Staff runs your projects, and stops where you choose.
+description: Get a staff for the work that is bigger than an errand, on the ChatGPT plan that you have.
 ---
-Choose a dot for one assistant that looks after your day. Choose Regular Staff to hand out work on your projects, and to say where each job stops for your yes.
+Regular Staff is for the work that is bigger than an errand. A whole staff of agents takes it on: a Manager hands out the jobs, checks them and learns how you like things. If you have a ChatGPT plan with Codex, your staff can run on it.
 
-With both, you can hand over work, leave, and come back when you are needed. The difference is in the kind of work that you hand over.
+A quick task comes back in one piece. A project does not: it has a hundred small decisions, and most of them are made while you do not look. So you want a say at the right moments, and no work in between.
 
-## When a dot is the better choice
+## You decide at the right moments
 
-Your dot is an agent in ChatGPT that stays on. For the things in your day, such as mail, plans and something that you want watched, it is the better choice:
+Say you have a recipe site, and people want to cook a recipe for more or fewer guests. With the [[Packages|Coding package]], you keep two [[Stages|steps]] of the job for yourself.
 
-- You install nothing. It has its own computer in OpenAI's cloud, so it works while your computer is off.
-- It can use the apps that you connect to it.
-- You can call it, or write to it in Slack.
-- It is in the ChatGPT app on your phone. Our [[iPhone|iPhone app]] is still a beta.
+1. **The plan.** The [[Workers|Worker]] wants to replace the amounts on the page with new ones. You send it back: "Keep the original amounts visible." Nothing is built yet.
+2. **The result.** The Worker builds it, and the [[Managers|Manager]] checks it first. For one person, a recipe says "half an egg", so the Manager sends it back. What you see says "1 small egg".
 
-It can build software too, also on your own computer if you connect it. It comes with [ChatGPT Plus, Pro and business plans](https://learn.chatgpt.com/docs/dots#access).
+You approve, and the change goes into your code. All that happened between those two moments went on without you.
 
-## A project: you choose where it stops
+## One staff for the whole site
 
-In a project, you want to see the right things before the work goes further.
+Give one Manager the site and another the mail from your readers. The second one sees that people keep asking for shopping lists, and brings you the idea. You say yes, and the first one starts. What needs you from both is in [[Review]], one card at a time, in an app that is [[How Regular Staff reduces cognitive load|designed for a clear head]].
 
-A dot brings you decisions that need you, and it asks before many actions that touch your accounts. You can ask it for a plan or a draft first. It can also check the results of the tasks that it starts, and send them new instructions.
+You connect an account one time in [[Connections]], and choose what must ask you first. Your staff works on your Mac, on a server in the cloud, or [[Cloud computers|on a cloud computer for a single task]].
 
-In Regular Staff, each job has set steps. At the end of each [[Stages|step]], you choose who says yes: you, a [[Managers|Manager]] that can send the work back, or no review.
+## Keep your dot for the quick things
 
-## One change, step by step
+A [dot](https://learn.chatgpt.com/docs/dots) is an agent in ChatGPT that stays on. It works on its own computer in OpenAI's cloud with the apps that you connect, and brings you the decisions that need you. You can call it, or write to it in Slack.
 
-Say you have a recipe site. You want people to change a recipe for more or fewer people. You give the job to a [[Workers|Worker]], and you keep two steps for yourself: the plan and the finished change.
+**Choose a dot** if you want quick help in your day from the ChatGPT app.
 
-1. **The plan comes to you.** The Worker wants to replace the amounts on the page with new ones. You send it back: "Keep the original amounts visible." Nothing is built yet.
-2. **You approve the new plan.** The Worker builds the change and checks it.
-3. **The result comes to you.** For one person, a recipe says "half an egg". You send it back with that one note.
-4. **You approve the repaired result.** Then the change goes into your code.
+**Choose Regular Staff** for the projects, the mail and the code that you want off your hands. It is free, and it runs Codex, Claude Code and [[AI accounts|other agents]] on your own accounts.
 
-[[Ship a change to your code]] shows how to set up such a job.
-
-## More agents, less to watch
-
-Now say you have ten such jobs. A Manager answers the steps that you gave to it. You see the ones that you kept, in one list, [[Review]].
-
-## What you need for Regular Staff
-
-Your agents work on your own computer, with your own sign-in. Use Codex, Claude Code or another of [[AI accounts|twenty agents]]. Regular Staff is free, and you pay your AI company.
-
-The computer is a Mac with Apple silicon or a Linux server, and it [[Does my computer have to stay on?|must be on]] while the agents work.
-
-## Keep your dot
-
-You do not have to choose against ChatGPT. Keep the dot for your day, and let Regular Staff run Codex on your project, with [[Can I use my Claude or ChatGPT plan?|the same ChatGPT plan]]. That work counts against the limits of your plan.
+You can use both on [[Can I use my Claude or ChatGPT plan?|the same ChatGPT plan]]. [[Install it]], and give your staff the project that has waited the longest.
 
 _Checked on 25 December 2026. What we say about dots comes from OpenAI's pages about [dots](https://learn.chatgpt.com/docs/dots), [how to control a dot](https://learn.chatgpt.com/docs/dots/controls) and [its tasks](https://learn.chatgpt.com/docs/dots/tasks-and-memory). It changes often, so check there for what is new._

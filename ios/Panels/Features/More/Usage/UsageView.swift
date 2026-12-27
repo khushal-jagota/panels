@@ -111,7 +111,7 @@ struct UsageView: View {
             if let accounts {
                 Section {
                     ForEach(accounts.accounts) { account in
-                        UsageLedgerAccount(account: account, backend: store.backendLabel(account.backendKey),
+                        UsageLedgerAccount(account: account, backend: store.backendLabel(account.backendKey), label: account.shownLabel(store.agentAccounts),
                                            color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map(PanelsTheme.providerColor) ?? PanelsTheme.accent,
                                            updated: updatedAccounts.contains(account.accountKey), now: now)
                     }
@@ -282,6 +282,7 @@ struct UsageLedgerAccount: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let account: UsageAccounts.Account
     let backend: String
+    let label: String?
     let color: Color
     let updated: Bool
     let now: Date
@@ -301,14 +302,14 @@ struct UsageLedgerAccount: View {
                         Spacer(minLength: PanelsTheme.Space.sm)
                         accountStatus
                     }
-                    if let label = account.accountLabel { Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint) }
+                    if let label { Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint) }
                     if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint) }
                 }
             } else {
                 HStack(spacing: PanelsTheme.Space.sm) {
                     ConversationBackendMark(backend: account.backendKey)
                     Text(backend).font(titleFont).lineLimit(1)
-                    if let label = account.accountLabel {
+                    if let label {
                         Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle)
                     }
                     if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint).lineLimit(1) }

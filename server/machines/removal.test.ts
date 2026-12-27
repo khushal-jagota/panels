@@ -1,10 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   statSync,
@@ -27,6 +28,8 @@ import type { Message } from '../conversation/runtime/contracts.ts';
 import { RecipientDeliveryStale } from '../message_delivery/contracts.ts';
 import { begin_message_attempt } from '../message_delivery/data/messages.ts';
 import { PromptDeliveryQueued } from '../conversation/contracts.ts';
+import { add_first_accounts } from '../agent_accounts/index.ts';
+import { list_removal_notices } from '../agent_accounts/removal_notices.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { issue_launch_token } from '../agent_identity/data.ts';
@@ -39,7 +42,11 @@ import { server_install_root } from '../executor/machine/server_move/logic.ts';
 import { order_removal, removal_order } from '../executor/machine/removal/order.ts';
 import { copy_folder, store_folder } from '../connections/replica/saved.ts';
 import { COPY_MARKER } from '../skills/native_publication.ts';
-import { remove_once, server_confirms_removal } from '../executor/machine/removal/run.ts';
+import {
+  remove_once,
+  server_confirms_removal,
+  type RemovalState,
+} from '../executor/machine/removal/run.ts';
 import {
   comeback_line,
   crontab_with,
@@ -501,6 +508,17 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   writeFileSync(join(programs, 'systemctl'), `#!/bin/sh\necho "$@" >> ${home}/systemctl.log\n`, {
     mode: 0o755,
   });
+  // Only fakes and these tools, so that no case can sign out the login of the person who runs it.
+  const machine_path = join(home, 'machine-path');
+  mkdirSync(machine_path);
+  for (const tool of ['git', 'rm'])
+    symlinkSync(
+      process.env
+        .PATH!.split(':')
+        .map((folder) => join(folder, tool))
+        .find((path) => existsSync(path))!,
+      join(machine_path, tool),
+    );
   const start_file = join(home, '.config/systemd/user/ours.service');
   mkdirSync(dirname(start_file), { recursive: true });
   writeFileSync(start_file, `[Service]\nEnvironment="PLAN_EXECUTOR_ROOT=${paths.root}"\n`);
@@ -508,17 +526,83 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   const scratch = (name: string) => join(home, '.pw', name);
   for (const name of [`${ticket.id}-0a1b2c`, 't_zzzzzzzz-0a1b2c'])
     mkdirSync(scratch(name), { recursive: true });
-  const remove = () =>
+  const remove = (state: RemovalState = {}) =>
     remove_once(
       {
         paths,
         executor_id: machine_id,
         revision: 'b'.repeat(40),
         panels_server_url: socket,
-        environment: { PATH: `${programs}:${process.env.PATH}`, HOME: home },
+        environment: { PATH: `${programs}:${machine_path}`, HOME: home },
       },
       new AbortController().signal,
+      state,
     );
+  // An added account signs out before its folder goes. The first account stays signed in.
+  const login = join(paths.root, 'agent-accounts/claude/acc_work');
+  const login_file = join(login, '.credentials.json');
+  /** Another login, so how the one before it ended says nothing. */
+  const sign_in = () => {
+    rmSync(join(paths.root, 'removed-agent-accounts'), { recursive: true, force: true });
+    mkdirSync(login, { recursive: true });
+    writeFileSync(login_file, '{"claudeAiOauth":{"refreshToken":"invented"}}');
+  };
+  sign_in();
+  const repository = join(home, 'repository');
+  git(home, 'clone', origin, repository);
+  const claude = (exit: number, then = ':') =>
+    writeFileSync(
+      join(programs, 'claude'),
+      `#!/bin/sh
+[ "$1" = --version ] && echo "99.0.0 (Claude Code)" && exit 0
+[ "$2" = status ] && [ ! -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] && echo '{"loggedIn": false}' && exit 1
+[ "$2" = logout ] && [ -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] && echo "$CLAUDE_CONFIG_DIR" >> ${home}/sign-outs.log && ${then} && exit ${exit}
+exit 1
+`,
+      { mode: 0o755 },
+    );
+  // The fake program is in the temporary home, so the real process code can run it.
+  vi.stubEnv('VITEST', undefined);
+  cleanups.push(() => vi.unstubAllEnvs());
+  // The person hears of unsaved work in the first look, and the added account leaves meanwhile. A
+  // sign-out that fails holds only its own login, for one hour.
+  claude(1);
+  const state: RemovalState = {};
+  for (let tries = 1; tries <= 6; tries++) {
+    expect(await remove(state), `try ${tries}`).toBe('kept');
+    expect(existsSync(login_file), `try ${tries}`).toBe(tries < 6);
+    expect(database.read(removed_machines_with_work), `try ${tries}`).toMatchObject([
+      {
+        count: 1,
+        kept: [{ reason: expect.stringContaining('commits that are not pushed') }],
+        erase_error: tries < 6 ? expect.stringContaining('The sign-out failed') : null,
+      },
+    ]);
+    // Another look before ten minutes makes no try, because each one counts for the hour.
+    if (tries === 1) expect(await remove(state)).toBe('kept');
+    state.added_accounts = { ...state.added_accounts!, next_try: 0 };
+  }
+  const sign_outs = join(home, 'sign-outs.log');
+  expect(readFileSync(sign_outs, 'utf8')).toBe(`${login}\n`.repeat(6));
+  // Unsaved work in the login folder stays too, without the login.
+  const work_folder = join(login, 'projects/unsaved');
+  sign_in();
+  git(repository, 'worktree', 'add', '--detach', work_folder, 'origin/HEAD');
+  writeFileSync(join(work_folder, 'idea.txt'), 'only here');
+  claude(0);
+  for (const look of ['first', 'after a restart, without the program']) {
+    if (look !== 'first') rmSync(join(programs, 'claude'));
+    expect(await remove(), look).toBe('kept');
+    expect(readdirSync(login), look).toEqual(['projects']);
+    expect(database.read(removed_machines_with_work), look).toMatchObject([
+      { count: 2, erase_error: null },
+    ]);
+  }
+  expect(database.read(removed_machines_with_work)[0]!.kept).toContainEqual(
+    expect.objectContaining({ path: work_folder, reason: 'changes that are not committed' }),
+  );
+  rmSync(join(work_folder, 'idea.txt'));
+  claude(0);
   // Risk: a machine that keeps work keeps the logins too, and the home says that it has none.
   const copy = copy_folder(paths.root);
   const copied = [join(copy, 'key'), join(store_folder(copy), 'connect.sqlite')];
@@ -538,8 +622,105 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
       ],
     },
   ]);
+  expect(existsSync(login)).toBe(false);
   git(checkout, 'push', 'origin', 'HEAD');
+  // The restart made no second sign-out.
+  expect(readFileSync(sign_outs, 'utf8')).toBe(`${login}\n`.repeat(7));
+  rmSync(sign_outs);
+  sign_in();
+  // A link in the path can lead to the login of the person, so no sign-out may follow it.
+  const person_login = join(home, 'of-the-person');
+  for (const step of [
+    'agent-accounts',
+    'agent-accounts/claude',
+    'agent-accounts/claude/acc_work',
+  ]) {
+    const from = join(paths.root, step);
+    renameSync(from, person_login);
+    symlinkSync(person_login, from);
+    expect(await remove(), step).toBe('failed');
+    expect(existsSync(join(home, 'sign-outs.log')), step).toBe(false);
+    expect(existsSync(join(login, '.credentials.json')), step).toBe(true);
+    expect(database.read(removed_machines_with_work)).toMatchObject([
+      { erase_error: expect.stringContaining('is not a folder') },
+    ]);
+    rmSync(from);
+    renameSync(person_login, from);
+  }
+  // The login file can be a link too. That account goes without a sign-out.
+  const own_login = join(home, 'own-login.json');
+  writeFileSync(own_login, 'of the person');
+  mkdirSync(join(paths.root, 'agent-accounts/claude/acc_linked'));
+  symlinkSync(own_login, join(paths.root, 'agent-accounts/claude/acc_linked/.credentials.json'));
+  // Codex ends each saved login at the provider, so only a login that nobody else has signs out.
+  const codex_login = (folder: string, token: string, other?: string) => {
+    mkdirSync(folder, { recursive: true });
+    const [login, saved] = [token, other].map((value) => ({ tokens: { refresh_token: value } }));
+    writeFileSync(
+      join(folder, 'auth.json'),
+      JSON.stringify(other === undefined ? login : { ...login, other_sessions: [saved] }),
+    );
+  };
+  codex_login(join(home, '.codex'), 'invented-person');
+  const added_codex = join(paths.root, 'agent-accounts/codex');
+  codex_login(join(added_codex, 'acc_copy'), 'invented-person');
+  codex_login(join(added_codex, 'acc_saved'), 'invented-saved', 'invented-person');
+  for (const twin of ['acc_twin', 'acc_twin_too'])
+    codex_login(join(added_codex, twin), 'invented-twin');
+  const own_codex = join(added_codex, 'acc_own');
+  codex_login(own_codex, 'invented-own');
+  writeFileSync(
+    join(programs, 'codex'),
+    `#!/bin/sh\n[ "$1" = logout ] && echo "$CODEX_HOME" >> ${home}/codex-sign-outs.log\necho 'Not logged in' >&2; exit 1\n`,
+    { mode: 0o755 },
+  );
+  claude(1);
+  expect(await remove()).toBe('failed');
+  expect(existsSync(join(login, '.credentials.json'))).toBe(true);
+  expect(database.read(removed_machines_with_work)).toMatchObject([
+    { erase_error: expect.stringContaining('The sign-out failed for an account of Claude.') },
+  ]);
+  // Risk: the provider was away, so its session stays open, and the person never hears of it. The
+  // program deleted its own login, and the last deletion of the machine takes the outcome.
+  database.write((tx) => {
+    add_first_accounts(tx, now);
+    tx.run(
+      "INSERT INTO agent_accounts(account_id,backend_key,owner_kind,owner_id,name,is_default,created_at) SELECT 'acc_work',backend_key,owner_kind,owner_id,'Work',0,created_at FROM agent_accounts WHERE account_id='claude'",
+    );
+  });
+  claude(1, 'rm -f "$CLAUDE_CONFIG_DIR/.credentials.json"');
+  // The folder of a conversation links to the home of the person, and can have a process.
+  const chat = join(paths.root, 'agent-chats/hermes_agent', ticket.id, 'conversation');
+  const shared = join(home, '.hermes/skills');
+  for (const folder of [chat, shared]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(shared, 'mine'), 'of the person');
+  symlinkSync(shared, join(chat, 'skills'));
+  // Only Linux shows the home of a process.
+  const env = { HERMES_HOME: chat };
+  const chat_process = spawn('/bin/sleep', ['600'], { env, stdio: 'ignore' });
+  cleanups.push(() => void chat_process.kill());
+  if (PLATFORM === 'linux')
+    writeFileSync(join(chat, 'gateway.pid'), JSON.stringify({ pid: chat_process.pid }));
   expect(await remove()).toBe('removed');
+  if (PLATFORM === 'linux') expect(chat_process.signalCode).toBe('SIGTERM');
+  expect(readFileSync(join(shared, 'mine'), 'utf8')).toBe('of the person');
+  expect(database.read(list_removal_notices)).toMatchObject([
+    {
+      account_name: 'Work',
+      machine_name: 'Studio Mac',
+      text: expect.stringContaining('did not sign it out'),
+    },
+  ]);
+  vi.unstubAllEnvs();
+  expect(readFileSync(join(home, 'sign-outs.log'), 'utf8')).toBe(`${login}\n${login}\n`);
+  const codex_calls = readFileSync(join(home, 'codex-sign-outs.log'), 'utf8').trim().split('\n');
+  // The first of the twins goes without a sign-out. Then nobody else has the login of the second.
+  const twins = ['acc_twin', 'acc_twin_too'].map((twin) => join(added_codex, twin));
+  expect(codex_calls.filter((folder) => folder !== own_codex)).toEqual([
+    expect.toSatisfy((folder: string) => twins.includes(folder)),
+  ]);
+  expect(codex_calls).toContain(own_codex);
+  expect(readFileSync(own_login, 'utf8')).toBe('of the person');
   expect(existsSync(paths.root)).toBe(false);
   expect(existsSync(join(skills, 'ours'))).toBe(false);
   expect(existsSync(join(skills, 'mine'))).toBe(true);

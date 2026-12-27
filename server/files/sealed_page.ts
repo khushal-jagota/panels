@@ -11,8 +11,36 @@ const INSIDE_FRAME = readFileSync(
  * HTML of an agent often has no look of its own, because a card gives it one. Alone it gets a
  * simple one, with the colour names that a card has. Every rule of the writer wins.
  */
-const PLAIN_LOOK =
-  '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>@layer panels{:root{color-scheme:light dark;--text:CanvasText;--strong:CanvasText;--quiet:GrayText;--line:color-mix(in srgb,CanvasText 14%,transparent);--fill:color-mix(in srgb,CanvasText 7%,transparent);--page:Canvas;--accent:CanvasText;--good:#2e9e5b;--bad:#d9493a;--series-1:#3b8fd4;--series-2:#d9822b;--series-3:#1f9e8f;--series-4:#8a63d2}body{margin:20px;max-width:720px;font:15px/1.5 system-ui,sans-serif}table{border-collapse:collapse}th,td{padding:6px 12px 6px 0;text-align:left}}</style>';
+export const PLAIN_LOOK =
+  '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>@layer panels{:root{color-scheme:light dark;' +
+  frame_colors() +
+  '}body{margin:20px;max-width:720px;font:15px/1.5 system-ui,sans-serif}table{border-collapse:collapse}th,td{padding:6px 12px 6px 0;text-align:left}}</style>';
+/** The color names of a card, from the tokens of the app, for the scheme of the browser. */
+function frame_colors(): string {
+  const root = new URL('../../', import.meta.url);
+  const names = JSON.parse(
+    readFileSync(new URL('web/src/lib/proposalCard/frameNames.json', root), 'utf8'),
+  ) as Record<string, string>;
+  const css = readFileSync(new URL('assets/tokens.css', root), 'utf8').replace(
+    /\/\*[^]*?\*\//g,
+    '',
+  );
+  const tokens = (selector: string) =>
+    [...css.matchAll(/^(:root[^{]*?) \{([^}]*)^\}/gm)]
+      .filter(([, found]) => found === selector)
+      .flatMap(([, , body]) => [...body!.matchAll(/(--[\w-]+):\s*([^;]+);/g)])
+      .map(([, name, value]) => [name!, value!.trim()] as const);
+  const dark = new Map(tokens(':root'));
+  const light = new Map([...dark, ...tokens(':root[data-theme="light"]')]);
+  const value_of = (theme: Map<string, string>, token: string): string =>
+    theme.get(token)!.replace(/var\((--[\w-]+)\)/g, (_, name: string) => value_of(theme, name));
+  return Object.entries(names)
+    .map(
+      ([name, token]) =>
+        `--${name}:light-dark(${value_of(light, token)},${value_of(dark, token)});`,
+    )
+    .join('');
+}
 /**
  * HTML from an agent opens as a small page with a sealed frame in it. The page inside has no login
  * and cannot reach Panels. It also cannot move the outer page, which passes on only messages about

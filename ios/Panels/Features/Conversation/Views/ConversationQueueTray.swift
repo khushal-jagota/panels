@@ -11,6 +11,7 @@ struct ConversationQueueTray: View {
     let edit: (Prompt) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.barAtSide) private var barAtSide
     @State private var openID: String?
     @State private var heights: [String: CGFloat] = [:]
     /// One line of the queue's text at the current text size.
@@ -51,7 +52,7 @@ struct ConversationQueueTray: View {
         .background(PanelsTheme.Web.answer)
         .clipShape(shape)
         .overlay(shape.strokeBorder(PanelsTheme.border).padding(.bottom, -1).clipped())
-        .padding(.horizontal, (card ? ConversationLayout.cardInset : ConversationLayout.restingInset) + 12)
+        .padding(.horizontal, (card ? ConversationLayout.cardInset : ConversationLayout.restingInset(barAtSide: barAtSide)) + 12)
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(prompts.count == 1 ? "1 queued message" : "\(prompts.count) queued messages")

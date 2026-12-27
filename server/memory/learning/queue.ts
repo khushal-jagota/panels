@@ -1,4 +1,7 @@
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import type { LessonNotUsed } from '../contracts.ts';
+import type { KeptWords, OwnWords } from './contracts.ts';
+import { said_in_work } from './records.ts';
 
 /**
  * - ticket: a finished Ticket. The moment is when it was Done.
@@ -83,7 +86,7 @@ export class LearningQueue {
     ]);
   }
   /** The note is in the memory. The User's words of it are kept here, where no agent can write. */
-  file(work: WorkName, now: number, note: string, own_words: readonly string[]): void {
+  file(work: WorkName, now: number, note: string, own_words: readonly OwnWords[]): void {
     this.#database.write((tx) => {
       tx.run(
         `INSERT INTO learning_notes(note,own_words) VALUES(?,?)
@@ -97,12 +100,36 @@ export class LearningQueue {
       );
     });
   }
-  /** The User's exact words in a note, one text for each message. */
-  own_words(note: string): string[] {
-    const row = this.#read((sql) =>
-      sql.get<{ own_words: string }>('SELECT own_words FROM learning_notes WHERE note=?', [note]),
+  /** What the User wrote in each message of a note. */
+  own_words(note: string): KeptWords[] {
+    return this.#database.read((sql) => {
+      const row = sql.get<{ own_words: string }>(
+        'SELECT own_words FROM learning_notes WHERE note=?',
+        [note],
+      );
+      if (!row) return [];
+      const work = sql.get<WorkName>(
+        "SELECT kind,subject_id,moment FROM learning_work WHERE note=? AND kind IN ('ticket','day') LIMIT 1",
+        [note],
+      );
+      const said_in = work ? said_in_work(sql, work) : null;
+      return (JSON.parse(row.own_words) as OwnWords[]).map((one) => ({ ...one, said_in }));
+    });
+  }
+  /** The last filing of a note counts. These never go into the memory, so no agent finds them there. */
+  keep_not_used(note: string, lessons: readonly LessonNotUsed[]): void {
+    this.#database.write((tx) =>
+      tx.run('UPDATE learning_notes SET not_used=? WHERE note=?', [JSON.stringify(lessons), note]),
     );
-    return row === null ? [] : (JSON.parse(row.own_words) as string[]);
+  }
+  /** The newest first. */
+  not_used(): LessonNotUsed[] {
+    const rows = this.#database.read((sql) =>
+      sql.all<{ not_used: string }>("SELECT not_used FROM learning_notes WHERE not_used<>'[]'"),
+    );
+    return rows
+      .flatMap(({ not_used }) => JSON.parse(not_used) as LessonNotUsed[])
+      .sort((one, other) => other.stopped_at - one.stopped_at);
   }
   /** The memory came back as it was at this time, so the notes of all later work are gone. */
   do_again(done_after: number): void {
@@ -117,11 +144,12 @@ export class LearningQueue {
       ),
     );
   }
-  /** After the last failure the work waits for the User, and the next work goes on. */
-  failed(work: QueuedWork, now: number): void {
+  /** After the last failure the work waits for the User, and the next work goes on. Then it is true. */
+  failed(work: QueuedWork, now: number): boolean {
     const wait = RETRY_SECONDS[work.attempts];
     if (wait === undefined) this.#change(work, "state='set_aside'", []);
     else this.#change(work, 'attempts=attempts+1,next_try_at=?', [now + wait]);
+    return wait === undefined;
   }
   /** The memory shows this list and waits for a yes. */
   ask_first(work: WorkName, list: string): void {

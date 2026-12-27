@@ -2,7 +2,7 @@
 
 A Linux executor is an extra machine that runs Workers for one home. It holds private credentials, workspaces, journals, and output, but no home database.
 
-The machine must be Linux x86_64 with Debian 13, Ubuntu 24.04 or Ubuntu 26.04. Install Node 22 (22.18.0 or newer), Python 3.11.8 or newer, `curl`, and a systemd user manager. Sign in to Tailscale on this machine. Provider sign-ins belong to this Linux account.
+The machine must be Linux x86_64 with glibc 2.39 or newer, such as Debian 13, Ubuntu 24.04 or Fedora 44. Install Node 22 (22.18.0 or newer), Python 3.11.8 or newer, `curl`, and a systemd user manager. Sign in to Tailscale on this machine. Provider sign-ins belong to this Linux account.
 
 The home must run a released build. In Settings → Machines on the home, select **Add a machine**. Or, from a terminal with owner authority, run:
 

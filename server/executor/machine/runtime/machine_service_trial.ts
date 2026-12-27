@@ -10,6 +10,7 @@ import {
   atomic_write_json,
   replace_existing_text,
 } from '../../../environments/updates/attempts.ts';
+import { INSTALLED_NAMES } from '../../../installation/names.ts';
 import type { MacRuntimeSelection } from '../../wire.generated.ts';
 import {
   MACHINE_SERVICE_TRIAL_FILE,
@@ -83,7 +84,9 @@ export async function bridge_machine_service(
       throw new Error('The previous machine service update still needs recovery.');
     const key = createHash('sha256').update(pending.request_id).digest('hex').slice(0, 24);
     const helper =
-      'panels-machine-update-' + key + (process.platform === 'linux' ? '.service' : '');
+      INSTALLED_NAMES.machine_update_job_prefix.newest +
+      key +
+      (process.platform === 'linux' ? '.service' : '');
     let launcher: Launcher | undefined;
     if (process.platform === 'darwin') {
       const { check_launcher_identity, probe_signed_launcher, stage_signed_launcher } =

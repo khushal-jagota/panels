@@ -105,6 +105,9 @@
     .settings-row-actions + .settings-row-control { margin-left:0; }
     .settings-row--stack, .settings-row--value { flex-wrap:wrap; row-gap:var(--space-2); }
     .settings-row--stack .settings-row-label, .settings-row--value .settings-row-label { flex-basis:100%; }
+    /* The icon stays beside the name, and the choice goes below both. */
+    .settings-item--lead .settings-row--stack .settings-row-label { flex-basis:calc(100% - var(--settings-lead)); }
+    .settings-item--lead .settings-row--stack .settings-row-lead { align-self:flex-start; }
     .settings-row--stack .settings-row-control { width:100%; margin:0; }
     .settings-row--stack .settings-row-control > :global(.segmented) { width:100%; }
     .settings-row--stack .settings-row-control :global(.segmented-option) { flex:1; }

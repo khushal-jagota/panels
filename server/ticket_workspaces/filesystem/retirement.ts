@@ -49,6 +49,7 @@ import {
   workspace_identity,
   write_json,
   write_json_sync,
+  write_marker,
 } from './shared.ts';
 import {
   cleanup_ticket_folder,
@@ -77,7 +78,7 @@ function clear_checkout(path: string): void {
     'further',
   ] as const)
     delete marker[key];
-  write_json_sync(marker_path, { ...marker, workspace_id: token() });
+  write_marker(marker_path, { ...marker, workspace_id: token() });
 }
 export function detach_workspace(path: string, target: string, checkout_only: boolean): void {
   if (!checkout_only) {
@@ -481,7 +482,13 @@ async function cleanup_pass(
           reason = 'Ticket is active';
         else if (
           !(await entry_stat(join(path, OWNERSHIP_FILE))) &&
-          !(await checkouts(path)).length
+          // Before day seven only Panels' own checkout or a build cache can change the answer.
+          // The walk through every served file waits until the folder can go.
+          ((!expired &&
+            !state.is_backlogged &&
+            !output?.isDirectory() &&
+            !(await entry_stat(join(ticket_worktree(path), '.git')))) ||
+            !(await checkouts(path)).length)
         ) {
           served_files = true;
           reason = expired ? null : 'Ticket artifacts remain for seven days';

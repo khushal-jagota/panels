@@ -5,7 +5,7 @@ The AI account that you have is enough. If you pay for Claude or ChatGPT, sign i
 
 ## Your account, your agent
 
-The work is done by an agent from an AI company, such as Claude Code from Anthropic, or Codex from OpenAI. Regular Staff runs that agent on your computer, with your own sign-in. You need no new AI account. Your plan and its limits stay as they are. [[Can I use my Claude or ChatGPT plan?]] says more.
+The work is done by an agent from an AI company, such as Claude Code from Anthropic, or Codex from OpenAI. Regular Staff runs that agent for you, with your own sign-in. You need no new AI account. Your plan and its limits stay as they are. [[Can I use my Claude or ChatGPT plan?]] says more.
 
 ## Start with the one that you pay for
 
@@ -59,4 +59,4 @@ You can add a second AI company at any time. Sign in to it in Backends, and then
 
 ## Limits
 
-All agents on one account share its limits, so more agents at once reach them sooner. [[Costs and limits]] says how to see what is left and what to do.
+All agents on one account share its limits. [[Costs and limits]] shows how to see what is left, and how to get more out of your plan.

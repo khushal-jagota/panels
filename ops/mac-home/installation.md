@@ -20,10 +20,10 @@ On an Apple Silicon Mac, the Regular Staff app can set up the home with no termi
 
 ## Install with one command
 
-The server release carries its own Node. The command needs only Python 3.11.8 or newer, which Ubuntu 24.04 and Debian 13 have. The Mac requires macOS 15 or newer.
-Linux requires x86_64, an active systemd user manager, and 5 GB of free disk.
-An install needs the 1 GiB that the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
-On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. It turns on lingering just before the installation. If the system does not allow that, setup gives the command for it.
+The server release carries its own Node. The command needs only Python 3.11.8 or newer. The Mac requires macOS 15 or newer.
+Linux requires x86_64, glibc 2.39 or newer, and an active systemd user manager. The name of the system stops nobody. We test Ubuntu 24.04 and 26.04, Debian 13, Fedora 44 and 45, and Mint 22. On a system that is not one of these and is not built on one of these Ubuntu or Debian versions, setup says that we did not test it, and goes on.
+An install needs free disk of 1 GiB, which the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
+On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. The installer turns on lingering before it writes anything. If the system does not allow that, setup gives the command for it.
 
 Mac release jobs use bundled tools, resolved provider CLI directories, common user bins, and standard system directories.
 The bundled Node directory precedes provider directories.
@@ -57,6 +57,7 @@ It uses the official public releases. Anyone can download them without a GitHub 
 It selects the newest [trusted release](../../docs/deployment.md#which-release-is-trusted) that has a package for this machine.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port. It also refuses a Mac account that already does work for another home.
+If the home in that root is off, or a part of it is, the command turns it on again and changes nothing else.
 It also refuses if a numbered folder next to the root, such as `PanelsHome-2`, holds a server that moved back to this machine.
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
 If the path exceeds that limit, choose a shorter `--root`.
@@ -110,8 +111,8 @@ step 4 below for you. Run it as root, or with sudo:
 curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
 ```
 
-The server must run a Linux distribution that the release supports, today Debian 13 or
-Ubuntu 24.04. The script makes a `panels` user with lingering and installs the home as that
+The server must have glibc 2.39 and Python 3.11.8 or newer, for example Debian 13 or Ubuntu 24.04.
+A server without `apt-get`, such as Fedora, must also have `git` and cron already. The script makes a `panels` user with lingering and installs the home as that
 user. If that user cannot run `git`, the script installs it from the distribution's own packages.
 It installs Tailscale with Tailscale's own script and runs `tailscale up`. Open the sign-in
 address that it prints, and sign in as the owner.
@@ -123,9 +124,11 @@ after `sh` to choose the home's time zone.
 
 The script looks at the server before its first change. It changes nothing if a home is already
 there, also under another user, if port 8767 is in use, if Tailscale Serve already shares
-something at the same address, or if the server is too small. It needs 9 GB of free disk and
+something at the same address, or if the server is too small. It needs 3 GB of free disk and
 2 GB of memory. If a setup did not finish, run the command again. It continues also after a lost
-connection or a stop during the install. A note in `/var/lib/regular-staff-setup` names the home
+connection or a stop during the install. After a restart of the server during the install, the installer
+first removes what the broken install left. It refuses if an install still runs or if the folder holds
+work. A note in `/var/lib/regular-staff-setup` names the home
 that the setup made and its settings.
 
 In some cases the note does not fit the home. The script then says that a home is already there,
@@ -152,7 +155,7 @@ curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/pan
 ```
 
 `USER` is the user that runs Regular Staff on that computer. The server setup above and the setup of a cloud computer run it for you. The installer prints it on other Linux computers. A home from before this change gets the comeback with its next update, and you run the command once.
-A forced kill (`kill -9`) still ends everything, and then the comeback helps. The removal of a machine takes its crontab line away. The protection stays, because other services of the user can need it. `--remove` before `USER` undoes it.
+A forced kill (`kill -9`) still ends everything, and then the comeback helps. The removal of a machine takes its crontab line away. An install that stops before its end and [turn off](#turn-the-home-off-and-on) do that too. After turn on, the machine code writes the line again. The protection stays, because other services of the user can need it. `--remove` before `USER` undoes it.
 
 A Mac needs neither part. There the manager is launchd, which belongs to the system.
 
@@ -257,6 +260,81 @@ The line fits a standard installation. For another one:
 
 Set up [remote access](#4-reach-the-home-from-a-different-device) for your Regular Staff home first. Sign in to Tailscale on your iPhone with the allowed login. In Regular Staff, enter your home's HTTPS address from Tailscale Serve and tap **Continue**. Use the same address you open in Safari.
 
+## Turn the home off and on
+
+Off means that no part of the home runs, no agent of its machine code runs, and nothing of it starts at the next login. All files stay. Regular Staff keeps no record of "off": the system says it. On a Mac, the login folder has no file of the home and launchd has no job of it. On Linux, no unit of the home is enabled or active.
+
+There is no button yet. The home's own program reads one request and prints one answer, each as one line of JSON:
+
+```sh
+cd "$HOME/Library/Application Support/PanelsHome"   # Linux: ~/.local/share/panels-home
+echo '{"command":"list"}' | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"turn_off\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+```
+
+| Answer | Meaning |
+|---|---|
+| `homes` | Each home of this account: folder, service, address and state. The state is `on`, `off`, `partly` or `moved`. A damaged home is left out, with its reason on stderr. `removals` names each removal beside the usual folders that is not at its end. `finish_removal` ends it. |
+| `off` | The home is off. |
+| `on` | The home answers at `address`. |
+| `refused` | Nothing changed. `reason` says why and what to do. |
+| `not_finished` | A part or an agent still runs after its stop limit, the home does not answer, or launchd or systemd stopped answering. `reason` says what is left. The same request goes on from there. |
+
+- Each request can run again, also after a crash. The home leaves the login before anything stops, so a restart in the middle starts nothing.
+- Both refuse while an update that a person started, an update of the machine code, or a move of the server runs. An update or move that is stuck does not stop them. After turn on, the home repairs it as after a crash. A background download of a release does not stop them.
+- If launchd or systemd does not answer, nobody knows what runs. Then both refuse, and the list ends with an error. On Linux, `systemctl --user` needs `XDG_RUNTIME_DIR`. The program sets it when the shell does not, for example after `su`.
+- Turn off refuses a home in a folder that a person chose. Both refuse a home that moved to another computer.
+- Turn off stops only the machine code that works for this home. A second home and a machine that works for a home elsewhere go on.
+- The install command turns on a home that is off.
+
+### The switch in Login Items on a Mac
+
+A new home shows one row, "Regular Staff", in System Settings, General, Login Items & Extensions. Its switch is for all five jobs of the home. Two new homes of one account share this row and its switch. A home from an older installer has a row and a switch for each job: "panels" four times and "sh" one time. An update does not change that.
+
+- **Off:** macOS stops the home and its machine code at once, and all agents stop with them. At the next login, nothing of the home starts. All files stay.
+- **On again:** turn on the same switch. macOS starts all five jobs at once, and the home answers after a few seconds. It needs no new login.
+- **`turn_on` from above does not move the switch.** If the switch is off, `turn_on` starts the home only until the next login. Then the home is off again. Turn on the switch.
+- **When the app is in the Trash,** the home goes on. macOS can then show two rows with the name "Regular Staff". Set both switches the same way.
+
+## Look at the work, and remove the home
+
+The same program looks at the work on this computer, and removes a home. There is no button yet.
+
+```sh
+echo "{\"command\":\"look_at_work\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"remove\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"finish_removal\",\"root\":\"$HOME/.local/share/panels-home\"}" | <program of the home, or of a newer package>
+```
+
+**Look** changes nothing. It prints one line `work_part` as soon as each count is ready, and then one line `work` with all of them. The counts are `open_tickets`, `running_agents`, `other_machines` and `folders`. A part has a `count`, or `failed` with the reason. Never read `failed` as zero. With many folders this can take minutes. Ctrl-C stops it. `folders` counts code that is not on its remote and files in folders without Git. It does not count the notes of Managers and The Boss.
+
+**Remove** has these steps:
+
+1. It checks all that can refuse. A refusal changes nothing.
+2. It turns the home off, with proof.
+3. It writes `home-removal.json` in the home's folder: all that belongs to this home outside that folder, each with its proof.
+4. It signs out the agent accounts that a person added to this home.
+5. It renames the folder to `<folder>.removing`. **This is the point of no return.** Before it, the home is whole and can start again, and a new try is `remove`. After it, a new try is `finish_removal`, and it goes on to the end.
+6. It deletes what the list names and what still has its proof, and then all in the folder but the program and the list.
+7. It renames the folder to `<folder>.removed` and answers `removed`. The caller then deletes that folder.
+
+| Answer | Meaning |
+|---|---|
+| `removed` | Delete `folder`. `left` names each thing that stays, with its reason. |
+| `refused` | Nothing changed. |
+| `not_finished` | `reason` says if the home still can start. `try_again` names the request that goes on: `remove` before the rename, `finish_removal` after it. |
+
+- **`remove` means the home that is there now.** `finish_removal` only ends a removal that passed the rename. A person can install or restore a home in the same folder while an old removal is not at its end. `finish_removal` never touches that home, and leaves and names each thing outside that this home can use. `remove` refuses there until the old removal is at its end. For a removal that `list` names in `removals`, always send `finish_removal`.
+- It refuses while a disk or another folder is mounted inside the home, and names it, because the deletion would go into it.
+- If it stops after the sign-out and before the rename, the home can start, but the added agent accounts can need a new sign-in.
+- A home with a broken program, or one without this command: send the request to the program of a newer unpacked package. `root` names the home.
+- It refuses while an update or a move runs, and for a home that moved. It also refuses a home whose machine code is in another folder, as after a move back.
+- It never follows a link out of the folder. A file without proof stays, and `left` names it.
+- The agents, their own sign-ins, Git, Tailscale and "stay on after logout" stay. So do backups in another folder.
+- On Linux, the files of an administrator in `/etc` stay. `panels_keep_running.sh --remove <account>` deletes them.
+- In Tailscale, only the entries for the port of this home go.
+
 ## Stop, restart, and backup
 
 Set the installation's root and label. These are the defaults:
@@ -288,7 +366,7 @@ for suffix in machine backup maintenance stall-watchdog; do
 done
 ```
 
-The supervisor remains in launchd custody. Its hard death also removes the app and permits a fresh start.
+In a home that shows one row in Login Items, launchd starts the signed program `app/launcher/Panels TypeScript.app`, and that program starts the supervisor. It passes the stop on and gives launchd the exit code or the signal. In an older home, launchd starts the supervisor. In both, the hard death of each of these processes also removes the app and permits a fresh start.
 
 To remove the installation, first complete those stop checks for all five labels.
 Remove only login symlinks whose targets equal this installation's generated plists.

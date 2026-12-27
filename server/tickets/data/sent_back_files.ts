@@ -1,6 +1,8 @@
 /** The copies that a send back leaves with the old proposal, and what the next round starts from. */
 import { createHash } from 'node:crypto';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import type { Principal } from '../../core/contracts.ts';
+import { agent_of, copy_file_writers, keep_writers } from '../../files/page_writers.ts';
 import type { Ticket } from '../contracts.ts';
 import * as codec from '../logic/fields_codec.ts';
 import { filed_address } from '../logic/proposal_parts/addresses.ts';
@@ -48,7 +50,7 @@ export interface SentBackCopies {
   readonly operation_id: string;
   readonly copies: readonly FileCopy[];
   /** The files of the note. The path is the file name. */
-  readonly note_files: readonly FileCopy[];
+  readonly note_files: readonly (FileCopy & { readonly uploader: Principal })[];
   readonly files_without_copy: readonly string[];
   /** Second names of the files that the parts have, by the stored ID of the first. */
   readonly next_round_files: ReadonlyMap<string, string>;
@@ -78,6 +80,14 @@ export function record_sent_back_files(
     ...new Set([...o.files_without_copy, ...linked_files(ticket.id, plain)]),
   ];
   const kept = [...o.copies, ...o.note_files];
+  for (const { stored_file_id, byte_count, uploader } of o.note_files)
+    keep_writers(
+      tx,
+      { kind: 'ticket', id: ticket.id },
+      stored_file_id,
+      byte_count,
+      agent_of(uploader),
+    );
   if (kept.length) {
     // A filed text with parts stays as it was: its parts have limits, and name their files by path.
     tx.run(
@@ -155,11 +165,13 @@ function start_next_round(
      SELECT ticket_id,?,path,sha256,byte_count,html FROM ticket_filed_html WHERE ticket_id=? AND field=?`,
     [next_field, ticket_id, field],
   );
-  for (const [stored_file_id, next_id] of next_round_files)
+  for (const [stored_file_id, next_id] of next_round_files) {
+    copy_file_writers(tx, { kind: 'ticket', id: ticket_id }, stored_file_id, next_id);
     tx.run(
       `INSERT INTO ticket_filed_files(ticket_id,field,path,stored_file_id,media_type,byte_count)
        SELECT ticket_id,?,path,?,media_type,byte_count FROM ticket_filed_files
        WHERE ticket_id=? AND field=? AND stored_file_id=?`,
       [next_field, next_id, ticket_id, field, stored_file_id],
     );
+  }
 }

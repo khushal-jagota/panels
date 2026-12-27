@@ -166,6 +166,8 @@ export type PendingAsk =
       ask_id: string;
       title: string;
       detail: string | null;
+      /** The agent's own words. Absent if it gave none. */
+      reason?: string;
       options: Array<{ option_id: string; label: string; option_kind: string }>;
     }
   | {
@@ -195,6 +197,7 @@ export interface ConversationValue {
   latest_owner_message_sequence?: number | null;
   pending_ask?: PendingAsk | null;
   pending_ask_identity?: string | null;
+  asks_in_review?: boolean;
   latest_sequence: number;
   owner_read_through_sequence: number;
   latest_agent_activity_sequence: number;

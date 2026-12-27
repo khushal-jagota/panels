@@ -1,15 +1,9 @@
 ---
-description: Say what must be true and why, then check that the Brief says it.
+description: Say what you want and why, in your own words. Your staff writes the rest.
 ---
-A [[Workers|Worker]] starts from a Brief: a short text that says what the job is. You do not have to write it. You tell [[The Boss]] or a [[Managers|Manager]] what you want, and it writes the Brief from your words.
+Say what you want the way you would tell a person in your team. [[The Boss]] or a [[Managers|Manager]] writes the Brief from your words: the short text that a [[Workers|Worker]] starts from.
 
-So a good Brief starts with what you say. Say what must be true at the end and why, then read the Brief to check that it says it.
-
-## Why a few more words help
-
-The Worker does not know what you have in mind. The Boss is told to add nothing that you did not say. What you leave out, the Worker must ask you or guess.
-
-A question makes the work wait for you. A wrong guess costs you a second round.
+One sentence is enough to begin, and they ask when only you know the answer. Two things make the first result fit even better: what must be true at the end, and why.
 
 ## Say what must be true at the end
 
@@ -30,13 +24,13 @@ Better can mean shorter, friendlier or clearer. You can get back a longer, warme
 
 Leave out the steps, unless they matter to you. The Worker can read the email for itself and often knows a better way. If you have not decided something, say that it is still open.
 
-## Weak and good
+## Good and better
 
 > Make our welcome email better.
 
 > New customers miss the first thing they must do: add their team. Make our welcome email say that first. Keep our greeting and the link to help. I will read it on my phone, and I must see what to do without scrolling.
 
-The good one is a few sentences, written the way you talk. The Worker knows what to change, what to leave and what you will look for.
+The second one is a few sentences, written the way you talk. The Worker knows what to change, what to leave and what you will look for.
 
 ## Read the Brief before work starts
 
@@ -45,6 +39,6 @@ The Brief can come to you in [[Review]]. Check two things:
 - Is your reason there?
 - Was anything added that you did not ask for?
 
-If something is wrong, say what in the note and press **Send back**. If it is right, press **Approve**. Here a fix costs one sentence. After the work is done, it can cost the whole job.
+If something is wrong, say what in the note and press **Send back**. If it is right, press **Approve**.
 
-If the Brief did not come to you, open the Worker and read it there. If it is wrong, tell the Worker at once, because the work can already be under way.
+If the Brief did not come to you, open the Worker and read it there. If you want to change something, tell the Worker, also while it works.

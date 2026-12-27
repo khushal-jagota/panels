@@ -1,6 +1,8 @@
 import { homedir } from 'node:os';
 import { extract_app_archive } from '../../../environments/release/archive.ts';
 import { MAC_HOME } from '../../../environments/release/contracts.ts';
+import { run_release_command } from '../../../environments/release/process.ts';
+import { turn_on_lingering } from '../../../installation/lingering.ts';
 import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { ServerMovePlatform } from '../../../server_move/contracts.ts';
 import { MachineServerLink } from '../../../server_link/machine.ts';
@@ -11,6 +13,7 @@ import { CONNECTORS } from '../transport/http.ts';
 import type { MachineHttpOptions } from '../transport/contracts.ts';
 import { HttpSessions } from '../transport/sessions.ts';
 import { create_update_session } from '../updates/controller.ts';
+import { ServerMoveFailure } from './contracts.ts';
 import { run_move_installer } from './installer.ts';
 import { ServerMoveRequests } from './requests.ts';
 import { MachineServerMove } from './runner.ts';
@@ -66,6 +69,22 @@ export function production_server_move(options: ProductionServerMoveOptions): Ma
         { child_processes, signal, deadline: null },
         server_package.platform === 'darwin' ? MAC_HOME : undefined,
       );
+    },
+    async stay_on(signal) {
+      if (platform === 'darwin') return;
+      try {
+        await turn_on_lingering(
+          {
+            uid: process.getuid!(),
+            command: (argv, scope, timeout_seconds, allow_nonzero) =>
+              run_release_command(argv, { timeout_seconds, allow_nonzero }, scope),
+          },
+          { child_processes, signal, deadline: null },
+          'move the server',
+        );
+      } catch (error) {
+        throw new ServerMoveFailure(error instanceof Error ? error.message : String(error));
+      }
     },
     installer: (payload, request, signal) =>
       run_move_installer({ child_processes, environment: process.env }, payload, request, signal),

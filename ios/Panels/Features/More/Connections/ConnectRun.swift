@@ -8,6 +8,8 @@ struct ConnectRequest: Identifiable, Sendable, Equatable {
     /// The account that signs in again.
     var account: ConnectionAccount?
     var ways: [String] = []
+    /// The page that asks cannot use an account with a pasted key.
+    var withoutKey = false
     var id: String { (service ?? "mcp") + "|" + (account?.accountId ?? "") }
     var title: String { service == nil ? "Something else" : name }
 
@@ -64,7 +66,6 @@ struct GoogleSetupDraft: Codable, Equatable {
     static let notApproved = "You did not approve. Nothing changed."
     static let outOfTime = "The sign-in ran out of time."
     static let notFinished = "The service did not finish the sign-in."
-    static let googleSteps = 4
     /// The same words as on the web.
     static let otherAccountTitle = "A different account is connected"
     static func otherAccountLine(connected: String?, stopped: String?) -> String {
@@ -76,6 +77,7 @@ struct GoogleSetupDraft: Codable, Equatable {
     private(set) var phase = Phase.form
     /// The person signed in with a different account, so the account that stopped still needs its sign-in.
     private(set) var otherAccount: String?
+    private(set) var connectedAccount: String?
     private(set) var problem: String?
     private(set) var setup: ConnectionSetup?
     private(set) var setupFailure: String?
@@ -118,9 +120,9 @@ struct GoogleSetupDraft: Codable, Equatable {
             case "github": .github
             default: nil
             }
-        }
+        }.filter { !request.withoutKey || $0 != .key }
         guard let account = request.account else { return listed }
-        let own: Way = ["oauth2", "short_code"].contains(account.authType) ? listed.first { $0 != .key } ?? .signIn : .key
+        let own: Way = request.withoutKey || ["oauth2", "short_code"].contains(account.authType) ? listed.first { $0 != .key } ?? .signIn : .key
         return [own] + listed.filter { $0 != own }
     }
 
@@ -160,8 +162,9 @@ struct GoogleSetupDraft: Codable, Equatable {
                 guard isWaiting else { return }
                 switch result?.state {
                 case "connected": return done(result?.accountId)
-                case "timed_out": return fail(Self.outOfTime)
-                case "failed", "not_approved": return fail(result?.message ?? Self.notFinished)
+                case "timed_out": return fail(result?.message ?? Self.outOfTime)
+                case "not_approved": return fail(Self.notApproved)
+                case "failed": return fail(result?.message ?? Self.notFinished)
                 // The home says itself when the time is over. If it does not answer, the sheet says it.
                 case nil where Date.now.timeIntervalSince1970 >= started.expiresAt: return fail(Self.outOfTime)
                 default: break
@@ -173,7 +176,12 @@ struct GoogleSetupDraft: Codable, Equatable {
     func loadSetup() async {
         guard needsSetup, let service = request.service else { if phase == .loading { phase = .form }; return }
         phase = .loading; setupFailure = nil
-        do { setup = try await home.setup(service); phase = .form }
+        do {
+            setup = try await home.setup(service)
+            // The draft has no secret, and another home can have fewer steps.
+            step = min(step, lastOpenStep)
+            phase = .form
+        }
         catch { setupFailure = ServerActionFailure.readMessage(error) }
     }
 
@@ -188,8 +196,21 @@ struct GoogleSetupDraft: Codable, Equatable {
     }
     func makeNewSetup() { makesNewSetup = true; problem = nil }
     var showsGoogleSteps: Bool { way == .google && setup != nil && savedSetups.isEmpty }
+    var steps: [ConnectionSetup.Step] { setup?.steps ?? [] }
+    /// The steps after the boxes need what stands in them.
+    private var lastOpenStep: Int {
+        let last = max(0, steps.count - 1)
+        guard let boxes = steps.firstIndex(where: \.fields), !Self.filled(client, setup?.clientFields ?? []) else { return last }
+        return boxes
+    }
+    var canMoveOn: Bool { phase == .form && step < lastOpenStep }
+    /// Why nobody can make a setup here. Then there are no steps.
+    var setupProblem: String? {
+        guard let setup, steps.isEmpty else { return nil }
+        return setup.setupProblem ?? "Update Regular Staff on your home first. Then connect \(request.name) here."
+    }
     func move(to next: Int) {
-        step = min(max(0, next), Self.googleSteps - 1); problem = nil
+        step = min(max(0, next), lastOpenStep); problem = nil
         saveDraft()
     }
     private func saveDraft() {
@@ -274,6 +295,7 @@ struct GoogleSetupDraft: Codable, Equatable {
 
     private func done(_ account: String?) {
         if let stopped = request.account?.accountId, let account, account != stopped { otherAccount = account }
+        connectedAccount = account ?? request.account?.accountId
         phase = .done; problem = nil
         key = [:]; client = [:]
         defaults.removeObject(forKey: draftKey)

@@ -669,8 +669,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description:
         'Account of that backend, by name (panels account list). Default: the default account.',
     }),
-    option('goal_file', '--goal-file <FILE>', readable_file, {
-      description: 'Read the Manager purpose from this file, or - for stdin.',
+    option('frame_file', '--frame-file <FILE>', readable_file, {
+      description:
+        'What the User wants, in their words, from this file or - for stdin. It goes into the instructions that the Manager keeps in its folder.',
     }),
     json_output(),
   ]);
@@ -688,18 +689,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  const tickets_to = (which: string) =>
-    option('tickets_to', '--tickets-to <HOLDER>', text, {
-      description: `Who takes its ${which}: chief for The Boss, or a Manager id. Their Workers keep going.`,
-    });
   command(
     'manager archive',
-    'Stop a Manager and keep its record. User and The Boss only. Restore brings it back.',
-    [MANAGER_ID(), tickets_to('open Tickets'), json_output()],
+    'Stop a Manager and all its Workers, and keep them together. No Ticket moves. User and The Boss only. Restore brings them all back.',
+    [MANAGER_ID(), json_output()],
   );
   command('manager delete', 'Delete one Manager permanently. User and The Boss only.', [
     MANAGER_ID(),
-    tickets_to('Tickets, open and done'),
+    option('tickets_to', '--tickets-to <HOLDER>', text, {
+      description:
+        'Who takes its Tickets, open and done: chief for The Boss, or a Manager id. Their Workers keep going.',
+    }),
     option('delete_tickets', '--delete-tickets', boolean, {
       default: false,
       description:
@@ -759,9 +759,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     MANAGER_ID(),
     json_output(),
   ]);
-  command('manager set', 'Change one Manager field. The goal field is its purpose.', [
+  command('manager set', 'Change one Manager field.', [
     MANAGER_ID(),
-    argument('field', '<FIELD>', choice(['goal', 'project', 'project-id', 'recap', 'title']), {}),
+    argument('field', '<FIELD>', choice(['project', 'project-id', 'recap', 'title']), {}),
     ...text_input('value'),
     option('clear', '--clear', boolean, { default: false, description: 'Clear a nullable field.' }),
     json_output(),
@@ -780,7 +780,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [
       argument('manager_id', '[MANAGER_ID]', text, {}),
       argument('part_names', '[PART_NAMES...]', text, {
-        description: 'Parts to print: goal, recap. Separate them by spaces or commas.',
+        description: 'Parts to print: recap.',
       }),
       json_output(),
     ],
@@ -884,6 +884,45 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       ],
     );
   }
+  group(
+    'subagent',
+    'Start a sub-agent of any program for a part of your work, next to the sub-agents of your own program.',
+    'everyone',
+  );
+  const subagentId = () => argument('subagent_id', '<SUBAGENT_ID>', text);
+  command(
+    'subagent start',
+    'Start a sub-agent in your folder. It sees only the task, not your chat, and its report comes to you as a message. It has your rights at most, and it cannot speak for you. You can have three at a time. Give each one its own files, so that they do not write over each other.',
+    [
+      option('backend', '--backend <BACKEND>', text, {
+        required: true,
+        description: 'The program. panels machine models lists them.',
+      }),
+      option('model', '--model <MODEL>', text, {
+        description: 'Default: the default model of the program.',
+      }),
+      option('reasoning_effort', '--reasoning-effort <TEXT>', text),
+      option('account', '--account <NAME>', text, {
+        description: 'The account of the program. Default: its default account.',
+      }),
+      option('title', '--title <TEXT>', text, {
+        required: true,
+        description: 'What it does, in a few words. The User sees it in the chat.',
+      }),
+      ...text_input(),
+      json_output(),
+    ],
+  );
+  command(
+    'subagent message',
+    'Write to your sub-agent during its work, or give it more to do after its report. It remembers its work.',
+    [subagentId(), ...text_input(), json_output()],
+  );
+  command('subagent stop', 'Stop your sub-agent. What it changed stays.', [
+    subagentId(),
+    json_output(),
+  ]);
+  command('subagent list', 'List your sub-agents and whether each one works now.', [json_output()]);
   group('watch', 'Look at connected services on a timer with a small script.', 'everyone');
   const watchName = () => argument('name', '<NAME>', text);
   command('watch guide', 'Read how to write a script, with an example.', [json_output()]);
@@ -1252,7 +1291,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'send-message',
-    'Send one message to the User, The Boss, a Ticket, or a Manager.',
+    'Send one message to the User, The Boss, a Ticket, or a Manager. HTML in a message to the User runs in the chat, as in a proposal: a complete `<div>...</div>` that starts on its own line, or `![Name](/files/.../page.html)` alone on its line. The home keeps a copy with the local pictures. A form with `data-answers` sends what the User chose back as one message, once for each page. HTML in a code block stays code.',
     [
       option('owner', '--owner', boolean, { default: false, description: 'Send to the User.' }),
       option('chief', '--chief', boolean, {
@@ -1498,6 +1537,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description:
           'Say that you read the note of the last decision, by the number of its proposal. Needed only for a note that came during your turn.',
       }),
+      option('card', '--card <FILE>', readable_file, {
+        description:
+          'Design the card of this proposal, on a Stage that lets its Worker do so. The JSON file holds "structure" and "design". See panels structure schema --for proposal.',
+      }),
       json_output(),
     ]),
     { audience: 'worker' },
@@ -1635,15 +1678,25 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Say which parts the proposal of a Stage has, and how its card looks.',
     'data',
   );
-  command('structure schema', 'Show how to write a structure and a design.', [json_output()]);
+  command('structure schema', 'Show how to write a structure and a design.', [
+    option('for', '--for <WHAT>', choice(['stage', 'proposal']), {
+      description:
+        'stage: one look for each proposal of a Stage. proposal: the look of the one that you file now.',
+      default: 'stage',
+    }),
+    json_output(),
+  ]);
   command(
     'structure preview',
     'Check a structure file, draw its card on web and phone, and show the text for the agent.',
     [
-      json_input(),
+      option('input_json', '--input-json <FILE>', readable_file, {
+        description:
+          'Read the structure and the design from this file, or - for stdin. Without it, --content shows in the standard look.',
+      }),
       option('content', '--content <FILE>', readable_file, {
         description:
-          'Fill the card with this proposal text. Its files count from its folder. Default: sample content.',
+          'Fill the card with this proposal text. Its files count from its folder, and artifacts/ is the one of your Ticket. Default: sample content.',
       }),
       out_folder(),
       json_output(),

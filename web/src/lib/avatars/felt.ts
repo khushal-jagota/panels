@@ -18,7 +18,7 @@ export function feltLook(avatar: Avatar, colour: string | null | undefined, blac
   return { character: AVATAR_CHARACTERS.indexOf(avatar.character), eyes: AVATAR_EYES.indexOf(avatar.eyes), colour: colourIndex(colour), blackAndWhite };
 }
 
-const KINDS = [21, 22, 20, 19, 23, 18, 6, 7, 9, 10, 11, 12, 13, 14, 16, 5, 2, 4];
+const KINDS = [21, 22, 20, 19, 23, 18, 6, 7, 9, 10, 11, 12, 13, 14, 16, 5, 2, 4, 24, 25];
 const ORBIT = 14;
 const EDGE = 344, AREA = EDGE * EDGE;
 
@@ -211,6 +211,7 @@ const SOCKET = [
   [56, 224, 274], [56, 224, 254], [56, 224, 235], [57, 219, 276], [57, 219, 254], [57, 219, 240],
   [59, 164, 255], [51, 255, 242], [59, 227, 234], [42, 354, 256], [53, 245, 255], [42, 226, 250],
   [56, 235, 236], [40, 230, 257], [66, 254, 256], [55, 260, 264], [53, 362, 255], [67, 236, 257],
+  [77.824, 188.5116279, 256], [58, 187.0232558, 257.4883721],
 ];
 /** The cream of the character that is being drawn. */
 let cream = CREAM;
@@ -237,11 +238,11 @@ function felt(p: Pen, px: number, role: AvatarRole, look: FeltLook, a: AvatarPos
   const kind = KINDS[look.character], col = look.colour, upper = layer(kind, look, tiny, px > 80), tone = look.blackAndWhite ? undefined : look.tone, orbit = kind === ORBIT ? moonIn(tone) : null;
   cream = creamIn(tone);
   const { x, y, gx, hit, blink } = a;
-  const [space, level, middle] = SOCKET[kind], object = kind >= 12 && kind !== 18 && kind !== 21, swatch = role === "eyes";
+  const [space, level, middle] = SOCKET[kind], object = kind >= 12 && kind !== 18 && kind !== 21 && kind !== 25, swatch = role === "eyes";
   const cx = (middle / 512 - .5) * 100;
   const cy = ((level + (kind >= 9 && kind <= 10 ? 19 : kind === 11 ? 19 : kind === 18 ? 0 : kind >= 15 ? 2 : 0)) / (kind === 11 ? 530 : kind >= 6 && kind < 9 ? 493 : 512) - .5) * 100;
   const studio = kind >= 6 && kind < 12 || kind === 18 || kind === 21;
-  const base = swatch ? 1 : kind === 23 ? .87 : kind === 20 ? .972 : kind === 14 ? .83 : studio ? .902 : tiny ? .943 : .916;
+  const base = swatch ? 1 : kind === 23 ? .87 : kind === 20 ? .972 : kind === 14 ? .83 : studio || kind >= 24 ? .902 : tiny ? .943 : .916;
   if (swatch) {
     p.beginPath(); p.roundRect(-45, -31, 90, 62, 11); p.clip();
     const mag = object ? 1.54 : 1.98;
@@ -291,15 +292,15 @@ function spiralTracks(): Path2D[] {
 }
 
 function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: AvatarPose, tiny: boolean, col: number, spacing: number, opened: number) {
-  const { gx, gy, hit } = a, object = kind >= 12 && kind !== 18 && kind !== 21;
+  const { gx, gy, hit } = a, object = kind >= 12 && kind !== 18 && kind !== 21 && kind !== 25;
   const [w, h] = EYE_SIZES[eyes];
   const ink = palette.ink;
   let scaleX = 1, scaleY = 1, gap = spacing, dx = 0, dy = 0;
   if (object) {
     const flower = kind === 13, flare = kind === 16, pc = kind === 12;
-    const boost = kind === 19 ? 1.08 : kind === 20 ? 1.61 : kind === 22 ? 1.29 : kind === 23 ? 1.48 : flower ? 1.25 : flare ? 1.32 : 1.56;
+    const boost = kind === 19 ? 1.08 : kind === 20 ? 1.61 : kind === 22 ? 1.29 : kind === 23 ? 1.48 : kind === 24 ? 1.5 : flower ? 1.25 : flare ? 1.32 : 1.56;
     const squareCorner = eyes === 2;
-    const edge = kind === 19 ? (squareCorner ? 16 : 17.65) : kind === 20 ? 29.7 : kind === 22 ? 21.18 : kind === 23 ? (squareCorner ? 23.03 : 24.41) : flower ? (squareCorner ? 19.9 : 21.78) : flare ? (squareCorner ? 22 : 23.8) : pc ? 24.25 : 31.6;
+    const edge = kind === 19 ? (squareCorner ? 16 : 17.65) : kind === 20 ? 29.7 : kind === 22 ? 21.18 : kind === 23 ? (squareCorner ? 23.03 : 24.41) : kind === 24 ? 30 : flower ? (squareCorner ? 19.9 : 21.78) : flare ? (squareCorner ? 22 : 23.8) : pc ? 24.25 : 31.6;
     scaleX = scaleY = boost;
     if (!pc) {
       if (eyes === 1) scaleX = scaleY = kind === 19 ? 1.154 : kind === 22 ? 1.39 : flower ? 1.45 : flare ? 1.55 : kind === 23 ? 1.62 : 1.74;
@@ -328,6 +329,7 @@ function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: Avata
   }
   for (const s of [-1, 1]) {
     p.save();
+    if (kind === 25) { p.translate(s * .8, 0); p.scale(.86, .86); }
     const fringe = kind === 8 && s === 1;
     if (!object) {
       const outline = kind === 3 ? "M3.3 -6.68L25.26 -6.34V5.52L3.3 7.11Z" :

@@ -44,7 +44,9 @@
     closeButton?.focus();
     const onKey = (event: KeyboardEvent) => {
       // The browser goes back with a modifier, and a video that has the focus seeks.
-      const taken = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target instanceof HTMLVideoElement;
+      const taken = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target instanceof HTMLVideoElement
+        // The sidebar beside the view keeps its own arrow keys.
+        || (event.target !== document.body && !root.querySelector("[data-media-viewer]")?.contains(event.target as Node));
       const move = !several || taken ? null : event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : null;
       if (event.key !== "Escape" && move === null) return;
       event.preventDefault();
@@ -53,9 +55,11 @@
       else moveMediaViewer(move);
     };
     window.addEventListener("keydown", onKey, true);
+    window.addEventListener("hashchange", closeMediaViewer);
     return () => {
       root.classList.remove("media-viewer-open");
       window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("hashchange", closeMediaViewer);
     };
   });
 
@@ -145,14 +149,13 @@
   .media-viewer-button:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
   .media-viewer-button svg { width: calc(var(--space-5) - var(--space-1)); height: calc(var(--space-5) - var(--space-1)); }
   .media-viewer-media.unseen { opacity: 0; }
-  .media-viewer-stage { position: relative; --file-wait-ink: var(--media-overlay-text); display: grid; place-items: center; min-height: 0; padding: var(--space-4) var(--space-7) var(--space-7); }
+  .media-viewer-stage { position: relative; --file-wait-ink: var(--media-overlay-text); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; min-height: 0; padding: var(--space-4) var(--space-7) var(--space-7); }
   .media-viewer-media {
-    display: block; max-width: 100%; max-height: calc(100dvh - var(--media-viewer-chrome-height));
+    display: block; max-width: 100%; max-height: 100%;
     width: auto; height: auto; object-fit: contain; border-radius: var(--radius-md);
   }
   .media-viewer:has(.media-viewer-moves) .media-viewer-stage { padding-bottom: var(--space-4); }
-  .media-viewer:has(.media-viewer-moves) .media-viewer-stage:not(.long) .media-viewer-media { max-height: calc(100dvh - var(--media-viewer-chrome-height) - var(--media-viewer-button-size)); }
-  .media-viewer-stage.long { overflow-y: auto; place-items: start center; }
+  .media-viewer-stage.long { overflow-y: auto; grid-template-rows: auto; place-items: start center; }
   .media-viewer-stage.long .media-viewer-media { width: min(520px, 100%); max-height: none; }
   @media (max-width: 600px) {
     .media-viewer-stage { padding: 0 0 var(--space-6); }

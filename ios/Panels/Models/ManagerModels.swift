@@ -5,7 +5,6 @@ struct ManagerDetail: Codable, Identifiable, Sendable {
     let title: String
     let project: String?
     let projectId: String?
-    let goal: String
     let recap: String
     var recapRequestedAt: Double? = nil
     let conversationSignal: ConversationSignal?
@@ -17,7 +16,13 @@ struct ManagerDetail: Codable, Identifiable, Sendable {
     let conversationHistory: [ConversationHistoryEntry]
 }
 struct ManagerAgent: Codable, Sendable { let agentKey: String; let conversationId: String?; let launchConfiguration: EmployeeConfiguration }
-struct EmployeeConfiguration: Codable, Equatable, Sendable { let employeeBackend: String; let employeeLaunchModel: String?; let employeeLaunchReasoningEffort: String? }
+struct EmployeeConfiguration: Codable, Equatable, Sendable {
+    let employeeBackend: String
+    let employeeLaunchModel: String?
+    let employeeLaunchReasoningEffort: String?
+    /// Nil when nobody named an account, and from an older home.
+    var employeeAccountId: String? = nil
+}
 struct ConversationHistoryEntry: Codable, Sendable { let conversationId: String; let createdAt: Double }
 struct ManagerTicket: Codable, Identifiable, Sendable {
     var integrityError: TicketIntegrityIssue? = nil

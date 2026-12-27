@@ -29,6 +29,7 @@ import { configure_headline_resources } from './pages/resource_versions.ts';
 import { configure_page_documents } from './pages/manager_documents.ts';
 import { routes as credentials } from './connections/keys/routes.ts';
 import { connection_key_requests } from './connections/keys/requests/data.ts';
+import { unsettled_restore_of_home } from './connections/restored.ts';
 import { connection_cards } from './connections/cards/data.ts';
 import { reconcile_running_actions } from './connections/cards/data.ts';
 import { pre_dispatch_validate, is_notice_submission } from './needs/data.ts';
@@ -45,6 +46,7 @@ import { routes as messageDelivery } from './message_delivery/routes.ts';
 import { configure_manager_resources } from './managers/resource_versions.ts';
 import { routes as notifications } from './notifications/routes.ts';
 import { routes as home_setup } from './home_setup/routes.ts';
+import { routes as agentAccess } from './agent_access/routes.ts';
 import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
 import { initialize_notifications } from './notifications/data.ts';
 import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
@@ -98,10 +100,11 @@ export function createAreasRuntime(
       },
       startup_participant(tx) {
         const grouped = new Map<string, ConversationEventPayload[]>();
+        const restored_at = unsettled_restore_of_home(config.db_path);
         for (const part of [
-          connection_key_requests.reconcile_deliveries(tx),
+          connection_key_requests.reconcile_deliveries(tx, restored_at),
           reconcile_running_actions(tx),
-          connection_cards.reconcile_deliveries(tx),
+          connection_cards.reconcile_deliveries(tx, restored_at),
         ])
           for (const [id, events] of part) grouped.set(id, [...(grouped.get(id) ?? []), ...events]);
         return grouped;
@@ -223,6 +226,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: workMoves },
         { prefix: '/api', routes: messageDelivery },
         { prefix: '/api', routes: notifications },
+        { prefix: '/api', routes: agentAccess },
         { prefix: '/api', routes: dangerous_mode },
         { prefix: '/api', routes: home_setup },
         { prefix: '/api', routes: tickets },

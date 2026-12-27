@@ -15,7 +15,7 @@ import {
   write_chief_launch_defaults,
 } from '../worker_settings/service.ts';
 import { routes } from '../managers/routes.ts';
-import { create_manager } from '../managers/data.ts';
+import { create_manager, read_unwritten_frame } from '../managers/data.ts';
 import { manager_agent_key } from '../managers/supervisors.ts';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
@@ -61,7 +61,7 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
       payload: {
         title: 'Explicit model',
         project_id: 'project_vylo',
-        goal: 'Start with the selected model.',
+        frame: 'Start with the selected model.',
         employee_backend: 'codex',
         employee_launch_model: 'sample-secondary',
         employee_launch_reasoning_effort: 'high',
@@ -86,6 +86,11 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
       launch_configuration_is_explicit: 1,
     });
     expect(explicit_state.conversation_id).toBeTruthy();
+    // What the User wants waits for the Manager's own file, and an older iPhone app still opens.
+    expect(database.read((sql) => read_unwritten_frame(sql, explicit_id))).toBe(
+      'Start with the selected model.',
+    );
+    expect(explicit.json()).toMatchObject({ goal: "Moved to this Manager's own file." });
     expect(conversationSystem.backend_model(explicit_state.conversation_id!)).toBe(
       'sample-secondary',
     );
@@ -99,7 +104,7 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
       payload: {
         title: 'Default model',
         project_id: 'project_vylo',
-        goal: 'Start with the defaults.',
+        frame: 'Start with the defaults.',
       },
     });
     expect(defaults.statusCode, defaults.body).toBe(200);
@@ -169,7 +174,7 @@ test('Manager configuration updates choices, pins existing backends, and applies
       payload: {
         title: 'Configured Manager',
         project_id: 'project_vylo',
-        goal: 'Start a conversation.',
+        frame: 'Start a conversation.',
       },
     });
     expect(created.statusCode, created.body).toBe(200);

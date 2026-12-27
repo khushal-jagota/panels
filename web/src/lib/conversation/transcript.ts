@@ -148,7 +148,8 @@ export type TranscriptRow =
       state: PermissionAskState;
       deadReason: PermissionAskDeadReason | null;
       answeredOptionLabel: string | null;
-      answeredByDangerousMode?: boolean;
+      /** Null: a person answered. The last name is on rows from before each program had its choice. */
+      answeredBy?: "dangerous_mode" | "time_limit" | null;
       answerFate?: "saved" | "applied" | "unconfirmed";
     }
   | {
@@ -190,7 +191,7 @@ export type TranscriptRow =
   | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | { key: string; kind: "ticket_created"; sequence: number; createdAt: number; ticketId: string; title: string }
   | { key: string; kind: "package_drafted"; sequence: number; createdAt: number; managerId: string; title: string }
-  | { key: string; kind: "proposal_filed"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string }
+  | { key: string; kind: "proposal_filed"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; text: string | null }
   | { key: string; kind: "proposal_decided"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; decision: "approve" | "send_back" }
   | {
       key: string;
@@ -239,6 +240,7 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   recipient_unavailable: "the recipient no longer exists",
   machine_unavailable: "its machine can no longer join",
   conversation_save_failed: "the conversation could not save",
+  page_answered: "this page has its answer already",
   home_restarted_before_acceptance: "Regular Staff restarted before it accepted this message",
   recipient_conversation_replaced: "the recipient's conversation was replaced"
 };

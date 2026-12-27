@@ -1,51 +1,91 @@
-import { constants, existsSync, statSync } from 'node:fs';
+import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { copyFile, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
-import { SessionLoadFailed } from '../../conversation/backends/contracts.ts';
+import { BackendSpawnFailed, SessionLoadFailed } from '../../conversation/backends/contracts.ts';
+import { keep_identity } from '../../agent_identity/kept_identity.ts';
 import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import { is_record } from '../../core/records.ts';
-import { acp_runtime } from '../acp/runtime.ts';
+import { ADDED_ACCOUNT_ENV } from '../../worker_supervision/config.ts';
+import { acp_child_environment } from '../acp/environment.ts';
+import { acp_runtime, type AcpConversation } from '../acp/runtime.ts';
+import type { ExecutorDriver, ExecutorDriverHost } from '../core/executor.ts';
+import { stop_background_process } from './background_process.ts';
+import { bring_sessions, copy_session_store, share_account } from './chat_home.ts';
 import { hermes_agent_driver } from './driver.ts';
+import {
+  KEEPS_SHARED_PARTS,
+  release_start_files,
+  share_installed_parts,
+} from './installed_parts.ts';
 
 function home(env: Readonly<NodeJS.ProcessEnv>) {
   return resolve(env.HERMES_HOME || join(env.HOME || homedir(), '.hermes'));
 }
 
-function session_row(path: string, id: string, immutable: boolean) {
-  const uri = pathToFileURL(path);
-  if (immutable) uri.searchParams.set('immutable', '1');
-  const db = new DatabaseSync(uri.href, { readOnly: true });
-  try {
-    return db.prepare("SELECT end_reason FROM sessions WHERE id = ? AND source = 'acp'").get(id);
-  } finally {
-    db.close();
-  }
+/** Without this setting, Hermes uses the login of Claude Code for Anthropic models. */
+const OWN_LOGINS_ONLY = 'auth:\n  adopt_external_logins: false\n';
+
+function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] {
+  const folder = home(env);
+  if (!env[ADDED_ACCOUNT_ENV]) return [['HERMES_HOME', folder]];
+  const config = join(folder, 'config.yaml');
+  if (!existsSync(config)) writeFileSync(config, OWN_LOGINS_ONLY, { mode: 0o600 });
+  const first_home = join(env.HOME || homedir(), '.hermes');
+  return [['HERMES_HOME', folder], ...share_installed_parts(first_home, folder)];
 }
 
-// Even read-only SQLite can create sidecars or update shared reader marks, and immutable mode
-// ignores the WAL.
+/** Else the process of a chat also connects the chat apps and runs the timers of the person. */
+const SESSIONS_ONLY = ['HERMES_SINGLE_QUERY_SESSION', '1'] as const;
+
+async function chat_configuration(
+  values: (readonly [string, string])[],
+  { host, start, session_id }: AcpConversation,
+): Promise<(readonly [string, string])[]> {
+  if (!host.make_chat_folder)
+    throw new BackendSpawnFailed('Hermes Agent runs only with the machine code.');
+  const account = home(Object.fromEntries(values));
+  const chat = host.make_chat_folder();
+  await stop_chat(host, chat);
+  share_account(account, chat);
+  if (session_id !== null) await bring_sessions(account, chat);
+  const own = [
+    ...values,
+    ...share_installed_parts(account, chat),
+    SESSIONS_ONLY,
+    ['HERMES_HOME', chat] as const,
+  ];
+  keep_identity(chat, acp_child_environment(own, start, host.environment));
+  return own;
+}
+
+/** A process that is left of an earlier start has an old identity. */
+const stop_chat: NonNullable<ExecutorDriver['stop_chat']> = (host, chat) =>
+  stop_home(host, [['HERMES_HOME', chat], KEEPS_SHARED_PARTS]);
+
+type StopHost = Pick<ExecutorDriverHost, 'environment' | 'executable' | 'child_processes'>;
+async function stop_home(host: StopHost, values: (readonly [string, string])[]) {
+  const environment = acp_child_environment(values, { role_materials: null }, host.environment);
+  await stop_background_process(host, environment);
+  release_start_files(environment.HERMES_HOME!);
+}
+
 async function saved_session(path: string, id: string) {
-  const wal = path + '-wal';
-  const revision = () =>
-    [path, wal].map((file) => {
-      const stat = statSync(file, { bigint: true, throwIfNoEntry: false });
-      return stat && { inode: stat.ino, changed: stat.ctimeNs, size: stat.size };
-    });
-  const before = revision();
-  const scratch = before[1]?.size ? await mkdtemp(join(tmpdir(), 'panels-hermes-')) : null;
+  const wal = statSync(path + '-wal', { throwIfNoEntry: false });
+  const scratch = wal?.size ? await mkdtemp(join(tmpdir(), 'panels-hermes-')) : null;
   try {
-    let source = path;
-    if (scratch) {
-      source = join(scratch, 'state.db');
-      await copyFile(path, source, constants.COPYFILE_FICLONE);
-      await copyFile(wal, source + '-wal', constants.COPYFILE_FICLONE);
+    const source = scratch ? join(scratch, 'state.db') : path;
+    if (scratch && !(await copy_session_store(path, source))) return;
+    const uri = pathToFileURL(source);
+    if (!scratch) uri.searchParams.set('immutable', '1');
+    const db = new DatabaseSync(uri.href, { readOnly: true });
+    try {
+      return db.prepare('SELECT end_reason FROM sessions WHERE id = ?').get(id);
+    } finally {
+      db.close();
     }
-    const row = session_row(source, id, !scratch);
-    if (isDeepStrictEqual(before, revision())) return row;
   } finally {
     if (scratch) await rm(scratch, { recursive: true, force: true });
   }
@@ -102,7 +142,7 @@ export function session_models(response: unknown, session_id: string) {
   return { current: models.currentModelId, entries };
 }
 
-export const { executor, create_instance } = acp_runtime(
+const { executor: acp_executor, create_instance } = acp_runtime(
   {
     driver: hermes_agent_driver,
     launch_args: ['acp'],
@@ -111,17 +151,41 @@ export const { executor, create_instance } = acp_runtime(
       // database.
       const scratch = join(cwd, '.hermes');
       await mkdir(scratch);
+      configuration(env);
       for (const file of ['config.yaml', '.env', 'auth.json']) {
         const source = join(home(env), file);
         if (existsSync(source)) await symlink(source, join(scratch, file));
       }
-      return [['HERMES_HOME', scratch]];
+      return [
+        ['HERMES_HOME', scratch],
+        SESSIONS_ONLY,
+        ...share_installed_parts(home(env), scratch),
+      ];
     },
+    stop_leftover: stop_background_process,
     async read_models(session) {
       const { entries, current } = session_models(session, session.sessionId);
       return answer({ models: entries, default_model_id: current, complete: true });
     },
   },
-  { label: hermes_agent_driver.client.label, session_models, check_resume },
-  (env) => [['HERMES_HOME', home(env)]],
+  {
+    label: hermes_agent_driver.client.label,
+    session_models,
+    check_resume,
+    session_mode: ({ mode }) => mode,
+  },
+  configuration,
+  chat_configuration,
 );
+
+export { create_instance };
+export const executor: ExecutorDriver = {
+  ...acp_executor,
+  sign_in_environment: configuration,
+  stop_chat,
+  async stop_leftover(host) {
+    for (const chat of host.chat_folders?.() ?? []) await stop_chat(host, chat);
+    // The person can have started the process of the first account.
+    if (host.environment[ADDED_ACCOUNT_ENV]) await stop_home(host, configuration(host.environment));
+  },
+};

@@ -7,6 +7,7 @@ import type { ClaudeModelCatalogSource } from './contracts.ts';
 import { ClaudeModelCatalogUnavailable } from './contracts.ts';
 import { answer, model } from '../../../conversation/snapshot/catalogs/readers.ts';
 import { identity } from '../../../conversation/snapshot/identity.ts';
+import { MACHINE_KEY_LOGIN } from '../../../shared/drivers.ts';
 const optional_text = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null;
 export function read_claude_identity(
@@ -27,7 +28,7 @@ export function read_claude_identity(
   // It is asked without the API key of the machine, but a start gets that key.
   if (!value.loggedIn)
     return environment.ANTHROPIC_API_KEY
-      ? identity('authenticated', null, 'API key')
+      ? identity('authenticated', null, MACHINE_KEY_LOGIN)
       : identity('unauthenticated');
   if (outcome.exit_code !== 0) return identity('unknown');
   const subscription = optional_text(value.subscriptionType);

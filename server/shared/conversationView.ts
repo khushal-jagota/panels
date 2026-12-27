@@ -210,6 +210,8 @@ export interface PermissionRowBody {
   answered_option_label: string | null;
   answer_fate: 'saved' | 'applied' | 'unconfirmed';
   answered_by_dangerous_mode?: boolean;
+  /** Nobody answered in time, and this agent takes that as a no. */
+  answered_by_time_limit?: boolean;
 }
 
 export interface UserInputOption {
@@ -307,6 +309,8 @@ export interface ProposalFiledRowBody {
   ticket_id: string;
   ticket_title: string;
   field_label: string;
+  /** Its whole text at the filing. Older events do not have it. */
+  text?: string;
 }
 
 export interface ProposalDecidedRowBody {
@@ -429,7 +433,39 @@ export type ConnectionCard =
       ticket_title: string;
       /** The agent of the Ticket. Its sign-in is the last step. */
       backend_key: string;
+    }
+  | {
+      /** An agent that asks first wrote something that Regular Staff runs. */
+      type: 'command';
+      approval_id: string;
+      runs: 'command' | 'watch_script' | 'chart_script';
+      name: string;
+      text: string;
+      /** The saved keys that a command gets. */
+      secret_names: string[];
+      /** Where it runs, if the chat does not say it: a Ticket or a Worker type. */
+      place: string | null;
+      /** A yes also counts in later Tickets of the agent that wrote it. */
+      counts_later: boolean;
+      /** The accounts that a watch script asks for. The answer counts for them too. */
+      accounts: ConnectionCardAccount[];
+    }
+  | {
+      /** The program of a sub-agent asks before it acts. */
+      type: 'subagent_ask';
+      /** The event in the conversation of the sub-agent that asked. */
+      asked_sequence: number;
+      title: string;
+      detail: string | null;
+      reason: string | null;
     };
+
+/** The sub-agent that a card is for. The chat that shows the card belongs to the agent that asked. */
+export interface CardSubagent {
+  subagent_id: string;
+  /** Its model and its title, as the row of the sub-agent says it. */
+  name: string;
+}
 
 /** The home chooses the words of a card, so that each app says the same. */
 export interface ConnectionCardWords {
@@ -448,6 +484,8 @@ export interface ConnectionCardRowBody {
   kind: 'connection_card';
   card_id: string;
   card: ConnectionCard;
+  /** Absent: the agent of this chat asks. */
+  subagent?: CardSubagent;
   words: ConnectionCardWords;
   state:
     | 'pending'
@@ -456,6 +494,8 @@ export interface ConnectionCardRowBody {
     | 'always_allowed'
     | 'everything_allowed'
     | 'allowed_by_dangerous_mode'
+    /** The program of the agent does not ask any more. */
+    | 'allowed_by_program_mode'
     | 'declined'
     /** The account went away, a permission now blocks it, or the conversation ended. */
     | 'canceled'

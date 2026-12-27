@@ -116,8 +116,10 @@ struct ConversationThread: View {
     /// A transcript that arrives within a second opens with no loading line.
     @State private var loadingLineDue = false
     @State private var choosingModel = false
+    @State private var olderRead: Task<Void, Never>?
     @State private var scroll = ConversationThreadScroll()
     @State var openedRows = ConversationOpenedRows()
+    @State private var filedProposals = FiledProposalDecisions()
     private var requests: [ConversationStatus.RequestIdentity] {
         readOnly ? [] : model.pendingRequests
     }
@@ -133,6 +135,8 @@ struct ConversationThread: View {
     }
     private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
     @Environment(AppStore.self) private var store
+    @Environment(PageFrame.self) private var frame: PageFrame?
+    @Environment(\.conversationModels) private var conversationModels
     @Environment(\.screenTextEntry) private var textEntry
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func note(_ row: ConversationRow) -> String? {
@@ -150,7 +154,7 @@ struct ConversationThread: View {
 
     var body: some View {
         let current = model.threadLayout
-        let request = FocusReplyLayouts.Request(sources: current.replySources, baseURL: store.baseURL,
+        let request = FocusReplyLayouts.Request(sources: current.replySources(model.conversationID, baseURL: store.baseURL), baseURL: store.baseURL,
                                                 conversationID: model.conversationID,
                                                 width: threadWidth > 0 ? threadWidth : pageWidth, scale: replyScale)
         // The model keeps them, so a chat that opens again has them at once.
@@ -171,6 +175,8 @@ struct ConversationThread: View {
             }
         }
         .modifier(ProseLinkNavigation(dock: .conversation(owner)))
+        // Leaving the app, or a page over the chat, removes no view, so `reading` stops the reads.
+        .task(id: "\(model.openingWindow)|\(reading)") { if reading { await model.loadOpening(using: store.client) } }
         .task(id: model.conversationID) {
             loadingLineDue = false
             do { try await Task.sleep(for: .seconds(1)); loadingLineDue = true } catch {}
@@ -232,7 +238,7 @@ struct ConversationThread: View {
                 ConversationStatusLineView(line: .init(mark: .icon(.info), words: "Some diagnostic history expired."))
                     .padding(.bottom, 16).accessibilityIdentifier("conversation-diagnostics-expired")
             case .earlier(let loading):
-                Button("Earlier messages") { Task { await model.loadOlder(using: store.client) } }
+                Button("Earlier messages") { olderRead = Task { await model.loadOlder(using: store.client) } }
                     .conversationMetadata().foregroundStyle(PanelsTheme.Item.action)
                     .disabled(loading).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 16)
             case .loading(let failed):
@@ -263,6 +269,7 @@ struct ConversationThread: View {
         .buttonStyle(ConversationThreadButtonStyle())
         .environment(\.conversationRowTap, ConversationRowTap { scroll.tap() })
         .environment(\.conversationOpenedRows, openedRows)
+        .environment(filedProposals)
         .environment(\.conversationListRow, entry.id)
     }
 
@@ -289,17 +296,21 @@ struct ConversationThread: View {
             scrolledFromTop: { scrolledFromTop = $0 },
             endEditing: { textEntry?.endEditing() },
             drawing: [AnyHashable(model.lens), AnyHashable(model.focusReplies.measuredFor)],
+            place: conversationModels?.place(for: owner), takesOver: frame?.turning == true,
             cell: cell)
             // Messages scroll under the bar and fade into the page there.
             .ignoresSafeArea(.container, edges: .top)
             .sheet(isPresented: $choosingModel) { ConversationModelSheet(model: model, owner: owner) }
             .background { VisibleConversationRows(scroll: scroll, model: model, openedRows: openedRows) }
+            .background { FiledProposalDecisionHosts(model: model, openedRows: openedRows, decisions: filedProposals) }
             .onAppear { appeared = true }
             .onDisappear {
                 appeared = false
+                olderRead?.cancel()
                 scroll.visibleRowIDs = []
                 model.setVisibleRows([])
                 model.setThreadMoving(false)
+                model.pages.close()
                 model.credentialDrafts.clearSecrets()
                 Task { await model.leaveOpenChat() }
             }
@@ -310,12 +321,13 @@ struct ConversationThread: View {
             }
             .onChange(of: model.conversationID) { _, _ in
                 model.setThreadMoving(false)
+                olderRead?.cancel()
                 openedRows.clear()
                 scroll.reset()
                 Task { await model.leaveOpenChat() }
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
-            .onChange(of: reading) { _, reading in if !reading { Task { await model.leaveOpenChat() } } }
+            .onChange(of: reading) { _, reading in if !reading { olderRead?.cancel(); Task { await model.leaveOpenChat() } } }
             // The User's own send brings them to the end, wherever they were reading (F8).
             .onChange(of: model.ownSends) { _, _ in
                 ConversationLatestButton.returnToLatest(scroll: scroll, model: model, client: store.client, animated: !reduceMotion)

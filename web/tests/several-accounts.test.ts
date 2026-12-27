@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import UsageRings from "../src/components/conversation/UsageRings.svelte";
 import { removalLines, type AccountUse } from "../src/lib/agentAccounts";
@@ -7,7 +7,9 @@ import { accountCards, leftText } from "../src/lib/conversation/accountCards";
 import { applyComposerRunSelectionIntent, resolveComposerRunControls } from "../src/lib/conversation/runControls/logic/runSelection";
 import type { ComposerRunControlsInput } from "../src/lib/conversation/runControls/contracts";
 import type { BackendAccount, BackendSnapshot, BackendUsageWindow } from "../src/lib/conversation/wire";
+import { addAccountIsShown } from "../src/lib/settings/addAccountIsShown";
 import { readiness } from "./support/backendReadiness";
+import { DRIVERS } from "./support/drivers";
 
 const limit = (kind: BackendUsageWindow["kind"], remaining: number, resets_at: string | null = "2999-01-01T00:00:00Z"): BackendUsageWindow =>
   ({ kind, used_percent: 100 - remaining, remaining_percent: remaining, resets_at, model_id: null, model_ids: [] });
@@ -62,6 +64,13 @@ describe("one row for each account", () => {
     expect(picker.account).toBeNull();
     const selection = applyComposerRunSelectionIntent(input({ backends: [card] }), { intent: "choose_model", model: "large", reasoningEffort: "high" });
     expect(resolveComposerRunControls(input({ backends: [card], selection })).carriedRunSelection).toEqual({ backendKey: "claude", model: "large", reasoningEffort: "high" });
+
+    // The server names the agents that offer a second account. An older server names none.
+    const shown = (more: object) => addAccountIsShown({ ...DRIVERS[1]!, ...more });
+    const each = () => [shown({ several_accounts: true, offers_add_account: true }), shown({ several_accounts: true }), shown({})];
+    expect(each()).toEqual([true, false, false]);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "show-add-account" ? "yes" : null });
+    try { expect(each()).toEqual([true, true, false]); } finally { vi.unstubAllGlobals(); }
   });
 
   it("keeps the model and the reasoning with another account of the same program, and sends the account", () => {
@@ -108,4 +117,6 @@ it("says only what a removal really does", () => {
     "Research, 3 tasks, 1 schedule and 1 reviewing agent use this account and cannot start until you choose another.");
   expect(said({ can_sign_out: false })).toEqual(["Old conversations stay readable. Their text stays on the machine.",
     "Its login and settings are deleted. The provider can still list the login."]);
+  expect(said({ sign_out_warning: "This can also sign you out of Codex on your other computers." }).at(-1))
+    .toBe("Its login and settings are deleted. This can also sign you out of Codex on your other computers.");
 });

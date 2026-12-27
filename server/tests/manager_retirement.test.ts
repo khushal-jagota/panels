@@ -1,5 +1,10 @@
 import { run_due } from '../schedules/clock.ts';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
+import { RETENTION_SECONDS } from '../ticket_workspaces/contracts.ts';
+import { read_workspace_states_for_tickets } from '../ticket_workspaces/data.ts';
+import { cleanup_local_workspaces } from '../ticket_workspaces/filesystem.ts';
 import { TestClock } from '../core/clock.ts';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -34,7 +39,6 @@ const clock = new TestClock(new Date(now * 1000).toISOString());
 const time = () => now + 5;
 const manager = (db: Database, title: string) =>
   db.write((tx) => create_manager(tx, { title, project_id: 'project_vylo', clock })).id;
-const CHIEF_TARGET = { kind: 'chief' as const, id: 'chief' };
 let running: ReturnType<typeof setup> | undefined;
 afterEach(async () => {
   await running?.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
@@ -113,8 +117,8 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
 
   const settle = (principal: Principal, settled: boolean, id = garden) =>
     db.write((tx) => set_manager_settled(tx, id, { settled, principal, clock }).settled);
-  const archive = (principal: Principal, tickets_to: typeof CHIEF_TARGET | null) =>
-    archive_manager(f.core, db, garden, { tickets_to, principal, now: time });
+  const archive = (principal: Principal) =>
+    archive_manager(f.core, db, garden, { principal, now: time });
   const restore = (principal: Principal) =>
     db.write((tx) => restore_manager(tx, garden, { principal, now: time() }));
   const forbidden = expect.objectContaining({ code: 'agent_forbidden' });
@@ -158,7 +162,7 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   for (const principal of [holder, to_orchard, worker(paths)]) {
     expect(() => settle(principal, true), principal.kind).toThrow(forbidden);
     expect(() => restore(principal), principal.kind).toThrow(forbidden);
-    await expect(archive(principal, CHIEF_TARGET)).rejects.toEqual(forbidden);
+    await expect(archive(principal)).rejects.toEqual(forbidden);
   }
   const boss = () => db.read((sql) => sql.get("SELECT * FROM managers WHERE id='chief'"));
   const boss_chat = (await say(CHIEF, 'Look at the garden.')).conversation_id!;
@@ -167,9 +171,7 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   for (const principal of [OWNER, CHIEF, holder, worker(paths)]) {
     expect(() => settle(principal, true, 'chief')).toThrow(never);
     const o = { principal, now: time };
-    await expect(archive_manager(f.core, db, 'chief', { ...o, tickets_to: null })).rejects.toThrow(
-      never,
-    );
+    await expect(archive_manager(f.core, db, 'chief', o)).rejects.toThrow(never);
     for (const tickets of [null, { kind: 'delete' }, { kind: 'move', to: to_orchard }] as const)
       await expect(
         delete_manager(f.core, db, 'chief', f.database_path, { ...o, tickets }),
@@ -190,33 +192,48 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   const started = await say(holder, 'Water the beds.');
   expect(started.fate).toBeInstanceOf(PromptDeliveryStarted);
   const conversation = started.conversation_id!;
-  await expect(archive(OWNER, null)).rejects.toMatchObject({ detail: { ticket_ids: [paths] } });
   const damage = (reason: string | null) =>
     db.write((tx) =>
       tx.run('UPDATE tickets SET integrity_error_reason=? WHERE id=?', [reason, paths]),
     );
+  // A damaged Ticket cannot move, but it stays with its Manager here.
   damage('unreadable');
-  await expect(archive(OWNER, CHIEF_TARGET)).rejects.toThrow('Worker "Paths" is damaged');
-  damage(null);
   expect(await f.core.is_running(conversation)).toBe(true);
 
   queue('Archive');
   wake('Weed', once);
   wake('Daily', { daily: true });
-  expect((await archive(CHIEF, CHIEF_TARGET)).moved_ticket_ids).toEqual([paths]);
+  await archive(CHIEF);
+  damage(null);
   expect(await f.core.is_running(conversation)).toBe(false);
   expect(read(db, paths)).toMatchObject({
-    manager_id: 'chief',
-    ceiling_holder: CHIEF,
+    manager_id: garden,
+    ceiling_holder: holder,
     pending_proposal: { body: 'Plan for Paths.' },
   });
   expect(read(db, beds).manager_id).toBe(garden);
-  expect(source_holder(db)).toMatchObject({ responsible_kind: 'chief' });
-  expect(notices_to(db, garden)).toEqual([]);
-  expect(notices_to(db, 'chief')).toContain(paths);
+  const homes = join(dirname(f.database_path), 'archived-tickets');
+  const work = join(homes, paths, 'worktree', 'not-merged.txt');
+  mkdirSync(dirname(work), { recursive: true });
+  writeFileSync(work, 'work');
+  const states = db.read((sql) => read_workspace_states_for_tickets(sql, [paths]));
+  await cleanup_local_workspaces(
+    homes,
+    new Map(states.map((state) => [state.ticket_id, state])),
+    now + 10 * RETENTION_SECONDS,
+    {
+      admit_path: (path) => path,
+      snapshot_ticket_scratch: () => [],
+      prune_ticket_scratch: () => true,
+    },
+  );
+  expect(readFileSync(work, 'utf8')).toBe('work');
+  expect(source_holder(db)).toMatchObject({ responsible_manager_id: garden });
+  expect(notices_to(db, 'chief')).not.toContain(paths);
   await expect(say(holder, 'Are you there?')).rejects.toThrow('archived');
   expect(() => create(db, { manager_id: garden })).toThrow('archived');
-  expect(() => edit(db, read(db, paths), { manager_id: garden })).toThrow('archived');
+  const pond = create(db, { title: 'Pond', manager_id: orchard });
+  expect(() => edit(db, pond, { manager_id: garden })).toThrow('archived');
   expect(() => settle(OWNER, false)).toThrow('archived');
   const page = { limit: 10, offset: 0 };
   const all = { project_id: null, search: null, settled: null };
@@ -241,14 +258,14 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
     .toMatchObject({ result: 'skipped', last_at: due, reason: 'The Manager was archived.' });
   expect(db.read((sql) => schedule(sql, holder, 'Daily')).next_at).toBe(due + 2 * 86400);
   expect(state(garden)).toMatchObject({ settled: false, archived_at: null });
-  expect(read(db, paths).manager_id).toBe('chief');
+  expect(read(db, paths).manager_id).toBe(garden);
   expect((await say(holder, 'Welcome back.')).conversation_id).toBe(conversation);
 
   const seeds = parked('Seeds');
   const seeds_worker = await say(worker(seeds), 'Start.');
   db.write((tx) =>
     tx.run(
-      "UPDATE measure_sources SET responsible_kind='ticket',responsible_ticket_id=? WHERE id='rain'",
+      "UPDATE measure_sources SET responsible_kind='ticket',responsible_manager_id=NULL,responsible_ticket_id=? WHERE id='rain'",
       [seeds],
     ),
   );
@@ -267,7 +284,7 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   expect(kept.map((row) => row.id)).toContain(beds);
   expect(read(db, seeds)).toMatchObject({ manager_id: orchard, ceiling_holder: to_orchard });
   expect(read(db, beds)).toMatchObject({ manager_id: orchard, stage: 'done' });
-  expect(notices_to(db, orchard)).toEqual([seeds]);
+  expect(notices_to(db, orchard).sort()).toEqual([paths, seeds].sort());
   expect(() => state(garden)).toThrow();
   expect(() => db.read((sql) => schedule(sql, holder, 'Daily'))).toThrow('Schedule not found');
 
@@ -276,8 +293,9 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   const elsewhere = manager(db, 'Meadow');
   const waiting = (title: string, manager_id: string, blocked_by_ticket_ids: string[]) =>
     create(db, { title, manager_id, blocked_by_ticket_ids }).id;
+  const gate = create(db, { title: 'Gate', manager_id: elsewhere }).id;
   const freed = waiting('Mow', elsewhere, [seeds, beds]);
-  const outside = [freed, waiting('Rake', elsewhere, [seeds, paths])];
+  const outside = [gate, freed, waiting('Rake', elsewhere, [seeds, gate])];
   outside.push(waiting('Bale', elsewhere, [beds]));
   const inside = waiting('Sow', orchard, [seeds]);
   expect(db.read((sql) => manager_deletion_blocks(sql, orchard))).toEqual([
@@ -285,14 +303,14 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   ]);
 
   const { deleted_ticket_ids } = await remove(orchard, { kind: 'delete' });
-  expect(deleted_ticket_ids.sort()).toEqual([...kept.map((row) => row.id), inside].sort());
+  expect(deleted_ticket_ids.sort()).toEqual([...kept.map((row) => row.id), pond.id, inside].sort());
   expect(await f.core.is_running(seeds_worker.conversation_id!)).toBe(false);
   expect(
     db
       .read((sql) => sql.all<{ id: string }>('SELECT id FROM tickets'))
       .map((row) => row.id)
       .sort(),
-  ).toEqual([paths, ...outside].sort());
+  ).toEqual(outside.sort());
   expect(read_agent_conversation(db, `manager_${orchard}`)).toBeNull();
   expect(source_holder(db)).toMatchObject({ responsible_kind: 'chief' });
 });

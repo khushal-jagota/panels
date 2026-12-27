@@ -17,9 +17,23 @@ export const mastracode_driver: AgentDriver<null> = {
       default_path: '~/.local/share/mastracode',
       isolated_directory_name: 'mastracode',
       skills: { directory: 'skills', form: 'links' },
+      driver_folders: ['panels-sessions', 'panels-unresolved'],
     },
     // The login is in `auth.json`.
     accounts: 'several',
+    access: {
+      modes: [
+        {
+          id: 'yolo_off',
+          label: 'YOLO off',
+          detail: 'It cannot ask, so it skips what needs your yes.',
+          acts: 'asks',
+        },
+        { id: 'yolo_on', label: 'YOLO on', detail: 'No questions.', acts: 'free' },
+      ],
+      starts_with: 'yolo_off',
+      cannot_ask: true,
+    },
     launcher_environment_names: ['PLAN_MASTRACODE_EXECUTABLE'],
     reserved_environment_prefixes: ['MASTRACODE_', 'MASTRA_'],
     cli_floor: {
@@ -57,7 +71,7 @@ export const mastracode_driver: AgentDriver<null> = {
     sessions: {
       supportsModelSwitchInSession: false,
       requiresVerifiedResume: true,
-      fixesDangerousModeAtStart: true,
+      fixesAccessAtStart: true,
     },
     turns: {
       supportsActiveSteering: false,

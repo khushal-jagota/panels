@@ -24,6 +24,8 @@ export interface WorkspaceBlocker {
   title: string;
   stage: string;
   href: string;
+  /** It waits, archived with its Manager. */
+  archived: boolean;
 }
 
 export interface WorkspaceBlockers {
@@ -100,6 +102,8 @@ export interface ValidWorkspaceTicket
   project: string | null;
   manager_id: string | null;
   manager_title: string | null;
+  /** When its Manager was archived, and this Ticket with it. */
+  manager_archived_at: number | null;
   conversation_id: string | null;
   recap: string;
   /** The resource body carries the recap's two times; the plain HTTP answer omits them. */
@@ -146,6 +150,15 @@ export interface WorkspaceFieldBody {
   editable_text?: string;
   /** The HTML that shows live in the result. */
   pages?: { address: string; byte_count: number }[];
+}
+
+/** One filing, for its line in a chat. Every link in it opens the file of that filing. */
+export interface FiledProposalBody extends Pick<WorkspaceFieldBody, 'card' | 'pages'> {
+  value: string;
+  /** The waiting proposal, if it is this filing. */
+  proposal_id: number | null;
+  /** Files that can be different now. The text has no link to them. */
+  files_without_copy: string[];
 }
 
 export interface BrokenTicketProjection {

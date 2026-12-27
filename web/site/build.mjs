@@ -8,8 +8,8 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, write
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
-import { docs } from "./docs.mjs";
-import { HELD } from "./docs/list.mjs";
+import { docs, slug } from "./docs.mjs";
+import { HELD, MOVED } from "./docs/list.mjs";
 import { docs_page, docs_text, sitemap } from "./docs_page.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), site = resolve(here, "../../site");
@@ -120,6 +120,10 @@ files.set("docs/logo.webp", part_of(logo, parts.brand));
 files.set("docs/docs.css", piece(landing, /@font-face{[^}]*}/).replace(font, "url(./inter.woff2)") + "\n" + tokens() + frame_colours() + read("docs.css") + read("ask.css").replaceAll("./pictures/", "../pictures/"));
 files.set("docs/docs.js", await script("docs.ts", "../"));
 files.set("docs/all.txt", docs_text(pages));
+files.set("_redirects", Object.entries(MOVED).map(([old, title]) => {
+  if (!pages.some((page) => page.title === title)) throw new Error(`docs/list.mjs moves ${old} to a page that does not exist: ${title}`);
+  return `/docs/${old} /docs/${slug(title)} 301\n`;
+}).join(""));
 // A preview has the held pages, but its sitemap does not.
 files.set("sitemap.xml", sitemap(pages.filter((page) => !HELD.includes(page.title))));
 for (const page of pages) files.set(`docs/${page.address === "./" ? "index" : page.slug}.html`, docs_page(page, pages));

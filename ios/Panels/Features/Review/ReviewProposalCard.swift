@@ -40,7 +40,7 @@ struct ReviewProposalCard: View {
                 }
                 if let proposal = decision.proposal, let ticket = decision.ticket {
                     VStack(alignment: .leading, spacing: 12) {
-                        StageHeader(label: decision.fieldLabel(item.field), reviewerTitle: notice?.reviewer) { EmptyView() } reviewer: { showsFace in
+                        StageHeader(label: decision.fieldLabel(item.field), reviewWords: ReviewWords.waiting(notice?.principal ?? ticket.currentReviewer)) { EmptyView() } reviewer: { showsFace in
                             reviewer(ticket, showsFace: showsFace)
                         }
                             // The words line up with the proposal. The key reaches into the corner of the card.
@@ -91,8 +91,7 @@ struct ReviewProposalCard: View {
 
     private func reviewer(_ ticket: TicketDetail, showsFace: Bool) -> some View {
         let person = notice?.principal ?? ticket.currentReviewer
-        return ReviewerKey(ticket: ticket, stage: ticket.stage, open: sheet == .reviewer, showsFace: showsFace, person: person,
-                           name: notice?.reviewer ?? ticket.reviewerRole(person)) {
+        return ReviewerKey(ticket: ticket, stage: ticket.stage, open: sheet == .reviewer, showsFace: showsFace, person: person) {
             guard ticket.reviewerOff == nil else { decision.reviewerPressed = true; return }
             decision.choosingReviewer = true
             sheet = .reviewer

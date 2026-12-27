@@ -82,7 +82,9 @@ Seven days after a Ticket ends, Regular Staff clears its files, also unpushed wo
 
 ## Pictures, files and charts in messages
 
-Attach a picture, video or file with `--file <path>`. It follows the words. To place it, write `![](name.png)` or `[name.csv](name.csv)` alone on a line, with its words on the line above. Attach only what the User must see.
+Pictures and films stand in one strip under the words of a message or a proposal. In a message, attach each one with `--file <path>`. In a proposal, write `![Name](/files/tickets/<ticket-id>/artifacts/name.png)`. To speak about an attached picture in a sentence, link to it: `[the new screen](name.png)`. The link opens the picture. A link alone does not show it. Send one message, not one message for each picture. Attach only what the User must see.
+
+Attach another file in the same way. It follows the words. To place it, write `[name.csv](name.csv)` alone on a line, with its words on the line above.
 
 Messages can hold Markdown tables. For a bar or line chart, write a closed `panels-chart` fence and send the text with `--body-file`:
 

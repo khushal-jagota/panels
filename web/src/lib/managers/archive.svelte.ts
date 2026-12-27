@@ -19,7 +19,7 @@ export async function archiveManager(id: string): Promise<void> {
   const leftPage = leavePage(id);
   try {
     await mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(id)}/archive`,
-      { method: "POST", body: { tickets_to: "chief" }, transport: "http" });
+      { method: "POST", body: {}, transport: "http" });
   } catch (error) {
     const refused = error instanceof PlannerFetchError && error.isPlannerError === true;
     if (!await isArchived(id, refused)) {

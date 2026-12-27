@@ -10,7 +10,7 @@ import type { ConversationEventKind, MessageToOwnerEventPayload } from './events
 import { public_event } from './http/record.ts';
 import { is_task_notice } from './logic/held_line.ts';
 import type { ClientIdentity } from '../client_versions/contracts.ts';
-import { pages_as_file_links } from '../ios_compatibility/message_pages.ts';
+import { gets_page_links, pages_as_file_links } from '../ios_compatibility/message_pages.ts';
 import { message_content_json_entries, MessageText } from './message_content.ts';
 import { message_page_places, read_page_answers } from './message_pages/data.ts';
 import { current_attention } from './publication/attention.ts';
@@ -94,6 +94,7 @@ export function read_conversation_state(
             ask_id: permission.ask_id,
             title: permission.title,
             detail: permission.detail,
+            ...(permission.reason && { reason: permission.reason }),
             options: permission.options,
           }
         : null,
@@ -124,19 +125,20 @@ function owner_message(
     payload,
   ) as MessageToOwnerEventPayload;
   const pages = message_page_places(sql, conversation_id, sequence);
-  if (!pages.length) return { sequence, ...message_content_json_entries(content) };
-  if (client?.kind === 'ios')
+  const answered = pages.filter((place) =>
+    read_page_answers(sql, conversation_id, { sequence, place }),
+  );
+  if (gets_page_links(sql, client))
     return {
       sequence,
+      ...(answered.length && { answered_pages: answered }),
       ...message_content_json_entries(
         pages_as_file_links({ conversation_id, sequence, pages }, content).map((piece) =>
           'text' in piece ? new MessageText(piece) : piece,
         ),
       ),
     };
-  const answered = pages.filter((place) =>
-    read_page_answers(sql, conversation_id, { sequence, place }),
-  );
+  if (!pages.length) return { sequence, ...message_content_json_entries(content) };
   return {
     sequence,
     pages,

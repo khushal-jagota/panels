@@ -19,6 +19,8 @@ export const STOP_OBSERVATION_BATCH_SECONDS = 0.05;
 /** The folder in the account home that holds every Worker scratch folder. */
 export const SCRATCH_ROOT_NAME = '.pw';
 export const RECORD_ROOT_ENV = 'PLAN_WORKER_PROCESS_ROOT';
+/** `program/account_id`, only in the environment of an added account. */
+export const ADDED_ACCOUNT_ENV = 'PLAN_ADDED_AGENT_ACCOUNT';
 export function worker_process_root_environment(
   root: string,
 ): readonly [typeof RECORD_ROOT_ENV, string] {
