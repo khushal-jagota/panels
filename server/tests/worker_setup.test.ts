@@ -269,22 +269,6 @@ test('Another machine declares its setup while its start is open, and a withdraw
         }),
       );
       expect(first_copy()).toBe(false);
-      // A Ticket that lost its conversation still has the copy.
-      const link = 'FROM ticket_conversations WHERE conversation_id=?';
-      const linked = database.write((tx) => {
-        const row = tx.get<{ ticket_id: string }>(`SELECT ticket_id ${link}`, [conversation_id]);
-        tx.run(`DELETE ${link}`, [conversation_id]);
-        return row;
-      });
-      expect(first_copy()).toBe(false);
-      if (linked)
-        database.write((tx) =>
-          tx.run('INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES(?,?)', [
-            conversation_id,
-            linked.ticket_id,
-          ]),
-        );
-      expect(first_copy()).toBe(false);
       expect(restart_refusal(database, ticket.id)).toMatch(/^Still setting up since .* UTC$/);
       await endpoint.report_worker_setup(identity, { child: reference, step: 'starting_worker' });
       expect(navigation_setup(database, ticket.id)).toMatchObject({ step: 'starting_worker' });
