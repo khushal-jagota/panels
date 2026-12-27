@@ -162,6 +162,7 @@ async function owned_server(
     before_start?(root: string): void;
     configure_environment?(environment: ComposedEnvironmentRuntime): void;
     worker_readiness?: boolean;
+    reader_threads?: boolean;
   },
 ) {
   const published = release();
@@ -208,6 +209,9 @@ async function owned_server(
     PLAN_APP_SHA: 'a'.repeat(40),
   }))
     vi.stubEnv(key, value);
+  if (startup?.reader_threads === false)
+    for (const key of ['PLAN_READ_THREADS_LISTS', 'PLAN_READ_THREADS_VERSIONS'])
+      vi.stubEnv(key, 'false');
   vi.stubEnv('PLAN_SERVER_LISTENER_FD', undefined);
   vi.stubEnv('PLAN_TICKET_SCRATCH_ROOT', undefined);
   vi.stubEnv('PLAN_TICKET_SCRATCH_DATABASE', undefined);
@@ -995,7 +999,8 @@ test('an accepted queued send drains even when worker readiness polling is disab
         throw new Error('stop after observing the launch');
       },
     },
-    { worker_readiness: false },
+    // The other servers in this file start reader threads. Here the same queries run without them.
+    { worker_readiness: false, reader_threads: false },
   );
   try {
     await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
