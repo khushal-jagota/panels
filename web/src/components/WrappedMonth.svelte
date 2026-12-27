@@ -46,7 +46,7 @@
 <style>
   dialog { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: none; color: inherit; }
   dialog::backdrop { background: none; }
-  dialog > :global(.wrapped) { animation: opens .32s var(--timing-ease); }
+  dialog > :global(.wrapped) { animation: opens var(--timing-colour-duration) var(--timing-ease); }
   @keyframes opens { from { opacity: 0; transform: scale(1.02); } }
   .failure { display: grid; place-content: center; justify-items: center; gap: var(--space-3); height: 100%; background: var(--surface-1); }
   @media (prefers-reduced-motion: reduce) { dialog > :global(.wrapped) { animation: none; } }

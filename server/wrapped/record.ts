@@ -1,5 +1,6 @@
 /** What the records of the home hold about one month. The facts count from this. */
 import type { ReadSql } from '../core/database/contracts.ts';
+import { read_manager_avatar } from '../managers/avatars.ts';
 import type { Cast } from './contracts.ts';
 import { can_show } from './logic/private.ts';
 import { month_before, month_edges, type MonthEdges } from './logic/months.ts';
@@ -78,14 +79,15 @@ export function read_record(sql: ReadSql, month: string, zone: string): MonthRec
   const { from, to, name } = edges;
   const [year, index] = month.split('-').map(Number) as [number, number];
   const managers = new Map<string, Cast>();
-  for (const { id, ...cast } of sql.all<Cast & { id: string }>(
-    `SELECT id,title AS name,coalesce(avatar_character,avatar_default_character) AS character,
-      coalesce(avatar_eyes,avatar_default_eyes) AS eyes,coalesce(colour,colour_default) AS colour
-     FROM managers WHERE created_at<? AND (archived_at IS NULL OR archived_at>=?) OR id='chief'
+  for (const { id, title } of sql.all<{ id: string; title: string }>(
+    `SELECT id,title FROM managers
+     WHERE created_at<? AND (archived_at IS NULL OR archived_at>=?) OR id='chief'
      ORDER BY created_at,id`,
     [to, from],
-  ))
-    managers.set(id, { ...cast });
+  )) {
+    const { avatar, colour } = read_manager_avatar(sql, id);
+    managers.set(id, { name: title, ...avatar, colour });
+  }
   const boss = { ...managers.get('chief')!, name: 'The Boss' };
   managers.delete('chief');
 
