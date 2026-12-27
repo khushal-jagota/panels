@@ -2396,6 +2396,7 @@
   "turn_running": true,
   "stopped_without_ending": false,
   "background_tasks": [],
+  "waiting_for_checks": false,
   "pending_permission": null,
   "pending_user_input": null,
   "plan": {
@@ -2456,6 +2457,7 @@
   "turn_running": false,
   "stopped_without_ending": true,
   "background_tasks": [],
+  "waiting_for_checks": false,
   "pending_permission": null,
   "pending_user_input": null,
   "plan": {
@@ -2518,6 +2520,7 @@
   "turn_running": null,
   "stopped_without_ending": false,
   "background_tasks": [],
+  "waiting_for_checks": false,
   "pending_permission": null,
   "pending_user_input": null,
   "plan": {
@@ -5116,6 +5119,7 @@
   "turn_running": true,
   "stopped_without_ending": false,
   "background_tasks": [],
+  "waiting_for_checks": false,
   "pending_permission": null,
   "pending_user_input": null,
   "plan": {
@@ -5176,6 +5180,7 @@
   "turn_running": false,
   "stopped_without_ending": true,
   "background_tasks": [],
+  "waiting_for_checks": false,
   "pending_permission": null,
   "pending_user_input": null,
   "plan": {
@@ -5238,6 +5243,7 @@
   "turn_running": null,
   "stopped_without_ending": false,
   "background_tasks": [],
+  "waiting_for_checks": false,
   "pending_permission": null,
   "pending_user_input": null,
   "plan": {
@@ -8442,6 +8448,7 @@
   "turn_running": true,
   "stopped_without_ending": false,
   "background_tasks": [],
+  "waiting_for_checks": false,
   "pending_permission": null,
   "pending_user_input": null,
   "plan": {
@@ -8502,6 +8509,7 @@
   "turn_running": false,
   "stopped_without_ending": true,
   "background_tasks": [],
+  "waiting_for_checks": false,
   "pending_permission": null,
   "pending_user_input": null,
   "plan": {
@@ -8564,6 +8572,7 @@
   "turn_running": null,
   "stopped_without_ending": false,
   "background_tasks": [],
+  "waiting_for_checks": false,
   "pending_permission": null,
   "pending_user_input": null,
   "plan": {
