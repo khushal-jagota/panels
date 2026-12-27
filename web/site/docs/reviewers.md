@@ -20,7 +20,7 @@ You do not have to. When a Manager or The Boss starts a Worker for you, it sets 
 
 You can still open the Worker and decide a result that waits for the Manager.
 
-For code, a good start is to take What Changes and Implementation yourself. These are the two moments where a word from you does the most. [[Choose what to review]] says more.
+For code, a good start is to take What Changes and Implementation yourself. These are the two moments where a word from you does the most. [[How involved do you want to be?]] shows how to take more or less.
 
 ## How to change it
 

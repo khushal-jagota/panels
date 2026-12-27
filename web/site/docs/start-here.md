@@ -11,11 +11,13 @@ With most tools, each new agent is one more chat to follow, so after a few of th
 - **The work is reliable before you see it.** An agent that did not do the work checks it, your tests can run by themselves, and it goes back until it is right. [[How the work gets good]]
 - **You hold less in your head.** What needs you comes one thing at a time, with the point first, and the app is quiet when nothing does. [[How Regular Staff reduces cognitive load]]
 - **They need you less over time.** First you approve each answer to a customer. Later they can answer at night without you, and you look at a few if you want to. [[How Regular Staff becomes more autonomous without you losing control]]
-- **You go as deep as you like.** You decide what matters and what good looks like, step into the one thing that you care about, and come back up. [[What Regular Staff is]] has the whole idea on one page.
+- **You go as deep as you like.** You decide what matters and what good looks like, step into the one thing that you care about, and come back up. [[How involved do you want to be?]]
 - **Your staff can do almost anything.** They also find what there is to do, such as the bugs that your users write about. [[What your staff can do]]
 - **One place for your accounts.** Connect an account once and choose how it is used. Every agent has it, with the same permissions, on every computer. There are [[What you can connect|more than 1,700 services]]. [[Connections]]
 - **They work where you like.** Link your computers together, run everything in the cloud, or give one task a cloud computer of its own. [[More machines]], [[Cloud computers]]
 - **You set it up by talking.** Tell them exactly how, or let them work it out. They ask when something is new, and remember the answer. [[You set it up by talking]]
+
+[[What Regular Staff is]] has the whole idea on one page.
 
 ## Begin
 

@@ -9,7 +9,7 @@ export const GROUPS = [
   { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Tests that run and get repaired", "Failed checks on GitHub get repaired", "Reviewers", "Review", "See the change running", "Talk to an agent", "Speak your messages", "Answer with a press", "Projects and code", "One job across several repositories"] },
   { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "The page of a Manager", "Workers", "The look of your staff"] },
   { title: "Guides", pages: ["Ship a change to your code", "Find and fix a bug", "Test your iPhone or Android app", "Start a large piece of work"] },
-  { title: "How to get good work", pages: ["Write a good Brief", "Choose what to review"] },
+  { title: "How to get good work", pages: ["How involved do you want to be?", "Write a good Brief", "Choose what to review"] },
   { title: "Using it", pages: ["Packages", "iPhone", "Android phone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Schedules", "Scripts that watch for you", "Shortcuts", "Self-improving staff"] },
   { title: "Your setup", pages: ["AI accounts", "Several accounts", "Permissions", "Privacy and security", "Backups", "Costs and limits"] },
   {
@@ -80,6 +80,7 @@ export const SEARCH_TITLES = {
   "Find and fix a bug": "Find and fix bugs with AI agents",
   "Test your iPhone or Android app": "AI agents that test your iPhone or Android app",
   "Start a large piece of work": "Split a large project between AI agents",
+  "How involved do you want to be?": "How much to review when AI agents write your code",
   "Write a good Brief": "How to write a good brief for an AI agent",
   "Choose what to review": "What to review when AI agents do the work",
   "Run many Workers at once": "Run many Claude Code and Codex agents at once",

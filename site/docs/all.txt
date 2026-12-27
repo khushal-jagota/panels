@@ -39,6 +39,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Find and fix a bug (https://regularstaff.com/docs/find-and-fix-a-bug): Your staff finds the bugs, puts the worst first and repairs them.
 - Test your iPhone or Android app (https://regularstaff.com/docs/test-your-iphone-or-android-app): An agent tries your app on a simulated phone and repairs what it finds.
 - Start a large piece of work (https://regularstaff.com/docs/start-a-large-piece-of-work): Turn one big idea into finished parts, without splitting it yourself.
+- How involved do you want to be? (https://regularstaff.com/docs/how-involved-do-you-want-to-be): Choose how much of each change comes to you, from every step to only the big questions.
 - Write a good Brief (https://regularstaff.com/docs/write-a-good-brief): Say what you want and why, in your own words. Your staff writes the rest.
 - Choose what to review (https://regularstaff.com/docs/choose-what-to-review): Put your attention where it counts, and let the rest go on without you.
 - Packages (https://regularstaff.com/docs/packages): A way of work that is ready from the start. Coding is the first one.
@@ -106,11 +107,13 @@ With most tools, each new agent is one more chat to follow, so after a few of th
 - **The work is reliable before you see it.** An agent that did not do the work checks it, your tests can run by themselves, and it goes back until it is right. How the work gets good
 - **You hold less in your head.** What needs you comes one thing at a time, with the point first, and the app is quiet when nothing does. How Regular Staff reduces cognitive load
 - **They need you less over time.** First you approve each answer to a customer. Later they can answer at night without you, and you look at a few if you want to. How Regular Staff becomes more autonomous without you losing control
-- **You go as deep as you like.** You decide what matters and what good looks like, step into the one thing that you care about, and come back up. What Regular Staff is has the whole idea on one page.
+- **You go as deep as you like.** You decide what matters and what good looks like, step into the one thing that you care about, and come back up. How involved do you want to be?
 - **Your staff can do almost anything.** They also find what there is to do, such as the bugs that your users write about. What your staff can do
 - **One place for your accounts.** Connect an account once and choose how it is used. Every agent has it, with the same permissions, on every computer. There are more than 1,700 services. Connections
 - **They work where you like.** Link your computers together, run everything in the cloud, or give one task a cloud computer of its own. More machines, Cloud computers
 - **You set it up by talking.** Tell them exactly how, or let them work it out. They ask when something is new, and remember the answer. You set it up by talking
+
+What Regular Staff is has the whole idea on one page.
 
 ## Begin
 
@@ -1256,7 +1259,7 @@ You do not have to. When a Manager or The Boss starts a Worker for you, it sets 
 
 You can still open the Worker and decide a result that waits for the Manager.
 
-For code, a good start is to take What Changes and Implementation yourself. These are the two moments where a word from you does the most. Choose what to review says more.
+For code, a good start is to take What Changes and Implementation yourself. These are the two moments where a word from you does the most. How involved do you want to be? shows how to take more or less.
 
 ## How to change it
 
@@ -2207,6 +2210,98 @@ That is not a release to the people who use your app. Does it release things wit
 
 ---
 
+# How involved do you want to be?
+
+Address: https://regularstaff.com/docs/how-involved-do-you-want-to-be
+
+You choose how much of each change comes to you, in one sentence. Look closely at what you care about, and choose again on any day.
+
+Here are four ways to work, with changes to a web shop as the example.
+
+| You say | What comes to you | What you decide |
+| --- | --- | --- |
+| "Show me What Changes and Implementation." | Both, for each change. | What will be different, and if the result is right. |
+| "Show me What Changes. Review Implementation yourself." | What Changes. | What will be different. |
+| "Review both. Bring me what is worth my eye." | The few that matter or are tricky. | Those few. |
+| "Let us work out where the shop goes. Bring me a change only if it is large or strange." | The big questions and the designs. | The direction, and how things look. |
+
+You say it to your Manager. If you have none, The Boss takes its part.
+
+A Worker that builds a change shows its work at two stages. **What Changes** comes before it builds, and says in plain words what will be different when the work is done. **Implementation** comes before the change goes into your main code, and says what was made and how it was checked.
+
+## 1. Review both
+
+> Show the delivery cost in the basket. Show me What Changes and Implementation. Put the new basket into What Changes, so that I can try it there.
+
+**What Changes** comes to you in Review, short enough to judge in a minute:
+
+> The basket shows the delivery cost under the products, before people go to pay. They can change the country there.
+>
+> Decision: show "Free delivery from €50" next to it? I recommend yes.
+
+Under the words is the new basket, live on the card, because you asked for it. You change the country, and the cost changes. For a change deep in the code, the card can link a drawing of how the parts fit together. For many changes, the words are enough.
+
+You approve it with a note: "Yes to free delivery." The Worker builds the change, and **Implementation** comes to you:
+
+| On the card | In this example |
+| --- | --- |
+| **Done** | A green mark: all of What Changes is built and checked. |
+| **Tests green** | A green mark: the tests passed. |
+| **Intent** | "People see the delivery cost before they pay, so it no longer surprises them." |
+| **How it was done** | "The basket and the payment page now ask the same price list, so both show one amount." |
+| **Not checked** | "I did not try an address on an island." |
+| Pictures | The new basket, on a computer and on a phone. |
+| **If you approve** | "I merge it. It is not released yet." |
+| **See more** | How the Worker checked it. |
+
+If work is left, the card says **Not done**, and **What is missing** tells you what.
+
+Press **Approve**, or press **Send back** and ask for the island. Ship a change to your code shows the steps up to the merge.
+
+**It fits** a new screen, a new kind of work, and what your customers notice at once.
+
+## 2. Review What Changes only
+
+> Show me What Changes. Review Implementation yourself.
+
+You decide what will be different. Your Manager checks that Implementation matches it, and sends it back if something is missing.
+
+Say you want an email when a product is almost sold out. What Changes says: "You get an email when five are left." You approve it with a note: "Make it ten." That is your part of the work.
+
+**It fits** work where you care what it does, and somebody else can check that it does it.
+
+## 3. Your Manager reviews both
+
+> Review both yourself. Bring me the ones that are worth my eye: when it matters to customers, or when it is tricky.
+
+Small repairs no longer come to you. A wrong date on an invoice is found, repaired and merged.
+
+One change still comes. To repair a discount code, somebody must choose if old orders get the lower price too. That is about your money and your customers, so your Manager moves the review to you.
+
+To see more or less, say so: "Prices always come to me. Texts do not."
+
+**It fits** repairs, and kinds of work that went well before.
+
+## 4. Work on the big picture
+
+> I want people to order again. Let us work out how. Show me the designs. Bring me a change only if it is large, strange or changes how the shop is built.
+
+You and your Manager work out what the shop needs, and you choose the designs. Your Manager turns them into changes, gives them to Workers and reviews what comes back.
+
+One thing still reaches you. To sell subscriptions, the shop must store orders in a new way, and later work builds on that. So you get What Changes for that one.
+
+**It fits** a product that your Manager knows well.
+
+## Mix them
+
+Each way is right for some work, and you can use all four at the same time:
+
+> For new screens, show me What Changes and Implementation. Review small repairs yourself. Everything about prices comes to me.
+
+Change it on any day, also for work that already runs. Choose what to review helps you to find what needs your eye.
+
+---
+
 # Write a good Brief
 
 Address: https://regularstaff.com/docs/write-a-good-brief
@@ -2289,15 +2384,7 @@ For each stage, ask: does this need me? It does when it is about your taste or y
 
 ## Give new work more of your time
 
-How much you keep depends on how well you know the work.
-
-| The work | What comes to you |
-| --- | --- |
-| **New.** The first screen that an agent builds for you. | What Changes and Implementation. |
-| **Known.** This kind of work went well before. | Implementation only. |
-| **Big.** You change how all your users sign in. | Every stage. |
-
-Move work between these as you learn. If What Changes is right each time, leave it to the Manager. If a result surprises you, take it back.
+Look closely the first time, and let go of what went well. How involved do you want to be? shows four ways, from both What Changes and Implementation to only the large and strange changes, with what you say to get each one.
 
 ## Read the card against what you asked
 
@@ -2311,9 +2398,7 @@ If something is wrong, press **Send back**. Say what you saw and what you want t
 
 ## Change it at any time
 
-The easy way is to tell The Boss or the Manager, in your own words:
-
-> For screens, show me What Changes and the finished screen. Check small fixes yourself. Always ask me before you change stored data.
+The easy way is to tell The Boss or the Manager, in your own words: "Always ask me before you change stored data."
 
 You can also change one piece of work yourself. Open its Worker and choose the **Reviewer** next to a stage that is not finished. **You** is you, and with **No review** the work goes on by itself.
 

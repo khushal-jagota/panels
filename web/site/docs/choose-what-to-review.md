@@ -31,15 +31,7 @@ For each stage, ask: does this need me? It does when it is about your taste or y
 
 ## Give new work more of your time
 
-How much you keep depends on how well you know the work.
-
-| The work | What comes to you |
-| --- | --- |
-| **New.** The first screen that an agent builds for you. | What Changes and Implementation. |
-| **Known.** This kind of work went well before. | Implementation only. |
-| **Big.** You change how all your users sign in. | Every stage. |
-
-Move work between these as you learn. If What Changes is right each time, leave it to the Manager. If a result surprises you, take it back.
+Look closely the first time, and let go of what went well. [[How involved do you want to be?]] shows four ways, from both What Changes and Implementation to only the large and strange changes, with what you say to get each one.
 
 ## Read the card against what you asked
 
@@ -53,9 +45,7 @@ If something is wrong, press **Send back**. Say what you saw and what you want t
 
 ## Change it at any time
 
-The easy way is to tell The Boss or the Manager, in your own words:
-
-> For screens, show me What Changes and the finished screen. Check small fixes yourself. Always ask me before you change stored data.
+The easy way is to tell The Boss or the Manager, in your own words: "Always ask me before you change stored data."
 
 You can also change one piece of work yourself. Open its [[Workers|Worker]] and choose the **Reviewer** next to a stage that is not finished. **You** is you, and with **No review** the work goes on by itself.
 
