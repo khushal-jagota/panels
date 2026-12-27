@@ -43,6 +43,7 @@ async function fixture(historical = false, internal = false) {
     await writeFile(join(root, 'inputs', name), name);
     artifacts.push({
       id: index + 1,
+      name: name === 'build.zip' ? 'panels-publication-build' : 'panels-' + name.slice(0, -4),
       digest: 'sha256:' + createHash('sha256').update(name).digest('hex'),
     });
   }
@@ -336,6 +337,12 @@ test('a changed ZIP or stale TestFlight reading keeps the release in draft', asy
     await writeFile(join(root, 'inputs/mac.zip'), 'mac.zip');
     await expect(publish()).rejects.toThrow(/Refresh the TestFlight reading/);
     expect(methods).not.toContain('PATCH');
+    clock.mockReturnValue(now - 1000);
+    // Both files passed, but the wrong report cannot stand in for the Linux build.
+    await writeFile(join(root, 'inputs/build.zip'), 'mac-home-build.zip');
+    await expect(publish()).rejects.toThrow('differs from checked Actions artifact');
+    expect(methods).not.toContain('PATCH');
+    await writeFile(join(root, 'inputs/build.zip'), 'build.zip');
     clock.mockReturnValue(now - 1000);
     await publish();
     expect(methods.at(-1)).toBe('PATCH');

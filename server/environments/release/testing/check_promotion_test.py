@@ -115,18 +115,35 @@ class PromotionTest(unittest.TestCase):
         if missing_history:
             artifacts.pop(-2)
         results = [
-            [pull], {"workflow_runs": [run, {**run, "id": 50, "conclusion": "success"}]},
+            [pull], {"tree": {"sha": "tree"}}, {"workflow_runs": [run, {**run, "id": 50, "conclusion": "success"}]},
             {"artifacts": [{"name": "qualified-merge-tree-2", "id": 12, "expired": expired}] + artifacts},
-            archive.getvalue(), {"tree": {"sha": "tree"}}, {"tree": {"sha": candidate_tree}},
+            archive.getvalue(), {"tree": {"sha": candidate_tree}},
         ]
         with patch.dict("os.environ", {"GITHUB_REPOSITORY": "test/repo", "GITHUB_SHA": "merge"}), \
              patch.object(check_promotion, "read_api", side_effect=results):
             return check_promotion.main()
 
     def test_matching_tree_can_publish(self):
-        minimal = self.prove()["artifacts"]
+        proof = self.prove()
+        minimal = proof["artifacts"]
         self.assertEqual(minimal["app"], 20)
         self.assertNotIn("machine-compatibility-linux", minimal)
+        approved = {**proof, "pin": "c" * 40}
+        pull = {"state": "open", "base": {"ref": "main", "sha": "base"},
+                "head": {"sha": "head", "repo": {"full_name": "test/repo"}},
+                "merge_commit_sha": proof["source_sha"], "body": "Release checks: none"}
+        merge = {"tree": {"sha": "tree"}, "parents": [{"sha": "base"}, {"sha": "head"}]}
+        def verify(saved=approved):
+            with (patch.object(check_promotion.subprocess, "check_output", return_value="tree"),
+                    patch.object(check_promotion, "read_api", side_effect=[pull, merge, {"tree": {"sha": "tree"}}]),
+                    patch.object(check_promotion, "qualified", return_value=proof)):
+                return check_promotion.verify("test/repo", saved)
+        self.assertEqual(verify(), "head")
+        for change in [{"attempt": "1"}, {"head": "stale"}, {"checks": ["web-suite"]}, {"digests": {}}]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify({**approved, **change})
+        with patch.dict(merge, tree={"sha": "changed"}), self.assertRaises(ValueError):
+            verify()
         historical = self.prove(checks="machine-compatibility")["artifacts"]
         self.assertIn("machine-compatibility-darwin", historical)
         self.assertIn("machine-compatibility-linux", historical)
