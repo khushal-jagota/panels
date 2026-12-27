@@ -260,7 +260,7 @@
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
   <SkeletonRegion shape="block" loading={!loaded && !error} loadingText="Loading question...">
     {#if permission || userInput}
-      <section class="ask" data-review-card data-review-ask={permission ? "permission" : "question"} data-artifact-origin={partId}>
+      <section class="ask page-card-inset" data-review-card data-review-ask={permission ? "permission" : "question"} data-artifact-origin={partId}>
         <div class="ask-line"><h2>{permission ? "Permission" : "Question"}</h2></div>
         {#if permission}
           <p class="ask-lead"><LinkedText text={permission.title} /></p>
@@ -345,9 +345,9 @@
 </div>
 
 <style>
-  .ask { padding:var(--page-card-pad); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
+  .ask { background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); }
   /* In a conversation this card stands wider than the words. */
-  .ask-credential :global(.card-row) { margin-inline:0; }
+  .ask-credential :global(:is(.need-card, .connection-card) > .card-row) { margin-inline:0; }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }
   /* The question fills the card, as the proposal text does (owner's choice). */
