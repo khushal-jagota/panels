@@ -433,6 +433,19 @@ async function later_questions_show(): Promise<void> {
   expect([h.rows(), h.alerts()]).toEqual([[[1, 'sign_in']], []]);
   h.turn_question(1);
   expect([h.rows(), h.alerts()]).toEqual([both, [1]]);
+  // The sign-in comes after the question of the first chat, which is a Ticket or a Manager. It
+  // alerts one time, and the others who wait stand on its card.
+  for (const first of [1, 3]) {
+    const later = await home(2, 1);
+    later.turn_question(first);
+    expect(later.alerts()).toEqual([first]);
+    await later.sign_in(first);
+    expect(later.alerts()).toEqual([first]);
+    await later.sign_in(2);
+    later.restart();
+    later.turn_question(first, false);
+    expect([later.rows(), later.alerts()]).toEqual([[[first, 'sign_in']], []]);
+  }
 }
 
 /** The one sign-in wakes each chat that waits, one time. */
@@ -597,7 +610,7 @@ async function two_sign_ins_are_two_rows(): Promise<void> {
   // Chat 1 asked first for both of its sign-ins.
   expect(h.rows().map(([n]) => n)).toEqual([1, 1, 3, 4]);
   expect(h.names()).toEqual([['Ticket 2'], [], [], []]);
-  expect(h.alerts()).toEqual([]);
+  expect(h.alerts()).toEqual([1]);
   await h.decline(gmail);
   expect(h.states().filter((state) => state === 'declined')).toHaveLength(1);
   expect(h.rows()).toHaveLength(3);

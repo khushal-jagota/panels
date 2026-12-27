@@ -56,6 +56,7 @@ export function record_attention(
   conversation?: ConversationAttention,
   connection_permission_ask = false,
   alerts = true,
+  new_sign_in = false,
 ): void {
   const prior = sql.get<{ active: number; generation: number }>(
     `SELECT active,generation FROM notification_attention_state
@@ -67,7 +68,10 @@ export function record_attention(
       ? (conversation?.unread_urgent_message ?? null)
       : null;
   const for_sign_in = conversation?.review_ask?.kind === 'sign_in';
-  if (prior && !!prior.active === active) {
+  // A sign-in that comes while a question waits makes an alert of its own.
+  const only_sign_in_is_new =
+    notification_type === 'awaiting_answer' && new_sign_in && !!prior?.active;
+  if (prior && !!prior.active === active && !(active && only_sign_in_is_new)) {
     if (active && notification_type === 'awaiting_answer') {
       const after_sign_in = alerted_for_sign_in(sql, subject_kind, subject_id, prior.generation);
       if (for_sign_in && !after_sign_in)
@@ -119,6 +123,7 @@ export function record_attention(
         notification_type === 'awaiting_answer' && for_sign_in
           ? JSON.stringify({ sign_in: true })
           : notification_type === 'awaiting_answer' &&
+              !only_sign_in_is_new &&
               (conversation?.open_questions.length
                 ? shown_question(conversation.open_questions)?.kind === 'permission'
                 : connection_permission_ask)
@@ -228,6 +233,7 @@ export function capture_ticket_attention(
   now: number,
   conversation_result?: ConversationAttention,
   returning: readonly string[] = [],
+  new_sign_in = false,
 ): void {
   const row = sql.get<TicketAttentionRow>(`${TICKET_ATTENTION_ROWS} WHERE tickets.id=?`, [id]);
   if (!row) return;
@@ -250,6 +256,7 @@ export function capture_ticket_attention(
       conversation,
       connection_ask,
       !returning.includes(kind),
+      new_sign_in,
     );
 }
 export function agent_attention_flags(
@@ -264,7 +271,7 @@ export function agent_attention_flags(
   const review_ask = attention?.review_ask ?? null;
   const awaiting_answer =
     open_question ||
-    (agent_key === CHIEF_AGENT_KEY ? review_ask !== null : review_ask?.kind === 'sign_in');
+    (agent_key === CHIEF_AGENT_KEY ? review_ask !== null : !!attention?.review_sign_ins.length);
   return [
     ['awaiting_reply', attention?.signal.message_for_owner ?? false],
     ['awaiting_answer', awaiting_answer],
@@ -281,16 +288,16 @@ export function capture_conversation_attention(
   before?: ConversationAttention,
 ): void {
   // The User already had an alert for a sign-in that waited here before it got the row.
-  const { review_ask } = attention;
+  const new_sign_in = attention.review_sign_ins.some(
+    ({ card_id }) => !before?.waiting_sign_ins.includes(card_id),
+  );
   const returning =
-    review_ask?.kind === 'sign_in' && before?.waiting_sign_ins.includes(review_ask.card_id)
-      ? ['awaiting_answer']
-      : [];
+    attention.review_ask?.kind === 'sign_in' && !new_sign_in ? ['awaiting_answer'] : [];
   for (const row of sql.all<{ id: string }>(
     'SELECT id FROM tickets WHERE conversation_id=? ORDER BY id',
     [conversation_id],
   ))
-    capture_ticket_attention(sql, row.id, now, attention, returning);
+    capture_ticket_attention(sql, row.id, now, attention, returning, new_sign_in);
   for (const row of sql.all<{ agent_key: string; manager_id: string }>(
     `SELECT a.agent_key,i.id manager_id FROM agents a
      JOIN managers i ON a.agent_key='manager_' || i.id WHERE a.conversation_id=? ORDER BY i.id`,
@@ -314,6 +321,7 @@ export function capture_conversation_attention(
         attention,
         connection_ask,
         !returning.includes(kind),
+        new_sign_in,
       );
   }
 }

@@ -50,6 +50,7 @@
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
   import StageSeams from "../components/stage/StageSeams.svelte";
   import { workingCrews } from "../lib/crew/workingCrews.svelte";
+  import type { CardAnchor } from "../lib/linkPreview/place";
   import { shownRailFocus } from "../lib/railFocus.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
@@ -330,14 +331,17 @@
   let hoverInstant = $state(false);
   let hoverTarget = $state<HTMLElement | null>(null);
   let hoverFocusTarget = $state<HTMLElement | null>(null);
+  let hoverBeside = $state.raw<CardAnchor | null>(null);
   let hoverTitle = $state("");
   let hoverHolder = $state.raw<PreviewHolder | null>(null);
   let restoringFocus = false;
   const hovered = holderPreview(() => ({ holder: hoverHolder, visible: hoverVisible, workspace }), crews);
-  type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder };
+  type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder; beside?: () => CardAnchor };
   const hover = createRailHoverController<HoverIntent>((value, instant) => {
     if (!value.target.isConnected) return;
     hoverFocusTarget = value.focusTarget ?? null;
+    // Back from the card to its own row, the card stays where it is.
+    if (!hoverVisible || hoverTarget !== value.target) hoverBeside = value.beside?.() ?? null;
     hoverTarget = value.target; hoverTitle = value.title; hoverHolder = value.holder;
     hoverInstant = instant; hoverVisible = true;
     if (instant) requestAnimationFrame(() => requestAnimationFrame(() => hoverInstant = false));
@@ -349,21 +353,37 @@
     hover.enter(value, immediate);
   }
   setPageWorkerPreview((target, id) => {
+    let beside: CardAnchor = { x: 0, words: false };
+    const show = (immediate: boolean) => {
+      const worker = workspace?.ticketsById.get(id);
+      if (worker) hoverWorkerRow(target, worker, immediate, () => beside);
+    };
+    const move = (event: PointerEvent) => { beside = { x: event.clientX, words: false }; };
     const enter = (event: PointerEvent) => {
       if (event.pointerType === "touch" || !matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-      const worker = workspace?.ticketsById.get(id);
-      if (worker) hoverWorkerRow(target, worker);
+      move(event); show(false);
+    };
+    const focus = () => {
+      if (!target.matches(":focus-visible")) return;
+      const words = document.createRange();
+      words.selectNodeContents(target.querySelector(".page-name") ?? target);
+      beside = { x: words.getBoundingClientRect().right, words: true }; show(true);
     };
     target.toggleAttribute("data-has-preview", true);
     target.addEventListener("pointerenter", enter);
+    target.addEventListener("pointermove", move);
     target.addEventListener("pointerleave", hover.leave);
+    target.addEventListener("focus", focus);
+    target.addEventListener("blur", hover.leave);
     return { destroy() {
       target.removeEventListener("pointerenter", enter);
+      target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerleave", hover.leave);
+      target.removeEventListener("focus", focus);
+      target.removeEventListener("blur", hover.leave);
       if (hoverTarget === target) dismissHover();
     } };
   });
-  const pageTicketRow = $derived(Boolean(hoverTarget && !railElement?.contains(hoverTarget)));
   function dismissHover(chosen = false): void {
     hover.dispose(); hoverVisible = false;
     if (!chosen) return;
@@ -507,8 +527,8 @@
     if(item.settled)return;
     enterHover({ target, focusTarget, title:item.title, holder:{ kind:"manager", id:item.id } }, immediate);
   }
-  function hoverWorkerRow(target: HTMLElement, worker: WorkItemTicketFacts, immediate = false): void {
-    enterHover({ target, title:worker.title, holder:{ kind:"ticket", id:worker.id } }, immediate);
+  function hoverWorkerRow(target: HTMLElement, worker: WorkItemTicketFacts, immediate = false, beside?: () => CardAnchor): void {
+    enterHover({ target, beside, title:worker.title, holder:{ kind:"ticket", id:worker.id } }, immediate);
   }
 
   async function settle(item: WorkspaceRailItem, settled: boolean): Promise<void> {
@@ -645,7 +665,7 @@
     </div>
 </section>
 
-<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} {pageTicketRow} rail={pageTicketRow ? hoverTarget : railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
+<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} beside={hoverBeside} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
 <style>
   .phone-scrim { display:none; }
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }
