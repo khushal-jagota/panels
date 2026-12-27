@@ -12,8 +12,14 @@ import { list_schedules, save, schedule, settings, stop } from './data.ts';
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
-  function actor(request: FastifyRequest) {
+  function schedule_actor(request: FastifyRequest) {
     const who = services.identity(request).principal;
+    if (who.kind === 'reviewer' || who.kind === 'subagent')
+      throw new PlannerError('agent_forbidden', 'Reviewers and sub-agents have no schedules.');
+    return who;
+  }
+  function actor(request: FastifyRequest) {
+    const who = schedule_actor(request);
     if (who.kind !== 'manager' && who.kind !== 'chief')
       throw new PlannerError(
         'agent_forbidden',
@@ -22,22 +28,18 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return who;
   }
   app.get('/schedules/list/charts', async (request) => {
-    const who = services.identity(request).principal;
-    if (who.kind === 'reviewer')
-      throw new PlannerError('agent_forbidden', 'Reviewers have no schedules.');
+    const who = schedule_actor(request);
     return database.read((sql) => chart_schedules(sql, who).map((row) => row.chart));
   });
   app.post('/schedules/edit/control', async (request, reply) => {
-    const who = services.identity(request).principal;
-    if (who.kind === 'reviewer')
-      throw new PlannerError('agent_forbidden', 'Reviewers have no schedules.');
+    const who = schedule_actor(request);
     const body = request.body;
     if (!dictionaryBody(body, reply)) return;
     database.write((tx) => control(tx, who, body, clock.nowUnix()));
     return { ok: true };
   });
   app.get('/schedules', async (request) => {
-    const who = services.identity(request).principal;
+    const who = schedule_actor(request);
     if (who.kind === 'owner') return database.read(settings);
     if (who.kind === 'ticket') return [];
     const caller = actor(request);

@@ -21,7 +21,7 @@ import type { SqliteProcessConversationSystem } from '../conversation/system.ts'
 import type { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import type { RequestDelivery, RequestDeliveryStatus } from '../shared/conversationView.ts';
 import type { RequestCards } from './delivery.ts';
-import { origin_conversation } from './origin.ts';
+import { current_conversation, origin_conversation } from './origin.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 
@@ -110,8 +110,14 @@ export class RequestCardOperations<
     }));
     const origin = row.conversation_id;
     const principal: Principal = { kind: row.requester_kind, id: row.requester_id };
+    // The card of a sub-agent stands in the chat of its asker, and the result goes to the sub-agent.
+    const to =
+      principal.kind === 'subagent'
+        ? database.read((sql) => current_conversation(sql, principal))
+        : origin;
     /** Null if the chat did not take the message, so it can still be sent. */
     const deliver = async (): Promise<Delivery | null> => {
+      if (to === null) return ['refused', 'requesting_conversation_retired'];
       let link_key: string;
       try {
         link_key = sender_conversation_link_key(database, principal);
@@ -124,7 +130,7 @@ export class RequestCardOperations<
           database.read((sql) =>
             origin_conversation(sql, {
               principal,
-              conversationId: origin,
+              conversationId: to,
             }),
           );
         } catch (error) {
@@ -133,7 +139,7 @@ export class RequestCardOperations<
         }
         let fate;
         try {
-          fate = await core.send(origin, text_message_content(attempt.prompt), {
+          fate = await core.send(to, text_message_content(attempt.prompt), {
             sender_label: this.sender_label,
             sender_message_id: attempt.sender_message_id,
             mode: PromptDeliveryMode.steer,
@@ -142,7 +148,7 @@ export class RequestCardOperations<
         } catch (error) {
           if (error instanceof NotTaken) return null;
           // A missing response cannot establish that the provider received nothing.
-          console.error('request card result delivery failed', origin, error);
+          console.error('request card result delivery failed', to, error);
           return ['uncertain', null];
         }
         if (fate instanceof PromptDeliveryStarted) return ['started', null];

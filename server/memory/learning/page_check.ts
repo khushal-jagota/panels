@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
 import type { LessonNotUsed, WhyNotUsed } from '../contracts.ts';
-import type { OwnWords } from './contracts.ts';
+import type { KeptWords } from './contracts.ts';
 import { are_words_of, place_of, plain } from './exact_words.ts';
 import { one_line, TIMELINE } from './page_parts.ts';
 import { above_timeline, IS_JOINED, type LearnedPages } from './pages.ts';
@@ -53,12 +53,12 @@ function read_remark(entry: string): { note: string; words: string } | null {
   return note && words ? { note, words: plain(words) } : null;
 }
 /** What the User wrote in the messages of a note. */
-export type OwnWordsOf = (note: string) => readonly OwnWords[];
+export type OwnWordsOf = (note: string) => readonly KeptWords[];
 interface Remark {
   readonly line: string;
   readonly words: string;
   /** The message that the words stand in. Null when nobody kept it. */
-  readonly message: OwnWords | null;
+  readonly message: KeptWords | null;
 }
 /** A line has only its day. The time of the message and the place in it say which remark is newer. */
 function newest_first(lines: readonly string[], own_words: OwnWordsOf): Remark[] {

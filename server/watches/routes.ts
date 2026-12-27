@@ -11,6 +11,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const who = services.identity(request).principal;
     if (who.kind === 'reviewer')
       throw new PlannerError('agent_forbidden', 'An agent that reviews has no scripts.');
+    if (who.kind === 'subagent')
+      throw new PlannerError('agent_forbidden', 'A sub-agent has no scripts.');
     return who;
   }
   /** The User sees each script and can turn it on or off or delete it. The rest belongs to its agent. */

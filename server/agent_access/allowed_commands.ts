@@ -54,6 +54,8 @@ export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
   'dataset list',
   'dataset show',
   'dataset read',
+  // A sub-agent asks first too.
+  ...['start', 'message', 'stop', 'list'].map((name) => `subagent ${name}`),
   ...['guide', 'list', 'show', 'save', 'test', 'on', 'off', 'delete'].map(
     (name) => `watch ${name}`,
   ),
