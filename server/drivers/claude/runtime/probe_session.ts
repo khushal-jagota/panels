@@ -1,3 +1,4 @@
+import { plain_text_environment } from './plain_text.ts';
 import type { OwnedOneShotChildren, StopOptions } from '../../../lifecycle/contracts.ts';
 import { driver_environment } from '../../core/environment.ts';
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
@@ -138,6 +139,7 @@ export async function run_claude_probe_session<T>(
       if (state.expired) throw new session.unavailable(session.timed_out_message);
       const child_environment: NodeJS.ProcessEnv = {
         ...environment,
+        ...(session.message !== undefined ? plain_text_environment : {}),
         CLAUDE_CODE_ENTRYPOINT: PANELS_CLAUDE_CODE_ENTRYPOINT,
         CLAUDE_AGENT_SDK_VERSION,
       };
