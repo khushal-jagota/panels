@@ -127,7 +127,7 @@ enum ConversationItemPresentation {
 
     static func proposal(_ body: ConversationBody) -> ConversationItemLine {
         let mark: ConversationItemIconName = body.kind == "proposal_filed" ? .ticket : body.decision == "approve" ? .check : .sendBack
-        return ConversationItemLine(mark: .icon(mark), label: body.text, preview: body.ticketTitle)
+        return ConversationItemLine(mark: .icon(mark), label: body.shownText, preview: body.ticketTitle)
     }
 
     static func workerStep(_ opener: ConversationBody.WorkerStep, lens: ConversationLens, failed: Bool = false)

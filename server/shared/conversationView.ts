@@ -449,7 +449,23 @@ export type ConnectionCard =
       counts_later: boolean;
       /** The accounts that a watch script asks for. The answer counts for them too. */
       accounts: ConnectionCardAccount[];
+    }
+  | {
+      /** The program of a sub-agent asks before it acts. */
+      type: 'subagent_ask';
+      /** The event in the conversation of the sub-agent that asked. */
+      asked_sequence: number;
+      title: string;
+      detail: string | null;
+      reason: string | null;
     };
+
+/** The sub-agent that a card is for. The chat that shows the card belongs to the agent that asked. */
+export interface CardSubagent {
+  subagent_id: string;
+  /** Its model and its title, as the row of the sub-agent says it. */
+  name: string;
+}
 
 /** The home chooses the words of a card, so that each app says the same. */
 export interface ConnectionCardWords {
@@ -468,6 +484,8 @@ export interface ConnectionCardRowBody {
   kind: 'connection_card';
   card_id: string;
   card: ConnectionCard;
+  /** Absent: the agent of this chat asks. */
+  subagent?: CardSubagent;
   words: ConnectionCardWords;
   state:
     | 'pending'

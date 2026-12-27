@@ -12,7 +12,14 @@ import { create_worker_supervision_runtime } from '../worker_supervision/composi
 import type { LeftThing } from './contracts.ts';
 import { home_paths } from './home_work.ts';
 
-/** Returns each account whose sign-out has no proof. */
+const WHY_OPEN = {
+  shared: 'Another home on this computer has the same account, so it stays signed in.',
+  sign_out_failed:
+    'Not sure. Its sign-out did not work, so its session can still be open. End the session on the website of the provider.',
+  provider_not_told:
+    'Its login is deleted. The provider can still list the login. End the session on the website of the provider.',
+};
+/** Returns each account whose login can still be open at the provider. */
 export async function sign_out_accounts(
   root: string,
   environment: Readonly<NodeJS.ProcessEnv>,
@@ -23,7 +30,7 @@ export async function sign_out_accounts(
   const commands = new OneShotChildren(child_processes);
   const worker_supervision = create_worker_supervision_runtime({ one_shot_children: commands });
   try {
-    const unproven = await sign_out_added_accounts({
+    const open = await sign_out_added_accounts({
       paths: home_paths(root),
       panels_server_url: executor_link_socket_path(join(data, 'planner.db')),
       environment,
@@ -32,15 +39,13 @@ export async function sign_out_accounts(
       signal,
       shared: others.flatMap((other) => login_folders_on_disk(other.root)),
     });
-    return unproven.map(({ program, account_id, is_shared }) => {
+    return open.map(({ program, account_id, because }) => {
       const name = read_server_database(data, (database) =>
         database.prepare('SELECT name FROM agent_accounts WHERE account_id=?').get(account_id),
       )?.name;
       return {
         what: `${program} account "${String(name ?? account_id)}"`,
-        reason: is_shared
-          ? 'Another home on this computer has the same account, so it stays signed in.'
-          : 'Not sure. Its sign-out did not work, so its session can still be open. End the session on the website of the provider.',
+        reason: WHY_OPEN[because],
       };
     });
   } finally {

@@ -10,7 +10,6 @@ export const oh_my_pi_driver: AgentDriver<null> = {
     label: 'Oh My Pi',
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#0d8278',
-    offers_add_account: true,
   },
   manifest: {
     executable: { name: 'omp', override_environment_name: 'PLAN_OMP_EXECUTABLE' },

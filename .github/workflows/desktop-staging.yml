@@ -1,0 +1,58 @@
+name: Desktop app of staging
+# Builds and signs the Mac app from the newest staging each night, and after a merge that
+# changes the Mac app's own files. It publishes nothing, and no release waits for it.
+# GitHub reads the schedule from main and emails a failed night to the account that last
+# edited the cron line.
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  push:
+    branches: [staging]
+    paths: ['desktop/**', '.github/workflows/desktop.yml', '.github/workflows/desktop-staging.yml']
+permissions:
+  contents: read
+jobs:
+  newest:
+    name: Find the newest staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      commit: ${{ steps.find.outputs.commit }}
+      built: ${{ steps.find.outputs.built }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/staging" --jq .sha)
+          built=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=staging-mac-app-$commit" --jq '.total_count > 0')
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "built=$built" >> "$GITHUB_OUTPUT"
+          echo "Staging is at $commit. A good build exists: $built" >> "$GITHUB_STEP_SUMMARY"
+  build:
+    needs: newest
+    if: needs.newest.outputs.built == 'false'
+    # The called file has a publish job, so GitHub starts it only with this permission.
+    # That job runs only for a push to main, and every other job there can only read.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop.yml
+    with:
+      ref: ${{ needs.newest.outputs.commit }}
+    secrets: inherit
+  record:
+    name: Record the good build
+    needs: [newest, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo '${{ needs.newest.outputs.commit }}' > commit.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: staging-mac-app-${{ needs.newest.outputs.commit }}
+          path: commit.txt
+          retention-days: 30

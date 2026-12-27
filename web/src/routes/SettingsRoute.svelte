@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+  import { keepsPage } from "../lib/keptPage.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import AppearanceSettings from "../components/settings/AppearanceSettings.svelte";
   import NotificationSettings from "../components/settings/NotificationSettings.svelte";
@@ -21,6 +23,8 @@
 
   /* The Settings page. Its section list opens in the sidebar's bottom card. */
   let { section = "notifications", detail = null }: { section?: SettingsSection; detail?: string | null } = $props();
+  // The tabs of Usage are one page.
+  keepsPage(untrack(() => section === "usage" || detail === null ? `settings:${section}` : `settings:${section}/${detail}`));
 </script>
 
 <div class="settings-screen" data-screen="settings" data-settings-section={section}>

@@ -355,7 +355,7 @@ import SwiftData
     struct FilePreparation: Identifiable {
         enum Kind { case photo, video, file }
         let id: UUID
-        let draft: FilesDraft
+        var draft: FilesDraft
         let fileName: String
         let kind: Kind
         let cancel: @MainActor () -> Void
@@ -371,6 +371,12 @@ import SwiftData
         filesInPreparation.append(FilePreparation(id: identity, draft: draft, fileName: fileName, kind: kind, cancel: cancel))
     }
     func isInPreparation(_ id: UUID) -> Bool { filesInPreparation.contains { $0.id == id } }
+    /// The draft that takes the file now, or nil once the file is no longer in preparation.
+    func draftOfPreparation(_ id: UUID) -> FilesDraft? { filesInPreparation.first { $0.id == id }.map { currentDraft($0.draft) } }
+    /// Moves only the files that are in preparation now. The old draft stays in use for later files.
+    func moveFilesInPreparation(from old: FilesDraft, to new: FilesDraft) {
+        for at in filesInPreparation.indices where currentDraft(filesInPreparation[at].draft) == old { filesInPreparation[at].draft = new }
+    }
     func removePreparation(_ id: UUID) {
         guard let at = filesInPreparation.firstIndex(where: { $0.id == id }) else { return }
         filesInPreparation.remove(at: at).cancel()

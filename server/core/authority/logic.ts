@@ -109,6 +109,8 @@ export function commandTarget(
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
   // Every agent can ask for fresh figures. It changes nothing that belongs to a person.
   if (route === '/api/agent-accounts/refresh') return null;
+  // An agent reaches only the sub-agents that it asked for. The route takes no other agent.
+  if (family === 'subagents') return null;
   // An agent sets this wait in its own name. The address takes no other agent.
   if (route === '/api/github/check-waits') return null;
   if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
@@ -188,18 +190,19 @@ export function commandTarget(
   }
   if (family === 'recap-requests') return workTarget(body.target);
   if (family === 'messages' || family === 'message-attachments')
-    // An agent that reviews answers with its decision, so it writes to nobody.
-    return actor.kind === 'reviewer' && !read ? panels : null;
+    // An agent that reviews answers with its decision, and a sub-agent with its report. So they
+    // write to nobody.
+    return ['reviewer', 'subagent'].includes(actor.kind) && !read ? panels : null;
   if (family === 'credentials' && section === 'requests') {
+    // The agent that asked speaks with the User, so it also asks for a key.
+    if (!read && actor.kind === 'subagent') return panels;
     if (read || !params.request_id) return null;
     return route.endsWith('/save') ? panels : facts.credentialRequest(params.request_id);
   }
   if (family === 'connections') {
     // Each agent acts through the permissions of the account, and it asks in its own name.
     if (read) return section === 'sign-ins' ? panels : null;
-    return ['run', 'files', 'drafts', 'sign-in-requests', 'waits'].includes(section ?? '')
-      ? null
-      : panels;
+    return ['run', 'files', 'sign-in-requests', 'waits'].includes(section ?? '') ? null : panels;
   }
   if (family === 'conversation') {
     if (section === 'search') return owned(actor);

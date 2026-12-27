@@ -354,11 +354,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Give a file to the home for a tool. Put the printed object in the input of the tool. A file that a tool gives back has a link for `panels file get`.',
     [argument('path', '<FILE>', readable_path('file', true), {}), json_output()],
   );
-  command(
-    'service draft',
-    'Save one email for a proposal. Nothing goes out. File the printed ID as the proposal text. Then the User reads the email there and presses Send.',
-    [SERVICE_ACCOUNT(), argument('tool', '<TOOL>', text, {}), json_input(), json_output()],
-  );
   command('service request', 'Ask the User to connect a service or to sign in again.', [
     argument('service', '<SERVICE>', text, {}),
     option('reason', '--reason <TEXT>', text, {
@@ -889,6 +884,45 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       ],
     );
   }
+  group(
+    'subagent',
+    'Start a sub-agent of any program for a part of your work, next to the sub-agents of your own program.',
+    'everyone',
+  );
+  const subagentId = () => argument('subagent_id', '<SUBAGENT_ID>', text);
+  command(
+    'subagent start',
+    'Start a sub-agent in your folder. It sees only the task, not your chat, and its report comes to you as a message. It has your rights at most, and it cannot speak for you. You can have three at a time. Give each one its own files, so that they do not write over each other.',
+    [
+      option('backend', '--backend <BACKEND>', text, {
+        required: true,
+        description: 'The program. panels machine models lists them.',
+      }),
+      option('model', '--model <MODEL>', text, {
+        description: 'Default: the default model of the program.',
+      }),
+      option('reasoning_effort', '--reasoning-effort <TEXT>', text),
+      option('account', '--account <NAME>', text, {
+        description: 'The account of the program. Default: its default account.',
+      }),
+      option('title', '--title <TEXT>', text, {
+        required: true,
+        description: 'What it does, in a few words. The User sees it in the chat.',
+      }),
+      ...text_input(),
+      json_output(),
+    ],
+  );
+  command(
+    'subagent message',
+    'Write to your sub-agent during its work, or give it more to do after its report. It remembers its work.',
+    [subagentId(), ...text_input(), json_output()],
+  );
+  command('subagent stop', 'Stop your sub-agent. What it changed stays.', [
+    subagentId(),
+    json_output(),
+  ]);
+  command('subagent list', 'List your sub-agents and whether each one works now.', [json_output()]);
   group('watch', 'Look at connected services on a timer with a small script.', 'everyone');
   const watchName = () => argument('name', '<NAME>', text);
   command('watch guide', 'Read how to write a script, with an example.', [json_output()]);
@@ -1656,7 +1690,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'structure preview',
     'Check a structure file, draw its card on web and phone, and show the text for the agent.',
     [
-      json_input(),
+      option('input_json', '--input-json <FILE>', readable_file, {
+        description:
+          'Read the structure and the design from this file, or - for stdin. Without it, --content shows in the standard look.',
+      }),
       option('content', '--content <FILE>', readable_file, {
         description:
           'Fill the card with this proposal text. Its files count from its folder, and artifacts/ is the one of your Ticket. Default: sample content.',

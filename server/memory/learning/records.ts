@@ -156,7 +156,7 @@ const work_stage = (stage: StageDefinition, has_type: boolean): WorkStage => ({
  */
 function filed_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
   const rows = sql.all<EventRow>(
-    `SELECT e.kind,e.payload,e.created_at FROM conversation_events e JOIN ticket_conversations c USING(conversation_id)
+    `SELECT e.kind,e.payload,e.created_at FROM conversation_events e INDEXED BY conversation_event_kind JOIN ticket_conversations c USING(conversation_id)
      WHERE c.ticket_id=? AND e.kind='proposal_filed' ORDER BY e.created_at,e.rowid`,
     [ticket.id],
   );

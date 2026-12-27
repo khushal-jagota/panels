@@ -3,7 +3,7 @@ import { deleteUnusedFiles, identity, unusedFiles } from "./fileReferences";
 import type { PendingAttachment } from '../conversation/attachmentUploads/contracts';
 
 export interface RefusedUploadWrite { id: string; input: string; method: string; body: BodyInit | null }
-interface StoredAttachment { attachment: PendingAttachment }
+interface StoredAttachment { attachment: Omit<PendingAttachment, 'file'> & { file?: Blob | ArrayBuffer } }
 /** The second address is in writes that a page saved before the uploads were renamed. */
 export const UPLOAD_ROOTS = ['/api/conversation/attachment-uploads', '/api/conversation/video-uploads'];
 const restored = new Map<string, PendingAttachment>();
@@ -66,6 +66,20 @@ export function releaseSubmittedFiles(keys: string[], after?: { drafts?: Promise
   }).catch(() => undefined);
 }
 
+async function putFiles(entries: { id: string; attachment: StoredAttachment['attachment'] }[]): Promise<void> {
+  await items('readwrite', store => {
+    for (const { id, attachment } of entries) store.put({ attachment }, nameOf('file', id));
+    return () => undefined;
+  });
+}
+
+function restoredAttachment({ attachment }: StoredAttachment): PendingAttachment {
+  const { file } = attachment;
+  return Object.assign(attachment, {
+    file: !file || file instanceof File ? file : new File([file], attachment.fileName, { type: attachment.mediaType })
+  });
+}
+
 /** Write at attachment intake and when a transfer ends. Progress never recopies a large Blob.
  *  A failed write is tried again before a send and before an update. */
 export function checkpointAttachmentFiles(): void {
@@ -87,10 +101,13 @@ export function saveAttachmentFiles(files: readonly PendingAttachment[]): Promis
     await messagesReady();
     const changed = values.filter(({id, attachment}) => !attachment.file || savedFiles.get(id) !== attachment.file);
     if (!changed.length) return;
-    await items('readwrite', store => {
-      for (const { id, attachment } of changed) store.put({ attachment }, nameOf('file', id));
-      return () => undefined;
-    });
+    try { await putFiles(changed); }
+    catch (error) {
+      if ((error as Error | null)?.name === 'QuotaExceededError') throw error;
+      // A private Safari window refuses a File here, but takes its bytes.
+      for (const { id, attachment } of changed)
+        await putFiles([{ id, attachment: { ...attachment, file: await attachment.file?.arrayBuffer() } }]);
+    }
     for (const { id, attachment } of values) {
       if (attachment.file) savedFiles.set(id, attachment.file);
     }
@@ -125,11 +142,21 @@ export function hydrateAttachmentFile(value: PendingAttachment): PendingAttachme
   if (!file) return value;
   return Object.assign(file, value, { file: file.file, previewUrl: file.previewUrl, localVideoUrl: file.localVideoUrl });
 }
+/** Give an attachment that was opened before the saved files were read its file and picture. */
+export function addRestoredFile(value: PendingAttachment): boolean {
+  const saved = restored.get(identity(value));
+  if (!saved || saved === value || value.file) return false;
+  value.file = saved.file;
+  value.previewUrl = saved.previewUrl;
+  value.localVideoUrl = saved.localVideoUrl;
+  known.set(identity(value), value);
+  return true;
+}
 /** Another tab can attach a file after this tab opened. Read its bytes only on takeover. */
 export async function recoverUpload(value: PendingAttachment): Promise<void> {
   if (value.file || value.phase === 'ready') return;
   const entry = await read<StoredAttachment>(nameOf('file', identity(value)));
-  if (entry?.attachment.file) value.file = entry.attachment.file;
+  if (entry?.attachment.file) value.file = restoredAttachment(entry).file;
 }
 
 export function watchRestoredAttachments(callback: () => void): () => void {
@@ -147,11 +174,10 @@ export async function restoreFiles(refusals: readonly RefusedUploadWrite[]): Pro
   if (!loaded) {
     const entries = await list<StoredAttachment>(nameOf('file'));
     // Work from this snapshot only. A new upload can start before its draft is saved.
-    if (entries.length) void unusedFiles(entries.map(entry => entry.attachment)).then(releaseSubmittedFiles).catch(() => undefined);
-    for (const entry of entries) {
-      const value = entry.attachment;
+    const attachments = entries.map(restoredAttachment);
+    if (attachments.length) void unusedFiles(attachments).then(releaseSubmittedFiles).catch(() => undefined);
+    for (const value of attachments) {
       value.phase = value.phase === 'ready' ? 'validating' : 'interrupted';
-      if (value.file && !(value.file instanceof File)) value.file = new File([value.file], value.fileName, { type: value.mediaType });
       if (value.file) {
         if (/^image\/(png|jpeg|gif|webp)$/.test(value.mediaType)) value.previewUrl = URL.createObjectURL(value.file);
         else if (/^video\//.test(value.mediaType)) value.localVideoUrl = URL.createObjectURL(value.file);

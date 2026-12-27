@@ -39,13 +39,17 @@ test('each program has one default account, and only a program that keeps logins
   // Risk: "Add account" shows for an agent whose accounts nobody proved to stay apart.
   const { drivers } = drivers_json(BUILT_IN_DRIVERS);
   const offered = drivers.filter((driver) => driver.offers_add_account);
-  expect(offered.map((driver) => driver.driver_kind).sort()).toEqual([
-    'claude',
-    'codex',
-    'factory_droid',
-    'oh_my_pi',
-  ]);
+  expect(offered.map((driver) => driver.driver_kind).sort()).toEqual(['claude', 'codex']);
   expect(offered.every((driver) => driver.several_accounts)).toBe(true);
+  // Risk: a person reads "Signed out" and thinks that the provider ended the login.
+  const proven = drivers.filter((driver) => driver.signs_out && !driver.provider_can_list_login);
+  expect(proven.map((driver) => driver.driver_kind).sort()).toEqual(['claude', 'codex']);
+  // Risk: a sign-out does more than the person read before it.
+  const warned = drivers.filter((driver) => driver.sign_out_warning);
+  expect(warned.map((driver) => [driver.driver_kind, driver.sign_out_warning]).sort()).toEqual([
+    ['codex', 'This can also sign you out of Codex on your other computers.'],
+    ['hermes_agent', 'Running Hermes Agent chats of this account stop.'],
+  ]);
   const shown = (on = ORIGINAL_MAC_MACHINE_ID) =>
     database.read((sql) => account_name_to_show(sql, 'claude', 'claude', on));
   expect(shown()).toBeNull();

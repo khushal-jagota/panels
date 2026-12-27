@@ -8,6 +8,7 @@
   import ChecklistSummary from "./ChecklistSummary.svelte";
   import ChecklistDeadline from "./ChecklistDeadline.svelte";
 
+  import { kept } from "../../lib/keptPage.svelte";
   import { PAGE_CONTEXT, type PageContext } from "../../lib/pageKit/context";
   const context = getContext<PageContext | undefined>(PAGE_CONTEXT);
   let writing = $state(false);
@@ -84,10 +85,11 @@
   const settleMs = 720;
   const uid = `cl-${Math.random().toString(36).slice(2, 8)}`;
   let reduced = $state(false);
-  let hidden = $state(false);
-  let mobileOpen = $state(false);
+  const part = untrack(() => `checklist:${block.id}`);
+  const hidden = kept(`${part}:hidden`, false);
+  const mobileOpen = kept(`${part}:small-open`, false);
   let foldable = $derived(supplementary && (context?.narrow ?? false));
-  let bodyOpen = $derived(foldable ? mobileOpen : !hidden);
+  let bodyOpen = $derived(foldable ? mobileOpen.value : !hidden.value);
   let size = $derived(supplementary ? "small" : presentation);
   let headerToggle = $state<HTMLButtonElement | null>(null);
   let body = $state<HTMLDivElement | null>(null);
@@ -97,10 +99,10 @@
   });
 
   function toggleChecklist(): void {
-    if (foldable) mobileOpen = !mobileOpen;
-    else hidden = !hidden;
+    if (foldable) mobileOpen.value = !mobileOpen.value;
+    else hidden.value = !hidden.value;
   }
-  let groupOpen = $state(false);
+  const groupOpen = kept(`${part}:completed-open`, false);
   let message = $state("");
   let root = $state<HTMLElement | null>(null);
   const timers = new Map<string, number>();
@@ -151,7 +153,10 @@
     const accepted = acceptedDone.filter(id => !pending[id]);
     untrack(() => { done = ids; settled = accepted.filter(id => !timers.has(id)); });
   });
-  let expanded = $state(untrack(() => readSteps(block).find((step) => !step.filedDone)?.id ?? null));
+  const firstOpen = untrack(() => readSteps(block).find((step) => !step.filedDone)?.id ?? null);
+  const expanded = kept(`${part}:step`, firstOpen);
+  // The step can be done since the person left it open.
+  if (untrack(() => readSteps(block).some((step) => step.filedDone && step.id === expanded.value))) expanded.value = firstOpen;
   let steps = $derived(readSteps(block));
   let title = $derived(linkLabels(block.title ?? "Checklist"));
   let doneTitle = $derived(linkLabels(block.doneTitle ?? "All items done"));
@@ -200,14 +205,14 @@
   async function settle(id: string): Promise<void> {
     if (!acceptedDone.includes(id) || pending[id] || !done.includes(id) || settled.includes(id)) return;
     const leavingFocused = root?.querySelector(`[data-step="${id}"]`)?.contains(document.activeElement) ?? false;
-    let nextExpanded = expanded;
+    let nextExpanded = expanded.value;
     if (nextExpanded === id) {
       const orderIds = steps.map((step) => step.id);
       const start = orderIds.indexOf(id);
       nextExpanded = orderIds.map((_, offset) => orderIds[(start + offset + 1) % orderIds.length]!).find((item) => !done.includes(item)) ?? null;
     }
     settled = order([...settled, id]);
-    expanded = nextExpanded;
+    expanded.value = nextExpanded;
     if (!leavingFocused) return;
     await tick();
     const next = nextExpanded ? root?.querySelector<HTMLElement>(`[data-step="${nextExpanded}"]`) : null;
@@ -223,14 +228,14 @@
     if (!done.includes(id)) return;
     done = done.filter((item) => item !== id);
     settled = settled.filter((item) => item !== id);
-    expanded = expanded ?? id;
+    expanded.value = expanded.value ?? id;
     if (!fromGroup) return;
     await tick();
     root?.querySelector<HTMLElement>(`[data-step="${id}"] [data-check]`)?.focus();
   }
 
   function toggleStep(id: string): void {
-    expanded = expanded === id ? null : id;
+    expanded.value = expanded.value === id ? null : id;
   }
 
   function keys(node: HTMLElement): { destroy: () => void } {
@@ -270,7 +275,7 @@
       <div class="body-inner">
         <ul class="list" aria-label="Open items" use:keys>
           {#each openSteps as step (step.id)}
-            <li class="step" class:current={expanded === step.id} class:struck={done.includes(step.id)} data-step={step.id} transition:grow>
+            <li class="step" class:current={expanded.value === step.id} class:struck={done.includes(step.id)} data-step={step.id} transition:grow>
               <div class="step-inner">
                 <button type="button" class="check" data-check disabled={writing} role="checkbox" aria-checked={done.includes(step.id)} aria-labelledby="{uid}-{step.id}-title" onclick={() => done.includes(step.id) ? uncheck(step.id, false) : check(step.id)}>
                   <span class="check-visual" aria-hidden="true">
@@ -280,12 +285,12 @@
                 </button>
                 <div class="step-main">
                   <div class="step-heading">
-                    <button type="button" class="step-title disclosure-row" data-title aria-expanded={expanded === step.id} aria-controls="{uid}-{step.id}-panel" onclick={() => toggleStep(step.id)}>
+                    <button type="button" class="step-title disclosure-row" data-title aria-expanded={expanded.value === step.id} aria-controls="{uid}-{step.id}-panel" onclick={() => toggleStep(step.id)}>
                       <span id="{uid}-{step.id}-title" class="title-text"><span class="strike-mark">{linkLabels(step.title)}</span></span>
                     </button>
                     <ChecklistDeadline blockId={block.id} item={step.item} disabled={writing}/>
                   </div>
-                  {#if expanded === step.id}
+                  {#if expanded.value === step.id}
                     <div id="{uid}-{step.id}-panel" class="step-panel" role="region" aria-labelledby="{uid}-{step.id}-title" transition:grow>
                       {#if step.detail?.trim() || (step.blocked && !done.includes(step.id)) || step.action?.trim()}
                         <div class="step-panel-inner">
@@ -308,12 +313,12 @@
         </ul>
         {#if completedSteps.length}
           <div class="group" transition:grow>
-            <button type="button" class="group-toggle disclosure-row" data-group-toggle aria-expanded={groupOpen} aria-controls="{uid}-completed" onclick={() => { groupOpen = !groupOpen; }}>
+            <button type="button" class="group-toggle disclosure-row" data-group-toggle aria-expanded={groupOpen.value} aria-controls="{uid}-completed" onclick={() => { groupOpen.value = !groupOpen.value; }}>
               <span class="sr">{completedSteps.length} completed</span>
               <span aria-hidden="true"><span class="roll">{#key completedSteps.length}<span in:arrive={{ from: { y: 8, opacity: 0 }, timing: "state" }} out:leave={{ to: { y: -8, opacity: 0 } }}>{completedSteps.length}</span>{/key}</span>&nbsp;completed</span>
-              <svg class="chevron" class:turned={!groupOpen} viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10.5 8 6l4.5 4.5" /></svg>
+              <svg class="chevron" class:turned={!groupOpen.value} viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10.5 8 6l4.5 4.5" /></svg>
             </button>
-            {#if groupOpen}
+            {#if groupOpen.value}
               <ul id="{uid}-completed" class="list" aria-label="Completed items" transition:grow>
                 {#each completedSteps as step (step.id)}
                   <li class="step struck" transition:grow>

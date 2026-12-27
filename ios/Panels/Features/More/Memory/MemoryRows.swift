@@ -95,7 +95,7 @@ private struct MemoryModelSheet: View {
     var body: some View {
         SheetForm(title: "\(use.title) model", showsError: false, isFullHeight: true, action: action) {
             Section(quiet: "Backend") {
-                Picker("Backend", selection: Binding(get: { backend }, set: choose)) {
+                Picker("Backend", selection: Binding(get: { backend }, set: { choose($0) })) {
                     if agent == nil { Text("Choose a backend").tag(backend) }
                     ForEach(view.agents) { agent in
                         if view.agents.count <= 3 { Text(agent.label).tag(agent.backendKey) }
