@@ -13,7 +13,7 @@ So each kind of work can have its own [[Stages|steps]], and each step ends with 
 
 ## Somebody else checks
 
-- **The [[Managers|Manager]] checks.** It knows what the work is for and what you told it before, and compares the result with that.
+- **[[The Boss]] or a [[Managers|Manager]] checks.** It knows what the work is for and what you told it before, and compares the result with that.
 - **Another agent checks.** It did not do the work, so it looks with fresh eyes. It can also be a different AI, such as Codex for the work of Claude.
 - **You check,** where your taste or your decision matters.
 

@@ -28,6 +28,7 @@ export const cline_driver: AgentDriver<null> = {
     reserved_environment_prefixes: ['CLINE_'],
     // Cline runs in the process that starts it, not in a background process that outlives it.
     conversation_environment: { CLINE_SESSION_BACKEND_MODE: 'local' },
+    shared_service_arguments: ['--cline-hub-daemon'],
     account_install: { kind: 'npm', package: 'cline' },
     status_recipe: {
       executable_name: 'cline',

@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
 import type { LessonNotUsed, WhyNotUsed } from '../contracts.ts';
-import type { OwnWords } from './contracts.ts';
+import type { KeptWords } from './contracts.ts';
 import { are_words_of, place_of, plain } from './exact_words.ts';
 import { one_line, TIMELINE } from './page_parts.ts';
 import { above_timeline, IS_JOINED, type LearnedPages } from './pages.ts';
@@ -53,12 +53,12 @@ function read_remark(entry: string): { note: string; words: string } | null {
   return note && words ? { note, words: plain(words) } : null;
 }
 /** What the User wrote in the messages of a note. */
-export type OwnWordsOf = (note: string) => readonly OwnWords[];
+export type OwnWordsOf = (note: string) => readonly KeptWords[];
 interface Remark {
   readonly line: string;
   readonly words: string;
   /** The message that the words stand in. Null when nobody kept it. */
-  readonly message: OwnWords | null;
+  readonly message: KeptWords | null;
 }
 /** A line has only its day. The time of the message and the place in it say which remark is newer. */
 function newest_first(lines: readonly string[], own_words: OwnWordsOf): Remark[] {
@@ -111,24 +111,28 @@ const title_of = (page: string) =>
 
 const guides = (slug: string) => /^(lessons|taste)\//.test(slug);
 const folder_of = (slug: string) => slug.slice(0, slug.lastIndexOf('/'));
+interface WrongChange {
+  readonly slug: string;
+  readonly what: string;
+}
 /** What is wrong with the changes. Empty when each one is allowed. */
-export function wrong_changes(
+function wrong_changes(
   old_pages: Pages,
   pages: Pages,
   allowed: AllowedChange,
   messages: readonly string[],
-): string[] {
+): WrongChange[] {
   const [before, after] = [text_of(old_pages), text_of(pages)];
   const in_folder = (pages: Pages, folder: string) =>
     [...pages].flatMap(([slug, page]) =>
       folder_of(slug) === folder && !slug.includes(IS_JOINED) ? remarks_of(page) : [],
     );
   const remarks_before = [...before.values()].flatMap(remarks_of);
-  const wrong: string[] = [];
+  const wrong: WrongChange[] = [];
   for (const slug of new Set([...before.keys(), ...after.keys()])) {
     const [old, page] = [before.get(slug), after.get(slug)];
     if (old === page) continue;
-    const say = (what: string) => wrong.push(`${slug}: ${what}`);
+    const say = (what: string) => wrong.push({ slug, what });
     const joins = allowed.kind === 'join' && guides(slug);
     const old_remarks = remarks_of(old);
     const remarks = remarks_of(page);
@@ -231,6 +235,14 @@ export interface StoppedPage {
   readonly said: LessonNotUsed['said'];
   readonly why: WhyNotUsed;
 }
+/** Nobody may see the text of such a page, so it has none. */
+export interface RefusedPage {
+  readonly faults: readonly string[];
+  /** The page as it was before, which stands again. Null when it was new. */
+  readonly old_title: string | null;
+  /** The new words in it that the User really said. */
+  readonly said: LessonNotUsed['said'];
+}
 export interface PageCheckOptions {
   readonly pages: LearnedPages;
   /** The file keeps the pages from before the agent, so a stop in the middle loses nothing. */
@@ -238,6 +250,13 @@ export interface PageCheckOptions {
   readonly own_words: OwnWordsOf;
   /** Asks the second model. */
   ask(text: string): Promise<string>;
+}
+export interface CheckedWork<T> {
+  readonly answer: T;
+  /** The second model stopped them. */
+  readonly stopped: readonly StoppedPage[];
+  /** The code refused them in a filing. They went back alone. */
+  readonly refused: readonly RefusedPage[];
 }
 /** Runs each agent that can change the pages, and takes back what it must not change. */
 export class PageCheck {
@@ -248,7 +267,7 @@ export class PageCheck {
   async run<T>(
     allowed: AllowedChange,
     work: (before: Pages) => Promise<T>,
-  ): Promise<{ readonly answer: T; readonly stopped: readonly StoppedPage[] }> {
+  ): Promise<CheckedWork<T>> {
     const { pages, file, own_words } = this.#options;
     const note = allowed.kind === 'filing' ? [allowed.note] : [];
     const before = await pages.read_guiding(note);
@@ -258,17 +277,28 @@ export class PageCheck {
       const after = await pages.read_guiding(note);
       const messages = note.flatMap(own_words).map(({ text }) => text);
       const wrong = wrong_changes(before, after, allowed, messages);
-      if (wrong.length) throw new Error(`The pages go back, because ${wrong.join('\n')}`);
-      const stopped = await this.#read_again(before, after);
-      if (stopped.length)
-        await this.#take_back(
-          before,
-          after,
-          stopped.map(({ slug }) => slug),
-          allowed,
+      if (wrong.length && allowed.kind !== 'filing')
+        throw new Error(
+          `The pages go back, because ${wrong.map(({ slug, what }) => `${slug}: ${what}`).join('\n')}`,
         );
+      const wrong_pages = new Set(wrong.map(({ slug }) => slug));
+      const good = new Map([...after].filter(([slug]) => !wrong_pages.has(slug)));
+      const stopped = await this.#read_again(before, good);
+      const refused = [...wrong_pages].map((slug) => {
+        const old = guides(slug) ? before.get(slug) : undefined;
+        const added = remarks_of(after.get(slug)).filter((one) => !remarks_of(old).includes(one));
+        return {
+          faults: wrong.filter((one) => one.slug === slug).map(({ what }) => `${slug}: ${what}`),
+          old_title: old === undefined ? null : title_of(old),
+          said: newest_first(added, own_words).flatMap(({ words, message }) =>
+            message ? [{ words, answered: message.answered }] : [],
+          ),
+        };
+      });
+      const back = [...wrong_pages, ...stopped.map(({ slug }) => slug)];
+      if (back.length) await this.#take_back(before, after, back, allowed);
       rmSync(file);
-      return { answer, stopped };
+      return { answer, stopped, refused };
     } catch (error) {
       // When this fails too, the next work starts with it.
       await this.put_back().catch((problem: unknown) => {

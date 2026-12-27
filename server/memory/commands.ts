@@ -4,19 +4,32 @@
  * says what to look for.
  */
 
-/** For the agents of the memory itself: those that the skills of their work name. */
+/**
+ * For the agents of the memory itself: those that the skills of their work name. They get no raw
+ * data, because a pasted text of somebody else has no mark there. They bring no deleted page back,
+ * because a person can have taken it away.
+ */
 export const MEMORY_AGENT_COMMANDS = [
   ...['search', 'query', 'search_exact', 'find_pages', 'list_pages', 'resolve_slugs', 'whois'],
-  ...['get_page', 'get_raw_data', 'get_tags', 'get_timeline', 'get_versions'],
+  ...['get_page', 'get_tags', 'get_timeline', 'get_versions'],
   ...['get_links', 'get_backlinks', 'entity', 'entity_timeline', 'find_conflicts', 'recall'],
   ...['put_page', 'edit_page', 'append_page', 'put_raw_data', 'get_write_request'],
   ...['add_link', 'add_tag', 'add_timeline_entry', 'remember', 'takes_add', 'takes_update'],
-  ...['delete_page', 'restore_page', 'revert_version'],
+  ...['delete_page', 'revert_version'],
 ];
 /** For every agent. */
 export const AGENT_COMMANDS: readonly string[] = [
   ...MEMORY_AGENT_COMMANDS,
-  ...['synthesize', 'capture', 'fetch', 'put_pages', 'begin_page_upload', 'upload_page_part'],
+  ...[
+    'get_raw_data',
+    'restore_page',
+    'synthesize',
+    'capture',
+    'fetch',
+    'put_pages',
+    'begin_page_upload',
+    'upload_page_part',
+  ],
   ...['get_page_upload', 'commit_page_upload', 'abort_page_upload', 'list_write_requests'],
   ...['list_write_conflicts', 'cancel_write_request', 'assemble_evidence', 'search_modes'],
   ...['remove_tag', 'remove_link', 'list_link_sources', 'traverse_graph', 'wanted_pages'],

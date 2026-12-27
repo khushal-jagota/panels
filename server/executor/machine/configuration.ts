@@ -15,7 +15,7 @@ import {
   executor_socket_path,
   expand_executor_path,
   python_executor_root,
-} from './platform.ts';
+} from './root_paths.ts';
 export {
   MACHINE_AWAY_AFTER_SECONDS,
   MAX_WORKSPACE_STATES_BYTES,
@@ -115,6 +115,8 @@ export const MACHINE_GITHUB_CONNECTOR = connector(0, false, 15);
 export const EXECUTOR_ROOT_ENV = 'PLAN_EXECUTOR_ROOT';
 export const EXECUTOR_CHILD_ID_ENV = 'PLAN_EXECUTOR_CHILD_ID';
 export const EXECUTOR_CAPABILITY_ENV = 'PLAN_EXECUTOR_CAPABILITY';
+/** The process that starts the agents. A `panels` command looks at its own parents up to this one. */
+export const EXECUTOR_PROCESS_ENV = 'PLAN_EXECUTOR_PROCESS';
 export const NATIVE_SKILLS_DIR_ENV = 'PLAN_NATIVE_SKILLS_DIR';
 
 export const MACHINE_RUNTIME_UPDATE_EXIT_CODE = 75;
