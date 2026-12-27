@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as pause } from 'node:timers/promises';
 import {
   BackendSpawnFailed,
+  MachineTakesNoManagers,
   UserInputAnswerWriteFailed,
 } from '../conversation/backends/contracts.ts';
 import type {
@@ -230,13 +231,8 @@ export class MachineRuns {
       throw new BackendSpawnFailed(
         this.database.read((sql) => machine_unavailable_reason(this.machine_id, sql)),
       );
-    if (
-      owner.kind === 'manager' &&
-      (!this.presence.is_present() ||
-        record.lease?.manager_workspace_handoff !== true ||
-        record.lease.admission_stopped)
-    )
-      throw new BackendSpawnFailed(
+    if (owner.kind === 'manager' && !this.presence.takes_managers())
+      throw new MachineTakesNoManagers(
         'This machine must finish its update before it can open Manager workspaces',
       );
     const child = {

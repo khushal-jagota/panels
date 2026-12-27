@@ -65,6 +65,8 @@ export class AgentNotInstalled extends BackendSpawnFailed {
     this.refusal_code = refusal_code;
   }
 }
+/** The machine is away or updates. The message waits until the machine takes Managers. */
+export class MachineTakesNoManagers extends BackendSpawnFailed {}
 export class BackendInitializationTimeout extends BackendSpawnFailed {}
 export class SessionLoadFailed extends BackendAdapterError {}
 /** Only a check that ran and rejected continuity raises this error. */
