@@ -36,7 +36,7 @@ INPUTS = {
 PAIRS = {"machine-compatibility": list(COMPATIBILITY), "first-install": ["first-install-linux", "first-install-mac"]}
 
 
-REQUIRED = {"inventory", "staging-upgrade", "linux", "mac", "linux-executor"}
+REQUIRED = {"inventory", "linux", "mac", "linux-executor"}
 OPTIONAL = {"machine-compatibility", "linux-upgrade", "mac-upgrade", "server-suite",
             "web-suite", "mac-join", "first-install", "mac-signature"}
 

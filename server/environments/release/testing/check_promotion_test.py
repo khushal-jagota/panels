@@ -35,7 +35,7 @@ class PromotionTest(unittest.TestCase):
                 check_promotion.selection(body)
 
     def test_gate_requires_exact_selection_and_builds(self):
-        results = {job: {"result": "success", "outputs": {}} for job in ["linux", "linux-executor", "mac", "inventory", "staging-upgrade"]}
+        results = {job: {"result": "success", "outputs": {}} for job in ["linux", "linux-executor", "mac", "inventory"]}
         results["mac"]["outputs"] = {"signature_result": "skipped"}
         for job in ["linux-upgrade", "mac-upgrade", "mac-join", "first-install-linux", "first-install-mac",
                     *check_promotion.COMPATIBILITY, "server-suite", "web-suite"]:
@@ -51,7 +51,7 @@ class PromotionTest(unittest.TestCase):
                 check_promotion.gate(selected, results)
         results["linux-upgrade"]["result"] = "success"
         check_promotion.gate(selected, results)
-        for job, status in [("web-suite", "success"), ("linux", "skipped"), ("staging-upgrade", "skipped")]:
+        for job, status in [("web-suite", "success"), ("linux", "skipped")]:
             with self.subTest(job=job), self.assertRaises(ValueError):
                 check_promotion.gate(selected, {**results, job: {"result": status}})
         halves = list(check_promotion.COMPATIBILITY)

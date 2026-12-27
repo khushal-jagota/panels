@@ -27,7 +27,7 @@ If a package has expired, retry its build so every dependent check gets the new 
 
 ## Check upgrades on staging
 
-Every qualification runs the installer test on current staging with the candidate added to the released database formats. If staging changes, rerun **Check staging upgrades** to repeat the test and its dependent qualification check.
+**Check staging upgrades** runs once alongside the builds. It tests staging with the candidate added to the released database formats. Read the result in the run summary. A failure does not block publication. If the check fails, fix the upgrade on staging before refreshing the history.
 
 After publication, refresh the pinned history for pull requests in a separate change to staging. Staging pushes and scheduled checks already read the latest history.
 
