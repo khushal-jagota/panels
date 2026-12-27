@@ -100,6 +100,16 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toHaveText('Review skipped');
   await expect.poll(() => seamColour(page)).toBe('colour-steel-lit');
   await shot('6-final-both-buttons');
+  // Risk: a long message in a low window takes the room of the return buttons. Only real layout can show it.
+  await page.setViewportSize({ width: 1200, height: 500 });
+  const message = reviewFront(page).locator('[data-review-reply]');
+  await message.fill(Array.from({ length: 6 }, (_, line) => `Line ${line + 1}`).join('\n'));
+  await expect.poll(async () => (await message.boundingBox())!.height).toBeGreaterThan(140);
+  for (const pass of ['new', 'skipped'])
+    await expect(reviewFront(page).locator(`[data-review-return="${pass}"]`)).toBeInViewport({ ratio: 0.99 });
+  await captureSuccess(page, 'review-final-low-window.png');
+  await message.fill('');
+  await page.setViewportSize({ width: 1280, height: 800 });
   await reviewFront(page).locator('[data-review-return="new"]').click();
   await expect(title()).toHaveText(first);
 
