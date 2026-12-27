@@ -87,12 +87,16 @@
   }
 </script>
 
+{#snippet bar()}
+  {#if owner && key && (kind === "form" || (kind === "press" && answered) || (waits && !sending))}<AnswersBar {scope} page={id} {owner} {send} isSent={answered !== null} />{/if}
+{/snippet}
+
 <div class="chat-page" data-chat-page data-answers-scope={owner && kind ? scope : undefined} data-answered={answered ? "" : undefined}>
   <!-- A press sends the answer, and a message that still arrives has nowhere to send it. -->
   <div inert={kind === "press" && !key}>
-    <LivePage bind:this={live} {id} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} />
+    <LivePage bind:this={live} {id} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} file={page.html === undefined ? address : undefined} {bar} />
   </div>
-  {#if owner && key && (kind === "form" || (kind === "press" && answered) || (waits && !sending))}<AnswersBar {scope} page={id} {owner} {send} isSent={answered !== null} />{/if}
+  {@render bar()}
 </div>
 
 <style>

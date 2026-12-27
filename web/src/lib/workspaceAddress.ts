@@ -1,4 +1,5 @@
 import { appPreview, panelsOrigin } from "./appPreview";
+import { livePageTarget } from "./proposalCard/openPages.svelte";
 import {
   previewQuery,
   targetFromPreviewQuery,
@@ -73,7 +74,8 @@ export function parseWorkspaceAddress(hash: string): WorkspaceAddress | null {
   let openFile: ViewerTarget | null = null;
   if (selection.kind === "ticket" || selection.kind === "chief") {
     openFile = params.get("source") === "app"
-      ? appPreview(params.get("url"), panelsOrigin()) : targetFromPreviewQuery(params);
+      ? appPreview(params.get("url"), panelsOrigin())
+      : params.get("source") === "page" ? livePageTarget(params.get("id")) : targetFromPreviewQuery(params);
   }
   return { selection, openFile,
     ...(params.get("conversation") ? {selectedConversationId: params.get("conversation")} : {}) };

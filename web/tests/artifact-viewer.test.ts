@@ -103,12 +103,9 @@ describe("a key pressed while the viewer is open", () => {
 describe("the page the bar names", () => {
   const opened = new URL("https://panels.test/files/tickets/t_1/artifacts/design.html");
 
-  it("names nothing while the frame is on the artifact that was opened", () => {
+  it("names nothing on the artifact that was opened, then the file it moved to or the site of an outside page", () => {
     expect(framePageLabel(opened, null)).toBeNull();
     expect(framePageLabel(opened, new URL("https://panels.test/files/tickets/t_1/artifacts/design.html#part"))).toBeNull();
-  });
-
-  it("names the file the artifact moved to, and the site of an outside page", () => {
     expect(framePageLabel(opened, new URL("https://panels.test/files/tickets/t_1/artifacts/first%20shot.png"))).toBe("first shot.png");
     expect(framePageLabel(opened, new URL("https://example.test/page"))).toBe("example.test");
   });

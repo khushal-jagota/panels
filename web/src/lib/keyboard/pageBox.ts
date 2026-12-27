@@ -2,7 +2,7 @@ const PAGE_BOXES = "[data-review-revision-input], [data-review-reply], [data-con
 
 export function pageBox(root: ParentNode = document): HTMLElement | null {
   for (const box of root.querySelectorAll<HTMLElement>(PAGE_BOXES)) {
-    if (box.closest("[inert], [data-deck-leaving]") || box.getClientRects().length === 0) continue;
+    if (box.closest("[inert], [data-deck-leaving]") || box.getClientRects().length === 0 || getComputedStyle(box).visibility === "hidden") continue;
     if (box instanceof HTMLTextAreaElement && box.disabled) continue;
     return box;
   }
