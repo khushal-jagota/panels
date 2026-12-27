@@ -8,6 +8,9 @@
 //                                                     lists of the lessons with the marks of a reader
 //      node run.ts compare <home> <first home>        the lessons of both runs for each piece, after
 //                                                     `check` in both homes
+//      node run.ts ask-again <home> <questions> <times>
+//                                                     asks the second reader again about each page in a
+//                                                     file with its earlier questions
 //      node run.ts pages <home> <folder>              writes each page to a file, to check it
 //      node run.ts guidance <home> [type/stage…]
 import {
@@ -39,6 +42,7 @@ import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { load_worker_runtime_definitions } from '../../../worker_types/configuration.ts';
 import { create_memory } from '../../composition.ts';
 import type { QueuedWork } from '../../learning/queue.ts';
+import { ask_again, type AskedAgain, type KeptQuestion } from './ask_again.ts';
 import { check_words, words_report, type KeptAnswer } from './check_words.ts';
 import { compare_runs, type ComparedMark, type RunItem } from './compare.ts';
 import { three_lists, type Mark, type ReaderAnswer } from './lists.ts';
@@ -334,6 +338,26 @@ try {
       // Newer work must not go in before the older one, so a failure stops the run.
       if (state !== 'done') break;
     }
+    await look_at_plan(true);
+  } else if (command === 'ask-again') {
+    const file = join(home, 'asked-again.jsonl');
+    writeFileSync(piece_now, command, { mode: 0o600 });
+    await look_at_plan();
+    if (!stopped)
+      await ask_again({
+        database,
+        questions: lines_of<KeptQuestion>(rest[0]!),
+        times: Number(rest[1]),
+        asked: lines_of<AskedAgain>(file),
+        ask: async (text) =>
+          (await memory.front.run_agent({ size: 'middle', text, uses_memory: false })).text,
+        keep: async (result) => {
+          appendFileSync(file, `${JSON.stringify(result)}\n`, { mode: 0o600 });
+          console.log(result.time, result.fault ?? 'stands', '|', result.title);
+          await look_at_plan();
+          return !stopped;
+        },
+      });
     await look_at_plan(true);
   } else if (command === 'pages') {
     for (const { slug } of await all_pages()) {

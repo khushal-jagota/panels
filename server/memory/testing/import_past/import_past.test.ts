@@ -8,7 +8,9 @@ import { modes_of } from '../../../agent_access/modes.ts';
 import { BUILT_IN_DRIVERS } from '../../../drivers/built_in.ts';
 import { createDatabase, type Database } from '../../../core/database/index.ts';
 import { INVENTED_MANAGER } from '../../learning/testing/invented_work.ts';
+import { LearningQueue } from '../../learning/queue.ts';
 import { read_day_work, read_ticket_work } from '../../learning/records.ts';
+import { ask_again, type AskedAgain } from './ask_again.ts';
 import { check_words, words_report } from './check_words.ts';
 import { compare_runs, type RunItem } from './compare.ts';
 import {
@@ -19,6 +21,7 @@ import {
   type InventedHome,
 } from './invented_home.ts';
 import { three_lists } from './lists.ts';
+import { fault_of } from '../../learning/second_reader.ts';
 import { who_wrote } from '../../learning/who_wrote.ts';
 import { decided_text, filings_in } from './old_records.ts';
 import { past_work, type PastWork } from './past_work.ts';
@@ -305,6 +308,52 @@ test('two runs: the same words belong together, and the rest is new, gone or los
   expect(read.counts).toMatchObject({ 'not read yet': 0, different: 1 });
   expect(read.html).toContain('Wider.');
 });
+test('a page goes to the second reader again with its words and messages, and nothing is paid twice', async () => {
+  const work = { kind: 'ticket', subject_id: 'swing', moment: '1' } as const;
+  const messages = [
+    { text: 'Yes.', at: 1, answers: 'The Worker asked about the gate.', answered: null },
+    {
+      text: 'Yes. Paint the swing red.',
+      at: 2,
+      answers: 'It asked about the swing.',
+      answered: null,
+    },
+  ];
+  new LearningQueue(copy).file(work, 1, 'sources/notes/swing', messages);
+  const page = { title: 'Red swing', text: 'Paint the swing red.' };
+  const [message] = new LearningQueue(copy).own_words('sources/notes/swing').slice(1);
+  let question = '';
+  await fault_of({ ...page, quoted: [{ words: 'Yes.', message: message! }] }, async (text) => {
+    question = text;
+    return '{"same":"no"}';
+  });
+
+  const without_mark = (text: string) => text.replace(/\b[0-9a-f]{16}\b/g, '');
+  const asked: AskedAgain[] = [];
+  const questions: string[] = [];
+  const again = (times: number, goes_on = true) =>
+    ask_again({
+      database: copy,
+      questions: [{ piece: 'swing', ...page, answer: '', question }],
+      times,
+      asked,
+      ask: async (text) => {
+        questions.push(without_mark(text));
+        return '{"same":"yes","fault_1":[],"fault_2":[]}';
+      },
+      keep: async (result) => {
+        asked.push(result);
+        return goes_on;
+      },
+    });
+  await again(3, false);
+  expect(asked).toMatchObject([{ ...page, time: 1, fault: null }]);
+  expect(questions[0]).toBe(without_mark(question));
+  await again(2);
+  expect(asked.map(({ time }) => time)).toEqual([1, 2]);
+  expect(questions).toHaveLength(4);
+});
+
 test('the tokens and the answer of Codex are written down, and its output goes on unchanged', () => {
   const place = mkdtempSync(join(folder, 'codex-'));
   const [program, log, answers, piece] = ['codex', 'log', 'answers', 'piece'].map((name) =>
