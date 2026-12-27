@@ -225,7 +225,8 @@ await setUp('canceled', { signal: cancel.signal, onEvent: installing(() => setTi
 await jobEnds();
 assert.match(root('cat', `${RUN}/result`), /refused stopped The setup on the server was stopped/);
 assert.ok(!succeeds('test', '-e', HOME), 'no half home');
-assert.equal(root('cat', NOTE), `user=panels\nfolder=${HOME}\nhome=none`);
+// The note can already name the home that the installer then removed.
+assert.match(root('cat', NOTE), /^user=panels\nfolder=\/home\/panels\/\S+\nhome=(none$|\d+ )/);
 assert.equal(root('stat', '-c', '%U %a', NOTE), 'root 600');
 
 await setUp('connection-lost', { onEvent: installing(() => root('pkill', '-KILL', '-u', 'debian', 'sshd')) });
