@@ -37,7 +37,7 @@ function part(name: string): ReviewPart {
 }
 /** The page of one person with these parts, in the order of the queue. */
 function card(parts: string[]): WebReviewCard {
-  return { key: "ticket:t", manager_id: null, skipped: false, skipTarget: { kind: "ticket", id: "t", marks: {} }, item: {
+  return { key: "ticket:t", manager_id: null, skipped: false, skippedParts: new Set(), skipTarget: { kind: "ticket", id: "t", marks: {} }, item: {
     review_item_type: "page", ...owner, conversation_id: null, title: "T", waiting_since: 1, recap: "", parts: parts.map(part),
   } };
 }

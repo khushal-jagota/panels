@@ -90,6 +90,7 @@ export const opencode_driver: AgentDriver<null> = {
     home_sign_in: opencode_home_program,
     sign_in: {
       kind: 'command',
+      confirm_model_prefix: 'openai/',
       // Without `--standalone`, OpenCode 2 leaves a background service running after its login.
       arguments: ['auth', 'login', 'openai', '--method', 'chatgpt-headless', '--standalone'],
       // OpenCode 1, the `opencode-ai` package.

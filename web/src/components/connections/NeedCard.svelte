@@ -7,7 +7,7 @@
   import CardRow from "./CardRow.svelte";
 
   /* The one shape of "Needs a sign-in" and "Needs a key". In a chat it is a closed line. On a page it stands open. */
-  let { inChat = false, icon, label, name, reason = null, requester = null, alsoWaiting = [], settled = null, delivery = null, readOnly = false, busy = false, error = null,
+  let { inChat = false, icon, label, name, reason = null, alsoWaiting = [], settled = null, delivery = null, readOnly = false, busy = false, error = null,
     action, onDecline, onRetry = () => {}, start, children }: {
     inChat?: boolean;
     icon: Snippet;
@@ -16,8 +16,6 @@
     name: string;
     /** The words of the agent. */
     reason?: string | null;
-    /** Who asks, where the screen does not say it. */
-    requester?: string | null;
     /** The others that this answer is for. */
     alsoWaiting?: string[];
     /** What came of it. Null while the card waits. */
@@ -75,10 +73,10 @@
     <ConversationItem mark={icon} status={settled === null ? "waiting" : "done"} label={settled ?? label} preview={settled === null ? name : null}
       ended={settled === null ? null : undeliveredWord(delivery)} failed={delivery?.status === "refused"} details={card} />
   {:else if settled !== null}
-    <CardRow {icon} label={settled} end={requester} />
+    <CardRow {icon} label={settled} />
     {@render outcome()}
   {:else}
-    <CardRow {icon} {label} preview={name} end={requester} accent bind:open>{@render request()}</CardRow>
+    <CardRow {icon} {label} preview={name} accent bind:open>{@render request()}</CardRow>
   {/if}
 </section>
 

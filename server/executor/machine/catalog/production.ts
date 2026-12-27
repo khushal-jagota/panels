@@ -6,6 +6,7 @@ import { run_backend_request } from '../../backend_controls.ts';
 import { identity } from '../../../conversation/snapshot/identity.ts';
 import { BackendSnapshotService } from '../../../conversation/snapshot/service.ts';
 import { SubprocessBackendProbeEnvironment } from '../../../conversation/snapshot/environment.ts';
+import { model_read_facts } from '../../../conversation/snapshot/contracts.ts';
 import type {
   BackendProbeEnvironment,
   BackendSnapshot,
@@ -144,7 +145,10 @@ export function create_machine_catalog(options: {
     account_id: string = driver.instance_id,
   ) {
     const { host, manifest, instance_id } = driver;
-    const read_login = async (signal: AbortSignal): Promise<SignInReading> => {
+    const read_login = async (
+      signal: AbortSignal,
+      model_prefix?: string,
+    ): Promise<SignInReading> => {
       // The read that holds the card can end without an answer. Its older card says nothing here.
       catalog.cancel_reads(instance_id, account_id);
       const card: BackendSnapshot = await cards().snapshot(instance_id, {
@@ -153,6 +157,15 @@ export function create_machine_catalog(options: {
         signal,
       });
       const identity = card.identity;
+      if (
+        !identity &&
+        model_prefix &&
+        card.available_models.some(
+          ({ model_id }) =>
+            model_id.startsWith(model_prefix) && !card[model_read_facts]?.unread.has(model_id),
+        )
+      )
+        return { status: 'authenticated', account_label: null };
       return {
         status: identity?.status ?? 'unknown',
         account_label: identity?.account_label ?? null,

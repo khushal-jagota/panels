@@ -19,6 +19,8 @@ export interface WebReviewCard {
   item: NavigationReviewItem;
   manager_id: string | null;
   skipped: boolean;
+  /** The parts that the owner skipped before. A new part brings them back with it. */
+  skippedParts: ReadonlySet<string>;
   /** Null for the claims, which have one skip of their own on the server. */
   skipTarget: {
     kind: 'ticket' | 'conversation';
@@ -140,6 +142,7 @@ function visibleCards(entries: readonly ReviewQueueEntry[], outbox: ReviewOutbox
     if (!cards.length) return [];
     const { kind, id, title, recap, waiting_since } = entry;
     const pending = outbox.skips[skipTargetKey(kind, id)];
+    const skippedParts = new Set(cards.filter((card) => card.skipped || pendingCovers(pending, card.skip_mark)).map(({ identity }) => identity));
     return [{
       key: pageKey(owner),
       item: {
@@ -148,7 +151,8 @@ function visibleCards(entries: readonly ReviewQueueEntry[], outbox: ReviewOutbox
         parts: cards.map((card) => partOf(card, entry, owner)),
       },
       manager_id: entry.kind === 'ticket' ? entry.manager_id : owner.owner_kind === 'manager' ? owner.owner_id : null,
-      skipped: cards.every((card) => card.skipped || pendingCovers(pending, card.skip_mark)),
+      skipped: skippedParts.size === cards.length,
+      skippedParts,
       skipTarget: { kind, id, marks: Object.fromEntries(cards.map((card) => [card.identity, card.skip_mark])) },
     }];
   });
@@ -178,7 +182,7 @@ export function projectWebReviewQueue(
   if (claims) {
     const { newest, waiting_since, skipped } = claims;
     const title = `${claims.claims} ${claims.claims === 1 ? 'claim' : 'claims'} from the night`;
-    cards.push({ key: 'claims', item: { review_item_type: 'claims', title, waiting_since, newest }, manager_id: null, skipped, skipTarget: null });
+    cards.push({ key: 'claims', item: { review_item_type: 'claims', title, waiting_since, newest }, manager_id: null, skipped, skippedParts: new Set(), skipTarget: null });
   }
   const skippedCount = cards.filter((card) => card.skipped).length;
   return {
