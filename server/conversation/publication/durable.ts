@@ -5,7 +5,7 @@ import { model_notice_is_held } from '../record/data/model_notice.ts';
 
 interface DurableRow {
   conversation_id: string;
-  owner_read_through_sequence: number | null;
+  owner_read_through_sequence: number;
   latest_owner_message: number | null;
   unread_urgent_message: number | null;
   latest_turn_ending: string | null;
@@ -48,7 +48,7 @@ function durable_facts(
   return rows.map((row) => ({
     conversation_id: row.conversation_id,
     durable: {
-      message_for_owner: unreadMessage(row.latest_owner_message, row.owner_read_through_sequence!),
+      message_for_owner: unreadMessage(row.latest_owner_message, row.owner_read_through_sequence),
       unread_urgent_message:
         row.unread_urgent_message === null
           ? null

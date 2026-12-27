@@ -59,4 +59,24 @@ test('named durable facts match the complete read and omit other conversations',
       a.conversation_id.localeCompare(b.conversation_id),
     ),
   );
+  // A start on a cold disk took seconds when it read the wide row and the last ending of each
+  // conversation, so both must come from an index.
+  const plan = database.read((sql) => {
+    let details: string[] = [];
+    readAllDurableFacts({
+      ...sql,
+      all: <T>(statement: string) => {
+        details = sql
+          .all<{ detail: string }>(`EXPLAIN QUERY PLAN ${statement}`)
+          .map(({ detail }) => detail);
+        return [] as T[];
+      },
+    });
+    return details;
+  });
+  expect(plan).toContain('SCAN c USING COVERING INDEX conversation_owner_read');
+  expect(plan.filter((detail) => detail.includes('conversation_event_boundary'))).toEqual([
+    expect.stringContaining('USING COVERING INDEX'),
+  ]);
+  expect(plan.join()).not.toContain('sqlite_autoindex_conversations_1');
 });

@@ -2174,6 +2174,28 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { presses: 0 },
     };
   },
+  ts_20270223_owner_read_index(tx) {
+    // The index is new and what the User read survives. A start reads it without the wide rows.
+    const read_through = (sql: ReadSql) =>
+      sql.all(
+        'SELECT conversation_id,owner_read_through_sequence FROM conversations NOT INDEXED ORDER BY 1',
+      );
+    const before = read_through(tx);
+    return {
+      read: (sql) => ({
+        read_through: read_through(sql),
+        plan: sql
+          .all<{ detail: string }>(
+            'EXPLAIN QUERY PLAN SELECT conversation_id,owner_read_through_sequence FROM conversations',
+          )
+          .map((row) => row.detail),
+      }),
+      expected: {
+        read_through: before,
+        plan: ['SCAN conversations USING COVERING INDEX conversation_owner_read'],
+      },
+    };
+  },
   ts_20270220_command_approvals(tx) {
     // Each command of the home is allowed, and an approved script of a connected account stays so.
     const command = { text: 'npm test', secret_names: ['b', 'a'] };
@@ -2240,10 +2262,14 @@ export function require_upgrade_assertions(main: string) {
 }
 
 export function prepare_assertions(tx: TransactionSql, revision: string) {
-  // These checks take a snapshot of all attempts or Tickets after the other fixtures insert theirs.
+  // These checks take a snapshot of all attempts, Tickets or conversations after the other fixtures insert theirs.
   const snapshot = (step: { revision: string }) =>
     Number(
-      ['ts_20270112_command_runs', 'ts_20270217_ticket_machine_index'].includes(step.revision),
+      [
+        'ts_20270112_command_runs',
+        'ts_20270217_ticket_machine_index',
+        'ts_20270223_owner_read_index',
+      ].includes(step.revision),
     );
   const checks = pending(revision)
     .filter((step) => Object.hasOwn(assertions, step.revision))
