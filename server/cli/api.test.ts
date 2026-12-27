@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
@@ -35,11 +35,22 @@ test('CLI authentication never substitutes role claims for a missing launch toke
   expect(headers(helper)).toEqual({});
   keep_identity(home, { PLAN_LAUNCH_TOKEN: 'kept-token', PLAN_TICKET_ID: 't_kept', PATH: 'other' });
   expect(statSync(file).mode & 0o777).toBe(0o600);
-  expect(with_kept_identity(helper)).toEqual({
-    ...helper,
-    PLAN_LAUNCH_TOKEN: 'kept-token',
-    PLAN_TICKET_ID: 't_kept',
-  });
+  const blocked = join(home, 'blocked');
+  mkdirSync(blocked, { mode: 0 });
+  try {
+    for (const folder of [blocked, join(home, 'missing')]) {
+      const first = { XDG_CONFIG_HOME: folder };
+      expect(with_kept_identity(first)).toBe(first);
+      expect(with_kept_identity({ ...first, ...helper })).toEqual({
+        ...first,
+        ...helper,
+        PLAN_LAUNCH_TOKEN: 'kept-token',
+        PLAN_TICKET_ID: 't_kept',
+      });
+    }
+  } finally {
+    chmodSync(blocked, 0o700);
+  }
   expect(headers({ ...helper, PLAN_LAUNCH_TOKEN: 'own' })).toEqual({ Authorization: 'Bearer own' });
   for (const damaged of ['{', 'null', '{}']) {
     writeFileSync(file, damaged);
