@@ -81,7 +81,7 @@
   async function send(text: string): Promise<string | null> {
     if (!owner || !key) return null;
     sending = true;
-    const error = await sendAnswers(owner, text, { conversationId, page: { ...key, fields: pageAnswers(scope, id)?.fields ?? [] } });
+    const error = await sendAnswers(owner, text, { conversationId, sequence: key.sequence, page: { ...key, fields: pageAnswers(scope, id)?.fields ?? [] } });
     sending = false;
     return error;
   }
