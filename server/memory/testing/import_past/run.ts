@@ -11,6 +11,7 @@
 //      node run.ts ask-again <home> <questions> <times>
 //                                                     asks the second reader again about each page in a
 //                                                     file with its earlier questions
+//      node run.ts remove <home> <page…>              takes pages out that must not stand
 //      node run.ts pages <home> <folder>              writes each page to a file, to check it
 //      node run.ts guidance <home> [type/stage…]
 import {
@@ -41,6 +42,7 @@ import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { load_worker_runtime_definitions } from '../../../worker_types/configuration.ts';
 import { create_memory } from '../../composition.ts';
+import { LearnedPages } from '../../learning/pages.ts';
 import type { QueuedWork } from '../../learning/queue.ts';
 import { ask_again, type AskedAgain, type KeptQuestion } from './ask_again.ts';
 import { check_words, words_report, type KeptAnswer } from './check_words.ts';
@@ -57,10 +59,11 @@ const MODELS = {
 const NEVER = Number.MAX_SAFE_INTEGER;
 const CLOSE_SECONDS = 60;
 const LOOK_MS = 500;
-// All Workers share the plan of the machine.
+// Other Workers use the same plan.
 const PLAN_CHECK_MS = 300_000;
 const MOST_OF_PLAN = {
-  claude: { five_hour: 80, seven_day: 90 },
+  // The User wants this login used up. An empty one loses nothing: the memory waits and tries again.
+  claude: { five_hour: Infinity, seven_day: Infinity },
   codex: { five_hour: 80, seven_day: 40 },
 };
 
@@ -359,6 +362,12 @@ try {
         },
       });
     await look_at_plan(true);
+  } else if (command === 'remove') {
+    const learned = new LearnedPages(memory.front);
+    const there = new Set((await all_pages()).map(({ slug }) => slug));
+    const unknown = rest.filter((slug) => !there.has(slug));
+    if (unknown.length) throw new Error(`No page ${unknown.join(', ')}.`);
+    for (const slug of rest) await learned.remove(slug);
   } else if (command === 'pages') {
     for (const { slug } of await all_pages()) {
       const { text } = await memory.front.use_for_learning('get_page', {
