@@ -206,7 +206,9 @@ export class WorkerScratch {
     const owner = options.owner ?? environment.PLAN_TICKET_ID ?? '';
     const pattern = ticket_name(owner);
     const root = await prepare_root(options.home ?? homedir());
-    await disk_directory(root, options.processes);
+    // The Chief and an agent that reviews keep the temporary folder of the machine.
+    const only_terminals = ['chief', 'reviewer'].includes(environment.PLAN_ACTOR ?? '');
+    if (!only_terminals) await disk_directory(root, options.processes);
     let directory: string;
     while (true) {
       directory = join(root, `${owner}-${randomBytes(3).toString('hex')}`);
@@ -221,13 +223,11 @@ export class WorkerScratch {
       ...environment,
       TMUX_TMPDIR: directory,
       SCREENDIR: join(directory, 'screen'),
-      TMPDIR: directory,
-      TMP: directory,
-      TEMP: directory,
+      ...(only_terminals ? {} : { TMPDIR: directory, TMP: directory, TEMP: directory }),
     });
     try {
       await mkdir(join(directory, 'screen'), { mode: 0o700 });
-      await install_npm_wrapper(scratch.environment);
+      if (!only_terminals) await install_npm_wrapper(scratch.environment);
       delete scratch.environment.TMUX;
       delete scratch.environment.STY;
       await prune(root, pattern, await readdir(root), directory);

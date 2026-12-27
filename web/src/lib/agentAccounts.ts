@@ -19,6 +19,8 @@ export type AccountUse = {
   reviewing_agent_count: number;
   new_default_choices: { account_id: string; name: string }[];
   can_sign_out: boolean;
+  /** Older servers omit it. */
+  sign_out_warning?: string;
 };
 
 const ACCOUNT_NAME_MAX = 24;
@@ -69,7 +71,7 @@ export function removalLines(use: AccountUse): { strong?: string; text: string }
       text: `${names(use.running_agents.map(agent => agent.title))}.` }] : []),
     ...(users.length ? [{ text: `${names(users)} ${single ? "uses" : "use"} this account and cannot start until you choose another.` }] : []),
     { text: "Old conversations stay readable. Their text stays on the machine." },
-    { text: `Its login and settings are deleted.${use.can_sign_out ? "" : " The provider can still list the login."}` },
+    { text: `Its login and settings are deleted.${use.can_sign_out ? "" : " The provider can still list the login."}${use.sign_out_warning ? ` ${use.sign_out_warning}` : ""}` },
     ...(use.new_default_choices.length === 1 ? [{ text: `${use.new_default_choices[0]!.name} becomes the default.` }] : [])
   ];
 }

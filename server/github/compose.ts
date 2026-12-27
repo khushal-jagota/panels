@@ -48,6 +48,7 @@ export class HomeGitHub {
     sign_in: {
       start: () => this.short_code.start(),
       end: (login) => this.line.client.end_login(login),
+      end_can_end_others: true,
     },
   };
   connect(database: Database, connections: ConnectionOperations): HomeGitHubAccess {

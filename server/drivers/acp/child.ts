@@ -166,7 +166,7 @@ export class AcpBackendChild implements BackendChild {
     let launch: AcpLaunch;
     let home_key: AcpLaunch['environment_overrides'];
     try {
-      launch = await this.flavor.launch(resolved_start);
+      launch = await this.flavor.launch(resolved_start, options.vendor_session_cursor);
       home_key = (await this.flavor.home_key?.environment()) ?? [];
       this.secrets = home_key.map(([, key]) => key);
     } catch (error) {

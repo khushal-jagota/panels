@@ -6,9 +6,11 @@ export function is_complete_attention(value: unknown): boolean {
   const signal = current.signal as Record<string, unknown> | undefined;
   return (
     Object.keys(current).sort().join(',') ===
-      'activity,awaiting_answer,last_turn_failed,open_questions,signal,unread_urgent_message' &&
+      'activity,awaiting_answer,last_turn_failed,open_questions,review_ask,signal,unread_urgent_message,waiting_sign_ins' &&
     (current.unread_urgent_message === null || typeof current.unread_urgent_message === 'string') &&
     Array.isArray(current.open_questions) &&
+    Array.isArray(current.waiting_sign_ins) &&
+    (current.review_ask === null || typeof current.review_ask === 'object') &&
     (CONVERSATION_ACTIVITIES as readonly unknown[]).includes(current.activity) &&
     !!signal &&
     typeof signal === 'object' &&

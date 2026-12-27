@@ -117,4 +117,6 @@ it("says only what a removal really does", () => {
     "Research, 3 tasks, 1 schedule and 1 reviewing agent use this account and cannot start until you choose another.");
   expect(said({ can_sign_out: false })).toEqual(["Old conversations stay readable. Their text stays on the machine.",
     "Its login and settings are deleted. The provider can still list the login."]);
+  expect(said({ sign_out_warning: "This can also sign you out of Codex on your other computers." }).at(-1))
+    .toBe("Its login and settings are deleted. This can also sign you out of Codex on your other computers.");
 });

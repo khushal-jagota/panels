@@ -72,9 +72,13 @@ export interface AcpFlavor {
   schedules_native_timer?(update: SessionNotification['update']): boolean;
   /**
    * Called once for each child start, before anything is spawned. It may check the agent first,
-   * such as its CLI floor; a throw fails the start with `BackendSpawnFailed`.
+   * such as its CLI floor; a throw fails the start with `BackendSpawnFailed`. The ID is that of the
+   * session to load.
    */
-  launch(start: ResolvedConversationStart): AcpLaunch | Promise<AcpLaunch>;
+  launch(
+    start: ResolvedConversationStart,
+    session_id?: string | null,
+  ): AcpLaunch | Promise<AcpLaunch>;
   /**
    * The sign-in to send after `initialize` and before a session opens, for an agent that takes its
    * secret as a message. Null: none now. A throw fails the start with its message, so that message
