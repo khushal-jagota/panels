@@ -1,3 +1,5 @@
+import { end_wait, start_wait } from '../../github/check_waits/data.ts';
+import type { WaitingAgent } from '../../github/check_waits/data.ts';
 import type { Area } from '../../core/authority/register.ts';
 import type { TestCompositionContext } from '../../core/start.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
@@ -99,6 +101,26 @@ export function scriptedConversationControls(
         app.post('/signals/:conversation_id/ticket-choice-failure', async (request) =>
           ticket_choice_fault.arm(identity(request)),
         );
+        // The clock of a test server does not run, so no look at GitHub ends this wait.
+        const pull = { repository: 'acorn-books/shop', number: 7 };
+        const agent_of = (request: { body: unknown }) => request.body as WaitingAgent;
+        app.post('/signals/:conversation_id/check-wait', async (request) => {
+          context.database.write((tx) =>
+            start_wait(tx, {
+              ...pull,
+              agent: agent_of(request),
+              account_id: 'one',
+              rules: null,
+              seen: null,
+              started_at: context.clock.nowUnix(),
+            }),
+          );
+          return {};
+        });
+        app.post('/signals/:conversation_id/check-wait/end', async (request) => {
+          context.database.write((tx) => end_wait(tx, agent_of(request), pull));
+          return {};
+        });
         app.get('/signals/:conversation_id/ticket-choice-failure', async (request) =>
           ticket_choice_fault.observe(identity(request)),
         );

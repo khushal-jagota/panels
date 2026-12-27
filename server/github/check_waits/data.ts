@@ -1,7 +1,8 @@
-/** The only reader and writer of `check_waits`. */
+/** The only writer of `check_waits`. */
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Principal } from '../../core/contracts.ts';
+import { mark_changed } from '../../conversation/publication/persistence.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { withdraw_check_result, write_check_result } from '../../needs/data.ts';
 import type { BranchRules } from '../access.ts';
@@ -48,12 +49,23 @@ export function read_wait(sql: ReadSql, id: string): CheckWait | null {
   const row = sql.get<Row>('SELECT * FROM check_waits WHERE id=?', [id]);
   return row ? wait_of(row) : null;
 }
+/** The screens show that the agent waits, so its conversation publishes its state again. */
+function publish_state(tx: TransactionSql, { kind, id }: Pick<WaitingAgent, 'kind' | 'id'>): void {
+  const row = tx.get<{ conversation_id: string | null }>(
+    kind === 'ticket'
+      ? 'SELECT conversation_id FROM tickets WHERE id=?'
+      : "SELECT conversation_id FROM agents WHERE agent_key='manager_'||?",
+    [id],
+  );
+  if (row?.conversation_id) mark_changed(tx, row.conversation_id);
+}
 /** Also takes back a result that did not reach the agent yet, because it can be about an old commit. */
 export function end_wait(tx: TransactionSql, agent: WaitingAgent, pull: PullRequestName): void {
   tx.run(
     'DELETE FROM check_waits WHERE actor_kind=? AND actor_id=? AND repository=? AND number=?',
     [agent.kind, agent.id, pull.repository, pull.number],
   );
+  publish_state(tx, agent);
   withdraw_check_result(tx, agent, subject(pull));
 }
 export function start_wait(tx: TransactionSql, wait: Omit<CheckWait, 'id'>): void {
@@ -93,9 +105,11 @@ export function tell_agent(tx: TransactionSql, wait: CheckWait, words: string, n
 }
 /** Nobody hears the result for a finished Ticket or for a Manager that is gone. */
 export function drop_waits_of_nobody(tx: TransactionSql): void {
-  tx.run(
+  const dropped = tx.all<{ kind: WaitingAgent['kind']; id: string }>(
     `DELETE FROM check_waits WHERE
       (actor_kind='ticket' AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id=actor_id AND t.stage!='done'))
-      OR (actor_kind='manager' AND NOT EXISTS (SELECT 1 FROM managers m WHERE m.id=actor_id AND m.archived_at IS NULL))`,
+      OR (actor_kind='manager' AND NOT EXISTS (SELECT 1 FROM managers m WHERE m.id=actor_id AND m.archived_at IS NULL))
+      RETURNING actor_kind AS kind,actor_id AS id`,
   );
+  for (const agent of dropped) publish_state(tx, agent);
 }

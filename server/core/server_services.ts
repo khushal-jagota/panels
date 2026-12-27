@@ -303,8 +303,12 @@ export class ServerServices {
     const publication = new SignalPublicationCoordinator({
       database,
       require_runtime_ownership: this.requireOwnership,
-      published: (tx, conversation_id, attention, before) =>
-        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention, before),
+      published: (tx, conversation_id, attention, before) => {
+        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention, before);
+        // A wait for checks starts and ends without an event, and an open conversation shows it.
+        if (before && before.activity !== attention.activity)
+          areas.getRuntime().live_tail.publish_status_changed(conversation_id);
+      },
     });
     this.publication = publication;
     areas.bindPublication(publication);

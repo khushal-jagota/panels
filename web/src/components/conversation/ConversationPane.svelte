@@ -39,7 +39,7 @@
     nextConversationLens,
     type ConversationLens
   } from "../../lib/conversation/lens";
-  import { askWaitingFor, copyText, dockPreviewText, dockStatusFrom, interruptedFrom, latestUnreadReply, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../../lib/conversation/dockPresentation";
+  import { askWaitingFor, copyText, dockPreviewText, dockStatusFrom, interruptedFrom, latestUnreadReply, paneFailureFrom, paneHeadStatus, paneTitleFor, waitsForChecks } from "../../lib/conversation/dockPresentation";
   import type { ConversationJump } from "./viewport/viewportConfiguration";
   import { elapsedTurnTime } from "../../lib/conversation/elapsedTime.svelte";
   import { formatDuration } from "../../../../server/shared/workedLine";
@@ -301,6 +301,7 @@
       readOnly: readOnly && !running,
       activityUncertain,
       activity,
+      waitingForChecks: waitsForChecks(reader?.status),
       waitingFor: askWaitingFor(reader?.status),
       waitingOnPage,
       workerSetup: workerSetup !== null && cloudLine === null,
