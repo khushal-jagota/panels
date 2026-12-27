@@ -8,6 +8,10 @@ It learns from finished work. The next Workers get better guidance from it, and 
 
 ## How it learns
 
+Panels replaces recognized secrets with `[secret removed]` in its copy of conversations, finished work, guidance edits and proposal text. It does this before a model reads the work. Pasted passages and quotations use the same copy. The original in memory also uses that copy. Panels skips a card preview when its source text needs a replacement. It keeps attached pictures.
+
+Agent and learning writes use the same local rules. GBrain also screens remote page writes with `secrets.on_write` set to `redact`. If an upload needs a change, the agent must remove the secret and start the upload again so that the checksums match.
+
 ```
 Ticket is Done, or a day ends
   └► page + original   small model reads, Regular Staff writes    each Ticket or day where the User said something
@@ -78,7 +82,7 @@ agent ── panels memory ──► server ──► GBrain server ──┐
 ```
 
 - The server starts three programs when the memory is on: Postgres, one GBrain server and GBrain's job worker. They listen on this machine only. A program that ends starts again. With the memory off, none of them runs.
-- An agent reaches GBrain only through `panels memory commands` and `panels memory use`. The server is therefore the one place that can refuse. Every Worker, every Manager and The Boss can search and read everything, and can save pages in the folders of `AGENT_FOLDERS` in `server/memory/brain/page_types.ts`. The lessons, the taste, the guidance and the notes that they come from are written only by the learning. For this, the server has two logins at GBrain: a full one, and one for the agents that GBrain itself holds to those folders. With that login GBrain also leaves out the commands for its owner, such as its jobs and its sources. Only the User can change the settings of the memory. They get only the commands in `AGENT_COMMANDS` in `server/memory/commands.ts`, the ones that somebody looked at. The server answers every other name with "There is no such command". A command gets GBrain's answer without a change.
+- An agent reaches GBrain only through `panels memory commands` and `panels memory use`. The server is therefore the one place that can refuse. Every Worker, every Manager and The Boss can search and read everything, and can save pages in the folders of `AGENT_FOLDERS` in `server/memory/brain/page_types.ts`. The lessons, the taste, the guidance and the notes that they come from are written only by the learning. For this, the server has two logins at GBrain: a full one, and one for the agents that GBrain itself holds to those folders. With that login GBrain also leaves out the commands for its owner, such as its jobs and its sources. Only the User can change the settings of the memory. They get only the commands in `AGENT_COMMANDS` in `server/memory/commands.ts`, the ones that somebody looked at. The server answers every other name with "There is no such command". Panels returns GBrain's answer for each command it sends.
 - After a sudden stop of the machine, searches and saves work again within seconds. The job worker waits up to a few minutes, because GBrain keeps the lock of the old one that long.
 
 ## The night
