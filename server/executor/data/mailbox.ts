@@ -1316,6 +1316,9 @@ function result_refusal(
     ? 'malformed_result'
     : null;
 }
+/** The machine wrote the skills of a start to its disk, and nothing reads their text from an answered start. */
+const FORGET_SKILL_TEXT =
+  ",command_json=json_replace(command_json,'$.child_command.arguments.canonical_skill_snapshot.sources',json('[]'))";
 /** Caller already admitted the reporting identity. Row checks do not replace ingress authority. */
 export function record(
   tx: TransactionSql,
@@ -1348,7 +1351,7 @@ export function record(
       continue;
     }
     tx.run(
-      "UPDATE executor_commands SET state='finished',outcome_json=?,finished_at_ms=? WHERE command_id=?",
+      `UPDATE executor_commands SET state='finished',outcome_json=?,finished_at_ms=?${command?.operation === 'start' ? FORGET_SKILL_TEXT : ''} WHERE command_id=?`,
       [outcome_json(value), now, value.command_id],
     );
     if (command != null && outcome != null)
