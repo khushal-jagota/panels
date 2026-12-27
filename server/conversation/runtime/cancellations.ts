@@ -261,6 +261,27 @@ export function restore_cancellation(
   );
 }
 
+/** A forced stop or a restart can end the observer before the agent proves the end of its turn. */
+export function release_proven_stop(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  command_id: string,
+): void {
+  const stop = host.options.store.start_admission_database.read((sql) =>
+    last_stop(sql, state.record.conversation_id),
+  );
+  if (stop?.id !== command_id || stop.outcome !== 'succeeded') return;
+  const hold = state.stop_hold;
+  // While the end of the turn was in doubt, the check of its session could fail for that reason.
+  if (
+    hold === 'pending' ||
+    (hold !== null && typeof hold === 'object') ||
+    (hold === 'load_failed' && state.interrupted_session !== null)
+  )
+    state.stop_hold = null;
+  state.interrupted_session = null;
+}
+
 const SAVED_SESSION_MISSING_NOTICE =
   'The saved session of this conversation is missing. Queued messages stay queued and are not sent. ' +
   'New conversation discards the queue. Before you use it, copy the words that you need.';
