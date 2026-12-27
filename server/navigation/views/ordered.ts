@@ -12,7 +12,8 @@ function tuple(row: Membership): Position {
 }
 /** The members of one group that this commit changed. A new row is null for a member that left. */
 export type GroupChanges = Map<string, { kind: string; id: string; row: Membership | null }>;
-const MOST_SINGLE_MOVES = 16;
+// Each move can shift half of the list twice, so from about five moves one full rewrite is faster.
+const MOST_SINGLE_MOVES = 3;
 const FAR = 2 ** 40;
 /** The saved order is the full sort of the old members. It must become the full sort of the new ones. */
 export function reorderGroup(tx: TransactionSql, group: OrderedGroup, changes: GroupChanges): void {

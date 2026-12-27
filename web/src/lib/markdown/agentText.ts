@@ -185,6 +185,8 @@ export function presentAgentText(root: HTMLElement): void {
   for (const cell of root.querySelectorAll<HTMLElement>("td, th")) {
     if ((cell.textContent ?? "").trim().length <= SHORT_CELL) cell.classList.add("cv-cell-short");
   }
+  // A :has() rule for this restyles every list item in the thread for each streamed word.
+  for (const paragraph of root.querySelectorAll("li > p")) paragraph.parentElement!.parentElement!.classList.add("cv-list-spaced");
   for (const code of root.querySelectorAll<HTMLElement>(":not(pre) > code")) {
     const before = code.previousSibling;
     if (before?.nodeType === Node.TEXT_NODE && OPENING.test(before.textContent ?? "")) code.classList.add("cv-code-after-punctuation");
