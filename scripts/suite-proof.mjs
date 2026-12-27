@@ -44,10 +44,12 @@ function previous({ head, name }) {
 try {
   const proof = inputs();
   if (proof && event === 'pull_request') {
-    const message = `Selected ${suite} checks: ${proof.scope}`;
+    // A full retry also covers the original selection recorded for the staging push.
+    const scope = Number(process.env.GITHUB_RUN_ATTEMPT) > 1 ? 'all' : proof.scope;
+    const message = `Selected ${suite} checks: ${scope}`;
     console.log(message);
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n');
-    appendFileSync(output, `scope=${proof.scope}\n`);
+    appendFileSync(output, `scope=${scope}\n`);
     writeFileSync(`${process.env.RUNNER_TEMP}/${suite}-proof.txt`, proof.name + '\n');
     appendFileSync(output, `name=${proof.name}\n`);
   } else if (proof) {
