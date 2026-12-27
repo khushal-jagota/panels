@@ -1,6 +1,14 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { dirname, join, resolve } from 'node:path';
-import { mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 import type { StartedServer } from '../core/start.ts';
@@ -10,7 +18,6 @@ import { default_production_dependencies } from '../lifecycle/production_binding
 import { start_production_server } from '../lifecycle/production.ts';
 import * as installation from '../environments/updates/installation.ts';
 import * as mac_composition from '../environments/updates/machine/composition.ts';
-import { PACKED_PROGRAMS, PACKED_PROGRAMS_CHECKSUM } from '../memory/brain/programs.ts';
 import { MemoryFolder } from '../memory/folder.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 
@@ -80,9 +87,13 @@ test('default production startup binds the real installer and environment runtim
     ...{ brings_at_start: true, brings_with_messages: true },
   });
   memory.change_state({ on_since: 1, next_night: '2026-01-01' });
-  mkdirSync(join(application_root, dirname(PACKED_PROGRAMS)));
-  for (const name of [PACKED_PROGRAMS, PACKED_PROGRAMS_CHECKSUM])
-    writeFileSync(join(application_root, name), 'packed');
+  // A package that names its programs. A download would leave them in the folder of the memory.
+  mkdirSync(join(application_root, 'server/memory'), { recursive: true });
+  copyFileSync(
+    new URL('../memory/release.json', import.meta.url),
+    join(application_root, 'server/memory/release.json'),
+  );
+  writeFileSync(join(application_root, 'manifest.json'), '{}');
   const saved = () =>
     readdirSync(memory.root, { recursive: true, encoding: 'utf8' }).map((name) => {
       const { mtimeMs, ino } = statSync(join(memory.root, name));

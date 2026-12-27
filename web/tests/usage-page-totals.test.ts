@@ -78,6 +78,8 @@ it("keeps its totals and recovers through failed opens, failed refreshes and a s
   await refresh();
   await expect.poll(() => asks).toEqual(["open", "refresh"]);
   await expect.poll(() => windows.size).toBe(1);
+  // A first read can take minutes, so the page names the machines before it has any totals.
+  await expect.poll(said).toEqual(["home is not in these totals yet.", "mac is not in these totals yet."]);
   await answer({ home: { tokens: 100 } });
   await expect.poll(total).toBe("100");
   expect(said()).toEqual(["mac is not in these totals yet."]);

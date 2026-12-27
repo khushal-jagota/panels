@@ -2167,11 +2167,92 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270223_schedule_controls(tx) {
+    // A home can upgrade across several steps at once, before these tables exist.
+    const exists = (name: string) => tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [name]);
+    const note = !!exists('manager_schedules');
+    const script = !!exists('watch_scripts');
+    if (note)
+      tx.run(`INSERT INTO manager_schedules (id,actor_kind,actor_id,name,timing,note,next_at) VALUES
+      ('morning-note','chief','chief','Morning','{"zone":"UTC","times":["09:00"],"repeat":{"daily":true}}','Review the proofs',91)`);
+    if (script)
+      tx.run(`INSERT INTO watch_scripts (id,actor_kind,actor_id,name,text,every_seconds,off_by,memory,created_at)
+      VALUES ('order-mail','chief','chief','Order mail','export default async () => ({})',300,'owner','{"seen":9}',10)`);
+    return {
+      read: (sql) => ({
+        note: sql.all(
+          "SELECT note,next_at,paused_by FROM manager_schedules WHERE id='morning-note'",
+        ),
+        watch: sql.all(
+          "SELECT off_by,memory,every_seconds,timing,completed_at,last_usage,timer_revision FROM watch_scripts WHERE id='order-mail'",
+        ),
+        changed: sql.all(
+          'SELECT id FROM measure_sources WHERE paused_by_user<>0 OR schedule_from IS NOT NULL',
+        ),
+      }),
+      expected: {
+        note: note ? [{ note: 'Review the proofs', next_at: 91, paused_by: null }] : [],
+        watch: script
+          ? [
+              {
+                off_by: 'owner',
+                memory: '{"seen":9}',
+                every_seconds: 300,
+                timing: null,
+                completed_at: null,
+                last_usage: null,
+                timer_revision: 0,
+              },
+            ]
+          : [],
+        changed: [],
+      },
+    };
+  },
   ts_20270222_button_presses() {
     // No release before this one has buttons, so no press waits for its answer.
     return {
       read: (sql) => sql.get('SELECT count(*) AS presses FROM button_presses'),
       expected: { presses: 0 },
+    };
+  },
+  ts_20270224_ticket_reviewers_index(tx) {
+    // The index is new and every Ticket survives. A search by reviewer opens no Ticket.
+    const tickets = (sql: ReadSql) => sql.all('SELECT id,title,stage FROM tickets ORDER BY id');
+    const before = tickets(tx);
+    return {
+      read: (sql) => ({
+        tickets: tickets(sql),
+        plan: sql
+          .all<{ detail: string }>(
+            'EXPLAIN QUERY PLAN SELECT id FROM tickets INDEXED BY idx_tickets_reviewers WHERE instr(stage_reviewers,?)',
+            ['manager'],
+          )
+          .map((row) => row.detail),
+      }),
+      expected: {
+        tickets: before,
+        plan: ['SCAN tickets USING COVERING INDEX idx_tickets_reviewers'],
+      },
+    };
+  },
+  ts_20270226_wrapped_months() {
+    // No release before this one makes a page, so each month is still open.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS months FROM wrapped_months'),
+      expected: { months: 0 },
+    };
+  },
+  ts_20270225_finished_messages(tx) {
+    // The messages that the User read before the update stay read, and no other one becomes read.
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,owner_read_through_sequence,created_at)
+      VALUES('pear-tree','codex','garden','full',5,3,1)`);
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT owner_read_through_sequence AS mark,owner_finished_sequences AS finished FROM conversations WHERE conversation_id='pear-tree'",
+        ),
+      expected: { mark: 3, finished: '[]' },
     };
   },
   ts_20270220_command_approvals(tx) {

@@ -40,6 +40,7 @@ import {
   write_assignment_notice,
   write_completion_notice,
 } from '../../needs/data.ts';
+import { without_part_marks } from '../logic/proposal_parts/plain_text.ts';
 import { review_handoff } from '../logic/review_transfer.ts';
 import { observe_ticket_workspace } from '../../ticket_workspaces/data.ts';
 import { observe_ticket_history } from '../../conversation/history/ticket_catalog.ts';
@@ -299,7 +300,7 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
       stage: end.label,
       recipient: to,
       actor: updated.field_approvals[field]?.principal ?? null,
-      body: updated.field_values[field] ?? '',
+      body: without_part_marks(updated.id, updated.field_values[field] ?? ''),
       now: change.now,
     });
   }

@@ -87,6 +87,8 @@ An agent runs `panels wait-for-checks URL` and ends its turn. The home then look
 - **Permissions.** The first look asks the permissions of the agent. The later looks are the home's own reads.
 - **Limits.** If GitHub says that its limit is used up, the looks on that account stop until the time that it gives. A pull request without required checks and with more than 100 checks never shows green.
 
+While the home waits, the agent shows as working, and its conversation says "Waiting for GitHub checks". No turn runs, so a message reaches the agent at once. The [activity](conversations.md) of the conversation holds this, and each start and end of a wait publishes it again.
+
 The waits are in `check_waits`, so they go on after a restart. The home looks, so the machine of the agent does not matter.
 
 ## Code

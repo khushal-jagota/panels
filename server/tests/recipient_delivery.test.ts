@@ -1,6 +1,10 @@
 /** Shared admission and recovery risks that isolated receipt and claim tests do not cover. */
 import { expect, test, vi } from 'vitest';
+import { routes as button_routes } from '../action_buttons/routes.ts';
 import { add_account } from '../agent_accounts/index.ts';
+import { createApp } from '../app.ts';
+import { create_manager } from '../managers/data.ts';
+import { routes as message_routes } from '../message_delivery/routes.ts';
 import { mark } from '../agent_sign_ins/data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
@@ -24,7 +28,8 @@ import { initialize_notifications } from '../notifications/data.ts';
 import { NotificationLoop } from '../notifications/runtime.ts';
 import { owner_send_outcome, run_owner_send } from '../message_delivery/owner_sends.ts';
 import { delivery_fate_json } from '../conversation/http.ts';
-import { read_conversation_state } from '../conversation/reads.ts';
+import { MessageToOwnerEventPayload } from '../conversation/events.ts';
+import { read_conversation_state, read_unread_messages } from '../conversation/reads.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
 import { buildClock, type Clock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
@@ -940,6 +945,7 @@ function owner_sender(
     id: string,
     options: {
       owner_read_through_sequence?: number;
+      owner_finished_sequences?: number[];
       reconciles_sequence?: number;
       device_id?: string;
       after_admission?: () => void;
@@ -951,8 +957,9 @@ function owner_sender(
       OWNER,
       target,
       {
-        conversation_id: null,
+        conversation_id: options.owner_finished_sequences ? 'core' : null,
         owner_read_through_sequence: options.owner_read_through_sequence ?? null,
+        owner_finished_sequences: options.owner_finished_sequences,
         backend_key: null,
         model: null,
         reasoning_effort: null,
@@ -1271,6 +1278,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
   const latest = () => f.store.read_conversation('core')!.latest_sequence;
   const settled = (id: string, outcome: string) =>
     vi.waitFor(() => expect(owner_send_outcome(f.database, target, id)).toMatchObject({ outcome }));
+  let app: Awaited<ReturnType<typeof createApp>> | undefined;
   try {
     await f.send('earlier', 'earlier');
     const child = await f.child;
@@ -1352,7 +1360,102 @@ test('owner read-through applies when an accepted reply lands or is refused late
     await loop.poll_once();
     expect(sent.filter((push) => push.intent.title === 'Reply not delivered')).toEqual([]);
     expect(has_push()).toBeUndefined();
+    // Risk: the screen that sent a reply is gone when the home takes it, and the answered message
+    // waits again. The older message still waits, also after the reply lands.
+    const [older, newer, newest] = f.store
+      .append_events(
+        'core',
+        ['Older', 'Newer', 'Newest'].map(
+          (text) =>
+            new MessageToOwnerEventPayload({
+              content: text_message_content(text),
+              sender_label: 'The Boss',
+              sender: target,
+              recipient: OWNER,
+              sender_message_id: text,
+            }),
+        ),
+      )
+      .map(({ sequence }) => sequence);
+    const waits = () =>
+      f.database
+        .read((sql) => read_unread_messages(sql, { conversation_id: 'core' }))!
+        .messages.map(({ sequence }) => sequence);
+    expect(waits()).toEqual([older, newer, newest]);
+    await owner_send('to the newer', {
+      owner_read_through_sequence: 0,
+      owner_finished_sequences: [newer!],
+    });
+    expect(waits()).toEqual([older, newest]);
+    // Risk: a button on a page, or a message from the command line, answers no message, and it still
+    // ends every waiting one. The final page of Review names another agent as the target.
+    await child.finish();
+    await settled('to the newer', 'delivered');
+    app = await createApp(loadConfig(undefined, { PLAN_TEST_MODE: '1' }), {
+      database: f.database,
+      clock,
+      conversationSystem: f.core,
+      areas: [
+        { prefix: '/api', routes: button_routes },
+        { prefix: '/api', routes: message_routes },
+      ],
+    });
+    const manager = f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+      );
+      return create_manager(tx, { title: 'Garden', project_id: null, clock });
+    });
+    const tell = { name: 'tell', label: 'Sum up', do: { kind: 'send_message', text: 'Sum up.' } };
+    const blocks = [{ type: 'buttons', id: 'go', actions: [tell] }];
+    const own = { kind: 'headroom.page', version: 1, title: 'Garden', summary: '', blocks };
+    const final = { file: '', message_to: [], actions: [{ ...tell, to: manager.id }], charts: [] };
+    f.database.write((tx) => {
+      tx.run("UPDATE managers SET page=? WHERE id='chief'", [JSON.stringify(own)]);
+      tx.run('INSERT INTO review_final_page VALUES(1,?)', [JSON.stringify(final)]);
+    });
+    const sends = [
+      ['own', '/api/managers/chief/buttons/tell/press', { press_id: 'own' }],
+      ['final', '/api/managers/chief/review-page/buttons/tell/press', { press_id: 'final' }],
+      [
+        'command',
+        '/api/messages/send',
+        {
+          target: { kind: 'manager', id: manager.id },
+          message: 'Go.',
+          message_id: 'command',
+          mode: 'steer',
+        },
+      ],
+    ] as const;
+    const still_waits: Record<string, number[]> = {};
+    for (const [id, url, payload] of sends) {
+      if (id === 'final')
+        f.database.write((tx) => {
+          tx.run("UPDATE agents SET conversation_id=NULL WHERE agent_key='manager_chief'");
+          tx.run(
+            "INSERT INTO agents(agent_key,conversation_id) VALUES(?,'core') ON CONFLICT(agent_key) DO UPDATE SET conversation_id='core'",
+            [manager.manager_agent_key],
+          );
+        });
+      const answer = await app.inject({ method: 'POST', url, payload });
+      expect(answer.statusCode, answer.body).toBe(200);
+      await vi.waitFor(() =>
+        expect(
+          f.store
+            .read_events_after('core', 0)
+            .some((row) => row.kind === 'prompt' && JSON.stringify(row).includes(`"${id}"`)),
+        ).toBe(true),
+      );
+      still_waits[id] = waits();
+    }
+    expect(still_waits).toEqual({
+      own: [older, newest],
+      final: [older, newest],
+      command: [older, newest],
+    });
   } finally {
+    await app?.close();
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });

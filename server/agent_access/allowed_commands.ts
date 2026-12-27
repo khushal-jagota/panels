@@ -77,6 +77,8 @@ export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
   ),
   'credential list',
   'credential request',
+  'schedule guide',
+  'schedule test',
   'schedule list',
   'schedule show',
   'schedule stop',

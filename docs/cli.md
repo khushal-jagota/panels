@@ -39,7 +39,7 @@ Use `panels machine models MACHINE_ID` to see the enabled models on that machine
 
 `panels agent list` names each conversation in the “agents working” count, even for Done Tickets and Tickets under settled Managers. It shows the Ticket, Manager, or Chief with its machine and current activity (`starting`, `working`, `waiting_for_you`, or `background`). Each row includes a background task count. The command lists each task and its age when known. Regular Staff cannot tell how long a task went without progress. Use `--json` for the response from `GET /api/navigation/view/working-agents`.
 
-**Review is one read.** `review` lists one row per [web Review card](review.md), in the [order of Review](review.md#the-order-that-the-boss-sets). The total includes skipped cards. Each row says why it waits. If the source is unreliable, the command reports that Review is unavailable.
+**Review is one read.** `review` lists one row for each [page of Review](review.md), so one for each person, in the [order of Review](review.md#the-order-that-the-boss-sets). The total includes skipped pages. Each row says why it waits. If the source is unreliable, the command reports that Review is unavailable.
 
 **A show is a header and parts.** The caller names the parts to expand. The Ticket header leads with its need, Stage, review plan, next review and active blockers. `manager show` gives the purpose, the recap, the count of Tickets by need, and the page's read and edit commands.
 
@@ -73,7 +73,9 @@ Each result names the conversation and event sequence. For example, read sequenc
 
 A Manager or The Boss can use `schedule create` with a note or the same JSON as `ticket create`. `schedule list` shows the last result and next run. `schedule show` gives the full definition. `schedule edit` changes future runs. When the workflow changes, supply fresh choices for existing reviews and review questions. `schedule stop` removes the [schedule](managers.md#schedules).
 
-Each agent can use `watch` for [scripts that watch services](watches.md). `watch guide` shows how to write one. `watch save`, `test` and `on` bring it on its timer. `watch show` reads its text, its memory and its last test.
+Use `panels schedule guide` for [scheduled scripts](watches.md). Save a check with `panels schedule create Idle --script idle.mjs --every 5`, run `panels schedule test Idle`, then use `panels schedule on Idle`. The existing `watch` commands work on the same scripts.
+
+Use `panels schedule list` for reminders, Worker starts, scripts and chart times. If names match, use `--kind` or the `--id` from `list --json`. Use `off` to pause, `on` to resume and `edit` to change the time. For a chart, give one daily time with `--at HH:MM`. Edit the source and its outputs in Measures.
 
 A Manager writes its own [package](managers.md#packages) with `package guide` and `package draft`. `package list`, `show` and `add` read and add the packages of other people. Only the User can publish, so no command does it.
 

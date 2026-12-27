@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync } from 'node:fs';
 import type { BackendHttpRuntime, BackendSnapshot } from '../../conversation/snapshot/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
@@ -17,11 +18,13 @@ import type {
 } from '../contracts.ts';
 import { MemoryAnswers } from './answers.ts';
 import { ask_agent } from './ask.ts';
-import { full_model_id, newest_of_family } from './models.ts';
+import { newest_of_family } from './models.ts';
 import type { MemoryTools } from './tools.ts';
 
 /** An agent can need some time to start. */
 const CHECK_LIMIT_SECONDS = 120;
+export const question_group = new AsyncLocalStorage<object>();
+const AGENT_LIMIT_SECONDS = 1800;
 
 export interface MemoryAgentsOptions {
   readonly backend_ids: readonly BackendInstanceId[];
@@ -39,20 +42,13 @@ export interface AgentWork {
   readonly text: string;
   /** The agent then has the tools in `tools.ts`: the commands of GBrain and its skills. */
   readonly uses_memory: boolean;
+  readonly use?: MemoryTools['use'];
   readonly signal: AbortSignal;
 }
 interface FoundModel {
   readonly option: MemoryAgentOption;
   readonly model_id: string | null;
-  readonly full_id: string | null;
 }
-
-/** The server has a setting for this agent, such as a key. */
-const has_own_settings = ({ manifest, host }: MachineAdapterHost['drivers'][number]): boolean =>
-  (manifest.launcher_environment_names ?? []).some(
-    (name) =>
-      name !== manifest.executable.override_environment_name && Boolean(host.environment[name]),
-  );
 
 /** Knows which agent gives each model, and answers GBrain. */
 export class MemoryAgents {
@@ -60,8 +56,10 @@ export class MemoryAgents {
   /** GBrain names only a model, so this holds the agent of each name that it got. */
   readonly #asked = new Map<string, { backend_key: string; model_id: string }>();
   #small_agent: string | null = null;
-  #answers: MemoryAnswers | null = null;
-  constructor(options: MemoryAgentsOptions) {
+  #answers: Promise<MemoryAnswers> | null = null;
+  constructor(options: MemoryAgentsOptions, limit: 4 | 12 = 4) {
+    this.#questions = new Questions(limit);
+    this.#filers = new Questions(limit - 1);
     this.#options = options;
   }
 
@@ -74,7 +72,7 @@ export class MemoryAgents {
     const found = await Promise.all(backend_ids.map((key) => this.#option(key)));
     const takes_one_question = ({ backend_key }: MemoryAgentOption) =>
       driver_of(backend_key)?.manifest.memory?.one_question_arguments ? 0 : 1;
-    // The page fills in the first agent, and such an agent answers GBrain directly.
+    // The page fills in the first agent, so keep the existing preference for one-question drivers.
     return found
       .flatMap((item) => (item === null ? [] : [item.option]))
       .sort((a, b) => takes_one_question(a) - takes_one_question(b));
@@ -105,8 +103,8 @@ export class MemoryAgents {
       ?.small_model_takes_facts;
     return {
       models: {
-        small: await this.#model(small, small.model_id),
-        middle: await this.#model(middle, middle_name),
+        small: this.#model(small, small.model_id),
+        middle: this.#model(middle, middle_name),
         small_model_takes_facts:
           takes_facts === true && small.model_id === small.option.newest_small_model,
       },
@@ -148,33 +146,56 @@ export class MemoryAgents {
     const { address, key } = await this.#open();
     return { address, key };
   }
+  readonly #questions: Questions;
+  // A filer can wait for GBrain to ask a question of its own.
+  readonly #filers: Questions;
+  run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
+    const start = () =>
+      this.#questions.run(work.signal, () =>
+        this.#run(choices, {
+          ...work,
+          signal: AbortSignal.any([work.signal, AbortSignal.timeout(AGENT_LIMIT_SECONDS * 1000)]),
+        }),
+      );
+    return work.uses_memory ? this.#filers.run(work.signal, start) : start();
+  }
   /** Starts one agent, waits for its last words and ends it. */
-  async run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
+  async #run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
     const newest = work.size === 'small' ? 'newest_small_model' : 'newest_middle_model';
     const found = await this.#find(choices[work.size], newest);
     if (!found?.model_id) throw new AgentAnswerRefused('failed', 'The model is not there');
     const { question_folder: folder } = this.#options;
     mkdirSync(folder, { recursive: true, mode: 0o700 });
-    const { tools_address: address, key: pass } = await this.#open();
-    return ask_agent(await this.#options.machine(), found.option.backend_key, {
-      model: found.model_id,
-      text: work.text,
-      folder,
-      signal: work.signal,
-      ...(work.uses_memory ? { tools: { address, pass } } : {}),
-    });
+    const host = await this.#options.machine();
+    const question = { model: found.model_id, text: work.text, folder, signal: work.signal };
+    if (!work.uses_memory) return ask_agent(host, found.option.backend_key, question);
+    const answers = await this.#open();
+    const session = answers.session(work.use ?? this.#options.tools.use);
+    try {
+      return await ask_agent(host, found.option.backend_key, {
+        ...question,
+        tools: { address: answers.tools_address, pass: session.pass },
+      });
+    } finally {
+      session.close();
+    }
   }
   async stop(): Promise<void> {
     const answers = this.#answers;
     this.#answers = null;
-    await answers?.stop();
+    await (await answers)?.stop();
   }
 
   async #open(): Promise<MemoryAnswers> {
     if (this.#answers === null) {
       const answers = new MemoryAnswers((question) => this.#ask(question), this.#options.tools);
-      await answers.start();
-      this.#answers = answers;
+      this.#answers = answers.start().then(
+        () => answers,
+        (error) => {
+          this.#answers = null;
+          throw error;
+        },
+      );
     }
     return this.#answers;
   }
@@ -206,32 +227,13 @@ export class MemoryAgents {
   ): Promise<FoundModel | null> {
     const found = choice === null ? null : await this.#option(choice.backend_key);
     if (found === null) return null;
-    const { option, snapshot } = found;
+    const { option } = found;
     const model_id = choice!.model_id ?? option[newest];
-    const model = snapshot.available_models.find((item) => item.model_id === model_id);
-    return { option, model_id, full_id: model ? full_model_id(model) : model_id };
+    return { option, model_id };
   }
-  async #model({ option, model_id, full_id }: FoundModel, name: string): Promise<AgentModel> {
-    const { backend_key } = option;
-    this.#asked.set(name, { backend_key, model_id: model_id! });
-    const one_question =
-      this.#options.driver_of(backend_key)?.manifest.memory?.one_question_arguments;
-    if (one_question === undefined) return { name, program: null };
-    const { drivers } = await this.#options.machine();
-    const driver = drivers.find(({ instance_id }) => instance_id === backend_key)!;
-    // GBrain could ask paid questions with the key itself, so it asks for the answer here.
-    if (has_own_settings(driver)) return { name, program: null };
-    const home = driver.manifest.home?.environment_name;
-    const home_path = home === undefined ? undefined : driver.host.environment[home];
-    return {
-      name,
-      program: {
-        driver_kind: driver.driver_kind,
-        model: full_id!,
-        argv: [driver.host.executable, ...one_question],
-        home: home !== undefined && home_path ? [home, home_path] : null,
-      },
-    };
+  #model({ option, model_id }: FoundModel, name: string): AgentModel {
+    this.#asked.set(name, { backend_key: option.backend_key, model_id: model_id! });
+    return { name };
   }
   async #ask(question: Omit<AgentQuestion, 'folder'>): Promise<AgentAnswer> {
     const { question_folder: folder } = this.#options;
@@ -240,10 +242,45 @@ export class MemoryAgents {
       model_id: question.model,
     };
     mkdirSync(folder, { recursive: true });
-    return ask_agent(await this.#options.machine(), backend_key, {
-      ...question,
-      model: model_id,
-      folder,
-    });
+    return this.#questions.run(question.signal, async () =>
+      ask_agent(await this.#options.machine(), backend_key, {
+        ...question,
+        model: model_id,
+        folder,
+      }),
+    );
+  }
+}
+
+class Questions {
+  readonly #limit: number;
+  constructor(limit: number) {
+    this.#limit = limit;
+  }
+  #active = 0;
+  readonly #waiting = new Map<object, Array<() => void>>();
+  async run(signal: AbortSignal, start: () => Promise<AgentAnswer>): Promise<AgentAnswer> {
+    signal.throwIfAborted();
+    if (this.#active < this.#limit) this.#active++;
+    else
+      await new Promise<void>((resolve) => {
+        const group = question_group.getStore() ?? this;
+        const queue = this.#waiting.get(group) ?? [];
+        queue.push(resolve);
+        this.#waiting.set(group, queue);
+      });
+    try {
+      signal.throwIfAborted();
+      return await start();
+    } finally {
+      const next = this.#waiting.entries().next().value;
+      if (!next) this.#active--;
+      else {
+        const [group, queue] = next;
+        this.#waiting.delete(group);
+        queue.shift()!();
+        if (queue.length) this.#waiting.set(group, queue);
+      }
+    }
   }
 }

@@ -1,29 +1,45 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { memory_backup } from '../../../memory/backup.ts';
 import { it } from 'vitest';
 import { memory_copy_fits, require_snapshot_space } from './snapshot_space.ts';
 
-it('charges the WAL and managed skills against the backup filesystem before stopping', async () => {
+it('charges the copy, the way back, the WAL and managed skills before stopping', async () => {
   const root = await mkdtemp(join(tmpdir(), 'snapshot-space-'));
   try {
     const database = join(root, 'planner.db'),
       backups = join(root, 'other-filesystem');
-    const measure = async (path: string) => {
-      assert.equal(path, backups);
-      return { bavail: 16n, bsize: 4096n };
-    };
-    await writeFile(database, 'db');
-    await require_snapshot_space(database, backups, { read_space: measure });
+    const free = { [backups]: 1n, [root]: 1n };
+    const measure = async (path: string) => ({ bavail: free[path]!, bsize: 1n });
+    const missing = (staged = false) =>
+      require_snapshot_space(database, backups, { read_space: measure, staged }).then(
+        () => 0,
+        (error: Error) =>
+          Number(/needs ([0-9.]+) GB more, so nothing changed/.exec(error.message)![1]),
+      );
+    // A file with a size and no content, so that the numbers are those of a real home.
+    await writeFile(database, '');
+    await truncate(database, 8e9);
+    await writeFile(database + '-wal', '');
+    await truncate(database + '-wal', 1e9);
+    // On one disk, the copy and the way back need 9 GB each, because the original stays.
+    free[backups] = free[root] = 10_000_000_000n;
+    assert.equal(await missing(), 8.1);
+    free[backups] = free[root] = 18_100_000_000n;
+    assert.equal(await missing(), 0);
+    // With the copy in place, only its log and the way back are left.
+    free[backups] = free[root] = 9_000_000_000n;
+    assert.equal(await missing(true), 1.1);
+    free[backups] = free[root] = 10_100_000_000n;
+    assert.equal(await missing(true), 0);
+    await rm(database + '-wal');
     await mkdir(join(root, 'skills'));
     await writeFile(join(root, 'skills/managed'), Buffer.alloc(32000));
-    await writeFile(database + '-wal', Buffer.alloc(32000));
-    await assert.rejects(
-      require_snapshot_space(database, backups, { read_space: measure }),
-      /cannot fit/,
-    );
+    await truncate(join(root, 'skills/managed'), 2e9);
+    free[backups] = free[root] = 18_100_000_000n;
+    assert.equal(await missing(), 2);
 
     // Risk: a new GBrain finds no room for its copy after the update, and the memory stays off.
     const app = join(root, 'app');

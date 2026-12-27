@@ -45,56 +45,54 @@ export function connection_waits(
   return waits;
 }
 
+/** The card that Review shows for a sign-in, and the other conversations that wait for the same one. */
+export interface ReviewSignIn {
+  readonly card_id: string;
+  readonly also_waiting: readonly string[];
+}
 export interface SignInRows {
-  /** The card that has the one row of its sign-in in Review, by conversation. */
-  readonly rows: ReadonlyMap<string, string>;
+  /** The sign-ins that Review shows for each conversation, oldest first. */
+  readonly rows: ReadonlyMap<string, readonly ReviewSignIn[]>;
   /** Every conversation that waits for a sign-in. */
   readonly waiting: ReadonlySet<string>;
 }
 export const NO_SIGN_IN_ROWS: SignInRows = { rows: new Map(), waiting: new Set() };
-/**
- * One missing sign-in is one row in Review. The oldest chat that Review can show has it, but a
- * chat shows one thing, so a chat with a question or with another row leaves it to the next one.
- */
-export function sign_in_rows(
-  sql: ReadSql,
-  has_open_question: (conversation_id: string) => boolean,
-): SignInRows {
+/** One missing sign-in is one card in Review, with the first chat that asked and that Review can show. */
+export function sign_in_rows(sql: ReadSql): SignInRows {
   if (!has_tables(sql)) return NO_SIGN_IN_ROWS;
   const cards = pending_sign_ins(sql);
   if (cards.length === 0) return NO_SIGN_IN_ROWS;
   const waiting = new Set(cards.map(({ conversation_id }) => conversation_id));
-  const waits = connection_waits(sql, waiting);
-  const free = new Set(
-    [...waiting].filter((id) => !waits.get(id)!.question && !has_open_question(id)),
-  );
   const groups = new Map<string, typeof cards>();
   for (const card of cards) {
-    if (!card.is_live || !free.has(card.conversation_id)) continue;
+    if (!card.is_live) continue;
     const key = JSON.stringify([card.service, card.known_account_id]);
     groups.set(key, [...(groups.get(key) ?? []), card]);
   }
-  const rows = new Map<string, string>();
-  // A sign-in that few chats wait for goes first, so that a larger group does not take its chat.
-  for (const group of [...groups.values()].sort((a, b) => a.length - b.length)) {
-    const holder = group.find(({ conversation_id }) => !rows.has(conversation_id));
-    if (holder) rows.set(holder.conversation_id, holder.card_id);
-  }
+  const rows = new Map<string, ReviewSignIn[]>();
+  for (const [{ card_id, conversation_id }, ...others] of groups.values())
+    rows.set(conversation_id, [
+      ...(rows.get(conversation_id) ?? []),
+      { card_id, also_waiting: others.map((other) => other.conversation_id) },
+    ]);
   return { rows, waiting };
 }
 export type WaitingAsk = { readonly created_at: number } & (
   { readonly request: CredentialRequestRowBody } | { readonly card: ConnectionCardRowBody }
 );
-/** The one that a list shows for this chat. `sign_in_row` is the card that has a row in Review. */
-export function first_waiting(
+/**
+ * What waits in this chat. The first one is what a list with room for one shows. `sign_in_row` is
+ * the sign-in that such a list shows of this chat.
+ */
+export function waiting_asks(
   sql: ReadSql,
   conversation_id: string,
   sign_in_row: string | null = null,
-): WaitingAsk | null {
-  if (!has_tables(sql)) return null;
+): readonly WaitingAsk[] {
+  if (!has_tables(sql)) return [];
   const requests = sql
     .all<{ body: string; created_at: number }>(
-      "SELECT body,created_at FROM connection_key_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,rowid LIMIT 1",
+      "SELECT body,created_at FROM connection_key_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,rowid",
       [conversation_id],
     )
     .map(({ body, created_at }) => ({
@@ -113,7 +111,7 @@ export function first_waiting(
     return Number(['cloud_setup', 'command', 'subagent_ask'].includes(ask.card.card.type));
   };
   const asks: WaitingAsk[] = [...requests, ...cards];
-  return asks.sort((a, b) => goes_last(a) - goes_last(b) || a.created_at - b.created_at)[0] ?? null;
+  return asks.sort((a, b) => goes_last(a) - goes_last(b) || a.created_at - b.created_at);
 }
 /** An action that waits for a person. It alerts like the permission ask of an agent program. */
 export function has_connection_permission_ask(sql: ReadSql, conversation_id: string): boolean {

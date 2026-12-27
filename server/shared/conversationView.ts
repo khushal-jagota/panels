@@ -730,6 +730,8 @@ export interface ConversationViewStatus {
   turn_running: boolean | null;
   stopped_without_ending: boolean;
   background_tasks: Array<ViewBackgroundTask>;
+  /** The home watches the checks of a pull request for this agent. An older home omits it. */
+  waiting_for_checks?: boolean;
   pending_permission: ViewRequestIdentity | null;
   pending_user_input: ViewRequestIdentity | null;
   plan: ViewBodyReference | null;

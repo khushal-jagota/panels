@@ -44,6 +44,8 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var proposalFieldLabel: String?
     var readConversationID: String?
     var readThroughSequence: Int?
+    /// An individual message finished out of order. On replies the mark waits for acceptance.
+    var finishedSequence: Int?
     var askAnswer: AskAnswer?
     var answerDraftUpdatedAt: Date?
     var reviewAskWaitingSince: Double?

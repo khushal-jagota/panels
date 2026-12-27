@@ -17,7 +17,7 @@ const SITE = "https://regularstaff.com/docs/";
 export const sitemap = (/** @type {Page[]} */ pages) => `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${[
-  ...["/", "/packages", "/privacy"].map((path) => new URL(path, SITE).href),
+  ...["/", "/packages", "/review", "/privacy"].map((path) => new URL(path, SITE).href),
   ...pages.map((page) => new URL(page.address, SITE).href),
 ].map((address) => `<url><loc>${address}</loc></url>`).join("\n")}
 </urlset>

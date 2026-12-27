@@ -14,7 +14,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - How the work gets good (https://regularstaff.com/docs/how-the-work-gets-good): Its own steps for each kind of work, a check by somebody who did not do it, and back until it is right.
 - How Regular Staff becomes more autonomous without you losing control (https://regularstaff.com/docs/how-regular-staff-becomes-more-autonomous-without-you-losing-control): They need you less over time, and you choose what you see and what waits for you.
 - Example workflows (https://regularstaff.com/docs/example-workflows): Email, marketing, and the problems of your users. What you say, what your staff does, and what comes to you.
-- Install it (https://regularstaff.com/docs/install-it): Download the app, press Set up, and say what you want done. It takes about a minute.
+- Install it (https://regularstaff.com/docs/install-it): Download the app, press Set up, and say what you want done.
 - Your first piece of work (https://regularstaff.com/docs/your-first-piece-of-work): Say what you want done, and answer what comes back.
 - How work moves (https://regularstaff.com/docs/how-work-moves): The path of one job, from your message to Done, and the moments when it comes to you.
 - Tickets (https://regularstaff.com/docs/tickets): One job, written down, with what you asked and what was decided.
@@ -117,7 +117,7 @@ What Regular Staff is has the whole idea on one page.
 
 ## Begin
 
-Download the app, press **Set up**, and say what you want done. That takes about a minute, and your agents start working. Install it
+Download the app, press **Set up**, and say what you want done. Your agents start working. Install it
 
 If you want an idea for the first job, see Your first piece of work.
 
@@ -889,7 +889,7 @@ Download the app, press **Set up**, and say what you want done. Your agents star
 
 [Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
 
-The app installs everything itself, in about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
+The app downloads about 150 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
 
 It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. The file is called Panels.
 
@@ -906,7 +906,7 @@ You can also give a single task its own computer in the cloud. Does my computer 
 
 Rent a Linux server from any company that you like. Choose **My server + this Mac**, and give the app the server's address and password. The app does the rest, and links the server to your Mac with [Tailscale](https://tailscale.com), a free app. You confirm that in your browser, and your agents work day and night.
 
-Choose a new server with Ubuntu 24.04 or Debian 13, an Intel or AMD processor, and at least 2 GB of memory and 9 GB of free disk. If your Mac already has an SSH key for it, leave the password empty.
+Choose a new server with a current Linux, for example Ubuntu 24.04 or Debian 13, an Intel or AMD processor, and at least 2 GB of memory and 5 GB of free disk. If your Mac already has an SSH key for it, leave the password empty.
 
 ## In the cloud, without a Mac
 
@@ -2706,7 +2706,7 @@ Tailscale links them, with the same account on both. If your home is a Mac, turn
 
 **A Linux server.** One command links it. This also works for a Mac.
 
-1. Have Ubuntu 24.04 or Debian 13 on an Intel or AMD processor, with Python 3.11.8 or newer, `curl` and Node 22 (22.18.0 or newer). A Mac needs a newer Python than its own, and no Node.
+1. Have a current Linux, for example Ubuntu 24.04, Debian 13 or Fedora 44, on an Intel or AMD processor, with Python 3.11.8 or newer, `curl` and Node 22 (22.18.0 or newer). A Mac needs a newer Python than its own, and no Node.
 2. On the new machine, sign in to Tailscale with the same account as the home.
 3. On the home, open Settings, Machines, choose **Add a machine**, and give it a name.
 4. On the new machine, run the command that you get, in the account that will run the agents. Do not use `sudo`. Paste the credential when it asks. The credential is shown only once.
@@ -2818,7 +2818,11 @@ The agent sets a schedule. A schedule can run one time, every day or on the week
 
 A new Worker starts the job. In the example, a new Worker looks for broken links each Monday at 9.
 
-Sometimes there is a check to make first: "On Fridays, if there are new bug reports, start on the worst one." For this, the schedule can send the Manager or The Boss a note instead. It reads the note, checks, and decides what to do. The app calls this a **Manager wake**.
+A reminder can wake the Manager with a note. For a job that depends on what happened, ask for a check first.
+
+> On Fridays, if there are new bug reports, start work on the worst one.
+
+A script can read the reports and ask a small AI which needs attention. If there are no new reports, the Manager stays asleep.
 
 ## Each run starts from what you asked
 
@@ -2832,15 +2836,19 @@ If the result is not what you meant, tell the agent that set the schedule. It ca
 
 ## See your schedules
 
-Agents can set schedules too, and you see all of them in Settings, Schedules. Each one shows when it runs next and how the last run went.
+Open **Settings**, then **Schedules**. Under each Manager or The Boss you see notes, Worker starts, scripts and chart updates. Each shows when it runs and how the last run went. Open **Details** for more information, such as why a check failed.
 
-To change or stop a schedule, or to see the whole saved job, tell the Manager or The Boss that set it. The page itself only shows them.
+Use the switch to pause future runs. The last result stays visible. Only you can turn it back on. **Edit** changes the time in the saved time zone or the minutes between checks. A time change leaves the switch as it was.
+
+For a one-time reminder or Worker start, **Edit** also changes the date. If the time passed while the switch was off, set a new date and time before you turn it on. Otherwise, the run is skipped.
+
+For a different job or different weekdays, tell the Manager or The Boss that set it. Edit chart sources in Measures.
 
 ## Let it go on without you
 
 In the example, the Worker fixes the broken links and shows you the changes in Review. When you trust the work, tell the Manager: "Check the link fixes yourself, and tell me only if something is strange." Then the job runs each Monday, and you do nothing.
 
-A new run needs the last one to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
+A direct Worker start needs the last Worker to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
 
 ## When you do not know the time
 
@@ -2855,7 +2863,7 @@ Run your agents in the cloud, and each schedule starts on time, day and night. O
 - **Time zone.** Each schedule follows the clock of one time zone, also when the clocks change for summer. Say yours if you travel.
 - **Every month.** Ask for a weekly note, and let the Manager check the date. A schedule itself repeats by day or by weekday, and not by month.
 - **A failed run.** The Manager or The Boss that set the schedule gets a notice with the reason. Settings shows the reason too.
-- **One-time schedules.** After it runs, it leaves the list.
+- **One-time schedules.** After a successful reminder or Worker start, the schedule leaves the list. A script that finishes shows **Done**. After three failed attempts, a one-time check stops. Its agent gets a notice. To try again, use **Edit** to set a new date and time, then turn the switch on.
 
 ---
 
@@ -2879,9 +2887,9 @@ A script can watch the accounts that you connected in Connections. Some other th
 - **A mail from the bank.** "When the bank writes that a payment failed, tell me at once."
 - **A bad review of your shop.** "When a review has fewer than three stars, draft an answer for me."
 
-## It looks without AI
+## When a check uses AI
 
-The script looks at your mail every few minutes. The look itself uses no AI, so a day without news costs you no tokens.
+The script checks your mail every few minutes. It can skip messages it has already seen. A check that makes no model call uses no tokens.
 
 Sometimes a new mail needs judgment. Then the script asks a small, quick AI one question: "Does this mail report a fault in the app?" This uses few tokens. The small AI is always Claude, with your Claude sign-in.
 
@@ -2897,17 +2905,22 @@ A script can also wake the Manager each time and start nothing itself. This is g
 
 ## See what your scripts do
 
-In Regular Staff on your computer, open **Settings**, then **Schedules**. Each script has the tag **Script** and stands under its Manager or The Boss. You see which account it watches, how often it looks, when it last looked, and when it last started or woke someone.
+Open **Settings**, then **Schedules**. Each script has the tag **Script** and stands under its Manager or The Boss. You see when it checks and what happened last.
 
-- **Change it.** Tell the agent that saved it: "Watch for questions about prices too."
+If the last check used a model and its cost is known, the row shows the estimated price. Open **Details** to see the model, the account and how many calls the check made. A check can use tokens even if it finds nothing new. The price excludes work that the check starts.
+
+- **Change the time.** Select **Edit** to change the time or the minutes between checks. For a one-time check, you can also change the date.
+- **Change the check.** Tell the agent that saved it: "Watch for questions about prices too."
 - **Stop it.** Turn off its switch. Only you can turn it on again.
 - **Delete it.** Turn it off, then press **Delete…**.
 
 If a script stops working, for example because your mail is signed out, its agent is told, and **Schedules** shows the reason.
 
-## Script or schedule?
+## Choose when it checks
 
-Use a script when you do not know when something will happen. Use a schedule when you know the time, such as a summary each Friday.
+A script is part of a schedule. It can run at a set time or every few minutes. It can stop after one finding, such as the end of a release.
+
+A Manager can also check its own Workers. For example, it can look for a Worker that has waited an hour and missed a reply. The script can send the evidence to the Manager once and stay quiet until something changes.
 
 Scripts run where your Regular Staff lives, on your Mac or in the cloud. Does my computer have to stay on? shows how they can look day and night. After a time when it was off, each script looks when it is back, and goes on from where it stopped.
 
@@ -3154,53 +3167,36 @@ Open **Settings**, then Connections. For each account you choose what your agent
 
 ## On the computer
 
-Your agents get on with the job here too, with the files and programs of the computer that they work on. Pick how:
+Your agents get on with the job here too, with the files and programs of the computer that they work on. Choose how, for each agent program, such as Claude Code or Codex:
 
-| You choose | What happens |
-| --- | --- |
-| **They go ahead** | Claude Code and Codex start this way, with full access to the computer. You are asked about a plan, a design or a result, and not about each command. |
-| **They ask first** | [Claude Code asks you](#make-claude-code-ask) before it changes a file or runs most commands. |
-| **They go ahead, except where you say** | [A rule](#set-a-rule-for-one-command) keeps single commands for you, in Claude Code and in Codex. |
+1. Open **Settings**, then **Managers and staff**.
+2. Under **Agent programs**, find the program and choose its mode.
+
+The modes have the names that the program itself gives them. Each one says in a line when it asks you.
+
+| Program | It asks you | It checks itself | It goes ahead |
+| --- | --- | --- | --- |
+| **Claude Code** | **Manual**, or **Accept edits**, which changes files by itself | **Auto** | **Bypass permissions** |
+| **Codex** | **Ask for approval** | **Approve for me** | **Full access** |
+
+Claude Code and Codex start in the mode that goes ahead, so you are asked about a plan, a design or a result, and not about each command. In another mode, the question waits for you in Review, and the work goes on after your answer.
+
+When a program asks you first, this goes with it:
+
+- A new or changed command asks once.
+- A change to the settings of an agent program asks.
+- A page has the access of the agent that wrote it.
+- The answers of a page show before they go to the agent.
+
+**Dangerous mode** is a switch of its own, on the same screen. When it is on, Regular Staff says yes to these questions for you. It is off at the start. **Dangerous mode for connections** is separate, and Connections says what it does.
 
 You also choose [what is there for them to use](#choose-what-an-agent-can-reach).
 
-## Make Claude Code ask
-
-One line in Claude Code's own settings makes it ask you before it changes a file or runs most commands. The question waits for you in Review. Simple steps, such as listing files, need no question.
-
-1. On the computer where your agents work, open the file `~/.claude/settings.json`. If it is not there, make it.
-2. Put this in it. If the file has settings already, add these to them.
-
-   ```json
-   {
-     "permissions": {
-       "disableBypassPermissionsMode": "disable",
-       "allow": [
-         "Bash(panels ticket show *)",
-         "Bash(panels ticket propose *)",
-         "Bash(panels recap *)",
-         "Bash(panels send-message *)",
-         "Bash(panels file get *)"
-       ]
-     }
-   }
-   ```
-
-3. Save the file, and start a new conversation with the agent.
-
-The first line inside `permissions` makes Claude Code ask. With the lines under `allow`, agents can read their job and report without a question. This choice is for Claude Code. In Codex, a rule keeps single commands for you: see the next part.
-
-This helps you to set it up well:
-
-- **Fewer questions.** The work waits for each answer. If a command that you trust asks too often, add a line for it under `allow`, such as `"Bash(npm test *)"`. Put a comma between the lines.
-- **More than one computer.** The file counts for the computer that it is on, also when you use Claude Code there yourself. If your agents work on more machines, add the lines on each one.
-- **Dangerous mode.** Leave it off in Settings, as it is at the start. When it is on, it answers these questions for you.
-
 ## Set a rule for one command
 
-You can also leave the rest as it is, and choose single commands. A rule covers the command as you write it.
+You can also leave the mode as it is, and choose single commands. A rule covers the command as you write it, on the computer that has the file.
 
-**In Claude Code**, use the same file. With this, it asks before it pushes code, and it cannot run the command that publishes a package:
+**In Claude Code**, put it in the file `~/.claude/settings.json`. With this, it asks before it pushes code, and it cannot run the command that publishes a package:
 
 ```json
 {
@@ -3229,7 +3225,7 @@ An agent works with the files, sign-ins and tools of the computer that it is on.
 
 ## How this fits with your reviews
 
-The Stages of a piece of work decide when it comes to you. The choices on this page decide what an agent can open and what it asks on the way. Some other agents ask first, as they come. If you want them to go ahead too, turn on **Dangerous mode** in Settings.
+The Stages of a piece of work decide when it comes to you. The choices on this page decide what an agent can open and what it asks on the way.
 
 For where your work goes and who can see it, read Privacy and security.
 
@@ -4641,19 +4637,22 @@ Address: https://regularstaff.com/docs/what-is-new
 
 What you can do now, with the newest first.
 
-## 26 December 2026
+## 27 December 2026
 
 ### Your accounts, your computers
 
 - **Connect an account once, and every agent has it.** Your mail, your calendar, your shop, your code on GitHub: more than 1,700 services. You choose what asks you first. See Connections.
+- **Choose how each agent program works.** Claude Code and Codex go ahead by themselves. You can also let them check themselves, or ask you first. See Permissions.
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". See Cloud computers.
 - **Use two accounts of the same AI side by side,** such as two of Claude or two of Codex. You choose which one does the work. See Several accounts.
+- **Put your staff on more kinds of Linux.** A current Ubuntu, Debian or Fedora works. See More machines.
 - **Work goes on when your main computer is off.** The agents on your other machines can still use your connected accounts. See More machines.
 
 ### Your staff does more by itself
 
 - **It learns what you like.** What you liked in one piece of work reaches the next Worker. See Self-improving staff.
 - **It notices when something happens.** A small script watches your mail or your shop, uses no tokens to look, and starts the work. See Scripts that watch for you.
+- **Pause a schedule with a switch.** Each one has its own in Settings, and **Edit** changes the time. See Schedules.
 - **Another agent can check the work.** Let Codex review what Claude made. See Reviewers.
 - **A failed test gets repaired.** The Worker repairs it, and the test runs again. See Tests that run and get repaired.
 - **One Worker can change several repositories.** See One job across several repositories.
@@ -4666,6 +4665,10 @@ What you can do now, with the newest first.
 - **Keep it on your phone.** The browser version fits a phone, opens full screen from the Home Screen, and tells you when something needs you. See Android phone.
 - **Speak your messages.** Say it out loud, and it stands in the message box as text. See Speak your messages.
 - **Choose the look of your staff,** and how much color you see. You can also order real stickers of them. See The look of your staff.
+
+### After this update
+
+**If your code is on GitHub**, connect it one time. Open **Settings**, then **Connections**, and press **Connect** at GitHub, or **Sign in again** if GitHub is there already. Then every agent on every computer can open your code and push to it.
 
 ## 23 December 2026
 

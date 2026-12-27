@@ -4,12 +4,12 @@ A release is built and checked once as sealed packages for Linux and Apple Silic
 
 ## Publication
 
-A release pull request into `main` builds and checks the packages. The release Ticket [selects extra checks](../scripts/release-prep/README.md#choose-checks-for-the-release-pull-request) from the risks since the last release, and the pull request states that choice even when none apply. A change to installs, updates, packages or stored data selects the installed upgrade on each affected platform. A failed or skipped selection blocks publication.
+A release pull request into `main` builds and checks the packages. The [check list](../scripts/release-prep/README.md#choose-checks-for-the-release-pull-request) starts with suggestions from the files changed since the last release. Review and correct them before opening the pull request. The final selection is explicit even when no extra checks apply. A change to installs, updates, packages or stored data selects the installed upgrade on each affected platform. A failed or skipped selection blocks publication.
 
 ```text
-staging PR → server and web suites
+staging PR → server, web and browser suites
 staging push → server, web and browser suites + production startup
-PR into main → native builds and startup checks + selected checks
+PR into main → staging upgrade report + native builds and startup checks + selected checks
 merged main → match the checked record → sign and check Mac package → publish
 ```
 
@@ -17,7 +17,23 @@ During a burst of staging merges, each workflow finishes its active run and keep
 
 A retry keeps the successful jobs in the same run. Each package check records the IDs and SHA-256 hashes of the ZIPs it read. The final receipt matches them to successful builds and records the attempt for each job. A replacement package needs fresh results from its consumers. The [retry procedure](../scripts/release-prep/README.md#retry-an-interrupted-release-check) keeps the two platforms independent.
 
+The daily upgrade test reads [pinned release history](../server/environments/updates/installer/testing/release_history.txt). A new release cannot change that input for open pull requests. Staging pushes and scheduled server checks include the latest releases. Before publication, a separate job tests staging with the proposed release added. Its report does not affect qualification.
+
+Before merge, [release prep](../scripts/release-prep/README.md#check-the-selected-release) compares the selected tree with the pull request and test merge. The same receipt check runs before approval, immediately before merge and on main. The publisher verifies the uploaded package and evidence hashes while the release is still a draft.
+
 The publisher also checks the committed [iOS review](ios-compatibility.md). GitHub Releases keeps the archives, manifest and evidence permanently. The desktop release stays GitHub's latest release. Machine compatibility checks use [retained baseline archives](../ops/machine-release-baselines.md).
+
+## Daily checks
+
+On staging pull requests, the merged-tree job checks types and approval for test limits. The server and web jobs still count cases before and after the tests. The required web result waits for both the web tests and Chromium. Each passing suite records its inputs for two days.
+
+After a merge, the job summary links to the passing run if the latest pull request run from this repository passed with the same tree, parents, runner image, Node and npm. The server also requires the same released database history and machine protocol baseline. Missing or different evidence runs the suite. Production startup runs independently.
+
+[Check selection](../scripts/check-scope.mjs) compares the test merge with its base. Documentation, site files, tests and a few independent app changes can run smaller suites. Server imports, repeated message delivery, site generation, types, test limits and early counts still run. The job summary names the selected scope. Deletions, renames, shared changes and unknown inputs get all checks. A push without matching evidence also runs everything.
+
+For all three suites on the same pull request revision, open **TypeScript backend checkpoint** in Actions and choose **Re-run all jobs**, or run `gh run rerun RUN_ID`. On a retry, each restarted suite runs in full. Retrying failed jobs alone restarts only those jobs and their dependents.
+
+Nightly checks run the server on both supported test runtimes, the web and browser suites, and the native Linux and Mac checks. GitHub reads schedules from the default branch. The native jobs use one staging commit. A successful scheduled run for the same staging and main commits covers both platforms until its record expires in 30 days. Manual checks always run.
 
 ## What a release is
 
@@ -60,7 +76,13 @@ A home from before the rename of the repository has the old name in its service 
 
 **Getting ready.** When clients read update status, the server checks GitHub at most once every 15 minutes without a token, or once a minute with one. If GitHub does not answer or says to come later, for example at its hourly limit, the home keeps its last result and an offer that it already found. It says that it cannot check only after three hours of such failures. The time starts at the first one, and a restart starts it again. A refusal that will not pass, such as a wrong token, and a release that fails a check show at once. It takes the newest [trusted release](#which-release-is-trusted) that has a package for its system. It does not need the original Actions artifacts or run records. For a release it is not running, it streams the archive to disk, checks its fingerprint against the receipt once, and unpacks it beside the live app on the same disk. It checks that the unpacked release names itself as the receipt does and that the host meets the release's runtime contract, and keeps the matching Mac runtime. A release accepts a database at its own schema revision or at an earlier revision on its own step chain (the Python baseline's last revision, or an earlier TypeScript schema step). An older revision, or an unknown, ahead, or divergent one, is refused, and a backup does not change that. Only then does the card show **Update available**. After a failed release check, the screen shows that it could not check for updates. Discovery retries on its next pass. Only one waiting release is kept. A press on Update during a check keeps the files of that release.
 
-**The press.** The press stops new sends, stops the home, and hands over to an independent installer, a separate systemd unit on Linux or a LaunchAgent on a Mac. It runs from the previous release. It starts the new release, waits for it to be healthy and for the home's own machine to connect, and then reopens writes.
+**The press.** While the home prepares the rollback copy, it keeps accepting messages and the sidebar shows “Updating…”. The home then stops new sends and gives pending sends up to 30 seconds to finish. The home hands over to an independent installer, a separate systemd unit on Linux or a LaunchAgent on a Mac. It runs from the previous release. It starts the new release, waits for it to be healthy and for the home's own machine to connect, and then reopens writes.
+
+**Database changes.** The home can make an online copy when it offers a release. It releases that reader while the offer waits so the WAL can be recycled. At the press it holds a read transaction and refreshes a stale copy while still serving. The installer opens its own reader before stopping the service and keeps the connection open through capture. This preserves the WAL across the last server close.
+
+The installer checkpoints the stopped database and lets SQLite apply the WAL to the staged copy. It compares committed frame counts and copies page one because online backup changes the header. It can reuse the same database file if the WAL generation still matches or the main file is unchanged. After a complete checkpoint SQLite can start a fresh log even with a reader. If the main file changed, the home refreshes the copy before shutdown when the log has restarted or is fully checkpointed. Under the write lock the installer checks that the database identity and log generation still match those from before its checkpoint. A gap during the stop discards the temporary copy and restarts the previous release. Press Update again to retry. The [rollback copy](backups.md#the-update-snapshot) reaches disk before the new release runs its schema steps. Each step retains its own foreign key and integrity checks.
+
+The previous release makes and restores the copy. The first update into a release with this change still uses the older snapshot procedure. Both formats work for interrupted recovery in the new release. The faster procedure starts with the next update that needs a snapshot.
 
 **Service files.** One description in the code says how the operating system starts and stops the home. While the home is stopped, the new release writes its own version over the installed files. It keeps the environment of each file, which holds the ports, paths and keys of that home. It does not touch systemd drop-in files. The old files are saved first, and they come back if the new home does not start. A machine update does the same for the service of its machine. The previous release runs the installer, so a change to this process works from the update after it.
 
@@ -72,7 +94,7 @@ A first install on a Mac home follows the [Mac procedure](../ops/mac-home/instal
 
 ## What can be undone
 
-- **Before the stop.** A refusal or a failed snapshot leaves the running app unchanged.
+- **Before the stop.** A refusal or a failed snapshot leaves the running app unchanged. The home also checks the free space at the press, and the installer checks it again before the stop. An update that changes the database needs free space of about twice the size of the database: once for its copy and once for the way back, which keeps the original. For a database of 8 GB that is about 17 GB, with the log and the managed files. If the room is too small, the update says how much is missing and changes nothing. The check cannot know how much the new release's own steps add to the database.
 - **During the trial.** A failed release is rolled back to the previous one. An update that changes the database takes a [snapshot](backups.md) first and restores it. Its checks cover the changed tables, so damage elsewhere can go unseen until the next full backup.
 - **After success.** The database is never restored automatically. A previous app refuses a database at a different revision. To go back after a schema step, restore that update's backup while the service is stopped. **Data written after the step is lost.**
 

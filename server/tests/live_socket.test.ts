@@ -1,3 +1,4 @@
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { HomeCatalogRelay } from '../executor/catalog_relay.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { BackendPickerResources } from '../conversation/snapshot/resource_versions.ts';
@@ -339,7 +340,11 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   });
   const key = parse_backend_instance_id('letta');
   const runtime = create_backend_runtime({ database: cards, config, now: () => new Date() });
-  const resources = new BackendPickerResources({ ...runtime, backend_ids: [key] });
+  const resources = new BackendPickerResources({
+    ...runtime,
+    backend_ids: [key],
+    machine_catalog: () => relay,
+  });
   const saved = () =>
     cards.read((sql) =>
       resources.capture(sql, {} as FastifyRequest, '/api/conversation/backends')!,
@@ -373,10 +378,18 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
       withdraw_waiting: vi.fn(),
     },
   );
-  await relay.snapshot(key, { account_id: key });
+  const reading = relay.snapshot(key, { account_id: key });
+  const pending = saved();
+  await reading;
   const good = saved();
+  expect(pending.revision).not.toBe(good.revision);
   const body = async (resource: typeof good) =>
     JSON.parse(JSON.stringify(await resource.read())).backends[0];
+  expect((await body(pending)).readiness).toMatchObject({
+    selectable: false,
+    reason: 'Loading models…',
+    models: { loading: true },
+  });
   const initial = await body(good);
   expect(initial.readiness).toMatchObject({
     selectable: true,
@@ -385,7 +398,11 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   });
   expect(initial.readiness.models.last_good_at).toBeTruthy();
   observing = true;
-  await relay.snapshot(key, { account_id: key, refresh: true });
+  const refreshing = relay.snapshot(key, { account_id: key, refresh: true });
+  const visible = await body(saved());
+  expect(visible.available_models).toEqual(initial.available_models);
+  expect(visible.readiness).toEqual(initial.readiness);
+  await refreshing;
   expect(await client.next(3)).toMatchObject({ seq: 4, sub: null, kind: 'change' });
   observing = false;
   const updated = saved();
@@ -398,6 +415,41 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
     last_good_at: initial.readiness.models.last_good_at,
   });
   expect(wait_result).toHaveBeenCalledTimes(2);
+
+  // A background read must leave the usable list and its last failure visible.
+  const advertise = (drivers: string[]) =>
+    cards.write((tx) => {
+      seed_machine_lease(tx, HOME_MACHINE_ID);
+      tx.run(
+        "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.driver_kinds',json(?)) WHERE machine_id=?",
+        [JSON.stringify(drivers), HOME_MACHINE_ID],
+      );
+    });
+  advertise(['letta']);
+  const held = Promise.withResolvers<null>();
+  wait_result.mockReturnValueOnce(held.promise);
+  relay.connected();
+  await vi.waitFor(() => expect(wait_result).toHaveBeenCalledTimes(3));
+  expect(relay.reading(key, key)).toBe(true);
+  const during = await body(saved());
+  expect(during.available_models).toEqual(initial.available_models);
+  expect(during.readiness).toEqual(stale.readiness);
+  expect(during.refresh_failure).toEqual(stale.refresh_failure);
+
+  // With the first program blocked, Refresh must reach the fourth immediately.
+  advertise(['codex', 'claude', 'opencode', 'letta']);
+  const slow = Promise.withResolvers<null>();
+  wait_result.mockReturnValueOnce(slow.promise);
+  relay.connected();
+  held.resolve(null);
+  await vi.waitFor(() => expect(wait_result).toHaveBeenCalledTimes(4));
+  const first = parse_backend_instance_id('codex');
+  await relay.snapshot(key, { account_id: key, refresh: true });
+  expect(relay.reading(first, first)).toBe(true);
+  expect(wait_result).toHaveBeenCalledTimes(5);
+  slow.resolve(null);
+  // Only the two programs in between still need a read.
+  await vi.waitFor(() => expect(wait_result).toHaveBeenCalledTimes(7));
   await relay.stop({ deadline: performance.now() / 1000 + 5 });
 
   client.socket.close();

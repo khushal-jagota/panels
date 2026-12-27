@@ -32,6 +32,10 @@ export const INSTALLED_NAMES = {
   mac_joined_machine_job: { newest: 'com.panels.executor.typescript', earlier: [] },
   /** The bundle identifier of the desktop app. Login Items shows the name of this app. */
   mac_app_identifier: { newest: 'com.khushaljagota.panels.desktop', earlier: [] },
+  /** The package, executable, icon, desktop entry and AppArmor profile share this name. */
+  linux_app: { newest: 'regular-staff', earlier: [] },
+  linux_app_title: { newest: 'Regular Staff', earlier: [] },
+  linux_app_launcher: { newest: 'start', earlier: [] },
   /** Below `XDG_DATA_HOME`, or `.local/share`. */
   linux_joined_machine_folder: { newest: 'panels/executor-typescript', earlier: [] },
   linux_joined_machine_service: { newest: 'panels-executor-typescript.service', earlier: [] },
@@ -54,6 +58,10 @@ export const INSTALLED_NAMES = {
   home_removed_suffix: { newest: '.removed', earlier: [] },
   /** In the home's folder, from the start of its removal. */
   home_removal_list: { newest: 'home-removal.json', earlier: [] },
+  /** In the data folder of the app, until its first address. */
+  app_no_address_yet_file: { newest: 'no-address-yet.json', earlier: [] },
+  /** In the memory's folder of the home. An update writes it, and a later version reads it. */
+  memory_packed_programs_folder: { newest: 'packed-programs', earlier: [] },
   // In the temporary folder of the system.
   app_temporary_folder_prefix: { newest: 'panels-this-mac-', earlier: [] },
   command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },

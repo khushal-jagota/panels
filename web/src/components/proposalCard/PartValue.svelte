@@ -5,14 +5,16 @@
   import { pictureLimitStyle } from "../../lib/pictureSize";
   import { FRAME_SEAL } from "../../lib/proposalCard/frame";
   import { itemRows, numberText, tableForm, type CardValue, type CardValues, type FileValue, type ImageValue, type ProposalPart } from "../../lib/proposalCard/layout";
+  import type { PartPath } from "../../lib/proposalCard/partEdit";
   import PictureStrip from "../PictureStrip.svelte";
   import TextWithPictures from "../TextWithPictures.svelte";
   import CardPart from "./CardPart.svelte";
   import { cardContext, editMarks } from "./context";
+  import PartEdit from "./PartEdit.svelte";
   import PartValue from "./PartValue.svelte";
   import SealedFrame from "./SealedFrame.svelte";
 
-  let { part, value, as = "" }: { part: ProposalPart; value: CardValue; as?: string } = $props();
+  let { part, value, as = "", path = [part.id] }: { part: ProposalPart; value: CardValue; as?: string; path?: PartPath } = $props();
   const card = cardContext();
   const text = $derived(String(value));
   const images = $derived(value as readonly ImageValue[]);
@@ -41,7 +43,7 @@
   }
 
   let frame = $state<SealedFrame>();
-  export function openFull(): void { frame?.openFull(); }
+  export function openPage(event: MouseEvent): void { frame?.openPage(event); }
 </script>
 
 {#snippet dots(count: number)}
@@ -50,31 +52,38 @@
   {/if}
 {/snippet}
 
+{#snippet cellWords(cell: string, row: number, column: number, copy: string)}
+  {#if card.edit && part.kind === "table"}<PartEdit edit={card.edit} path={[...path, row, column]} value={cell} label={`${part.columns[column]}, row ${row + 1}`} markdown {copy} />
+  {:else}{@html inline(cell || (copy ? "–" : ""))}{/if}
+{/snippet}
+
 {#if part.kind === "text" || part.kind === "anything"}
   <div class="sp-text">
-    {#if card.still}{@html renderMarkdownToElement(text).outerHTML}{:else}<TextWithPictures {text} />{/if}
+    {#if card.still}{@html renderMarkdownToElement(text).outerHTML}
+    {:else if card.edit}<PartEdit edit={card.edit} {path} value={text} label={part.label} markdown multiline />
+    {:else}<TextWithPictures {text} />{/if}
   </div>
 {:else if part.kind === "number"}
   {@const shown = numberText(part, text)}
-  <div class="sp-figure">{shown.text}{#if shown.unit}<small>{shown.unit}</small>{/if}</div>
+  <div class="sp-figure">{#if card.edit}<PartEdit edit={card.edit} {path} value={shown.text} label={part.label} />{:else}{shown.text}{/if}{#if shown.unit}<small>{shown.unit}</small>{/if}</div>
 {:else if part.kind === "choice"}
-  <div class="sp-figure">{text}</div>
+  <div class="sp-figure">{#if card.edit}<PartEdit edit={card.edit} {path} value={text} label={part.label} options={part.options} />{:else}{text}{/if}</div>
 {:else if part.kind === "table"}
   {@const form = tableForm(part.columns, rows)}
   <div class="sp-table-box">
     <table class="sp-table" data-blocks={form.blocks || undefined}>
       <thead><tr>{#each part.columns as column, index}<th class:n={form.numeric[index]}>{column}</th>{/each}</tr></thead>
       <tbody>
-        {#each rows as row}<tr>{#each row as cell, index}<td class:n={form.numeric[index]}>{@html inline(cell)}</td>{/each}</tr>{/each}
+        {#each rows as row, at}<tr>{#each row as cell, index}<td class:n={form.numeric[index]}>{@render cellWords(cell, at, index, "")}</td>{/each}</tr>{/each}
       </tbody>
     </table>
     {#if form.blocks}
       <div class="sp-rows" data-pairs={form.pairs || undefined}>
-        {#each rows as row}
+        {#each rows as row, at}
           <div>
-            <b>{@html inline(row[0] ?? "")}</b>
+            <b>{#if row[0] || card.edit}{@render cellWords(row[0] ?? "", at, 0, "block")}{/if}</b>
             <dl>{#each part.columns.slice(1) as column, index}{@const cell = row[index + 1]}
-              {#if cell || form.pairs}<dt>{column}</dt><dd>{@html inline(cell || "–")}</dd>{/if}{/each}</dl>
+              {#if cell || form.pairs}<dt>{column}</dt><dd>{@render cellWords(cell ?? "", at, index + 1, "block")}</dd>{/if}{/each}</dl>
           </div>
         {/each}
       </div>
@@ -120,18 +129,20 @@
   {@const items = value as readonly CardValues[]}
   <div class="sp-items" data-as={as} data-n={items.length}>
     <div class="sp-track" onscroll={follow}>
-      {#each items as item}
+      {#each items as item, index}
         {@const drawn = itemRows(part.parts, item)}
         <article class="sp-item">
           {#if drawn.images}
             {#if card.editing}<CardPart drawn={{ ...drawn.images, label: null }} within={part.id} />
             {:else}<PartValue part={drawn.images.part} value={drawn.images.value} as={drawn.images.as} />{/if}
           {/if}
-          {#if drawn.title}<div class="sp-item-title" {...editMarks(card, drawn.title.part, part.id)}>{@html inline(String(drawn.title.value))}</div>{/if}
+          {#if drawn.title}<div class="sp-item-title" {...editMarks(card, drawn.title.part, part.id)}>
+            {#if card.edit}<PartEdit edit={card.edit} path={[...path, index, drawn.title.part.id]} value={String(drawn.title.value)} label={drawn.title.part.label} markdown />
+            {:else}{@html inline(String(drawn.title.value))}{/if}</div>{/if}
           {#each drawn.rows as row}
             {#if row.kind === "facts"}
-              <div class="sp-facts">{#each row.parts as fact}<CardPart drawn={fact} within={part.id} />{/each}</div>
-            {:else}<CardPart drawn={row.part} within={part.id} />{/if}
+              <div class="sp-facts">{#each row.parts as fact}<CardPart drawn={fact} within={part.id} path={[...path, index, fact.part.id]} />{/each}</div>
+            {:else}<CardPart drawn={row.part} within={part.id} path={[...path, index, row.part.part.id]} />{/if}
           {/each}
         </article>
       {/each}

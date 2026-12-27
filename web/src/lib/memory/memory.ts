@@ -61,6 +61,14 @@ export function setupState({ choices, activity, problem }: MemoryView): SetupSta
   return problem ? "failed" : "unfinished";
 }
 
+/** What the first start downloads, or how far it is. Null when nothing must come. */
+export function downloadWords({ programs_download: download }: MemoryView): string | null {
+  if (!download) return null;
+  const { total_bytes, downloaded_bytes } = download;
+  return downloaded_bytes === null ? `This downloads ${Math.round(total_bytes / 1e6)} MB.`
+    : `Downloading, ${Math.floor(downloaded_bytes / total_bytes * 100)}%`;
+}
+
 /** Sends only the change, so that an old page brings no old choice back. A key is checked at its service first, and null removes it. */
 export function saveMemory(view: MemoryView | undefined, change: Partial<MemoryChoices>, search_key?: SearchKey | null): Promise<MemoryView> {
   const zone = change.enabled || !view?.choices ? { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {};

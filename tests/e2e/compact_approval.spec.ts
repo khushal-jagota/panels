@@ -17,6 +17,9 @@ import {
   type ServerHandle,
 } from './support/fixtures.ts';
 
+const LONG_MODEL_LIST = Array.from({ length: 20 }, (_, at) => ({
+  model_id: `model-${at}`, display_name: `Model ${at}`, enabled: true, option_descriptors: [],
+}));
 const BODY = 'The compact approval card preserves the visible proposal.';
 
 async function propose(server: ServerHandle, ticketId: string, body: string): Promise<void> {
@@ -63,6 +66,12 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   review.setDefaultTimeout(WAIT_MS);
   review.on('pageerror', (error) => errors.push(String(error)));
   const mover = review.locator('[data-ceiling-picker-panel]:visible');
+  await review.route('**/api/conversation/backends**', async (route) => {
+    const response = await route.fetch();
+    const answer = await response.json();
+    for (const card of answer.body.backends) card.available_models = LONG_MODEL_LIST;
+    await route.fulfill({ response, json: answer });
+  });
   // The key's face, word and accessible name are one Reviewer, and follow the choice before it is saved.
   const key = review.locator('[data-review-card] [data-reviewer-heading]');
   const showsReviewer = async (words: string, face: string): Promise<void> => {
@@ -80,6 +89,21 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   await showsReviewer('Manager review', '[data-felt]');
   await review.keyboard.press('ArrowLeft');
   await showsReviewer('Your review', '[data-user-avatar]');
+  // A long list of models scrolls inside its box, and the choice of the Reviewer and Change stay in view.
+  await review.setViewportSize({ width: 1000, height: 800 });
+  await mover.locator('[data-scope-holder="agent"] input').check();
+  await mover.locator('[data-reviewer-agent-line]').click();
+  const models = mover.getByRole('group', { name: 'Models' });
+  await expect(models.locator('[data-reviewer-choice]')).toHaveCount(LONG_MODEL_LIST.length);
+  await expect.poll(() => models.evaluate((list) => {
+    const box = list.closest('.box')!.getBoundingClientRect();
+    const edge = list.parentElement!.getBoundingClientRect();
+    return Math.round(box.bottom - edge.bottom);
+  })).toBe(0);
+  expect(await models.evaluate((list) => list.parentElement!.clientHeight)).toBeLessThanOrEqual(240);
+  expect(await models.evaluate((list) => list.parentElement!.scrollHeight)).toBeGreaterThan(600);
+  await expect.poll(() => mover.evaluate((panel) => panel.scrollHeight - panel.clientHeight)).toBeLessThanOrEqual(1);
+  await user.check();
   await review.keyboard.press('ArrowRight');
   await expect(mover.locator(`[data-scope-holder="${item.id}"] input`)).toBeFocused();
   let refuse = (): void => {};

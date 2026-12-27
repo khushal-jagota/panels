@@ -28,6 +28,7 @@
   import { offerMemory, SETUP_HREF } from "./lib/memory/memory";
   import { selfImprovingStaffIsShown } from "./lib/memory/shown";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
+  import { offerWrapped, openMonth } from "./lib/wrapped/month.svelte";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ConnectionLine from "./components/phone/ConnectionLine.svelte";
   import InstallSteps from "./components/phone/InstallSteps.svelte";
@@ -298,6 +299,8 @@
   // The iPhone's step goes first, for the same reason.
   const memory = createQuery(() => ({ ...queries.memory(), enabled: iPhoneOffered && !!presented && $selfImprovingStaffIsShown === true }));
   $effect(() => offerMemory(memory.data, memorySetupOpen));
+  const wrapped = createQuery(() => ({ ...queries.wrapped(), enabled: iPhoneOffered && !!presented }));
+  $effect(() => offerWrapped(wrapped.data));
   onDestroy(startPhoneTravel());
   let route = $state<ShellDestination>(parseRoute());
   let reviewTicket = $state<string | null>(null);
@@ -468,6 +471,7 @@
 <UpdatePause covered={!!cover || coverOnScreen || waitsForNewerApp} />
 {#if $browserRemoved}<DeviceRemovedCover />{/if}
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
+{#if openMonth.month !== null}{#key openMonth.month}{#await import("./components/WrappedMonth.svelte") then page}<page.default month={openMonth.month} />{/await}{/key}{/if}
 {#if installSteps.open}<InstallSteps onclose={() => installSteps.open = false} />{/if}
 <OutsideLinkDialog />
 <UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />

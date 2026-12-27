@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
-  import { resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
+  import { previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
   import { appPageHash, appPreview, panelsOrigin } from "../lib/appPreview";
   import { parseShellDestination } from "../lib/shellDestination";
   import { connectDesktopPreview } from "../lib/desktopPreview";
@@ -24,9 +24,10 @@
   } from "../lib/artifactViewer.svelte";
   import ManagedHtmlDocument from "./ManagedHtmlDocument.svelte";
   import FileDocument from "./FileDocument.svelte";
+  import { openPage, type OpenPage } from "../lib/proposalCard/openPages.svelte";
   import type { FramePage } from "../lib/framePage";
   import type { SendOwner } from "../lib/conversation/ownerSend";
-  import { fileOwner } from "../lib/sendAnswers";
+  import { fileOwner, type AnsweredMessage } from "../lib/sendAnswers";
   import { watchFileAnswers } from "../lib/htmlAnswersKept.svelte";
   import AnswersBar from "./AnswersBar.svelte";
 
@@ -40,6 +41,7 @@
     onClose,
     bar,
     answersTo,
+    answersMessage,
     revealed = true,
     onReveal
   }: {
@@ -54,12 +56,19 @@
     /** Where the answers in a page go: with a proposal, named by its scope, or to an agent. Without
      *  one they go to the agent that owns the file. Empty while the proposal still loads. */
     answersTo?: string | SendOwner | null;
+    /** The message that opened the file. Its answers end it. */
+    answersMessage?: AnsweredMessage;
     revealed?: boolean;
     /** The file is ready or, for an HTML page, asked for, or the viewer has waited long enough: bring it on screen. */
     onReveal?: () => void;
   } = $props();
   let resolved = $derived(target.kind === "app-preview"
-    ? { href: target.href, label: "App preview", kind: "html" } : resolvePreview(target));
+    ? { href: target.href, label: "App preview", kind: "html" }
+    : target.kind === "live-page" ? { href: previewHashHref(target), label: target.name, kind: "html" } : resolvePreview(target));
+  /** The page stands in a proposal, on a page or in a chat, and shows over the viewer. */
+  const live = $derived(openPage(target));
+  // Without its place, a page that has no file is gone.
+  $effect(() => { if (target.kind === "live-page" && !live) untrack(onClose); });
   const desktop = isDesktopWindow();
 
   let containedHref = $state<string | null>(null);
@@ -225,6 +234,16 @@
     return { destroy: () => { clearTimeout(timer); stopWatching(); } };
   }
 
+  function livePage(slot: HTMLElement, page: OpenPage) {
+    $effect(() => { if (revealed) untrack(() => page.enter(slot, openInApp)); });
+    return { destroy: () => page.leave(slot) };
+  }
+  /** The page goes back when the viewer starts to leave, before the end of its motion. */
+  function giveBack(slot: HTMLElement, page: OpenPage) {
+    page.leave(slot);
+    return { duration: 0 };
+  }
+
   function containLinks(element: HTMLElement) {
     element.addEventListener("click", containPress);
     return { destroy: () => element.removeEventListener("click", containPress) };
@@ -279,19 +298,24 @@
     </span>
     <div class="ticket-artifact-actions">
       {#if resolved.kind === "html"}
-        <button type="button" class="ticket-artifact-action" data-ticket-artifact-refresh onclick={onRefresh}>Refresh</button>
+        <button type="button" class="ticket-artifact-action" data-ticket-artifact-refresh onclick={() => (live ? live.refresh() : onRefresh())}>Refresh</button>
       {/if}
-      <button type="button" class="ticket-artifact-action" data-ticket-artifact-outside onclick={openOutside}>Open outside</button>
+      {#if target.kind !== "live-page"}<button type="button" class="ticket-artifact-action" data-ticket-artifact-outside onclick={openOutside}>Open outside</button>{/if}
       <button type="button" class="ticket-artifact-action" data-ticket-artifact-close onclick={onClose}>Close</button>
     </div>
   </div>
   <div class="ticket-artifact-body">
     <div class="ticket-artifact-slot" use:containLinks>
       {#each bodies as body, index (body.id)}
+        {@const page = body.containedHref ? undefined : openPage(body.target)}
         <div class="ticket-artifact-file" data-artifact-file use:fileBody={body}
           data-artifact-file-leaving={index < bodies.length - 1 ? "" : undefined} inert={index < bodies.length - 1}>
           <div class="ticket-artifact-file-content">
-            {#if body.target.kind === "app-preview"}
+            {#if page}
+              {#key page}<div class="live-page-slot sp-card" data-file-preview-html data-file-ready use:livePage={page} out:giveBack|global={page}></div>{/key}
+            {:else if body.target.kind === "live-page"}
+              <!-- It closes. -->
+            {:else if body.target.kind === "app-preview"}
               {#key body.key}
                 <ManagedHtmlDocument href={location.protocol === "panels:" ? new URL("/?desktop-preview", body.target.href).href : body.target.href}
                   label="App preview" watchPage={location.protocol === "panels:" ? watchPreviewPage : undefined} registerArtifactFrame={registerFrame} />
@@ -306,8 +330,9 @@
       {/each}
     </div>
   </div>
+  {#if live?.bar}{@render live.bar()}{/if}
   {#if answersPage && answersGo && typeof answersGo !== "string"}
-    {#key answersPage}<AnswersBar scope={answersScope} page={answersPage} owner={answersGo} />{/key}
+    {#key answersPage}<AnswersBar scope={answersScope} page={answersPage} owner={answersGo} message={answersMessage} />{/key}
   {/if}
   {#if bar}
     <div class="ticket-artifact-footer" data-artifact-bar>
@@ -315,3 +340,7 @@
     </div>
   {/if}
 </aside>
+
+<style>
+  .live-page-slot { flex:1; min-height:0; gap:0; }
+</style>

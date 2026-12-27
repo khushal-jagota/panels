@@ -14,6 +14,7 @@ import { field_mutation } from '../conversation/runtime/save_attempt.ts';
 import { SignalBatch, SignalSnapshot } from '../conversation/contracts.ts';
 import type { SignalAttachment } from '../conversation/contracts.ts';
 import { installSignal, participateSignal } from '../navigation/publication.ts';
+import { end_wait, start_wait } from '../github/check_waits/data.ts';
 
 function setup() {
   let producer: SignalPublicationCoordinator | undefined;
@@ -146,6 +147,7 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     open_questions: [{ kind: 'permission', request_id: 'ask', sequence: 1, asked_at: 5 }],
     last_turn_failed: false,
     review_ask: { kind: 'question' },
+    review_sign_ins: [],
     waiting_sign_ins: [],
     unread_urgent_message: null,
   });
@@ -184,6 +186,7 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     open_questions: [],
     last_turn_failed: true,
     review_ask: null,
+    review_sign_ins: [],
     waiting_sign_ins: [],
     unread_urgent_message: null,
   });
@@ -199,9 +202,21 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     open_questions: [],
     last_turn_failed: false,
     review_ask: null,
+    review_sign_ins: [],
     waiting_sign_ins: [],
     unread_urgent_message: null,
   });
+  const pull = { repository: 'acorn-books/shop', number: 7 };
+  const agent = { kind: 'chief', id: 'chief' } as const;
+  f.saved((tx) =>
+    start_wait(tx, { ...pull, agent, account_id: 'one', rules: null, seen: null, started_at: 1 }),
+  );
+  // The home waits for GitHub. No turn runs, and the agent still works.
+  expect(f.attention()).toMatchObject({ activity: 'background', signal: { working: true } });
+  f.restart();
+  expect(f.attention().activity).toBe('background');
+  f.saved((tx) => end_wait(tx, agent, pull));
+  expect(f.attention()).toMatchObject({ activity: 'idle', signal: { working: false } });
   const accepted = f.database.read((sql) =>
     sql.get<{ attention: string }>(
       "SELECT attention FROM navigation_signal_publications WHERE conversation_id='c'",
@@ -232,6 +247,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
     open_questions: [],
     last_turn_failed: false,
     review_ask: { kind: 'question' },
+    review_sign_ins: [],
     waiting_sign_ins: [],
     unread_urgent_message: null,
   });

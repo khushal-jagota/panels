@@ -29,11 +29,11 @@ Do not end a turn with the stage unfinished. If a check, a tool or a command fai
 - **If your Brief and a document that it names disagree, stop.** Send both texts to the person who decides, and wait.
 - **Do only the approved work, and check the result.** If it fails or needs a new yes, ask. Do not report it as done.
 
-For help, write to the Reviewer of the next review: `--owner`, `--chief` or `--manager <id>`. If no review is left, write to your supervisor. Do not send status or merge reports.
+For help, write to the Reviewer of the next review: `--owner`, `--chief` or `--manager <id>`. Agent Reviewers cannot answer. If one is next or no review remains, ask your supervisor. Do not send status or merge reports.
 
 ## The proposal
 
-- **The reviewer judges your proposal in about a minute, between many others.** Stay under 200 words. Write what they need to approve it or send it back, then stop: what changes for them, each decision with your pick, each open fault, and what you did not check. They have not seen the work and do not know the code, so use plain words. Leave out how you worked, what passed, what stays the same, and the names of files and functions. A linked page can hold more detail, but never a decision or a fault. If a yes starts something, end with what it starts, in plain words. Never name a stage.
+- **The reviewer judges your proposal in about a minute, between many others.** Stay under 200 words. Write what they need to approve it or send it back, then stop: what changes for them, each decision with your pick, each open fault, and what you did not check. They have not seen the work and do not know the code, so use plain words. Leave out how you worked, what passed, what stays the same, and the names of files and functions. A linked page can hold more detail, but never a decision or a fault. Show pictures or pages inline only when essential to the decision. If a yes starts something, end with what it starts, in plain words. Never name a stage.
 - Put a defect that you found, or a partial answer, at the top. The stage is not done while a defect is open, unless the Reviewer accepted it in writing.
 - If the User or your supervisor asked for something different along the way, say in one line who asked and what it changed.
 - If a note of the User on your proposal says how they like things in general, pass it on to your supervisor in one line, in their own words, with `--mode queue`. Your supervisor does not see that note. Do not pass on what is only about this job.

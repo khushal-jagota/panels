@@ -498,8 +498,10 @@ one Ticket mark per row. An unread message takes priority over your approval,
 your answer, With you, and Stuck, in that order. The gray agent approval icon
 yields to active work. Working, Running command and Setting up share a
 synchronized spinner.
-VoiceOver reads the visible mark by its web name. Active groups start open; For later
-and Done start folded. Chief loads its own paginated workers and retains loaded
+The sidebar, group headings, rows and current stage share the same marks and colors.
+The With staff heading keeps the ring still. Blocked has a red dot. Empty has no mark.
+For later has a box and Done has a check. VoiceOver reads each state once.
+Needs your review, Needs your answer and With you start open. The other groups start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
 The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
@@ -575,8 +577,15 @@ Archived lists the archived Managers, the last archived first. A name opens the 
 row has Restore, and its menu has Delete.
 Update actions run once and never enter the message outbox.
 
-Schedules reads `/api/schedules`: each Manager's saved schedules, with the next run and the
-last one in the time zone of the schedule. It changes nothing.
+Schedules groups notes, Workers, scripts and chart collections by Manager. It reads
+`/api/schedules` and `/api/watches`. Each row keeps its last result when paused. Script rows
+show a positive estimated cost when known. Details shows the model, account and calls.
+Edit changes the time in the saved time zone, the date of a one-time run, or the interval
+between checks. A time edit leaves the switch alone.
+Script switches use `/api/watches/:script/switch` so they work on older homes too.
+A home that omits `timing` cannot save a script time. Hide Edit there and keep the
+switch and Delete. A null `timing` means the interval is editable.
+Other changes use `/api/schedules/edit/control`. Chart changes include the displayed revision.
 
 Machines shows each machine of the home with its work, its update and a refused connection.
 The "…" of a machine offers Edit, Move the server here, Move everything and Move the Boss
@@ -971,8 +980,7 @@ and composer. A small dot means output arrived while the reader was away; it is
 not an unread-message count. Tapping returns to the thread's bottom edge,
 keeps the keyboard and draft, and resumes following through streamed completion.
 The return uses the shared entrance motion; Reduce Motion makes it immediate.
-A step, run or failed turn grows into one card. In Focus the Subagent bubble
-grows into that card and shrinks back on close. The line stays in place as the
+Each step, run, subagent or failed turn opens into one card. The line stays in place as the
 details appear beneath it, even at the bottom. A tap stops following. Output follows
 again once the newest line is back at the bottom, for example after the row
 closes. Until then, output gives Latest its dot.
@@ -987,7 +995,7 @@ accepted and has not recorded yet shows in the thread from that read, with its o
 snapshot. Full subscribes
 to live output and reads its versioned text body. Streaming and recorded replies
 share a visual identity. The server selects the same Focus rows for iPhone and web.
-Focus includes messages between agents in both directions, blocked safety checks,
+Team and Full include messages between agents in both directions. Focus includes blocked safety checks,
 background tasks and subagents. Each task keeps one row through completion.
 When the server names a parent row, its card holds the task and outcome.
 A task stays visible on its own until the parent page arrives.
@@ -1002,13 +1010,14 @@ On a command stage the card gives the command's own reason and log, and Rerun re
 both buttons. Its request names the command, so a late press cannot restart a Worker.
 
 Full reads the turn and tool-run scopes and preserves narration and system history.
-Every item that is not a message is one 32-point row, drawn as the web draws it: a
-16-point mark, a label and a quiet preview. A ring turns while the item runs, a finished
-item is quiet, and a failure says so in red. An item with more to show opens in place onto
-a card, with a copy button. A run of tool calls says what it did in one sentence, such as
-"Ran 2 commands, read 1 file", and opens onto its steps. Subagents, background tasks,
-asks, safety checks, commands, model changes and messages between agents are their own
-items. A live request appears above the queue and composer. The words and icons are ported from the web's code, so both apps say the same thing.
+Focus, Team and Full select which rows appear. Each activity starts as one closed
+line in all three views. Tap it to show the card or the full words, then tap again to
+close it. The thread remembers open cards as new rows arrive and older ones leave the
+screen. User messages, replies, clocks and the Earlier messages control keep their
+own presentation. In Full, a reply starts as Writing or a Working note until the
+turn ends. A run opens onto individual tool lines. A failure colors its icon and
+outcome. A request that waits for the User has an accent ring. The answer closes
+the card. The controls above the message box stay available while the line is closed.
 Spacing follows the web: 32 points between turns, 16 between blocks, none between work
 items. Short 28-point separators are two points thick between adjacent agent messages. What people and
 agents write is 15 points: messages, the composer, the queue and the words of a question or
@@ -1301,9 +1310,7 @@ A different server or a new installed build has a separate compatibility state.
 Connection failures do not set this state.
 
 The app reads each ticket’s saved workflow for its fields, stages, and approval
-choices. Review cards come from the server's Review queue (`GET /api/review/queue`). The phone splits each
-entry into one card per purpose, its proposal, each unread run and its ask, each
-with its own identity and timestamp.
+choices. Review cards come from the server's Review queue (`GET /api/review/queue`). Each entry is one page. The page shows its title and optional recap above a separate card for every message, proposal and request. See [Review on iPhone](Review.md).
 
 The `Native iOS` workflow runs the existing Swift host suites and an unsigned iOS
 Simulator build on macOS. It runs when a push to `main` changes `ios/` files, and on manual runs, because GitHub-hosted Mac machines are scarce. A signed device check remains necessary for TestFlight,

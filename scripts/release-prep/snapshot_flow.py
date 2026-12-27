@@ -1,12 +1,15 @@
 """The candidate's update snapshot flow on the COPY, in the order the real update runs it:
-  1. serving home: snapshot_stage_main.ts (staged copy + full check)  -> snapshot_seconds.staged_copy
+  1. serving home: snapshot_stage_main.ts (staged copy)  -> snapshot_seconds.staged_copy
      (service.ts times this child and writes it into the attempt; this script does the same)
   2. stop the home (stop_copy.py)
   3. snapshot_main.ts with the staged copy (in-window catch-up)        -> snapshot_seconds.catch_up
   4. start the home again (launch_copy.sh) and wait for ready health
-  5. snapshot_verify_main.ts (late check + retention)                  -> snapshot_seconds.late_check/retention
+  5. snapshot_verify_main.ts (retention) -> snapshot_seconds.retention
 Usage: CANDIDATE_SHA=<full sha> python3 -I snapshot_flow.py REHEARSAL_ROOT APP PORT SCRIPTS_DIR EVIDENCE_DIR"""
 import json, os, subprocess, sys, time, urllib.request
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 root, app, port, scripts, evidence = sys.argv[1:6]
 assert port != "8767"
 SHA = os.environ["CANDIDATE_SHA"]
@@ -37,18 +40,27 @@ def ready(timeout=300):
 steps = {}
 wall = {}
 subprocess.run(["python3", "-I", f"{scripts}/prepare_attempt.py", data, ATTEMPT, SHA, "next-release", f"{root}/release.json"], check=True, env=env)
-steps["stage"] = timed([node, f"{upd}/snapshot_stage_main.ts", db, backups])
-staged = steps["stage"]["stdout"].strip()
-record_path = f"{data}/update-attempt.json"
-record = json.load(open(record_path))
-record["staged_snapshot"] = staged
-record["snapshot_seconds"] = {"staged_copy": steps["stage"]["seconds"]}
-json.dump(record, open(record_path, "w"), indent=1)
-wall["stop_start"] = time.time()
-steps["stop"] = json.loads(subprocess.run(["python3", "-I", f"{scripts}/stop_copy.py", root, port, f"{evidence}/stop-for-snapshot.json"],
-                                          capture_output=True, text=True, check=True).stdout)
-wall["stopped"] = time.time()
-steps["catch_up"] = timed([node, f"{upd}/snapshot_main.ts", db, backups, SHA, data, ATTEMPT, staged])
+# Hold the WAL until the snapshot child finishes, just as the installer does.
+with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as reader:
+    reader.execute("BEGIN")
+    reader.execute("SELECT count(*) FROM sqlite_schema").fetchone()
+    steps["stage"] = timed([node, f"{upd}/snapshot_stage_main.ts", db, backups])
+    if steps["stage"]["exit"]:
+        raise RuntimeError(steps["stage"]["stderr"])
+    staged = steps["stage"]["stdout"].strip()
+    record_path = f"{data}/update-attempt.json"
+    record = json.load(open(record_path))
+    record["staged_snapshot"] = staged
+    record["snapshot_seconds"] = {"staged_copy": steps["stage"]["seconds"]}
+    json.dump(record, open(record_path, "w"), indent=1)
+    wall["stop_start"] = time.time()
+    steps["stop"] = json.loads(subprocess.run(["python3", "-I", f"{scripts}/stop_copy.py", root, port, f"{evidence}/stop-for-snapshot.json"],
+                                              capture_output=True, text=True, check=True).stdout)
+    wall["stopped"] = time.time()
+    reader.commit()
+    steps["catch_up"] = timed([node, f"{upd}/snapshot_main.ts", db, backups, SHA, data, ATTEMPT, staged])
+if steps["catch_up"]["exit"]:
+    raise RuntimeError(steps["catch_up"]["stderr"])
 wall["relaunch"] = time.time()
 subprocess.run([f"{scripts}/launch_copy.sh", root, app, port], check=True)
 steps["restart_ready_seconds"] = ready()

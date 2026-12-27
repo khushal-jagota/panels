@@ -15,7 +15,7 @@ import type {
   ConnectionCardWords,
 } from '../../../shared/conversationView.ts';
 import { CONVERSATION_VIEW_LENSES } from '../contracts.ts';
-import { read_status, type ViewStatusLiveOutput } from '../status.ts';
+import { read_status, type LiveOutputFacts } from '../status.ts';
 
 export const PHONE_WIRE_FIXTURE_PATH = 'ios/PanelsTests/Fixtures/conversation-wire.json';
 
@@ -430,16 +430,14 @@ const EVENTS: [ConversationEventKind, object][] = [
   ),
 ];
 
-const no_live_output: ViewStatusLiveOutput = {
+const no_live_output: LiveOutputFacts = {
   runtime_epoch: 'epoch',
-  output: () => null,
-  read_chunk: () => {
-    throw new Error('the corpus has no live output');
-  },
-  status: () => [0, null, 0] as const,
-  latest_tool_id: () => null,
-  progress: () => null,
-} as unknown as ViewStatusLiveOutput;
+  status: [0, null, 0],
+  output: null,
+  text: null,
+  latest_tool_id: null,
+  progress: null,
+};
 
 /** The database must be empty and private. */
 export function phone_wire_corpus(database: Database): Record<string, unknown> {

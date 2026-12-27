@@ -40,8 +40,8 @@ NOTE="$NOTE_FOLDER/unfinished"
 # The same number as MINIMUM_GLIBC in server/environments/updates/logic/runtime_contract.ts.
 MINIMUM_GLIBC=2.39
 # A first look, before anything changes. panels_install.py then checks the exact need of the release,
-# which was 2.5 GB in December 2026. The rest is for git, cron and Tailscale.
-MINIMUM_DISK_MIB=3072
+# which was 4.1 GB in December 2026: 11 times the download, and 1 GiB. The rest is for git, cron and Tailscale.
+MINIMUM_DISK_MIB=4608
 MINIMUM_MEMORY_MIB=1700
 WAIT_SECONDS=900
 INSTALL_SECONDS=1800
@@ -249,6 +249,7 @@ else:
   cleanup() {
     trap '' HUP INT TERM
     [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
+    [ -z "$installing" ] || wait "$pid" 2>/dev/null || true
     # A stop can meet the installer after the home is ready. This run started without a home, and
     # it still holds the lock, so the home is its own. A refusal of the installer leaves no home.
     if [ -n "$installing" ] && [ -n "$interrupted" ] \
@@ -310,10 +311,23 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
       for hash in "$@"; do echo "settings=$hash"; done
     ) >"$root_work/note"
     mkdir -p -m 700 "$NOTE_FOLDER"
-    (umask 077 && cp "$root_work/note" "$NOTE.new" && mv "$NOTE.new" "$NOTE")
+    (umask 077 && cp "$root_work/note" "$NOTE.new" && sync "$NOTE.new" \
+      && mv "$NOTE.new" "$NOTE" && sync "$NOTE_FOLDER")
   }
   note_new_home() {
     write_note "$(home_identity)" "$(settings_hash)"
+  }
+  # The installer takes its mark away just before the home can start, and a power loss can follow
+  # at once. So the note gets the name of the home while the mark is still there.
+  note_marked_home() {
+    noted=''
+    while kill -0 $$ 2>/dev/null; do
+      if [ -f "$home_root/$mark" ] && [ -s "$home_root/data/config.yaml" ] \
+        && found="$(home_identity) $(settings_hash)" && [ "$found" != "$noted" ]; then
+        if note_new_home; then noted=$found; fi
+      fi
+      sleep 0.2
+    done
   }
   note_fits() {
     [ -d "$NOTE_FOLDER" ] && [ ! -L "$NOTE_FOLDER" ] && [ -f "$NOTE" ] && [ ! -L "$NOTE" ] || return 1
@@ -497,8 +511,23 @@ with socket.socket() as listener:
 
   report step installing
   if [ -e "$home_root" ] && [ -z "$broken_off" ]; then
-    as_home systemctl --user is-active --quiet "$HOME_SERVICE" \
-      || fail home-not-running "Regular Staff in $home_root is not running. Start it, then try again."
+    if grep -qs finish_setup "$home_root/app/server/installation/home_control.ts"; then
+      # The home writes the start files that a power loss left out, and starts what does not run.
+      answer=$(printf '{"command":"finish_setup","root":"%s","port":%s}\n' "$home_root" "$HOME_PORT" \
+        | as_home "$home_root/app/node/bin/node" --disable-warning=ExperimentalWarning \
+          "$home_root/app/server/installation/home_control_main.ts" | tail -n 1)
+      case "$answer" in
+        *'"answer":"on"'*) ;;
+        *)
+          reason=$(echo "$answer" | "$python" -c 'import json, sys; print(json.load(sys.stdin)["reason"])' 2>/dev/null) \
+            || reason="Regular Staff in $home_root did not answer. Try again."
+          fail home-not-running "$reason"
+          ;;
+      esac
+    else
+      as_home systemctl --user is-active --quiet "$HOME_SERVICE" \
+        || fail home-not-running "Regular Staff in $home_root is not running. Start it, then try again."
+    fi
     echo "Regular Staff is already installed in $home_root."
   else
     as_home curl --disable --fail --silent --show-error --location --proto '=https' \
@@ -524,6 +553,8 @@ except subprocess.TimeoutExpired:
     installer.kill()
 sys.exit("Regular Staff setup refused: The install did not end in time.")
 '
+    note_marked_home 8>&- &
+    pid=$!
     installing=1
     as_home env TMPDIR="$work" "$python" -c "$install_program" "$INSTALL_SECONDS" "$@" || {
       status=$?
@@ -532,6 +563,9 @@ sys.exit("Regular Staff setup refused: The install did not end in time.")
         || fail download-limit "GitHub stopped the download, because this server's network asked too often. Try again in an hour."
       exit "$status"
     }
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    pid=''
     note_new_home
     installing=''
   fi

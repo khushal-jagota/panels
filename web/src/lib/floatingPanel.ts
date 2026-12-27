@@ -70,7 +70,9 @@ export function floatingPanel(
           size({
             padding: VIEWPORT_MARGIN,
             apply({ availableHeight, elements }) {
-              elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
+              const room = `${Math.max(0, availableHeight)}px`;
+              elements.floating.style.maxHeight = room;
+              elements.floating.style.setProperty("--panel-room", room);
             }
           }),
           hide()

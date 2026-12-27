@@ -1,5 +1,6 @@
 import { activity_holds_work, conversation_activity } from '../activity.ts';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Database, TransactionSql } from '../../core/database/contracts.ts';
 import type { CurrentAuthority } from '../../shared/navigation.ts';
 import {
@@ -24,6 +25,7 @@ import { save_attempt } from '../runtime/save_attempt.ts';
 import type { RuntimeMutation } from '../runtime/contracts.ts';
 import { NO_SIGN_IN_ROWS, connection_waits, sign_in_rows } from '../../connections/waiting.ts';
 import type { ConnectionWait, SignInRows } from '../../connections/waiting.ts';
+import { conversations_waiting_for_checks } from '../../github/check_waits/waiting.ts';
 import { connection_attention } from './attention.ts';
 import { readAllDurableFacts } from './durable.ts';
 import { read_durable_facts } from './reader.ts';
@@ -122,7 +124,11 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
     tx: TransactionSql,
     id: string,
     sign_ins: SignInRows,
-    batch?: { durable: SignalDurableFacts; waits: ReadonlyMap<string, ConnectionWait> },
+    batch?: {
+      durable: SignalDurableFacts;
+      waits: ReadonlyMap<string, ConnectionWait>;
+      waiting_for_checks: ReadonlySet<string>;
+    },
   ): ConversationAttention | null {
     const durable = batch?.durable ?? read_durable_facts(tx, id);
     if (!durable) return null;
@@ -136,6 +142,9 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
       open_ask,
       turn_starting: durable.turn_starting,
       live_background_task: durable.has_live_background_task,
+      waiting_for_checks: (
+        batch?.waiting_for_checks ?? conversations_waiting_for_checks(tx, [id])
+      ).has(id),
       last_turn_failed: durable.last_turn_failed,
     });
     return {
@@ -151,13 +160,9 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
     };
   }
 
-  private sign_in_rows(tx: TransactionSql): SignInRows {
-    return sign_in_rows(tx, (id) => open_questions(tx, id, this.turn?.(id) ?? null).length > 0);
-  }
-
   /**
-   * A change in one conversation can move the row of a sign-in to another one, where nothing
-   * changed. That one is published again too.
+   * A change in one conversation can move a sign-in to the page of another one, or change who waits
+   * there. That one is published again too.
    */
   private publish_moved_sign_ins(tx: TransactionSql): SignInRows {
     const changed = tx
@@ -171,11 +176,10 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
       ![...connection_waits(tx, changed).values()].some(({ sign_ins }) => sign_ins.length > 0)
     )
       return NO_SIGN_IN_ROWS;
-    const sign_ins = this.sign_in_rows(tx);
-    for (const [id, { review_ask }] of persistence.published_attention(tx, sign_ins.waiting)) {
-      const had = review_ask?.kind === 'sign_in' ? review_ask.card_id : undefined;
-      if (had !== sign_ins.rows.get(id)) persistence.mark_changed(tx, id);
-    }
+    const sign_ins = sign_in_rows(tx);
+    for (const [id, had] of persistence.published_attention(tx, sign_ins.waiting))
+      if (!isDeepStrictEqual(had.review_sign_ins, sign_ins.rows.get(id) ?? []))
+        persistence.mark_changed(tx, id);
     return sign_ins;
   }
 
@@ -194,13 +198,16 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         tx.run('DELETE FROM signal_publication_dirty');
         tx.run('DELETE FROM signal_publication_associations');
         const facts = readAllDurableFacts(tx);
-        const waits = connection_waits(
-          tx,
-          facts.map((row) => row.conversation_id),
-        );
-        const sign_ins = this.sign_in_rows(tx);
+        const ids = facts.map((row) => row.conversation_id);
+        const waits = connection_waits(tx, ids);
+        const waiting_for_checks = conversations_waiting_for_checks(tx, ids);
+        const sign_ins = sign_in_rows(tx);
         for (const { conversation_id, durable } of facts) {
-          const attention = this.attention(tx, conversation_id, sign_ins, { durable, waits })!;
+          const attention = this.attention(tx, conversation_id, sign_ins, {
+            durable,
+            waits,
+            waiting_for_checks,
+          })!;
           const value = new ConversationSignalPublicationV1({
             conversation_id,
             runtime_epoch: epoch,

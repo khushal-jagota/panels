@@ -43,6 +43,7 @@ async function fixture(historical = false, internal = false) {
     await writeFile(join(root, 'inputs', name), name);
     artifacts.push({
       id: index + 1,
+      name: name === 'build.zip' ? 'panels-publication-build' : 'panels-' + name.slice(0, -4),
       digest: 'sha256:' + createHash('sha256').update(name).digest('hex'),
     });
   }
@@ -337,6 +338,12 @@ test('a changed ZIP or stale TestFlight reading keeps the release in draft', asy
     await expect(publish()).rejects.toThrow(/Refresh the TestFlight reading/);
     expect(methods).not.toContain('PATCH');
     clock.mockReturnValue(now - 1000);
+    // Both files passed, but the wrong report cannot stand in for the Linux build.
+    await writeFile(join(root, 'inputs/build.zip'), 'mac-home-build.zip');
+    await expect(publish()).rejects.toThrow('differs from checked Actions artifact');
+    expect(methods).not.toContain('PATCH');
+    await writeFile(join(root, 'inputs/build.zip'), 'build.zip');
+    clock.mockReturnValue(now - 1000);
     await publish();
     expect(methods.at(-1)).toBe('PATCH');
   } finally {
@@ -357,9 +364,10 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
     expect(release.on[event].branches).toEqual(['main']);
     expect(staging.on[event].branches).toContain('staging');
   }
-  for (const suite of ['server-suite', 'web-suite']) {
-    expect(staging.jobs[suite].uses).toEqual(release.jobs[suite].uses);
-  }
+  expect(staging.jobs['server-suite'].uses).toEqual(release.jobs['server-suite'].uses);
+  expect(staging.jobs['web-tests'].uses).toEqual(release.jobs['web-suite'].uses);
+  expect(staging.jobs['web-suite'].name).toBe('web-suite / development tools (ubuntu-24.04)');
+  expect(staging.jobs['web-suite'].needs).toEqual(expect.arrayContaining(['web-tests', 'browser']));
   expect(release.on.pull_request.types).toContain('edited');
   const choices = [
     'linux-upgrade',

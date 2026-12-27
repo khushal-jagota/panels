@@ -14,7 +14,7 @@ import {
   ConversationStore,
   ConversationStorePrimitives,
 } from '../conversation/record/data/store.ts';
-import { read_status, type ViewStatusLiveOutput } from '../conversation/views/status.ts';
+import { read_status, type LiveOutputFacts } from '../conversation/views/status.ts';
 import { open_turn, read_page } from '../conversation/views/data/storage.ts';
 import { read_history } from '../conversation/reads.ts';
 import { conversation_view_changes } from '../conversation/views/routes.ts';
@@ -559,15 +559,13 @@ test('a resend folds the refused message it sends again away, in both lenses', (
   });
 });
 
-const live: ViewStatusLiveOutput = {
+const live: LiveOutputFacts = {
   runtime_epoch: 'test',
-  output: () => null,
-  status: () => [0, null, 0],
-  latest_tool_id: () => null,
-  progress: () => null,
-  read_chunk: () => {
-    throw new Error('No live output');
-  },
+  status: [0, null, 0],
+  output: null,
+  text: null,
+  latest_tool_id: null,
+  progress: null,
 };
 
 test('Focus times overlapping background tasks through cancellation on their own turn', () => {
@@ -628,6 +626,7 @@ test('Focus times overlapping background tasks through cancellation on their own
     const status = read_status(sql, 'c', 'focus', live, { running: false });
     expect(status.activity).toBe('background');
     expect(status.rest.background_work).toMatchObject({ key: 'turn:e1', duration_seconds: null });
+    expect(status.waiting_for_checks).toBe(false);
   });
 
   const next: typeof first = [

@@ -5,6 +5,7 @@ import { begin_startup_phase } from './startup_diagnostics.ts';
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
 import type { Memory } from '../memory/memory.ts';
+import type { FindWriter } from '../wrapped/writer.ts';
 import type { AreaLoopOptions } from '../areas.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { loadConfig, SHUTDOWN_GRACE_SECONDS } from './config.ts';
@@ -93,6 +94,8 @@ export interface ServerOptions {
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createMemory?: (context: MemoryCompositionContext) => Memory;
+  /** Finds the agent that writes Your month, wrapped. */
+  createWrappedWriter?: (context: MemoryCompositionContext) => FindWriter;
   /** Null: this home has no cloud computers. */
   createCloudComputers?: (home: CloudHome) => CloudComputers | null;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;

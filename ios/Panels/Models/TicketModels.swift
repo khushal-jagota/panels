@@ -263,6 +263,7 @@ struct BackendReadiness: Decodable, Sendable {
     struct Read: Decodable, Sendable {
         /// Login only: `signed_in`, `signed_out`, `unconfirmed` or `unknown`.
         var state: String? = nil
+        var loading: Bool? = nil
         let lastGoodAt: String?
         let stale: Bool
         let reason: String?

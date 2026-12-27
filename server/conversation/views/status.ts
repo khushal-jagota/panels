@@ -23,17 +23,45 @@ import {
   owner_message_preview,
   event_has_rest_text,
 } from './logic/rest.ts';
+import { conversations_waiting_for_checks } from '../../github/check_waits/waiting.ts';
 import { conversation_activity } from '../activity.ts';
 import type { ConversationAttention, OpenQuestion } from '../contracts.ts';
 import { shown_of_each_kind } from '../publication/questions.ts';
 import { _body, _body_reference, _payload, encode_wire, read_turn } from './data/storage.ts';
-export interface ViewStatusLiveOutput {
+interface LiveOutput {
   readonly runtime_epoch: string;
   output(conversation_id: string): ViewLiveOutput | null;
   read_chunk(conversation_id: string, reference: ViewBodyReference, offset: number): ViewBodyChunk;
   status(conversation_id: string): readonly [number, number | null, number];
   latest_tool_id(conversation_id: string): string | null;
   progress(conversation_id: string): ViewBodyReference | null;
+}
+/** What only the memory of the server knows, as plain values that can go to a reader thread. */
+export interface LiveOutputFacts {
+  readonly runtime_epoch: string;
+  readonly status: readonly [number, number | null, number];
+  readonly output: ViewLiveOutput | null;
+  /** The start of the text in `output`. */
+  readonly text: string | null;
+  readonly latest_tool_id: string | null;
+  readonly progress: ViewBodyReference | null;
+}
+/** Take these before the database read. A later event then has a higher revision than the answer,
+ * so the client accepts the update that follows. */
+export function live_output_facts(
+  live: LiveOutput,
+  conversation_id: string,
+  lens: ConversationViewLens,
+): LiveOutputFacts {
+  const output = lens === 'full' ? live.output(conversation_id) : null;
+  return {
+    runtime_epoch: live.runtime_epoch,
+    status: live.status(conversation_id),
+    output,
+    text: output?.byte_count ? live.read_chunk(conversation_id, output.reference, 0).text : null,
+    latest_tool_id: live.latest_tool_id(conversation_id),
+    progress: live.progress(conversation_id),
+  };
 }
 function rest_event(sql: ReadSql, conversation_id: string, row: RowRecord): ViewRestEvent | null {
   const body = _body(sql, conversation_id, row);
@@ -141,7 +169,7 @@ export function read_status(
   sql: ReadSql,
   conversation_id: string,
   lens: ConversationViewLens,
-  live: ViewStatusLiveOutput,
+  live: LiveOutputFacts,
   options: {
     running: boolean | null;
     /** What the conversation published. Absent means that nothing waits and nothing failed. */
@@ -178,13 +206,11 @@ export function read_status(
   if (stopped) {
     latest_happened = { kind: 'turn_stopped' };
   }
-  const output = lens === 'full' ? live.output(conversation_id) : null;
-  if (output !== null && output.byte_count > 0 && !stopped) {
-    const chunk = live.read_chunk(conversation_id, output.reference, 0);
+  if (live.text !== null && !stopped) {
     latest_happened = {
       kind: 'streaming_agent_message',
       sender_label: null,
-      excerpt: agent_message_excerpt(chunk.text, true),
+      excerpt: agent_message_excerpt(live.text, true),
     };
   }
   let latest_tool: ViewRestTool | null = null;
@@ -262,7 +288,8 @@ export function read_status(
             : undefined,
         )
       : undefined;
-  const [revision, activity_at, waiting_messages_revision] = live.status(conversation_id);
+  const waiting_for_checks = conversations_waiting_for_checks(sql, [conversation_id]).size > 0;
+  const [revision, activity_at, waiting_messages_revision] = live.status;
   return {
     runtime_epoch: live.runtime_epoch,
     revision,
@@ -295,6 +322,7 @@ export function read_status(
                 [conversation_id],
               ) !== undefined,
             live_background_task: background_tasks.length > 0,
+            waiting_for_checks,
             last_turn_failed: failed,
           }),
     diagnostics_expired: diagnostics_expired(sql, conversation_id),
@@ -302,12 +330,13 @@ export function read_status(
     turn_running: running,
     stopped_without_ending: stopped,
     background_tasks,
+    waiting_for_checks,
     pending_permission: permission,
     pending_user_input: user_input,
     plan: plan_reference,
-    live_output: output,
-    live_tool_key: live.latest_tool_id(conversation_id),
-    live_tool_progress: live.progress(conversation_id),
+    live_output: live.output,
+    live_tool_key: live.latest_tool_id,
+    live_tool_progress: live.progress,
     answered_pages: answered_pages(sql, conversation_id),
   };
 }

@@ -1,6 +1,12 @@
 // Invented examples only. Each replacement must leave the neighboring prose intact.
 export const hidden = [
   'NAME_API_KEY=OnlyLettersHere',
+  'The api key Bluejay342Feather',
+  'password StrawBerry1234',
+  'password 12345678',
+  'Use ' + 'Abcd-123Q'.repeat(4) + ' here.',
+  'Store ak_' + 'flower'.repeat(4) + ' here.',
+  'Use ' + 'Abcd123Q'.repeat(4) + ' here.',
   'WEATHER_API_KEY=\nwkqrstuvwxabcdefghij',
   'http://localhost:1455/callback?code=abcdefghijklmnop&state=madeup',
   'sk-abcdEFGH1234ijklMNOP5678',

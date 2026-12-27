@@ -1,6 +1,7 @@
 import { existsSync, lstatSync } from 'node:fs';
-import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, mkdir, open, readdir, readFile, unlink } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { probe_loopback_port } from '../core/http/loopback_port.ts';
 import { resolved_path } from '../environments/paths.ts';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import {
@@ -10,7 +11,9 @@ import {
 import { turn_on_lingering } from './lingering.ts';
 import { first_machine_arguments } from './machine.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
+import { HomeRefusal } from './refusal_words.ts';
 import { service_answer } from './service_answer.ts';
+import { holds_work } from './unfinished.ts';
 import { home_service_environment, machine_service_environment } from './environment.ts';
 import {
   HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
@@ -316,6 +319,66 @@ export const remove_linux_home_service: HomeServiceRemoval = async (
   if (loaded.length || [...contents.values()].some((content) => content != null))
     await units.change(['daemon-reload']);
 };
+
+/** Write what is missing, and what a power loss cut off. Nothing changes if a file has other words. */
+async function complete_files(files: HomeServicePlan['files']): Promise<void> {
+  const incomplete: HomeServicePlan['files'][number][] = [];
+  for (const file of files) {
+    const found = await readFile(file.path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (found === file.content) continue;
+    if (found !== null && !file.content.startsWith(found))
+      throw new HomeRefusal(`A person changed this file, so the setup did not go on: ${file.path}`);
+    incomplete.push(file);
+  }
+  for (const { path, content, mode } of incomplete) {
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    const file = await open(path, 'w', mode);
+    try {
+      await file.writeFile(content);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    const folder = await open(dirname(path));
+    try {
+      await folder.sync();
+    } finally {
+      await folder.close();
+    }
+  }
+}
+/**
+ * Bring an install that lost its power after its mark was gone to the point where `turn_on` can
+ * finish it. A home that ran and is off now was turned off by a person, so it stays off.
+ */
+export async function complete_linux_home(
+  request: HomeInstallRequest,
+  command_link: HomeServicePlan['files'][number],
+  host: HomeInstallHost,
+  execution: ReleaseExecution,
+): Promise<void> {
+  const units = linux_units(host, execution);
+  const name = request.service + '.service';
+  if (await units.runs(name)) return;
+  const { root, service } = request;
+  if (holds_work({ system: 'linux', account_home: host.account_home, root, service }, null))
+    throw new HomeRefusal(`Regular Staff in ${root} is not running. Start it, then try again.`);
+  await probe_loopback_port(request.port).catch(() => {
+    throw new HomeRefusal(
+      `Another program uses port ${request.port}. Close that program, then try again.`,
+    );
+  });
+  const { files } = await create_linux_home_service(request, host);
+  const command = lstatSync(command_link.path, { throwIfNoEntry: false });
+  const no_command = !command || (command.isFile() && command.size === 0);
+  await complete_files(no_command ? [...files, command_link] : files);
+  await units.change(['daemon-reload']);
+  // One step, because the first look into the database leaves files, as a home that ran does.
+  await units.change(['enable', '--now', name]);
+}
 
 interface LoginUnit {
   readonly role: HomePartRole;

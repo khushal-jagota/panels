@@ -392,15 +392,20 @@ async function newer_read_stops_the_older() {
   expect(home.levels()).toEqual({ new: both, slow: null });
 }
 
-// Risk: a refresh that waits for a read in progress gets the rest of that read. After a sign-out,
-// the old models then stay.
-async function a_waiting_refresh_asks_again() {
+// A refresh joins discovery. A change of login must still discard the old models.
+async function refresh_shares_only_the_same_login() {
   const home = await home_with('opencode', 'opencode', { models: ['old', 'slow'], held: ['slow'] });
   const background = home.relay.snapshot(home.key, { account_id: home.key });
   const refresh = home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
-  await background;
+  expect(await refresh).toEqual(await background);
+  expect(home.log().filter((line) => line === 'start')).toHaveLength(1);
   home.plan({ models: ['new'] });
-  expect((await refresh).available_models.map(({ model_id }) => model_id)).toEqual(['new']);
+  const changed = await home.relay.snapshot(home.key, {
+    account_id: home.key,
+    refresh: true,
+    after_change: true,
+  });
+  expect(changed.available_models.map(({ model_id }) => model_id)).toEqual(['new']);
   expect(home.requests.at(-1)!.refresh).toBe(true);
   // A setup change must also bypass the older ordinary request with no wait.
   const before = home.requests.length;
@@ -624,8 +629,9 @@ async function sign_in_needs_the_real_models() {
   home.plan({ models, status: 'unknown' });
   await home.control('sign_out');
   expect((await check(true)).selectable).toBe(false);
-  expect(await sign_in({ models })).toBe('unconfirmed');
-  expect(await check()).toMatchObject({ selectable: true, login: { state: 'unknown' } });
+  expect(await sign_in({ models: ['free/one'] })).toBe('unconfirmed');
+  expect(await sign_in({ models })).toBe('confirmed');
+  expect(await check()).toMatchObject({ selectable: true, login: { state: 'signed_in' } });
   expect(await sign_in({ models, status: 'authenticated' })).toBe('confirmed');
   for (const code of [-32000, -32602, -32603])
     expect(await sign_in({ models, refused: { 'openai/a': code, 'openai/b': code } })).toBe(
@@ -760,7 +766,7 @@ test('the names come first, and one agent and one more read bring the levels', a
   for (const scenario of [
     names_then_levels,
     newer_read_stops_the_older,
-    a_waiting_refresh_asks_again,
+    refresh_shares_only_the_same_login,
     a_cancelled_check_stops_its_agent_first,
     one_follow_up,
     accounts_never_share_a_list,

@@ -1,6 +1,7 @@
 /** Reads finished work from the records of Panels. A model has no part in who said what. */
 import { actor_name } from '../../agent_identity/data.ts';
 import { is_record } from '../../core/records.ts';
+import { proposal_text } from './files.ts';
 import { clean_record, clean_text } from '../secrets.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { conversation_event_payload_from_canonical_json } from '../../conversation/record/codec.ts';
@@ -313,7 +314,9 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     return stages.find((stage) => stage.id === id) ?? null;
   };
   const lines: TalkLine[] = [
-    ...clean_record(filed_lines(sql, ticket)),
+    ...clean_record(
+      filed_lines(sql, ticket).map((line) => ({ ...line, text: proposal_text(line.text) })),
+    ),
     ...conversations.flatMap(({ conversation_id }) =>
       conversation_lines(sql, conversation_id, 'worker'),
     ),
@@ -321,7 +324,7 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
   ].sort((a, b) => a.at - b.at);
   const proposals = workflow.stages.flatMap(({ gating_field: field, label }) => {
     const text = field === null ? undefined : field_values[field];
-    return text ? [clean_record({ field: field!, label, text })] : [];
+    return text ? [clean_record({ field: field!, label, text: proposal_text(text) })] : [];
   });
   const row = sql.get<{ done_at: number | null; machine: string | null }>(
     `SELECT t.done_at,m.name AS machine FROM tickets t
@@ -361,24 +364,6 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     ].map(clean_text),
     troubles: conversations.flatMap(({ conversation_id }) => troubles(sql, conversation_id)),
   };
-}
-/** The names of the work that a note came from, as they are now. */
-export function said_in_work(
-  sql: ReadSql,
-  { kind, subject_id }: { readonly kind: string; readonly subject_id: string },
-): string | null {
-  if (kind === 'day')
-    return `in a talk with ${JSON.stringify(clean_text(actor_name(sql, supervisor(subject_id))))}`;
-  if (kind !== 'ticket') return null;
-  const names = sql.get<{ title: string; project: string | null }>(
-    `SELECT t.title, p.name AS project FROM tickets t LEFT JOIN projects p ON p.id=t.project_id
-     WHERE t.id=?`,
-    [subject_id],
-  );
-  if (!names) return null;
-  const project =
-    names.project === null ? '' : ` of the Project ${JSON.stringify(clean_text(names.project))}`;
-  return `in the Ticket ${JSON.stringify(clean_text(names.title))}${project}`;
 }
 const supervisor = (id: string) =>
   id === CHIEF_ID ? ({ kind: 'chief', id: 'chief' } as const) : ({ kind: 'manager', id } as const);

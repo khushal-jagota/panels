@@ -10,6 +10,7 @@ import { resolve_path_sync } from '../core/path_resolution.ts';
 import { probe_loopback_port } from '../core/http/loopback_port.ts';
 import { flock } from '../core/locks/flock.ts';
 import { is_record } from '../core/records.ts';
+import { installed_sha } from '../environments/updates/installer/selection.ts';
 import { read_update_files } from '../environments/updates/recovery.ts';
 import { with_installer_lock } from '../environments/write_admission.ts';
 import { LINUX_EXECUTOR_SERVICE_NAME } from '../environments/linux_executor/configuration.ts';
@@ -55,7 +56,11 @@ import { look_at_work, type HomeWorkOptions, type HomeWorkPart } from './home_wo
 import { HomeRefusal as Refusal, refusal_words } from './refusal_words.ts';
 import { ServicesDidNotAnswer } from './service_answer.ts';
 import { home_job_file, unit_directory } from './service_definition.ts';
+import { complete_linux_home } from './linux.ts';
+import { home_command_wrapper } from './logic/home.ts';
+import { INSTALLED_NAMES } from './names.ts';
 import {
+  HOME_COMMAND,
   HOME_LOCK_WAIT_SECONDS,
   HOME_ANSWER_TIMEOUT_SECONDS,
   UPDATE_START_SECONDS,
@@ -81,13 +86,16 @@ const HOME_COMMANDS = [
   'remove',
   /** Only a removal that passed the rename. It never touches a home that is there again. */
   'finish_removal',
+  /** Linux only, for scripts/panels_server_setup.sh: go on with an install that lost its power. */
+  'finish_setup',
 ] as const;
 export type HomeControlRequest =
   | { readonly command: 'list' }
   | {
-      readonly command: (typeof HOME_COMMANDS)[number];
+      readonly command: Exclude<(typeof HOME_COMMANDS)[number], 'finish_setup'>;
       readonly root: string;
-    };
+    }
+  | { readonly command: 'finish_setup'; readonly root: string; readonly port: number };
 export type HomeControlAnswer =
   | {
       readonly answer: 'homes';
@@ -127,10 +135,13 @@ const in_order = (parts: readonly HomePart[], order: readonly HomePartRole[]) =>
 
 export function home_control_request(value: unknown): HomeControlRequest {
   if (is_record(value)) {
-    const { command, root } = value;
+    const { command, root, port } = value;
     if (command === 'list') return { command };
     const known = HOME_COMMANDS.find((name) => name === command);
-    if (known !== undefined && typeof root === 'string') return { command: known, root };
+    if (known === 'finish_setup') {
+      if (typeof root === 'string' && Number.isInteger(port))
+        return { command: known, root, port: port as number };
+    } else if (known !== undefined && typeof root === 'string') return { command: known, root };
   }
   throw new Error(`The request must be list, or ${HOME_COMMANDS.join(', ')} with a root`);
 }
@@ -165,6 +176,7 @@ export async function control_home(
           `An older removal of a home in ${request.root} is not at its end. End it first, and then remove the home that is there now.`,
         );
     }
+    if (command === 'finish_setup') await complete_setup(root, request.port, deps);
     const unread: string[] = [];
     const homes = await account_homes(deps.host, root, unread);
     const home = homes.find((found) => found.root === root);
@@ -175,9 +187,14 @@ export async function control_home(
   } catch (error) {
     if (error instanceof Refusal) return { answer: 'refused', reason: error.message };
     if (!(error instanceof ServicesDidNotAnswer)) throw error;
-    const state = command === 'turn_on' ? 'on' : command === 'turn_off' ? 'off' : 'removed';
+    const state =
+      command === 'turn_on' || command === 'finish_setup'
+        ? 'on'
+        : command === 'turn_off'
+          ? 'off'
+          : 'removed';
     return {
-      try_again: command,
+      try_again: command === 'finish_setup' ? 'turn_on' : command,
       answer: 'not_finished',
       reason: `Regular Staff is not ${state} yet. ${error.message}`,
       still_running: [],
@@ -445,6 +462,32 @@ async function stop_all(
         reason: `Regular Staff is not off yet. This still runs: ${still_running.join(', ')}. Try again.`,
         still_running,
       };
+}
+/** The options that scripts/panels_server_setup.sh installs with. */
+async function complete_setup(
+  root: string,
+  port: number,
+  { host, execution }: HomeControlDependencies,
+): Promise<void> {
+  if (host.system !== 'linux') throw new Refusal('Only a server setup on Linux goes on this way.');
+  await complete_linux_home(
+    {
+      root,
+      port,
+      service: INSTALLED_NAMES.home_service.newest,
+      isolated_providers: false,
+      revision: String(installed_sha(join(root, 'app'))),
+      archive: '',
+      archive_sha256: '',
+    },
+    {
+      path: join(host.account_home, HOME_COMMAND),
+      content: home_command_wrapper(root),
+      mode: 0o755,
+    },
+    host,
+    execution,
+  );
 }
 async function turn_on(home: FoundHome, deps: HomeControlDependencies): Promise<HomeControlAnswer> {
   const start = await with_updates_held(home, deps, async () => {

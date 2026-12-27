@@ -1,3 +1,4 @@
+import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -8,7 +9,7 @@ import type { AgentAnswer } from '../drivers/core/question.ts';
 import type { AgentTokens } from './agent_tokens.ts';
 import type { AgentWork, MemoryAgents } from './agents/agents.ts';
 import { SilentModel, type Brain } from './brain/brain.ts';
-import { DiskIsFull } from './brain/programs.ts';
+import { DiskIsFull, ProgramsAreDamaged, ProgramsDidNotCome } from './brain/programs.ts';
 import { TooLittleRam } from './brain/ram.ts';
 import { Claims } from './claims.ts';
 import {
@@ -40,8 +41,8 @@ import type { MemorySearch } from './search/search.ts';
 import { days_after, first_night, is_time_zone, local_time, night_is_due } from './night.ts';
 import { problem_words } from './problem_words.ts';
 
-const AGENT_LIMIT_SECONDS = 1800;
 const CHECK_SECONDS = 60;
+const LONGEST_DOWNLOAD_WAIT_SECONDS = 60 * 60;
 const READ_SECONDS = 15 * 60;
 /** While the person can be at the Mac to allow it. */
 const WATCH_SECONDS = 5 * 60;
@@ -93,10 +94,19 @@ const model_choices = ({ notes_model, memory_model }: MemoryChoices): ModelChoic
 
 type StartProblem = Extract<
   MemoryProblem,
-  { kind: 'did_not_start' | 'disk_is_full' | 'too_little_ram' }
+  {
+    kind:
+      | 'did_not_start'
+      | 'disk_is_full'
+      | 'too_little_ram'
+      | 'programs_did_not_come'
+      | 'programs_are_damaged';
+  }
 >;
 function start_problem(error: unknown): StartProblem {
   if (error instanceof DiskIsFull) return { kind: 'disk_is_full' };
+  if (error instanceof ProgramsDidNotCome) return { kind: 'programs_did_not_come' };
+  if (error instanceof ProgramsAreDamaged) return { kind: 'programs_are_damaged' };
   if (!(error instanceof TooLittleRam)) return { kind: 'did_not_start', copied_at: null };
   const { free_bytes, needed_bytes } = error;
   return { kind: 'too_little_ram', free_bytes, needed_bytes };
@@ -109,6 +119,10 @@ export class MemoryService {
   #start_problem: StartProblem | null = null;
   /** Why the first start failed. The next change of the person clears it. */
   #setup_problem: MemoryProblem | null = null;
+  /** Since the last good one or the last wish of the person. */
+  #failed_downloads = 0;
+  #next_download_at = 0;
+  #getting_programs = new AbortController();
   #models_are_missing = false;
   #copy_failed = false;
   #night: Promise<void> | null = null;
@@ -148,6 +162,7 @@ export class MemoryService {
       search_service: state?.search_key?.service ?? null,
       search_key_refused: Boolean(state?.search_key) && search.refused,
       activity: brain.activity,
+      programs_download: brain.programs_download,
       night_runs: this.#night !== null,
       next_night: choices?.enabled ? (state?.next_night ?? null) : null,
       last_night: state?.last_night ?? null,
@@ -182,6 +197,8 @@ export class MemoryService {
     const choices: MemoryChoices = { ...(before ?? FIRST_CHOICES), ...others, ...models };
     this.#setup_problem = null;
     folder.write_choices(choices);
+    this.#failed_downloads = 0;
+    if (!choices.enabled) this.#getting_programs.abort(new Error('The memory was turned off'));
     const plan_again =
       choices.enabled &&
       (!before?.enabled ||
@@ -233,6 +250,7 @@ export class MemoryService {
   /** The person says that the cause is gone. */
   try_again(): void {
     if (!this.#choices?.enabled) return;
+    this.#failed_downloads = 0;
     void this.#queue(() => this.#options.brain.try_again());
     this.#plan_night();
   }
@@ -243,7 +261,15 @@ export class MemoryService {
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
     this.#admit(caller);
     if (name === 'get_raw_data') this.#admit_original(caller, input);
-    return this.#options.brain.use(name, input);
+    const answer = await this.#options.brain.use(name, input);
+    if (
+      !answer.is_error &&
+      name === 'get_page' &&
+      is_record(input) &&
+      /^(taste|how-we-work|in-projects|lessons)\//.test(String(input.slug))
+    )
+      return { ...answer, notices: [...answer.notices, LEARNED_GIVES_NO_RIGHT] };
+    return answer;
   }
   /**
    * What an agent gets without a search. Null when there is nothing, and a problem is nothing.
@@ -311,18 +337,12 @@ export class MemoryService {
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
   }
-  keep_file(slug: string, name: string, bytes: Uint8Array): Promise<void> {
-    return this.#options.brain.keep_file(slug, name, bytes);
-  }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();
   }
   async run_agent(work: Omit<AgentWork, 'signal'>): Promise<AgentAnswer> {
     const { agents, agent_tokens } = this.#options;
-    const signal = AbortSignal.any([
-      this.#working.signal,
-      AbortSignal.timeout(AGENT_LIMIT_SECONDS * 1000),
-    ]);
+    const signal = this.#working.signal;
     const answer = await agents.run(model_choices(this.#choices!), { ...work, signal });
     agent_tokens.add(answer.input_tokens + answer.output_tokens, this.#now);
     return answer;
@@ -378,13 +398,26 @@ export class MemoryService {
   }
   /** The one place where Panels can refuse a command of GBrain. */
   #admit(caller: Principal): void {
-    if (!this.#choices?.enabled)
-      throw new PlannerError('memory_off', 'The memory is off. The User turns it on in Settings.');
+    const choices = this.#choices;
+    if (!choices?.enabled) {
+      const why =
+        choices && this.#setup_problem
+          ? ` ${problem_words(this.#setup_problem, choices).setup_text}`
+          : '';
+      throw new PlannerError(
+        'memory_off',
+        `The memory is off.${why} The User turns it on in Settings.`,
+      );
+    }
     if (this.#options.works_without(caller))
       throw new PlannerError(
         'memory_off',
         'This Ticket works without the memory. Go on without it.',
       );
+    if (this.#start_problem) {
+      const { title, text } = problem_words(this.#start_problem, choices);
+      throw new PlannerError('memory_not_ready', `${title} ${text}`.trim());
+    }
   }
   /** The raw data of a note is a whole conversation. The note itself is open to all. */
   #admit_original(caller: Principal, input: unknown): void {
@@ -481,11 +514,17 @@ export class MemoryService {
     const choices = this.#choices;
     if (this.#closed || !choices?.enabled || this.#night !== null) return;
     const { activity } = this.#options.brain;
+    if (activity === 'off' && !this.#may_download()) return;
     if (activity === 'off' || this.#models_are_missing) return this.#apply();
     const next = this.#state?.next_night;
     if (activity !== 'on' || !next) return;
     if (night_is_due(next, this.#local_time(choices), !this.#options.agents_work()))
       this.#plan_night();
+  }
+  #may_download(): boolean {
+    const kind = this.#start_problem?.kind;
+    if (kind === 'programs_are_damaged') return false;
+    return kind !== 'programs_did_not_come' || this.#now >= this.#next_download_at;
   }
   /** First the settings, because a newer model of the family can be there since the last night. */
   #plan_night(): void {
@@ -498,17 +537,21 @@ export class MemoryService {
     const choices = this.#choices!;
     if (!brain.available || !choices.enabled) return;
     const is_setup = choices.setup_step !== null;
+    const { signal: getting_programs } = (this.#getting_programs = new AbortController());
     let problem: MemoryProblem | null = null;
     try {
       if (is_setup) {
-        await brain.check_ram();
+        await brain.check_room();
         problem = await agents.check(model_choices(choices));
       }
       if (this.#closed) return;
-      if (problem === null) await this.#run_brain(choices);
+      if (problem === null) await this.#run_brain(choices, getting_programs);
       this.#start_problem = null;
+      this.#failed_downloads = 0;
     } catch (error) {
       if (this.#closed) return;
+      // The change that turned the memory off is next in the queue.
+      if (getting_programs.aborted) return;
       console.error('The memory did not start', error);
       const silent = error instanceof SilentModel && model_choices(choices)[error.size];
       if (silent) {
@@ -516,6 +559,10 @@ export class MemoryService {
         this.#start_problem = null;
       } else {
         problem = this.#start_problem = start_problem(error);
+        if (problem.kind === 'programs_did_not_come') {
+          const wait = CHECK_SECONDS * 2 ** this.#failed_downloads++;
+          this.#next_download_at = this.#now + Math.min(wait, LONGEST_DOWNLOAD_WAIT_SECONDS);
+        }
       }
       await Promise.all([agents.stop(), search.stop()]);
     }
@@ -528,7 +575,7 @@ export class MemoryService {
     }
     announce();
   }
-  async #run_brain(choices: MemoryChoices): Promise<void> {
+  async #run_brain(choices: MemoryChoices, getting_programs: AbortSignal): Promise<void> {
     const { brain, agents, search } = this.#options;
     const { models } = await agents.models(model_choices(choices));
     this.#models_are_missing = models === null;
@@ -541,6 +588,7 @@ export class MemoryService {
       answers: await agents.start(),
       suggests_claims: choices.suggests_claims,
       asks_models: choices.setup_step !== null,
+      getting_programs,
     });
     this.#read_claims();
     if (key === null) await search.stop();

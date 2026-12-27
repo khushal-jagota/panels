@@ -12,6 +12,8 @@ The buttons are felt. The six `pictures/key-*.webp` files are three colours of w
 
 `packages.html`, served at `/packages`, is the packages page. It is the only page with an outside request: it asks `https://packages.regularstaff.com/packages` for the list, and for one package when a person opens it. [The list](../package_list/README.md) is a separate service. If it does not answer, the page still shows our own examples.
 
+`review.html`, served at `/review`, gives away the performance review: a person pastes one text into Claude Code or Codex, and gets a story about their month with their agents. The build writes the page from `web/site/review.html`, `review.css` and `review.ts`. The jester holds the story in a hole of `pictures/asks.webp`, or of `pictures/review-upright.webp` on a phone. That second picture is `asks-upright.webp` with a taller sign. `review.tgz` is the package that the pasted text downloads. `performance-review/` holds the parts of the page that come from the package: the player, the invented story in `story.json`, the letters, and a copy of the script to read. The page needs no other address and has no counter. Change `review.tgz`, `performance-review/review.mjs` and `performance-review/player.js` together, because they are from one build of the package.
+
 `docs/`, served at `/docs/`, holds the docs. The build writes this whole folder, so do not edit it by hand. [How to write the docs](../web/site/docs.md) says how to add a page, link pages, hold a page and check a claim. The colours follow the light or dark setting of the reader's device, until the reader chooses Light or Dark with the button beside the name. The browser keeps that choice. The gutters have the colours of the frame of the app, at its default strength, Calm.
 
 The **Ask AI** button floats on the docs and on the landing page. It opens Claude or ChatGPT with a first message, or copies the message. The message names `https://regularstaff.com/docs/`, and asks the AI to open the pages that it needs. It uses no key and no server of ours. On a small screen, the button in the docs goes away while you read down.
@@ -67,6 +69,10 @@ git archive origin/staging site | tar -x -C "$TMPDIR/deploy"
 rm "$TMPDIR/deploy/site/README.md"
 npx wrangler pages deploy "$TMPDIR/deploy/site" --project-name regularstaff --branch main
 ```
+
+Upload `_headers` only together with the pages of the same build. It allows the inline scripts of exactly those pages.
+With the `_headers` of another build, the browser blocks the scripts of the landing page or the packages page. If an
+upload mixes files of two builds, make the script hashes in `_headers` again from the pages in that upload.
 
 Wrangler needs a sign-in with the `pages:write` scope, for example
 `wrangler login --device --scopes account:read user:read pages:write zone:read`.
