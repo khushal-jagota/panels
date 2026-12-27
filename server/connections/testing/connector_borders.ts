@@ -45,6 +45,14 @@ export async function check_connector_borders(
     expect(names.filter((name) => !listed.has(name))).toEqual([]);
   }
 
+  const github = await client.tools('github', false);
+  for (const tool of ['get_workflow_run', 'list_workflow_run_jobs']) {
+    expect(github.find((item) => item.tool === tool)).toMatchObject({
+      effect: 'read',
+      input_schema: { required: ['owner', 'repo', 'runId'] },
+    });
+  }
+
   const checks = (await client.tools('gmail', false)).filter(({ tool }) =>
     tool.startsWith('check:'),
   );
