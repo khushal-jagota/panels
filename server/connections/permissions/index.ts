@@ -11,7 +11,12 @@ import type { Database, ReadSql, TransactionSql } from '../../core/database/cont
 import * as approvals from '../../command_approvals/data.ts';
 import { announce_change_after_commit } from '../../core/database/index.ts';
 import { encoded } from '../../request_cards/delivery.ts';
-import { origin_conversation } from '../../request_cards/origin.ts';
+import { asking_subagent } from '../../agent_identity/subagents.ts';
+import {
+  chat_of_cards,
+  current_conversation,
+  origin_conversation,
+} from '../../request_cards/origin.ts';
 import type {
   ApprovedScript,
   ConnectionPermission,
@@ -180,7 +185,8 @@ export class Permissions {
           : 'This action needs an approval, and only an agent in its conversation can ask for one.',
       };
     }
-    const card_id = await cards.record(ctx.conversationId, (tx) =>
+    const chat = database.read((sql) => chat_of_cards(sql, ctx.conversationId!));
+    const card_id = await cards.record(chat, (tx) =>
       this.wait(tx, ctx, { ...question, input, actions, made_for: row }, decision.tool),
     );
     return card_id === null
@@ -288,7 +294,8 @@ export class Permissions {
     },
     tool: AskedTool | null,
   ): EventMutation<string | null> {
-    const conversation = origin_conversation(tx, ctx);
+    const conversation = chat_of_cards(tx, origin_conversation(tx, ctx));
+    const subagent_id = asking_subagent(tx, ctx)?.subagent_id;
     const row = read_account(tx, account_id);
     // The cards of an earlier login are closed now, so a new one must not be about that login.
     check_login(made_for, row);
@@ -324,7 +331,8 @@ export class Permissions {
         };
     if (card.type === 'action' && card.done_by === 'agent') {
       const allowed = cards_in_state(tx, conversation, 'allowed_once').find(
-        (body) => encoded(body.card) === encoded(card),
+        (body) =>
+          body.subagent?.subagent_id === subagent_id && encoded(body.card) === encoded(card),
       );
       if (allowed) {
         (allowed.card as ActionCard).used = true;
@@ -389,6 +397,14 @@ export class Permissions {
     if (body.state !== 'pending') return { value: null, payloads: [] };
     const card = body.card;
     if (card.type === 'command') return this.settle_command(tx, body, card, answer);
+    if (card.type === 'subagent_ask') {
+      if (answer !== 'once' && answer !== 'decline')
+        throw invalid('This card does not take this answer.');
+      body.state = answer === 'once' ? 'allowed_once' : 'declined';
+      // Subagents gives the answer to the program that waits for it.
+      announce_change_after_commit(tx);
+      return { value: null, payloads: [connection_cards.update(tx, body, now())] };
+    }
     if (answer === 'allow_command') throw invalid('This card does not take this answer.');
     if (answer === 'decline') {
       body.state = 'declined';
@@ -508,9 +524,13 @@ export class Permissions {
     const { requester_kind, requester_id, conversation_id } = database.read((sql) =>
       connection_cards.row(sql, card_id),
     );
+    const principal = { kind: requester_kind, id: requester_id } as RequestContext['principal'];
     const result = await this.result_of(card, made_for, {
-      principal: { kind: requester_kind, id: requester_id } as RequestContext['principal'],
-      conversationId: conversation_id,
+      principal,
+      conversationId:
+        principal.kind === 'subagent'
+          ? database.read((sql) => current_conversation(sql, principal))
+          : conversation_id,
     });
     const tell = (told: ActionResult) =>
       cards.change(card_id, (tx, body) => this.tell_result(tx, body, told));

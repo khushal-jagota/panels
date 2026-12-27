@@ -55,7 +55,8 @@ export async function items<T>(mode: IDBTransactionMode, work: (store: IDBObject
     let tx: IDBTransaction;
     try { tx = db.transaction("items", mode); }
     catch (error) { database = undefined; reject(error); return; }
-    tx.onabort = tx.onerror = () => reject(tx.error);
+    // The transaction has its error only when it aborts, not at the error event before that.
+    tx.onabort = () => reject(tx.error);
     try {
       const result = work(tx.objectStore("items"));
       tx.oncomplete = () => resolve(result());

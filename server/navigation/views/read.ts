@@ -1,3 +1,4 @@
+import { subagent_in, subagent_name } from '../../agent_identity/subagents.ts';
 import {
   currentStageLabel,
   currentStageMark,
@@ -500,12 +501,18 @@ export function workingAgents(sql: ReadSql): WorkingAgents {
         ? { kind: principal.kind, id: reviewedStage(principal.id).ticket_id }
         : principal?.kind === 'chief' ||
             principal?.kind === 'manager' ||
-            principal?.kind === 'ticket'
+            principal?.kind === 'ticket' ||
+            principal?.kind === 'subagent'
           ? { kind: principal.kind, id: principal.id }
           : null;
+    const subagent = subagent_in(sql, conversation_id);
     const source =
-      owner && record(sql, [owner.kind === 'reviewer' ? 'ticket' : owner.kind, owner.id]);
-    const title = (owner?.kind === 'chief' ? source?.label : source?.title) ?? null;
+      owner && owner.kind !== 'subagent'
+        ? record(sql, [owner.kind === 'reviewer' ? 'ticket' : owner.kind, owner.id])
+        : null;
+    const title = subagent
+      ? subagent_name(sql, subagent)
+      : ((owner?.kind === 'chief' ? source?.label : source?.title) ?? null);
     const conversation = record(sql, ['conversation', conversation_id]);
     const activity = conversation?.attention?.current?.activity ?? null;
     const machine_id = conversation_machine_id(sql, conversation_id);

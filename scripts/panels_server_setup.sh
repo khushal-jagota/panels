@@ -40,8 +40,8 @@ NOTE="$NOTE_FOLDER/unfinished"
 # The same number as MINIMUM_GLIBC in server/environments/updates/logic/runtime_contract.ts.
 MINIMUM_GLIBC=2.39
 # A first look, before anything changes. panels_install.py then checks the exact need of the release,
-# which was 2.5 GB in December 2026. The rest is for git, cron and Tailscale.
-MINIMUM_DISK_MIB=3072
+# which was 4.1 GB in December 2026: 11 times the download, and 1 GiB. The rest is for git, cron and Tailscale.
+MINIMUM_DISK_MIB=4608
 MINIMUM_MEMORY_MIB=1700
 WAIT_SECONDS=900
 INSTALL_SECONDS=1800

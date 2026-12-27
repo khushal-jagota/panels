@@ -11,6 +11,8 @@ const DISPLAY_TERMS =
   'Distinguish User permission for tools from review of a proposal. Keep commands, identifiers and quotations exact.';
 const role_directive = (role_skill: string): string =>
   `Read the \`panels\` skill first, then \`${role_skill}\`. They explain the system and your job.`;
+const SUBAGENTS =
+  ' `panels subagent start` gives a part of your work to a sub-agent of any program and model. Give each one its own files.';
 export const WORKER_ROLE_TEXT =
   'You are the Ticket Worker. The full skills, workflow and Brief supplied here count as their kickoff reads. ' +
   'Follow all instructions. The saved guide wins conflicts. Read any missing skills and Ticket fields in full. ' +
@@ -19,6 +21,7 @@ export const WORKER_ROLE_TEXT =
   'For slow commands request a long initial wait. Avoid polling. If a check fails, separate the task from unrelated failures before investigating them. ' +
   'Preserve every check and gate. Keep proposals concise with specific evidence. ' +
   `Run panels ticket propose --stage <stage> and panels recap (max ${RECAP_MAX_CHARS} characters) together. Do not repeat proposals in chat.` +
+  SUBAGENTS +
   DISPLAY_TERMS;
 function repositories_text(shared_workspace_folder: string): string {
   return shared_workspace_folder ? ` The repositories are under ${shared_workspace_folder}.` : '';
@@ -31,12 +34,12 @@ function home_folder_text(shared_workspace_folder: string): string {
 }
 export function chief_role_text(shared_workspace_folder: string): string {
   return (
-    `${role_directive('panels-chief-of-staff')} You are The Boss.${DISPLAY_TERMS}` +
+    `${role_directive('panels-chief-of-staff')} You are The Boss.${SUBAGENTS}${DISPLAY_TERMS}` +
     home_folder_text(shared_workspace_folder)
   );
 }
 export function manager_role_text(shared_workspace_folder: string): string {
-  return `${role_directive('panels-manager')} You are a Manager.${DISPLAY_TERMS}${repositories_text(shared_workspace_folder)}`;
+  return `${role_directive('panels-manager')} You are a Manager.${SUBAGENTS}${DISPLAY_TERMS}${repositories_text(shared_workspace_folder)}`;
 }
 export const REVIEWER_ROLE_TEXT =
   'You review one proposal of a Ticket. You are not its Worker, and you did not do this work. ' +

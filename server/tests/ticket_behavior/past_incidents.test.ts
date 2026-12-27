@@ -367,4 +367,8 @@ test('#36: a resume opener the backend refuses errors the Ticket and tells its M
   expect(rest).toEqual([]);
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
   expect(notice!.text).toContain('the resume opener was refused');
+  // The step never arrived, so another message does not hide that.
+  await world.owner.message({ ticket }, 'go on');
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({ needs: 'errored', agent_state: 'working' });
 }, 10_000);

@@ -84,6 +84,7 @@ const READ_OPTIONS = [
   '--source-id <TEXT>',
   '--stage <STAGE>',
   '--ticket <TICKET_ID>',
+  '--title <TEXT>',
   '--to <REVIEWER>',
   '--tool <NAME>',
   '--unblocked',

@@ -18,7 +18,7 @@ function destination(
   target: Principal,
   message_id: string,
 ): UploadDestination {
-  if (['unidentified', 'agent', 'reviewer'].includes(target.kind))
+  if (['unidentified', 'agent', 'reviewer', 'subagent'].includes(target.kind))
     throw new PlannerError('validation', 'Files require a recipient.');
   if (context.principal.kind === 'unidentified')
     throw new PlannerError('agent_forbidden', 'Attachments require an identified sender.');

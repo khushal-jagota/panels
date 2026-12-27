@@ -67,6 +67,7 @@ export const opencode_driver: AgentDriver<null> = {
     // Below the data root, the login is in `opencode/opencode.db`, or in `opencode/auth.json` for OpenCode 1.
     accounts: 'several',
     launcher_environment_names: ['PLAN_OPENCODE_EXECUTABLE', 'OPENCODE_CONFIG'],
+    shared_service_arguments: ['serve', '--service'],
     reserved_environment_prefixes: ['OPENCODE_'],
     account_install: {
       kind: 'npm',

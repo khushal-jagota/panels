@@ -63,6 +63,21 @@ test('added imports and helper definitions fail while shared owners and service 
 +++ b/server/connections/accounts/example.ts
 @@ -0,0 +1,1 @@
 +import { ConnectorClient } from '../connector/client.ts';
++++ b/server/tickets/example_routes.ts
+@@ -4,1 +4,6 @@
+     // Short read: one row by its key.
++    return services.database.read((sql) => row(sql));
++    return services.database.read((sql) => rows(sql));
++    // Short read:
++    const all = database.read(rows);
++    const one = database.read(row); // Short read: one row by its key.
++++ b/server/resource_versions/registry.ts
+@@ -20,0 +20,2 @@
++  new ExampleResources(),
++  new KeyResources(), // Short read: one row by its key.
++++ b/server/tickets/example.ts
+@@ -0,0 +1,1 @@
++  const ids = database.read(rows);
 +++ b/server/core/locks/flock.ts
 @@ -0,0 +1,2 @@
 +import ffi from 'koffi';
@@ -75,6 +90,9 @@ test('added imports and helper definitions fail while shared owners and service 
       line,
     ]),
     ['server/connections/cards/example.ts', 1],
+    ['server/tickets/example_routes.ts', 6],
+    ['server/tickets/example_routes.ts', 8],
+    ['server/resource_versions/registry.ts', 20],
   ]);
 
   // The diff shows only new lines. Nothing in the whole server goes around Connections.

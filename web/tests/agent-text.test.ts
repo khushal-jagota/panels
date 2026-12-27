@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { prepareAgentText } from "../src/lib/markdown/agentText";
 import { repairStreamingText } from "../src/lib/markdown/streamingText";
 import { parseMarkdown } from "../src/lib/markdownPipeline";
@@ -162,12 +162,34 @@ describe("text still arriving", () => {
       }
       live.close();
     }
+    // Risk: a move of a new block into the page takes the colours off its code.
+    const colours = new Map<string, Set<Range>>();
+    vi.stubGlobal("Highlight", class extends Set<Range> {});
+    vi.stubGlobal("CSS", { highlights: colours });
+    // A browser empties a range when its block leaves its parent. This DOM does not, so note the parent.
+    const parentOf = (node: Node) => node.parentElement!.closest("[data-markdown-code]")!.parentNode;
+    const placedIn = new Map<Range, Node | null>();
+    vi.spyOn(document, "createRange").mockImplementation(() => {
+      const range = new Range();
+      const setStart = range.setStart.bind(range);
+      range.setStart = (node, at) => { placedIn.set(range, parentOf(node)); setStart(node, at); };
+      return range;
+    });
     const { host, draw, close } = streamed();
     draw("- one\n\n- two\n\n```ts\nconst a = 1;\n```\n\n* three\n* four\n\nLast words\nare");
     const kept = [host.querySelector("ul"), host.querySelector("pre")];
     draw("- one\n\n- two\n\n```ts\nconst a = 1;\n```\n\n* three\n* four\n\nLast words\nare here.");
     expect(host.querySelector("ul") === kept[0] && host.querySelector("pre") === kept[1]).toBe(true);
     expect([...host.querySelectorAll("ul")].map((list) => list.classList.contains("cv-list-spaced"))).toEqual([true, false]);
+    const coloured = (kind: string) => [...colours.get(`panels-code-${kind}`) ?? []]
+      .map((range) => parentOf(range.startContainer) === placedIn.get(range) ? range.toString() : "");
+    draw("- one\n\n- two\n\n```ts\nconst a = 1;\n```\n\n* three\n* four\n\nLast words\nare here.\n\n```ts\nconst b = 2");
+    expect(coloured("number")).toEqual(["1", "2"]);
+    draw("- one\n\n- two\n\n```ts\nconst a = 1;\n```\n\n* three\n* four\n\nLast words\nare here.\n\n```ts\nconst b = 23;\n```\n\nEnd.");
+    expect(coloured("number")).toEqual(["1", "23"]);
+    expect(coloured("keyword")).toEqual(["const", "const"]);
+    draw("- one\n\n- two\n\n```ts\nconst a = 1;\n```\n\n* three\n* four\n\nLast words\nare here.\n\n```ts\nconst b = 23;\n```\n\nEnd.\n\n> ```ts\n> const c = 4;\n> ```\n\n- five\n\n  ```ts\n  const d = 5;\n  ```");
+    expect(coloured("number")).toEqual(["1", "23", "4", "5"]);
     draw("Other words.\n\nLast words\n");
     expect(host.textContent).toBe("Other words.\nLast words");
     close();

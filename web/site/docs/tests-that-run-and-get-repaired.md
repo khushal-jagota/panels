@@ -5,13 +5,13 @@ The change that you look at has already passed your tests. They run as a step of
 
 ## Ask for it in one sentence
 
-Say you have a shop, and you want discount codes. Tell your [[Managers|Manager]]:
+Say you have a shop, and you want discount codes. Tell [[The Boss]], or a [[Managers|Manager]] if you have one for the shop:
 
 > Let customers use a discount code when they pay. Run the tests before you show me the change, and repair what fails.
 
 You ask, and the agent does the rest. It finds the command that runs your tests and adds it to the work as a [[Stages|stage]] of its own.
 
-You can also ask when the work has started. The Manager adds the stage to the steps that are still ahead.
+You can also ask when the work has started. The Boss adds the stage to the steps that are still ahead.
 
 ## What happens then
 
@@ -27,7 +27,7 @@ Regular Staff runs the command itself, so "passed" comes from your tests and not
 
 The tests can run three times, with a repair after the first and the second fail. You do nothing in between.
 
-If a test still fails after that, your Manager takes care of it. It gets the error and decides what to do next: help the Worker, try another way, or ask you if only you can decide. If you gave the work to [[The Boss]], it does this.
+If a test still fails after that, The Boss takes care of it. It gets the error and decides what to do next: help the Worker, try another way, or ask you if only you can decide.
 
 ## See what was repaired
 
