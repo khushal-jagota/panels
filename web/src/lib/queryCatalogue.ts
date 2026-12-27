@@ -31,6 +31,9 @@ import type {
 
 const FIRST_TASK_POLL_MS = 2_000;
 const PROPOSAL_MESSAGE_POLL_MS = 5_000;
+const WRAPPED_POLL_MS = 2_000;
+const WRAPPED_SIGN_IN_POLL_MS = 30_000;
+const HOUR_MS = 3_600_000;
 type ProposalMessages = { messages: import("../../../server/proposal_editor/contracts").ProposalMessage[] };
 
 type ChiefConversationReference = {
@@ -66,6 +69,14 @@ export const queries = {
     retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
   schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
   watches: () => jsonQuery<import("../../../server/watches/contracts").WatchList>(["watches"], "/api/watches"),
+  // Only a new month or a running page changes it, so it does not follow the change stream.
+  wrapped: (shelf = false) => ({
+    ...jsonQuery<import("../../../server/wrapped/contracts").WrappedView>(["wrapped", shelf ? "shelf" : "card"],
+      `/api/wrapped?zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}${shelf ? "&shelf=true" : ""}`),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnWindowFocus: true, retry: false,
+    refetchInterval: (state: {state: {data?: {body: import("../../../server/wrapped/contracts").WrappedView}}}) =>
+      { const view = state.state.data?.body; return view?.running || view?.missing?.looking ? WRAPPED_POLL_MS : view?.missing ? WRAPPED_SIGN_IN_POLL_MS : HOUR_MS; }
+  }),
   devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.

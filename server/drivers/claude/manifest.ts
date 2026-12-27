@@ -76,6 +76,7 @@ export const claude_manifest: DriverManifest = {
     works_without_other_tools: true,
     small_model_takes_facts: true,
     one_question_arguments: ['--no-session-persistence'],
+    tokens_beside_question: 6_700,
   },
   status_recipe: {
     executable_name: 'claude',
