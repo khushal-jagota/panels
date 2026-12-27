@@ -1,7 +1,7 @@
 import { stringify_python_json } from '../core/http/numeric_json.ts';
 /** Journal inspection and bounded cleanup share the same locked source evidence. */
 import { readdir, stat } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { LocalChildIdentity } from '../conversation/local_child_contracts.ts';
 import type {
@@ -449,12 +449,12 @@ export function stop_record(path: string, options: InspectionOptions): Promise<C
     }
   });
 }
-async function paths(root: string): Promise<string[]> {
+async function paths(
+  root: string,
+  filter?: { runtime: WorkerSupervisionRuntime; ticket_id?: string },
+): Promise<string[]> {
   try {
-    return (await readdir(root))
-      .filter((name) => name.endsWith('.json'))
-      .sort()
-      .map((name) => join(root, name));
+    return records.record_paths(root, await readdir(root), filter);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
@@ -529,7 +529,7 @@ export function cleanup_uncertainties(
     const uncertain: CleanupUncertainty[] = [];
     let context: InspectionContext | undefined, context_error: string | undefined;
     // Bound open files while preserving the order of inspections and live checks.
-    const files = await paths(root);
+    const files = await paths(root, options);
     const batch_size = 16;
     for (let i = 0; i < files.length; i += batch_size) {
       const batch = files.slice(i, i + batch_size);

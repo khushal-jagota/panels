@@ -237,6 +237,13 @@ test('another conversation is keyed by itself, never stops a Worker, and keeps i
     conversation_id: 'chief',
     worker_priority: false,
   });
+  const names = [worker.path, manager.path, chief.path, f.path].map((path) => basename(path));
+  expect(records.record_paths(f.root, names, { runtime: f.runtime, ticket_id: '' })).toEqual(
+    [manager.path, chief.path, f.path].sort(),
+  );
+  expect(records.record_paths(f.root, names, { runtime: f.runtime, ticket_id: 'ticket' })).toEqual(
+    [worker.path, f.path].sort(),
+  );
   await expect(WorkerSupervisor.create(f.environment, f.root, f.agent('chief'))).rejects.toThrow(
     'Conversation already has retained agent process custody',
   );

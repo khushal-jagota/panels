@@ -17,6 +17,25 @@ import type { WorkerProcessRecord } from './contracts.ts';
 import { process_from_json } from './logic/ownership.ts';
 
 const RECORD_NAME = /^[0-9a-f]{32}\.json$/;
+/** Each name comes straight from readdir. Skip known other Tickets before scheduling reads. */
+export function record_paths(
+  root: string,
+  names: readonly string[],
+  filter?: { runtime: WorkerSupervisionRuntime; ticket_id?: string },
+): string[] {
+  const prefix = join(root, '/');
+  const paths: string[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue;
+    const path = prefix + name;
+    if (filter?.ticket_id !== undefined) {
+      const known = filter.runtime.record_tickets.get(path);
+      if (known && known.ticket_id !== filter.ticket_id) continue;
+    }
+    paths.push(path);
+  }
+  return paths.sort();
+}
 export async function read_for_cleanup(
   path: string,
   runtime: WorkerSupervisionRuntime,

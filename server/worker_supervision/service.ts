@@ -118,8 +118,7 @@ export class WorkerSupervisor {
         throw new Error(`${words.subject} process record root must be private and owned`);
       const context = await runtime.context(runtime.clock() + INSPECTION_SECONDS);
       const problems: Problem[] = [];
-      for (const name of (await readdir(root)).filter((name) => name.endsWith('.json')).sort()) {
-        const prior = join(root, name);
+      for (const prior of records.record_paths(root, await readdir(root), { runtime, ticket_id })) {
         let previous: WorkerProcessRecord | null;
         try {
           previous = await records.read_for_cleanup(prior, runtime, ticket_id);
