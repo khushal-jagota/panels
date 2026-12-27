@@ -15,6 +15,7 @@
    */
   import { onMount, untrack, type Snippet } from "svelte";
   import Button from "./Button.svelte";
+  import ReviewHead from "./ReviewHead.svelte";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import ReviewEndedLine from "./ReviewEndedLine.svelte";
@@ -270,10 +271,9 @@
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
   {#if !embedded}
     <ReviewTopLine card={{ item, onSkip, skipDisabled: busy }} />
-    <!-- The top line already names a Manager or the Chief. -->
-    {#if item.owner_kind === "ticket"}
-      <div class="review-page-head"><h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1></div>
-    {/if}
+    <ReviewHead recap={item.recap}>
+      {#snippet title()}<h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1>{/snippet}
+    </ReviewHead>
   {/if}
   <SkeletonRegion shape="block" loading={!loaded && !error} loadingText="Loading question...">
     {#if permission || userInput}
@@ -364,9 +364,9 @@
 
 <style>
   .ask { padding:var(--page-card-pad); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
-  .ask--alone { margin-top:var(--space-5); }
   .ask:not(.ask--alone), .ask-credential:not(.ask--alone) { margin-bottom:var(--space-3); }
   .ask-credential:not(.ask--alone) { margin-top:var(--space-4); }
+  :global(.review-page-head + [data-deck-part]) .ask-credential { margin-top:0; }
   :global([data-deck-part]:not([data-deck-leaving]) + [data-deck-part]) .ask { margin-top:var(--space-3); }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }

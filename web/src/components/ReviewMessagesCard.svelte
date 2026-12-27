@@ -2,13 +2,13 @@
   import type { Snippet } from 'svelte';
   import type { ReviewMessageItem } from '../lib/types';
   import { linkLabels } from '../lib/markdownLinks';
+  import ReviewHead from './ReviewHead.svelte';
   import ReviewTopLine from './ReviewTopLine.svelte';
-  let { item, onSkip, busy=false, children }: { item:ReviewMessageItem; onSkip:()=>void; busy?:boolean; children:Snippet } = $props();
+  let { item, onSkip, busy=false, part, children }: { item:ReviewMessageItem; onSkip:()=>void; busy?:boolean; part?:string; children:Snippet } = $props();
 </script>
 
 <ReviewTopLine card={{ item, onSkip, skipDisabled: busy, openDisabled: busy }} />
-<!-- The top line already names a Manager or the Chief. -->
-{#if item.owner_kind === 'ticket'}
-  <div class="review-page-head"><h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1></div>
-{/if}
+<ReviewHead recap={item.recap} {part}>
+  {#snippet title()}<h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1>{/snippet}
+</ReviewHead>
 {@render children()}

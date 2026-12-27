@@ -862,7 +862,7 @@
             {#if currentItem.review_item_type === "message"}
               {@const message = currentItem}
               {#key itemKey(message)}
-                <ReviewMessagesCard item={message} onSkip={()=>skip(message)} busy={messageBusy}>
+                <ReviewMessagesCard item={message} onSkip={()=>skip(message)} busy={messageBusy} part={topPart?.id}>
                   {#each cardParts as part (part.slot)}
                     {#if part.message}<div data-deck-part out:deckPartOut={{ deck }}>{@render messageCard(part, part.message, false, false)}</div>{/if}
                   {/each}
@@ -882,7 +882,7 @@
             {:else}
               {@const ticket = currentItem}
               {#key ticket.ticket_id}
-                <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy}>
+                <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy} part={topPart?.id}>
                   {#each cardParts as part (part.slot)}
                     <div data-deck-part={part.id} out:deckPartOut={{ deck }}>
                       {#if part.ask}

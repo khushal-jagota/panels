@@ -46,6 +46,8 @@ A note under an old version stays in its box, and no key decides that version. W
 
 HTML in a proposal can scroll and take the focus, but only in itself until a person presses in it (`assets/htmlStaysStill.js`). A frame that the HTML itself holds can still scroll the page, because no script of Panels runs in there.
 
+The top of every card holds a title and the recap below it. A Ticket shows its own title. A Manager or The Boss shows its name, although the top line names it too, so that every card starts in the same way. A card without a recap shows only the title. The queue read carries the recap. A recap that an agent writes in the background shows only after the owner acts on the card, because another line would move the buttons (`web/src/components/ReviewHead.svelte`).
+
 A Ticket's card opens with the question first, then the proposal, then the messages. Everything that arrives while the card is on screen goes below the parts already there, so nothing that the owner reads or types moves. A new version of a proposal and the next question also count as arrivals. A newer message in a conversation that the card already shows is an arrival too: it gets a card of its own, with the heading **New message** and its own reply box. The cards of Managers and Chief do the same. The order holds until the owner leaves the card for another one, also after an open file or a visit to another page. The keys pressed on the page act on the top part only. In a note or a reply they act on that box. A part that arrives behind an open file gets no controls under the file.
 
 Decisions, replies, read marks and answers use the same commands as their own pages. Each clears only what the card showed. The messages that were there when the card appeared stand together. Mark read and a reply finish only the messages of their own card. Skip covers every message on the page, but not one that came in behind an open file.
@@ -170,4 +172,4 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
 - `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
 
-_Last verified: 2026-12-25._
+_Last verified: 2026-12-27._

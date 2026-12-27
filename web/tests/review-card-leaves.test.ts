@@ -11,7 +11,7 @@ const conversation = {
   title: "Reply in review", waiting_since: 1, recap: "",
 };
 const items: NavigationReviewItem[] = [
-  { review_item_type: "ticket", ticket_id: "t_1", title: "Reply in review", waiting_since: 1, proposal: null, messages: [], ask: null },
+  { review_item_type: "ticket", ticket_id: "t_1", title: "Reply in review", waiting_since: 1, recap: "", proposal: null, messages: [], ask: null },
   { review_item_type: "message", ...conversation, latest_sequence: 2, owner_read_through_sequence: 0 },
   { review_item_type: "ask", ...conversation, pending_ask: null, request_identity: "r" },
 ];
