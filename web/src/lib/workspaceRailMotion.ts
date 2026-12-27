@@ -67,6 +67,7 @@ export function createRailMotionController(root: () => HTMLElement | null,
   capturePageRestoration: () => void = () => {}) {
   let pending: WorkspaceRailPresentation | null = null;
   let frozen = false;
+  let paging = false;
   const holding = () => frozen;
   let busy = false;
   let disposed = false;
@@ -205,10 +206,23 @@ export function createRailMotionController(root: () => HTMLElement | null,
     update(next: WorkspaceRailPresentation) {
       if (disposed) return;
       pending = next;
-      if (holding()) present(signalsOnly(next));
+      if (holding()) {
+        const held = signalsOnly(next);
+        // Edge scrolling can load another window. Retain the groups in the overlap,
+        // and leave the full update pending until the Manager lands.
+        if (paging && listStarts(next) !== listStarts(held)) {
+          const previous = new Map(held.rail.items.map(item => [item.id, item]));
+          held.rail.items = next.rail.items.map(item => previous.get(item.id) ?? item);
+          held.scrollPublication = next.scrollPublication;
+          capturePageRestoration();
+          present(held);
+          void tick().then(() => { if (!disposed) flushPageRestoration(); });
+        } else present(held);
+      }
       void drain();
     },
-    freeze(value: boolean) {
+    freeze(value: boolean, allowPaging = false) {
+      paging = allowPaging;
       frozen = value;
       if (holding() && pending && !disposed) present(signalsOnly(pending));
       if (!holding()) void drain();
