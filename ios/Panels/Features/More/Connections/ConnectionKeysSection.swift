@@ -3,7 +3,7 @@ import SwiftUI
 /// The saved keys. Each opens in place. No value ever shows.
 struct ConnectionKeysSection: View {
     @Environment(AppStore.self) private var store
-    @State private var open: String?
+    @Binding var open: String?
     private static let new = "new"
     private var keys: ResourceHandle<ConnectionKeys> { store.resources.handle(ConnectionResources.keys) }
 

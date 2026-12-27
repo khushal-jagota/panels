@@ -11,6 +11,7 @@ struct APIError: LocalizedError, Sendable {
     var isUpdateRequired: Bool {
         status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
     }
+    var isChangedButton: Bool { status == 409 && message.hasPrefix("This button changed ") }
     var isChangedProposal: Bool {
         status == 400 && message.hasPrefix("the visible proposal changed; read it again before ")
     }

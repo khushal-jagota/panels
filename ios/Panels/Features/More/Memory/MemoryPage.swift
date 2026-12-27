@@ -157,7 +157,7 @@ private struct MemoryIntervalRow: View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
             SettingsRow("How often the night runs", detail: "Regular Staff picks a quiet time. Your staff still learns from finished work each day.") {
                 Menu {
-                    Picker("How often the night runs", selection: Binding(get: { days }, set: save)) { ForEach(Self.names, id: \.0) { Text($0.1).tag($0.0) } }
+                    Picker("How often the night runs", selection: Binding(get: { days }, set: { save($0) })) { ForEach(Self.names, id: \.0) { Text($0.1).tag($0.0) } }
                 } label: {
                     HStack(spacing: PanelsTheme.Space.xs) {
                         Text(Self.names.first { $0.0 == days }?.1 ?? "").font(.subheadline)

@@ -186,7 +186,7 @@ try {
   steps.launch_agent = 'passed';
   const second = await bootstrap(grant.command + local_release, grant.credential, 'again.log');
   assert.notEqual(second.code, 0, second.output);
-  assert.match(second.output, /This machine already has Regular Staff machine code/);
+  assert.match(second.output, /This Mac already does work for a Regular Staff server:/);
   await run(['codesign', '--verify', '--strict', paths.app]);
   steps.second_join_refused = 'passed';
 

@@ -26,6 +26,14 @@ import type { FifoLock } from '../../../conversation/runtime/state.ts';
 import type { WorkspaceIdentity, WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
 import type { BackendLaunchGuard, LaunchLease } from './backend_launch_guard.ts';
 import type { MachineChildOwner } from './logic/child_owner.ts';
+export interface StartNotice {
+  readonly text: string;
+  readonly clear: () => void | Promise<void>;
+}
+/** `delivered` clears these parts only. A part can join while a message with the others is out. */
+export interface WaitingNotice extends SessionNotice {
+  readonly parts: readonly StartNotice[];
+}
 export interface MachineRunningChild {
   readonly reference: ChildReference;
   readonly capability: string;
@@ -36,7 +44,7 @@ export interface MachineRunningChild {
   readonly workspace: WorkspaceIdentity | null;
   readonly manager_frame_written: boolean;
   readonly lock: FifoLock;
-  notice?: SessionNotice;
+  notice?: WaitingNotice;
   active_turn: TurnToken | null;
   /** Turn controls join activation, except named-turn steers. Retirement cancels before source join. */
   pending_agent_turn: { promise: Promise<TurnToken | null>; cancelled: AbortController } | null;

@@ -92,7 +92,7 @@
   <div inert={kind === "press" && !key}>
     <LivePage bind:this={live} {id} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} />
   </div>
-  {#if owner && key && (kind === "form" || (waits && !sending))}<AnswersBar {scope} page={id} {owner} {send} isSent={answered !== null} />{/if}
+  {#if owner && key && (kind === "form" || (kind === "press" && answered) || (waits && !sending))}<AnswersBar {scope} page={id} {owner} {send} isSent={answered !== null} />{/if}
 </div>
 
 <style>

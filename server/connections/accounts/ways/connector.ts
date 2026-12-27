@@ -82,5 +82,6 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
       );
     },
     end: async () => null,
+    end_replaced: async () => {},
   };
 }

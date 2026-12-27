@@ -13,6 +13,7 @@
     createManagedMarkdownSurface,
     type EditableManagedMarkdownSurface
   } from "../lib/managedMarkdown";
+  import { artifactForPressOnThePage } from "../lib/managedArtifactPress";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import ErrorLine from "./ErrorLine.svelte";
 
@@ -24,6 +25,7 @@
     ariaLabel = "",
     className = "",
     dataAttr = "",
+    standsApart,
     draft,
     onStart,
     onCancel,
@@ -36,6 +38,8 @@
     ariaLabel?: string;
     className?: string;
     dataAttr?: "day-focus" | "day-take-body" | "day-watch-body" | "day-lands-body" | "day-midday-body" | "";
+    /** The pictures that a row beside the text shows. The text keeps a link to each. */
+    standsApart?: (address: string) => boolean;
     draft?: InlineEditDraft;
     onStart?: () => void;
     onCancel?: () => unknown;
@@ -74,7 +78,7 @@
     pendingMarkdownSave = draft?.value ?? null;
     activeMarkdownMode = markdown;
     if (markdown) {
-      markdownSurface = createManagedMarkdownSurface(el, { mode: "editable" });
+      markdownSurface = createManagedMarkdownSurface(el, { mode: "editable", standsApart });
       markdownSurfaceHost = el;
     }
     return true;
@@ -157,13 +161,18 @@
     }
   }
 
-  // Chromium leaves links inside contenteditable inert on a plain click; only outside web links
-  // need this handler.
-  function openOutsideLink(event: MouseEvent): void {
+  // Chromium leaves links inside contenteditable inert on a plain click. The page opens files.
+  function openLink(event: MouseEvent): void {
     if (event.defaultPrevented) return;
     const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>("a[href]");
-    if (!anchor) return;
-    if (!["http:", "https:"].includes(anchor.protocol) || anchor.origin === location.origin) return;
+    if (!anchor || artifactForPressOnThePage(event)) return;
+    const page = anchor.getAttribute("href")!;
+    if (page.startsWith("#/")) {
+      event.preventDefault();
+      location.hash = page;
+      return;
+    }
+    if (!["http:", "https:"].includes(anchor.protocol) || (anchor.origin === location.origin && !anchor.target)) return;
     event.preventDefault();
     window.open(anchor.href, "_blank", "noopener,noreferrer");
   }
@@ -261,7 +270,7 @@
   onmousedown={(event) => {
     if ((event.target as Element).closest("a[href]")) event.preventDefault();
   }}
-  onclick={openOutsideLink}
+  onclick={openLink}
   onkeydown={onKeydown}
   oninput={() => {
     if (markdown) markdownSurface?.refreshEmptyState();

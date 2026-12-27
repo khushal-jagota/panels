@@ -14,7 +14,12 @@ import type {
   ToolChoice,
 } from '../shared/connections.ts';
 import { with_words } from './cards/data.ts';
-import { find_service, service_of_address, shown_catalog } from './catalog/index.ts';
+import {
+  describe_service,
+  find_service,
+  service_of_address,
+  shown_catalog,
+} from './catalog/index.ts';
 import {
   CONNECTION_WAITS_PATH,
   CONNECTOR_MOUNT_PATH,
@@ -25,6 +30,7 @@ import type { ConnectorField } from './connector/client.ts';
 import type { CardAnswer } from './contracts.ts';
 import { action_request, invalid, optional_text, text } from './request.ts';
 import type { ConnectionOperations } from './service.ts';
+import { setup_steps } from './setup_steps.ts';
 
 const PERMISSIONS: readonly ConnectionPermission[] = ['none', 'changes', 'custom'];
 const CHOICES: readonly ToolChoice[] = ['allow', 'ask', 'off'];
@@ -112,6 +118,8 @@ export function createConnectionRoutes(
         const client_fields = (ways.find((way) => way.type === 'oauth2')?.clientFields ?? []).map(
           setup_field,
         );
+        const return_address = home_origin(request) + SIGN_IN_RETURN_PATH;
+        const { name, google } = describe_service(service);
         return {
           service,
           key_ways: ways.flatMap((way) =>
@@ -120,7 +128,8 @@ export function createConnectionRoutes(
               : [],
           ),
           client_fields,
-          return_address: home_origin(request) + SIGN_IN_RETURN_PATH,
+          return_address,
+          ...setup_steps({ service, name, google }, return_address),
           // Google Ads asks for more than Gmail, so they cannot share a setup.
           saved_setups: active().accounts.saved_setups(
             service,
@@ -146,17 +155,6 @@ export function createConnectionRoutes(
         optional_text(body, 'account'),
       );
       return { told: true };
-    });
-    app.post('/connections/drafts', async (request) => {
-      const body = body_of(request);
-      if (!is_record(body.input)) throw invalid('input must be a JSON object.');
-      const { account_id } = active().accounts.find(text(body, 'account'));
-      const { input } = body;
-      return await active().drafts.draft(services.identity(request), {
-        account_id,
-        tool: text(body, 'tool'),
-        input,
-      });
     });
     app.post('/connections/files', async (request) => {
       const body = body_of(request);

@@ -19,6 +19,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -266,7 +267,7 @@ test(
     expect(marked).toEqual(['cmd-1']);
 
     // The next Worker hears what the home and this machine know about the move.
-    expect((await read_arrival_notice(folder))!.text).toMatch(
+    expect(await read_arrival_notice(folder)).toMatch(
       /^Look at the branch\.\n\nBranch gone is not on origin/,
     );
     const record_folder = join(folder, 'artifacts', 'command-runs', 'a_one');
@@ -384,15 +385,13 @@ test(
         for (const file of [...kept, ...(served ? [] : ['plan.html'])])
           expect(existsSync(join(own, 'artifacts', file)), `${label}: ${file}`).toBe(true);
         expect(existsSync(join(own, 'earlier-files')), label).toBe(false);
-        expect((await read_arrival_notice(own))!.text).toBe(
-          'Look.\n\nBranch gone is not on origin.',
-        );
+        expect(await read_arrival_notice(own)).toBe('Look.\n\nBranch gone is not on origin.');
         expect(transfer.list_ticket_files).toHaveBeenCalledTimes(served ? 0 : 1);
         expect(transfer.confirm_ticket_files).toHaveBeenCalledTimes(3);
         // A later move back to this machine is another move.
         await arrive('move-2');
         expect(existsSync(join(own, 'artifacts/unsent.txt')), label).toBe(served);
-        expect((await read_arrival_notice(own))!.text).not.toContain('Branch gone');
+        expect(await read_arrival_notice(own)).not.toContain('Branch gone');
         await sync.stop({ deadline: performance.now() / 1000 + 5 });
       }
     await files.stop({ deadline: performance.now() / 1000 + 5 });
@@ -569,6 +568,19 @@ test(
       // The command compares with a file, so its own text never holds the value.
       const expected = join(root, 'expected-key');
       writeFileSync(expected, value);
+      // A stand-in for the background service of an agent program: its name and its arguments.
+      const service = join(root, 'service');
+      mkdirSync(service);
+      for (const program of ['codex', 'claude'])
+        symlinkSync(process.execPath, join(service, program));
+      for (const first of ['app-server', 'daemon'])
+        writeFileSync(
+          join(service, first),
+          "const { spawnSync } = require('node:child_process');\n" +
+            "process.exit(spawnSync('sh', ['-c', process.env.BELOW], { stdio: 'inherit' }).status);\n",
+        );
+      const below = (args: string, command: string) =>
+        `(cd '${service}' && BELOW='${command}' ./${args})`;
       const script = [
         `KEY="$(${cli} credential read reviewer_api)" || exit 9`,
         `[ "$KEY" = "$(cat '${expected}')" ] && echo "the key arrived"`,
@@ -577,6 +589,14 @@ test(
         `echo "pass: $PLAN_EXECUTOR_CAPABILITY" >&2`,
         `echo '{}' | ${cli} service run notes list_notes`,
         `${cli} ticket list`,
+        below('codex app-server --managed-daemon', `${cli} credential read below_codex`),
+        below('claude daemon run --origin x', `${cli} credential read below_claude`),
+        below(
+          'codex app-server --managed-daemon',
+          // Without a second command, bash runs the CLI in its own place, with the number `$$`.
+          `PLAN_EXECUTOR_PROCESS=$$ ${cli} credential read agent_below; true`,
+        ),
+        `sh -c '${cli} credential read only_text; true' app-server --managed-daemon`,
         'exit 0',
       ].join('\n');
       const run = runs.admit('cmd-key', request('a_key', script))!;
@@ -585,11 +605,14 @@ test(
 
       expect(reads).toEqual([
         { attempt_id: 'a_key', ticket_id: ticket, name: 'reviewer_api', field: null },
+        { attempt_id: 'a_key', ticket_id: ticket, name: 'agent_below', field: null },
+        { attempt_id: 'a_key', ticket_id: ticket, name: 'only_text', field: null },
       ]);
       expect(result).toMatchObject({
         ending: 'exited',
         exit_status: 0,
-        output: 'the key arrived\nbody: [redacted:reviewer_api]\n"three notes"\n',
+        output:
+          'the key arrived\nbody: [redacted:reviewer_api]\n"three notes"\n[redacted:reviewer_api][redacted:reviewer_api]',
       });
       expect(service_calls).toMatchObject([
         {
@@ -603,6 +626,8 @@ test(
       const log = readFileSync(join(record_folder, 'log.txt'), 'utf8');
       expect(log).toContain('log: [redacted:reviewer_api]\n');
       expect(log).toContain('pass: [redacted:run pass]\n');
+      for (const service of ['Codex', 'Claude'])
+        expect(log).toContain(`This terminal runs in a shared ${service} server`);
       // Any other Panels request from the command is refused by name.
       expect(log).toContain(
         `A command run can only read its declared credentials and use connected services (Ticket ${ticket}, attempt a_key).`,

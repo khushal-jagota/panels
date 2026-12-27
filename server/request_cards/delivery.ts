@@ -2,6 +2,7 @@
  * A card in a conversation that outlives its turn, and the prompt that tells the agent its result.
  * Key requests and connection cards share this.
  */
+import { message_row } from '../message_delivery/data/messages.ts';
 import { PROMPT_OUTCOMES } from '../conversation/record/data/sender.ts';
 import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -174,8 +175,20 @@ export class RequestCards<
     }
     return events;
   }
+  /** The attempts whose message was not sent yet, oldest first. */
+  unsent(sql: ReadSql): { card: string; attempt_id: string }[] {
+    const { attempts, key } = this.tables;
+    return sql.all(
+      `SELECT ${key} AS card,attempt_id FROM ${attempts} WHERE status='intent' ORDER BY created_at,rowid`,
+    );
+  }
+  /**
+   * An attempt that never reached the chat stays, and the start sends it. An attempt from a backup
+   * does not, because the agent can have heard it after the backup. `restored_at` is in seconds.
+   */
   reconcile_deliveries(
     tx: TransactionSql,
+    restored_at: number | null,
   ): ReadonlyMap<string, readonly ConversationEventPayload[]> {
     const { cards, attempts, key } = this.tables;
     if (!this.installed(tx)) return new Map();
@@ -192,6 +205,13 @@ export class RequestCards<
         AND json_extract(payload,'$.sender_message_id')=? ORDER BY sequence DESC LIMIT 1`,
         [attempt.conversation_id, attempt.sender_message_id],
       );
+      if (
+        receipt === undefined &&
+        attempt.status === 'intent' &&
+        (restored_at === null || attempt.created_at > restored_at) &&
+        message_row(tx, attempt.conversation_id, attempt.sender_message_id) === undefined
+      )
+        continue;
       const status =
         receipt === undefined
           ? null

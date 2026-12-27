@@ -1,9 +1,10 @@
 // One checked and unpacked release: find it, download it, check its checksum, unpack it, and throw
-// it away. It also removes the folders that a stopped install left.
-import { spawn } from 'node:child_process';
+// it away. The download can start before the person chooses. It also removes the folders that a
+// stopped install left.
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, lstatSync, readdirSync } from 'node:fs';
-import { access, constants, lstat, mkdir, mkdtemp, open, realpath, rm, statfs } from 'node:fs/promises';
+import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs';
+import { access, constants, lstat, open, readdir, rm, statfs } from 'node:fs/promises';
 import { uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { Transform } from 'node:stream';
@@ -29,6 +30,8 @@ const SILENCE_STEP_MS = 500;
 const KEPT_FREE_BYTES = 1024 ** 3;
 /** An install holds the archive and three unpacked copies at its highest point, each about 3.3 times the download. */
 const INSTALL_SPACE_PER_DOWNLOADED_BYTE = 11;
+/** After some days macOS deletes temporary files that nothing reads, and a newer release can be out. */
+const EARLY_PACKAGE_LASTS_MS = 24 * 60 * 60_000;
 
 /** GitHub gave no answer or refused. It did not give wrong content. */
 export class NotGiven extends Error {}
@@ -50,19 +53,132 @@ export interface UnpackedRelease {
   payload: string;
   node: string;
   work: string;
+  /** What the download had to fetch, in bytes. */
+  size: number;
+}
+
+type Progress = Pick<Partial<ThisMacSetupView>, 'step' | 'size' | 'downloaded'>;
+
+/** A download of the home that started before the person chose. */
+interface EarlyDownload {
+  abort: AbortController;
+  startedAt: number;
+  ended: Promise<{ unpacked: UnpackedRelease; files: Files } | { error: unknown }>;
+  /** A choice then starts again, and shows a problem. */
+  failed: boolean;
 }
 
 export interface ReleasePackageHost {
   fetch(url: string, init: RequestInit): Promise<Response>;
-  changed(change: Pick<Partial<ThisMacSetupView>, 'step' | 'size' | 'downloaded'>): void;
+  changed(change: Progress): void;
   noConnection(none: boolean): void;
 }
 
 export class ReleasePackage {
+  private early: EarlyDownload | null = null;
+  /** The folder of the running download, for a quit that cannot wait. */
+  private work: string | null = null;
+  private child: ChildProcess | null = null;
+  /** Nobody chose yet, so nothing shows. */
+  private quiet = false;
+  private progress: Progress = {};
+  private offline = false;
+
   constructor(private readonly host: ReleasePackageHost) {}
 
-  /** Download a checked release and unpack it in a folder that goes afterwards. */
+  /** Download the newest home before the person chooses. A problem shows nowhere. */
+  startEarly(): void {
+    const abort = new AbortController();
+    this.quiet = true;
+    const early: EarlyDownload = {
+      abort, startedAt: Date.now(), failed: false,
+      ended: this.prepare('mac_home', undefined, abort.signal)
+        .then(async (unpacked) => ({ unpacked, files: await filesIn(unpacked.payload) }))
+        .catch((error: unknown) => { early.failed = true; return { error }; }),
+    };
+    this.early = early;
+  }
+
+  /** Stop the early download and delete its folder. */
+  async dropEarly(): Promise<void> {
+    const early = this.early;
+    this.early = null;
+    if (!early) return;
+    early.abort.abort(new Error('The person chose something else.'));
+    const ended = await early.ended;
+    if ('unpacked' in ended) await remove(ended.unpacked.work);
+  }
+
+  /** The app closes now. A program of the system deletes the folder, so the quit does not wait. */
+  leaveEarly(): void {
+    if (!this.early) return;
+    this.early.abort.abort(new Error('The app closed.'));
+    this.child?.kill('SIGKILL');
+    if (this.work) spawn('/bin/rm', ['-rf', this.work], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref();
+    this.early = null;
+  }
+
+  /** Use a checked release in a folder that goes afterwards: the early download, or a new one. */
   async use<T>(wanted: MacPackage, revision: string | undefined, signal: AbortSignal, use: (unpacked: UnpackedRelease) => Promise<T>): Promise<T> {
+    const early = wanted === 'mac_home' ? await this.takeEarly(signal) : null;
+    this.quiet = false;
+    const unpacked = early ?? await this.prepare(wanted, revision, signal);
+    try {
+      return await use(unpacked);
+    } finally {
+      await remove(unpacked.work);
+    }
+  }
+
+  /** The early download, or null when it failed or its files are not whole. It goes on if it still runs. */
+  private async takeEarly(signal: AbortSignal): Promise<UnpackedRelease | null> {
+    const early = this.early;
+    if (!early || early.failed || Date.now() - early.startedAt > EARLY_PACKAGE_LASTS_MS) {
+      await this.dropEarly();
+      return null;
+    }
+    this.early = null;
+    const stop = () => early.abort.abort(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) stop();
+    this.quiet = false;
+    this.host.changed(this.progress);
+    this.host.noConnection(this.offline);
+    const ended = await early.ended;
+    signal.removeEventListener('abort', stop);
+    if ('error' in ended) throw ended.error;
+    const { unpacked, files } = ended;
+    try {
+      signal.throwIfAborted();
+      if (!await isWhole(unpacked, files, signal)) {
+        await remove(unpacked.work);
+        return null;
+      }
+      const written = (await lstat(unpacked.archive)).size + [...files.values()].reduce((sum, { size }) => sum + size, 0);
+      const problem = await tooLittleSpace(unpacked.work, unpacked.size, written);
+      if (problem) throw new Error(problem);
+      return unpacked;
+    } catch (error) {
+      await remove(unpacked.work);
+      throw error;
+    }
+  }
+
+  private changed(change: Progress): void {
+    this.progress = { ...this.progress, ...change };
+    if (!this.quiet) this.host.changed(change);
+  }
+
+  private noConnection(none: boolean): void {
+    this.offline = none;
+    if (!this.quiet) this.host.noConnection(none);
+  }
+
+  /** Download a checked release and unpack it. The caller deletes the folder. */
+  private async prepare(wanted: MacPackage, revision: string | undefined, signal: AbortSignal): Promise<UnpackedRelease> {
+    this.progress = {};
+    this.offline = false;
+    this.work = null;
     const limits = PACKAGE_LIMITS[wanted];
     // The fixed address first. The list, with all its checks, when GitHub gives nothing there.
     let release = macReleaseAtFixedAddress(await orNull(this.readText(installationFile(revision), signal)), wanted, revision);
@@ -71,24 +187,28 @@ export class ReleasePackage {
       release = await findMacRelease((path, accept) => this.readJson(path, signal, accept), wanted, revision);
       response = await this.get(release.address, 'application/octet-stream', signal);
     }
-    await mkdir(system.temporaryFolder(), { recursive: true });
+    mkdirSync(system.temporaryFolder(), { recursive: true });
     // Node resolves its entry module. Keep the path in its resolved form, as the script does.
-    const work = await realpath(await mkdtemp(join(system.temporaryFolder(), `${INSTALLED_NAMES.app_temporary_folder_prefix.newest}${process.pid}-`)));
+    const work = realpathSync(mkdtempSync(join(system.temporaryFolder(), `${INSTALLED_NAMES.app_temporary_folder_prefix.newest}${process.pid}-`)));
+    this.work = work;
     try {
       const zip = join(work, 'release.zip');
       await this.download(release, response, zip, limits.packed, signal);
-      this.host.changed({ step: 'unpack' });
+      const { size } = await lstat(zip);
+      this.changed({ step: 'unpack' });
       const archive = await this.unpackArchive(zip, join(work, 'runtime.tar.gz'), limits.packed, signal);
       await checkDigest(archive, release.archiveSha256, signal);
       const payload = join(work, 'payload');
-      await run('/bin/mkdir', [payload], signal);
-      await unpackPayload(archive, payload, limits.unpacked, signal);
+      mkdirSync(payload);
+      await this.unpackPayload(archive, payload, limits.unpacked, signal);
       const node = join(payload, 'node/bin/node');
       if (!(await lstat(node)).isFile()) throw new Error('The download is damaged. Try again.');
       await access(node, constants.X_OK);
-      return await use({ release, archive, payload, node, work });
-    } finally {
-      await rm(work, { recursive: true, force: true }).catch(() => undefined);
+      signal.throwIfAborted();
+      return { release, archive, payload, node, work, size };
+    } catch (error) {
+      await remove(work);
+      throw error;
     }
   }
 
@@ -140,20 +260,20 @@ export class ReleasePackage {
     const length = Number(first.headers.get('content-length'));
     const size = release.size ?? (length > 0 ? length : null);
     if (size !== null) {
-      const problem = await tooLittleSpace(dirname(destination), size);
+      const problem = await tooLittleSpace(dirname(destination), size, 0);
       if (problem) {
         await first.body?.cancel().catch(() => undefined);
         throw new Error(problem);
       }
     }
-    this.host.changed({ size, downloaded: 0 });
+    this.changed({ size, downloaded: 0 });
     let downloaded = 0;
     let shown = 0;
     // Timers stand still while the computer sleeps, and a clock does not. So this counts the time awake.
     let silence = 0;
     const quiet = setInterval(() => {
       silence += SILENCE_STEP_MS;
-      this.host.noConnection(silence >= SAY_NO_CONNECTION_MS);
+      this.noConnection(silence >= SAY_NO_CONNECTION_MS);
     }, SILENCE_STEP_MS);
     const file = await open(destination, 'wx');
     try {
@@ -165,7 +285,7 @@ export class ReleasePackage {
           if (downloaded > 0 && response.status !== 206) {
             await file.truncate(0);
             downloaded = shown = 0;
-            this.host.changed({ downloaded });
+            this.changed({ downloaded });
           }
           for await (const chunk of chunks(response.body, signal)) {
             silence = 0;
@@ -175,7 +295,7 @@ export class ReleasePackage {
             // About a hundred updates for the whole download, and the last one.
             if (downloaded - shown >= (size ?? 8_000_000) / 100) {
               shown = downloaded;
-              this.host.changed({ downloaded });
+              this.changed({ downloaded });
             }
           }
           break;
@@ -191,8 +311,8 @@ export class ReleasePackage {
       clearInterval(quiet);
       await file.close();
     }
-    this.host.noConnection(false);
-    this.host.changed({ downloaded });
+    this.noConnection(false);
+    this.changed({ downloaded });
   }
 
   private async continueAt(address: string, from: number, signal: AbortSignal): Promise<Response> {
@@ -217,11 +337,43 @@ export class ReleasePackage {
     const members = (await output('/usr/bin/unzip', ['-Z1', zip], signal)).split('\n').filter((name) => name.endsWith('.tar.gz'));
     if (members.length !== 1) throw new Error('The download is damaged. Try again.');
     const child = spawn('/usr/bin/unzip', ['-p', zip, members[0]!], { stdio: ['ignore', 'pipe', 'ignore'], signal });
-    const exited = new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
-    await pipeline(child.stdout, atMost(limit), createWriteStream(destination, { flags: 'wx' }), { signal });
+    const exited = this.exit(child);
+    try {
+      await pipeline(child.stdout, atMost(limit), createWriteStream(destination, { flags: 'wx' }), { signal });
+    } finally {
+      child.stdout.destroy();
+      await exited;
+    }
     if (await exited !== 0) throw new Error('The download is damaged. Try again.');
     await rm(zip);
     return destination;
+  }
+
+  /** The exit of a program, or the reason that it did not start. A stopped one can write until then. */
+  private exit(child: ChildProcess): Promise<number | null> {
+    this.child = child;
+    return new Promise((resolve, reject) => {
+      child.on('error', (error) => { if (child.pid === undefined) reject(error); });
+      child.on('close', (code) => { this.child = null; resolve(code); });
+    });
+  }
+
+  private async unpackPayload(archive: string, payload: string, limit: number, signal: AbortSignal): Promise<void> {
+    const child = spawn('/usr/bin/tar', ['-xf', '-', '-C', payload], { stdio: ['pipe', 'ignore', 'pipe'], signal });
+    let errors = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { errors = (errors + chunk).slice(-4096); });
+    const [fed, code] = await Promise.allSettled([
+      pipeline(createReadStream(archive), createGunzip(), atMost(limit), child.stdin, { signal }),
+      this.exit(child),
+    ]);
+    signal.throwIfAborted();
+    if (code.status === 'rejected') throw code.reason;
+    // tar can stop reading at the end mark, before the last bytes, and it stops when it fails. Its
+    // exit then says more than the broken pipe.
+    if (fed.status === 'rejected' && !['EPIPE', 'ECONNRESET', 'ERR_STREAM_PREMATURE_CLOSE'].includes(fed.reason?.code))
+      throw fed.reason;
+    if (code.value !== 0)
+      throw new Error(/No space left/i.test(errors) ? 'ENOSPC' : `/usr/bin/tar failed: ${errors.trim() || `exit ${code.value}`}`);
   }
 }
 
@@ -269,6 +421,34 @@ export async function removeLeftovers(root: string): Promise<void> {
   }
 }
 
+const remove = (work: string) => rm(work, { recursive: true, force: true }).catch(() => undefined);
+
+/** Each file below a folder, with what a change of it also changes. */
+type Files = Map<string, { size: number; changed: number }>;
+async function filesIn(folder: string): Promise<Files> {
+  const files: Files = new Map();
+  for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    const path = join(entry.parentPath, entry.name);
+    const { size, mtimeMs } = await lstat(path);
+    files.set(path, { size, changed: mtimeMs });
+  }
+  return files;
+}
+
+/** Whether an early package is as it was unpacked. Other programs clean temporary folders. */
+async function isWhole({ archive, payload, release }: UnpackedRelease, before: Files, signal: AbortSignal): Promise<boolean> {
+  try {
+    await checkDigest(archive, release.archiveSha256, signal);
+    const now = await filesIn(payload);
+    return now.size === before.size && [...before].every(([path, { size, changed }]) =>
+      now.get(path)?.size === size && now.get(path)?.changed === changed);
+  } catch {
+    signal.throwIfAborted();
+    return false;
+  }
+}
+
 /** The bytes of an answer. Ends with LineLost when they stop before the end. */
 async function* chunks(body: ReadableStream<Uint8Array>, signal: AbortSignal): AsyncGenerator<Uint8Array> {
   const reader = body.getReader();
@@ -296,8 +476,9 @@ async function* chunks(body: ReadableStream<Uint8Array>, signal: AbortSignal): A
   }
 }
 
-async function tooLittleSpace(folder: string, download: number): Promise<string | null> {
-  const needed = KEPT_FREE_BYTES + download * INSTALL_SPACE_PER_DOWNLOADED_BYTE;
+/** `written`: the part of that space that the unpacked release already holds. */
+async function tooLittleSpace(folder: string, download: number, written: number): Promise<string | null> {
+  const needed = KEPT_FREE_BYTES + Math.max(0, download * INSTALL_SPACE_PER_DOWNLOADED_BYTE - written);
   const disk = await statfs(folder);
   const free = disk.bavail * disk.bsize;
   if (free >= needed) return null;
@@ -317,24 +498,6 @@ function atMost(limit: number): Transform {
   });
 }
 
-async function unpackPayload(archive: string, payload: string, limit: number, signal: AbortSignal): Promise<void> {
-  const child = spawn('/usr/bin/tar', ['-xf', '-', '-C', payload], { stdio: ['pipe', 'ignore', 'pipe'], signal });
-  let errors = '';
-  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { errors = (errors + chunk).slice(-4096); });
-  const exited = new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
-  const [fed, code] = await Promise.allSettled([
-    pipeline(createReadStream(archive), createGunzip(), atMost(limit), child.stdin, { signal }),
-    exited,
-  ]);
-  if (code.status === 'rejected') throw code.reason;
-  // tar can stop reading at the end mark, before the last bytes, and it stops when it fails. Its
-  // exit then says more than the broken pipe.
-  if (fed.status === 'rejected' && !['EPIPE', 'ECONNRESET', 'ERR_STREAM_PREMATURE_CLOSE'].includes(fed.reason?.code))
-    throw fed.reason;
-  if (code.value !== 0)
-    throw new Error(/No space left/i.test(errors) ? 'ENOSPC' : `/usr/bin/tar failed: ${errors.trim() || `exit ${code.value}`}`);
-}
-
 async function checkDigest(path: string, expected: string, signal: AbortSignal): Promise<void> {
   const hash = createHash('sha256');
   await pipeline(createReadStream(path), hash, { signal });
@@ -349,16 +512,5 @@ export function output(command: string, args: string[], signal: AbortSignal): Pr
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => { text += chunk; });
     child.on('error', reject);
     child.on('close', (code) => code === 0 ? resolve(text) : reject(new Error(`${command} failed: exit ${code}`)));
-  });
-}
-
-function run(command: string, args: string[], signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'], signal });
-    let errors = '';
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { errors = (errors + chunk).slice(-4096); });
-    child.on('error', reject);
-    child.on('close', (code) => code === 0 ? resolve()
-      : reject(new Error(/No space left/i.test(errors) ? 'ENOSPC' : `${command} failed: ${errors.trim() || `exit ${code}`}`)));
   });
 }

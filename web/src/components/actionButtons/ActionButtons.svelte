@@ -6,7 +6,7 @@
   import type { PageAction, PressAnswer } from "../../../../server/shared/pages";
   import { DONE_MS, FIRST_HEIGHT } from "../../lib/actionButtons/configuration";
   import { BUTTON_HOLDER, type ButtonHolder } from "../../lib/actionButtons/holder";
-  import { PlannerFetchError } from "../../lib/api";
+  import { serverRefused } from "../../lib/api";
   import { randomClientId } from "../../lib/clientIdentity";
   import { NOT_DONE_UNREACHABLE, reachPanels } from "../../lib/connectionSign";
   import { mutateJson } from "../../lib/mutate";
@@ -54,7 +54,7 @@
     try {
       await reachPanels(NOT_DONE_UNREACHABLE);
       const said = await mutateJson<PressAnswer>(`${holder.path}/buttons/${encodeURIComponent(action.name)}/press`,
-        { method: "POST", body: { press_id: pressed.press_id, answer } });
+        { method: "POST", body: { press_id: pressed.press_id, answer, action } });
       done = { action, answer: said };
       if (open && trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
       open = drawn && !(said.opens_chat && holder.openChat) ? { ...pressed, state: "done", answer: said } : null;
@@ -64,9 +64,9 @@
         done = null;
       }, DONE_MS);
     } catch (error) {
-      // The server keeps its answer to a press_id. Only a press whose answer was lost asks for it again.
-      const lost = error instanceof PlannerFetchError && ["timeout", "network"].includes(error.code);
-      open = { ...pressed, press_id: lost ? pressed.press_id : randomClientId(), state: "failed", error, said: answer };
+      // The server keeps its answer to a press_id. A press whose answer was lost asks for it again,
+      // also if a proxy answered while the server restarted.
+      open = { ...pressed, press_id: serverRefused(error) ? randomClientId() : pressed.press_id, state: "failed", error, said: answer };
     } finally {
       running = null;
     }
@@ -110,4 +110,5 @@
   .own { display:block; }
   .own[inert] { opacity:.5; }
   .own :global(.sp-html[data-part]) { max-width:none; }
+  @media (pointer:coarse) { .row :global(.action-button) { height:var(--button-main-height); padding-inline:16px; } }
 </style>

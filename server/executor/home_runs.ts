@@ -189,7 +189,7 @@ export class MachineRuns {
   ): WireValue<'WorkspaceRepository'> | null => {
     this.admit();
     const owner = this.require_current_owner(start);
-    const ticket_id = workspace_ticket(owner);
+    const ticket_id = workspace_ticket(owner, start);
     if (ticket_id === null) return null;
     return this.database.read((sql) => read_ticket_workspace_repository(sql, ticket_id));
   };
@@ -198,7 +198,7 @@ export class MachineRuns {
     this.admit();
     const owner = this.require_current_owner(start);
     if (owner.kind === 'conversation') return {};
-    const ticket_id = workspace_ticket(owner);
+    const ticket_id = workspace_ticket(owner, start);
     if (ticket_id === null) {
       const request = this.database.read((sql) => awaited_home_request(sql, owner.id));
       // Older machine code would start the agent in an empty home.
@@ -262,6 +262,11 @@ export class MachineRuns {
       if (principal?.kind !== 'reviewer')
         throw new BackendSpawnFailed('This review does not need its agent any more');
       return { kind: 'reviewer', id: principal.id };
+    }
+    if (actor === 'subagent') {
+      if (principal?.kind !== 'subagent')
+        throw new BackendSpawnFailed('The work of this sub-agent ended');
+      return { kind: 'subagent', id: principal.id };
     }
     if (actor === 'chief') {
       if (principal?.kind !== 'chief')

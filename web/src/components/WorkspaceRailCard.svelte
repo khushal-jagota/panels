@@ -1,6 +1,6 @@
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { createRailPreviewInput, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import { shownRailFocus, focusVisibleGroups } from "../lib/railFocus.svelte";
   import type { WorkspaceTicketGroup } from "../lib/workspaceRail";
@@ -19,7 +19,8 @@
   import { staffWorking } from "../lib/crew/words";
   import { conversationSignalKind, type ConversationSignal } from "../lib/conversationSignal";
   import TicketGroups from "./TicketGroups.svelte";
-  let { suppressBackgroundPreview=false, id, href, ticketHref, title, colour = null, chief = false, signal = undefined, conversationId = null, selected, selectedTicketId, groups, workingTickets = null, onSelect, onTicket, onHover, onWorkerHover, onLeave }: {
+  let { reordering = false, suppressBackgroundPreview=false, id, href, ticketHref, title, colour = null, chief = false, signal = undefined, conversationId = null, selected, selectedTicketId, groups, workingTickets = null, onSelect, onTicket, onHover, onWorkerHover, onLeave }: {
+    reordering?: boolean;
     suppressBackgroundPreview?: boolean;
     id: string;
     href: string; ticketHref: (id: string) => string;
@@ -46,7 +47,18 @@
   let focused = $state(false);
   const lit = $derived(selected || pointed || focused || signal?.message_for_owner === true);
 
-  let bare = $derived(focusVisibleGroups(groups, shownRailFocus()).length === 0);
+  // A new message can reveal a hidden Worker in Focus. Keep its place fixed during a drag.
+  const visible = $derived(focusVisibleGroups(groups, shownRailFocus()));
+  const held = $derived(reordering && shownRailFocus() === 1
+    ? untrack(() => new Set(visible.flatMap(group => group.cards.map(row => row.id)))) : null);
+  const shown = $derived.by(() => {
+    if (!held) return visible;
+    return groups.flatMap(group => {
+      const cards = group.cards.filter(row => held?.has(row.id));
+      return cards.length ? [{ ...group, cards }] : [];
+    });
+  });
+  let bare = $derived(shown.length === 0);
   const head = createRailPreviewInput((target, immediate) => onHover(target, immediate), () => onLeave());
   const input = () => head;
   onDestroy(() => head.dispose());
@@ -54,8 +66,8 @@
 <div class="manager-card-slot">
 <section role="presentation" data-rail-motion={`card:${id}`} class="manager-card" data-avatar-gaze class:chief class:selected class:bare data-manager={chief ? undefined : id} style:--rail-mark-yours={colour ? colourStep(colour, "fill") : null} style:--rail-mark-yours-lit={colour ? colourStep(colour, "light") : null}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class="identity" data-has-preview use:sidebarHeader={{large, marked: !!colour, title, onPlace: (next) => placement = next}} onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
-    <a class="item-head" data-signal={kind} class:lit class:marked={!!colour} {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
+  <div class="identity" data-has-preview use:sidebarHeader={{large, marked: !!colour, crewed: !!workingTickets?.length, title, onPlace: (next) => placement = next}} onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
+    <a class="item-head" aria-keyshortcuts={chief ? undefined : "Alt+ArrowUp Alt+ArrowDown"} data-signal={kind} class:lit class:marked={!!colour} {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
       {#if large}
         <span class="dye" aria-hidden="true" transition:sceneFade data-fill={selected || !wideLayout.current ? 2 : pointed || focused ? 1 : 0}
           style:--paint={colourStep(family, "lit")} style:--art-color={colourStep(family,"light")}
@@ -68,7 +80,7 @@
         <span class="item-name">{linkLabels(title)}</span>
         {#if speech && workingTickets}<span class="crew-words">{staffWorking(workingTickets.length)}</span>{/if}
       </span>
-      <span class="signal">
+      <span class="signal" class:speech>
         {#if speech}
           <span bind:this={marks} class="marks" role="img" aria-hidden={!kind} aria-label={kind === "message" ? "Unread message" : kind === "working" ? "Working" : undefined}
             data-conversation-id={kind ? conversationId : undefined} data-conversation-signal={kind}>
@@ -88,7 +100,7 @@
       {/if}
     </a>
   </div>
-  <TicketGroups {groups} {selectedTicketId} {ticketHref} {onTicket} {onWorkerHover} {onLeave} />
+  <TicketGroups groups={shown} {selectedTicketId} {ticketHref} {onTicket} {onWorkerHover} {onLeave} />
 </section>
 </div>
 <style>
@@ -112,23 +124,18 @@
   }
   .lit .item-name {color:var(--rail-tone-title-bright)}
   .signal {display:flex;justify-content:flex-end;align-items:center;width:var(--rail-mark-column);height:var(--rail-title-line)}
-  .item-head{
-   --tail-x:calc(var(--space-7)*2 - var(--space-1));
-   --tail-y:var(--space-2);
-   --speech-size:calc(var(--space-6) + var(--space-1));
-   --speech-left:calc(var(--tail-x) + var(--speech-shift,0px));
-   --letter-ink:var(--surface-ink)
-  }
+  .item-head{--letter-ink:var(--surface-ink)}
   :global(html[data-theme=light]) .item-head{--letter-ink:var(--paper-card)}
-  .identity:global([data-stacked]) .item-head{--tail-x:calc(var(--space-7) + var(--space-6) - var(--space-1));--tail-y:var(--space-3)}
-
-  @container (width <= 290px){.identity:not(:global([data-stacked])) .item-head{--tail-x:calc(var(--space-7) + var(--space-5) + var(--space-1))}}
-  .identity:global([data-wrapped]):not(:global([data-stacked])) .item-head{--speech-shift:calc(var(--space-3) * -1);--speech-size:var(--space-6)}
-  @media (min-width:721px) {
-   .identity .item-head{--tail-x:44.8px;--tail-y:5px}
-   .identity:global([data-stacked]) .item-head{--tail-x:45.6px}
-   /* The mark ends 2px before the name, which starts at 76px. */
-   @container (width <= 290px){.identity:global([data-wrapped]):not(:global([data-stacked])) .item-head{--tail-x:46px;--speech-shift:0px}}
+  @media (max-width:720px) {
+   .item-head{
+    --tail-x:calc(var(--space-7)*2 - var(--space-1));
+    --tail-y:var(--space-2);
+    --speech-size:calc(var(--space-6) + var(--space-1));
+    --speech-left:calc(var(--tail-x) + var(--speech-shift,0px));
+   }
+   .identity:global([data-stacked]) .item-head{--tail-x:calc(var(--space-7) + var(--space-6) - var(--space-1));--tail-y:var(--space-3)}
+   @container (width <= 290px){.identity:not(:global([data-stacked])) .item-head{--tail-x:calc(var(--space-7) + var(--space-5) + var(--space-1))}}
+   .identity:global([data-wrapped]):not(:global([data-stacked])) .item-head{--speech-shift:calc(var(--space-3) * -1);--speech-size:var(--space-6)}
   }
   .letter,.own{position:absolute;left:var(--speech-left);top:var(--tail-y);width:28px;aspect-ratio:26/19;opacity:0;
    filter:drop-shadow(0 1px 1.5px rgb(0 0 0 / 40%))}
@@ -151,11 +158,38 @@
    transition:--speech-print-strength var(--timing-state-duration) var(--timing-ease);
    mask-image:radial-gradient(ellipse calc(var(--space-6) + var(--space-2)) calc(var(--space-5) + var(--space-1)) at calc(var(--speech-left) + var(--speech-size)/2 - var(--space-2)) calc(var(--tail-y) + var(--space-3)),rgb(0 0 0 / var(--speech-print-strength)) 60%, black 100%)}
   :is([data-signal="working"],[data-signal="message"]) .print{--speech-print-strength:0%}
-  @media (prefers-reduced-motion:reduce){
-   .letter,.own,.print{transition:none!important}
+  @media (min-width:721px) {
+   .identity:global([data-large]):not(:global([data-stacked])) .item-name{line-height:19px;text-wrap:balance}
+   .dye{z-index:-2}
+   .signal.speech{inset:0;width:auto;height:auto;z-index:-1}
+   :is(.letter,.own){left:62px;top:auto;bottom:50px;width:29px;rotate:14deg;transform-origin:center}
+   .identity:global([data-narrow]) :is(.letter,.own){left:51px;bottom:43px}
+   .identity:global([data-stacked]) :is(.letter,.own){left:53px;top:10px;bottom:auto}
+   .print{mask-image:none;left:auto;width:100%;contain:strict}
+   .identity:global([data-large]){container-type:normal}
+   .identity:global([data-large]):not(:global([data-visible])) .print{content-visibility:hidden}
+   .identity:not(:global([data-visible])) .illustration :global(svg){transition:none}
   }
-  .illustration{display:block;position:absolute;inset:0 0 auto;height:var(--art-height,100%);overflow:hidden;--shadow:var(--stage-ground)}
+  @property --name-bend { syntax:"<number>";initial-value:0;inherits:false }
+  @media (min-width:721px) and (prefers-reduced-motion:no-preference) {
+   .identity:global([data-large][data-visible]){transition:height var(--timing-move-duration) var(--timing-ease),margin-bottom var(--timing-move-duration) var(--timing-ease)}
+   /* Bow the path around the portrait. The offset is zero at both ends. */
+   .identity:global([data-large][data-visible]) .item-name{
+    --arc:calc(var(--name-bend) * (1 - var(--name-bend)));
+    translate:calc(64px * var(--arc)) calc(48px * var(--arc));
+    transition-property:color,transform,--name-bend;transition-duration:var(--timing-state-duration),var(--timing-move-duration),var(--timing-move-duration)
+   }
+   .identity:global([data-stacked]) .item-name{--name-bend:1}
+   .identity:global([data-large][data-visible]) .item-title :global(.rail-avatar){transition-property:opacity,transform;transition-duration:var(--timing-state-duration),var(--timing-move-duration)}
+  }
+  @media (prefers-reduced-motion:reduce){
+   .letter,.own,.print,.illustration :global(svg){transition:none!important}
+  }
+  .illustration{display:block;position:absolute;inset:0 0 auto;height:100%;overflow:clip;--shadow:var(--stage-ground)}
   .illustration :global(svg){mask-image:var(--print-mask,none);display:block;width:100%;height:100%;opacity:.64;transition:opacity var(--timing-move-duration) var(--timing-ease)}
+  .illustration :global(svg:not(:only-child)){position:absolute;right:0;top:0}
+  .identity:global([data-stacked]) .illustration :global(svg:first-child:not(:only-child)),
+  .identity:not(:global([data-stacked])) .illustration :global(svg + svg){opacity:0!important}
   .illustration:after{content:'';position:absolute;inset:0;background-image:url("../lib/storybook/grain.png");background-size:120px;opacity:.13;mix-blend-mode:soft-light;transition:opacity var(--timing-move-duration) var(--timing-ease)}
   .illustration :global(.drift),.illustration :global(.plume){transition:transform var(--timing-move-duration) var(--timing-ease)}
   .illustration :global(.plume){transform:translateY(5px)}

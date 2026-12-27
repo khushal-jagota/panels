@@ -31,6 +31,7 @@
    * a person has to get themselves out of before they can type.
    */
   import {SvelteSet} from "svelte/reactivity";
+  import {openedRowsOf} from "../../lib/conversation/openedRows";
   import { onMount, setContext, tick, untrack, type Snippet } from "svelte";
   import ConversationPane from "./ConversationPane.svelte";
   import { statusForAsks } from "../../lib/conversation/askEntrance";
@@ -354,13 +355,16 @@
       if (!edited) errorNote = "Finish the current draft before editing this message.";
       return edited ?? false;
     },
-    resend: async (recordedIn, content, mode, refusedSequence, uncertainId) => {
+    resend: async (recordedIn, content, mode, messageId, refusedSequence) => {
       if (readOnly || recordedIn !== openedId) return false;
-      if (uncertainId !== undefined) {
-        if (!sendOwner || !uncertainId) return false;
+      const uncertain = refusedSequence === undefined;
+      if (uncertain && (!sendOwner || !messageId)) return false;
+      let answersPage: ComposerSendContext["answersPage"];
+      if (sendOwner && messageId) {
         try {
-          const answer = await readOwnerSend(sendOwner, uncertainId);
-          if (answer?.outcome !== "uncertain" || recordedIn !== openedId) return false;
+          const answer = await readOwnerSend(sendOwner, messageId);
+          if ((uncertain && answer?.outcome !== "uncertain") || recordedIn !== openedId) return false;
+          answersPage = answer?.answers_page;
         } catch { return false; }
       }
       const destination = destinationNow(recordedIn);
@@ -373,7 +377,7 @@
       }
       const sent = !readOnly && recordedIn === openedId && (await send(content.filter(piece => piece.piece === "text"),
         mode, composerSelection, undefined,
-        { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads }, refusedSequence)) !== "refused";
+        { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads, answersPage }, refusedSequence)) !== "refused";
       if (!sent) dropUploads(uploads);
       return sent;
     }
@@ -652,8 +656,7 @@
     previousStatus = null;
     // A swipe back to this page opens the conversation at the line where it was read.
     viewAnchor=returningConversationAnchor(id);
-    viewFolds=new Set();
-    openTools=new SvelteSet();
+    ({folds:viewFolds,tools:openTools}=openedRowsOf(id));
     view = null;
     reader = null;
     void ledger.check();
