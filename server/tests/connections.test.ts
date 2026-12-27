@@ -22,6 +22,7 @@ import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { check_sign_in_faults } from '../connections/testing/sign_in_faults.ts';
+import { check_shared_sign_in } from '../connections/testing/shared_sign_in.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
@@ -31,9 +32,12 @@ import { check_request_words } from '../connections/testing/request_words.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
+import { GitHubClient } from '../github/client.ts';
+import { HomeGitHub } from '../github/compose.ts';
 import { GIT_TOOLS, MATCHED_TOOLS } from '../github/logic/tools.ts';
 import { check_named_is_sent } from '../github/testing/plain_requests.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
+import { setup_steps } from '../connections/setup_steps.ts';
 import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
 import {
   ConversationRoleMaterials,
@@ -438,6 +442,22 @@ test('a program signs in with a short code, and acts only through one allowed us
   let approved = false;
   const dead = new Set<string>();
   const ended: string[] = [];
+  // The real program of GitHub ends the login, and this pretend GitHub confirms only the first.
+  const call_github = GitHubClient.prototype.call;
+  const pretend_github = vi
+    .spyOn(GitHubClient.prototype, 'call')
+    .mockImplementation(async function (this: GitHubClient, login, request) {
+      if (request.path !== '/credentials/revoke')
+        return await call_github.call(this, login, request);
+      const { credentials } = JSON.parse(request.body!) as { credentials: string[] };
+      return { status: ended.push(...credentials) < 2 ? 202 : 500, text: '', headers: {} };
+    });
+  cleanups.push(async () => pretend_github.mockRestore());
+  const { sign_in: github_sign_in } = new HomeGitHub({
+    child_processes: {} as never,
+    home_machine: () => null,
+  }).program;
+  let login_number = '';
   // The login of `rented` is for the home only.
   let renewed = 0;
   const sent_late: unknown[] = [];
@@ -463,16 +483,16 @@ test('a program signs in with a short code, and acts only through one allowed us
       login_works: async (login) => !dead.has(login),
       facts_for_machine: () => null,
       sign_in: {
+        ...github_sign_in,
         start: async () => ({
           user_code: 'ABCD-1234',
           sign_in_url: 'https://invented.example/device',
           expires_at: 1000,
           poll: async () =>
             approved
-              ? { state: 'approved', login: `${KEY}-of-${connector.person}` }
+              ? { state: 'approved', login: `${KEY}-of-${connector.person}${login_number}` }
               : { state: 'waiting' },
         }),
-        end: async (login) => ended.push(login) < 2,
       },
     },
     rented: {
@@ -657,6 +677,16 @@ test('a program signs in with a short code, and acts only through one allowed us
   expect(await accounts.disconnect('left')).toEqual({ ended: false });
   expect(ended).toEqual([`${KEY}-of-sam`, `${KEY}-of-mira`]);
   expect(accounts.list()).toEqual([]);
+
+  // Risk: a second sign-in to the same account ends the old login, and at GitHub the new one with it.
+  ended.length = 0;
+  login_number = '-1';
+  const again = await sign_in('sam');
+  login_number = '-2';
+  expect(await sign_in('sam')).toBe(again);
+  expect(ended).toEqual([]);
+  await accounts.disconnect(again);
+  expect(ended).toEqual([`${KEY}-of-sam-2`]);
 
   // The home alone uses this one. The connector has no copy, and no agent finds the account.
   ended.length = 0;
@@ -1083,7 +1113,42 @@ test('a watch script asks once, with the account that it uses', async () => {
   expect(shown()).toEqual([1, 0]);
 });
 
+// Risk: a person copies an address that the page of the service refuses, and is stuck there.
+function setup_addresses_are_taken(): void {
+  const PATH = '/connections/oauth/callback';
+  const gmail = { service: 'gmail', name: 'Gmail', google: true };
+  for (const origin of [
+    'https://home.example.com',
+    'http://localhost:8020',
+    'http://127.0.0.1:8020',
+  ]) {
+    const { steps, setup_problem } = setup_steps(gmail, origin + PATH);
+    expect(setup_problem).toBeNull();
+    expect(steps.flatMap(({ copy }) => copy ?? [])).toEqual([origin + PATH]);
+    expect(steps.filter(({ fields }) => fields)).toHaveLength(1);
+    const page = new URL(steps[0]!.page!.address);
+    expect(new URL(page.searchParams.get('continue')!).searchParams.get('clientType')).toBe('web');
+  }
+  for (const origin of [
+    'http://home.example.com',
+    'https://100.64.0.1',
+    'http://100.64.0.1:8020',
+    'https://[fd7a::1]',
+  ]) {
+    const { steps, setup_problem } = setup_steps(gmail, origin + PATH);
+    expect(steps).toEqual([]);
+    expect(setup_problem).toContain('https address');
+  }
+  const copied = (service: string) =>
+    setup_steps(
+      { service, name: service, google: false },
+      'https://home.example.com:8443' + PATH,
+    ).steps.map(({ copy }) => copy);
+  expect(copied('spotify')).toEqual(['https://home.example.com:8443' + PATH]);
+  expect(copied('strava')).toEqual(['home.example.com']);
+}
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
+  setup_addresses_are_taken();
   const { ticket_id, f, operations, connector, runtime, config, sent, call, agent, connect, card } =
     await home();
   const { account_id: account, service: name } = (await connect()).json();
@@ -1228,6 +1293,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   await check_sign_in_faults();
+  await check_shared_sign_in();
   check_what_travels();
   await check_machine_without_home();
   // Risk: the connector changes a login after a move of the home copied it, or never works again.

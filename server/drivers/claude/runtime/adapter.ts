@@ -270,7 +270,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     };
   }
   async change_access(access: B.ChangedAccess): Promise<void> {
-    await this.connected_client().change_access(await this.access_now(access));
+    await this.connected_client().change_access(() => this.access_now(access));
   }
   private options(
     start: ResolvedConversationStart,

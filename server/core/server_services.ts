@@ -303,8 +303,8 @@ export class ServerServices {
     const publication = new SignalPublicationCoordinator({
       database,
       require_runtime_ownership: this.requireOwnership,
-      published: (tx, conversation_id, attention) =>
-        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention),
+      published: (tx, conversation_id, attention, before) =>
+        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention, before),
     });
     this.publication = publication;
     areas.bindPublication(publication);
