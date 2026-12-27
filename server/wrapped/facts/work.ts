@@ -1,6 +1,5 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { Fact } from '../contracts.ts';
-import { can_show } from '../logic/private.ts';
 import { count, length_of, narrow, percent, short } from '../logic/wording.ts';
 import { read_tokens, type MonthRecord, type Run } from '../record.ts';
 
@@ -28,18 +27,18 @@ export function at_once({ day_of, day_name }: MonthRecord, runs: readonly Run[])
 
 export function longest_shift(
   sql: ReadSql,
-  { managers, heard_about }: MonthRecord,
+  { managers, heard_about, title_of }: MonthRecord,
   runs: readonly Run[],
 ): Fact | null {
   const [longest] = [...runs]
     .sort((a, b) => b.to - b.from - (a.to - a.from))
-    .slice(0, 5)
+    .slice(0, 20)
     .flatMap(({ from, to, conversation_id }) => {
       const job = sql.get<{ id: string; title: string; manager_id: string | null }>(
         'SELECT id,title,manager_id FROM tickets WHERE conversation_id=?',
         [conversation_id],
       );
-      return job && can_show(job.title) ? [{ seconds: to - from, job }] : [];
+      return job ? [{ seconds: to - from, job }] : [];
     });
   if (!longest || longest.seconds < 3 * 3600) return null;
   const { seconds, job } = longest;
@@ -48,8 +47,8 @@ export function longest_shift(
     id: 'longest_shift',
     tile: [narrow(length), 'longest shift'],
     scenes: ['clock'],
-    says: `The longest shift without a stop: ${length}, on the job “${job.title}”.`,
-    values: { length, job: job.title },
+    says: `The longest shift without a stop: ${length}, on ${title_of(job.title)}.`,
+    values: { length, job: title_of(job.title) },
     draws: { hours: seconds / 3600 },
     cast: managers.get(job.manager_id ?? ''),
     heard: heard_about('', job.id),

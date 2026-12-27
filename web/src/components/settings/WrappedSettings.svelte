@@ -3,7 +3,7 @@
   import type { WrappedMonth } from "../../../../server/wrapped/contracts";
   import { queries } from "../../lib/queryCatalogue";
   import { loadPictures } from "../../lib/wrapped/draw";
-  import { about, openWrapped, problemWords, STEPS, wrapMonth } from "../../lib/wrapped/month.svelte";
+  import { offerWords, openWrapped, problemWords, signIn, STEPS, wrapMonth } from "../../lib/wrapped/month.svelte";
   import { parcel } from "../../lib/wrapped/parcel";
   import { PICTURES } from "../../lib/wrapped/pictures";
   import ErrorLine from "../ErrorLine.svelte";
@@ -19,12 +19,15 @@
     if (type !== null) return type;
     const { running, failed } = shelf.data!;
     if (running?.month === month) return STEPS[running.step];
-    return `${failed?.month === month ? problemWords(failed) : "Not wrapped yet."} ${about(tokens!).replace("a", "A")}.`;
+    const next = offerWords(shelf.data!, tokens);
+    return `${failed?.month === month ? problemWords(failed) : "Not wrapped yet."} ${next}${next.endsWith("…") ? "" : "."}`;
   }
   async function press({ month, type }: WrappedMonth): Promise<void> {
     failure = null;
     if (type !== null) { openWrapped(month); return; }
-    try { await wrapMonth(month); } catch (error) { failure = error; }
+    const { agent } = shelf.data!;
+    if (!agent) { signIn(); return; }
+    try { await wrapMonth(month, agent.key); } catch (error) { failure = error; }
   }
   const draw = (month: string) => (at: HTMLElement) => { void cloth.then(() => at.replaceChildren(parcel(month, SIZE))); };
 </script>
@@ -36,7 +39,7 @@
         {#each shelf.data.months as one (one.month)}
           {@const runs = shelf.data.running?.month === one.month}
           <li>
-            <button type="button" disabled={one.type === null && shelf.data.running !== null} aria-busy={runs} data-made={one.type !== null} data-wrapped-month={one.month} onclick={() => void press(one)}>
+            <button type="button" disabled={one.type === null && (shelf.data.running !== null || shelf.data.missing?.looking === true)} aria-busy={runs} data-made={one.type !== null} data-wrapped-month={one.month} onclick={() => void press(one)}>
               <span class="parcel" {@attach draw(one.month)}></span>
               <b>{one.name}</b>
               <small role={runs ? "status" : undefined}>{words(one)}</small>

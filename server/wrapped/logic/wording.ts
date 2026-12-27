@@ -66,6 +66,10 @@ export const telling_words = (title: string) =>
 export const starts_word = (word: string) =>
   new RegExp(`\\b${word.replace(/[^\p{L}\p{N}]/gu, '.')}`, 'iu');
 
+/** The pattern of a whole name, in each alphabet. */
+export const whole = (name: string) =>
+  `(?<![\\p{L}\\p{N}])${name.replace(/[^\p{L}\p{N}]/gu, '.')}(?![\\p{L}\\p{N}])`;
+
 /** The same number of items from each part of a long list. */
 export const spread = <T>(list: readonly T[], most: number): T[] =>
   list.length <= most

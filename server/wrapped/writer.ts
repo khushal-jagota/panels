@@ -9,20 +9,25 @@ import { full_model_id, newest_of_family } from '../memory/agents/models.ts';
 
 /** The agent and model that write the page. */
 export interface Writer {
+  readonly key: string;
   readonly agent_label: string;
   readonly model: string;
-  /** About how many tokens a page costs, from the length of its question. */
-  tokens_for(question_length: number): number;
+  /** About how many tokens these questions cost, from the length of each one. */
+  tokens_for(question_lengths: readonly number[]): number;
   ask(text: string, signal: AbortSignal): Promise<AgentAnswer>;
 }
-/** Null: no agent on the home machine can answer a question without its tools. */
-export type FindWriter = () => Promise<Writer | null>;
+export interface FoundWriter {
+  readonly writer: Writer | null;
+  /** The home does not know yet if an agent is signed in, as in the first seconds after a start. */
+  readonly looking: boolean;
+  /** The agents that can answer a question without their tools. */
+  readonly able: readonly { readonly key: string; readonly label: string }[];
+}
+export type FindWriter = () => Promise<FoundWriter>;
 
 const TOKENS_FOR_A_CHARACTER = 0.38;
 /** For an agent that nobody measured. */
 const TOKENS_BESIDE = 12_000;
-/** The draft and the editor. */
-const QUESTIONS = 2;
 /** A small model thinks for longer, and it needs a repair more often. */
 const SMALL_MODEL = 2;
 const ROUND = 5_000;
@@ -37,12 +42,16 @@ export function find_writer_with(
     const boss = database.read((sql) => read_supervisor(sql, 'chief')).manager_launch_configuration;
     const others = backends.backend_ids.filter((key) => key !== boss.employee_backend);
     // The Boss's own agent and model come first, because the person chose them for good work.
-    for (const key of [boss.employee_backend, ...others]) {
+    const able = [boss.employee_backend, ...others].flatMap((key) => {
       const driver = backends.driver_of(key);
       const known = driver?.manifest.memory;
-      if (!driver || !known?.works_without_other_tools) continue;
+      return known?.works_without_other_tools ? [{ key, known, label: driver!.client.label }] : [];
+    });
+    for (const { key, known, label } of able) {
       const found = await snapshot(key);
-      if (!found?.installed || found.identity?.status === 'unauthenticated') continue;
+      // Another agent must not get the words because the first one is not known yet.
+      if (!found) return { writer: null, looking: true, able };
+      if (!found.installed || found.identity?.status === 'unauthenticated') continue;
       const models = found.available_models;
       const chosen =
         (key === boss.employee_backend &&
@@ -53,13 +62,14 @@ export function find_writer_with(
         models[0];
       if (!chosen) continue;
       const is_small = full_model_id(chosen).toLowerCase().includes(known.small_model_family);
-      return {
-        agent_label: driver.client.label,
+      const writer: Writer = {
+        key,
+        agent_label: label,
         model: chosen.model_id,
-        tokens_for(length) {
-          const question = length * TOKENS_FOR_A_CHARACTER;
+        tokens_for(lengths) {
           const beside = known.tokens_beside_question ?? TOKENS_BESIDE;
-          const all = QUESTIONS * (question + beside) * (is_small ? SMALL_MODEL : 1);
+          const questions = lengths.map((length) => length * TOKENS_FOR_A_CHARACTER + beside);
+          const all = questions.reduce((sum, one) => sum + one, 0) * (is_small ? SMALL_MODEL : 1);
           return Math.ceil(all / ROUND) * ROUND;
         },
         async ask(text, signal) {
@@ -67,7 +77,8 @@ export function find_writer_with(
           return ask_agent(await machine(), key, { model: chosen.model_id, text, folder, signal });
         },
       };
+      return { writer, looking: false, able };
     }
-    return null;
+    return { writer: null, looking: false, able };
   };
 }

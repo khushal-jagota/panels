@@ -39,7 +39,7 @@ A connected service that signed out shows a problem card. One account: “Gmail 
 
 ## Your month, wrapped
 
-“Your December, wrapped” offers [the page of the month that ended](wrapped.md), and says about how many tokens it needs. A press starts it, and the card then shows the two steps. When the page is ready, the card stays on that device until somebody opens it. If it fails, the card gives the reason and “Try again”. The × hides the month on this device. The month then waits in Settings, Wrapped. `web/src/lib/wrapped/month.svelte.ts` holds the rule.
+“Your December, wrapped” offers [the page of the month that ended](wrapped.md), and says which agent writes it and about how many tokens it uses. A press starts it, and the card then shows the two steps. When the page is ready, the card stays on that device until somebody opens it. If it fails, the card gives the reason and “Try again”. The × hides the month on this device. The month then waits in Settings, Wrapped. `web/src/lib/wrapped/month.svelte.ts` holds the rule.
 
 ## Self-improving staff
 

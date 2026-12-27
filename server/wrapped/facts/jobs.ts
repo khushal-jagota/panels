@@ -1,6 +1,6 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { Fact } from '../contracts.ts';
-import { can_show } from '../logic/private.ts';
+import { can_show_title } from '../logic/private.ts';
 import {
   count,
   length_of,
@@ -39,7 +39,7 @@ const most_common = (list: readonly (string | null)[]) => {
 };
 /** One subject that came back in the titles of many jobs. */
 export function same_thing(sql: ReadSql, record: MonthRecord): Fact | null {
-  const { edges, own, managers, heard_about } = record;
+  const { edges, own, managers, names, heard_about, show } = record;
   const titles_of = new Map<string, Set<string>>();
   const manager_of = new Map<string, string | null>();
   for (const { title, manager_id } of sql.all<{ title: string; manager_id: string | null }>(
@@ -47,36 +47,42 @@ export function same_thing(sql: ReadSql, record: MonthRecord): Fact | null {
     [edges.from, edges.to],
   )) {
     // A series such as “Class: brakes” is a plan, not a habit.
-    if (!can_show(title) || /^\S+:/.test(title)) continue;
+    if (/^\S+:/.test(title)) continue;
     manager_of.set(title, manager_id);
     for (const word of telling_words(title))
       titles_of.set(word, (titles_of.get(word) ?? new Set()).add(title));
   }
-  const [topic] = [...titles_of]
+  // The name of a Manager or a Project is a real name, and a shared picture shows none.
+  for (const word of names.flatMap(telling_words)) titles_of.delete(word);
+  const topics = [...titles_of]
     .filter(([, titles]) => titles.size >= 4)
     .map(([word, titles]) => {
       const subject = starts_word(word);
       const messages = own.filter(({ text }) => subject.test(text)).length;
       return { word, titles: [...titles], messages };
     })
-    .sort((a, b) => b.titles.length - a.titles.length || b.messages - a.messages);
+    .sort((a, b) => b.titles.length - a.titles.length || b.messages - a.messages)
+    .slice(0, 3)
+    .map((topic) => ({
+      ...topic,
+      can_stand: show([topic.word], 1).length > 0,
+      shown: show(topic.titles, 7),
+    }));
+  const topic = topics.find(({ can_stand, shown }) => can_stand && shown.length >= 3);
   if (!topic) return null;
-  const { word, titles, messages } = topic;
-  const in_order = titles.slice(0, 7);
+  const { word, titles, messages, shown } = topic;
   const wrote = messages > 1;
   return {
     id: 'same_thing',
     tile: [count(titles.length), `jobs about ${word.endsWith('s') ? '' : 'one '}${word}`],
     scenes: ['sign'],
-    says: `${count(titles.length)} different jobs in ${edges.name} were about the same thing, “${word}”. ${titles.length > 7 ? 'The first of them, in order' : 'In order'}: ${in_order.map((title) => `“${title}”`).join(', ')}.${wrote ? ` The User wrote about it in ${count(messages)} messages.` : ''}`,
+    says: `${count(titles.length)} different jobs in ${edges.name} were about the same thing, “${word}”. ${shown.length < titles.length ? 'Some of them, in order' : 'In order'}: ${shown.map((title) => `“${title}”`).join(', ')}.${wrote ? ` The User wrote about it in ${count(messages)} messages.` : ''}`,
     values: {
       thing: word,
       jobs: unit(titles.length, 'job'),
       ...(wrote && { messages: unit(messages, 'message') }),
-      first: titles[0]!,
-      last: titles.at(-1)!,
     },
-    draws: { titles: in_order },
+    draws: { titles: shown },
     cast: managers.get(most_common(titles.map((title) => manager_of.get(title)!)) ?? ''),
     heard: heard_about(word),
   };
@@ -84,9 +90,9 @@ export function same_thing(sql: ReadSql, record: MonthRecord): Fact | null {
 
 export function sent_back(
   sql: ReadSql,
-  { edges, managers, heard_about }: MonthRecord,
+  { edges, managers, heard_about, title_of }: MonthRecord,
 ): Fact | null {
-  const job = read_sent_back(sql, edges).find(({ title }) => can_show(title));
+  const [job] = read_sent_back(sql, edges);
   if (!job) return null;
   const manager = sql.get<{ id: string | null }>(
     'SELECT manager_id AS id FROM tickets WHERE id=?',
@@ -96,26 +102,24 @@ export function sent_back(
     id: 'sent_back',
     tile: [times(job.times), 'sent back'],
     scenes: ['papers'],
-    says: `The job that was sent back the most: “${job.title}”, ${times(job.times)}. The version after that was accepted.`,
-    values: { times: times(job.times), job: job.title },
+    says: `The job that was sent back the most: ${title_of(job.title)}, ${times(job.times)}. The version after that was accepted.`,
+    values: { times: times(job.times), job: title_of(job.title) },
     draws: { n: job.times },
     cast: managers.get(manager?.id ?? ''),
     heard: heard_about(job.title, job.id),
   };
 }
 
-export function fastest({ jobs, managers }: MonthRecord): Fact | null {
-  const [job] = jobs
-    .filter(({ title }) => can_show(title))
-    .sort((a, b) => a.done_at - a.created_at - (b.done_at - b.created_at));
+export function fastest({ jobs, managers, title_of }: MonthRecord): Fact | null {
+  const [job] = [...jobs].sort((a, b) => a.done_at - a.created_at - (b.done_at - b.created_at));
   if (!job || jobs.length < 8 || job.done_at - job.created_at > 5400) return null;
   const length = length_of(job.done_at - job.created_at);
   return {
     id: 'fastest',
     tile: [narrow(length), 'fastest job'],
     scenes: ['stamp'],
-    says: `The fastest job from start to done: “${job.title}”, ${length}.`,
-    values: { length, job: job.title },
+    says: `The fastest job from start to done: ${title_of(job.title)}, ${length}.`,
+    values: { length, job: title_of(job.title) },
     draws: {},
     cast: managers.get(job.manager_id ?? ''),
   };
@@ -123,24 +127,22 @@ export function fastest({ jobs, managers }: MonthRecord): Fact | null {
 
 export function still_open(
   sql: ReadSql,
-  { edges, managers, heard_about }: MonthRecord,
+  { edges, managers, heard_about, title_of }: MonthRecord,
 ): Fact | null {
-  const job = sql
-    .all<{ title: string; created_at: number; manager_id: string | null }>(
-      `SELECT title,created_at,manager_id FROM tickets
+  const job = sql.get<{ title: string; created_at: number; manager_id: string | null }>(
+    `SELECT title,created_at,manager_id FROM tickets
        WHERE created_at<? AND (done_at IS NULL OR done_at>=?) AND is_backlogged=0
-       ORDER BY created_at,id LIMIT 20`,
-      [edges.to, edges.to],
-    )
-    .find(({ title }) => can_show(title));
+       ORDER BY created_at,id LIMIT 1`,
+    [edges.to, edges.to],
+  );
   const days = job ? Math.floor((edges.to - job.created_at) / DAY) : 0;
   if (!job || days < 21) return null;
   return {
     id: 'still_open',
     tile: [unit(days, 'day'), 'one job, still open'],
     scenes: ['calendar'],
-    says: `The oldest job that was still open at the end of ${edges.name}: “${job.title}”. It was ${count(days)} days old.`,
-    values: { days: unit(days, 'day'), job: job.title },
+    says: `The oldest job that was still open at the end of ${edges.name}: ${title_of(job.title)}. It was ${count(days)} days old.`,
+    values: { days: unit(days, 'day'), job: title_of(job.title) },
     draws: { n: days },
     cast: managers.get(job.manager_id ?? ''),
     heard: heard_about(job.title),
@@ -161,26 +163,20 @@ export function busiest_manager(sql: ReadSql, record: MonthRecord): Fact | null 
       done: jobs.filter(({ manager_id }) => manager_id === id).length,
     }))
     .sort((a, b) => b.done - a.done);
-  const [first, ...others] = rows;
-  if (!first || rows.length < 3 || first.done < 5 || !can_show(first.cast.name)) return null;
-  const rest = others
-    .filter(({ cast }) => can_show(cast.name))
-    .slice(0, 4)
-    .map(
-      ({ cast, done, messages }) =>
-        `“${cast.name}”: ${unit(done, 'job')}, ${unit(messages, 'message')}`,
-    );
+  const [first, second] = rows;
+  if (!first || rows.length < 3 || first.done < 5 || !can_show_title(first.cast.name)) return null;
   return {
     id: 'busiest_manager',
     tile: [count(first.done), `jobs, ${first.cast.name}`],
     scenes: ['spotlight'],
-    says: `The Manager with the most finished jobs: “${first.cast.name}”, ${count(first.done)} of ${count(jobs.length)}. The User wrote ${unit(first.messages, 'message')} to it and its jobs. ${rest.join('. ')}.`,
+    says: `The Manager with the most finished jobs, {busiest_manager.manager}: ${count(first.done)} of ${count(jobs.length)}. The User wrote ${unit(first.messages, 'message')} to it and its jobs. The next Manager finished ${unit(second!.done, 'job')}, and the User wrote ${unit(second!.messages, 'message')} to it.`,
     values: {
       manager: first.cast.name,
       jobs: unit(first.done, 'job'),
       all: unit(jobs.length, 'job'),
       messages: unit(first.messages, 'message'),
     },
+    hidden: { manager: 'one Manager' },
     draws: { cast: rows.slice(0, 6).map(({ cast }) => cast) },
     cast: first.cast,
   };

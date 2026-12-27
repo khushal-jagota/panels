@@ -1,26 +1,27 @@
 import type { Fact } from '../contracts.ts';
-import { can_show } from '../logic/private.ts';
 import { bare, count, says_you_are_right, short, times, unit } from '../logic/wording.ts';
 import type { MonthRecord } from '../record.ts';
 
 /** The five messages that the person sent most, each one the whole message. */
-export function top_five({ own }: MonthRecord): Fact | null {
+export function top_five({ own, can_quote, show }: MonthRecord): Fact | null {
   const whole = new Map<string, { sent: number; asked: number }>();
   for (const { text } of own) {
     const words = bare(text);
-    if (!words || words.length > 32 || !can_show(text)) continue;
+    if (!words || words.length > 32) continue;
     const row = whole.get(words) ?? { sent: 0, asked: 0 };
     whole.set(words, { sent: row.sent + 1, asked: row.asked + (text.includes('?') ? 1 : 0) });
   }
-  const rows = [...whole]
-    .map(([word, row]) => ({
-      word,
-      ...row,
-      sometimes_asked: row.asked > 0 && row.asked < row.sent,
-    }))
-    .sort((a, b) => b.sent - a.sent || (a.word < b.word ? -1 : 1))
-    .slice(0, 5);
-  if (rows.length < 5 || rows[4]!.sent < 3) return null;
+  const often = [...whole]
+    .filter(([, { sent }]) => sent >= 3)
+    .sort(([a, one], [b, other]) => other.sent - one.sent || (a < b ? -1 : 1));
+  // The judge can keep some of them out, so more than five go to it.
+  const shown = show(often.map(([word]) => word).filter(can_quote), 9).slice(0, 5);
+  if (shown.length < 5) return null;
+  const rows = shown.map((word) => {
+    const { sent, asked } = whole.get(word)!;
+    return { word, sent, asked, sometimes_asked: asked > 0 && asked < sent };
+  });
+  const is_the_top = often[4]![0] === shown[4];
   const said = rows.map(
     ({ word, sent, asked, sometimes_asked }) =>
       `“${word}” ${times(sent)}${sometimes_asked ? ` (${asked} with a question mark)` : ''}`,
@@ -29,7 +30,7 @@ export function top_five({ own }: MonthRecord): Fact | null {
     id: 'top_five',
     tile: [count(rows[0]!.sent), `times “${rows[0]!.word}”`],
     scenes: ['hits'],
-    says: `The five messages that the User sent most, each one the whole message: ${said.join(', ')}.`,
+    says: `${is_the_top ? 'The five messages that the User sent most' : 'Five messages that the User sent often. Others came as often, so do not say that one was the most'}. Each one is the whole message: ${said.join(', ')}.`,
     values: Object.fromEntries(
       rows.flatMap(({ word, sent, asked, sometimes_asked }, i) => [
         [`word${i + 1}`, word],
@@ -66,17 +67,24 @@ export function messages_per_job({ edges, before, own, jobs }: MonthRecord): Fac
   };
 }
 
-export function no_message({ own, jobs }: MonthRecord): Fact | null {
+export function no_message({ own, jobs, show }: MonthRecord): Fact | null {
   const told = new Set(own.map(({ to }) => to));
   const alone = jobs.filter(({ id }) => !told.has(id));
   if (jobs.length < 8 || alone.length < 3) return null;
-  const one = alone.find(({ title }) => can_show(title))?.title;
+  const [one] = show(
+    alone.map(({ title }) => title),
+    5,
+  );
   return {
     id: 'no_message',
     tile: [count(alone.length), 'jobs without a word'],
     scenes: ['grid'],
     says: `${count(alone.length)} of the ${count(jobs.length)} jobs that finished never got one message from the User.${one ? ` One of them: “${one}”.` : ''}`,
-    values: { alone: unit(alone.length, 'job'), all: unit(jobs.length, 'job') },
+    values: {
+      alone: unit(alone.length, 'job'),
+      all: unit(jobs.length, 'job'),
+      ...(one && { example: `“${one}”` }),
+    },
     draws: { all: jobs.length, some: alone.length },
   };
 }

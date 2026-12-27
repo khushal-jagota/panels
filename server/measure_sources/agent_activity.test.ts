@@ -13,6 +13,8 @@ import { ConversationStore } from '../conversation/record/data/store.ts';
 import {
   AgentTurnStartedEventPayload,
   BackgroundTaskStartedEventPayload,
+  PermissionAnsweredEventPayload,
+  PermissionAskedEventPayload,
   PromptEventPayload,
   TokenUsageEventPayload,
   ToolCallFinishedEventPayload,
@@ -35,6 +37,7 @@ import { AgentAnswerRefused } from '../drivers/core/question.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import type { WrappedPage, WrappedView } from '../wrapped/contracts.ts';
 import { says_you_are_right, telling_words } from '../wrapped/logic/wording.ts';
+import { save_start } from '../wrapped/pages.ts';
 import { create_wrapped_routes } from '../wrapped/routes.ts';
 import { WrappedMonths } from '../wrapped/service.ts';
 
@@ -380,7 +383,11 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
         content: text_message_content(text),
       }),
     );
-  const often = { ok: 6, yes: 5, shorter: 4, 'go on': 3, 'the goat again': 3, 'call my doctor': 9 };
+  const often = {
+    ...{ ok: 6, yes: 5, shorter: 4, 'go on': 3, 'the goat again': 3 },
+    // The word list stops the first one, and the agent must stop the second one.
+    ...{ 'call my doctor': 9, 'krebs macht müde': 8 },
+  };
   for (const [text, times] of Object.entries(often))
     for (let i = 0; i < times; i++) said(`2026-09-0${i + 1}T10:00:00Z`, text, `${text} ${i}`);
   said('2026-09-20T10:00:00Z', 'ok', 'ok 0');
@@ -393,7 +400,18 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
   database.write((tx) =>
     tx.run("UPDATE tickets SET conversation_id='older-worker' WHERE id=?", [ticket.id]),
   );
-  event('older-worker', '2026-09-11T10:00:00Z', start());
+  event('older-worker', '2026-09-10T10:00:00Z', start());
+  const ask_id = 'may-i';
+  const asked = new PermissionAskedEventPayload({
+    ask_id,
+    title: 'Paint',
+    detail: null,
+    options: [],
+  });
+  event('older-worker', '2026-09-10T11:00:00Z', asked);
+  // The agent waited for 23 hours, and that is no part of its shift.
+  const answered = new PermissionAnsweredEventPayload({ ask_id, option_id: 'yes' });
+  event('older-worker', '2026-09-11T10:00:00Z', answered);
   const reads = (id: string, at: string, values: Partial<TokenUsageEventPayload>) =>
     event(id, at, new TokenUsageEventPayload(values));
   reads('older-worker', '2026-09-11T12:00:00Z', {
@@ -432,7 +450,7 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     screens: [
       screen('top_five', 'hits', 'You said “{top_five.word1}” {top_five.count1} times.'),
       screen('same_thing', 'sign', goat),
-      screen('longest_shift', 'clock', '{longest_shift.length} on “{longest_shift.job}”.'),
+      screen('longest_shift', 'clock', '{longest_shift.length} on {longest_shift.job}.'),
       screen('reading', 'shelf', '{reading.felt}, and {reading.again} of it again.'),
       screen('still_open', 'calendar', day),
     ],
@@ -446,17 +464,34 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     story('You wrote “more goats”.', good),
   ];
   const questions: string[] = [];
+  let judged = '';
   let refuses = true;
+  let is_ready = false;
   const wrapped = new WrappedMonths({
     database,
     now: () => clock.nowUnix(),
     find_writer: async () => ({
-      ...{ agent_label: 'Sample', model: 'sample', tokens_for: () => 25_000 },
-      async ask(text) {
-        if (refuses) throw new AgentAnswerRefused('usage_limit', 'Later');
-        questions.push(text);
-        return { text: JSON.stringify(answers.shift()), input_tokens: 10, output_tokens: 1 };
-      },
+      able: [{ key: 'sample', label: 'Sample' }],
+      looking: !is_ready,
+      writer: !is_ready
+        ? null
+        : {
+            ...{ key: 'sample', agent_label: 'Sample', model: 'sample', tokens_for: () => 25_000 },
+            async ask(text) {
+              if (refuses) throw new AgentAnswerRefused('usage_limit', 'Later');
+              let answer: unknown;
+              if (text.includes('"harmless"')) {
+                judged = text;
+                const lines = [...text.matchAll(/^(\d+)\. (.*)$/gm)];
+                const harmless = lines.filter(([, , line]) => !/krebs/.test(line!));
+                answer = { harmless: harmless.map(([, number]) => Number(number)) };
+              } else {
+                questions.push(text);
+                answer = answers.shift();
+              }
+              return { text: JSON.stringify(answer), input_tokens: 10, output_tokens: 1 };
+            },
+          },
     }),
   });
   const pages = Fastify();
@@ -468,9 +503,9 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
   );
   const zone = 'Europe/London';
   const months = async () => (await pages.inject(`/api/wrapped?zone=${zone}`)).json<WrappedView>();
-  const wrap = async (month: string) => {
+  const wrap = async (month: string, agent = 'sample') => {
     const url = `/api/wrapped/${month}`;
-    const { statusCode } = await pages.inject({ url, method: 'POST', payload: { zone } });
+    const { statusCode } = await pages.inject({ url, method: 'POST', payload: { zone, agent } });
     while ((await months()).running) await new Promise((done) => setTimeout(done, 5));
     return statusCode;
   };
@@ -478,7 +513,25 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     const headers = launch_headers(database, 'older-worker');
     const refused = await pages.inject({ url: `/api/wrapped?zone=${zone}`, headers });
     expect(refused.json()).toMatchObject({ error: { code: 'agent_forbidden' } });
-    expect((await months()).offer).toMatchObject({ month: '2026-09', tokens: 25_000 });
+    expect(await months()).toMatchObject({
+      ...{ offer: { month: '2026-09', tokens: null }, agent: null },
+      missing: { looking: true, agents: ['Sample'] },
+    });
+    is_ready = true;
+    expect(await months()).toMatchObject({
+      ...{ offer: { month: '2026-09', tokens: 25_000 }, missing: null },
+      agent: { key: 'sample', label: 'Sample' },
+    });
+    // The words go to no other agent than the one that the card named.
+    await wrap('2026-09', 'other');
+    expect((await months()).failed).toMatchObject({ problem: 'no_agent' });
+    // A home that stopped during the work says so.
+    database.write((tx) => save_start(tx, '2026-09', 1));
+    const after_restart = new WrappedMonths({
+      ...{ database, now: () => clock.nowUnix() },
+      find_writer: async () => ({ writer: null, looking: false, able: [] }),
+    });
+    expect((await after_restart.view(zone, false)).failed).toMatchObject({ problem: 'stopped' });
     expect(await wrap('2026-10')).toBe(400);
     await wrap('2026-09');
     expect(await months()).toMatchObject({
@@ -496,14 +549,21 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     expect(questions).toHaveLength(3);
     expect(questions[1]).toContain('writes a number itself');
     expect(questions[2]).toContain('quotes words that are not in the facts');
-    expect(questions.join()).not.toMatch(/doctor/);
+    expect(judged).toContain('krebs macht müde');
+    expect(judged + questions.join()).not.toMatch(/doctor/);
+    expect(questions.join()).not.toMatch(/krebs/);
     const page = (await pages.inject('/api/wrapped/2026-09')).json<WrappedPage>();
     // The screen that still quotes invented words is not on the page.
     expect(page.screens.map(({ lines }) => lines[0]!.text)).toEqual([
       'You said “ok” 6 times.',
-      '5 hours 30 minutes on “Paint the door”.',
+      '5 hours 30 minutes on [[0]].',
       '19 days, and 50% of it again.',
-      '“Wait for spring” waits for 60 days.',
+      '[[1]] waits for 60 days.',
+    ]);
+    // A shared picture says the other words.
+    expect(page.names).toEqual([
+      ['“Paint the door”', 'one job'],
+      ['“Wait for spring”', 'one job'],
     ]);
   } finally {
     await pages.close();

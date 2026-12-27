@@ -1,12 +1,23 @@
 import { randomInt } from 'node:crypto';
 import type { AgentAnswer } from '../drivers/core/question.ts';
 import type { MonthFacts, WrappedPage } from './contracts.ts';
+import { harmless_lines, judge_question } from './logic/judge.ts';
 import { as_read, faults_of, finished_page, read_story, without_faults } from './logic/story.ts';
 import { recipe } from './recipe.ts';
 
 export interface WrittenPage {
   readonly page: WrappedPage;
   readonly tokens: number;
+}
+
+/** The texts that the agent judged as harmless on a page that everybody can read. */
+export async function judge(
+  texts: readonly string[],
+  ask: (text: string) => Promise<AgentAnswer>,
+): Promise<{ harmless: string[]; tokens: number }> {
+  if (texts.length === 0) return { harmless: [], tokens: 0 };
+  const { text, input_tokens, output_tokens } = await ask(judge_question(texts));
+  return { harmless: harmless_lines(texts, text), tokens: input_tokens + output_tokens };
 }
 
 /**

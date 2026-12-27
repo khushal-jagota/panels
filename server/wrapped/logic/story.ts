@@ -1,4 +1,5 @@
 import type { Line, MonthFacts, Screen, Story, WrappedPage } from '../contracts.ts';
+import { whole } from './wording.ts';
 import { LIMITS, screens_for } from '../recipe.ts';
 
 /** One thing that is wrong with the words. The writer repairs it, or the page goes without it. */
@@ -19,9 +20,14 @@ const straight = (text: string) =>
 
 /** Puts in the values that the words name. */
 export function fill(text: string, { facts }: MonthFacts): string {
-  return text.replace(
-    /\{([a-z_]+)\.([a-z_0-9]+)\}/g,
-    (whole, id, key) => facts.find((fact) => fact.id === id)?.values[key] ?? whole,
+  return (
+    text
+      .replace(
+        /\{([a-z_]+)\.([a-z_0-9]+)\}/g,
+        (whole, id, key) => facts.find((fact) => fact.id === id)?.values[key] ?? whole,
+      )
+      // The value of a title brings its own marks.
+      .replace(/[“"]“([^“”]*)”[”"]/g, '“$1”')
   );
 }
 
@@ -170,10 +176,67 @@ export function as_read(story: Story, facts: MonthFacts): string {
   ].join('\n');
 }
 
+/** Takes the names of jobs and Managers out of the page, so that a shared picture can say other words. */
+function name_keeper(facts: MonthFacts) {
+  const names: WrappedPage['names'] = [];
+  const keep = (name: string, shared: string) => {
+    const known = names.findIndex(([one, other]) => one === name && other === shared);
+    return `[[${known === -1 ? names.push([name, shared]) - 1 : known}]]`;
+  };
+  const titles = new Set(
+    facts.facts.flatMap(({ values, draws }) => [
+      ...Object.values(values).flatMap((value) => /^“(.+)”$/s.exec(value)?.[1] ?? []),
+      ...((draws.titles as string[] | undefined) ?? []),
+    ]),
+  );
+  for (const title of facts.titles) titles.add(title);
+  // The longest one first, because a title can stand inside another one. Two words or more are a
+  // title also without marks.
+  const patterns = [...titles]
+    .sort((a, b) => b.length - a.length)
+    .map((title) =>
+      title.includes(' ') ? `[“"]?${whole(title)}[”"]?` : `[“"]${whole(title)}[”"]`,
+    );
+  const lead_in = '(?<before>\\b(?:called|named|was|is) |: )?(?:\\b(?:the|a|one) job )?';
+  const any_title = new RegExp(`${lead_in}(?:${patterns.join('|') || '(?!)'})`, 'giu');
+  const managers = facts.staff.slice(1).map(({ name }) => new RegExp(whole(name), 'gu'));
+  /** One screen: the second job on it is “another job”. */
+  const screen = () => {
+    const seen: string[] = [];
+    const words_for = (title: string) => {
+      if (seen.includes(title)) return 'that job';
+      return seen.push(title) === 1 ? 'one job' : 'another job';
+    };
+    return (text: string) => {
+      const without_titles = text.replace(any_title, (all, before: string | undefined) =>
+        before
+          ? before + keep(all.slice(before.length), '“…”')
+          : keep(all, words_for(all.toLowerCase().replace(/^(?:the|a|one) job |[“”"]/g, ''))),
+      );
+      return managers.reduce(
+        (left, manager) => left.replace(manager, (all) => keep(all, 'one Manager')),
+        without_titles,
+      );
+    };
+  };
+  return { names, keep, screen };
+}
+
 const TILES = 6;
 /** The page as the home saves it. The person can delete a Ticket later, and the page still opens. */
 export function finished_page(story: Story, facts: MonthFacts, seed: number): WrappedPage {
-  const say = (text: string) => fill(text, facts);
+  const { names, keep, screen: new_screen } = name_keeper(facts);
+  const speaker = () => {
+    const without_names = new_screen();
+    return (text: string) => without_names(fill(text, facts));
+  };
+  const say_type = speaker();
+  const drawn = ({ draws, values }: MonthFacts['facts'][number]) => {
+    const { titles } = draws as { titles?: string[] };
+    if (!titles) return draws;
+    const shared = (i: number) => (i === 0 ? values.thing! : `${values.thing} again`);
+    return { ...draws, titles: titles.map((title, i) => keep(title, shared(i))) };
+  };
   const fact_of = (id: string) => facts.facts.find((fact) => fact.id === id)!;
   const [finished] = facts.numbers;
   return {
@@ -181,26 +244,32 @@ export function finished_page(story: Story, facts: MonthFacts, seed: number): Wr
     name: facts.name,
     staff: facts.staff,
     seed,
-    opening: say(story.opening),
-    ending: say(story.ending),
-    screens: story.screens.map((screen) => ({
-      ...screen,
-      lines: screen.lines.map(({ size, text }) => ({ size, text: say(text) })),
-      ...(screen.remarks && { remarks: screen.remarks.map(say) }),
-      draws: fact_of(screen.fact).draws,
-      lead: fact_of(screen.fact).cast ?? null,
-    })),
+    opening: speaker()(story.opening),
+    ending: speaker()(story.ending),
+    screens: story.screens.map((screen) => {
+      const say = speaker();
+      return {
+        ...screen,
+        lines: screen.lines.map(({ size, text }) => ({ size, text: say(text) })),
+        ...(screen.remarks && { remarks: screen.remarks.map(say) }),
+        draws: drawn(fact_of(screen.fact)),
+        lead: fact_of(screen.fact).cast ?? null,
+      };
+    }),
     type: {
-      name: say(story.type.name),
-      because: story.type.because.map(say),
-      turn: say(story.type.turn),
+      // The shelf in Settings shows the type without the player, so it stands as it is.
+      name: fill(story.type.name, facts),
+      because: story.type.because.map(say_type),
+      turn: say_type(story.type.turn),
     },
     tiles: [
       [finished!.value, finished!.label] as [string, string],
       // The list of messages stands on its own screen, so it needs no tile.
       ...story.screens
         .filter(({ scene }) => scene !== 'hits')
-        .map(({ fact }) => fact_of(fact).tile),
+        .map(({ fact }) => fact_of(fact).tile)
+        .map(([value, label]): [string, string] => [value, speaker()(label)]),
     ].slice(0, TILES),
+    names,
   };
 }

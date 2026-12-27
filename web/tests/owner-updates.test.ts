@@ -132,16 +132,22 @@ describe("the update cover and sidebar", () => {
     // A month: the offer, the work without a way to close it, a failure, and the card that stays until somebody opens the page.
     const december = { month: "2026-12", name: "December", type: null, tokens: 25_000 }, wrap = vi.fn(), openPage = vi.fn();
     const month = (change: object, waits: string | null = null) =>
-      wrappedCard({ offer: december, months: [december], running: null, failed: null, ...change }, waits, { wrap, open: openPage });
+      wrappedCard({ offer: december, months: [december], running: null, failed: null, agent: { key: "sample", label: "Sample" }, missing: null, ...change }, waits, { wrap, open: openPage });
     expect(month({ offer: null })).toBeNull();
     const offered = month({})!;
-    expect(offered).toMatchObject({ kind: "offer", title: "Your December, wrapped", line: "A minute and about 25,000 tokens", action: "Wrap it" });
+    expect(offered).toMatchObject({ kind: "offer", title: "Your December, wrapped", line: "Sample uses about 25,000 tokens", action: "Wrap it" });
     offered.press!();
-    expect(wrap).toHaveBeenCalledWith("2026-12");
+    expect(wrap).toHaveBeenCalledWith("2026-12", "sample");
+    const nobody = (looking: boolean) => month({ agent: null, offer: { ...december, tokens: null }, missing: { looking, agents: ["Sample", "Other"] } });
+    expect(nobody(false)).toMatchObject({ line: "Sample or Other must be signed in", action: "Sign in" });
+    expect(nobody(true)).toMatchObject({ line: "Looking for your agent…" });
+    expect(nobody(true)!.action).toBeUndefined();
     expect(month({ running: { month: "2026-12", name: "December", step: "writing" } })).toMatchObject({ id: offered.id, phase: "running", running: "Writing it…" });
     expect(month({ running: { month: "2026-11", name: "November", step: "writing" } })).toBeNull();
     expect(month({ failed: { month: "2026-12", name: "December", problem: "usage_limit", agent: "Sample" } }))
       .toMatchObject({ title: "December is not wrapped yet", line: "Sample reached its limit.", action: "Try again" });
+    expect(month({ failed: { month: "2026-12", name: "December", problem: "signed_out", agent: "Other" } }))
+      .toMatchObject({ title: "Other is signed out", line: "Sample uses about 25,000 tokens" });
     const made = { offer: null, months: [{ ...december, type: "The Goat Keeper", tokens: null }] };
     expect(month(made)).toBeNull();
     const ready = month(made, "2026-12")!;

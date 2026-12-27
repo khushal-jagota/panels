@@ -5,11 +5,12 @@ At the start of a month, a card in the sidebar offers a page about the month tha
 ## What makes the page true
 
 1. **The home counts.** `server/wrapped/data.ts` reads the month with fixed queries and makes a list of facts. Each fact is a true sentence, its values by name, and the scenes that can show it. A fact with too little behind it is not in the list.
-2. **An agent writes.** `server/wrapped/recipe.ts` is the whole question: the voice, the scenes, the facts and some words of the User. The agent answers with JSON, and it uses no tools. It names a value, for example `{at_once.most}`, and never writes a number.
-3. **An editor reads.** The same agent gets the draft again, as a sharp editor who sees it for the first time.
-4. **The home checks.** `server/wrapped/logic/story.ts` refuses a number that the agent wrote, a quotation that is not in the facts, and a line that is too long. One repair is possible. A screen that still has a fault goes. If too little stays, the page is not shown.
+2. **An agent judges**, and then the home counts again, with only the harmless lines. See [What stays out](#what-stays-out).
+3. **An agent writes.** `server/wrapped/recipe.ts` is the whole question: the voice, the scenes, the facts and some words of the User. The agent answers with JSON, and it uses no tools. It names a value, for example `{at_once.most}`, and never writes a number.
+4. **An editor reads.** The same agent gets the draft again, as a sharp editor who sees it for the first time.
+5. **The home checks.** `server/wrapped/logic/story.ts` refuses a number that the agent wrote, a quotation that is not in the facts, and a line that is too long. One repair is possible. A screen that still has a fault goes. If too little stays, the page is not shown.
 
-The home fills in the values and saves the finished page in `wrapped_months`. A page stays the same when its Tickets go.
+The home fills in the values and saves the finished page in `wrapped_months`. The row starts without a page. If the home stops during the work, the row stays so, and the card says that a restart stopped it. An update does not wait for a page, because an update waits for no work. A page stays the same when its Tickets go.
 
 ## Add or change a fact
 
@@ -19,7 +20,18 @@ Count only from the database of the home. The session logs of an agent are not a
 
 ## What stays out
 
-`server/wrapped/logic/private.ts` drops each message and each title about health, money, mail, keys, family, religion, politics, holidays and sleep. This occurs before the question is made, so the agent does not see them. No fact tells when the User works or rests. The word list is English.
+No rule finds each private line. So a line stays out until something says that it is harmless.
+
+1. **A list of words** (`server/wrapped/logic/private.ts`) is the first net. It drops health, money, mail, keys, family, religion, politics and sleep, each line with a digit, and each line that names a Manager or a Project. The list is mostly English, and it has holes. The agent never sees these lines.
+2. **The agent judges the rest** (`server/wrapped/logic/judge.ts`) before it writes. It gets at most about 200 lines and titles, and names the ones that are clearly harmless in public, in any language. The others are not in the facts, and the check refuses a quotation that is not in the facts. So the agent of the User does read a private line that the list missed, but the page does not show it. A bad answer names nothing, and then the page quotes nothing.
+
+With 1,220 invented lines in 15 languages, 711 of them private, the list alone let through 489 private lines. After the judge, the page could still show 1 with Claude Opus, 2 with Claude Haiku and 0 with Codex. About one harmless line in ten stays out too. A model can judge another way tomorrow, so this is a measurement and not a promise.
+
+A fact stays true when its title is private: the page then says “one job”. No fact tells when the User works or rests.
+
+**A shared picture or video shows no name of a Manager and no title.** The app shows them. The finished page keeps each one in `names` beside the words for a shared copy, such as “one job”, and the player puts those in. The lines that the User wrote stand in both.
+
+A shift, and the number at work at the same moment, leave out the time in which an agent waited for an answer of the User. A wait of one minute or less does not count as a stop.
 
 Some agents report the total of their session with each step, so the reading of a month is the difference between two totals (`token_counts_are_totals` in the manifest of a driver). The count holds each machine of the home. It leaves out sub-agents that a program starts by itself.
 
@@ -29,7 +41,7 @@ A month has a page if it has ended and has five facts or more. With less, there 
 
 ## Which agent, and what it costs
 
-The Boss's own agent and model write the page. If that agent is signed out or cannot answer without tools, the next one that can takes its place. The question has at most 60 titles and 60 lines of the User, so a home with 5,000 Tickets costs the same as one with 80. The card shows an estimate from the length of the question. `tokens_beside_question` in the manifest of a driver holds what one question costs beside its own text.
+The Boss's own agent and model write the page. If that agent is signed out or cannot answer without tools, the next one that can takes its place. The card names the agent that gets the words, and no other one gets them after the press. If no agent can write, the card says which ones must be signed in. In the first seconds after a start, the home does not know yet, and the card says that it looks. The question has at most 60 titles and 60 lines of the User, so a home with 5,000 Tickets costs the same as one with 80. The card shows an estimate from the length of the question. `tokens_beside_question` in the manifest of a driver holds what one question costs beside its own text.
 
 ## The screens
 

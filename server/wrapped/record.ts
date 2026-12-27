@@ -3,9 +3,9 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import { built_in_driver_of, KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import { read_manager_avatar } from '../managers/avatars.ts';
 import type { Cast } from './contracts.ts';
-import { can_show } from './logic/private.ts';
+import { can_show, can_show_title } from './logic/private.ts';
 import { month_before, month_edges, type MonthEdges } from './logic/months.ts';
-import { one_line, starts_word, telling_words } from './logic/wording.ts';
+import { one_line, starts_word, telling_words, whole } from './logic/wording.ts';
 
 export interface OwnMessage {
   readonly at: number;
@@ -20,7 +20,7 @@ export interface Job {
   readonly created_at: number;
   readonly done_at: number;
 }
-/** From a message to the moment when the agent stops. */
+/** From a message to the moment when the agent stops or waits for the person. */
 export interface Run {
   readonly from: number;
   readonly to: number;
@@ -39,6 +39,15 @@ export interface MonthRecord {
   day_of(seconds: number): number;
   /** Such as “Wednesday 9 December”. */
   day_name(day: number): string;
+  /** The names of the Managers and the Projects. */
+  readonly names: readonly string[];
+  /** The first net for a line of the person. A line with a name of the home stays out too. */
+  can_quote(line: string): boolean;
+  /** The first of these that can stand on a page. The first count asks for them, and the judge names
+   * the harmless ones. Then the second count shows only those. */
+  show(texts: Iterable<string>, most: number): string[];
+  /** The title inside “ ”, or “one job” for a title that cannot stand on a page. */
+  title_of(title: string): string;
   /** What the person wrote about a job, in order. */
   heard_about(title: string, ticket_id?: string): string[];
 }
@@ -75,7 +84,14 @@ const finished_jobs = (sql: ReadSql, { from, to }: MonthEdges) =>
     [from, to],
   );
 
-export function read_record(sql: ReadSql, month: string, zone: string): MonthRecord {
+export function read_record(
+  sql: ReadSql,
+  month: string,
+  zone: string,
+  /** Null before the judge named the harmless texts. */
+  harmless: ReadonlySet<string> | null,
+  asked: Set<string>,
+): MonthRecord {
   const edges = month_edges(month, zone);
   const { from, to, name } = edges;
   const [year, index] = month.split('-').map(Number) as [number, number];
@@ -92,10 +108,25 @@ export function read_record(sql: ReadSql, month: string, zone: string): MonthRec
   const boss = { ...managers.get('chief')!, name: 'The Boss' };
   managers.delete('chief');
 
+  const names = [
+    ...[...managers.values()].map((manager) => manager.name),
+    ...sql.all<{ name: string }>('SELECT name FROM projects').map((project) => project.name),
+  ];
+  const all_names = names.map((one) => new RegExp(whole(one), 'iu'));
+  const can_quote = (line: string) => can_show(line) && !all_names.some((one) => one.test(line));
   const own = own_messages(sql, edges);
   const last = month_edges(month_before(month), zone);
   const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', timeZone: zone });
   const day_of = (seconds: number) => Number(day.format(seconds * 1000));
+  const show = (texts: Iterable<string>, most: number) => {
+    const shown = new Set<string>();
+    for (const text of texts) {
+      if (shown.size === most) break;
+      if (harmless ? harmless.has(text) : can_show_title(text)) shown.add(text);
+    }
+    for (const text of shown) asked.add(text);
+    return [...shown];
+  };
   return {
     month,
     edges,
@@ -109,6 +140,10 @@ export function read_record(sql: ReadSql, month: string, zone: string): MonthRec
     own,
     jobs: finished_jobs(sql, edges),
     day_of,
+    names,
+    can_quote,
+    show,
+    title_of: (title) => (show([title], 1).length > 0 ? `“${title}”` : 'one job'),
     day_name(day_index) {
       const date = new Date(Date.UTC(year, index - 1, day_index));
       const week_day = date.toLocaleString('en-GB', { weekday: 'long', timeZone: 'UTC' });
@@ -116,17 +151,20 @@ export function read_record(sql: ReadSql, month: string, zone: string): MonthRec
     },
     heard_about(title, ticket_id) {
       const subjects = telling_words(title).map(starts_word);
-      const lines = own.filter(
-        ({ text, to: recipient }) =>
-          text.length <= 90 &&
-          text.trim().split(/\s+/).length > 1 &&
-          can_show(text) &&
-          (recipient === ticket_id || subjects.some((subject) => subject.test(text))),
-      );
-      return lines
-        .filter(({ text }, i) => lines.findIndex((other) => other.text === text) === i)
-        .slice(0, 10)
-        .map(({ at, text }) => `${day_of(at)} ${name}: “${one_line(text)}”`);
+      const lines = new Map<string, number>();
+      for (const { at, text, to: recipient } of own) {
+        const line = one_line(text);
+        const is_about = recipient === ticket_id || subjects.some((subject) => subject.test(text));
+        if (
+          is_about &&
+          line.length <= 90 &&
+          line.includes(' ') &&
+          can_quote(line) &&
+          !lines.has(line)
+        )
+          lines.set(line, at);
+      }
+      return show(lines.keys(), 10).map((line) => `${day_of(lines.get(line)!)} ${name}: “${line}”`);
     },
   };
 }
@@ -137,22 +175,45 @@ const ACTIVE = `conversation_id IN (SELECT conversation_id FROM conversation_eve
 /** A turn can start before the month, so its conversation counts too. */
 const EARLIER = 3 * 86_400;
 
+/** An answer that comes sooner than this is not a stop. */
+const SHORT_WAIT = 60;
+/** The times in which an agent worked. A wait for an answer of the person ends one. */
 export function read_runs(sql: ReadSql, { from, to }: MonthEdges): Run[] {
   const runs: Run[] = [];
-  let open: number | null = null;
-  let conversation = '';
-  for (const event of sql.all<{ conversation_id: string; kind: string; at: number }>(
-    `SELECT conversation_id,kind,created_at AS at FROM conversation_events
-     WHERE ${ACTIVE} AND kind IN ('prompt','agent_turn_started','turn_ended')
-       AND created_at>=? AND created_at<? ORDER BY conversation_id,sequence`,
+  const open_asks = new Set<string>();
+  let conversation_id = '';
+  let works = false;
+  let since = 0;
+  for (const event of sql.all<{ conversation_id: string; kind: string; at: number; ask: string }>(
+    `SELECT conversation_id,kind,created_at AS at,
+      coalesce(json_extract(payload,'$.ask_id'),json_extract(payload,'$.request_id')) AS ask
+     FROM conversation_events
+     WHERE ${ACTIVE} AND created_at>=? AND created_at<?
+       AND kind IN ('prompt','agent_turn_started','turn_ended','permission_asked',
+        'permission_answered','user_input_requested','user_input_answered','user_input_failed')
+     ORDER BY conversation_id,sequence`,
     [from, to, from, to],
   )) {
-    if (event.conversation_id !== conversation) open = null;
-    conversation = event.conversation_id;
-    if (event.kind !== 'turn_ended') open ??= event.at;
-    else {
-      if (open !== null) runs.push({ from: open, to: event.at, conversation_id: conversation });
-      open = null;
+    const { at, ask, kind } = event;
+    if (event.conversation_id !== conversation_id) {
+      conversation_id = event.conversation_id;
+      works = false;
+      open_asks.clear();
+    }
+    const ends = () => runs.push({ from: since, to: at, conversation_id });
+    if (kind === 'prompt' || kind === 'agent_turn_started') {
+      if (!works) [works, since] = [true, at];
+    } else if (kind === 'turn_ended') {
+      if (works && open_asks.size === 0) ends();
+      works = false;
+      open_asks.clear();
+    } else if (!works) continue;
+    else if (kind === 'permission_asked' || kind === 'user_input_requested') {
+      if (open_asks.size === 0) ends();
+      open_asks.add(ask);
+    } else if (open_asks.delete(ask) && open_asks.size === 0) {
+      const before = runs.at(-1)!;
+      since = at - before.to <= SHORT_WAIT ? runs.pop()!.from : at;
     }
   }
   return runs;

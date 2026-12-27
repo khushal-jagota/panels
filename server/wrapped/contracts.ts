@@ -50,6 +50,8 @@ export interface MonthFacts {
   facts: Fact[];
   titles: string[];
   said: string[];
+  /** Each text of the person and of a job that the page can show. The judge gets these. */
+  to_judge: string[];
   numbers: { label: string; value: string }[];
 }
 
@@ -84,18 +86,25 @@ export interface WrappedPage {
   screens: (Screen & { draws: Record<string, unknown>; lead: Cast | null })[];
   type: Story['type'];
   tiles: [string, string][];
+  /** The names of Managers and jobs. A text says `[[0]]` for the first one: the app shows it, and a shared picture says the other words. */
+  names: [name: string, shared: string][];
 }
 
-export type WrappedProblem = 'signed_out' | 'usage_limit' | 'no_agent' | 'little' | 'failed';
+export type WrappedProblem =
+  'signed_out' | 'usage_limit' | 'no_agent' | 'little' | 'stopped' | 'failed';
 export interface WrappedMonth {
   month: string;
   name: string;
   /** The kind of person that the page names. Null: nobody made this month yet. */
   type: string | null;
-  /** About how many tokens the month needs. Null for a finished month. */
+  /** About how many tokens the month needs. Null for a finished month, and without an agent. */
   tokens: number | null;
 }
 export interface WrappedView {
+  /** The agent that gets the words of the person. Null when it was not needed or not found. */
+  agent: { key: string; label: string } | null;
+  /** Why no agent can write now, and the agents that can do it after a sign-in. */
+  missing: { looking: boolean; agents: string[] } | null;
   /** The month that ended, when it has enough to tell and nobody made it yet. */
   offer: WrappedMonth | null;
   /** The newest month first. */

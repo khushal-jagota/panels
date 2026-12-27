@@ -14,8 +14,8 @@ const VIEW = {
 const START = {
   type: 'object',
   additionalProperties: false,
-  required: ['zone'],
-  properties: { zone: ZONE },
+  required: ['zone', 'agent'],
+  properties: { zone: ZONE, agent: { type: 'string', minLength: 1, maxLength: 64 } },
 } as const;
 
 /** The days of a month begin and end where the person is. */
@@ -48,11 +48,11 @@ export function create_wrapped_routes(wrapped: WrappedMonths): FastifyPluginAsyn
       { schema: { params: PARAMS } },
       async ({ params }) => wrapped.page(params.month),
     );
-    app.post<{ Params: { month: string }; Body: { zone: string } }>(
+    app.post<{ Params: { month: string }; Body: { zone: string; agent: string } }>(
       '/wrapped/:month',
       { schema: { params: PARAMS, body: START } },
       async ({ params, body }) => {
-        wrapped.start(params.month, known_zone(body.zone));
+        wrapped.start(params.month, known_zone(body.zone), body.agent);
         return { ok: true };
       },
     );
