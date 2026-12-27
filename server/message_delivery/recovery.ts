@@ -218,31 +218,47 @@ function recipient_lock(row: OpenMessage) {
         : `conversation:${row.conversation_id}`,
   );
 }
+/** A cold disk needs many seconds for all commands of a big home, so other work runs between reads. */
+const COMMANDS_IN_ONE_READ = 100;
 /**
  * An agent answers a Stop with the steers that it did not read, and home returns them. A home that
  * stopped between the two returns them here. A returned steer has a new attempt, so it is not
- * found again. The search reads all commands one time. It does not start at the cancel
- * records, because a cancel from before that table has none.
+ * found again. The search does not start at the cancel records, because a cancel from before that
+ * table has none. The newest commands come first, before the queues go out: a home that stopped
+ * there sent the cancel just before.
  */
 async function return_steers_of_saved_answers(host: SqliteProcessConversationSystem) {
-  const answers = host.options.store.start_admission_database.read((sql) =>
-    sql.all<{ command_json: string; outcome_json: string }>(
-      `SELECT DISTINCT c.command_json,c.outcome_json FROM executor_commands c
-        CROSS JOIN json_each(c.outcome_json,'$.child_outcome.result.unread_steers') u
-        CROSS JOIN executor_commands s ON s.command_id=u.value AND s.operation='steer'
-          AND s.conversation_id=c.conversation_id AND s.turn_number=c.turn_number
-        CROSS JOIN message_commands l ON l.command_id=s.command_id
-        CROSS JOIN messages m ON m.message_order=l.message_order AND m.attempt_id=l.attempt_id
-          AND m.state='delivered'
-        WHERE c.operation='cancel_running_turn' AND c.state='finished' ORDER BY c.command_sequence`,
-    ),
+  const database = host.options.store.start_admission_database;
+  const newest = database.read(
+    (sql) =>
+      sql.get<{ sequence: number | null }>(
+        'SELECT MAX(command_sequence) AS sequence FROM executor_commands',
+      )!.sequence,
   );
-  for (const { command_json, outcome_json } of answers)
-    await settle_cancelled_steers(
-      host,
-      decode_json(command_json, 'MailboxCommand').child_command!,
-      decode_json(outcome_json, 'CommandResult').child_outcome!,
+  for (let last = newest ?? 0; last > 0; last -= COMMANDS_IN_ONE_READ) {
+    const answers = database.read((sql) =>
+      sql.all<{ command_json: string; outcome_json: string }>(
+        `SELECT DISTINCT c.command_json,c.outcome_json FROM executor_commands c
+          CROSS JOIN json_each(c.outcome_json,'$.child_outcome.result.unread_steers') u
+          CROSS JOIN executor_commands s ON s.command_id=u.value AND s.operation='steer'
+            AND s.conversation_id=c.conversation_id AND s.turn_number=c.turn_number
+          CROSS JOIN message_commands l ON l.command_id=s.command_id
+          CROSS JOIN messages m ON m.message_order=l.message_order AND m.attempt_id=l.attempt_id
+            AND m.state='delivered'
+          WHERE c.command_sequence>? AND c.command_sequence<=?
+            AND c.operation='cancel_running_turn' AND c.state='finished' ORDER BY c.command_sequence`,
+        [last - COMMANDS_IN_ONE_READ, last],
+      ),
     );
+    for (const { command_json, outcome_json } of answers)
+      await settle_cancelled_steers(
+        host,
+        decode_json(command_json, 'MailboxCommand').child_command!,
+        decode_json(outcome_json, 'CommandResult').child_outcome!,
+      );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (host.shutting_down) return;
+  }
 }
 const is_in_no_queue = (row: MessageRow) =>
   ['sending', 'uncertain'].includes(row.state) ||

@@ -462,8 +462,16 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
       const crashed = await crash_after_answer(b.home, b.database, () =>
         b.home.answer(cancel, { cancellation: 'published', unread_steers: [steer.command_id] }),
       );
-      if (crash === 'after the answer') await b.restart('crash', crashed);
-      else if (crash !== 'no') {
+      if (crash === 'after the answer') {
+        // Home looks at the newest commands first, and this cancel is not one of them.
+        crashed.write((tx) =>
+          tx.run(
+            "INSERT INTO executor_commands(command_sequence,command_id,executor_incarnation,operation,command_json,state,created_at_ms,machine_id) SELECT command_sequence+250,'much-later',executor_incarnation,'read_model_list','{}','finished',1,machine_id FROM executor_commands ORDER BY command_sequence DESC LIMIT 1",
+          ),
+        );
+        await b.restart('crash', crashed);
+      }
+      if (crash === 'after the first write of the return') {
         await until(() => expect(returning).toBeDefined());
         await b.restart('crash', returning);
       }
