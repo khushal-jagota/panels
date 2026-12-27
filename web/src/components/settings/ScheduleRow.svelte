@@ -12,7 +12,7 @@
     revision?: number;
     label: string;
     tag: string;
-    description: string;
+    description: string | Snippet;
     details: string;
     once?: string;
     problem?: string | null;

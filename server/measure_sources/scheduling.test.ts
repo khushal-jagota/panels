@@ -1,3 +1,4 @@
+import { answer } from '../database_readers/reads.ts';
 import { SourceScheduleParticipant } from './scheduling.ts';
 import { control } from '../schedules/control.ts';
 import { run_due } from '../schedules/clock.ts';
@@ -72,6 +73,11 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
       on: true,
       local_time: '09:05',
     });
+    const listed = (actor: typeof CHIEF, charts_only: boolean) =>
+      JSON.parse(Buffer.from(answer(database, 'schedules', { actor, charts_only })).toString());
+    expect(listed(OWNER, false)).toEqual(database.read(settings));
+    expect(listed(CHIEF, true)).toEqual([chart()]);
+    expect(listed({ kind: 'manager', id: 'elsewhere' }, true)).toEqual([]);
     const edit = (principal: typeof CHIEF | typeof OWNER, fields: Record<string, unknown>) => {
       const revision = chart().revision;
       database.write((tx) =>

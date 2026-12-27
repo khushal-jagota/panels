@@ -1,6 +1,7 @@
+import { clean_write } from '../secrets.ts';
 import type { AgentsLogin, MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 
-/** The MCP address of the one GBrain server. Its commands and their fields pass unchanged. */
+/** The MCP address of the one GBrain server. Both logins use it. */
 export class GBrainClient {
   readonly #address: string;
   readonly #login: string | AgentsLogin;
@@ -68,10 +69,21 @@ export class GBrainClient {
     }));
   }
   async use(name: string, input: unknown, signal?: AbortSignal): Promise<MemoryCommandAnswer> {
+    const args = clean_write(name, input);
+    // The caller supplies checksums for the part and the assembled page.
+    if (
+      name === 'upload_page_part' &&
+      (args as { text?: string })?.text !== (input as { text?: string })?.text
+    )
+      return {
+        is_error: true,
+        text: 'Remove the secret and start the upload again. The checksums change with the text.',
+        notices: [],
+      };
     const { content, isError } = await this.#call<{
       content: { type: string; text?: string }[];
       isError?: boolean;
-    }>('tools/call', { name, arguments: input }, signal);
+    }>('tools/call', { name, arguments: args }, signal);
     const [text = '', ...notices] = content.map((part) => part.text ?? '');
     return { is_error: isError === true, text, notices };
   }

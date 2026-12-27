@@ -975,7 +975,9 @@ export function is_notice_submission(sender_message_id: string | null): boolean 
 function once_delivered(sql: ReadSql, sender_message_id: string): boolean {
   return (
     sql.get(
-      "SELECT 1 FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND kind='prompt' " +
+      // Without the name of the index, SQLite reads every prompt of the home.
+      'SELECT 1 FROM conversation_events INDEXED BY conversation_owner_sender_message ' +
+        "WHERE json_extract(payload,'$.sender_message_id')=? AND kind='prompt' " +
         `AND ${PROMPT_OUTCOMES} LIMIT 1`,
       [sender_message_id],
     ) !== undefined

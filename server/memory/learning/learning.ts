@@ -5,6 +5,7 @@ import { AgentAnswerRefused } from '../../drivers/core/question.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { apply } from '../../tickets/core/apply.ts';
+import { clean_record } from '../secrets.ts';
 import { read_worker_type_learning } from '../../worker_settings/service.ts';
 import { find_definition, read_definitions } from '../../worker_types/store.ts';
 import { read_stage_learning } from '../../worker_types/versions.ts';
@@ -36,7 +37,7 @@ import {
   read_reading,
   text_parts,
 } from './note.ts';
-import { PageCheck, type AllowedChange, type StoppedPage } from './page_check.ts';
+import { PageCheck, type AllowedChange, type CheckedWork, type RefusedPage } from './page_check.ts';
 import { LearnedPages } from './pages.ts';
 import { LearningQueue, type QueuedWork } from './queue.ts';
 import {
@@ -67,6 +68,14 @@ export interface LearningOptions {
 }
 type Ready = NonNullable<MemoryService['ready']>;
 
+/** The other pages of the filing are good and stand already. */
+class PagesRefused extends Error {
+  readonly pages: readonly RefusedPage[];
+  constructor(pages: readonly RefusedPage[]) {
+    super(`Some pages went back, because ${pages.flatMap(({ faults }) => faults).join('\n')}`);
+    this.pages = pages;
+  }
+}
 /**
  * Turns finished work into notes, pages and guidance, one piece after the other. A Ticket does not
  * know about it, so a failure here never holds a Ticket back.
@@ -126,7 +135,7 @@ export class Learning {
   view(): LearningView {
     return this.#queue.view(this.#now);
   }
-  /** Lessons that the second reader stopped. Only the User gets them. */
+  /** What the second reader stopped, and words that nobody could file. Only the User gets them. */
   not_used(): readonly LessonNotUsed[] {
     return this.#queue.not_used();
   }
@@ -181,11 +190,32 @@ export class Learning {
         this.#wait_until = this.#now + RESTART_WAIT_SECONDS;
       else {
         console.error(`The memory could not learn from ${work.kind} ${work.subject_id}`, error);
-        this.#queue.failed(work, this.#now);
+        const is_over = this.#queue.failed(work, this.#now);
+        if (is_over && work.state === 'file' && work.kind !== 'remove')
+          this.#queue.keep_not_used(work.note!, [
+            this.#not_filed(work.note!, error instanceof PagesRefused ? error.pages : []),
+          ]);
       }
     }
   }
 
+  /** Nothing that the User said gets lost without a sign. */
+  #not_filed(note: string, refused: readonly RefusedPage[]): LessonNotUsed {
+    const known = refused.length > 0 && refused.every(({ said }) => said.length > 0);
+    const old = refused.flatMap(({ old_title }) => (old_title === null ? [] : [`“${old_title}”`]));
+    const said = known
+      ? refused.flatMap((page) => page.said)
+      : this.#queue.own_words(note).map(({ text, answered }) => ({ words: text, answered }));
+    return {
+      title: 'The memory could not file this',
+      text: old.length
+        ? `These lessons did not change and possibly do not agree with your words: ${old.join(', ')}.`
+        : 'Your words are saved, but a part of them is in no lesson.',
+      said: [...new Map(said.map((one) => [one.words, one])).values()],
+      why: 'not_filed',
+      stopped_at: this.#now,
+    };
+  }
   /** The words until this moment are read. */
   #add_ticket(id: string, until: number): void {
     this.#queue.add({ kind: 'ticket', subject_id: id, moment: String(until) }, this.#now);
@@ -335,7 +365,7 @@ export class Learning {
       const after = versions.find(({ version }) => version === Number(work.moment));
       const before = versions.find(({ version }) => version === Number(work.moment) - 1);
       return before && after?.saved_by === 'owner' && after.went_back_to === undefined
-        ? { definition, stage, before, after }
+        ? clean_record({ definition, stage, before, after })
         : null;
     });
     const lines = (text: StageGuidanceText) => guidance_lines(text);
@@ -366,7 +396,7 @@ export class Learning {
   async #work_in_pages(
     allowed: AllowedChange,
     instruction: (pages: ReadonlyMap<string, string>) => string,
-  ): Promise<{ readonly answer: string; readonly stopped: readonly StoppedPage[] }> {
+  ): Promise<CheckedWork<string>> {
     const done = await this.#check_of_pages.run(allowed, async (pages) => {
       const answer = await this.#options.memory.run_agent({
         size: 'middle',
@@ -391,23 +421,23 @@ export class Learning {
   }
   async #file(work: QueuedWork, ready: Ready): Promise<void> {
     const note = work.note!;
-    const { stopped } = await this.#work_in_pages({ kind: 'filing', note }, (pages) =>
+    const { stopped, refused } = await this.#work_in_pages({ kind: 'filing', note }, (pages) =>
       filing_instruction(note, this.#read(read_definitions), {
         only_my_taste: ready.only_my_taste,
         filed_before: [...pages.values()].some((page) => page.includes(`[[${note}]]`)),
       }),
     );
+    const lessons = stopped.map(({ title, text, said, why }) => ({
+      ...{ title, text, said, why, stopped_at: this.#now },
+    }));
+    // A stopped page gets no second try, because each try is another chance for a wrong page.
+    const no_other_try = stopped.length > 0 && refused.length > 0;
     this.#queue.keep_not_used(
       note,
-      stopped.map(({ title, text, said, why }) => ({
-        title,
-        text,
-        said,
-        why,
-        stopped_at: this.#now,
-      })),
+      no_other_try ? [...lessons, this.#not_filed(note, refused)] : lessons,
     );
     await this.#plan_guidance(work.updated_at, ready);
+    if (refused.length && !no_other_try) throw new PagesRefused(refused);
     this.#queue.done(work, this.#now);
   }
   /** One rewrite when the day is over, however often this asks. */

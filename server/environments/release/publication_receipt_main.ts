@@ -142,6 +142,8 @@ try {
       {
         build_run,
         checks: qualified.checks,
+        attempts: qualified.attempts,
+        inputs: qualified.inputs,
         head: publication_text(qualified.head, 'qualified PR head'),
         branch: publication_text(qualified.branch, 'qualified PR branch'),
       },

@@ -195,14 +195,13 @@ extension WatchScript {
     func line(now: Date = .now, zone: TimeZone = .current) -> String {
         var parts = [(timing?.line ?? Self.capitalized(cadence)) + "."]
         if completedAt != nil { parts.append("Done.") }
-        if broken == nil {
-            if on, let waitsUntil, waitsUntil > now.timeIntervalSince1970 {
-                parts.append("Waiting until " + Self.moment(waitsUntil, now: now, zone: zone) + ".")
-            } else if lastGoodAt == nil { parts.append("No checks yet.") }
-            else if newsAt != lastGoodAt { parts.append("Nothing new.") }
-            else if news == "ticket" { parts.append("Started a Worker.") }
-            else { parts.append((news == "held" ? "Told " : "Woke ") + agent + ".") }
-        }
+        if broken != nil { parts.append("Broken") }
+        else if on, let waitsUntil, waitsUntil > now.timeIntervalSince1970 {
+            parts.append("Waiting until " + Self.moment(waitsUntil, now: now, zone: zone) + ".")
+        } else if lastGoodAt == nil { parts.append("No checks yet.") }
+        else if newsAt != lastGoodAt { parts.append("Nothing new.") }
+        else if news == "ticket" { parts.append("Started a Worker.") }
+        else { parts.append((news == "held" ? "Told " : "Woke ") + agent + ".") }
         if let price = usage?.price { parts.append(price) }
         return parts.joined(separator: " ")
     }

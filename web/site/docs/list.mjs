@@ -4,12 +4,12 @@
  * and the name of the group in the menu opens it.
  */
 export const GROUPS = [
-  { title: "Start here", pages: ["Start here", "What Regular Staff is", "What your staff can do", "Connections", "What you can connect", "You set it up by talking", "How Regular Staff reduces cognitive load", "How Regular Staff writes to you", "How the work gets good", "How Regular Staff becomes more autonomous without you losing control", "Example workflows"] },
+  { title: "Start here", pages: ["Start here", "What Regular Staff is", "What your staff can do", "Run many Workers at once", "Connections", "What you can connect", "You set it up by talking", "How Regular Staff reduces cognitive load", "How Regular Staff writes to you", "How the work gets good", "How Regular Staff becomes more autonomous without you losing control", "Example workflows"] },
   { title: "Get started", pages: ["Install it", "Your first piece of work"] },
-  { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "The page of a Manager", "Workers", "The look of your staff"] },
   { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Tests that run and get repaired", "Failed checks on GitHub get repaired", "Reviewers", "Review", "See the change running", "Talk to an agent", "Speak your messages", "Answer with a press", "Projects and code", "One job across several repositories"] },
+  { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "The page of a Manager", "Workers", "The look of your staff"] },
   { title: "Guides", pages: ["Ship a change to your code", "Find and fix a bug", "Test your iPhone or Android app", "Start a large piece of work"] },
-  { title: "How to get good work", pages: ["Write a good Brief", "Choose what to review", "Run many Workers at once"] },
+  { title: "How to get good work", pages: ["How involved do you want to be?", "Write a good Brief", "Choose what to review"] },
   { title: "Using it", pages: ["Packages", "iPhone", "Android phone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Schedules", "Scripts that watch for you", "Shortcuts", "Self-improving staff"] },
   { title: "Your setup", pages: ["AI accounts", "Several accounts", "Permissions", "Privacy and security", "Backups", "Costs and limits"] },
   {
@@ -44,8 +44,8 @@ export const GROUPS = [
  */
 /** @type {Record<string, string>} */
 export const SEARCH_TITLES = {
-  "Start here": "Regular Staff docs: a Mac app where AI agents work for you",
-  "What Regular Staff is": "What is Regular Staff? AI agents that work for you like staff",
+  "Start here": "Regular Staff: run more AI agents with less of your time",
+  "What Regular Staff is": "What is Regular Staff? A Mac app to run many AI agents",
   "What your staff can do": "What AI agents can do for you: code, email, marketing and more",
   "Connections": "Connect your AI agents to Gmail, GitHub and 1,700 services",
   "What you can connect": "Every service your AI agents can use, from Gmail to Shopify",
@@ -57,9 +57,9 @@ export const SEARCH_TITLES = {
   "Example workflows": "AI agent workflows: examples for email, marketing and support",
   "Install it": "Install Regular Staff on a Mac or a Linux server",
   "Your first piece of work": "Give your first task to an AI agent",
-  "Who does what": "AI Managers and Workers: who does what",
+  "Who does what": "How to run many AI agents without managing each one",
   "The Boss": "The Boss: the AI agent that runs your other agents",
-  "Managers": "Managers: AI agents that manage other agents",
+  "Managers": "Give one kind of work its own AI Manager",
   "The page of a Manager": "See what your AI agents are doing on one page",
   "Workers": "Workers: one AI agent for each task",
   "The look of your staff": "Give each AI agent its own look",
@@ -80,6 +80,7 @@ export const SEARCH_TITLES = {
   "Find and fix a bug": "Find and fix bugs with AI agents",
   "Test your iPhone or Android app": "AI agents that test your iPhone or Android app",
   "Start a large piece of work": "Split a large project between AI agents",
+  "How involved do you want to be?": "How much to review when AI agents write your code",
   "Write a good Brief": "How to write a good brief for an AI agent",
   "Choose what to review": "What to review when AI agents do the work",
   "Run many Workers at once": "Run many Claude Code and Codex agents at once",

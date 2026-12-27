@@ -66,7 +66,7 @@ final class SettingsPagesTests: XCTestCase {
         let scripts = groups.flatMap(\.scripts)
         let now = Date(timeIntervalSince1970: 1783152600), zone = try XCTUnwrap(TimeZone(identifier: "UTC"))
         XCTAssertEqual(scripts.map { $0.line(now: now, zone: zone) }, [
-            "Every 2 days.", "Every 5 minutes. Nothing new.", "Every hour. No checks yet."
+            "Every 2 days. Broken", "Every 5 minutes. Nothing new.", "Every hour. No checks yet."
         ])
         XCTAssertEqual(scripts.map { $0.details(now: now, zone: zone) }, [
             "Gmail, every 2 days. No good look yet. Broken since 08:00. Gmail is signed out. The Boss was told at 08:01.",
@@ -86,7 +86,7 @@ final class SettingsPagesTests: XCTestCase {
         let latest = try APIClient.decoder().decode([WatchScript].self, from: Data(changed.utf8))
         XCTAssertEqual(latest.map { $0.line(now: now, zone: zone) }, [
             "Every 5 minutes. Done. Woke the Manager. ~0.1¢",
-            "2026-07-04 at 11:30, UTC."
+            "2026-07-04 at 11:30, UTC. Broken"
         ])
         XCTAssertNil(latest.first?.change)
         XCTAssertEqual(latest.last?.change?.once, "2026-07-04")

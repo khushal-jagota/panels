@@ -43,6 +43,7 @@ async function fixture(historical = false, internal = false) {
     await writeFile(join(root, 'inputs', name), name);
     artifacts.push({
       id: index + 1,
+      name: name === 'build.zip' ? 'panels-publication-build' : 'panels-' + name.slice(0, -4),
       digest: 'sha256:' + createHash('sha256').update(name).digest('hex'),
     });
   }
@@ -337,6 +338,12 @@ test('a changed ZIP or stale TestFlight reading keeps the release in draft', asy
     await expect(publish()).rejects.toThrow(/Refresh the TestFlight reading/);
     expect(methods).not.toContain('PATCH');
     clock.mockReturnValue(now - 1000);
+    // Both files passed, but the wrong report cannot stand in for the Linux build.
+    await writeFile(join(root, 'inputs/build.zip'), 'mac-home-build.zip');
+    await expect(publish()).rejects.toThrow('differs from checked Actions artifact');
+    expect(methods).not.toContain('PATCH');
+    await writeFile(join(root, 'inputs/build.zip'), 'build.zip');
+    clock.mockReturnValue(now - 1000);
     await publish();
     expect(methods.at(-1)).toBe('PATCH');
   } finally {
@@ -365,7 +372,8 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
     'linux-upgrade',
     'mac-upgrade',
     'mac-join',
-    'first-install',
+    'first-install-linux',
+    'first-install-mac',
     'machine-compatibility-linux',
     'machine-compatibility-darwin',
     'web-suite',
@@ -374,7 +382,7 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
   expect(release.jobs['release-gate'].needs).toEqual(expect.arrayContaining(choices));
   for (const job of choices) {
     expect(release.jobs[job].needs).toContain('inventory');
-    expect(release.jobs[job].if).toContain(`'${job.replace(/-(linux|darwin)$/, '')}'`);
+    expect(release.jobs[job].if).toContain(`'${job.replace(/-(linux|darwin|mac)$/, '')}'`);
   }
   // Each half must start without the other system's package.
   expect(release.jobs['machine-compatibility-linux'].needs).toEqual([
@@ -382,6 +390,12 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
     'linux-executor',
   ]);
   expect(release.jobs['machine-compatibility-darwin'].needs).toEqual(['inventory', 'mac']);
+  expect(release.jobs['first-install-linux'].needs).toEqual([
+    'inventory',
+    'linux',
+    'linux-executor',
+  ]);
+  expect(release.jobs['first-install-mac'].needs).toEqual(['inventory', 'mac']);
   expect(release.jobs.receipt.needs).toEqual(['select', 'sign']);
   expect(release.jobs.inventory.if).toContain("github.event_name != 'push'");
   expect(staging.jobs['mac-upgrade']).toBeUndefined();

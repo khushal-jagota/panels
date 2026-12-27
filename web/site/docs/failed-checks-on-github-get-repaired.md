@@ -5,7 +5,7 @@ Ask one time, and a [[Workers|Worker]] stays with its change until the checks on
 
 ## Ask for it in one sentence
 
-Say you have a shop, and you want customers to choose the day of their delivery. Tell your [[Managers|Manager]]:
+Say you have a shop, and you want customers to choose the day of their delivery. Tell [[The Boss]]:
 
 > Let customers choose a delivery day. Open a pull request, wait for the checks on GitHub, and repair what fails. Merge it when they pass.
 

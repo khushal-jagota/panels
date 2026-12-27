@@ -65,6 +65,14 @@ private struct ScheduleRow: View {
     let title: String
     var tag: String?
     let description: String
+    var broken = false
+    private var styledDescription: AttributedString {
+        var line = AttributedString(description)
+        if broken, let word = line.range(of: "Broken", options: .backwards) {
+            line[word].foregroundColor = PanelsTheme.error
+        }
+        return line
+    }
     let details: String
     let problem: String?
     let on: Bool
@@ -84,7 +92,7 @@ private struct ScheduleRow: View {
             if let change {
                 let key = change.rowID
                 let identifier = change.kind == "script" ? "watch-script-" + change.id : key
-                SettingsSwitchRow(title: title, tag: tag, description: description, problem: problem,
+                SettingsSwitchRow(title: title, tag: tag, description: description, styledDescription: styledDescription, problem: problem,
                                   isOn: editor.isOn(key, saved: on), failure: draft == nil ? editor.failure(key) : nil,
                                   isSaving: editor.isSaving || draft != nil, identifier: identifier) { next in
                     save(ScheduleChange(kind: change.kind, id: change.id, revision: change.revision, on: next))
@@ -92,7 +100,7 @@ private struct ScheduleRow: View {
             } else {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     SettingsRowTitle(title: title, tag: tag)
-                    Text(description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                    Text(styledDescription).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
                     if let problem { Text(problem).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
                 }
                 .accessibilityElement(children: .combine)
@@ -208,8 +216,8 @@ private struct ScriptRow: View {
     var body: some View {
         if asking && !script.on { confirmation }
         else {
-            ScheduleRow(title: script.name, tag: "Script", description: script.line(), details: script.details(),
-                        problem: script.broken == nil ? nil : "Broken", on: script.on, change: script.change,
+            ScheduleRow(title: script.name, tag: "Script", description: script.line(), broken: script.broken != nil,
+                        details: script.details(), problem: nil, on: script.on, change: script.change,
                         zone: script.timing?.zone, editor: editor, askDelete: script.on ? nil : { asking = true })
         }
     }

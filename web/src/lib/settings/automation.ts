@@ -38,12 +38,16 @@ export function scriptSummary(script: WatchSummary, now: number, zone: string): 
       parts.push((script.news === "held" ? "Told " : "Woke ") + agent + ".");
     }
   }
+  return parts.join(" ");
+}
+
+export function scriptPrice(script: WatchSummary): string {
   const cost = script.usage?.cost_usd;
   if (cost != null && cost > 0) {
     const cents = cost * 100;
-    parts.push(cents < 0.001 ? "<0.001¢" : "~" + Number(cents.toFixed(3)) + "¢");
+    return cents < 0.001 ? "<0.001¢" : "~" + Number(cents.toFixed(3)) + "¢";
   }
-  return parts.join(" ");
+  return "";
 }
 
 export function scriptUsage(usage: WatchSummary["usage"]): string | null {

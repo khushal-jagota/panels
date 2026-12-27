@@ -119,7 +119,7 @@ it("shows schedule results, the empty list and a read error with retry", () => {
   expect(combined).toContain("No reading");
   expect(combined).toContain("Woke the Manager");
   expect(combined).toContain("~0.1¢");
-  expect(combined).toContain("Broken");
+  expect(combined.replace(/<!--.*?-->/g, "")).toMatch(/2020-05-01 at 11:00, UTC\. <span class="broken[^"]*">Broken<\/span>/);
   expect(combined).toContain("set a new date before turning this on");
   expect(combined).toContain("Daily at 08:00 and 18:00, London");
   expect(combined).not.toMatch(/·|0¢|Price unknown|model call|1 call|Haiku|Home Sample account/);
