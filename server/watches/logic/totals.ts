@@ -1,11 +1,12 @@
+import type { Timing } from '../../schedules/contracts.ts';
 import type { ServiceReads, WatchReads } from '../contracts.ts';
 
 /** All looks of one minute can fall together, and each script looks one time a minute at most. */
 export function service_reads(
-  scripts: readonly { every_seconds: number; reads: WatchReads }[],
+  scripts: readonly { every_seconds: number; timing?: Timing | null; reads: WatchReads }[],
 ): ServiceReads[] {
   const services = new Map<string, ServiceReads>();
-  for (const { every_seconds, reads } of scripts) {
+  for (const { every_seconds, timing, reads } of scripts) {
     const seen = new Set<string>();
     for (const { service, name, count } of Object.values(reads)) {
       const total = services.get(service) ?? {
@@ -16,7 +17,8 @@ export function service_reads(
         per_hour: 0,
       };
       total.per_minute += count;
-      total.per_hour += count * Math.ceil(3600 / every_seconds);
+      total.per_hour +=
+        count * (timing ? Math.min(60, timing.times.length) : Math.ceil(3600 / every_seconds));
       if (!seen.has(service)) total.scripts++;
       seen.add(service);
       services.set(service, total);

@@ -1,3 +1,6 @@
+import { is_record } from '../core/records.ts';
+import { occurrences, timing } from '../schedules/logic/timing.ts';
+import type { Timing } from '../schedules/contracts.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { admitCommand } from '../core/authority/intake.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
@@ -21,6 +24,7 @@ import type {
   WatchOwnerKind,
   WatchReads,
   WatchSummary,
+  WatchUsage,
   WatchTest,
 } from './contracts.ts';
 import { sentence, tells_agent } from './logic/faults.ts';
@@ -34,6 +38,10 @@ export interface WatchRow {
   text: string;
   tested_text: string | null;
   every_seconds: number;
+  timing: string | null;
+  completed_at: number | null;
+  last_usage: string | null;
+  timer_revision: number;
   enabled: number;
   off_by: 'owner' | 'agent' | null;
   off_at: number | null;
@@ -82,6 +90,9 @@ function summary(row: NamedRow): WatchSummary {
     ticket:
       row.actor_kind === 'ticket' ? { id: row.actor_id, title: row.ticket_title ?? '' } : null,
     every_seconds: row.every_seconds,
+    timing: row.timing ? JSON.parse(row.timing) : null,
+    completed_at: row.completed_at,
+    usage: row.last_usage ? JSON.parse(row.last_usage) : null,
     services: [...new Set(Object.values(reads).map(({ name }) => name))],
     on: !!row.enabled,
     off_by: row.off_by,
@@ -134,7 +145,7 @@ export function list(sql: ReadSql, actor: Principal): WatchList {
   const rows =
     actor.kind === 'owner'
       ? sql.all<NamedRow>(
-          `${NAMED} WHERE ${ACTIVE} AND (s.enabled=1 OR s.off_by IS NOT NULL)
+          `${NAMED} WHERE ${ACTIVE} AND (s.enabled=1 OR s.off_by IS NOT NULL OR s.completed_at IS NOT NULL)
  ORDER BY m.id<>'${CHIEF_ID}',m.sidebar_position,m.id,s.name,s.id`,
         )
       : sql.all<NamedRow>(`${NAMED} WHERE s.actor_kind=? AND s.actor_id=? ORDER BY s.name`, [
@@ -151,9 +162,81 @@ export function list(sql: ReadSql, actor: Principal): WatchList {
   return {
     groups,
     reads: service_reads(
-      running.map(({ every_seconds, reads }) => ({ every_seconds, reads: JSON.parse(reads) })),
+      running.map(({ every_seconds, reads, timing }) => ({
+        every_seconds,
+        timing: timing ? JSON.parse(timing) : null,
+        reads: JSON.parse(reads),
+      })),
     ),
   };
+}
+
+function next_time(rule: Timing, now: number) {
+  return occurrences(rule, now).next ?? fail('Choose a future time.');
+}
+function minutes(value: unknown, now: number) {
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value * 60 < SHORTEST_TIMER_SECONDS ||
+    !Number.isSafeInteger(value * 60 + Math.floor(now))
+  )
+    return fail('Use whole minutes between two looks. The shortest timer is one minute.');
+  return value * 60;
+}
+function change_timer(
+  tx: TransactionSql,
+  row: WatchRow,
+  body: Record<string, unknown>,
+  now: number,
+) {
+  if ('timing' in body && 'every_minutes' in body) fail('Choose a clock time or an interval.');
+  const rule =
+    'timing' in body
+      ? timing(
+          is_record(body.timing) ? body.timing : fail('Supply clock times.'),
+          row.timing ? JSON.parse(row.timing) : undefined,
+        )
+      : null;
+  const seconds = rule ? 86400 : minutes(body.every_minutes, now);
+  if (row.every_seconds === seconds && row.timing === (rule ? JSON.stringify(rule) : null)) return;
+  const next = rule ? next_time(rule, now) : now + seconds;
+  tx.run(
+    'UPDATE watch_scripts SET timing=?,every_seconds=?,next_at=?,timer_revision=timer_revision+1 WHERE id=?',
+    [
+      rule ? JSON.stringify(rule) : null,
+      seconds,
+      row.enabled ? Math.max(next, row.waits_until ?? 0) : null,
+      row.id,
+    ],
+  );
+}
+/** Resolve the record by ID before using the existing agent or User switch. */
+export function control_script(
+  tx: TransactionSql,
+  actor: Principal,
+  id: string,
+  body: Record<string, unknown>,
+  now: number,
+) {
+  const row = tx.get<WatchRow>('SELECT * FROM watch_scripts WHERE id=?', [id]);
+  if (
+    !row ||
+    (actor.kind !== 'owner' && (row.actor_id !== actor.id || row.actor_kind !== actor.kind))
+  )
+    return fail('Script not found.');
+  if ('on' in body)
+    return switch_script(
+      tx,
+      actor,
+      actor.kind === 'owner' ? id : row.name,
+      body.on as boolean,
+      now,
+    );
+  if ('times' in body) {
+    if (!row.timing) fail('This script runs at intervals.');
+    change_timer(tx, row, { timing: { times: body.times } }, now);
+  } else change_timer(tx, row, body, now);
 }
 
 export function save(
@@ -166,32 +249,44 @@ export function save(
   if (!name.trim() || name.trim() !== name || /[\r\n/]/.test(name) || name === '.' || name === '..')
     fail('Use a script name without slashes or outer whitespace.');
   for (const key of Object.keys(body))
-    if (key !== 'text' && key !== 'every_minutes') fail('Unknown script field: ' + key);
+    if (!['text', 'every_minutes', 'timing', 'create'].includes(key))
+      fail('Unknown script field: ' + key);
   const before = find(tx, actor, name);
+  if (body.create === true && before) fail('That script name is in use.');
+  if (body.create === false && !before) fail('Script not found.');
   const text = 'text' in body ? body.text : before?.text;
   if (typeof text !== 'string' || !text.trim()) return fail('Supply the text of the script.');
   if (Buffer.byteLength(text) > SCRIPT_TEXT_BYTES)
     fail(`A script can have ${SCRIPT_TEXT_BYTES / 1024} KB.`);
-  const minutes =
-    'every_minutes' in body
-      ? body.every_minutes
-      : before
-        ? before.every_seconds / 60
-        : fail('Supply the minutes between two looks.');
-  if (!Number.isInteger(minutes) || (minutes as number) * 60 < SHORTEST_TIMER_SECONDS)
-    fail('Use whole minutes between two looks. The shortest timer is one minute.');
-  const every = (minutes as number) * 60;
-  if (before)
-    // The old text goes on until the new one passes its test.
+  if (before) {
+    if ('timing' in body || 'every_minutes' in body) change_timer(tx, before, body, now);
+    // Keep using the last tested script until the new text passes.
     tx.run(
-      'UPDATE watch_scripts SET text=?,every_seconds=?,next_at=MIN(next_at,?),test=CASE WHEN text=? THEN test ELSE NULL END WHERE id=?',
-      [text, every, now + every, text, before.id],
+      'UPDATE watch_scripts SET text=?,test=CASE WHEN text=? THEN test ELSE NULL END WHERE id=?',
+      [text, text, before.id],
     );
-  else
+  } else {
+    if ('timing' in body && 'every_minutes' in body) fail('Choose a clock time or an interval.');
+    const rule =
+      'timing' in body
+        ? timing(is_record(body.timing) ? body.timing : fail('Supply clock times.'))
+        : null;
+    if (rule) next_time(rule, now);
+    const every = rule ? 86400 : minutes(body.every_minutes, now);
     tx.run(
-      'INSERT INTO watch_scripts(id,actor_kind,actor_id,name,text,every_seconds,created_at) VALUES(?,?,?,?,?,?,?)',
-      [randomUUID(), actor.kind, actor.id, name, text, every, now],
+      'INSERT INTO watch_scripts(id,actor_kind,actor_id,name,text,every_seconds,created_at,timing) VALUES(?,?,?,?,?,?,?,?)',
+      [
+        randomUUID(),
+        actor.kind,
+        actor.id,
+        name,
+        text,
+        every,
+        now,
+        rule ? JSON.stringify(rule) : null,
+      ],
     );
+  }
   const { id } = find(tx, actor, name)!;
   record_commands(tx, { kind: 'watch_script', owner_id: id }, [script_command(name, text)], {
     author: actor,
@@ -244,15 +339,14 @@ export function switch_script(
     if (row.tested_text === null)
       fail('Test this script first. Only a script with a good test can go on the timer.');
     tx.run(
-      'UPDATE watch_scripts SET enabled=1,off_by=NULL,off_at=NULL,next_at=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL,waits_until=NULL WHERE id=?',
-      [now, row.id],
+      'UPDATE watch_scripts SET enabled=1,off_by=NULL,off_at=NULL,next_at=?,completed_at=NULL,timer_revision=timer_revision+1,waits_until=NULL WHERE id=?',
+      [row.timing ? next_time(JSON.parse(row.timing), now) : now, row.id],
     );
   } else if (!on && (row.enabled || (by_owner && row.off_by !== 'owner')))
-    tx.run('UPDATE watch_scripts SET enabled=0,off_by=?,off_at=?,next_at=NULL WHERE id=?', [
-      by_owner ? 'owner' : 'agent',
-      now,
-      row.id,
-    ]);
+    tx.run(
+      'UPDATE watch_scripts SET enabled=0,off_by=?,off_at=?,next_at=NULL,timer_revision=timer_revision+1 WHERE id=?',
+      [by_owner ? 'owner' : 'agent', now, row.id],
+    );
   return summary(require_row(tx, actor, named));
 }
 export function remove(tx: TransactionSql, actor: Principal, named: string): { name: string } {
@@ -372,18 +466,25 @@ export function finish_test(
   if (!row) return;
   tx.run('UPDATE watch_scripts SET test=? WHERE id=?', [JSON.stringify(test), id]);
   if (test.state !== 'passed') return;
-  tx.run(
-    'UPDATE watch_scripts SET tested_text=?,reads=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL WHERE id=?',
-    [text, JSON.stringify(test.reads), id],
-  );
+  tx.run('UPDATE watch_scripts SET tested_text=?,reads=? WHERE id=?', [
+    text,
+    JSON.stringify(test.reads),
+    id,
+  ]);
 }
 /** Null if the script changed, stopped or went away during the look. Its result does not count. */
 function still_runs(tx: TransactionSql, looked: WatchRow): WatchRow | null {
   const row = tx.get<WatchRow>(`${NAMED} WHERE s.id=? AND s.enabled=1 AND ${ACTIVE}`, [looked.id]);
-  return row && row.tested_text === looked.tested_text ? row : null;
+  return row &&
+    row.timer_revision === looked.timer_revision &&
+    row.tested_text === looked.tested_text
+    ? row
+    : null;
 }
 /** The next look keeps its rhythm. After a long absence there is one look, not many. */
 function next_look(row: WatchRow, now: number): number {
+  // A failed one-time check still needs another attempt.
+  if (row.timing) return occurrences(JSON.parse(row.timing), now).next ?? now + 300;
   const planned = (row.next_at ?? now) + row.every_seconds;
   return planned > now ? planned : now + row.every_seconds;
 }
@@ -397,11 +498,19 @@ export function finish_good_look(
   const row = still_runs(tx, looked);
   if (!row) return;
   const { effect, ticket_id } = act_on(tx, row, look.good, now);
+  const next = look.good.finished
+    ? null
+    : row.timing
+      ? occurrences(JSON.parse(row.timing), now).next
+      : next_look(row, now);
   tx.run(
-    'UPDATE watch_scripts SET memory=?,next_at=?,last_at=?,last_good_at=?,news_at=?,news=?,last_ticket_id=?,reads=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL,waits_until=NULL WHERE id=?',
+    'UPDATE watch_scripts SET memory=?,next_at=?,enabled=?,completed_at=?,last_usage=?,last_at=?,last_good_at=?,news_at=?,news=?,last_ticket_id=?,reads=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL,waits_until=NULL WHERE id=?',
     [
       look.good.memory ?? row.memory,
-      next_look(row, now),
+      next,
+      next === null ? 0 : 1,
+      next === null ? now : null,
+      look.usage ? JSON.stringify(look.usage) : null,
       now,
       now,
       effect.news === null ? row.news_at : now,
@@ -417,6 +526,7 @@ export function finish_failed_look(
   looked: WatchRow,
   fault: WatchFault,
   now: number,
+  usage?: WatchUsage,
 ): void {
   const row = still_runs(tx, looked);
   if (!row) return;
@@ -428,17 +538,18 @@ export function finish_failed_look(
       row.id,
       owner_of(row),
       [
-        `Your script “${row.name}” is broken. Its memory is safe, and it tries again ${row.every_seconds === 60 ? 'each minute' : `every ${row.every_seconds / 60} minutes`}. You hear this one time until it works again.`,
+        `Your script “${row.name}” is broken. Its memory is safe, and it will try again. You hear this one time until it works again.`,
         ...(fault.next_step ? [fault.next_step] : []),
         `${FROM_OUTSIDE}\n\n${sentence(fault.message)}`,
       ].join('\n'),
       now,
     );
   tx.run(
-    'UPDATE watch_scripts SET next_at=?,last_at=?,failures=?,failed_since=?,fault=?,told_at=?,waits_until=NULL WHERE id=?',
+    'UPDATE watch_scripts SET next_at=?,last_at=?,last_usage=?,failures=?,failed_since=?,fault=?,told_at=?,waits_until=NULL WHERE id=?',
     [
       next_look(row, now),
       now,
+      usage ? JSON.stringify(usage) : null,
       failures,
       row.failed_since ?? now,
       JSON.stringify(fault),
@@ -453,8 +564,16 @@ export function skip_look(tx: TransactionSql, looked: WatchRow, now: number): vo
   if (row) tx.run('UPDATE watch_scripts SET next_at=? WHERE id=?', [next_look(row, now), row.id]);
 }
 /** A pause that the service asked for is not a fault. */
-export function wait_for_service(tx: TransactionSql, looked: WatchRow, until: number): void {
+export function wait_for_service(
+  tx: TransactionSql,
+  looked: WatchRow,
+  until: number,
+  usage?: WatchUsage,
+): void {
   const row = still_runs(tx, looked);
   if (row)
-    tx.run('UPDATE watch_scripts SET next_at=?,waits_until=? WHERE id=?', [until, until, row.id]);
+    tx.run(
+      'UPDATE watch_scripts SET next_at=?,waits_until=?,last_usage=COALESCE(?,last_usage) WHERE id=?',
+      [until, until, usage ? JSON.stringify(usage) : null, row.id],
+    );
 }

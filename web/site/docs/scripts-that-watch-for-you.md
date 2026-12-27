@@ -35,9 +35,12 @@ A script can also wake the Manager each time and start nothing itself. This is g
 
 ## See what your scripts do
 
-In Regular Staff on your computer, open **Settings**, then **Schedules**. Each script has the tag **Script** and stands under its Manager or The Boss. You see which account it watches, how often it looks, when it last looked, and when it last started or woke someone.
+Open **Settings**, then **Schedules**. Each script has the tag **Script** and stands under its Manager or The Boss. You see which account it watches, how often it looks, when it last looked, and when it last started or woke someone.
 
-- **Change it.** Tell the agent that saved it: "Watch for questions about prices too."
+If a check asks a model for help, the row shows the calls, the model and the estimated list price when available. The model uses the home Claude account. A check can use tokens even if it finds nothing new. The price excludes work that the check starts.
+
+- **Change the time.** Select **Edit** to change the time or the minutes between checks.
+- **Change the check.** Tell the agent that saved it: "Watch for questions about prices too."
 - **Stop it.** Turn off its switch. Only you can turn it on again.
 - **Delete it.** Turn it off, then press **Delete…**.
 

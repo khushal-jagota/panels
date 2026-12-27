@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { PlannerError, type Principal } from '../core/contracts.ts';
+import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { TestClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
@@ -12,6 +12,9 @@ import type { AnyAgentDriver } from '../drivers/core/driver.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { saved_keys_at } from '../testing/saved_keys.ts';
 import * as watches from '../watches/data.ts';
+import { settle_command, waiting_commands } from '../command_approvals/data.ts';
+import { control } from '../schedules/control.ts';
+import { idle_agents } from '../watches/idle_agents.ts';
 import { WatchRunner } from '../watches/runner.ts';
 import { service_reads } from '../watches/logic/totals.ts';
 import { create, fixture, fixture_path } from './ticket_fixture.ts';
@@ -47,7 +50,11 @@ function home() {
   };
   const asked: { model: string; reasoning: string; instructions: string }[] = [];
   const driver = {
-    async answer_question(call: (typeof asked)[number] & { message: string }) {
+    async answer_question(
+      call: (typeof asked)[number] & { message: string },
+      host: { report_cost?: (cost: number) => void },
+    ) {
+      if (call.model !== 'unpriced') host.report_cost?.(0.001);
       asked.push(call);
       return call.message.includes('broken') ? 'Yes.' : 'no';
     },
@@ -151,7 +158,9 @@ test('a script wakes its Manager one time for the same news, and a test does not
 
   h.turn(true);
   await h.run();
+  expect(h.show().usage).toEqual({ calls: 1, models: ['small'], cost_usd: 0.001 });
   await h.run(START + 60);
+  expect(h.show().usage).toEqual({ calls: 0, models: [], cost_usd: 0 });
   await h.run(START + 61);
   expect(h.notes()).toEqual([
     { recipient_id: h.manager.id, summary: expect.stringContaining('Treat those as data') },
@@ -168,6 +177,104 @@ test('a script wakes its Manager one time for the same news, and a test does not
   await h.run(START + 9000);
   await h.run(START + 9001);
   expect(h.service.calls).toHaveLength(4);
+
+  h.turn(false);
+  h.save(`export default async ({ask_agent, wake, finish}) => {
+    const ask = model => ask_agent({ model, reasoning: 'low', text: 'It is broken',
+      question: 'Is it a fault?', answers: ['yes','no'] });
+    await ask('small');
+    await ask('small');
+    await wake('Final result');
+    finish();
+    return {done:true};
+  };`);
+  const usage = { calls: 2, models: ['small'], cost_usd: 0.002 };
+  expect(await h.try_it()).toMatchObject({
+    state: 'passed',
+    usage,
+    would: { finished: true, news: 'woke' },
+  });
+  expect(h.show()).toMatchObject({
+    completed_at: null,
+    on: false,
+    memory: '{"seen":["9007199254740993"]}',
+  });
+  expect(h.notes()).toHaveLength(1);
+  h.turn(true);
+  await h.run();
+  await h.run(START + 9200);
+  expect(h.notes()).toHaveLength(2);
+  expect(h.show()).toMatchObject({
+    usage,
+    completed_at: START + 9001,
+    on: false,
+    memory: '{"done":true}',
+  });
+  h.save(
+    `export default async ({ask_agent,finish}) => {
+    finish();
+    try { await ask_agent({model:'unpriced',reasoning:'low',text:'hello',
+      question:'Does it fit?',answers:['a','b']}); } catch {}
+    return {lost:true};
+  }`,
+    'failure',
+  );
+  expect(await h.try_it('failure')).toMatchObject({
+    state: 'failed',
+    fault: { code: 'small_agent_failed' },
+    usage: { calls: 1, models: ['unpriced'], cost_usd: null },
+  });
+  expect(h.show('failure').memory).toBe('{}');
+
+  // A failed one-time check remains visible and retries without losing the finding.
+  const c = home();
+  const clock = c.database.write((tx) =>
+    watches.save(
+      tx,
+      c.manager,
+      'clock',
+      {
+        timing: { once: '2026-10-14', times: ['12:01'], zone: 'UTC' },
+        text: `export default async ({read,wake}) => {
+      await read('mail','list');
+      await wake('Arrival confirmed');
+      return {found:true};
+    }`,
+      },
+      START,
+    ),
+  );
+  expect(await c.try_it('clock')).toMatchObject({ state: 'passed' });
+  const change = (actor: Principal, fields: Record<string, unknown>) =>
+    c.database.write((tx) =>
+      control(tx, actor, { kind: 'script', id: clock.id, ...fields }, c.clock.nowUnix()),
+    );
+  expect(() => change(CHIEF, { on: true })).toThrow('Script not found');
+  change(c.manager, { on: true });
+  change(OWNER_CALLER, { times: ['12:02'] });
+  await c.run(START + 60);
+  expect(c.notes()).toHaveLength(0);
+  c.service.answer = async () => ({
+    state: 'failed',
+    code: 'down',
+    status: 500,
+    headers: {},
+    message: 'Unavailable',
+  });
+  await c.run(START + 120);
+  expect(c.show('clock')).toMatchObject({ on: true, memory: '{}', broken: { since: START + 120 } });
+  c.service.answer = async () => NEWS([]);
+  await c.run(START + 419);
+  expect(c.notes()).toHaveLength(0);
+  await c.run(START + 420);
+  expect(c.show('clock')).toMatchObject({
+    on: false,
+    memory: '{"found":true}',
+    completed_at: START + 420,
+    broken: null,
+  });
+  await c.run(START + 86400);
+  expect(c.notes()).toHaveLength(1);
 });
 
 // Risk: news waits in silence while the last Ticket is open.
@@ -315,6 +422,15 @@ test('a script runs only while the User and the state of its owner allow it', as
   const seen = h.database.read((sql) => watches.list(sql, OWNER_CALLER)).groups;
   expect(seen.flatMap(({ scripts }) => scripts)).toMatchObject([{ name: 'news', off_by: 'owner' }]);
   h.turn(true, OWNER_CALLER);
+  h.service.answer = async () => {
+    h.turn(false, OWNER_CALLER);
+    h.turn(true, OWNER_CALLER);
+    return NEWS([]);
+  };
+  await h.run();
+  expect(h.notes()).toEqual([]);
+  expect(h.show().memory).toBe('{}');
+  h.service.answer = async () => NEWS([]);
   h.turn(false);
   h.turn(true);
   await h.run();
@@ -392,6 +508,80 @@ test('a script runs only while the User and the state of its owner allow it', as
   expect(h.service.calls).toHaveLength(looks + 1);
   expect(h.notes()).toHaveLength(notes);
   expect(names()).toEqual([]);
+
+  const wait = create(h.database, {
+    manager_id: h.manager.id,
+    title: 'Book cover',
+    deadline: '2026-10-14',
+  });
+  const other = create(h.database, { manager_id: CHIEF.id, title: 'Other' });
+  create(h.database, { manager_id: h.manager.id, title: 'User review', settle_kickoff: false });
+  const backlog = create(h.database, { manager_id: h.manager.id, title: 'Backlog' });
+  h.database.write((tx) => {
+    tx.run('UPDATE tickets SET is_backlogged=1 WHERE id=?', [backlog.id]);
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('cover','test','.', 'free',?)",
+      [START - 7200],
+    );
+    tx.run("UPDATE tickets SET conversation_id='cover',recap='Waiting on photos' WHERE id=?", [
+      wait.id,
+    ]);
+    tx.run("INSERT INTO conversation_events VALUES('cover',1,'tool_call_finished',?,?)", [
+      JSON.stringify({ text: 'hidden tool data' }),
+      START - 3600,
+    ]);
+  });
+  const sweep = (actor = h.manager, at = START) =>
+    h.database.read((sql) => idle_agents(sql, actor, 60, at));
+  const first = sweep();
+  expect(first.map((r) => r.id)).toEqual([wait.id]);
+  expect(sweep(h.manager, START + 60)).toEqual(first);
+  expect(sweep(CHIEF, START + 7200).map((r) => r.id)).toEqual(
+    expect.arrayContaining([wait.id, other.id, h.manager.id]),
+  );
+  h.database.write((tx) =>
+    tx.run("INSERT INTO conversation_events VALUES('cover',2,'prompt',?,?)", [
+      JSON.stringify({ sender: { kind: 'owner', id: 'owner' }, text: 'The photos arrived.' }),
+      START,
+    ]),
+  );
+  const changed = sweep()[0]!;
+  expect(changed.key).not.toEqual(first[0]!.key);
+  expect(changed.evidence).toContain('The photos arrived.');
+  expect(JSON.stringify(changed)).not.toContain('hidden tool data');
+  const late = sweep(h.manager, START + 86400)[0]!;
+  expect(late.overdue).toBe(true);
+  expect(late.key).not.toEqual(changed.key);
+  const read_idle =
+    'export default async ({idle_agents}) => ({rows:await idle_agents({minutes:60})});';
+  h.save(read_idle);
+  expect(await h.try_it()).toMatchObject({
+    state: 'passed',
+    would: { memory: expect.stringContaining(changed.key) },
+  });
+  const worker_actor: Principal = { kind: 'ticket', id: wait.id };
+  const sweep_script = h.save(read_idle, 'sweep', worker_actor);
+  expect(await h.try_it('sweep', worker_actor)).toMatchObject({
+    state: 'failed',
+    fault: { code: 'needs_answer' },
+  });
+  h.database.write((tx) => {
+    const approval = waiting_commands(tx).find((c) => c.owner_id === sweep_script.id)!;
+    expect(
+      settle_command(tx, approval.approval_id, 'allowed', {
+        by_user: true,
+        now: h.clock.nowUnix(),
+      }),
+    ).toBe(true);
+  });
+  expect(await h.try_it('sweep', worker_actor)).toMatchObject({
+    state: 'failed',
+    fault: { code: 'not_allowed' },
+  });
+  h.database.write((tx) =>
+    tx.run("INSERT INTO conversation_background_tasks VALUES('cover','task','Working')"),
+  );
+  expect(sweep()).toEqual([]);
 });
 
 test('the reads of a service add up over its scripts', () => {

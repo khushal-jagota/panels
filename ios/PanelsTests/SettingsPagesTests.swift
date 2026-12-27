@@ -12,10 +12,32 @@ final class SettingsPagesTests: XCTestCase {
           {"name":"New","kind":"ticket","timing":{"zone":"UTC","times":["07:00","19:00"],"repeat":{"daily":true}},"next_at":1783148400,"last_at":null,"result":null,"reason":null}]}]
         """#
         let rows = try XCTUnwrap(APIClient.decoder().decode([ScheduleGroup].self, from: Data(json.utf8)).first).schedules
-        XCTAssertEqual(rows.map(\.line), ["Manager wake, Mondays and Fridays at 08:30, New York", "Task, Once, London", "Task, Daily at 07:00 and 19:00, UTC"])
+        XCTAssertEqual(rows.map(\.line), ["Manager wake, Mondays and Fridays at 08:30, New York", "Worker, 2026-07-04 at 09:00, London", "Worker, Daily at 07:00 and 19:00, UTC"])
         XCTAssertEqual(rows.map(\.next), ["Next on Mon, Jul 6 at 08:30", "No further runs", "Next on Sat, Jul 4 at 07:00"])
         XCTAssertEqual(rows.map(\.last), ["Jul 2 at 08:30. Note sent", "Jul 4 at 09:00. Failed. The Manager is archived.", nil])
         XCTAssertEqual(rows.map(\.failed), [false, true, false])
+
+        let updated = #"""
+        [{"manager":"Garden","manager_id":"g","schedules":[
+          {"id":"s","paused":true,"name":"Water","kind":"wake","timing":{"zone":"UTC","times":["09:00"],"repeat":{"daily":true}},"last_at":1783152000,"result":"sent"}],
+          "charts":[{"id":"c","name":"Water","on":false,"zone":"Europe/London","local_time":"09:00","revision":4,
+            "last_at":1783152000,"result":"Missing data","failed":true,"ticket_title":"Watering"}]}]
+        """#
+        let groups = try APIClient.decoder().decode([ScheduleGroup].self, from: Data(updated.utf8))
+        let group = try XCTUnwrap(AutomationGroup.all(groups, []).first)
+        let chart = try XCTUnwrap(group.charts.first)
+        XCTAssertEqual(group.schedules.first?.rowID, "s")
+        XCTAssertEqual(group.schedules.first?.next, "Off")
+        XCTAssertEqual(group.schedules.first?.last, "Jul 4 at 08:00. Note sent")
+        XCTAssertEqual(chart.line, "Watering · Daily at 09:00, Europe/London · Off")
+        XCTAssertEqual(chart.last, "Jul 4 at 09:00 · Missing data · 0¢")
+        XCTAssertTrue(chart.failed)
+        let edit = ScheduleChange(kind: "chart", id: chart.id, revision: chart.revision, times: ["10:30"])
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(edit)) as? [String: Any])
+        XCTAssertEqual(body["revision"] as? Int, 4)
+        XCTAssertEqual(body["times"] as? [String], ["10:30"])
+        XCTAssertNil(body["on"])
+        XCTAssertNil(body["every_minutes"])
     }
 
     // Risk: the list reads another format than the server sends, or hides that a script is off or broken.
@@ -37,11 +59,34 @@ final class SettingsPagesTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1783152600), zone = try XCTUnwrap(TimeZone(identifier: "UTC"))
         XCTAssertEqual(scripts.map { $0.line(now: now, zone: zone) }, [
             "Gmail, every 2 days. No good look yet.",
-            "App Store Connect, every 5 minutes. Last look 08:00, nothing new. Told the Manager Jul 3 at 08:00, because the last task is still open.",
+            "App Store Connect, every 5 minutes. Last look 08:00, nothing new. Told the Manager Jul 3 at 08:00, because the last Worker is still open.",
             "Repair the sign-in. App Store Connect, every hour. Off since 08:00, by you.",
         ])
         XCTAssertEqual(scripts.map { $0.problem(now: now, zone: zone) }, ["Broken since 08:00. Gmail is signed out. The Boss was told at 08:01.", nil, nil])
         XCTAssertEqual(list.reads.map(\.line), ["At most 2 a minute, 66 an hour"])
+        XCTAssertEqual(scripts.map(\.usageLine), ["Price unknown", "Price unknown", nil])
+
+        let changed = #"""
+        [{"id":"a","name":"Idle sweep","owner":"manager","services":[],"every_seconds":300,"on":false,
+          "last_at":1783152000,"last_good_at":1783152000,"completed_at":1783152000,"news_at":1783152000,"news":"woke",
+          "usage":{"calls":1,"models":["Haiku"],"cost_usd":0.001}},
+         {"id":"b","name":"Failed","owner":"manager","services":[],"every_seconds":300,"on":false,"off_by":"owner","off_at":1783152000,
+          "timing":{"zone":"UTC","times":["11:30"],"repeat":{"daily":true}},"broken":{"since":1783152000,"reason":"Timeout."},
+          "usage":{"calls":2,"models":["Haiku"],"cost_usd":null}}]
+        """#
+        let latest = try APIClient.decoder().decode([WatchScript].self, from: Data(changed.utf8))
+        XCTAssertEqual(latest.map { $0.line(now: now, zone: zone) }, [
+            "Every 5 minutes. Done. Woke the Manager at 08:00.",
+            "Daily at 11:30, UTC. Off since 08:00, by you. No good look yet."
+        ])
+        XCTAssertEqual(latest.last?.problem(now: now, zone: zone), "Broken since 08:00. Timeout.")
+        XCTAssertEqual(latest.map(\.usageLine), ["1 call · Haiku · Home Claude account · ~0.1¢", "2 calls · Haiku · Home Claude account · Price unknown"])
+        XCTAssertEqual(WatchScript.Usage(calls: 0, models: [], costUsd: nil).line, "No model call · 0¢")
+        let change = ScheduleChange(kind: "script", id: "a", everyMinutes: 7)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(change)) as? [String: Any])
+        XCTAssertEqual(body["every_minutes"] as? Int, 7)
+        XCTAssertNil(body["on"])
+        XCTAssertNil(body["times"])
     }
 
     // Risk: the menu offers a move that the server refuses, or a second move of the home.

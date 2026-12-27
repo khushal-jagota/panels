@@ -1,4 +1,6 @@
 /** One look: runs the script and does what its helpers ask. It changes nothing in the home. */
+import type { ReadAccess } from '../core/database/contracts.ts';
+import { idle_agents } from './idle_agents.ts';
 import { is_record } from '../core/records.ts';
 import { PlannerError, type RequestContext } from '../core/contracts.ts';
 import { SIGNED_OUT } from '../connections/contracts.ts';
@@ -35,6 +37,7 @@ function pause_seconds(retry_after: string | undefined, now: number): number {
   );
 }
 export class Looks {
+  private readonly database: Pick<ReadAccess, 'read'>;
   private readonly runner: ScriptRunner;
   private readonly connections: WatchConnections | undefined;
   private readonly small_agent: AskSmallAgent | undefined;
@@ -42,11 +45,13 @@ export class Looks {
   /** All scripts on an account wait when its service asks for a pause. */
   private readonly pauses = new Map<string, number>();
   constructor(parts: {
+    database: Pick<ReadAccess, 'read'>;
     runner: ScriptRunner;
     connections: WatchConnections | undefined;
     small_agent: AskSmallAgent | undefined;
     now: () => number;
   }) {
+    this.database = parts.database;
     this.runner = parts.runner;
     this.connections = parts.connections;
     this.small_agent = parts.small_agent;
@@ -64,12 +69,14 @@ export class Looks {
     const reads: WatchReads = {};
     // These end the look, also when the script catches them. Its memory would skip news.
     let ended: Look | null = null;
-    const refuse = (code: WatchFaultCode, message: string, http_status: number | null = null) => ({
-      fault: script_fault(code, {
+    const refuse = (code: WatchFaultCode, message: string, http_status: number | null = null) => {
+      const fault = script_fault(code, {
         response_body: message.slice(0, FAULT_CHARACTERS),
         http_status,
-      }),
-    });
+      });
+      ended ??= { state: 'failed', fault: look_fault(fault), reads };
+      return { fault };
+    };
     const end = (
       code: 'signed_out' | 'needs_answer',
       message: string,
@@ -144,13 +151,40 @@ export class Looks {
         return refused(error);
       }
     };
+    const idle = ({ minutes }: Record<string, unknown>): ScriptAnswer => {
+      if (typeof minutes !== 'number' || !Number.isSafeInteger(minutes) || minutes < 1)
+        return refuse('invalid_use', 'Give idle_agents() a positive whole number of minutes.');
+      try {
+        return {
+          value: this.database.read((sql) =>
+            idle_agents(sql, caller.principal, minutes, this.now()),
+          ),
+          counted: true,
+        };
+      } catch (error) {
+        return refused(error);
+      }
+    };
     const stopped = new AbortController();
+    const models = new Set<string>();
+    const costs: (number | null)[] = [];
+    const meter = (model: string) => {
+      models.add(model);
+      const index = costs.push(null) - 1;
+      return (price: number) => {
+        if (Number.isFinite(price) && price >= 0) costs[index] = price;
+      };
+    };
     const ask_agent = async (values: Record<string, unknown>): Promise<ScriptAnswer> => {
       if (!this.small_agent)
         return refuse('small_agent_failed', 'No small agent is available here.');
       try {
         return {
-          value: await this.small_agent(values as unknown as SmallAgentQuestion, stopped.signal),
+          value: await this.small_agent(
+            values as unknown as SmallAgentQuestion,
+            stopped.signal,
+            meter,
+          ),
         };
       } catch (error) {
         if (error instanceof SmallAgentFailed) return refuse('small_agent_failed', error.message);
@@ -165,14 +199,25 @@ export class Looks {
         limits: LOOK_LIMITS,
         deadline_monotonic: performance.now() / 1000 + LOOK_LIMITS.wall_seconds,
         helpers: new URL('./helpers.ts', import.meta.url),
-        operations: { read, ask_agent },
+        operations: { read, ask_agent, idle_agents: idle },
         fault_codes: HELPER_FAULTS,
         excerpt_characters: FAULT_CHARACTERS,
       });
       if (outcome.fault?.code === 'interrupted') return { state: 'interrupted', reads };
-      if (ended) return ended;
-      if (outcome.fault) return { state: 'failed', fault: look_fault(outcome.fault), reads };
-      return { state: 'good', good: outcome.value as GoodLook, reads };
+      const usage = {
+        calls: costs.length,
+        models: [...models],
+        cost_usd: costs.reduce<number | null>(
+          (sum, price) => (price === null || sum === null ? null : sum + price),
+          0,
+        ),
+      };
+      const result: Look =
+        ended ??
+        (outcome.fault
+          ? { state: 'failed', fault: look_fault(outcome.fault), reads }
+          : { state: 'good', good: outcome.value as GoodLook, reads });
+      return { ...result, usage };
     } finally {
       // A script that ran out of time leaves no small agent behind.
       stopped.abort(new SmallAgentFailed('The look ended.'));

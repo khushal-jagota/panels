@@ -1,3 +1,5 @@
+import type { Timing } from '../schedules/contracts.ts';
+
 export type WatchOwnerKind = 'chief' | 'manager' | 'ticket';
 export interface WatchOwner {
   kind: WatchOwnerKind;
@@ -28,7 +30,11 @@ export type WatchNews = 'woke' | 'ticket' | 'held';
 
 /** The reads of one look, by account. */
 export type WatchReads = Record<string, { service: string; name: string; count: number }>;
+export type WatchUsage = { calls: number; models: string[]; cost_usd: number | null };
 export interface WatchSummary {
+  completed_at?: number | null;
+  timing?: Timing | null;
+  usage?: WatchUsage | null;
   id: string;
   name: string;
   owner: WatchOwnerKind;
@@ -76,9 +82,18 @@ export type WatchTest =
       /** What a look on the timer would do now. The test did none of it. */
       would: WatchEffect & { memory: string };
       reads: WatchReads;
+      usage?: WatchUsage;
     }
-  | { state: 'failed'; id: string; at: number; fault: WatchFault; reads: WatchReads };
+  | {
+      state: 'failed';
+      id: string;
+      at: number;
+      fault: WatchFault;
+      reads: WatchReads;
+      usage?: WatchUsage;
+    };
 export interface WatchEffect {
+  finished?: boolean;
   news: WatchNews | null;
   /** The complete note to the agent, or null. */
   note: string | null;
@@ -106,12 +121,13 @@ export interface LookContext {
 }
 /** What a good look gives back. */
 export interface GoodLook {
+  finished?: boolean;
   /** JSON. Null keeps the memory as it is. */
   memory: string | null;
   notes: string[];
   ticket: Record<string, unknown> | null;
 }
-export type Look = { reads: WatchReads } & (
+export type Look = { reads: WatchReads; usage?: WatchUsage } & (
   | { state: 'good'; good: GoodLook }
   | { state: 'failed'; fault: WatchFault }
   | { state: 'paused'; until: number; reason: string }

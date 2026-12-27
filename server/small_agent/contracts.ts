@@ -13,9 +13,12 @@ export interface SmallAgentCall {
   instructions: string;
   message: string;
 }
+/** Register at dispatch so that a timeout counts even when no price comes back. */
+export type SmallAgentMeter = (model: string) => (cost_usd: number) => void;
 export type AskSmallAgent = (
   question: SmallAgentQuestion,
   signal: AbortSignal,
+  meter?: SmallAgentMeter,
 ) => Promise<{ answer: string }>;
 /** The message is for the author of the question. */
 export class SmallAgentFailed extends Error {}

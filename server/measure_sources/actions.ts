@@ -58,7 +58,7 @@ export function set_schedule(
   sql: TransactionSql,
   id: string,
   body: SourceScheduleBody,
-  { now }: ActorTime,
+  { now, principal }: ActorTime,
 ): MeasureSource {
   if (typeof body.enabled !== 'boolean')
     throw new PlannerError('validation', 'enabled must be a boolean');
@@ -71,7 +71,14 @@ export function set_schedule(
   revision(source, body.expected_revision);
   if (body.enabled && (!source.active_script || time === null))
     throw new PlannerError('validation', 'daily collection needs a script and schedule');
-  sql.run('UPDATE measure_sources SET enabled=?,local_time=? WHERE id=?', [
+  const paused = sql.get<{ paused_by_user: number }>(
+    'SELECT paused_by_user FROM measure_sources WHERE id=?',
+    [id],
+  )!.paused_by_user;
+  if (paused && principal.kind !== 'owner' && (body.enabled || time === null))
+    throw new PlannerError('agent_forbidden', 'Only the User can resume this chart schedule.');
+  sql.run('UPDATE measure_sources SET paused_by_user=?,enabled=?,local_time=? WHERE id=?', [
+    principal.kind === 'owner' ? Number(!body.enabled && time !== null) : paused,
     Number(body.enabled),
     time,
     id,

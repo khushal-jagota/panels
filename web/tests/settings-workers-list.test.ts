@@ -76,9 +76,9 @@ it("keeps Worker rows through each catalogue state and shows only known stage co
 });
 
 it("shows schedule results, the empty list and a read error with retry", () => {
-  const page = (data?: unknown, error: unknown = null) => {
+  const page = (data?: unknown, error: unknown = null, groups: unknown[] = []) => {
     reads.set('["schedules"]', { data, error, isError: !!error, isFetching: false });
-    reads.set('["watches"]', { data: { groups: [], reads: [] }, error: null, isFetching: false });
+    reads.set('["watches"]', { data: { groups, reads: [] }, error: null, isFetching: false });
     return render(ScheduleSettings).body.replace(/<!--[\s\S]*?-->/g, "");
   };
   const rows = page([{ manager_id: "garden", manager: "Garden", schedules: [{
@@ -89,7 +89,34 @@ it("shows schedule results, the empty list and a read error with retry", () => {
   expect(rows).toContain("Water beds");
   expect(rows).toContain("Next: ");
   expect(rows).toContain("Failed. Machine unavailable.");
-  expect(page([])).toContain("No tasks, Manager wakes or scripts are set up.");
+  const manager = { manager_id: "garden", manager: "Garden" };
+  const timing = { zone: "Europe/London", times: ["08:00", "18:00"], repeat: { daily: true } };
+  const script = {
+    name: "Water beds", owner: "manager", services: [], on: false, every_seconds: 300, off_by: "owner", off_at: 20,
+    last_at: 10, last_good_at: 10, news: "woke", news_at: 10, broken: null, waits_until: null
+  };
+  const combined = page([{ ...manager,
+    schedules: [{ id: "n", kind: "wake", name: "Water beds", paused: true, timing, last_at: 0, result: "sent", next_at: null }],
+    charts: [{ id: "c", name: "Water beds", zone: "UTC", local_time: "07:00", revision: 3, on: true, last_at: 10, result: "No reading", failed: true }]
+  }], null, [{ ...manager, scripts: [
+    { ...script, id: "s", usage: { calls: 1, models: ["Haiku"], cost_usd: 0.001 } },
+    { ...script, id: "done", name: "Finished", completed_at: 10, usage: { calls: 0, models: [], cost_usd: null } },
+    { ...script, id: "failed", timing, broken: { since: 10, reason: "Timed out.", told_at: null }, usage: { calls: 1, models: ["Haiku"], cost_usd: null } }
+  ] }]);
+  for (const id of ["script:s", "wake:n", "chart:c"]) expect(combined).toContain(`data-settings-row="${id}"`);
+  expect(combined).toContain("Note sent · 0¢");
+  expect(combined).toContain("Daily at 07:00, UTC");
+  expect(combined).toContain("No reading");
+  expect(combined).toContain("Woke the Manager");
+  expect(combined).toContain("1 call · Haiku · Home Claude account · ~0.1¢");
+  expect(combined).toContain("Timed out.");
+  expect(combined).toContain("Daily at 08:00 and 18:00, Europe/London");
+  expect(combined).toContain("Price unknown");
+  expect(combined).toContain("No model call · 0¢");
+  expect(combined).toContain("Done.");
+  expect(combined).not.toContain('aria-label="Edit Finished"');
+  expect(combined.match(/role="switch"/g)).toHaveLength(4);
+  expect(page([])).toContain("No schedules are set up.");
   const failed = page(undefined, new Error("Cannot read schedules"));
   expect(failed).toContain("Cannot read schedules");
   expect(failed).toContain("Retry");

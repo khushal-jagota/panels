@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { WatchSummary } from "../../../../server/watches/contracts";
-  import { describe, describe_fault } from "../../../../server/watches/logic/display";
+  import { describe, describe_fault, describe_usage } from "../../../../server/watches/logic/display";
   import { errorMessage } from "../../lib/ui";
-  import { mutateJson, mutateJsonAndWaitForScreen } from "../../lib/mutate";
+  import { mutateJsonAndWaitForScreen } from "../../lib/mutate";
   import Button from "../Button.svelte";
   import SettingsRow from "./SettingsRow.svelte";
-  import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
+  import ScheduleRow from "./ScheduleRow.svelte";
 
   /* A script that watches a service. The User can delete it while it is off. */
   let { script, zone }: { script: WatchSummary; zone: string } = $props();
@@ -34,10 +34,11 @@
   </SettingsRow>
 {:else}
   {#snippet ask()}<Button variant="ghost" class="script-delete" onclick={() => { asking = true; }}>Delete…</Button>{/snippet}
-  <SettingsSwitchRow label={script.name} tag="Script" rowId={`script:${script.id}`} checked={script.on} actions={script.on ? undefined : ask}
-    save={on => mutateJson(path + "/switch", { method: "POST", body: { on } })}
-    description={(script.ticket ? script.ticket.title + ". " : "") + describe(script, now, zone)}
-    problem={describe_fault(script, now, zone)} failureText="Could not save. Regular Staff did not change this script." />
+  <ScheduleRow kind="script" id={script.id} label={script.name} tag="Script" on={script.on}
+    done={script.completed_at != null} extra={script.on ? undefined : ask}
+    times={script.timing?.times} zone={script.timing?.zone} minutes={script.every_seconds / 60}
+    description={[script.ticket && script.ticket.title + ".", describe(script, now, zone), describe_usage(script)].filter(Boolean).join(" ")}
+    problem={describe_fault(script, now, zone)} />
 {/if}
 
 <style>

@@ -1,3 +1,5 @@
+import { chart_schedules } from './charts.ts';
+import { OWNER } from '../core/contracts.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import { randomUUID } from 'node:crypto';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -35,12 +37,22 @@ export function settings(sql: ReadSql): ScheduleGroup[] {
     ScheduleRow & { manager: string }
   >(`SELECT s.*,COALESCE(m.title,'${CHIEF_LABEL}') AS manager FROM manager_schedules s
  LEFT JOIN managers m ON s.actor_kind='manager' AND m.id=s.actor_id
- WHERE (${active}) AND (s.next_at IS NOT NULL OR s.result IN ('failed','skipped')) ORDER BY s.actor_kind,m.sidebar_position,s.actor_id,s.name`);
+ WHERE (${active}) AND (s.next_at IS NOT NULL OR s.paused_by IS NOT NULL OR s.result IN ('failed','skipped')) ORDER BY s.actor_kind,m.sidebar_position,s.actor_id,s.name`);
   const groups: ScheduleGroup[] = [];
   for (const row of rows) {
     if (groups.at(-1)?.manager_id !== row.actor_id)
       groups.push({ manager: row.manager, manager_id: row.actor_id, schedules: [] });
     groups.at(-1)!.schedules.push(summary(row));
+  }
+  const by_manager = new Map(groups.map((g) => [g.manager_id, g]));
+  for (const { manager, manager_id, chart } of chart_schedules(sql, OWNER)) {
+    let group = by_manager.get(manager_id);
+    if (!group) {
+      group = { manager, manager_id, schedules: [] };
+      by_manager.set(manager_id, group);
+      groups.push(group);
+    }
+    (group.charts ??= []).push(chart);
   }
   return groups;
 }
