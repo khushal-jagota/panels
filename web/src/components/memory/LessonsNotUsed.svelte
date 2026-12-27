@@ -12,6 +12,7 @@
   const WHY = {
     meaning: "It possibly does not say what you mean. If it is right, say it again in your next task.",
     permission: "It lets an agent do more by itself. Your staff never learns that from you.",
+    loss: "It accepts a loss or drops a check. Your staff never learns that from you.",
     one_case: "You possibly meant it for one time only. If it is a rule, say so in your next task."
   };
   const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" });

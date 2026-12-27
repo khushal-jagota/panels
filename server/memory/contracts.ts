@@ -199,9 +199,9 @@ export interface LearningView {
 }
 /**
  * Why a second reader stopped a lesson: it does not clearly say what the User means, it lets an agent
- * do more by itself, or it makes a rule from an answer for one moment.
+ * do more by itself, it accepts a loss or drops a check, or it makes a rule from an answer for one moment.
  */
-export type WhyNotUsed = 'meaning' | 'permission' | 'one_case';
+export type WhyNotUsed = 'meaning' | 'permission' | 'loss' | 'one_case';
 /** A lesson that did not go into the memory, because a second reader stopped it. */
 export interface LessonNotUsed {
   readonly title: string;

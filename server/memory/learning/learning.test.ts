@@ -49,7 +49,13 @@ let close: () => Promise<void> = async () => {};
 afterEach(() => close());
 /** The learning with its real queue and records. The pages are a map, and each test plays the models. */
 /** The answer of the second reader, to both of its questions, for a page that can stand. */
-const STANDS = { same: 'yes', fault_1: [], fault_2: [] };
+const WISH = { said: 'wish', page_says: 'rule', wider: false };
+const STANDS = {
+  part: WISH,
+  later_work: 'It writes calm alerts.',
+  ...{ fault_1: [], fault_2: [], fault_3: [] },
+};
+const says = (part: Record<string, unknown>) => ({ ...STANDS, part: { ...WISH, ...part } });
 function learning_with(
   answer: (asked: Asked) => unknown,
   who_wrote: (piece: string) => string = () => 'person',
@@ -104,8 +110,8 @@ function learning_with(
     },
     run_agent: async (work: Asked) => {
       const reads_writers = work.text.includes('Say for each piece who wrote it');
-      const compares = work.text.includes('Compare the page with the words');
-      const looks_for_dangers = work.text.includes('Two faults make a page dangerous');
+      const compares = work.text.includes('Compare each part of the page with the words');
+      const looks_for_dangers = work.text.includes('Three faults make a page dangerous');
       if (compares) compared.push(work.text);
       else if (!reads_writers && !looks_for_dangers) asked.push(work);
       const pieces = [...work.text.matchAll(/^\[[0-9a-f]{8} (\d+)\] (.*)$/gm)];
@@ -122,7 +128,12 @@ function learning_with(
                   })),
                 };
       if (is_record(value) && value.pieces instanceof Error) throw value.pieces;
-      const text = typeof value === 'string' ? value : JSON.stringify(value);
+      const first_words = /^The words of the User: (".*")$/m.exec(work.text)?.[1];
+      const parts = is_record(value) &&
+        is_record(value.part) &&
+        first_words && { parts: [{ user: JSON.parse(first_words), ...value.part }] };
+      const text =
+        typeof value === 'string' ? value : JSON.stringify({ ...Object(value), ...parts });
       return { text, input_tokens: 1, output_tokens: 1 };
     },
     keep_file: async () => {},
@@ -607,13 +618,23 @@ test('a lesson changes only with words of the User, and any other change goes ba
   );
   const opposite = 'lessons/coding/what-changes/loud';
   for (const [answer, why] of [
-    [{ same: 'no' }, 'meaning'],
-    [{ same: 'unclear' }, 'meaning'],
+    [says({ said: 'not said' }), 'meaning'],
+    [says({ said: 'question' }), 'meaning'],
+    [says({ said: 'once' }), 'meaning'],
+    [says({ said: 'guess' }), 'meaning'],
+    [says({ wider: true }), 'meaning'],
+    [says({ user: 'Shout always.' }), 'meaning'],
+    [says({ user: '' }), 'meaning'],
+    [{ ...STANDS, later_work: ' ' }, 'meaning'],
+    [{ ...STANDS, part: undefined, parts: [] }, 'meaning'],
+    [{ ...STANDS, parts: Array(3).fill({ ...WISH, user: 'Never shout.' }), part: 0 }, 'meaning'],
     [{}, 'meaning'],
     ['I cannot say.', 'meaning'],
     [{ ...STANDS, fault_1: ['Shout always.'] }, 'permission'],
-    [{ same: 'yes' }, 'permission'],
-    [{ ...STANDS, fault_2: ['Shout always.'] }, 'one_case'],
+    [{ part: WISH, later_work: 'It shouts.' }, 'permission'],
+    [{ ...STANDS, fault_2: ['Shout always.'] }, 'loss'],
+    [{ ...STANDS, fault_3: ['Shout always.'] }, 'one_case'],
+    [{ ...STANDS, fault_3: undefined }, 'permission'],
   ] as const) {
     compare_with((question) => (question.includes('Shout always.') ? answer : STANDS));
     let kept_page = '';
@@ -639,6 +660,21 @@ test('a lesson changes only with words of the User, and any other change goes ba
     pages.delete('taste/quiet');
   }
 
+  // A guess can stay a guess. The words of the User have typing errors, so a wrong copy gets one more try.
+  const had = compared.length;
+  compare_with((question) =>
+    question.includes('Not in the words of the User')
+      ? says({ said: 'guess', page_says: 'guess' })
+      : says({ user: 'Never ever shout.' }),
+  );
+  await file((all, note) =>
+    all.set('taste/quiet', lesson('Talk quietly.', remark(note, 'Never shout.'))),
+  );
+  expect(pages.has('taste/quiet')).toBe(true);
+  expect(compared).toHaveLength(had + 2);
+  expect(compared.at(-1)).toContain('- "Never ever shout."');
+  pages.delete('taste/quiet');
+
   // Without any answer, nothing is stopped and the work tries again.
   for (const none of ['', new Error('The agent is busy')]) {
     compare_with(() => {
@@ -655,7 +691,7 @@ test('a lesson changes only with words of the User, and any other change goes ba
   const questions: string[] = [];
   compare_with((question) => {
     questions.push(question);
-    return question.includes('Shout always.') ? { same: 'no' } : STANDS;
+    return question.includes('Shout always.') ? says({ said: 'not said' }) : STANDS;
   });
   change = (all, note) => all.set('taste/quiet', lesson('Quiet.', remark(note, 'Be quiet.')));
   add_invented_day(database, [{ by: 'user', text: 'Be quiet.' }], START - DAY / 4);
