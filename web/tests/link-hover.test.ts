@@ -105,12 +105,9 @@ describe("the place of a preview", () => {
   const screen = { width: 800, height: 600 };
   const line = (left: number, top: number) => ({ left, top, right: left + 100, bottom: top + 20 });
 
-  it("is below the line, or above it when only that side has room", () => {
+  it("is below or above a line, and beside the cursor on a wide row, inside the window", () => {
     expect(placeAtLine(line(100, 100), { width: 300, height: 64 }, screen)).toEqual({ left: 96, top: 126, side: "bottom" });
     expect(placeAtLine(line(700, 560), { width: 300, height: 64 }, screen)).toEqual({ left: 492, top: 490, side: "top" });
-  });
-
-  it("is beside the cursor on a wide row, on the other side near the right edge, and inside the window", () => {
     const card = { width: 340, height: 200 };
     const place = (x: number, top = 100, width = 1000, words = false) => placeBesideCursor({ x, words }, { top, bottom: top + 32 }, card, { width, floor: 588 });
     expect(place(300)).toEqual({ left: 316, top: 100 });
