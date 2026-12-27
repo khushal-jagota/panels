@@ -653,11 +653,13 @@ test('a lesson changes only with words of the User, and any other change goes ba
   const { tried_again, try_again_with } = made;
   tried_again.length = 0;
   const no = { same: 'no', user_means: 'It must be quiet.', page_says: 'It must be loud.' };
+  const USEFUL = { drop: false, later_work: 'It writes quiet alerts.' };
   const loud = 'Shout always. [Source: User, message]';
   for (const [first, next, kept_text, tries] of [
-    [no, { drop: false, title: 'Quiet: $&', text: 'Never shout.\n<!-- timeline -->' }, true, 1],
-    [no, { drop: false, title: 'Loud', text: 'Shout always. Again.' }, 'Shout always. Again.', 1],
+    [no, { ...USEFUL, title: 'Quiet: $&', text: 'Never shout.\n<!-- timeline -->' }, true, 1],
+    [no, { ...USEFUL, title: 'Loud', text: 'Shout always. Again.' }, 'Shout always. Again.', 1],
     [no, { drop: true, title: 'Quiet', text: 'Never shout.' }, 'Shout always.', 1],
+    [no, { drop: false, title: 'Quiet', text: 'Never shout.' }, 'Shout always.', 1],
     [no, 'I cannot say.', 'Shout always.', 1],
     [{ ...STANDS, fault_1: ['Shout always.'] }, { drop: false }, 'Shout always.', 0],
     [{ ...STANDS, fault_2: ['Shout always.'] }, { drop: false }, 'Shout always.', 0],
