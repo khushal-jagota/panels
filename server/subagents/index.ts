@@ -178,10 +178,7 @@ export class Subagents {
       const name = `${words ?? model_name(program)} · ${title}`;
       await this.begin(subagent, name);
       this.send(subagent, order.task);
-      if (this.stops.get(asker.conversation_id) !== stops) {
-        await this.end(subagent);
-        throw refused('The agent that asked was stopped.');
-      }
+      await this.end_after_a_stop(subagent, stops);
       return { ...subagent, name };
     });
   }
@@ -192,6 +189,7 @@ export class Subagents {
     await this.one_at_a_time(asker, async () => {
       const subagent = this.own(asker, subagent_id);
       const { database, core } = this.runtime;
+      const stops = this.stops.get(asker.conversation_id);
       const { backend_key } = core.options.store.read_conversation(subagent.conversation_id)!;
       const { works, name } = database.read((sql) => {
         const works = data.works(sql, subagent);
@@ -206,7 +204,13 @@ export class Subagents {
       });
       if (!works) await this.begin(subagent, name);
       this.send(subagent, text);
+      await this.end_after_a_stop(subagent, stops);
     });
+  }
+  private async end_after_a_stop(subagent: Subagent, stops: number | undefined): Promise<void> {
+    if (this.stops.get(subagent.asking_conversation_id) === stops) return;
+    await this.end(subagent);
+    throw refused('The agent that asked was stopped.');
   }
   async stop_one(ctx: RequestContext, subagent_id: string): Promise<void> {
     const subagent = this.own(this.asker(ctx), subagent_id);
@@ -416,8 +420,9 @@ export class Subagents {
   private async end_all(conversation_id: string, how: 'kill' | 'leave'): Promise<void> {
     const { core, database, cards } = this.runtime;
     const all = database.read((sql) => subagents(sql, conversation_id));
-    if (!all.length) return;
+    // First, because a sub-agent that starts now has no row yet.
     this.stops.set(conversation_id, (this.stops.get(conversation_id) ?? 0) + 1);
+    if (!all.length) return;
     // One without a row, a program and a message has nothing to end.
     const can_work = new Set([
       ...core.conversations_with_a_program(),

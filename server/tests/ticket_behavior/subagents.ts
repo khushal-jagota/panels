@@ -7,6 +7,7 @@ import {
 } from '../../conversation/backends/contracts.ts';
 import { PromptDeliveryMode } from '../../conversation/contracts.ts';
 import { text_message_content } from '../../conversation/message_content.ts';
+import type { SqliteProcessConversationSystem } from '../../conversation/system.ts';
 import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
 import { type Actor, type World } from './driver.ts';
 
@@ -51,6 +52,42 @@ export async function check_subagents(
       const to_worker = world.deliveries.filter(({ to }) => to === `ticket:${ticket}`).at(-1)!;
       for (const text of texts) expect(to_worker.text).toContain(text);
     });
+
+  // Risk: a stop finds no row of the first sub-agent, and it starts after the stop.
+  const asker = world
+    .services()
+    .database.read((sql) =>
+      sql.get<{ conversation_id: string }>('SELECT conversation_id FROM tickets WHERE id=?', [
+        ticket,
+      ]),
+    )!.conversation_id;
+  const stop_beside = async (
+    step: 'start_conversation' | 'record_events_transaction',
+    route: string,
+    body: Record<string, string>,
+  ) => {
+    const system = core() as SqliteProcessConversationSystem;
+    const real = (system[step] as (...options: unknown[]) => Promise<never>).bind(system);
+    const spy = vi.spyOn(system, step).mockImplementationOnce((async (...options: unknown[]) => {
+      await system.end_subagents(asker, 'kill');
+      return await real(...options);
+    }) as never);
+    const answer = await worker.request('POST', route, body);
+    spy.mockRestore();
+    expect(answer.body.error?.message).toBe('The agent that asked was stopped.');
+    expect(await works()).toEqual([]);
+    for (const { conversation_id } of all())
+      await soon(async () => expect(await system.is_running(conversation_id)).toBe(false));
+  };
+  expect(all()).toEqual([]);
+  await stop_beside('start_conversation', '/subagents', {
+    program: 'codex',
+    title: 'x',
+    task: 'x',
+  });
+  await stop_beside('record_events_transaction', `/subagents/${all()[0]!.subagent_id}/message`, {
+    text: 'x',
+  });
 
   // Two at once, each with its own identity. They speak for nobody and start nobody.
   const one = await start('First look');
@@ -145,7 +182,6 @@ export async function check_subagents(
   );
   const running = async () =>
     (await Promise.all(all().map((s) => core().is_running(s.conversation_id)))).filter(Boolean);
-  const asker = all()[0]!.asking_conversation_id;
   await core().interrupt(asker);
   await soon(async () => expect(await running()).toEqual([]));
   expect(await works()).toEqual([]);
