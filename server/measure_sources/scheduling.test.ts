@@ -1,5 +1,8 @@
+import { answer } from '../database_readers/reads.ts';
 import { SourceScheduleParticipant } from './scheduling.ts';
-import { save, schedule } from '../schedules/data.ts';
+import { control } from '../schedules/control.ts';
+import { run_due } from '../schedules/clock.ts';
+import { settings, save, schedule, stop } from '../schedules/data.ts';
 import { CHIEF } from '../core/contracts.ts';
 import { expect, test, vi } from 'vitest';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
@@ -11,7 +14,7 @@ import { TestClock } from '../core/clock.ts';
 import type { OwnedAreaContext } from '../core/authority/register.ts';
 import type { RunAdmission, RunResult, SourceRuntime } from './contracts.ts';
 import { failure } from './contracts.ts';
-import { create_source, set_schedule, submit_script } from './actions.ts';
+import { create_source, set_schedule, submit_script, delete_source } from './actions.ts';
 import { request_run, claim_run } from './run_actions.ts';
 import { read_run } from './data.ts';
 import { SourceDispatcher } from './dispatcher.ts';
@@ -50,7 +53,7 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
     const now = new Date('2026-10-27T09:06:00+01:00');
     const actor = { principal: OWNER, now: Date.parse('2026-10-27T09:00:00+01:00') / 1000 };
     const source = scripted_source(database, 'daily', actor.now);
-    const save = (local_time: string) =>
+    const save_chart = (local_time: string) =>
       database.write((sql) =>
         set_schedule(
           sql,
@@ -59,9 +62,130 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
           actor,
         ),
       );
-    expect(() => save('09:0５')).toThrow('５');
-    const saved = save('09:05');
+    expect(() => save_chart('09:0５')).toThrow('５');
+    const saved = save_chart('09:05');
     expect(latest_due_slot(saved.local_time!, now)?.toISOString()).toBe('2026-10-27T08:05:00.000Z');
+
+    const chart = () => database.read(settings)[0]!.charts![0]!;
+    expect(chart()).toMatchObject({
+      id: source.id,
+      revision: saved.source_revision,
+      on: true,
+      local_time: '09:05',
+    });
+    const listed = (actor: typeof CHIEF, charts_only: boolean) =>
+      JSON.parse(Buffer.from(answer(database, 'schedules', { actor, charts_only })).toString());
+    expect(listed(OWNER, false)).toEqual(database.read(settings));
+    expect(listed(CHIEF, true)).toEqual([chart()]);
+    expect(listed({ kind: 'manager', id: 'elsewhere' }, true)).toEqual([]);
+    const edit = (principal: typeof CHIEF | typeof OWNER, fields: Record<string, unknown>) => {
+      const revision = chart().revision;
+      database.write((tx) =>
+        control(
+          tx,
+          principal,
+          { kind: 'chart', id: source.id, revision, ...fields },
+          actor.now + 600,
+        ),
+      );
+    };
+    edit(CHIEF, { on: false });
+    edit(OWNER, { times: ['09:10'] });
+    expect(chart()).toMatchObject({ on: false, local_time: '09:10' });
+    edit(CHIEF, { on: true });
+    edit(OWNER, { on: false });
+    expect(() =>
+      database.write((tx) => delete_source(tx, source.id, { principal: CHIEF })),
+    ).toThrow('Only the User');
+    expect(() =>
+      database.write((tx) =>
+        create_source(
+          tx,
+          {
+            name: 'Daily',
+            scope: { project_id: 'project_other', account: 'daily' },
+            responsible: CHIEF,
+          },
+          { ...actor, principal: CHIEF },
+        ),
+      ),
+    ).toThrow('Only the User');
+    edit(CHIEF, { times: ['08:30'] });
+    expect(chart()).toMatchObject({ on: false, local_time: '08:30' });
+    expect(() => edit(CHIEF, { on: true })).toThrow('Only the User');
+    expect(() => edit(OWNER, { on: true, revision: saved.source_revision })).toThrow();
+    edit(OWNER, { on: true });
+    expect(chart().on).toBe(true);
+    expect(
+      database.read((sql) =>
+        sql.get('SELECT schedule_from FROM measure_sources WHERE id=?', [source.id]),
+      ),
+    ).toMatchObject({ schedule_from: actor.now + 600 });
+
+    // The same name on a plain wake cannot change the chart.
+    const wake = database.write((tx) =>
+      save(
+        tx,
+        CHIEF,
+        'daily',
+        { daily: true, zone: 'Europe/Berlin', times: ['09:05'], note: 'Check harvest' },
+        actor.now,
+        false,
+      ),
+    );
+    const key = { kind: 'wake', id: wake.id };
+    database.write((tx) => control(tx, OWNER, { ...key, on: false }, actor.now));
+    expect(() => database.write((tx) => stop(tx, CHIEF, 'daily'))).toThrow('Only the User');
+    expect(() => database.write((tx) => save(tx, CHIEF, 'Daily', {}, actor.now, false))).toThrow(
+      'Only the User',
+    );
+    database.write((tx) => control(tx, CHIEF, { ...key, times: ['09:06'] }, actor.now));
+    database.write((tx) => run_due(tx, wake.id!, actor.now + 600));
+    expect(database.read(settings)[0]!.schedules[0]).toMatchObject({
+      paused: true,
+      next_at: null,
+      last_at: null,
+    });
+    expect(() =>
+      database.write((tx) => control(tx, CHIEF, { ...key, on: true }, actor.now + 600)),
+    ).toThrow('Only the User');
+    database.write((tx) => control(tx, OWNER, { ...key, on: true }, actor.now + 600));
+    expect(database.read(settings)[0]!.schedules[0]).toMatchObject({
+      paused: false,
+      next_at: actor.now + 86400 + 360,
+      last_at: null,
+    });
+    expect(chart().local_time).toBe('08:30');
+
+    const once = database.write((tx) =>
+      save(
+        tx,
+        CHIEF,
+        'once',
+        { once: '2026-10-27', zone: 'Europe/Berlin', times: ['09:10'], note: 'Check harvest' },
+        actor.now,
+        false,
+      ),
+    );
+    const onceKey = { id: once.id, kind: 'wake' };
+    database.write((tx) => control(tx, OWNER, { ...onceKey, on: false }, actor.now));
+    const tomorrow = actor.now + 86400;
+    database.write((tx) =>
+      control(tx, OWNER, { ...onceKey, times: ['09:30'], once: '2026-10-28' }, tomorrow),
+    );
+    expect(database.read((sql) => schedule(sql, CHIEF, 'once'))).toMatchObject({
+      paused_by: 'owner',
+      next_at: tomorrow + 1800,
+      last_at: null,
+    });
+    database.write((tx) => control(tx, OWNER, { ...onceKey, on: true }, tomorrow + 3600));
+    expect(database.read((sql) => schedule(sql, CHIEF, 'once'))).toMatchObject({
+      paused_by: null,
+      next_at: null,
+      last_at: tomorrow + 1800,
+      result: 'skipped',
+    });
+    database.write((tx) => stop(tx, CHIEF, 'once'));
 
     // A Manager names its own zone. A gap advances the time, a fold uses only its first instant.
     const rule = { zone: 'Europe/London', times: ['01:30'], repeat: { daily: true as const } };

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SchedulesView: View {
     @Environment(AppStore.self) private var store
-    @State private var editor = WatchSwitchEditor()
+    @State private var editor = ScheduleEditor()
     private var schedules: ResourceHandle<[ScheduleGroup]> { store.resources.handle(ScheduleResources.all) }
     private var watches: ResourceHandle<WatchList> { store.resources.handle(WatchResources.all) }
 
@@ -11,12 +11,19 @@ struct SchedulesView: View {
             if let scheduled = schedules.value, let watched = watches.value {
                 let groups = AutomationGroup.all(scheduled, watched.groups)
                 if groups.isEmpty {
-                    MoreSelectableText("No tasks, Manager wakes or scripts are set up.", color: PanelsTheme.muted).listRowBackground(Color.clear)
+                    MoreSelectableText("No schedules are set up.", color: PanelsTheme.muted).listRowBackground(Color.clear)
                 }
                 ForEach(groups) { group in
                     Section {
                         ForEach(group.scripts) { ScriptRow(script: $0, editor: editor) }
-                        ForEach(group.schedules, content: row)
+                        ForEach(group.schedules, id: \.rowID, content: row)
+                        ForEach(group.charts) { chart in
+                            ScheduleRow(title: chart.name, tag: "Chart",
+                                        description: chart.line, details: chart.details,
+                                        problem: chart.failed ? chart.result : nil, on: chart.on,
+                                        change: ScheduleChange(kind: "chart", id: chart.id, revision: chart.revision, times: [chart.localTime]),
+                                        zone: chart.zone, editor: editor)
+                        }
                     } header: {
                         HStack(spacing: PanelsTheme.Space.sm) {
                             FeltAvatarView(owner: group.managerId == "chief" ? .chief : .manager(group.managerId), size: 28, role: .still)
@@ -37,6 +44,7 @@ struct SchedulesView: View {
         .panelsNavigationTitle("Schedules").panelsScreen()
         .resourceDemand(schedules).resourceDemand(watches)
         .panelsRefreshable { await load() }
+        .id(store.baseURL)
         .onChange(of: store.baseURL) { _, _ in editor.resetError() }
     }
 
@@ -47,27 +55,157 @@ struct SchedulesView: View {
     }
 
     private func row(_ schedule: SavedSchedule) -> some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(schedule.name).foregroundStyle(PanelsTheme.text)
-                Text(schedule.line).foregroundStyle(PanelsTheme.muted).font(PanelsTheme.TypeScale.small)
+        ScheduleRow(title: schedule.name, tag: schedule.kind == "wake" ? "Reminder" : "Worker",
+                    description: schedule.line, details: schedule.details, problem: schedule.failed ? "Failed" : nil,
+                    on: schedule.paused != true, change: schedule.change, zone: schedule.timing.zone, editor: editor)
+    }
+}
+
+private struct ScheduleRow: View {
+    let title: String
+    var tag: String?
+    let description: String
+    var broken = false
+    private var styledDescription: AttributedString {
+        var line = AttributedString(description)
+        if broken, let word = line.range(of: "Broken", options: .backwards) {
+            line[word].foregroundColor = PanelsTheme.error
+        }
+        return line
+    }
+    let details: String
+    let problem: String?
+    let on: Bool
+    let change: ScheduleChange?
+    let zone: String?
+    let editor: ScheduleEditor
+    var askDelete: (() -> Void)?
+
+    @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var expanded = false
+    @State private var draft: ScheduleChange?
+    @State private var minutes = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+            if let change {
+                let key = change.rowID
+                let identifier = change.kind == "script" ? "watch-script-" + change.id : key
+                SettingsSwitchRow(title: title, tag: tag, description: description, styledDescription: styledDescription, problem: problem,
+                                  isOn: editor.isOn(key, saved: on), failure: draft == nil ? editor.failure(key) : nil,
+                                  isSaving: editor.isSaving || draft != nil, identifier: identifier) { next in
+                    save(ScheduleChange(kind: change.kind, id: change.id, revision: change.revision, on: next))
+                } retry: { await editor.retry(using: store.client, resources: store.resources) }
+            } else {
+                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                    SettingsRowTitle(title: title, tag: tag)
+                    Text(styledDescription).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                    if let problem { Text(problem).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+                }
+                .accessibilityElement(children: .combine)
+                .systemCopyText([title, description, problem].compactMap { $0 }.joined(separator: "\n"))
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(schedule.next).foregroundStyle(PanelsTheme.text)
-                if let last = schedule.last { Text(last).foregroundStyle(schedule.failed ? PanelsTheme.error : PanelsTheme.muted) }
-            }.font(PanelsTheme.TypeScale.small)
+            if let draft {
+                timing(draft)
+            } else {
+                if change?.once != nil && !on {
+                    Text(change?.kind == "script" ? "If the time has passed, set a new date before turning this on." : "If the time has passed, turning this on skips the run. Edit to set a new date.")
+                        .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                }
+                actions
+            }
+            if expanded {
+                Text(details).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                    .systemCopyText(details)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, PanelsTheme.Space.xs)
-        .accessibilityElement(children: .combine)
-        .systemCopyText([schedule.name, schedule.line, schedule.next, schedule.last].compactMap { $0 }.joined(separator: "\n"))
+    }
+
+    private var actions: some View {
+        let buttons = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.md))
+            : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.lg))
+        return buttons {
+            if !details.isEmpty {
+                Button(expanded ? "Hide" : "Details") { expanded.toggle() }
+                    .accessibilityLabel((expanded ? "Hide details for " : "Details for ") + title)
+            }
+            if let change {
+                let identifier = change.kind == "script" ? "watch-script-" + change.id : change.rowID
+                Button("Edit") {
+                    editor.resetError()
+                    minutes = change.everyMinutes.map { String($0) } ?? ""
+                    draft = change
+                }
+                .accessibilityLabel("Edit " + title)
+                .accessibilityIdentifier(identifier + ".edit")
+                if let askDelete {
+                    Button("Delete…", action: askDelete)
+                        .foregroundStyle(PanelsTheme.error)
+                        .accessibilityIdentifier(identifier + ".delete")
+                }
+            } else if let askDelete {
+                Button("Delete…", action: askDelete).foregroundStyle(PanelsTheme.error)
+            }
+        }.buttonStyle(.borderless).disabled(editor.isSaving)
+    }
+
+    @ViewBuilder private func timing(_ value: ScheduleChange) -> some View {
+        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+            if let once = value.once {
+                DatePicker("Date", selection: picker(once), displayedComponents: .date)
+                    .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
+            }
+            if let times = value.times {
+                ForEach(times.indices, id: \.self) { index in
+                    DatePicker(zone ?? "Local time", selection: picker(times[index], timeIndex: index), displayedComponents: .hourAndMinute)
+                        .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
+                }
+            } else {
+                TextField("Minutes between checks", text: $minutes).keyboardType(.numberPad)
+                    .textFieldStyle(.roundedBorder).accessibilityLabel("Minutes between checks")
+            }
+            HStack(spacing: PanelsTheme.Space.lg) {
+                Button("Save") {
+                    var updated = value
+                    if updated.times == nil { updated.everyMinutes = Int(minutes) }
+                    save(updated)
+                }.disabled(value.times == nil && (Int(minutes) ?? 0) < 1)
+                Button("Cancel") { draft = nil; editor.resetError() }.foregroundStyle(PanelsTheme.muted)
+            }.buttonStyle(.borderless)
+            if let error = editor.failure(value.rowID) {
+                Text(error).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error)
+            }
+        }.disabled(editor.isSaving)
+    }
+
+    // Use a fixed clock for the picker so travel and daylight saving cannot shift a stored time.
+    private func picker(_ value: String, timeIndex: Int? = nil) -> Binding<Date> {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(secondsFromGMT: 0)
+        format.dateFormat = timeIndex == nil ? "yyyy-MM-dd" : "HH:mm"
+        return Binding(get: { format.date(from: value) ?? Date(timeIntervalSince1970: 0) }, set: {
+            if let timeIndex { draft?.times?[timeIndex] = format.string(from: $0) }
+            else { draft?.once = format.string(from: $0) }
+        })
+    }
+
+    private func save(_ change: ScheduleChange) {
+        let shown = editor.error
+        Task {
+            if await editor.save(change, using: store.client, resources: store.resources) { draft = nil }
+            Haptics.playError(shown: shown, now: editor.error)
+        }
     }
 }
 
 /// A script, from `web/src/components/settings/ScriptRow.svelte`. The User can delete it while it is off.
 private struct ScriptRow: View {
     let script: WatchScript
-    let editor: WatchSwitchEditor
+    let editor: ScheduleEditor
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var deletion = SheetAction()
@@ -78,23 +216,9 @@ private struct ScriptRow: View {
     var body: some View {
         if asking && !script.on { confirmation }
         else {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-                SettingsSwitchRow(title: script.name, tag: "Script", description: script.line(), problem: script.problem(),
-                                  isOn: editor.isOn(script), failure: editor.failure(script.id), isSaving: editor.isSaving,
-                                  identifier: identifier) { on in
-                    let shown = editor.error
-                    Task {
-                        await editor.save(script.id, on: on, using: store.client, resources: store.resources)
-                        Haptics.playError(shown: shown, now: editor.error)
-                    }
-                } retry: { await editor.retry(using: store.client, resources: store.resources) }
-                if !script.on {
-                    Button("Delete…") { asking = true }
-                        .buttonStyle(.borderless).foregroundStyle(PanelsTheme.error)
-                        .disabled(editor.isSaving)
-                        .accessibilityIdentifier(identifier + ".delete")
-                }
-            }
+            ScheduleRow(title: script.name, tag: "Script", description: script.line(), broken: script.broken != nil,
+                        details: script.details(), problem: nil, on: script.on, change: script.change,
+                        zone: script.timing?.zone, editor: editor, askDelete: script.on ? nil : { asking = true })
         }
     }
 

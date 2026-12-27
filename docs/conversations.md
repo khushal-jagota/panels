@@ -78,7 +78,11 @@ Grok Build uses the unified CLI over ACP. Its Cursor aliases share one choice. R
 
 Hermes Agent uses a new backend key, `hermes_agent`. Old `hermes` transcripts remain readable. Old choices and defaults still refuse to launch until someone explicitly selects a new backend. Restart a Ticket on Hermes Agent to start a new conversation.
 
-The picker lists the models that Hermes reports on the execution machine. Hermes uses its own reasoning defaults and asks for permissions through Regular Staff. An unanswered Stop leaves queued messages on hold, even if Hermes can reload the session.
+The picker lists the models that Hermes reports on the execution machine. For any agent, a slow first read shows “Loading models…” until the machine answers or the read fails. Refresh joins a read in progress. A valid saved list stays available during the read and after a failure.
+
+Hermes starts a private helper to list models. If Hermes cannot stop it, a new model read waits for that helper to exit. This can happen on a Mac with Hermes before 1.1.1. Regular Staff checks the process number and start time. A chat and a sign-in can still start.
+
+Hermes uses its own reasoning defaults and asks for permissions through Regular Staff. An unanswered Stop leaves queued messages on hold, even if Hermes can reload the session.
 
 An added account uses the Python packages and programs of the first Hermes in `~/.hermes` through links (`server/drivers/hermes_agent/installed_parts.ts`). Without these links, each account needs about 520 MB more, and its first start takes 25 to 50 seconds. Hermes then installs no optional package for an added account by itself. Install such a package with the first Hermes. An added account starts with the setting `auth.adopt_external_logins: false`, so Hermes does not take the login of Claude Code or Codex. "Sign out" ends the Nous login on the machine. API keys and other logins stay. On the first account, it also deletes the Nous login that Hermes shares between its profiles, and a Hermes process that already runs can hold the login until it ends.
 
@@ -382,7 +386,37 @@ The collapsed phone dock requests status only. The full conversation acquires tr
 
 ## Agent text
 
-Full shows each message between agents as a closed row. Select the row to open or close the message. Team shows the text below the label. On all clients, a line that Regular Staff writes starts closed, and a press opens or closes its text: decision notes, system messages, notices, safety checks, finished questions and permissions, failed turns, commands, tool output, and Worker briefs. The purpose of a key request stays visible while the request waits.
+**The rule of a chat.** A message between the User and the agent and a "Worked for" line stand as they are. Everything else is one closed line: an icon, a label and a few words. A press opens it into its card, and a second press closes it. Focus, Team and Full differ only in which lines they show, never in how a line starts. The rule holds in the chats of The Boss, Managers and Tickets.
+
+`items/ConversationItem.svelte` is that line on the web, in the Mac app and on a phone. It holds the closed start, the press and the memory, so a new kind of row gets them from it. An opened line stays open while the window lives, also when its row leaves the page. A line without a card of its own shows its words whole. A failure shows in the closed line, for example "Failed" or "Not delivered", and those words and the icon have the failure color. A line that waits for the User has the accent color and a ring, and its card holds the question or the form. The answer takes the mark away and closes the line. `web/tests/closed-lines.test.ts` draws each kind in each view and fails when a new kind has no entry.
+
+| Kind | Closed line | Card |
+|---|---|---|
+| Message from an agent | Message received, from whom | The message |
+| Message to an agent | Message sent, to whom, Failed | The message and the failure |
+| Message of an agent that did not arrive | Message, Not delivered, Not confirmed or Discarded | The message and the reason |
+| Text from Regular Staff or the memory | Regular Staff system, or how many pages the memory added | The text |
+| Decision on a proposal | Approved or Sent back, the stage, by whom | The note and its files |
+| Task brief | Task brief, its first line | The brief |
+| Task step that did not arrive | Not delivered, the reason | The details and Try again |
+| Text during the work | Working note, its first line | The text |
+| Text that is still being written, in Full | Writing, its first line, with a ring | The text as it grows |
+| Tool call | What it does, with a ring while it runs | The output |
+| Run of tool calls | The count and what failed | Its tool calls, each a closed line |
+| Subagent or background task | Its title, how it ended | Its steps, or its title |
+| Permission or question | Needs your permission, Needs your answer, or the answer | The command, the questions, the answers |
+| Key, sign-in or cloud setup | Needs a key, Needs a sign-in, Needs a setup, or the outcome | The reason and the form |
+| Permission for a service or a command | Needs your permission, or the outcome | The request and the answers |
+| Changed permission of a service | What changed | The details and Undo |
+| Filed or decided proposal | Proposed, Approved or Sent back, the Ticket | The proposal, or a link to the Ticket |
+| Created Ticket | Task created, or Task deleted, its title | A link to the Ticket |
+| Package | Package, its title | The package card |
+| Model change, notice, compaction, start of a turn | What happened | The words whole |
+| Blocked safety check | Safety check blocked, the tool | The reason |
+| Answer to a command | Command, its name | The answer |
+| Failed or stopped turn | This turn failed and the reason, or Stopped after its time | The words of the agent program and the next step |
+
+In Full, the last text of a turn is the reply to the User, so it is a message. The server knows this only when the turn ends. Until then the text is a line. A question that waits also stands above the message box, and that copy does not fold. The iPhone app does not follow this rule yet.
 
 An agent's words are read the way the agent laid them out, not as strict Markdown. A line that ends a sentence starts a new paragraph, and any other line keeps its own row. A numbered list keeps its first number, starts under a label whatever that number is, holds the bullets written right under an item, and ends at a line back at the margin. A link to a file in a Ticket's folder on disk, or to a Ticket's address, opens it in Regular Staff. A bare file path becomes a plain link in its line that opens the file, never a preview. A Ticket id becomes a link to its Ticket, and a link to a file on another computer reads as the file's name. A file or link alone on its line, and each picture, follows the rule for files in a message above. Text still arriving shows as it will once whole: in its final colour, with half-written bold, code, links and table rows held until they are complete, and a last line that can become a card or a picture held until its line ends. In Full, a message to the owner keeps its full colour, and only the agent's other words step back as narration. A person's own messages, pages and artifacts keep strict Markdown. Copy gives the words as the agent wrote them. Chat text stays on the app's type scale. Words read in the app's body tone on the web and the iPhone, headings take one size a step brighter, and code takes the code size. On the iPhone, headings are one point over the words, code is a step under them, and turn, tool and status lines are footnote size.
 

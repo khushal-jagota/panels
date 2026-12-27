@@ -29,7 +29,7 @@ const conversation = (id: string) => ({ conversation_id: id, address_id: "t", ow
 /** A card with the given question, version of the proposal, and newest message by conversation. */
 function card(parts: { ask?: string; version?: number; messages?: Record<string, number>; read?: number }): WebReviewCard {
   return { key: "ticket:t", manager_id: null, skipped: false, skipTarget: { kind: "ticket", id: "t", marks: { proposal: null, messages: {}, asks: {} } }, item: {
-    review_item_type: "ticket", ticket_id: "t", title: "T", waiting_since: 1,
+    review_item_type: "ticket", ticket_id: "t", title: "T", waiting_since: 1, recap: "",
     ask: parts.ask ? { review_item_type: "ask", ...conversation("a"), pending_ask: null, request_identity: parts.ask } : null,
     proposal: parts.version ? { review_item_type: "proposal", ticket_id: "t", field: "f", title: "T", waiting_since: parts.version, proposal_field: "f", proposal_id: parts.version } : null,
     messages: Object.entries(parts.messages ?? {}).map(([id, latest_sequence]) => ({ review_item_type: "message", ...conversation(id), latest_sequence, owner_read_through_sequence: parts.read ?? 0 })),

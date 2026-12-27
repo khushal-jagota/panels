@@ -2,7 +2,6 @@
   import { runValuesName } from "../../lib/conversation/composer";
   import { copyToClipboard } from "../../lib/clipboard";
   import { requestSignIn } from "../../lib/conversation/signInRequest";
-  import type { ConversationLens } from '../../lib/conversation/lens';
   import MessagePieces from './MessagePieces.svelte';
   import MessageActions from './MessageActions.svelte';
   import TranscriptStatusRow from './TranscriptStatusRow.svelte';
@@ -23,8 +22,7 @@
   import { RESEND_RECORDED_MESSAGE, type ResendRecordedMessage } from '../../lib/conversation/resendRefused';
   import { getContext } from 'svelte';
   import { localMediaOf, sentAttachmentsOf, type LocalMediaPiece } from '../../lib/conversation/localSentMedia';
-  let { lens, presentationRowKey = null, row = null, local = null, conversationId, ownSenderLabel = null, onStopDrawingMessage, onSendAgain }: {
-    lens: ConversationLens;
+  let { presentationRowKey = null, row = null, local = null, conversationId, ownSenderLabel = null, onStopDrawingMessage, onSendAgain }: {
     presentationRowKey?: string | null;
     row?: PromptRow | null;
     local?: SentMessage | null;
@@ -74,7 +72,6 @@
   // copy.
   const resendRecorded = getContext<ResendRecordedMessage | undefined>(RESEND_RECORDED_MESSAGE);
   let resent = $state(false);
-  let panelsMessageOpen = $state(false);
   let resendFailed = $state(false);
   let edited = $state(false);
   let editFailed = $state(false);
@@ -148,8 +145,9 @@
   }
   async function resend(): Promise<void> { if (!local || busy) return; busy = true; try { await onSendAgain?.(local.messageId); } finally { busy = false; } }
   const undelivered = $derived(label === null && status?.tone === 'error' ? status : null);
-  const agentOutcome = $derived(label === null || fromPanels || row === null || row.kind === 'prompt' || row.kind === 'prompt_uncertain' ? null
-    : row.kind === 'prompt_refused' ? "Not delivered" : "Discarded");
+  const agentOutcome = $derived(label === null || row === null || row.kind === 'prompt' ? null
+    : row.kind === 'prompt_uncertain' ? "Not confirmed" : row.kind === 'prompt_refused' ? "Not delivered" : "Discarded");
+  const agentFailure = $derived(agentOutcome !== null && status ? [status.title, status.detail].filter(Boolean).join(" ") : null);
   let root = $state<HTMLElement | null>(null);
   const uploadFailed = $derived(!!upload?.failed && !!actions);
   const primary = $derived.by((): { attributes: Record<`data-${string}`, string | undefined>; title: string; run: () => Promise<void> } | null => {
@@ -196,7 +194,10 @@
     {#if editFailed}<p class="c2-undelivered-note" role="status">An attachment could not be restored.</p>{/if}
   {/if}
 {/snippet}
-{#snippet panelsMessageWords()}<MessageWords {content} {conversationId} />{/snippet}
+{#snippet panelsMessageWords()}
+  <MessageWords {content} {conversationId} />
+  {#if agentFailure}<div class="cv-item-words" data-conversation-message-failure>{agentFailure}</div>{/if}
+{/snippet}
 {#snippet bubbleFooter()}
   {#each uploadLines as file}
     <div class="c2-outgoing-attachment">
@@ -214,11 +215,11 @@
 <article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:restored={local?.restored && !row} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
   data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
   {#if fromPanels}
-    <ConversationItem icon="panels" label={memoryPages === undefined ? "Regular Staff system" : `The memory added ${memoryPages} ${memoryPages === 1 ? "page" : "pages"}`} details={panelsMessageWords} open={panelsMessageOpen}
-      onToggle={() => (panelsMessageOpen = !panelsMessageOpen)} data-conversation-message-from="panels"/>
+    <ConversationItem icon="panels" label={memoryPages === undefined ? "Regular Staff system" : `The memory added ${memoryPages} ${memoryPages === 1 ? "page" : "pages"}`} details={panelsMessageWords}
+      ended={agentOutcome} failed={agentFailure !== null} data-conversation-message-from="panels"/>
   {:else if label !== null}
-    <AgentMessageItem {lens} direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}
-      failure={agentOutcome !== null && status ? [status.title, status.detail].filter(Boolean).join(" ") : null} data-conversation-message-from="agent"/>
+    <AgentMessageItem direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}
+      failure={agentFailure} data-conversation-message-from="agent"/>
   {:else}
     <MessagePieces {presentationRowKey} content={displayedContent} {backdrops} {conversationId} bubble footer={uploadLines.length || pendingNames.length ? bubbleFooter : undefined}/>
   {/if}
@@ -230,7 +231,7 @@
     {#if undelivered}
       {@render undeliveredLine()}
     {:else if status && agentOutcome === null}
-      <TranscriptStatusRow {status} align={label === null ? 'end' : 'start'} role={status.tone === 'error' ? 'alert' : 'status'}
+      <TranscriptStatusRow {status} role={status.tone === 'error' ? 'alert' : 'status'}
         data-conversation-message-status={status.tone} data-conversation-outgoing-label={local && !row ? '' : undefined}
         actions={hasHeldLineActions ? heldLineActions : undefined}/>
     {:else if hasQueuedActions && switchTo && actions?.running()}
