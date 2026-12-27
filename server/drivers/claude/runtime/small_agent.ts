@@ -1,3 +1,4 @@
+import { plain_text, answer_text } from './plain_text.ts';
 import { tmpdir } from 'node:os';
 import type { AgentDriver } from '../../core/driver.ts';
 import {
@@ -29,7 +30,7 @@ export const answer_claude_question: NonNullable<AgentDriver<null>['answer_quest
       timeout_seconds: TIMEOUT_SECONDS,
       timed_out_message: 'The small agent did not answer in time.',
       unavailable: SmallAgentFailed,
-      message,
+      message: plain_text(message),
       options: {
         cwd: tmpdir(),
         model,
@@ -46,7 +47,7 @@ export const answer_claude_question: NonNullable<AgentDriver<null>['answer_quest
         for await (const said of cli) {
           if (said.type !== 'result') continue;
           report_cost?.(said.total_cost_usd);
-          if (said.subtype === 'success' && !said.is_error) return said.result;
+          if (said.subtype === 'success' && !said.is_error) return answer_text(said.result);
           throw new SmallAgentFailed(
             said.subtype === 'success' ? said.result : 'The small agent stopped with an error.',
           );

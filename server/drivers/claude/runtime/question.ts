@@ -1,3 +1,4 @@
+import { plain_text, answer_text, plain_text_environment } from './plain_text.ts';
 import {
   AgentAnswerRefused,
   ask_program,
@@ -20,7 +21,7 @@ export async function answer_claude_question(
 ): Promise<AgentAnswer> {
   const { tools } = question;
   const { out, err } = await ask_program(
-    host,
+    { ...host, environment: { ...host.environment, ...plain_text_environment } },
     [
       '-p',
       '--model',
@@ -51,7 +52,7 @@ export async function answer_claude_question(
           ]
         : []),
     ],
-    question.text,
+    plain_text(question.text),
     question,
   );
   const answer = json_lines(out).at(-1) as ClaudeResult | undefined;
@@ -61,7 +62,7 @@ export async function answer_claude_question(
   }
   const count = (name: string) => Number(answer.usage?.[name] ?? 0);
   return {
-    text: answer.result,
+    text: answer_text(answer.result),
     input_tokens:
       count('input_tokens') +
       count('cache_read_input_tokens') +
