@@ -10,7 +10,9 @@ const source = (name: string) => readFileSync(join(folder, name), 'utf8');
 function takes_a_mac(name: string): boolean {
   const text = source(name);
   if (/macos-\d/.test(text)) return true;
-  return [...text.matchAll(/uses: \.\/\.github\/workflows\/(\S+)/g)].some((call) => takes_a_mac(call[1]!));
+  return [...text.matchAll(/uses: \.\/\.github\/workflows\/(\S+)/g)].some((call) =>
+    takes_a_mac(call[1]!),
+  );
 }
 
 // GitHub has few free Macs, and a release waits for the same ones.
