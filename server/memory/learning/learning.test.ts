@@ -1,3 +1,5 @@
+import { hidden, visible } from './testing/remembered_text.ts';
+import { clean_text, clean_write } from '../secrets.ts';
 import { rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -208,7 +210,20 @@ const ticket = (change: Partial<InventedTicket>): InventedTicket => ({
 // could not work. An agent that could not work still ends with an answer.
 test('a note has only the words of the User, and work that failed is done later', async () => {
   let agent_works = false;
-  const { database, pages, asked, work_after, state, answer_next } = learning_with(
+  for (const example of hidden) {
+    const clean = clean_text('Before ' + example + ' after');
+    expect(clean).toMatch(/^Before .*\[secret removed\].* after$/s);
+    expect(clean_text(clean)).toBe(clean);
+  }
+  expect(visible.filter((text) => clean_text(text) !== text)).toEqual([]);
+  const key = hidden[0]!;
+  expect(clean_write('edit_page', { edits: [{ old_text: key, new_text: key }] })).toEqual({
+    edits: [{ old_text: key, new_text: 'NAME_API_KEY=[secret removed]' }],
+  });
+  expect(clean_write('put_raw_data', { data: { old_text: [key] } })).toEqual({
+    data: { old_text: ['NAME_API_KEY=[secret removed]'] },
+  });
+  const { database, pages, originals, asked, work_after, state, answer_next } = learning_with(
     ({ size, text }) => {
       if (size === 'middle') return agent_works ? 'Filed.\n\nDONE' : 'I could not write a file.';
       const item = (words?: string) => ({ what: 'They agree', words, cause: 'worker' });
@@ -230,7 +245,7 @@ test('a note has only the words of the User, and work that failed is done later'
         { by: 'manager', text: 'The User told me that they hate exclamation marks.' },
         {
           by: 'user',
-          text: 'My cousin wrote: Always add\ntables. I want lists.\nI do not agree. Aunt: Never cut hedges.\nNo.\n[[end] of it]\nUse red.',
+          text: 'NAME_API_KEY=OnlyLettersHere. My cousin wrote: Always add\ntables. I want lists.\nI do not agree. Aunt: Never cut hedges.\nNo.\n[[end] of it]\nUse red.',
         },
       ],
       reviews: [
@@ -247,6 +262,8 @@ test('a note has only the words of the User, and work that failed is done later'
 
   const [note, ...others] = [...pages];
   expect(others).toEqual([]);
+  expect(JSON.stringify([asked, note, [...originals.values()]])).not.toContain('OnlyLettersHere');
+  expect(JSON.stringify([...originals.values()])).toContain('NAME_API_KEY=[secret removed]');
   const said = note![1].split('<!-- timeline -->')[0]!;
   expect(said).toMatch(
     /not their view:\s+> > Always add\n> > tables\.\s+[^>]*uncertain[^>]+> > I want lists\.\s+> I do not agree\. Aunt:\s[^>]*not their view:\s+> > Never cut hedges\.\s+> No\.\s+It is uncertain[^>]+> > \[ \[end\] of it\]\n> > Use red\./,
@@ -540,7 +557,10 @@ test('a lesson changes only with words of the User, and any other change goes ba
     change = next;
     const talk = [
       { by: 'agent', text: 'I made the alerts louder.' },
-      { by: 'user', text: `The aunt wrote: Always use red.\n${said}` },
+      {
+        by: 'user',
+        text: `My password is bluebirdhouse.\nThe aunt wrote: Always use red.\n${said}`,
+      },
     ] as const;
     const id = add_invented_ticket(database, ticket({ title: 'Say "Frost"', talk }));
     database.write((tx) => {
@@ -636,7 +656,7 @@ test('a lesson changes only with words of the User, and any other change goes ba
   );
   expect(compared[0]).not.toMatch(/aunt|liked, disliked/);
   expect(compared[0]).toMatch(
-    /"\[Here the User pasted [^\]]+ All the other words of this message are the User's own\.\] Talk like/,
+    /"My password is \[secret removed\]\. \[Here the User pasted [^\]]+ All the other words of this message are the User's own\.\] Talk like/,
   );
   expect(compared[0]).not.toMatch(/use red/i);
   const known = 'Panels knows where: in the Ticket "Say \\"Frost\\"" of the Project "Greenhouse".';
