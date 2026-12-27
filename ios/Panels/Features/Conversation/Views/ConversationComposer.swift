@@ -633,6 +633,7 @@ private struct ComposerEditor: UIViewRepresentable {
 }
 
 struct ConversationAttachmentTray: View {
+    var answers: (() -> KeptAnswers.Summary?)? = nil
     let pieces: [ConversationSend.Piece]
     var inPreparation: [LocalStore.FilePreparation] = []
     var preparing = false
@@ -646,6 +647,7 @@ struct ConversationAttachmentTray: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                if let answers { AnswersTile(current: answers).padding(.leading, 6) }
                 ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
                     ConversationAttachmentTile(piece: piece, preparing: preparing && piece.piece == "image", conversationText: conversationText, remove: remove.map { action in { action(index) } })
                 }
@@ -721,7 +723,8 @@ struct ConversationAttachmentTile: View {
     var remove: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var thumbnail: UIImage?
-    @ScaledMetric(relativeTo: .body) private var side = 64.0
+    static let thumbnailSide = 64.0
+    @ScaledMetric(relativeTo: .body) private var side = ConversationAttachmentTile.thumbnailSide
     private var name: String { piece.fileName ?? (piece.piece == "image" ? "Image" : "File") }
     private var kind: String { let ext = (name as NSString).pathExtension.uppercased(); return ext.isEmpty ? "FILE" : String(ext.prefix(4)) }
     var body: some View {
