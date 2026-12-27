@@ -9,7 +9,7 @@ A release pull request into `main` builds and checks the packages. The [check li
 ```text
 staging PR → server and web suites
 staging push → server, web and browser suites + production startup
-PR into main → native builds and startup checks + selected checks
+PR into main → staging upgrade report + native builds and startup checks + selected checks
 merged main → match the checked record → sign and check Mac package → publish
 ```
 
@@ -17,9 +17,19 @@ During a burst of staging merges, each workflow finishes its active run and keep
 
 A retry keeps the successful jobs in the same run. Each package check records the IDs and SHA-256 hashes of the ZIPs it read. The final receipt matches them to successful builds and records the attempt for each job. A replacement package needs fresh results from its consumers. The [retry procedure](../scripts/release-prep/README.md#retry-an-interrupted-release-check) keeps the two platforms independent.
 
+The daily upgrade test reads [pinned release history](../server/environments/updates/installer/testing/release_history.txt). A new release cannot change that input for open pull requests. Staging pushes and scheduled server checks include the latest releases. Before publication, a separate job tests staging with the proposed release added. Its report does not affect qualification.
+
 Before merge, [release prep](../scripts/release-prep/README.md#check-the-selected-release) compares the selected tree with the pull request and test merge. The same receipt check runs before approval, immediately before merge and on main. The publisher verifies the uploaded package and evidence hashes while the release is still a draft.
 
 The publisher also checks the committed [iOS review](ios-compatibility.md). GitHub Releases keeps the archives, manifest and evidence permanently. The desktop release stays GitHub's latest release. Machine compatibility checks use [retained baseline archives](../ops/machine-release-baselines.md).
+
+## Daily checks
+
+On staging pull requests, the merged-tree job checks types and approval for test limits. The server and web jobs still count cases before and after the tests. Each passing suite records its inputs for two days.
+
+After a merge, the job summary links to the passing run if the latest pull request run from this repository passed with the same tree, parents, runner image, Node and npm. The server also requires the same released database history and machine protocol baseline. Missing or different evidence runs the suite. Production startup runs independently.
+
+Nightly checks run the server on both supported test runtimes, the web and browser suites, and the native Linux and Mac checks. GitHub reads schedules from the default branch. The native jobs use one staging commit. A successful scheduled run for the same staging and main commits covers both platforms until its record expires in 30 days. Manual checks always run.
 
 ## What a release is
 

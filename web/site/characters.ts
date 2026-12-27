@@ -1,13 +1,14 @@
-import { feltLook, canvasPixels, loadFelt, type AvatarRole } from "../src/lib/avatars/felt";
+import { feltLook, loadFelt, type AvatarRole } from "../src/lib/avatars/felt";
 import { registerAvatar, releaseAvatar, repaint, type AvatarMotion } from "../src/lib/avatars/motion";
 import scene from "../src/lib/storybook/scene.js";
 import type { Avatar } from "../../server/managers/logic/avatar";
+import { size_canvas } from "./felt_face";
 import { html, type Html } from "./html";
 
 export interface Look { avatar: Avatar; colour: string; }
 
 const canvas = ({ avatar, colour }: Look, px: number, role: AvatarRole) =>
-  html`<canvas data-felt="${role}" data-character="${avatar.character}" data-eyes="${avatar.eyes}" data-colour="${colour}" data-px="${px}" aria-hidden="true"></canvas>`;
+  html`<felt-face><canvas data-felt="${role}" data-character="${avatar.character}" data-eyes="${avatar.eyes}" data-colour="${colour}" data-px="${px}" aria-hidden="true"></canvas></felt-face>`;
 export const face = (look: Look, px: number): Html => canvas(look, px, "mini");
 /** `zoom` is how much larger than in the app the things in the scene are. */
 export function picture(look: Look, px: number, zoom = 1, kind = ""): Html {
@@ -34,7 +35,7 @@ export function paint_characters(): void {
   for (const element of document.querySelectorAll<HTMLCanvasElement>("canvas[data-character]")) {
     if (painted.has(element)) continue;
     const { character, eyes, colour, felt, px } = element.dataset;
-    element.width = element.height = canvasPixels(Number(px));
+    size_canvas(element, Number(px));
     painted.set(element, registerAvatar(element, Number(px), felt as AvatarRole, feltLook({ character, eyes } as Avatar, colour)));
   }
   for (const element of document.querySelectorAll<HTMLElement>("[data-scene]")) {
