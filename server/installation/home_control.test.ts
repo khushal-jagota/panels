@@ -425,10 +425,9 @@ for (const system of ['linux', 'darwin'] as const) {
         ],
       );
     }
-    if (system === 'linux') await setup_goes_on();
   });
 
-  test(`${system}: a home that moved back stops the machine code that works for it, wherever it is`, async () => {
+  test(`${system}: a home that moved back stops the machine code that works for it, and a setup without its last steps goes on`, async () => {
     const f = fixture(system);
     await f.home(f.usual, 'com.panels.home', 45000, true, true);
     const back = await f.home(f.usual + '-2', 'com.panels.home-2', 45002, false);
@@ -452,6 +451,7 @@ for (const system of ['linux', 'darwin'] as const) {
     assert([...f.running.keys()].every((name) => !name.includes('.machine')));
     const answer = await f.ask('turn_off');
     assert(answer.answer === 'refused' && answer.reason.includes('moved to another computer'));
+    if (system === 'linux') await setup_goes_on();
   });
 }
 
