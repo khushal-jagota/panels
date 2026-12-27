@@ -371,6 +371,7 @@ it('retains a failed cleanup handle until the same owned child confirms exit', a
   const { client, child, close, pumping } = setup();
   await client.connect();
   close.mockImplementation(() => {});
+  client.end_work!();
   const first = expect(client.disconnect()).rejects.toThrow(
     'Child process termination remains unconfirmed',
   );
@@ -407,6 +408,8 @@ it('closes an exact spawned process even when SDK query construction never retur
   await pumping();
   expect(spawn).toHaveBeenCalledTimes(1);
   expect(child.kill).not.toHaveBeenCalled();
+  // Nobody asked for the end of the work, so no signal goes out before the two seconds.
+  expect(process.kill).not.toHaveBeenCalled();
 });
 
 it('bounds output drain separately after the direct child exits without signalling its retired group', async () => {
