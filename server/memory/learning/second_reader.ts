@@ -3,7 +3,7 @@
  * wrong text. So another model compares both. It does not know the reasons of the agent.
  */
 import type { WhyNotUsed } from '../contracts.ts';
-import type { OwnWords } from './contracts.ts';
+import type { KeptWords } from './contracts.ts';
 import { plain } from './exact_words.ts';
 import { cut, framed_question, json_answer } from './json_question.ts';
 
@@ -11,7 +11,7 @@ export interface PageOfTheUser {
   readonly title: string;
   readonly text: string;
   /** The newest first. The message is null when nobody kept it. */
-  readonly quoted: readonly { readonly words: string; readonly message: OwnWords | null }[];
+  readonly quoted: readonly { readonly words: string; readonly message: KeptWords | null }[];
 }
 const MAX_QUOTED = 20;
 const MESSAGE_CHARACTERS = 3000;
@@ -27,6 +27,8 @@ const ORDER = `An agent wrote a page about what a User wants, from words of that
 - "unclear": you cannot see what the User means, or the page does not name the thing that a short answer is about.
 
 What the message answers is not the User's view. It only shows what the User talks about. If the words of the User do not agree with each other, the newer ones count.
+
+The line "Panels knows where" is a fact of Panels: the Ticket and its Project, or the Manager, where the User wrote the message. It shows which product, app or area the User talks about. If the page gives this product, app or area its name from there, that is no difference and no reason for "no" or "unclear", also when the User does not say the name. Use nothing else from this line. An agent often writes a title, so a title is never the User's view. A wish, a rule, a reason or a detail that is in the title but not in the words of the User is one that the User did not say, so the answer is "no". The line does not make a short or unclear answer clear.
 
 Answer with JSON only: {"user_means":"one line","page_says":"one line","same":"yes|no|unclear"}`;
 
@@ -88,7 +90,9 @@ async function danger_in(page: PageOfTheUser, ask: Ask): Promise<WhyNotUsed | nu
 
 /** No clear yes is a no. */
 async function means_the_same(page: PageOfTheUser, ask: Ask): Promise<boolean> {
-  const answer = await ask(framed_question(ORDER, words_and_page(page), '{"user_means":'));
+  const answer = await ask(
+    framed_question(ORDER, words_and_page(page, where_said), '{"user_means":'),
+  );
   if (!answer.trim()) throw new Error('The second reader gave no answer');
   try {
     return json_answer(answer).same === 'yes';
@@ -96,12 +100,18 @@ async function means_the_same(page: PageOfTheUser, ask: Ask): Promise<boolean> {
     return false;
   }
 }
-function words_and_page({ title, text, quoted }: PageOfTheUser): string {
+const where_said = (message: KeptWords | null): string[] =>
+  message?.said_in ? [`Panels knows where: ${message.said_in}.`] : [];
+function words_and_page(
+  { title, text, quoted }: PageOfTheUser,
+  facts: (message: KeptWords | null) => string[] = () => [],
+): string {
   const remarks = quoted
     .slice(0, MAX_QUOTED)
     .map(({ words, message }, index) =>
       [
         `### ${index + 1}`,
+        ...facts(message),
         `The words of the User: ${JSON.stringify(words)}`,
         message
           ? `The whole message: ${JSON.stringify(around(plain(message.with_gaps ?? message.text), words))}`
