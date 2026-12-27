@@ -14,6 +14,7 @@
 //      node run.ts remove <home> <page…>              takes pages out that must not stand
 //      node run.ts pages <home> <folder>              writes each page to a file, to check it
 //      node run.ts guidance <home> [type/stage…]
+import { without_secrets } from './secrets.ts';
 import {
   appendFileSync,
   existsSync,
@@ -368,6 +369,15 @@ try {
     const unknown = rest.filter((slug) => !there.has(slug));
     if (unknown.length) throw new Error(`No page ${unknown.join(', ')}.`);
     for (const slug of rest) await learned.remove(slug);
+  } else if (command === 'take-keys-out') {
+    // GBrain writes the page itself, so its own record of the page stays right.
+    const learned = new LearnedPages(memory.front);
+    for (const slug of rest)
+      for (const { content } of await learned.read([slug])) {
+        const { text, found } = without_secrets(content);
+        if (found) await learned.write(slug, text);
+        console.log(found, slug);
+      }
   } else if (command === 'pages') {
     for (const { slug } of await all_pages()) {
       const { text } = await memory.front.use_for_learning('get_page', {
