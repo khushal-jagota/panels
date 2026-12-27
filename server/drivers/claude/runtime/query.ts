@@ -734,6 +734,9 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
     const owned = this.owned_process;
     if (owned !== null) {
       if (!owned.child.stdin.writableEnded) owned.child.stdin.end();
+      // A turn or a background command keeps Claude alive after its input ends. The SDK sends this
+      // only after two seconds.
+      owned.signal('SIGTERM');
       const exited = await observe_promise(
         owned.exited,
         Math.max(

@@ -39,6 +39,8 @@ vi.mock('../../../conversation/backends/cli_compatibility.ts', async (original) 
 vi.mock('../../../worker_supervision/index.ts', () => ({ WorkerSupervisor: { create: vi.fn() } }));
 vi.mock('../../../conversation/worker_scratch.ts', () => ({ WorkerScratch: { create: vi.fn() } }));
 beforeEach(() => {
+  // The invented child has an invented process ID, so no signal may leave this test.
+  vi.spyOn(process, 'kill').mockReturnValue(true);
   vi.mocked(WorkerSupervisor.create).mockImplementation(
     async () => worker_supervision_fixture().supervisor as never,
   );
@@ -372,6 +374,9 @@ it('retains a failed cleanup handle until the same owned child confirms exit', a
   const first = expect(client.disconnect()).rejects.toThrow(
     'Child process termination remains unconfirmed',
   );
+  // Risk: a delete waits two more seconds for an agent with a turn or a background command.
+  await vi.advanceTimersByTimeAsync(0);
+  expect(process.kill).toHaveBeenCalledExactlyOnceWith(-4321, 'SIGTERM');
   await vi.advanceTimersByTimeAsync(15_000);
   await first;
   await expect(client.connect()).rejects.toThrow(
