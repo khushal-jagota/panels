@@ -77,7 +77,7 @@ function conversation_lines(
   until = Number.MAX_SAFE_INTEGER,
 ): TalkLine[] {
   const rows = sql.all<EventRow>(
-    `SELECT kind,payload,created_at FROM conversation_events INDEXED BY conversation_event_kind
+    `SELECT kind,payload,created_at FROM conversation_events
      WHERE conversation_id=? AND kind IN (${LINE_KINDS.map(() => '?').join(',')})
        AND created_at>=? AND created_at<? ORDER BY sequence`,
     [conversation_id, ...LINE_KINDS, from, until],
