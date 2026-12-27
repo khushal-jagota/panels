@@ -1,5 +1,5 @@
-/** Live HTML that a person opened from its place. The file viewer takes the page itself and does not
- *  load it again, so what the person did in it stays. */
+/** Live HTML that a person opened from its place. The page shows over the file viewer and stays
+ *  in its place in the document, so it does not load again and what the person did in it stays. */
 import type { Snippet } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { previewHashHref, targetFromHref, isManagedFile, conversationFileTarget, type LivePageTarget, type ViewerTarget } from "../filePreview";

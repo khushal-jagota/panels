@@ -358,33 +358,46 @@
     enter(slot, open) {
       if (!box) return;
       turn?.first();
-      if (!full && place) kept = place.offsetHeight;
       openInApp = open;
+      if (place?.offsetHeight) kept = place.offsetHeight;
       full = true;
-      move(slot);
+      slotSizes?.disconnect();
+      shownOver = slot;
+      slotSizes = new ResizeObserver(cover);
+      slotSizes.observe(slot);
+      cover();
     },
     leave(slot) {
       // The next viewer can take the page before the one before it lets go.
-      if (!box || box.parentElement !== slot) return;
+      if (shownOver !== slot) return;
+      slotSizes?.disconnect();
+      shownOver = null;
       full = false;
       openInApp = null;
-      if (place && !gone) move(place);
+      box?.removeAttribute("style");
       freeLater();
     },
     refresh() { stop(); run(); },
     get bar() { return bar; },
   };
-  /** Only `moveBefore` keeps the page as it is. Any other move loads it again, and then it gets back
-   *  the answers that were kept. */
-  function move(to: HTMLElement): void {
-    const from = to.firstChild;
-    try { to.moveBefore(box!, from); } catch {
-      to.insertBefore(box!, from);
-      if (placed) opened.refresh();
-    }
+  let shownOver: HTMLElement | null = null;
+  let slotSizes: ResizeObserver | undefined;
+  /** The page stays where it is in the document, because Safari loads a frame again when it moves.
+   *  app.css hides what is around it. */
+  function cover(): void {
+    if (!box || !shownOver) return;
+    Object.assign(box.style, { position: "fixed", left: "0", top: "0" });
+    const to = shownOver.getBoundingClientRect();
+    // An element around the page can be the origin of a fixed position.
+    const from = box.getBoundingClientRect();
+    Object.assign(box.style, { left: `${to.left - from.left}px`, top: `${to.top - from.top}px`, width: `${to.width}px`, height: `${to.height}px` });
   }
-  export const openPage = (event: MouseEvent): void => pressOpensPage(event, opened);
-  onDestroy(() => { forgetPage(opened); if (full) box?.remove(); });
+  export function openPage(event: MouseEvent): void {
+    // A conversation is at rest, without a height, when the viewer shows.
+    if (!full && place) kept = place.offsetHeight;
+    pressOpensPage(event, opened);
+  }
+  onDestroy(() => { forgetPage(opened); slotSizes?.disconnect(); });
 </script>
 
 <svelte:window onmessage={hear} onblur={onBlur} onfocusin={onFocusin} onfocusout={(event) => { left = { from: event.target as HTMLElement, at: performance.now() }; }}

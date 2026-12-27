@@ -65,7 +65,7 @@
   let resolved = $derived(target.kind === "app-preview"
     ? { href: target.href, label: "App preview", kind: "html" }
     : target.kind === "live-page" ? { href: previewHashHref(target), label: target.name, kind: "html" } : resolvePreview(target));
-  /** The page came here from its place in a proposal, on a page or in a chat. */
+  /** The page stands in a proposal, on a page or in a chat, and shows over the viewer. */
   const live = $derived(openPage(target));
   // Without its place, a page that has no file is gone.
   $effect(() => { if (target.kind === "live-page" && !live) untrack(onClose); });
@@ -235,10 +235,10 @@
   }
 
   function livePage(slot: HTMLElement, page: OpenPage) {
-    page.enter(slot, openInApp);
+    $effect(() => { if (revealed) untrack(() => page.enter(slot, openInApp)); });
     return { destroy: () => page.leave(slot) };
   }
-  /** The end of an action comes after its element left the document, and then the page cannot go back as it is. */
+  /** The page goes back when the viewer starts to leave, before the end of its motion. */
   function giveBack(slot: HTMLElement, page: OpenPage) {
     page.leave(slot);
     return { duration: 0 };

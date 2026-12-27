@@ -641,7 +641,7 @@
   });
   $effect(() => () => { reviewSeams.show(null); });
   let wasCovered = false;
-  /** The file viewer has a page of the card itself, which goes back to its place. A new card would lose it. */
+  /** The file viewer shows a page of the card itself. A new card would lose it. */
   let hasPageOfCard = false;
   $effect.pre(() => {
     const isCovered = Boolean(artifact.shown);
@@ -855,7 +855,7 @@
 <div class="review-root" data-review-root bind:this={rootElement} onscrollcapture={cardScrolled}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <section class="review-pages" data-screen="review" inert={Boolean(artifact.shown && artifact.revealed) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
+  <section class="review-pages" data-screen="review" inert={Boolean(artifact.shown && artifact.revealed && !openPage(artifact.shown)) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
       <ResourceState shape="block" layout="fill" loading={!opened} hasData={opened} loadingText="Loading review...">
         {#if opened}
         <ReviewDeck {deck} view={viewKey} final={showFinal}>

@@ -5,13 +5,8 @@ import ManagerFrame from "../src/components/ManagerFrame.svelte";
 import LivePage from "../src/components/proposalCard/LivePage.svelte";
 
 // Risk: the open button of HTML shows it in another place than a link does, or loads it again, so that
-// what the person did in it is lost. Gap: no other test presses that button.
+// what the person did in it is lost. Safari loads a frame again when it moves in the document. Gap: no other test presses that button.
 it("opens HTML in the file viewer as the same page, and gives it back", async () => {
-  // happy-dom has no such move. It takes only elements that are in the document, as a browser does.
-  Element.prototype.moveBefore = function (node: Node, child: Node | null) {
-    if (!this.isConnected || !node.isConnected) throw new DOMException("The page left the document.");
-    this.insertBefore(node, child);
-  };
   vi.spyOn(Animation.prototype, "cancel").mockImplementation(() => {});
   vi.spyOn(Element.prototype, "getAnimations").mockReturnValue([]);
   const text = createRawSnippet(() => ({
@@ -30,20 +25,28 @@ it("opens HTML in the file viewer as the same page, and gives it back", async ()
     }, 3000);
     const press = () => { document.querySelector<HTMLElement>("[data-live-page] .sp-label button")!.click(); flushSync(); };
     const viewer = () => document.querySelector("[data-ticket-artifact]");
+    const home = frame.closest("[data-live-page]");
+    const isShown = () => frame.closest("[data-in-viewer]") !== null;
+    const moves: Node[] = [];
+    const watch = new MutationObserver((records) => moves.push(...records.flatMap(({ removedNodes }) => [...removedNodes])));
+    watch.observe(document.body, { childList: true, subtree: true });
 
     press();
-    expect(viewer()?.contains(frame)).toBe(true);
+    expect([viewer() !== null, isShown()]).toEqual([true, true]);
     expect(viewer()!.querySelector("[data-ticket-artifact-page]")!.textContent).toContain("Ferns");
     expect(document.querySelector("[popover]")).toBeNull();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(viewer()).toBeNull());
-    expect(document.querySelector("[data-live-page] iframe")).toBe(frame);
+    expect(isShown()).toBe(false);
 
     press();
-    expect(viewer()?.contains(frame)).toBe(true);
+    expect([viewer() !== null, isShown()]).toEqual([true, true]);
     document.querySelector<HTMLElement>("[data-ticket-artifact-close]")!.click();
     await vi.waitFor(() => expect(viewer()).toBeNull());
-    expect(document.querySelector("[data-live-page] iframe")).toBe(frame);
+    expect(isShown()).toBe(false);
+    expect(home!.contains(frame)).toBe(true);
+    expect(moves.some((node) => node.contains(frame))).toBe(false);
+    watch.disconnect();
   } finally {
     await unmount(screen);
   }

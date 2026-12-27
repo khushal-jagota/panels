@@ -2039,6 +2039,11 @@ select {
   opacity: 0;
   pointer-events: none;
 }
+/* A live page that the viewer shows stays in its place (SealedFrame.svelte), so what holds it lies
+ * over the viewer and shows nothing but that page. */
+:is(.manager-doc, .ticket-doc, .review-pages):has([data-in-viewer]) { z-index: 2; visibility: hidden; }
+[data-in-viewer] { visibility: visible; }
+[data-conversation-dock-state="opened"] .conversation-reader [data-in-viewer] { visibility: hidden; }
 /* The fade (artifactViewer.svelte.ts, fadeViewer): the picture of the screen before and the
  * screen after are each one image, and the script fades the one that moves. The page under
  * the fade takes the reader's presses, so Close can turn the fade around. */
