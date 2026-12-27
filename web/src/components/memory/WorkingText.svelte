@@ -76,7 +76,7 @@
     {#snippet use()}<Button variant="primary" disabled={busy} onclick={() => void change({ use: read })}>Use it</Button>{/snippet}
     <LearnedText note={waitingNote} text={read.text} questions={[]} action={present?.locked ? undefined : use} />
   {/if}
-  {#if failure}<p class="working-error" role="alert">{failure}</p>{/if}
+  {#if failure}<div class="working-error" role="alert">{failure}</div>{/if}
   <div class="settings-actions"><Button variant="primary" onclick={() => void sheet.close()}>Done</Button></div>
 </SettingsSheet>
 
