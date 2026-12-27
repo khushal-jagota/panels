@@ -581,6 +581,8 @@ show a positive estimated cost when known. Details shows the model, account and 
 Edit changes the time in the saved time zone, the date of a one-time run, or the interval
 between checks. A time edit leaves the switch alone.
 Script switches use `/api/watches/:script/switch` so they work on older homes too.
+A home that omits `timing` cannot save a script time. Hide Edit there and keep the
+switch and Delete. A null `timing` means the interval is editable.
 Other changes use `/api/schedules/edit/control`. Chart changes include the displayed revision.
 
 Machines shows each machine of the home with its work, its update and a refused connection.
