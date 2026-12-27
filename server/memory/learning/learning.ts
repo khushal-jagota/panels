@@ -5,6 +5,7 @@ import { AgentAnswerRefused } from '../../drivers/core/question.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { apply } from '../../tickets/core/apply.ts';
+import { clean_record } from '../secrets.ts';
 import { read_worker_type_learning } from '../../worker_settings/service.ts';
 import { find_definition, read_definitions } from '../../worker_types/store.ts';
 import { read_stage_learning } from '../../worker_types/versions.ts';
@@ -365,7 +366,7 @@ export class Learning {
       const after = versions.find(({ version }) => version === Number(work.moment));
       const before = versions.find(({ version }) => version === Number(work.moment) - 1);
       return before && after?.saved_by === 'owner' && after.went_back_to === undefined
-        ? { definition, stage, before, after }
+        ? clean_record({ definition, stage, before, after })
         : null;
     });
     const lines = (text: StageGuidanceText) => guidance_lines(text);

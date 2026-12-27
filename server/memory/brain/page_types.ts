@@ -56,6 +56,7 @@ export function write_page_types_and_file_store(folder: MemoryFolder): void {
       {
         ...config,
         schema_pack: PACK_NAME,
+        secrets: { ...(config.secrets as object), on_write: 'redact' },
         storage: { backend: 'local', bucket: 'files', localPath: folder.files },
       },
       null,

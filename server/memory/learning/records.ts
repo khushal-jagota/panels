@@ -1,6 +1,7 @@
 /** Reads finished work from the records of Panels. A model has no part in who said what. */
 import { actor_name } from '../../agent_identity/data.ts';
 import { is_record } from '../../core/records.ts';
+import { clean_record, clean_text } from '../secrets.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { conversation_event_payload_from_canonical_json } from '../../conversation/record/codec.ts';
 import {
@@ -93,20 +94,20 @@ function conversation_lines(
         // A step text repeats a decision, and the record of the decision has it.
         if (event.system_generated) return [];
         const by = speaker(event.sender);
-        const text = content_text(event.content);
+        const text = clean_text(content_text(event.content));
         if (by === 'system') return [];
         return by === 'user'
           ? [{ at, by, text }]
           : [{ at, by: by === own ? 'another' : by, text, about: `message to ${OWN_NAMES[own]}` }];
       }
       case 'agent_message':
-        return [{ at, by: own, text: content_text(event.content) }];
+        return [{ at, by: own, text: clean_text(content_text(event.content)) }];
       case 'message_to_owner':
         return [
           {
             at,
             by: own,
-            text: content_text(event.content),
+            text: clean_text(content_text(event.content)),
             about: 'message to the User',
             to_user: true,
           },
@@ -116,13 +117,19 @@ function conversation_lines(
           {
             at,
             by: own,
-            text: content_text(event.content),
+            text: clean_text(content_text(event.content)),
             about: `message to ${reviewerLabel(event.recipient)}`,
           },
         ];
       case 'user_input_requested':
         return event.questions.map(({ question_id, question }) => {
-          const line = { at, by: own, text: question, about: QUESTION, to_user: true } as const;
+          const line = {
+            at,
+            by: own,
+            text: clean_text(question),
+            about: QUESTION,
+            to_user: true,
+          } as const;
           questions.set(question_id, line);
           return line;
         });
@@ -130,7 +137,7 @@ function conversation_lines(
         return event.answers.map(({ question_id, answers }) => ({
           at,
           by: event.answered_by ? speaker(event.answered_by) : 'unknown',
-          text: answers.join('\n'),
+          text: clean_text(answers.join('\n')),
           about: `answer to: ${questions.get(question_id)?.text ?? 'a question'}`,
           question: questions.get(question_id),
         }));
@@ -230,7 +237,7 @@ function troubles(sql: ReadSql, conversation_id: string): string[] {
     failed: number;
     seconds: number;
   }>(
-    `SELECT json_extract(s.payload,'$.title') AS title, substr(json_extract(f.payload,'$.detail'),1,?) AS detail,
+    `SELECT json_extract(s.payload,'$.title') AS title, json_extract(f.payload,'$.detail') AS detail,
        json_extract(f.payload,'$.tool_call_status')='failed' AS failed, f.created_at-s.created_at AS seconds
      FROM conversation_events f JOIN conversation_events s ON s.conversation_id=f.conversation_id
        AND s.kind='tool_call_started'
@@ -238,12 +245,14 @@ function troubles(sql: ReadSql, conversation_id: string): string[] {
      WHERE f.conversation_id=? AND f.kind='tool_call_finished'
        AND (json_extract(f.payload,'$.tool_call_status')='failed' OR f.created_at-s.created_at>?)
      ORDER BY f.sequence LIMIT ?`,
-    [TROUBLE_TEXT, conversation_id, LONG_WAIT_SECONDS, TROUBLE_LIMIT],
+    [conversation_id, LONG_WAIT_SECONDS, TROUBLE_LIMIT],
   );
   return steps.map(({ title, detail, failed, seconds }) => {
-    const step = (title ?? 'a step').slice(0, TROUBLE_TEXT);
+    const step = clean_text(title ?? 'a step').slice(0, TROUBLE_TEXT);
     const wait = seconds > LONG_WAIT_SECONDS ? `, ${Math.round(seconds / 60)} minutes` : '';
-    return failed ? `failed (${step}${wait}): ${detail ?? ''}` : `took long (${step}${wait})`;
+    return failed
+      ? `failed (${step}${wait}): ${clean_text(detail ?? '').slice(0, TROUBLE_TEXT)}`
+      : `took long (${step}${wait})`;
   });
 }
 
@@ -290,9 +299,11 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
      WHERE t.ticket_id=? ORDER BY c.created_at`,
     [ticket_id],
   );
-  const stages = workflow.stages
-    .filter((stage) => !stage.is_terminal)
-    .map((stage) => work_stage(stage, worker_type !== null));
+  const stages = clean_record(
+    workflow.stages
+      .filter((stage) => !stage.is_terminal)
+      .map((stage) => work_stage(stage, worker_type !== null)),
+  );
   const steps = sql.all<{ stage: string; opened_at: number }>(
     'SELECT stage,opened_at FROM ticket_step_attempts WHERE ticket_id=? ORDER BY opened_at',
     [ticket_id],
@@ -302,15 +313,15 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     return stages.find((stage) => stage.id === id) ?? null;
   };
   const lines: TalkLine[] = [
-    ...filed_lines(sql, ticket),
+    ...clean_record(filed_lines(sql, ticket)),
     ...conversations.flatMap(({ conversation_id }) =>
       conversation_lines(sql, conversation_id, 'worker'),
     ),
-    ...decision_lines(sql, ticket),
+    ...clean_record(decision_lines(sql, ticket)),
   ].sort((a, b) => a.at - b.at);
   const proposals = workflow.stages.flatMap(({ gating_field: field, label }) => {
     const text = field === null ? undefined : field_values[field];
-    return text ? [{ field: field!, label, text }] : [];
+    return text ? [clean_record({ field: field!, label, text })] : [];
   });
   const row = sql.get<{ done_at: number | null; machine: string | null }>(
     `SELECT t.done_at,m.name AS machine FROM tickets t
@@ -331,10 +342,10 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
   return {
     subject: 'ticket',
     id: ticket_id,
-    title: ticket.title,
+    title: clean_text(ticket.title),
     date: local_time(new Date(last_said * 1000), time_zone).date,
     worker_type,
-    brief: brief ? { text: brief.text, by: brief_writer(sql, ticket) } : null,
+    brief: brief ? { text: brief.text, by: clean_text(brief_writer(sql, ticket)) } : null,
     stages,
     proposals,
     said,
@@ -347,7 +358,7 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
       ...(blockers.length
         ? [`It waited for: ${blockers.map(({ title }) => title).join(', ')}.`]
         : ['It was not blocked by another Ticket.']),
-    ],
+    ].map(clean_text),
     troubles: conversations.flatMap(({ conversation_id }) => troubles(sql, conversation_id)),
   };
 }
@@ -358,7 +369,7 @@ export function said_in_work(
 ): Pick<KeptWords, 'said_in' | 'brief'> {
   if (kind === 'day')
     return {
-      said_in: `in a talk with ${JSON.stringify(actor_name(sql, supervisor(subject_id)))}`,
+      said_in: `in a talk with ${JSON.stringify(clean_text(actor_name(sql, supervisor(subject_id))))}`,
       brief: null,
     };
   if (kind !== 'ticket') return { said_in: null, brief: null };
@@ -368,12 +379,13 @@ export function said_in_work(
     [subject_id],
   );
   if (!names) return { said_in: null, brief: null };
-  const project = names.project === null ? '' : ` of the Project ${JSON.stringify(names.project)}`;
+  const project =
+    names.project === null ? '' : ` of the Project ${JSON.stringify(clean_text(names.project))}`;
   const ticket = read_ticket(sql, subject_id);
   const field = brief_field(ticket);
   return {
-    said_in: `in the Ticket ${JSON.stringify(names.title)}${project}`,
-    brief: (field && ticket.field_values[field]) || null,
+    said_in: `in the Ticket ${JSON.stringify(clean_text(names.title))}${project}`,
+    brief: clean_text((field && ticket.field_values[field]) || '') || null,
   };
 }
 const supervisor = (id: string) =>
@@ -471,7 +483,7 @@ export function read_day_work(
     )
     .sort((a, b) => a.at - b.at);
   const is_today = ({ at }: { readonly at: number }) => at >= from;
-  const name = actor_name(sql, supervisor(manager_id));
+  const name = clean_text(actor_name(sql, supervisor(manager_id)));
   const launch = sql.get<{ model: string; backend: string }>(
     'SELECT manager_model AS model,manager_backend AS backend FROM managers WHERE id=?',
     [manager_id],
