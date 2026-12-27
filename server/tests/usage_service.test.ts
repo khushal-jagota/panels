@@ -230,7 +230,7 @@ afterEach(() => {
 });
 
 // A caller that leaves must not take the shared scan with it.
-test('identical readers share one scan and shutdown drains it after a caller leaves', async () => {
+test('identical readers share one scan, two windows share each file, and shutdown drains a scan after its caller leaves', async () => {
   const paths = fixture();
   const entered = new Deferred<void>();
   const release = new Deferred<void>();
@@ -271,6 +271,22 @@ test('identical readers share one scan and shutdown drains it after a caller lea
     await drain;
     expect(summary.buckets[0]?.totals.outputTokens).toBe(5);
     expect(drained).toBe(true);
+
+    // Two windows that are read together must not each read every transcript.
+    const { readTranscriptRecords } = await vi.importActual<
+      typeof import('../conversation/usage/usageTranscriptReader.ts')
+    >('../conversation/usage/usageTranscriptReader.ts');
+    service.fileCache.clear();
+    let reads = 0;
+    hooks.parse = async (path) => {
+      reads++;
+      await setImmediate();
+      return readTranscriptRecords(path, claudeParser);
+    };
+    const month = { ...window, sinceDay: '2026-07-03' as UsageSummaryInput['sinceDay'] };
+    const pair = await Promise.all([service.readSummary(window), service.readSummary(month)]);
+    expect(pair.map(({ buckets }) => buckets[0]?.totals.outputTokens)).toEqual([5, 5]);
+    expect(reads).toBe(1);
   } finally {
     release.resolve();
     await Promise.allSettled([first, second]);
@@ -382,28 +398,6 @@ test('different scan keys share cache loading and serialize mutations with persi
     await Promise.allSettled([first, ...(second ? [second] : [])]);
     await service.finish_operations();
   }
-});
-
-// Risk: two periods opened together each read every transcript, which doubles the longest read.
-test('two windows that scan together read each file once', async () => {
-  const paths = fixture();
-  const service = new UsageService(paths.state, [directory('claude', paths.transcripts)], {
-    now: () => now,
-    ratesFetcher: () => rates,
-  });
-  const actual = await vi.importActual<
-    typeof import('../conversation/usage/usageTranscriptReader.ts')
-  >('../conversation/usage/usageTranscriptReader.ts');
-  let reads = 0;
-  hooks.parse = async (path) => {
-    reads++;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    return actual.readTranscriptRecords(path, claudeParser);
-  };
-  const month = { ...window, sinceDay: '2026-07-03' as UsageSummaryInput['sinceDay'] };
-  const summaries = await Promise.all([service.readSummary(window), service.readSummary(month)]);
-  expect(summaries.map(({ buckets }) => buckets[0]?.totals.outputTokens)).toEqual([5, 5]);
-  expect(reads).toBe(1);
 });
 
 test('the service bounds an injected fetcher and releases retained work after timeout', async () => {
