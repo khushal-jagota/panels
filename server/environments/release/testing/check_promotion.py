@@ -160,13 +160,17 @@ def record(results):
 
 def main():
     repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
-    ref = ".github/workflows/publish-typescript-release.yml"
     pull = next((p for p in read_api(repo, f"commits/{sha}/pulls?per_page=100")
                  if p["merged_at"] and p["base"]["ref"] == "main" and
                  p["merge_commit_sha"] == sha and p["base"]["repo"]["full_name"] == repo
                  and p["head"]["repo"]["full_name"] == repo), None)
     if not pull:
         raise ValueError("The main commit must have entered through a merged release PR")
+    return qualified(repo, pull, read_api(repo, f"git/commits/{sha}")["tree"]["sha"])
+
+
+def qualified(repo, pull, tree):
+    ref = ".github/workflows/publish-typescript-release.yml"
     head = pull["head"]["sha"]
     runs = read_api(repo, f"actions/workflows/publish-typescript-release.yml/runs?event=pull_request&head_sha={head}&per_page=100")
     run = next((r for r in runs["workflow_runs"] if r["path"] == ref
@@ -185,14 +189,47 @@ def main():
     candidate = proof.get("source_sha", "")
     if not re.fullmatch("[0-9a-f]{40}", candidate):
         raise ValueError("Missing qualified commit")
-    tree = read_api(repo, f"git/commits/{sha}")["tree"]["sha"]
     candidate_tree = read_api(repo, f"git/commits/{candidate}")["tree"]["sha"]
     expected = {"tree": tree, "source_sha": candidate, "pr": pull["number"], "head": head,
-                "run": str(run["id"]), "attempt": str(attempt), **packages(artifacts, selection(pull["body"]), proof.get("artifacts", {}))}
+                "run": str(run["id"]), "attempt": str(attempt),
+                **packages(artifacts, selection(pull["body"]), proof.get("artifacts", {}))}
     expected["attempts"] = job_attempts(expected, proof.get("attempts", {}), attempt)
     if candidate_tree != tree or proof != expected:
         raise ValueError("The qualified tree, release checks or package evidence changed")
     return {**proof, "branch": pull["head"]["ref"]}
+
+
+def candidate(repo, number, pin):
+    if not re.fullmatch("[0-9a-f]{40}", pin):
+        raise ValueError("Use the full commit selected for release")
+    pull = read_api(repo, f"pulls/{number}")
+    if (pull["state"] != "open" or pull["base"]["ref"] != "main" or not pull["merge_commit_sha"]
+            or pull["head"]["repo"]["full_name"] != repo):
+        raise ValueError("A release pull request with a current test merge is required")
+    tree = subprocess.check_output(["git", "rev-parse", "--verify", pin + "^{tree}"], text=True).strip()
+    head, merge = pull["head"]["sha"], pull["merge_commit_sha"]
+    tested = read_api(repo, f"git/commits/{merge}")
+    if (read_api(repo, f"git/commits/{head}")["tree"]["sha"] != tree or tested["tree"]["sha"] != tree
+            or [parent["sha"] for parent in tested["parents"]] != [pull["base"]["sha"], head]):
+        raise ValueError("The pull request head or test merge differs from the selected tree")
+    return pull, {"pin": pin, "pr": number, "head": head, "source_sha": merge, "tree": tree,
+                  "checks": selection(pull["body"])}
+
+
+def review(repo, saved):
+    pull, current = candidate(repo, saved["pr"], saved["pin"])
+    if any(saved[key] != value for key, value in current.items()):
+        raise ValueError("The release candidate changed")
+    proof = qualified(repo, pull, current["tree"])
+    if proof["source_sha"] != current["source_sha"]:
+        raise ValueError("The test merge changed since qualification")
+    return {**proof, "pin": saved["pin"]}
+
+
+def verify(repo, approved):
+    if review(repo, approved) != approved:
+        raise ValueError("The approved qualification changed")
+    return approved["head"]
 
 
 if __name__ == "__main__":
@@ -201,6 +238,14 @@ if __name__ == "__main__":
             print("checks=" + json.dumps(event_checks()), file=output)
     elif sys.argv[1:] == ["gate"]:
         print(json.dumps(record(json.loads(os.environ["RESULTS"]))))
+    elif sys.argv[1:2] in (["pin"], ["ready"], ["verify"]):
+        repo = subprocess.check_output(["gh", "repo", "view", "--json", "nameWithOwner",
+                                        "--jq", ".nameWithOwner"], text=True).strip()
+        if sys.argv[1] == "pin":
+            print(json.dumps(candidate(repo, int(sys.argv[2]), sys.argv[3])[1], indent=2))
+        else:
+            saved = json.loads(Path(sys.argv[2]).read_text())
+            print(verify(repo, saved) if sys.argv[1] == "verify" else json.dumps(review(repo, saved), indent=2))
     else:
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("qualified=" + json.dumps(main(), separators=(",", ":")), file=output)

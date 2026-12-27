@@ -4,7 +4,7 @@ A release is built and checked once as sealed packages for Linux and Apple Silic
 
 ## Publication
 
-A release pull request into `main` builds and checks the packages. The release Ticket [selects extra checks](../scripts/release-prep/README.md#choose-checks-for-the-release-pull-request) from the risks since the last release, and the pull request states that choice even when none apply. A change to installs, updates, packages or stored data selects the installed upgrade on each affected platform. A failed or skipped selection blocks publication.
+A release pull request into `main` builds and checks the packages. The [check list](../scripts/release-prep/README.md#choose-checks-for-the-release-pull-request) starts with suggestions from the files changed since the last release. Review and correct them before opening the pull request. The final selection is explicit even when no extra checks apply. A change to installs, updates, packages or stored data selects the installed upgrade on each affected platform. A failed or skipped selection blocks publication.
 
 ```text
 staging PR → server and web suites
@@ -18,6 +18,8 @@ During a burst of staging merges, each workflow finishes its active run and keep
 A retry keeps the successful jobs in the same run. Each package check records the IDs and SHA-256 hashes of the ZIPs it read. The final receipt matches them to successful builds and records the attempt for each job. A replacement package needs fresh results from its consumers. The [retry procedure](../scripts/release-prep/README.md#retry-an-interrupted-release-check) keeps the two platforms independent.
 
 The daily upgrade test reads [pinned release history](../server/environments/updates/installer/testing/release_history.txt). A new release cannot change that input for open pull requests. Staging pushes and scheduled server checks include the latest releases. Before publication, current staging must upgrade homes from the released formats and the proposed one. If staging moves during qualification, repeat the upgrade check.
+
+Before merge, [release prep](../scripts/release-prep/README.md#check-the-selected-release) compares the selected tree with the pull request and test merge. The same receipt check runs before approval, immediately before merge and on main. The publisher verifies the uploaded package and evidence hashes while the release is still a draft.
 
 The publisher also checks the committed [iOS review](ios-compatibility.md). GitHub Releases keeps the archives, manifest and evidence permanently. The desktop release stays GitHub's latest release. Machine compatibility checks use [retained baseline archives](../ops/machine-release-baselines.md).
 
