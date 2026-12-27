@@ -121,20 +121,35 @@ export function shipped_programs(
     },
   };
 }
-/** An update calls it before the old app stops, so that the memory has programs after it. */
+/** The file that the app in this folder needs and that is not here. Without it, the update waits. */
+export function missing_programs_of_update(
+  folder: MemoryFolder,
+  app: string,
+): PublicPrograms | null {
+  const file = public_programs_of_app(app);
+  const present = public_programs_of_app(applicationRootFromEnvironment());
+  // The update changes nothing then, also when the memory waits for a person after a damaged file.
+  if (file === null || file.sha256 === present?.sha256) return null;
+  const name = `${gbrain_version_of_app(app)}-${file.sha256.slice(0, 12)}`;
+  return existsSync(join(folder.programs, name)) || has_packed(folder, file) ? null : file;
+}
 export async function get_programs_of_update(
   folder: MemoryFolder,
   app: string,
   signal: AbortSignal,
 ): Promise<void> {
-  const file = public_programs_of_app(app);
-  const present = public_programs_of_app(applicationRootFromEnvironment());
-  // The update changes nothing then, also when the memory waits for a person after a damaged file.
-  if (file === null || file.sha256 === present?.sha256) return;
-  const name = `${gbrain_version_of_app(app)}-${file.sha256.slice(0, 12)}`;
-  if (existsSync(join(folder.programs, name))) return;
+  const file = missing_programs_of_update(folder, app);
+  if (file === null) return;
   await check_disk(folder, file);
   await get_packed(folder, file, signal);
+}
+/** Before the old app stops. It downloads nothing. */
+export async function check_programs_of_update(folder: MemoryFolder, app: string): Promise<void> {
+  if (missing_programs_of_update(folder, app) !== null)
+    throw new ProgramsDidNotCome('The programs for the update are not here');
+  const file = public_programs_of_app(app);
+  if (file !== null && has_packed(folder, file))
+    await require_checksum(packed_path(folder, file), file);
 }
 /**
  * The programs with which the memory runs, for the backup. It is another process, and during an
