@@ -47,6 +47,8 @@ export interface DriverManifest {
    * also start this program from its shell.
    */
   readonly conversation_environment?: Readonly<Record<string, string>>;
+  /** The first argument of the background service of this program, and others that only it has. */
+  readonly shared_service_arguments?: readonly string[];
   /** Variables with these prefixes are the driver's own and never stored per environment. */
   readonly reserved_environment_prefixes?: readonly string[];
   /** The oldest CLI that has a native feature Panels consumes. No floor: no check. */

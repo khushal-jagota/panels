@@ -32,6 +32,7 @@ import {
   EXECUTOR_ROOT_ENV,
   EXECUTOR_CHILD_ID_ENV,
   EXECUTOR_CAPABILITY_ENV,
+  EXECUTOR_PROCESS_ENV,
   NATIVE_SKILLS_DIR_ENV,
 } from '../configuration.ts';
 import type { ExecutorPaths } from '../configuration.ts';
@@ -50,6 +51,7 @@ const removed_environment = [
   EXECUTOR_ROOT_ENV,
   EXECUTOR_CHILD_ID_ENV,
   EXECUTOR_CAPABILITY_ENV,
+  EXECUTOR_PROCESS_ENV,
   'PLAN_TICKET_ARTIFACTS_DIR',
   NATIVE_SKILLS_DIR_ENV,
   'XCODE_XCCONFIG_FILE',
@@ -310,6 +312,7 @@ export async function localize_start(
   }
   identity.set(EXECUTOR_CHILD_ID_ENV, reference.child_id);
   identity.set(EXECUTOR_CAPABILITY_ENV, capability);
+  identity.set(EXECUTOR_PROCESS_ENV, String(process.pid));
   identity.set(EXECUTOR_ROOT_ENV, options.paths.root);
   if (folder.ticket_artifacts !== null)
     identity.set('PLAN_TICKET_ARTIFACTS_DIR', folder.ticket_artifacts);
