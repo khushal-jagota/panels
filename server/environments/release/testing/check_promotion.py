@@ -82,6 +82,17 @@ def read_api(repository, path, *, binary=False):
     return data if binary else json.loads(data)
 
 
+def run_artifacts(repo, run):
+    artifacts = []
+    page = 1
+    while True:
+        batch = read_api(repo, f"actions/runs/{run}/artifacts?per_page=100&page={page}")["artifacts"]
+        artifacts.extend(batch)
+        if len(batch) < 100:
+            return artifacts
+        page += 1
+
+
 def artifact(artifacts, name):
     matches = [a for a in artifacts if a["name"] == name and not a["expired"]]
     if len(matches) != 1:
@@ -89,12 +100,15 @@ def artifact(artifacts, name):
     return matches[0]
 
 
-def packages(artifacts, checks):
+def packages(artifacts, checks, ids):
     names = (ARTIFACTS | COMPATIBILITY) if "machine-compatibility" in checks else ARTIFACTS
-    selected = {key: artifact(artifacts, name) for key, name in names.items()}
+    selected = {key: artifact([a for a in artifacts if str(a["id"]) == str(ids.get(key))], name)
+                for key, name in names.items()}
     if not all(re.fullmatch(r"sha256:[0-9a-f]{64}", item.get("digest") or "") for item in selected.values()):
         raise ValueError("Missing package digest")
-    return {"checks": checks, "inputs": {job: INPUTS[job] for job in sorted(jobs(checks)) if job in INPUTS},
+    return {"checks": checks,
+            "inputs": {job: [selected[key]["id"] for key in INPUTS[job]]
+                       for job in sorted(jobs(checks)) if job in INPUTS},
             "artifacts": {k: a["id"] for k, a in selected.items()},
             "digests": {k: a["digest"] for k, a in selected.items()}}
 
@@ -105,30 +119,29 @@ def job_attempts(packages, attempts, final):
         value = attempts.get(job, "")
         if not re.fullmatch("[1-9][0-9]*", value) or int(value) > int(final):
             raise ValueError(f"Invalid attempt for {job}")
-    for job, keys in packages["inputs"].items():
-        if any(int(attempts[PRODUCERS[key][0]]) > int(attempts[job]) for key in keys):
+    for job in packages["inputs"]:
+        if any(int(attempts[PRODUCERS[key][0]]) > int(attempts[job]) for key in INPUTS[job]):
             raise ValueError(f"Retry {job} with the current packages")
     return attempts
 
 
-def bind_checks(packages, results, attempt):
+def bind_checks(artifacts, checks, results, attempt):
     """Match the ZIPs read by each check to the immutable outputs of the successful builds."""
-    ids = packages["artifacts"]
+    ids = {key: results[job]["outputs"].get(field) for key, (job, field) in PRODUCERS.items()
+           if results[job]["result"] == "success"}
+    proof = packages(artifacts, checks, ids)
     attempts = {job: item["outputs"]["attempt"] for job, item in results.items()
                 if item["result"] == "success" and "attempt" in item.get("outputs", {})}
-    for key, artifact_id in ids.items():
-        job, field = PRODUCERS[key]
-        if results[job]["outputs"].get(field) != str(artifact_id):
-            raise ValueError(f"Artifact differs from the successful {job} build")
-    for job, keys in packages["inputs"].items():
+    for job in proof["inputs"]:
         if job == "mac-signature":
             # A step of the Mac build tests the runtime before it leaves the runner.
             attempts[job] = attempts["mac"]
             continue
-        expected = {str(ids[key]): packages["digests"][key] for key in keys}
+        expected = {ids[key]: proof["digests"][key] for key in INPUTS[job]}
         if json.loads(results[job]["outputs"].get("tested", "null")) != expected:
             raise ValueError(f"Retry {job} with the current packages")
-    return job_attempts(packages, attempts, attempt)
+    proof["attempts"] = job_attempts(proof, attempts, attempt)
+    return proof
 
 
 def record(results):
@@ -136,9 +149,7 @@ def record(results):
     gate(checks, results)
     repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
     run, attempt = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
-    artifacts = read_api(repo, f"actions/runs/{run}/artifacts?per_page=100")["artifacts"]
-    proof = packages(artifacts, checks)
-    proof["attempts"] = bind_checks(proof, results, attempt)
+    proof = bind_checks(run_artifacts(repo, run), checks, results, attempt)
     proof.update(source_sha=sha, run=run, attempt=attempt)
     if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
@@ -166,7 +177,7 @@ def main():
     if not run or run["conclusion"] != "success":
         raise ValueError("The latest main PR qualification did not succeed")
     attempt = run["run_attempt"]
-    artifacts = read_api(repo, f"actions/runs/{run['id']}/artifacts?per_page=100")["artifacts"]
+    artifacts = run_artifacts(repo, run["id"])
 
     receipt = artifact(artifacts, f"qualified-merge-tree-{attempt}")["id"]
     with zipfile.ZipFile(io.BytesIO(read_api(repo, f"actions/artifacts/{receipt}/zip", binary=True))) as archive:
@@ -177,7 +188,7 @@ def main():
     tree = read_api(repo, f"git/commits/{sha}")["tree"]["sha"]
     candidate_tree = read_api(repo, f"git/commits/{candidate}")["tree"]["sha"]
     expected = {"tree": tree, "source_sha": candidate, "pr": pull["number"], "head": head,
-                "run": str(run["id"]), "attempt": str(attempt), **packages(artifacts, selection(pull["body"]))}
+                "run": str(run["id"]), "attempt": str(attempt), **packages(artifacts, selection(pull["body"]), proof.get("artifacts", {}))}
     expected["attempts"] = job_attempts(expected, proof.get("attempts", {}), attempt)
     if candidate_tree != tree or proof != expected:
         raise ValueError("The qualified tree, release checks or package evidence changed")

@@ -50,34 +50,34 @@ class PromotionTest(unittest.TestCase):
                     check_promotion.gate(both, {**green, half: {"result": status}})
 
         # A failed Mac first install can retry against attempt one's packages.
-        packages = {"checks": ["first-install"], "inputs": {
-            "first-install-mac": ["mac-home", "mac-home-build", "mac"],
-            "first-install-linux": ["app", "build", "linux-executor"]},
-            "artifacts": {"app": 1, "build": 2, "linux-executor": 3, "mac": 4, "mac-home": 5, "mac-home-build": 6},
-            "digests": {key: key + "-hash" for key in check_promotion.ARTIFACTS}}
+        artifacts = [{"id": i, "name": check_promotion.ARTIFACTS[key], "expired": False,
+                      "digest": "sha256:" + f"{i:064x}"} for i, key in enumerate(
+                          ["app", "build", "linux-executor", "mac", "mac-home", "mac-home-build"], 1)]
+        artifacts.append({**artifacts[4], "id": 7})
         results["linux"]["outputs"].update(artifact_id="1", build_artifact_id="2", attempt="1")
         results["linux-executor"]["outputs"].update(artifact_id="3", attempt="1")
         mac = results["mac"]["outputs"]
         mac.update(artifact_id="4", mac_home_artifact_id="5", mac_home_build_artifact_id="6",
                    attempt="1", signature_result="skipped")
         results["linux-upgrade"]["result"] = "skipped"
-        for job, keys in packages["inputs"].items():
-            tested = {str(packages["artifacts"][key]): packages["digests"][key] for key in keys}
+        for job, files in [("first-install-linux", artifacts[:3]), ("first-install-mac", artifacts[3:6])]:
+            tested = {str(a["id"]): a["digest"] for a in files}
             results[job] = {"result": "success", "outputs": {
                 "tested": json.dumps(tested), "attempt": "2" if job.endswith("mac") else "1"}}
         check_promotion.gate(["first-install"], results)
-        attempts = check_promotion.bind_checks(packages, results, "2")
+        proof = check_promotion.bind_checks(artifacts, ["first-install"], results, "2")
+        self.assertEqual(proof["inputs"]["first-install-mac"], [5, 6, 4])
+        attempts = proof["attempts"]
         self.assertEqual((attempts["mac"], attempts["first-install-mac"]), ("1", "2"))
         for change in [{"attempt": "3"}, {"mac_home_artifact_id": "7"}]:
             with patch.dict(mac, change), self.assertRaises(ValueError):
-                check_promotion.bind_checks(packages, results, "2")
+                check_promotion.bind_checks(artifacts, ["first-install"], results, "2")
         # A replacement with a valid new ID still lacks a matching first install.
         mac.update(mac_home_artifact_id="7", attempt="3")
-        packages["artifacts"]["mac-home"] = 7
         with self.assertRaises(ValueError):
-            check_promotion.bind_checks(packages, results, "3")
+            check_promotion.bind_checks(artifacts, ["first-install"], results, "3")
         with patch.dict(results["first-install-mac"]["outputs"], attempt="3"), self.assertRaises(ValueError):
-            check_promotion.bind_checks(packages, results, "3")
+            check_promotion.bind_checks(artifacts, ["first-install"], results, "3")
 
     def prove(self, conclusion="success", tree="tree", attempt=2, expired=False, number=9,
               candidate_tree="tree", missing_package=False, replace_app=False, changed_digest=False,
@@ -98,7 +98,7 @@ class PromotionTest(unittest.TestCase):
         inputs = {}
         if checks == "machine-compatibility":
             attempts.update({"machine-compatibility-linux": "1", "machine-compatibility-darwin": "2"})
-            inputs = {"machine-compatibility-linux": ["linux-executor"], "machine-compatibility-darwin": ["mac"]}
+            inputs = {"machine-compatibility-linux": [23], "machine-compatibility-darwin": [22]}
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as output:
             output.writestr("qualified.json", json.dumps({
@@ -107,12 +107,13 @@ class PromotionTest(unittest.TestCase):
                 "attempts": attempts, "inputs": inputs,
                 "artifacts": {k: a["id"] for k, a in zip(names, artifacts)},
                 "digests": {k: a["digest"] for k, a in zip(names, artifacts)}}))
+        artifacts.append({**artifacts[0], "id": 80})
         if replace_app:
             artifacts[0]["id"] = 99
         if changed_digest:
             artifacts[0]["digest"] = "sha256:" + "f"*64
         if missing_history:
-            artifacts.pop()
+            artifacts.pop(-2)
         results = [
             [pull], {"workflow_runs": [run, {**run, "id": 50, "conclusion": "success"}]},
             {"artifacts": [{"name": "qualified-merge-tree-2", "id": 12, "expired": expired}] + artifacts},

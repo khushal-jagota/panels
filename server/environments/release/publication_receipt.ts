@@ -166,7 +166,7 @@ export async function write_publication_receipt(
     branch: string;
     checks: string[];
     attempts: Record<string, string>;
-    inputs: Record<string, string[]>;
+    inputs: Record<string, number[]>;
   },
   execution: ReleaseExecution,
   github_token: string,
