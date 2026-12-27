@@ -449,6 +449,8 @@
       if (threadElement) place(threadElement);
     }
     if (threadElement) controller.startGesture(direction, threadElement.scrollTop);
+    if (direction !== 'down') reader?.readOn('older');
+    if (direction !== 'up') reader?.readOn('newer');
   }
   // Each line ends on the first frame at or after its due time. A following line starts at the
   // due time, or every late frame adds up.

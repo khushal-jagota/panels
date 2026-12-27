@@ -32,6 +32,8 @@ import type { MachineSignIns } from '../../agent_sign_ins/machine/index.ts';
 import type { BackendLaunchGuard, LaunchLease } from './runner/backend_launch_guard.ts';
 import { create_login_folders } from './login_folders/index.ts';
 import type { AddedAccount, LoginFolder, LoginFolders } from './login_folders/index.ts';
+import { chat_folders, make_chat_folder, type ChatAccount } from './login_folders/chat_folders.ts';
+import type { PrivateChat } from './runner/deleted_chat_folders.ts';
 import { expand_executor_path } from './platform.ts';
 
 export interface LoadedExecutorDriver {
@@ -85,9 +87,13 @@ export interface MachineAdapterHost {
   /** The program with one account. Only a sign-in makes the folder of an account. */
   account(backend: string, account_id?: string, options?: { create: boolean }): MachineDriver;
   added_accounts(): AddedAccount[];
+  /** The private folders of single conversations, with each account. */
+  private_chats(): PrivateChat[];
   readonly login_folders: Pick<LoginFolders, 'leave' | 'stay' | 'usage_folders'>;
   /** The program with an account that leaves. Null: its folder goes without a sign-out. */
   account_to_sign_out(account: AddedAccount): MachineDriver | null;
+  /** Ends what the program left running with an account that leaves. It throws if that did not end. */
+  stop_leftover(account: AddedAccount): Promise<void>;
   factory(start: ResolvedConversationStart, launch?: LaunchLease): BackendChildFactory;
   native_skill_home(backend: string, account_id?: string): AccountSkillHome;
 }
@@ -133,11 +139,16 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
     executor_root: options.executor_root,
     platform: options.platform ?? process.platform,
   });
+  const chats_of = ({ driver_kind }: LoadedExecutorDriver, account_id?: string): ChatAccount => ({
+    program: default_instance_id_for_driver(driver_kind),
+    account_id,
+  });
   const in_folder = (
     driver: LoadedExecutorDriver,
     folder: LoginFolder,
-    is_first = true,
+    account_id?: string,
   ): MachineDriver => {
+    const is_first = account_id === undefined;
     const { name } = driver.manifest.executable;
     const override = overrides.get(driver.driver_kind);
     return {
@@ -145,6 +156,8 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
       instance_id: default_instance_id_for_driver(driver.driver_kind),
       host: {
         ...folder,
+        chat_folders: () =>
+          chat_folders(options.executor_root, chats_of(driver, account_id)).map(({ path }) => path),
         get panels_server_url() {
           return options.panels_server_url;
         },
@@ -174,11 +187,7 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
     { create } = { create: false },
   ) => {
     const folder = login_folders[create ? 'create' : 'open'](backend, account_id);
-    return in_folder(
-      driver_of(backend)!,
-      folder,
-      account_id === undefined || account_id === backend,
-    );
+    return in_folder(driver_of(backend)!, folder, account_id === backend ? undefined : account_id);
   };
   return {
     environment,
@@ -186,6 +195,18 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
     drivers,
     account,
     added_accounts: () => login_folders.list(),
+    private_chats: () =>
+      [
+        ...drivers.map((driver) => ({ driver, account_id: undefined })),
+        ...login_folders
+          .list()
+          .map(({ program, account_id }) => ({ driver: driver_of(program)!, account_id })),
+      ].flatMap(({ driver, account_id }) =>
+        chat_folders(options.executor_root, chats_of(driver, account_id)).map((chat) => ({
+          ...chat,
+          stop: async () => driver.executor.stop_chat?.(driver.host, chat.path),
+        })),
+      ),
     login_folders,
     account_to_sign_out(account) {
       const folder = login_folders.open_for_sign_out(account);
@@ -195,7 +216,13 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
       const others = [driver.host.home!, ...login_folders.other_added_folders(account)];
       if (can_share_a_login && others.some((other) => can_share_a_login(folder.home!, other)))
         return null;
-      return in_folder(driver, folder, false);
+      return in_folder(driver, folder, account.account_id);
+    },
+    async stop_leftover(account) {
+      const folder = login_folders.open_leaving(account);
+      if (folder === null) return;
+      const { executor, host } = in_folder(driver_of(account.program)!, folder, account.account_id);
+      await executor.stop_leftover?.(host);
     },
     factory(start, launch) {
       const driver = account(start.backend_key, start.account_id);
@@ -212,6 +239,12 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
       const child_factory = driver.executor.child_factory({
         ...host,
         executable,
+        make_chat_folder: () =>
+          make_chat_folder(
+            options.executor_root,
+            chats_of(driver, start.account_id === start.backend_key ? undefined : start.account_id),
+            start,
+          ),
         child_processes:
           options.backend_launch_guard?.launch_processes(
             driver.instance_id,

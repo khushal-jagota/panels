@@ -54,13 +54,13 @@ export class MessageQueue {
   }
 
   /** A new text message can claim an empty line in the same commit that admits it. */
-  begin(message: SentMessage, admit: (sending: SentMessage) => void): Promise<SentMessage | undefined> {
-    const next = this.#tail.then(() => this.#begin(message, admit));
+  begin(message: SentMessage, draftKey: string, admit: (sending: SentMessage) => void): Promise<SentMessage | undefined> {
+    const next = this.#tail.then(() => this.#begin(message, draftKey, admit));
     this.#tail = next.then(() => true, () => false);
     return next;
   }
 
-  async #begin(message: SentMessage, admit: (sending: SentMessage) => void): Promise<SentMessage | undefined> {
+  async #begin(message: SentMessage, draftKey: string, admit: (sending: SentMessage) => void): Promise<SentMessage | undefined> {
     const destination = this.destination;
     const key = messageKey(destination, message.messageId);
     const entry = await items<Entry | undefined>("readwrite", store => {
@@ -69,7 +69,7 @@ export class MessageQueue {
       first.onsuccess = () => {
         if (first.result) return;
         const sending: SentMessage = { ...message, fate: { kind: "sending" }, postedAtUnixMilliseconds: Date.now() };
-        releaseSubmitted(store, destination, message);
+        releaseSubmitted(store, draftKey, message);
         store.add({ destination, message: saved(sending), revision: 1 }, key);
         store.put(message.messageId, position(destination, sending));
         confirmed = store.get(key);
@@ -122,7 +122,7 @@ export class MessageQueue {
   forget(id: string): void { this.#seen.delete(id); }
   revision(id: string): number | undefined { return this.#seen.get(id)?.revision; }
 
-  save(messages: () => SentMessage[], admit?: { message: SentMessage; publish(): void }, filesChanged?: ReadonlySet<string>): Promise<boolean> {
+  save(messages: () => SentMessage[], admit?: { message: SentMessage; draftKey: string; publish(): void }, filesChanged?: ReadonlySet<string>): Promise<boolean> {
     const next = this.#tail.then(async () => {
       const current = new Map(messages().map(message => [message.messageId, message]));
       const dirty = [...new Set([...current.keys(), ...this.#seen.keys()])].filter(id => {
@@ -150,7 +150,7 @@ export class MessageQueue {
             }
             if (!message) { store.delete(key); return; }
             const entry = { destination: this.destination, revision: (previous?.revision ?? 0) + 1, message: saved(message) };
-            if (message === admit?.message) releaseSubmitted(store, this.destination, message);
+            if (admit && message === admit.message) releaseSubmitted(store, admit.draftKey, message);
             store.put(entry, key);
             if (holdsTheLine(message)) store.put(id, position(this.destination, message));
           };

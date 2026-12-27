@@ -301,15 +301,15 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
   // The Worker's own write changes one file.
   expect(statSync(join(f.ticket, 'artifacts/large.bin')).nlink).toBe(1);
   const notice = (await read_arrival_notice(f.ticket))!;
-  expect(notice.text).toContain(join(f.ticket, 'earlier-files'));
-  expect(notice.text).toContain(move_note);
-  expect(notice.text).toContain(
+  expect(notice).toContain(join(f.ticket, 'earlier-files'));
+  expect(notice).toContain(move_note);
+  expect(notice).toContain(
     'because the free disk space of this machine is too small for it: "artifacts/huge.bin".',
   );
-  expect(notice.text).toContain(`does not accept its name: "${long_name}"`);
+  expect(notice).toContain(`does not accept its name: "${long_name}"`);
   const private_names = Array.from({ length: 20 }, (_, n) => `"artifacts/private-${n}"`).join(', ');
-  expect(notice.text).toContain(`because the home cannot read it: ${private_names} and 5 more.`);
-  expect(notice.text).toContain('`panels file get /files/tickets/ticket/artifacts/<path in ');
+  expect(notice).toContain(`because the home cannot read it: ${private_names} and 5 more.`);
+  expect(notice).toContain('`panels file get /files/tickets/ticket/artifacts/<path in ');
   // The brought files do not go back, and a file that is not here is not removed at the home.
   const removals = f.removals.length;
   f.store.note_ticket_activity('ticket');
@@ -339,7 +339,7 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
   Object.assign(disk, { free: null, link_refused: null });
   const [kept] = readdirSync(join(f.ticket, 'earlier-files'));
   expect(readdirSync(join(f.ticket, 'earlier-files', kept, 'artifacts'))).toEqual(['large.bin']);
-  expect((await read_arrival_notice(f.ticket))!.text).toContain('too small for it: "artifacts/lar');
+  expect(await read_arrival_notice(f.ticket)).toContain('too small for it: "artifacts/lar');
   move = 4;
   await bring();
   expect(own('artifacts/large.bin')).toBe('a large file that both have');

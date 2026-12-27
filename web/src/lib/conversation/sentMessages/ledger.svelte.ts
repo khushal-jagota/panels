@@ -194,17 +194,17 @@ export class SentMessageLedger {
     return this.#state.messages.find(message => message.messageId === messageId);
   }
 
-  /** The composer can release its words as soon as the sending record commits. The
-   *  claim stays with the request through the answer, even when the page moves away. */
-  async submit(message: SentMessage, waitForAnswer: boolean, transport = this.#transports.at(-1)): Promise<string | null> {
+  /** The composer can release its words, in the draft `draftKey`, as soon as the sending record
+   *  commits. The claim stays with the request through the answer, even when the page moves away. */
+  async submit(message: SentMessage, waitForAnswer: boolean, transport = this.#transports.at(-1), draftKey = this.key): Promise<string | null> {
     if (!transport || this.lineIsBusy || !canPost() || messageUploads(message).length)
-      return this.add(message);
+      return this.add(message, { draftKey });
     if (!this.ready && !await this.load()) return NOT_READ_NOTE;
     this.#saving++;
     return new Promise(resolve => {
       const id = message.messageId;
       void exclusive(nameOf("send", this.key), async () => {
-        const sending = await this.#queue.begin(completeMessage(message), committed => {
+        const sending = await this.#queue.begin(completeMessage(message), draftKey, committed => {
           this.#posting.add(id);
           void this.#apply({ kind: "add", message: committed }, false, false);
         });
@@ -216,14 +216,14 @@ export class SentMessageLedger {
         } finally { this.#posting.delete(id); }
         return true;
       }, false).then(async sent => {
-        resolve(sent ? null : await this.add(message));
+        resolve(sent ? null : await this.add(message, { draftKey }));
       }).catch(() => resolve("The message could not be saved in this browser. Your draft is still here."))
         .finally(() => { this.#saving--; void this.pump(); });
     });
   }
 
   /** Take a new message, saved before it goes. Hands back why it could not be taken, or null. */
-  async add(message: SentMessage, { pump = true } = {}): Promise<string | null> {
+  async add(message: SentMessage, { pump = true, draftKey = this.key } = {}): Promise<string | null> {
     // Reserve a place before the first await. A second screen cannot overtake the file save.
     this.#saving++;
     try {
@@ -242,7 +242,7 @@ export class SentMessageLedger {
       // update cannot persist an unconfirmed send or omit an admitted one.
       const saved = await this.#queue.save(
         () => [...this.#localMessages().filter(other => other.messageId !== message.messageId), message],
-        { message, publish: () => void this.#apply({ kind: "add", message }, false, false) });
+        { message, draftKey, publish: () => void this.#apply({ kind: "add", message }, false, false) });
       if (!saved) {
         this.#uploadClaims.get(message.messageId)?.();
         this.#uploadClaims.delete(message.messageId);

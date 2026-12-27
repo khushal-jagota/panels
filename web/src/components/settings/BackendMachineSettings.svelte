@@ -119,11 +119,12 @@
     return drivers.data?.drivers.find(driver => driver.driver_kind === key)?.signs_out === true;
   }
   function openSheet(row: Row, action: SheetAction, tick?: ReadonlySet<string>): void {
+    const driver = driverFor(row.key, drivers.data?.drivers);
     // A new try starts here. What the last one said is over.
     if (results[row.key]?.outcome === "failed") delete results[row.key];
     sheetAccount = row.first ? undefined : row.id;
     sheet.open({ key: row.key, label: nameOf(row), canAddAccount: offersAdd({ ...row, first: true }),
-      providerCanListLogin: driverFor(row.key, drivers.data?.drivers)?.provider_can_list_login === true }, action, sheetChoices(row, action), tick);
+      providerCanListLogin: driver?.provider_can_list_login === true, signOutWarning: driver?.sign_out_warning }, action, sheetChoices(row, action), tick);
   }
   const nameOf = (row: Row) => row.account === null ? row.label : `${row.label} ${row.account.name}`;
   async function changeAccount(row: Row, change: () => Promise<unknown>): Promise<void> {

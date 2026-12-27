@@ -2,11 +2,14 @@ import { COMPACT_LAYOUT_MEDIA_QUERY } from "./compactLayout";
 import type { HeaderPlacement } from "./crew/logic/places";
 import { isMoving, move, release, type MotionValues } from "./motion/engine";
 
-/** In pixels. `wide` is the portrait of a big card over 290px, `narrow` of one up to 290px, and
- *  `stack` of one whose name stands below it. */
+/** In pixels. In `big`, `wide` is the portrait of a card over 290px, `narrow` of one up to 290px, and
+ *  `stack` of one whose name stands below it. `left` and `sink` place the portrait, `gap` and `right`
+ *  stand beside the name, and `air` and `crewAir` above and below it. */
 const SIZES = {
-  desktop: { head: 48, avatar: 38, full: 76, wide: 80, narrow: 64, stack: 60, line: 20, x: 60, air: 12 },
-  phone: { head: 60, avatar: 52, full: 96, wide: 104, narrow: 88, stack: 72, line: 24, x: 72, air: 8 },
+  desktop: { head: 48, avatar: 38, line: 20, x: 60, air: 12,
+    big: { height: 80, wide: 86, narrow: 75, stack: 60, left: { wide: 3, narrow: 3 }, sink: { wide: 9, narrow: 9 }, gap: 11, right: 34, air: 3, crewAir: 14 } },
+  phone: { head: 60, avatar: 52, line: 24, x: 72, air: 8,
+    big: { height: 96, wide: 104, narrow: 88, stack: 72, left: { wide: 4, narrow: 0 }, sink: { wide: 12, narrow: 8 }, gap: 12, right: 36, air: 12, crewAir: 12 } },
 };
 
 /** Stops at each `yield` between reading and writing, so that many headers share one page layout. */
@@ -29,7 +32,7 @@ function watchSizes(nodes: HTMLElement[], header: SizedHeader): () => void {
   return () => { for (const node of nodes) { sized.delete(node); sizeObserver?.unobserve(node); } };
 }
 
-export function sidebarHeader(header: HTMLElement, { large, marked, title, onPlace }: { large: boolean; marked: boolean; title: string; onPlace?: (placement: HeaderPlacement) => void }) {
+export function sidebarHeader(header: HTMLElement, { large, marked, crewed, title, onPlace }: { large: boolean; marked: boolean; crewed: boolean; title: string; onPlace?: (placement: HeaderPlacement) => void }) {
   const name = header.querySelector<HTMLElement>(".item-name")!;
   const signal = header.querySelector<HTMLElement>(".signal")!;
   const goals = new Map<HTMLElement, MotionValues>();
@@ -71,34 +74,36 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
     const portrait = header.querySelector<HTMLElement>(".rail-avatar");
     const phone = matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches;
     const sizes = phone ? SIZES.phone : SIZES.desktop;
-    const small = width <= 290;
-    const inlineSize = small ? sizes.narrow : sizes.wide;
+    const { big } = sizes;
+    const breadth = width <= 290 ? "narrow" : "wide";
+    const inlineSize = big[breadth];
+    header.toggleAttribute("data-large", large);
     let stack = large && marked && width < 240;
     if (large && marked && !stack) {
       yield;
       // min-content excludes emergency breaks, so the longest word sets the width.
       name.style.width = "min-content";
       yield;
-      stack = name.offsetWidth > width - inlineSize - 12 - 36;
+      stack = name.offsetWidth > width - inlineSize - big.gap - big.right;
       yield;
     }
     header.toggleAttribute("data-stacked", stack);
-    const size = !large ? sizes.avatar : stack ? sizes.stack : inlineSize;
-    const x = !marked ? 0 : stack ? 12 : large ? size + 12 : sizes.x;
+    const size = !large ? sizes.avatar : stack ? big.stack : inlineSize;
+    const x = !marked ? 0 : stack ? 12 : large ? size + big.gap : sizes.x;
     const available = width - (marked ? 0 : 12);
     const compactWidth = available - sizes.x - 30;
     if (stack) name.style.width = compactWidth + "px";
     const bend = marked && width < 240 && (!stack || name.offsetHeight === sizes.line);
-    name.style.width = available - x - (stack ? 12 : large ? 36 : 30) + "px";
+    name.style.width = available - x - (stack ? 12 : large ? big.right : 30) + "px";
     yield;
     textHeight = name.offsetHeight;
-    const titleText = large && marked && !stack ? readTitle() : null;
+    const titleText = phone && large && marked && !stack ? readTitle() : null;
     yield;
     header.toggleAttribute("data-wrapped", large && textHeight > sizes.line);
     const height = stack ? size + 32 + textHeight
-      : large ? Math.max(sizes.full, textHeight + 24) : Math.max(sizes.head, textHeight + sizes.air);
-    const px = !large || stack ? 12 : small ? 0 : 4;
-    const py = stack ? 12 : large ? height - size + (small ? 8 : 12) : (height - size) / 2;
+      : large ? Math.max(big.height, textHeight + 2 * (crewed ? big.crewAir : big.air)) : Math.max(sizes.head, textHeight + sizes.air);
+    const px = !large || stack ? 12 : big.left[breadth];
+    const py = stack ? 12 : large ? height - size + big.sink[breadth] : (height - size) / 2;
     if (large) header.style.setProperty("--art-height", height + "px");
     if (titleText) protectTitle(titleText, x, (height - textHeight) / 2);
     else header.style.removeProperty("--print-mask");
@@ -119,8 +124,8 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
     } else {
       place(name, { x, y: stack ? size + 20 : (height - textHeight) / 2 }, instant);
     }
-    if (large && marked) onPlace?.({ width, height, nameHeight: textHeight, stacked: stack, portrait: size,
-      crewLeft: stack ? size + 18 : (phone ? sizes.wide : size) + 8 });
+    if (large && marked) onPlace?.({ width, height, nameHeight: textHeight, stacked: stack, phone, portrait: size,
+      crewLeft: stack ? size + 18 : phone ? big.wide + 8 : x - 1 });
   }
 
   const layout = (instant: boolean) => layOut([steps(instant)]);
@@ -131,10 +136,10 @@ export function sidebarHeader(header: HTMLElement, { large, marked, title, onPla
   layout(true);
   document.fonts.ready.then(() => { if (header.isConnected) layout(true); });
   return {
-    update(next: { large: boolean; marked: boolean; title: string }) {
-      if (large === next.large && marked === next.marked && title === next.title) return;
+    update(next: { large: boolean; marked: boolean; crewed: boolean; title: string }) {
+      if (large === next.large && marked === next.marked && crewed === next.crewed && title === next.title) return;
       const instant = marked !== next.marked;
-      ({ large, marked, title } = next);
+      ({ large, marked, crewed, title } = next);
       layout(instant);
     },
     destroy() {

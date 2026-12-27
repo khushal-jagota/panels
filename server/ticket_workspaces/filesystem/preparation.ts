@@ -28,7 +28,7 @@ import {
   entry_stat,
   git,
   json,
-  token,
+  unfinished_clone,
   workspace_identity,
   note_asks_first,
   write_marker,
@@ -301,7 +301,7 @@ async function prepare_main_checkout(
         });
         return destination;
       }
-      const temporary = join(root, `.clone-${token()}`);
+      const temporary = unfinished_clone(root);
       let recorded = false;
       try {
         await clone_from_origin(
