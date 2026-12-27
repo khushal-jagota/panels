@@ -11,6 +11,7 @@ import {
   PromptQueueReason,
 } from '../conversation/contracts.ts';
 import type { ConversationEventPayload } from '../conversation/events.ts';
+import { Deferred } from '../core/deferred.ts';
 import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
 import { read_safe_backend_failure } from '../conversation/backends/safe_failures.ts';
 import type { Message } from '../conversation/runtime/contracts.ts';
@@ -220,44 +221,118 @@ function recipient_lock(row: OpenMessage) {
 }
 /** A cold disk needs many seconds for all commands of a big home, so other work runs between reads. */
 const COMMANDS_IN_ONE_READ = 100;
+const let_other_work_run = () => new Promise<void>((resolve) => setImmediate(resolve));
+interface SavedAnswer {
+  readonly command_json: string;
+  readonly outcome_json: string;
+}
+/** The search does not use the cancel records, because a cancel from before that table has none. */
+function answers_with_unread_steers(
+  host: SqliteProcessConversationSystem,
+  commands: string,
+  parameters: readonly (string | number)[],
+): SavedAnswer[] {
+  return host.options.store.start_admission_database.read((sql) =>
+    sql.all<SavedAnswer>(
+      `SELECT DISTINCT c.command_json,c.outcome_json FROM executor_commands c
+        CROSS JOIN json_each(c.outcome_json,'$.child_outcome.result.unread_steers') u
+        CROSS JOIN executor_commands s ON s.command_id=u.value AND s.operation='steer'
+          AND s.conversation_id=c.conversation_id AND s.turn_number=c.turn_number
+        CROSS JOIN message_commands l ON l.command_id=s.command_id
+        CROSS JOIN messages m ON m.message_order=l.message_order AND m.attempt_id=l.attempt_id
+          AND m.state='delivered'
+        WHERE ${commands} AND c.operation='cancel_running_turn' AND c.state='finished'
+        ORDER BY c.command_sequence`,
+      [...parameters],
+    ),
+  );
+}
+async function return_steers(
+  host: SqliteProcessConversationSystem,
+  answers: readonly SavedAnswer[],
+): Promise<void> {
+  for (const { command_json, outcome_json } of answers)
+    await settle_cancelled_steers(
+      host,
+      decode_json(command_json, 'MailboxCommand').child_command!,
+      decode_json(outcome_json, 'CommandResult').child_outcome!,
+    );
+}
 /**
  * An agent answers a Stop with the steers that it did not read, and home returns them. A home that
  * stopped between the two returns them here. A returned steer has a new attempt, so it is not
- * found again. The search does not start at the cancel records, because a cancel from before that
- * table has none. The newest commands come first, before the queues go out: a home that stopped
- * there sent the cancel just before.
+ * found again.
  */
-async function return_steers_of_saved_answers(host: SqliteProcessConversationSystem) {
-  const database = host.options.store.start_admission_database;
-  const newest = database.read(
+async function return_steers_of_saved_answers(
+  host: SqliteProcessConversationSystem,
+  other_searches: Promise<void>,
+) {
+  const newest = host.options.store.start_admission_database.read(
     (sql) =>
       sql.get<{ sequence: number | null }>(
         'SELECT MAX(command_sequence) AS sequence FROM executor_commands',
       )!.sequence,
   );
   for (let last = newest ?? 0; last > 0; last -= COMMANDS_IN_ONE_READ) {
-    const answers = database.read((sql) =>
-      sql.all<{ command_json: string; outcome_json: string }>(
-        `SELECT DISTINCT c.command_json,c.outcome_json FROM executor_commands c
-          CROSS JOIN json_each(c.outcome_json,'$.child_outcome.result.unread_steers') u
-          CROSS JOIN executor_commands s ON s.command_id=u.value AND s.operation='steer'
-            AND s.conversation_id=c.conversation_id AND s.turn_number=c.turn_number
-          CROSS JOIN message_commands l ON l.command_id=s.command_id
-          CROSS JOIN messages m ON m.message_order=l.message_order AND m.attempt_id=l.attempt_id
-            AND m.state='delivered'
-          WHERE c.command_sequence>? AND c.command_sequence<=?
-            AND c.operation='cancel_running_turn' AND c.state='finished' ORDER BY c.command_sequence`,
-        [last - COMMANDS_IN_ONE_READ, last],
+    await return_steers(
+      host,
+      answers_with_unread_steers(host, 'c.command_sequence>? AND c.command_sequence<=?', [
+        last - COMMANDS_IN_ONE_READ,
+        last,
+      ]),
+    );
+    await other_searches;
+    await let_other_work_run();
+    if (host.shutting_down) return;
+  }
+}
+interface ConversationSearch {
+  readonly row: OpenMessage;
+  /** Settles when the unread steers of the conversation are back in its queue. */
+  readonly steers_returned: Deferred<void>;
+}
+/** The unread steers of one conversation, from all its commands. */
+async function find_unread_steers(
+  host: SqliteProcessConversationSystem,
+  conversation_id: string,
+): Promise<SavedAnswer[]> {
+  const answers: SavedAnswer[] = [];
+  if (host.shutting_down) return answers;
+  const sequences = host.options.store.start_admission_database
+    .read((sql) =>
+      sql.all<{ command_sequence: number }>(
+        "SELECT command_sequence FROM executor_commands WHERE conversation_id=? AND state='finished'",
+        [conversation_id],
+      ),
+    )
+    .map((command) => command.command_sequence);
+  for (let at = 0; at < sequences.length && !host.shutting_down; at += COMMANDS_IN_ONE_READ) {
+    answers.push(
+      ...answers_with_unread_steers(
+        host,
+        'c.command_sequence IN (SELECT value FROM json_each(?))',
+        [JSON.stringify(sequences.slice(at, at + COMMANDS_IN_ONE_READ))],
       ),
     );
-    for (const { command_json, outcome_json } of answers)
-      await settle_cancelled_steers(
-        host,
-        decode_json(command_json, 'MailboxCommand').child_command!,
-        decode_json(outcome_json, 'CommandResult').child_outcome!,
-      );
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    if (host.shutting_down) return;
+    await let_other_work_run();
+  }
+  return answers;
+}
+async function return_steers_before_other_messages(
+  host: SqliteProcessConversationSystem,
+  searches: Iterable<ConversationSearch>,
+): Promise<void> {
+  for (const { row, steers_returned } of searches) {
+    let answers: readonly SavedAnswer[] = [];
+    try {
+      answers = await find_unread_steers(host, row.conversation_id);
+    } catch (error) {
+      console.error('Unread messages of an interrupt were not found', error);
+    }
+    // A return can wait for its conversation. The other conversations do not wait for that.
+    void own_recipient_delivery(host, () => return_steers(host, answers))
+      .catch((error) => console.error('Unread messages of an interrupt were not returned', error))
+      .finally(() => steers_returned.resolve());
   }
 }
 const is_in_no_queue = (row: MessageRow) =>
@@ -277,28 +352,41 @@ async function resume(
 export function resume_recipient_deliveries(host: SqliteProcessConversationSystem): void {
   const database = host.options.store.start_admission_database;
   database.write(drop_settled_words);
-  void own_recipient_delivery(host, () => return_steers_of_saved_answers(host)).catch((error) =>
-    console.error('Unread messages of an interrupt were not returned', error),
-  );
   const rows = database.read((sql) =>
     sql.all<OpenMessage>(
       "SELECT * FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain') ORDER BY message_order",
     ),
   );
+  // An uncertain message is settled, and a home keeps many of them.
+  const searches = new Map<string, ConversationSearch>();
+  for (const row of rows)
+    if (row.state !== 'uncertain' && !searches.has(row.conversation_id))
+      searches.set(row.conversation_id, { row, steers_returned: new Deferred<void>() });
   for (const row of rows.filter(is_in_no_queue))
-    void own_recipient_delivery(host, () => recipient_lock(row).run(() => resume(host, row))).catch(
-      (error) => console.error('Recipient delivery recovery failed', error),
-    );
+    void own_recipient_delivery(host, () =>
+      recipient_lock(row).run(async () => {
+        await searches.get(row.conversation_id)?.steers_returned.promise;
+        await resume(host, row);
+      }),
+    ).catch((error) => console.error('Recipient delivery recovery failed', error));
   // After the messages that were not placed, so that they keep their order.
   for (const conversation_id of database.read(conversations_with_queues)) {
     const state = host.conversation_state(conversation_id);
-    if (state !== null)
-      void own_recipient_delivery(host, () =>
-        recipient_lock(rows.find((row) => row.conversation_id === conversation_id)!).run(async () =>
-          host.schedule_drain(state),
-        ),
-      ).catch((error) => console.error('Held delivery recovery failed', error));
+    if (state === null) continue;
+    const { row, steers_returned } = searches.get(conversation_id)!;
+    state.unread_answers.add(steers_returned.promise);
+    void own_recipient_delivery(host, async () => {
+      await steers_returned.promise;
+      state.unread_answers.delete(steers_returned.promise);
+      await recipient_lock(row).run(async () => host.schedule_drain(state));
+    }).catch((error) => console.error('Held delivery recovery failed', error));
   }
+  const searched = own_recipient_delivery(host, () =>
+    return_steers_before_other_messages(host, searches.values()),
+  );
+  void own_recipient_delivery(host, () => return_steers_of_saved_answers(host, searched)).catch(
+    (error) => console.error('Unread messages of an interrupt were not returned', error),
+  );
 }
 
 export async function reconcile_recipient_message(

@@ -438,6 +438,31 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
       'delivered',
     ]);
   },
+  async 'an unread Steer comes back before the queue, also with much work after its Stop'(b) {
+    await b.home.send('unread', 'steer');
+    const steer = await b.home.take('steer');
+    await b.home.answer(steer, STEER_ACCEPTED);
+    await until(() => expect(b.home.status('unread')).toBe('delivered'));
+    await b.home.send('later');
+    void b.home.core.interrupt('core', { reason: 'explicit_interrupt' }).catch(() => {});
+    const cancel = await b.home.take('cancel_running_turn');
+    // The start reads 100 commands at a time. The first 250 are of other work, the next of this agent.
+    b.database.write((tx) => {
+      for (let n = 0; n < 400; n++)
+        tx.run(
+          "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,command_json,state,created_at_ms,machine_id) SELECT ?,executor_incarnation,'read_model_list',CASE WHEN ?<150 THEN conversation_id END,'{}','finished',1,machine_id FROM executor_commands WHERE command_id=?",
+          [`other-${n}`, n, cancel.command_id],
+        );
+    });
+    const crashed = await crash_after_answer(b.home, b.database, () =>
+      b.home.answer(cancel, { cancellation: 'published', unread_steers: [steer.command_id] }),
+    );
+    await b.restart('crash', crashed);
+    // A person writes while home still searches.
+    await b.home.send('newest');
+    await b.settle();
+    expect(b.machine.received.slice(2).join()).toMatch(/^unread.*later.*newest$/s);
+  },
   async 'a Steer that the agent did not read comes back, also after a crash'(b) {
     for (const [id, crash] of [
       ['two', 'no'],
@@ -462,15 +487,7 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
       const crashed = await crash_after_answer(b.home, b.database, () =>
         b.home.answer(cancel, { cancellation: 'published', unread_steers: [steer.command_id] }),
       );
-      if (crash === 'after the answer') {
-        // Home looks at the newest commands first, and this cancel is not one of them.
-        crashed.write((tx) =>
-          tx.run(
-            "INSERT INTO executor_commands(command_sequence,command_id,executor_incarnation,operation,command_json,state,created_at_ms,machine_id) SELECT command_sequence+250,'much-later',executor_incarnation,'read_model_list','{}','finished',1,machine_id FROM executor_commands ORDER BY command_sequence DESC LIMIT 1",
-          ),
-        );
-        await b.restart('crash', crashed);
-      }
+      if (crash === 'after the answer') await b.restart('crash', crashed);
       if (crash === 'after the first write of the return') {
         await until(() => expect(returning).toBeDefined());
         await b.restart('crash', returning);
