@@ -503,6 +503,8 @@ async function check_repeated_stops(journal: AsyncCommandJournal, db: BetterSqli
     };
     await journal.finish(id, JSON.stringify(encode_value(outcome, 'CommandResult')), false);
     await journal.mark_reported([id]);
+    const highest = db.prepare('SELECT MAX(command_sequence) FROM commands').pluck();
+    await vi.waitFor(async () => expect(await journal.poll_cursor()).toBe(highest.get()));
   };
   for (const id of ['first', 'second', 'third']) await attempt(id, 'stuck', 'uncertain');
   await attempt('other', 'other', 'uncertain');

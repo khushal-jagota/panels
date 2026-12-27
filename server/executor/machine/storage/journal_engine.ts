@@ -47,6 +47,8 @@ export class JournalEngine {
   /** A failed stop proves nothing, so the next one of the same process replaces it. */
   private readonly failed_stops = new Map<string, string>();
   private singleton = false;
+  /** The highest command sequence. No index holds it, so a read scans the whole journal. */
+  private cursor: number | undefined;
   private report_sequence = 0;
   private report: { selection: number; command_ids: string[] } | undefined;
   readonly incarnation: string;
@@ -152,17 +154,19 @@ export class JournalEngine {
     });
   }
   poll_cursor(): number {
-    return counter(
-      this.db().read(
+    const db = this.db();
+    return (this.cursor ??= counter(
+      db.read(
         (sql) =>
           sql.get<{ cursor: number }>(
             'SELECT COALESCE(MAX(command_sequence),0) AS cursor FROM commands',
           )!.cursor,
       ),
-    );
+    ));
   }
   lower_poll_cursor(high: number, cursor_at_lease: number): boolean {
     if (cursor_at_lease <= high) return false;
+    this.cursor = undefined;
     return this.write(
       (tx) =>
         tx.run('UPDATE commands SET command_sequence=0 WHERE command_sequence>?', [high]).changes >
@@ -177,12 +181,12 @@ export class JournalEngine {
   ): { rows: EncodedJournalRow[]; command_count: number; warm_repository: string | undefined } {
     const reply = this.protocol.decode_json(raw, 'MailboxPollReply');
     const recorded: MailboxCommand[] = [];
+    const cursor = this.poll_cursor();
+    const accepted = cursor >= after;
+    // A failed write leaves no cursor behind, so the next read asks the journal.
+    this.cursor = undefined;
     const rows = this.write((tx) => {
-      const cursor = tx.get<{ value: number }>(
-        'SELECT COALESCE(MAX(command_sequence),0) AS value FROM commands',
-      )!.value;
-      counter(cursor);
-      if (cursor < after) return [];
+      if (!accepted) return [];
       const fresh: EncodedJournalRow[] = [];
       for (const command of reply.commands) {
         const row = tx.get<{ phase: string; result_json: Buffer }>(
@@ -219,6 +223,9 @@ export class JournalEngine {
       }
       return fresh;
     });
+    this.cursor = accepted
+      ? reply.commands.reduce((high, item) => Math.max(high, item.command_sequence), cursor)
+      : cursor;
     if (this.cleanup_index)
       for (const command of recorded) this.cleanup_index.add(command.command_id, command);
     return { rows, command_count: reply.commands.length, warm_repository: reply.warm_repository };
@@ -420,8 +427,10 @@ export class JournalEngine {
       if (result.child_outcome?.disposition === 'succeeded') return;
       const { child_id } = command.child;
       const previous = this.failed_stops.get(child_id);
-      if (previous !== undefined && previous !== id)
+      if (previous !== undefined && previous !== id) {
+        this.cursor = undefined;
         tx.run('DELETE FROM commands WHERE command_id=?', [previous]);
+      }
       this.failed_stops.set(child_id, id);
       return;
     }
