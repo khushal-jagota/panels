@@ -1040,3 +1040,24 @@ function every_drawn_row_has_its_turn_line() {
     }
   });
 }
+
+test('A page seeks background tasks by kind and never walks the whole conversation', () => {
+  const task = { task_id: 'check', task_description: 'Check tests' };
+  projected([events[0], ['background_task_started', task], ...events.slice(1)]).read((sql) => {
+    const plans: string[] = [];
+    const watched: typeof sql = {
+      get: sql.get,
+      all: (query, parameters) => {
+        if (query.includes("kind IN ('background_task_started','background_task_ended')"))
+          plans.push(
+            ...sql
+              .all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, parameters)
+              .map(({ detail }) => detail),
+          );
+        return sql.all(query, parameters);
+      },
+    };
+    read_page(watched, 'c', 'focus');
+    expect(plans[0]).toContain('conversation_event_kind (conversation_id=? AND kind=?)');
+  });
+});
