@@ -3,7 +3,7 @@ import { Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { executor_client_settings } from '../../core/config.ts';
+import { executor_client_settings } from '../../core/environment.ts';
 import { scalar_text } from '../../cli/text.ts';
 import {
   CLI_RESULT_TIMEOUT_SECONDS,

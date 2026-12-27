@@ -13,7 +13,13 @@ import type { MemoryService } from '../service.ts';
 import { json_answer } from './json_question.ts';
 import { list, markdown, paragraph, render_page } from './page_parts.ts';
 import { remarks_and_summary, type OwnWordsOf } from './page_check.ts';
-import { MODEL_FOLDER, guided_stages, stage_folder, type_folder } from './instructions.ts';
+import {
+  LINKS_FOLDER,
+  MODEL_FOLDER,
+  guided_stages,
+  stage_folder,
+  type_folder,
+} from './instructions.ts';
 import {
   field_number,
   last_said_version,
@@ -131,7 +137,10 @@ export class GuidanceWriter {
       await pages.list('lesson', `lessons/${type_folder(worker_type)}/${stage_folder(stage_id)}/`),
     );
     if (!lessons.length) return true;
-    const taste = await pages.read((await pages.list('taste', 'taste/')).slice(0, MAX_TASTE_PAGES));
+    const taste_pages = (await pages.list('taste', 'taste/')).filter(
+      (slug) => !slug.startsWith(LINKS_FOLDER),
+    );
+    const taste = await pages.read(taste_pages.slice(0, MAX_TASTE_PAGES));
     const edits = edits_of_the_user(versions);
     const present = [...sentences(stage.learned ?? ''), ...(stage.review_questions ?? [])];
     const kept = edits.wrote.filter((line) => present.includes(line));

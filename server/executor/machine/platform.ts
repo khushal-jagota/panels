@@ -30,10 +30,13 @@ import type {
   MarkedWorkerProcess,
   MarkedWorkerProcessScan,
 } from '../../platform_runtime/darwin/launchd/contracts.ts';
-import {
-  absolute_executor_path,
-  default_linux_executor_root,
-} from '../../environments/linux_executor/logic/paths.ts';
+import { darwin_executor_root, executor_socket_path } from './root_paths.ts';
+export {
+  default_executor_root,
+  executor_socket_path,
+  expand_executor_path,
+  python_executor_root,
+} from './root_paths.ts';
 
 for (const name of ['O_NOFOLLOW', 'O_DIRECTORY', 'O_CREAT', 'O_EXCL', 'O_NONBLOCK'] as const) {
   if (typeof constants[name] !== 'number' || constants[name] <= 0)
@@ -586,62 +589,6 @@ export function acquire_process_lock(root: string): { close(): void } {
       }
     },
   };
-}
-
-function darwin_executor_root(home: string): string {
-  return join(home, INSTALLED_NAMES.mac_joined_machine_data_folder.newest);
-}
-export function default_executor_root(home: string, xdg_data_home?: string): string {
-  return process.platform === 'linux'
-    ? default_linux_executor_root(home, xdg_data_home)
-    : darwin_executor_root(home);
-}
-export function python_executor_root(home: string, xdg_data_home?: string): string {
-  if (process.platform === 'linux')
-    return join(
-      absolute_executor_path(xdg_data_home || join(home, '.local/share')),
-      'panels/executor',
-    );
-  return join(home, 'Library', 'Application Support', 'Panels', 'executor');
-}
-export function executor_socket_path(root: string): string {
-  return join(root, 'run', 'executor.sock');
-}
-let named_home: ((name: string) => string | undefined) | undefined;
-function account_home(name: string): string | undefined {
-  if (name.includes('\0')) throw new ExecutorValidationError('embedded null byte');
-  if (named_home === undefined) {
-    const darwin = native_platform() === 'darwin';
-    const passwd = koffi.struct({
-      pw_name: 'str',
-      pw_passwd: 'str',
-      pw_uid: 'uint32_t',
-      pw_gid: 'uint32_t',
-      ...(darwin ? { pw_change: 'int64_t', pw_class: 'str' } : {}),
-      pw_gecos: 'str',
-      pw_dir: 'str',
-      pw_shell: 'str',
-      ...(darwin ? { pw_expire: 'int64_t', pw_fields: 'int' } : {}),
-    });
-    const getpwnam = libc().func('getpwnam', koffi.pointer(passwd), ['str']);
-    // Decode static libc storage before any subsequent account lookup can replace it.
-    named_home = (username) => {
-      const pointer = getpwnam(username);
-      return pointer === null ? undefined : (koffi.decode(pointer, passwd).pw_dir as string);
-    };
-  }
-  return named_home(name);
-}
-export function expand_executor_path(
-  value: string,
-  environment: Readonly<Record<string, string | undefined>> = process.env,
-): string {
-  if (!value.startsWith('~')) return value;
-  const slash = value.indexOf('/');
-  const username = value.slice(1, slash < 0 ? undefined : slash);
-  const home = username ? account_home(username) : (environment.HOME ?? homedir());
-  if (home === undefined) throw new Error('Could not determine home directory.');
-  return home.replace(/\/+$/, '') + (slash < 0 ? '' : value.slice(slash)) || '/';
 }
 
 export interface AgentProcessIdentity {

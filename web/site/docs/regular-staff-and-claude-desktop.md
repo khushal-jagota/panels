@@ -3,7 +3,7 @@ description: Keep Claude, and get a staff around it that hands out the work, che
 ---
 Regular Staff puts Claude to work as part of a staff. A Manager hands out the jobs, checks what comes back and learns how you like things. You keep your Claude plan, and stop being the one who holds ten chats together.
 
-Claude is good at the work. The part that is left for you is around it: start the next job, read the result, say again what you said last week. That is what a [[Managers|Manager]] is for.
+Claude is good at the work. The part that is left for you is around it: start the next job, read the result, say again what you said last week. That is what [[The Boss]] and your [[Managers]] are for.
 
 ## A delete button, done well
 
