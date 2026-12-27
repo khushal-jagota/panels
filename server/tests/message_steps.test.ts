@@ -1009,9 +1009,40 @@ const MOVES: Record<string, (b: Bench) => Promise<void>> = {
     }
   },
 };
+// A forced stop can close the run before the word of the agent about an earlier Stop comes. Gap: no
+// other row ends the run between a Stop and its proof, so a queue that waits forever stayed unseen.
+const late_proof = (proof: 'after a restart' | 'at a crash' | 'without a restart') =>
+  async function (b: Bench) {
+    b.machine.confirms_stops = true;
+    await b.restart('stop');
+    for (const id of ['two', 'three']) await b.home.send(id);
+    void b.home.core.interrupt('core', { reason: 'explicit_interrupt' }).catch(() => {});
+    const cancel = await b.home.take('cancel_running_turn');
+    void b.home.core.force_stop('core', { reason: 'manager_archived' }).catch(() => {});
+    await b.home.prove_stop(await b.home.take('stop'));
+    if (proof !== 'without a restart') await b.restart('crash');
+    await quiet();
+    expect([await b.home.waiting(), b.machine.received]).toEqual([['two', 'three'], ['hello']]);
+    const answer = () => b.home.answer(cancel, { cancellation: 'published', unread_steers: [] });
+    if (proof === 'at a crash')
+      await b.restart('crash', await crash_after_answer(b.home, b.database, answer));
+    else await answer();
+    await b.settle();
+    await b.restart('stop');
+    await answer();
+    await b.settle();
+    await quiet();
+    expect(b.machine.received).toEqual(['hello', TWO_THREE]);
+    expect(['two', 'three'].map((id) => b.home.status(id))).toEqual(['delivered', 'delivered']);
+  };
+const LATE_PROOFS = {
+  'the proof of a Stop comes after a forced stop and a restart': late_proof('after a restart'),
+  'the proof of a Stop comes after a forced stop, at a crash': late_proof('at a crash'),
+  'the proof of a Stop comes after a forced stop': late_proof('without a restart'),
+};
 test('each choice for a busy agent delivers the message one time and in its order', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  for (const [choice, run] of Object.entries({ ...BUSY, ...MOVES }))
+  for (const [choice, run] of Object.entries({ ...BUSY, ...MOVES, ...LATE_PROOFS }))
     await bench(async (b) => {
       await running_turn(b);
       await run(b);
@@ -1038,41 +1069,6 @@ test('each choice for a busy agent delivers the message one time and in its orde
       }
     });
 }, 60_000);
-
-// A forced stop can close the run before the word of the agent about an earlier Stop comes. Gap: no
-// other test ends the run between a Stop and its proof, so a queue that waits forever stayed unseen.
-test.each(['after a restart', 'at a crash', 'without a restart'] as const)(
-  'the proof of a Stop that comes after a forced stop, %s, sends the queue one time and in order',
-  async (proof) => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await bench(async (b) => {
-      b.machine.confirms_stops = true;
-      await b.restart('stop');
-      await running_turn(b);
-      for (const id of ['two', 'three']) await b.home.send(id);
-      void b.home.core.interrupt('core', { reason: 'explicit_interrupt' }).catch(() => {});
-      const cancel = await b.home.take('cancel_running_turn');
-      void b.home.core.force_stop('core', { reason: 'manager_archived' }).catch(() => {});
-      await b.home.prove_stop(await b.home.take('stop'));
-      if (proof !== 'without a restart') await b.restart('crash');
-      await quiet();
-      expect([await b.home.waiting(), b.machine.received]).toEqual([['two', 'three'], ['hello']]);
-      const answer = () => b.home.answer(cancel, { cancellation: 'published', unread_steers: [] });
-      if (proof === 'at a crash')
-        await b.restart('crash', await crash_after_answer(b.home, b.database, answer));
-      else await answer();
-      await b.settle();
-      await b.restart('stop');
-      await answer();
-      await b.settle();
-      await quiet();
-      expect(b.machine.received).toEqual(['hello', TWO_THREE]);
-      expect(['two', 'three'].map((id) => b.home.status(id))).toEqual(['delivered', 'delivered']);
-    });
-  },
-  60_000,
-);
 
 // The agent process died while no turn ran, so it refuses the next prompt. Three rules had no test:
 // a message that comes during its stop waits for one new agent, a stop that fails is tried again,
