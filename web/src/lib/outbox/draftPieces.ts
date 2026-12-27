@@ -3,6 +3,7 @@ import { randomClientId } from "../clientIdentity";
 import type { VoiceRecording } from "../conversation/voiceCapture";
 import type { SentMessagePiece } from "../conversation/wire";
 import { sentMessagePieceFrom } from "../conversation/sentMessages/codec";
+import { lateDraftKey } from "./drafts";
 import { nameOf, read, put, messagesReady } from "./storage";
 
 const DRAFT_PREFIX = "panels.outbox.";
@@ -71,6 +72,16 @@ export async function forgetVoiceRecording(draftKey: string): Promise<void> {
   if (!pointer) return;
   window.sessionStorage.removeItem(voiceKey(draftKey));
   await put(nameOf("voice", pointer.store_key), undefined).catch(() => undefined);
+}
+
+/** The late boxes of this draft with a saved recording, oldest first. */
+export async function lateVoiceKeys(draftKey: string): Promise<string[]> {
+  await messagesReady();
+  const late = voiceKey(lateDraftKey(draftKey, ""));
+  return Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index)!)
+    .filter(key => key.startsWith(late))
+    .sort((a, b) => Number(a.slice(late.length)) - Number(b.slice(late.length)))
+    .map(key => key.slice(voiceKey("").length));
 }
 
 /** The recording that a reload of this tab left behind. */

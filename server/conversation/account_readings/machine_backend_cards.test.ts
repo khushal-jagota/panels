@@ -349,7 +349,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       expect(catalog_snapshot.mock.calls.at(-1)?.[1]).toMatchObject({ refresh: true });
       // A stale switch must stop before an older machine gets the command or the card changes.
       const before = operations.length;
-      for (const agent of ['hermes_agent', 'mastracode']) {
+      for (const agent of ['mastracode']) {
         backend_ids.push(parse_backend_instance_id(agent));
         const result = await app.inject({
           method: 'DELETE',

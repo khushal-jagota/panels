@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "email-trial": "node support/email_trial.ts",
     "test": "playwright test",
     "check": "tsc --noEmit -p ."
   },

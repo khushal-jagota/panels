@@ -75,6 +75,18 @@ export const hermes_agent_driver: AgentDriver<null> = {
       link: /https:\/\/portal\.nousresearch\.com\/\S*user_code=\S+/,
       code: /enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
+    sign_out: {
+      kind: 'command',
+      arguments: ['auth', 'logout', 'nous'],
+      keeps_other_providers: true,
+    },
+    // The question before a removal names the agents that stop.
+    sign_out_warning: 'Running Hermes Agent chats of this account stop.',
+    removal_sign_out: {
+      ends: 'some_logins',
+      // NousResearch/hermes-agent: `hermes_cli/auth.py` and `hermes_cli/auth_nous.py`.
+      login_files: ['auth.json', 'shared/nous_auth.json'],
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

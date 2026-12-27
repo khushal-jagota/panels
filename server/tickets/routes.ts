@@ -42,6 +42,7 @@ import {
 } from './views.ts';
 import type { Json } from './views.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
+import { filed_proposal } from './workspace/filed_proposal.ts';
 import { proposal_filed_event } from './logic/proposal_events.ts';
 import { read_note_of } from './logic/admission.ts';
 import { conversationIsReviewed } from '../navigation/views/review.ts';
@@ -669,5 +670,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           requestContext(request, sql).principal,
         ),
       ),
+  );
+  app.get<{ Params: { ticket_id: string; conversation_id: string; sequence: string } }>(
+    '/tickets/:ticket_id/workspace/filed-proposals/:conversation_id/:sequence',
+    async (request) =>
+      services.database.read((sql) => {
+        const { ticket_id, conversation_id, sequence } = request.params;
+        const line = { conversation_id, sequence: Number(sequence) };
+        return filed_proposal(sql, ticket_id, line, requestContext(request, sql).principal);
+      }),
   );
 };
