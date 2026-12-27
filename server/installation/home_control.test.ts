@@ -108,7 +108,7 @@ function fixture(system: System) {
     if (verb === 'show-environment') return ok();
     changed(argv);
     if (verb === 'enable') enabled.add(name);
-    else if (verb === 'start') running.set(name, join(login, name));
+    if (verb === 'start' || argv.includes('--now')) running.set(name, join(login, name));
     else if (verb === 'stop' && stuck.has(name)) throw new ReleaseCommandTimedOut('stop');
     else if (verb === 'stop') running.delete(name);
     else if (verb === 'disable') {
@@ -267,7 +267,14 @@ function fixture(system: System) {
       answers_left = commands;
     },
     ask: (command: HomeControlRequest['command'], root = usual) =>
-      control_home(command === 'list' ? { command } : { command, root }, deps),
+      control_home(
+        command === 'list'
+          ? { command }
+          : command === 'finish_setup'
+            ? { command, root, port: 45000 }
+            : { command, root },
+        deps,
+      ),
   };
 }
 /** Each file and each link of a folder, with what is in it. */
@@ -298,6 +305,69 @@ const attempt = (state: string, seconds_ago: number, steps = {}) =>
     steps,
     updated_at: new Date(NOW - seconds_ago * 1000).toISOString(),
   });
+
+/** The power went at some moment between the removal of the installer's mark and the end of the install. */
+async function setup_goes_on(): Promise<void> {
+  const command_link = (f: ReturnType<typeof fixture>) => join(f.account, '.local/bin/panels');
+  /** The first `whole` start files are there, and the next one has only its first bytes. */
+  const lost = async (whole: number) => {
+    const f = fixture('linux');
+    await f.home(f.usual, 'com.panels.home', 45000, true);
+    const all = f.snapshot();
+    const units = files_in(f.login);
+    f.running.clear();
+    f.enabled.clear();
+    rmSync(join(f.usual, 'machine/data/updates'), { recursive: true });
+    f.file(join(f.usual, 'app/manifest.json'), JSON.stringify({ app_sha: 'a'.repeat(40) }));
+    for (const [index, path] of Object.keys(units).entries())
+      if (index === whole) writeFileSync(path, units[path]!.slice(0, 20));
+      else if (index > whole) rmSync(path);
+    const finished = () => {
+      assert.deepEqual(f.snapshot(), all);
+      assert.deepEqual(files_in(f.login), units);
+      assert.equal(readFileSync(command_link(f), 'utf8'), home_command_wrapper(f.usual));
+    };
+    return { f, finished, first: Object.keys(units)[0]!, count: Object.keys(units).length };
+  };
+  const { count } = await lost(0);
+  for (const whole of [0, count - 1, count]) {
+    const { f, finished } = await lost(whole);
+    assert.equal((await f.ask('finish_setup')).answer, 'on');
+    finished();
+  }
+  // This try can end hard too, and systemd can stop to answer. The other tests cover `turn_on`.
+  for (const stop of ['crash', 'answers_only'] as const) {
+    let steps = 0;
+    for (; ; steps++) {
+      const { f, finished } = await lost(1);
+      f[stop](steps);
+      const done = await f.ask('finish_setup').catch((error: Error) => error);
+      f[stop](Infinity);
+      if (f.running.size > 0) break;
+      assert(done instanceof Error || done.answer !== 'on');
+      assert.equal((await f.ask('finish_setup')).answer, 'on');
+      finished();
+    }
+    assert(steps > 1, `${steps} steps`);
+  }
+  // What a person did since then stays.
+  const { f, first } = await lost(count);
+  const refused = async (words: RegExp) => {
+    const before = [f.snapshot(), files_in(f.login)];
+    const answer = await f.ask('finish_setup');
+    assert(answer.answer === 'refused', JSON.stringify(answer));
+    assert.match(answer.reason, words);
+    assert.deepEqual([f.snapshot(), files_in(f.login)], before);
+  };
+  const unit = readFileSync(first, 'utf8');
+  f.file(first, unit + '# mine\n');
+  await refused(/A person changed this file/);
+  f.file(first, unit);
+  assert.equal((await f.ask('finish_setup')).answer, 'on');
+  f.file(join(f.usual, 'data/dispatcher.lock'), '');
+  assert.equal((await f.ask('turn_off')).answer, 'off');
+  await refused(/is not running\. Start it, then try again/);
+}
 
 for (const system of ['linux', 'darwin'] as const) {
   test(`${system}: off and on leave a second home and a joined machine whole, and go on after a crash at any step`, async () => {
@@ -355,6 +425,7 @@ for (const system of ['linux', 'darwin'] as const) {
         ],
       );
     }
+    if (system === 'linux') await setup_goes_on();
   });
 
   test(`${system}: a home that moved back stops the machine code that works for it, wherever it is`, async () => {

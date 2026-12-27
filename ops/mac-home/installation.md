@@ -129,12 +129,13 @@ something at the same address, or if the server is too small. It needs 3 GB of f
 connection or a stop during the install. After a restart of the server during the install, the installer
 first removes what the broken install left. It refuses if an install still runs or if the folder holds
 work. A note in `/var/lib/regular-staff-setup` names the home
-that the setup made and its settings.
+that the setup made and its settings. If the server stopped after the home was complete, the next run
+writes the start files that are missing and starts the parts that do not run. It removes nothing. A
+home that ran and is off now stays off.
 
 In some cases the note does not fit the home. The script then says that a home is already there,
 and changes nothing. This happens if you changed the settings, installed the home again or turned
-Serve on yourself. It also happens if the server restarted, or the script was killed, between the
-install of the home and the note. Then finish by hand with "Reach the home from a different device" below.
+Serve on yourself. Then finish by hand with "Reach the home from a different device" below.
 
 The desktop app does the same with the server's address and password, or with the Mac's own
 SSH key. It runs this script as a system job, shows each step, and signs out. It never saves
