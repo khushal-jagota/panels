@@ -221,21 +221,20 @@ function recipient_lock(row: OpenMessage) {
 /**
  * An agent answers a Stop with the steers that it did not read, and home returns them. A home that
  * stopped between the two returns them here. A returned steer has a new attempt, so it is not
- * found again. Home records each cancel before it sends the command, so the search starts there.
+ * found again. The search reads all commands one time. It does not start at the cancel
+ * records, because a cancel from before that table has none.
  */
 async function return_steers_of_saved_answers(host: SqliteProcessConversationSystem) {
   const answers = host.options.store.start_admission_database.read((sql) =>
     sql.all<{ command_json: string; outcome_json: string }>(
-      `SELECT DISTINCT c.command_json,c.outcome_json FROM conversation_turn_cancellations a
-        CROSS JOIN executor_commands c ON c.command_id=a.command_id
-          AND c.operation='cancel_running_turn' AND c.state='finished'
+      `SELECT DISTINCT c.command_json,c.outcome_json FROM executor_commands c
         CROSS JOIN json_each(c.outcome_json,'$.child_outcome.result.unread_steers') u
         CROSS JOIN executor_commands s ON s.command_id=u.value AND s.operation='steer'
           AND s.conversation_id=c.conversation_id AND s.turn_number=c.turn_number
         CROSS JOIN message_commands l ON l.command_id=s.command_id
         CROSS JOIN messages m ON m.message_order=l.message_order AND m.attempt_id=l.attempt_id
           AND m.state='delivered'
-        WHERE a.operation='cancel' ORDER BY c.command_sequence`,
+        WHERE c.operation='cancel_running_turn' AND c.state='finished' ORDER BY c.command_sequence`,
     ),
   );
   for (const { command_json, outcome_json } of answers)
