@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { antigravity_manifest } from '../antigravity/manifest.ts';
+import { claude_manifest } from '../claude/manifest.ts';
 import type { DriverManifest } from '../core/manifest.ts';
 import {
   SignInReturnUrlRefused,
@@ -126,9 +127,8 @@ afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-// Risk: A paste from another sign-in reaches the agent and ends the sign-in in force, or the
-// paste path breaks.
-test('a pasted return address is checked, handed to the agent, and confirmed by the status probe', async () => {
+// Risk: the engine treats a required address and an optional code alike.
+test('sign-in checks a required return address but lets Claude finish in the browser', async () => {
   const started = await engine.start();
   expect(started).toMatchObject({
     state: 'awaiting_return_url',
@@ -153,6 +153,23 @@ test('a pasted return address is checked, handed to the agent, and confirmed by 
   expect(confirmed).toMatchObject({ state: 'confirmed', verification_url: null, paste: null });
   expect(existsSync(login())).toBe(true);
   expect(login_is_running()).toBe(false);
+
+  await engine.shutdown();
+  const script = `#!/usr/bin/env node
+console.log('https://claude.ai/oauth/authorize?client_id=test');
+`;
+  let checks = 0;
+  engine = engine_for(claude_manifest, script, () => {
+    checks++;
+    return 'ana@example.test';
+  });
+  const browser = await engine.start();
+  expect(browser.paste).toBe('code');
+  await expect.poll(() => engine.read()?.state).toBe('confirmed');
+  const verified = engine.read();
+  expect(verified?.account_label).toBe('ana@example.test');
+  expect(await engine.submit_return_url(browser.session_id, 'late')).toEqual(verified);
+  expect(checks).toBe(1);
 });
 
 // Risk: a cancelled sign-in leaves the agent waiting on stdin, or another session id cancels it.
@@ -193,6 +210,32 @@ test('sign-out removes the login through ACP logout to a short-lived agent', asy
     () => null,
   );
   await expect(engine.sign_out!()).resolves.toBeUndefined();
+  await expect(engine.sign_out_for_removal!()).resolves.toBe('confirmed');
+
+  // Most agents sign out without a word, and their recipe names no text for a failure.
+  await engine.shutdown();
+  engine = engine_for(
+    { sign_out: { kind: 'command', arguments: ['logout'] } },
+    '#!/bin/sh\nexit 0\n',
+    () => '',
+  );
+  await expect(engine.sign_out_for_removal!()).resolves.toBe('confirmed');
+
+  // The login goes, but the agent fails. The button asked for no more. A removal promised more.
+  for (const [sign_out, answer] of [
+    ['sign_out', undefined],
+    ['sign_out_for_removal', 'unconfirmed'],
+  ] as const) {
+    let signed_in = true;
+    await engine.shutdown();
+    engine = engine_for(claude_manifest, '#!/bin/sh\nexit 1\n', () => {
+      const before = signed_in;
+      signed_in = false;
+      return before ? '' : null;
+    });
+    if (sign_out === 'sign_out') signed_in = false;
+    await expect(engine[sign_out]!()).resolves.toBe(answer);
+  }
 });
 
 // Risk: The hidden terminal path fails, so agents that refuse a pipe (Maki, Factory Droid, Pi)

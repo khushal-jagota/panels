@@ -7,6 +7,7 @@ import { CHIEF, OWNER } from '../../core/contracts.ts';
 import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
+import { SqliteCommandMailbox } from '../home_mailbox.ts';
 import {
   insert_child_command,
   insert_model_list_request,
@@ -54,7 +55,7 @@ test('an empty model list answer is recorded', () => {
   ).toEqual({ state: 'finished' });
 });
 
-test('a childless move inspection crosses the real mailbox poll and retains its source proof', async () => {
+test('a poll keeps the order of work whose number the machine passed, and a childless move inspection retains its proof', async () => {
   const database = fixture();
   const incarnation = '11111111-1111-4111-8111-111111111111';
   const command = database.write((tx) => {
@@ -73,13 +74,27 @@ test('a childless move inspection crosses the real mailbox poll and retains its 
       ORIGINAL_MAC_MACHINE_ID,
     );
   });
-  const prepared = await prepare_fetch(
-    database.read((sql) => read_fetch_rows(sql, incarnation, 0, ORIGINAL_MAC_MACHINE_ID)),
+  const second = database.write((tx) =>
+    insert_work_move_request(
+      tx,
+      { owner_kind: 'ticket', owner_id: 't_89abcdef' },
+      1,
+      ORIGINAL_MAC_MACHINE_ID,
+    ),
   );
-  const polled = database.write((tx) =>
-    fetch(tx, incarnation, 0, 2, 2, prepared, ORIGINAL_MAC_MACHINE_ID),
-  );
-  expect(polled?.reply?.commands).toEqual([command]);
+  // A restored home can give work a number that the machine already passed.
+  const mailbox = new SqliteCommandMailbox(database, {
+    clock: () => 2,
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+  });
+  const identity = { executor_incarnation: incarnation } as Parameters<typeof mailbox.poll>[0];
+  const passed = command.command_sequence;
+  const polled = await mailbox.poll(identity, passed, 0);
+  expect(polled.commands).toEqual([
+    { ...command, command_sequence: passed + 2 },
+    { ...second, command_sequence: passed + 3 },
+  ]);
+  expect(mailbox.high_sequence()).toBe(passed + 3);
   const proof = { published_branch: 'ticket/published', published_revision: 'a'.repeat(40) };
   const outcome = { command_id: command.command_id, work_move_result: { proof, error: null } };
   const recorded = database.write((tx) =>

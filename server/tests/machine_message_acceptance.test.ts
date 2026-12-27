@@ -204,6 +204,7 @@ async function start_agent_conversation(
 ): Promise<void> {
   await server!.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id,
       backend_key: parse_backend_instance_id('codex'),
       model: NATIVE_CODEX_MODEL,
@@ -420,6 +421,7 @@ test('a message to the absent home machine waits and dispatches when that machin
   const conversation_id = 'home_' + randomUUID().replaceAll('-', '');
   await server!.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id,
       backend_key: parse_backend_instance_id('codex'),
       model: NATIVE_CODEX_MODEL,
@@ -480,6 +482,7 @@ test('an owner message to a machine that can never join is refused and names why
   const conversation_id = 'manager_' + randomUUID().replaceAll('-', '');
   await server!.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id,
       backend_key: parse_backend_instance_id('codex'),
       model: NATIVE_CODEX_MODEL,

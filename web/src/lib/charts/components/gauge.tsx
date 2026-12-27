@@ -1,5 +1,6 @@
 "use client";
 
+import { drawnScale } from '../lib/drawn-scale';
 import { useEffect, useRef, useState, useId } from "react";
 import { AnimatePresence, animate, motion, useInView, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform, useSpring, type Variants } from "motion/react";
 import { motionTokens } from "../lib/chart-motion";
@@ -54,11 +55,13 @@ export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '
   const tipTargetX = useMotionValue(0), tipTargetY = useMotionValue(0);
   const tipX = useSpring(tipTargetX, motionTokens.spring.responsive), tipY = useSpring(tipTargetY, motionTokens.spring.responsive);
   function inspect(source: 'mouse' | 'keyboard' | 'touch', clientX?: number, clientY?: number) {
-    const box = ref.current?.getBoundingClientRect();
-    if (!box) return;
+    const figure = ref.current;
+    if (!figure) return;
+    const at = figure.getBoundingClientRect(), scale = drawnScale(figure);
+    const box = { width: at.width / scale, height: at.height / scale };
     const tw = tipRef.current?.offsetWidth ?? 160, th = tipRef.current?.offsetHeight ?? 80;
-    const px = clientX === undefined ? box.width / 2 : clientX - box.left;
-    const py = clientY === undefined ? box.height / 2 : clientY - box.top;
+    const px = clientX === undefined ? box.width / 2 : (clientX - at.left) / scale;
+    const py = clientY === undefined ? box.height / 2 : (clientY - at.top) / scale;
     let x = px + 16;
     if (x + tw > box.width) x = px - 16 - tw;
     x = Math.max(0, Math.min(x, box.width - tw));

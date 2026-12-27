@@ -1,0 +1,1355 @@
+{
+  "nothing waits": {
+    "requests": [],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [],
+      "cards": []
+    }
+  },
+  "an alert": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166701",
+          "apns-collapse-id: cb26b672f109a3ba3f9643f60c3398a47616cb75c0a0743561b9a447f981b78b"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Lavender “plan” 👩‍👩‍👧‍👦\",\"body\":\"What Changes is ready for your review.\"},\"sound\":\"default\",\"thread-id\":\"panels-ticket-t_direct0\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/t_direct0\"}",
+        "answer": {
+          "status": 200
+        }
+      },
+      {
+        "connection": 2,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          ":authority: api.sandbox.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166701",
+          "apns-collapse-id: cb26b672f109a3ba3f9643f60c3398a47616cb75c0a0743561b9a447f981b78b"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Lavender “plan” 👩‍👩‍👧‍👦\",\"body\":\"What Changes is ready for your review.\"},\"sound\":\"default\",\"thread-id\":\"panels-ticket-t_direct0\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/t_direct0\"}",
+        "answer": {
+          "status": 200
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct0",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166431,
+          "delivered_at": 1783166401,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct0",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166431,
+          "delivered_at": 1783166401,
+          "last_error": null
+        }
+      ],
+      "cards": []
+    }
+  },
+  "an urgent message with a reply": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166702",
+          "apns-collapse-id: f4c3ac1fc533c7e8f32e7380617ab391e12f1688f681e173be3868f9fc69807c"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Wren\",\"body\":\"The plan is ready.\"},\"sound\":\"default\",\"interruption-level\":\"time-sensitive\",\"thread-id\":\"panels-manager-si_test_1\",\"category\":\"PANELS_MESSAGE_REPLY\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/item/si_test_1\",\"reply\":{\"conversation_id\":\"c_one\",\"message_id\":\"c_one:7\",\"recipient_kind\":\"manager\",\"recipient_id\":\"si_test_1\"}}",
+        "answer": {
+          "status": 200
+        }
+      },
+      {
+        "connection": 2,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          ":authority: api.sandbox.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166702",
+          "apns-collapse-id: f4c3ac1fc533c7e8f32e7380617ab391e12f1688f681e173be3868f9fc69807c"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Wren\",\"body\":\"The plan is ready.\"},\"sound\":\"default\",\"interruption-level\":\"time-sensitive\",\"thread-id\":\"panels-manager-si_test_1\",\"category\":\"PANELS_MESSAGE_REPLY\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/item/si_test_1\",\"reply\":{\"conversation_id\":\"c_one\",\"message_id\":\"c_one:7\",\"recipient_kind\":\"manager\",\"recipient_id\":\"si_test_1\"}}",
+        "answer": {
+          "status": 200
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "si_test_1",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166432,
+          "delivered_at": 1783166402,
+          "last_error": null
+        },
+        {
+          "subject_id": "si_test_1",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166432,
+          "delivered_at": 1783166402,
+          "last_error": null
+        }
+      ],
+      "cards": []
+    }
+  },
+  "a refused reply, and a fault": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166703",
+          "apns-collapse-id: reply-failed-reply-one"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Reply not delivered\",\"body\":\"Marigold\"},\"sound\":\"default\",\"thread-id\":\"reply-failed-reply-one\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/agents/chief-of-staff\",\"failed_reply_conversation\":\"c_one\"}",
+        "answer": {
+          "status": 500,
+          "reason": "InternalServerError"
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "si_test_1",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166432,
+          "delivered_at": 1783166402,
+          "last_error": null
+        },
+        {
+          "subject_id": "si_test_1",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166432,
+          "delivered_at": 1783166402,
+          "last_error": null
+        }
+      ],
+      "cards": []
+    }
+  },
+  "the refused reply again": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166703",
+          "apns-collapse-id: reply-failed-reply-one"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Reply not delivered\",\"body\":\"Marigold\"},\"sound\":\"default\",\"thread-id\":\"reply-failed-reply-one\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/agents/chief-of-staff\",\"failed_reply_conversation\":\"c_one\"}",
+        "answer": {
+          "status": 200
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "si_test_1",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166432,
+          "delivered_at": 1783166402,
+          "last_error": null
+        },
+        {
+          "subject_id": "si_test_1",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166432,
+          "delivered_at": 1783166402,
+          "last_error": null
+        }
+      ],
+      "cards": []
+    }
+  },
+  "two faults of Apple": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166710",
+          "apns-collapse-id: ea2b62ce9939903ca88da6ad25954037dae5fb9cdf35058578cd6b046d4bf9e6"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Juniper\",\"body\":\"What Changes is ready for your review.\"},\"sound\":\"default\",\"thread-id\":\"panels-ticket-t_direct1\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/t_direct1\"}",
+        "answer": {
+          "status": 503,
+          "reason": "Shutdown"
+        }
+      },
+      {
+        "connection": 2,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          ":authority: api.sandbox.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166710",
+          "apns-collapse-id: ea2b62ce9939903ca88da6ad25954037dae5fb9cdf35058578cd6b046d4bf9e6"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Juniper\",\"body\":\"What Changes is ready for your review.\"},\"sound\":\"default\",\"thread-id\":\"panels-ticket-t_direct1\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/t_direct1\"}",
+        "answer": "lost"
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct1",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166440,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 0)"
+        },
+        {
+          "subject_id": "t_direct1",
+          "status": "retry",
+          "attempts": 1,
+          "next_attempt_at": 1783166440,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 503)"
+        }
+      ],
+      "cards": []
+    }
+  },
+  "too early for a retry": {
+    "requests": [],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct1",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166440,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 0)"
+        },
+        {
+          "subject_id": "t_direct1",
+          "status": "retry",
+          "attempts": 1,
+          "next_attempt_at": 1783166440,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 503)"
+        }
+      ],
+      "cards": []
+    }
+  },
+  "the first retry": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166710",
+          "apns-collapse-id: ea2b62ce9939903ca88da6ad25954037dae5fb9cdf35058578cd6b046d4bf9e6"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Juniper\",\"body\":\"What Changes is ready for your review.\"},\"sound\":\"default\",\"thread-id\":\"panels-ticket-t_direct1\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/t_direct1\"}",
+        "answer": {
+          "status": 429,
+          "reason": "TooManyRequests"
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct1",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166440,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 0)"
+        },
+        {
+          "subject_id": "t_direct1",
+          "status": "retry",
+          "attempts": 2,
+          "next_attempt_at": 1783166500,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 429)"
+        }
+      ],
+      "cards": []
+    }
+  },
+  "the second retry": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166710",
+          "apns-collapse-id: ea2b62ce9939903ca88da6ad25954037dae5fb9cdf35058578cd6b046d4bf9e6"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Juniper\",\"body\":\"What Changes is ready for your review.\"},\"sound\":\"default\",\"thread-id\":\"panels-ticket-t_direct1\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/t_direct1\"}",
+        "answer": {
+          "status": 200
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct1",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166440,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 0)"
+        },
+        {
+          "subject_id": "t_direct1",
+          "status": "delivered",
+          "attempts": 3,
+          "next_attempt_at": 1783166620,
+          "delivered_at": 1783166500,
+          "last_error": null
+        }
+      ],
+      "cards": []
+    }
+  },
+  "answers without a retry": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166810",
+          "apns-collapse-id: a220edceb11514fd4cdb5baae9df89d0b1eb721ce2f4a84f616a4ac3ac3780e2"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Quince\",\"body\":\"What Changes is ready for your review.\"},\"sound\":\"default\",\"thread-id\":\"panels-ticket-t_direct2\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/t_direct2\"}",
+        "answer": {
+          "status": 403,
+          "reason": "InvalidProviderToken"
+        }
+      },
+      {
+        "connection": 3,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          ":authority: api.sandbox.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166810",
+          "apns-collapse-id: a220edceb11514fd4cdb5baae9df89d0b1eb721ce2f4a84f616a4ac3ac3780e2"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Quince\",\"body\":\"What Changes is ready for your review.\"},\"sound\":\"default\",\"thread-id\":\"panels-ticket-t_direct2\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/t_direct2\"}",
+        "answer": {
+          "status": 400,
+          "reason": "BadDeviceToken"
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct2",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166540,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 403)"
+        },
+        {
+          "subject_id": "t_direct1",
+          "status": "delivered",
+          "attempts": 3,
+          "next_attempt_at": 1783166620,
+          "delivered_at": 1783166500,
+          "last_error": null
+        }
+      ],
+      "cards": []
+    }
+  },
+  "a token that was dead before the phone registered": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166820",
+          "apns-collapse-id: 0699e83eddd7a7672645418a9345bebde800a62733dd8571d22c3135f09fbf5e"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Sorrel\",\"body\":\"What Changes is ready for your review.\"},\"sound\":\"default\",\"thread-id\":\"panels-ticket-t_direct3\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/t_direct3\"}",
+        "answer": {
+          "status": 410,
+          "reason": "Unregistered",
+          "timestamp": 1783166340000
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        },
+        {
+          "subject_id": "t_direct2",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166540,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 403)"
+        }
+      ],
+      "cards": []
+    }
+  },
+  "a card starts": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example.push-type.liveactivity",
+          "apns-push-type: liveactivity",
+          "apns-priority: 10",
+          "apns-expiration: 1783170200"
+        ],
+        "body": "{\"aps\":{\"timestamp\":1783166600,\"event\":\"start\",\"content-state\":{\"count\":4,\"skipped\":0},\"attributes-type\":\"ReviewActivityAttributes\",\"attributes\":{\"generation\":1783166600000},\"alert\":{\"title\":\"Review\",\"body\":\"Ready to review.\"},\"input-push-token\":1}}",
+        "answer": {
+          "status": 200
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        },
+        {
+          "subject_id": "t_direct2",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166540,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 403)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "update_token": null,
+          "started_at": 1783166600,
+          "last_cards_json": "[\"ticket:t_direct0:proposal\",\"ticket:t_direct1:proposal\",\"ticket:t_direct2:proposal\",\"ticket:t_direct3:proposal\"]",
+          "generation": 1783166600000,
+          "phase": "starting",
+          "last_attempt_at": null
+        }
+      ]
+    }
+  },
+  "an alert, and a fault for the update of the card": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783167000",
+          "apns-collapse-id: 798380b7297b1687c7ace93661b8b99f6b290b4564d03a287f2ec18965568dac"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Tansy\",\"body\":\"What Changes is ready for your review.\"},\"sound\":\"default\",\"thread-id\":\"panels-ticket-t_direct4\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/t_direct4\"}",
+        "answer": {
+          "status": 200
+        }
+      },
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example.push-type.liveactivity",
+          "apns-push-type: liveactivity",
+          "apns-priority: 10",
+          "apns-expiration: 1783170300"
+        ],
+        "body": "{\"aps\":{\"timestamp\":1783166700,\"event\":\"update\",\"content-state\":{\"count\":5,\"skipped\":0}}}",
+        "answer": {
+          "status": 503,
+          "reason": "ServiceUnavailable"
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct4",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166730,
+          "delivered_at": 1783166700,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "update_token": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+          "started_at": 1783166600,
+          "last_cards_json": null,
+          "generation": 1783166600000,
+          "phase": "active",
+          "last_attempt_at": 1783166700
+        }
+      ]
+    }
+  },
+  "too early for the card": {
+    "requests": [],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct4",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166730,
+          "delivered_at": 1783166700,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "update_token": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+          "started_at": 1783166600,
+          "last_cards_json": null,
+          "generation": 1783166600000,
+          "phase": "active",
+          "last_attempt_at": 1783166700
+        }
+      ]
+    }
+  },
+  "the card again": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example.push-type.liveactivity",
+          "apns-push-type: liveactivity",
+          "apns-priority: 10",
+          "apns-expiration: 1783170360"
+        ],
+        "body": "{\"aps\":{\"timestamp\":1783166760,\"event\":\"update\",\"content-state\":{\"count\":5,\"skipped\":0}}}",
+        "answer": {
+          "status": 200
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct4",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166730,
+          "delivered_at": 1783166700,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "update_token": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+          "started_at": 1783166600,
+          "last_cards_json": "[\"ticket:t_direct0:proposal\",\"ticket:t_direct1:proposal\",\"ticket:t_direct2:proposal\",\"ticket:t_direct3:proposal\",\"ticket:t_direct4:proposal\"]",
+          "generation": 1783166600000,
+          "phase": "active",
+          "last_attempt_at": null
+        }
+      ]
+    }
+  },
+  "an old card ends after a fault, with a new sign-in": {
+    "requests": [
+      {
+        "connection": 1,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783193600}",
+          "content-type: application/json",
+          "apns-topic: app.example.push-type.liveactivity",
+          "apns-push-type: liveactivity",
+          "apns-priority: 10",
+          "apns-expiration: 1783197200"
+        ],
+        "body": "{\"aps\":{\"timestamp\":1783193600,\"event\":\"end\",\"content-state\":{\"count\":5,\"skipped\":0},\"dismissal-date\":1783193599}}",
+        "answer": "lost"
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct4",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166730,
+          "delivered_at": 1783166700,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "update_token": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+          "started_at": 1783166600,
+          "last_cards_json": "[\"ticket:t_direct0:proposal\",\"ticket:t_direct1:proposal\",\"ticket:t_direct2:proposal\",\"ticket:t_direct3:proposal\",\"ticket:t_direct4:proposal\"]",
+          "generation": 1783166600000,
+          "phase": "ending",
+          "last_attempt_at": 1783193600
+        }
+      ]
+    }
+  },
+  "the end again": {
+    "requests": [
+      {
+        "connection": 4,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783193600}",
+          "content-type: application/json",
+          "apns-topic: app.example.push-type.liveactivity",
+          "apns-push-type: liveactivity",
+          "apns-priority: 10",
+          "apns-expiration: 1783197260"
+        ],
+        "body": "{\"aps\":{\"timestamp\":1783193660,\"event\":\"end\",\"content-state\":{\"count\":5,\"skipped\":0},\"dismissal-date\":1783193659}}",
+        "answer": {
+          "status": 200
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct4",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166730,
+          "delivered_at": 1783166700,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "update_token": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+          "started_at": 1783166600,
+          "last_cards_json": "[\"ticket:t_direct0:proposal\",\"ticket:t_direct1:proposal\",\"ticket:t_direct2:proposal\",\"ticket:t_direct3:proposal\",\"ticket:t_direct4:proposal\"]",
+          "generation": 1783166600000,
+          "phase": "ending",
+          "last_attempt_at": 1783193660
+        }
+      ]
+    }
+  },
+  "the next card has a dead start token": {
+    "requests": [
+      {
+        "connection": 4,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783193600}",
+          "content-type: application/json",
+          "apns-topic: app.example.push-type.liveactivity",
+          "apns-push-type: liveactivity",
+          "apns-priority: 10",
+          "apns-expiration: 1783197320"
+        ],
+        "body": "{\"aps\":{\"timestamp\":1783193720,\"event\":\"start\",\"content-state\":{\"count\":5,\"skipped\":0},\"attributes-type\":\"ReviewActivityAttributes\",\"attributes\":{\"generation\":1783193720000},\"alert\":{\"title\":\"Review\",\"body\":\"Ready to review.\"},\"input-push-token\":1}}",
+        "answer": {
+          "status": 410,
+          "reason": "Unregistered",
+          "timestamp": 1783193600000
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct4",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166730,
+          "delivered_at": 1783166700,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": null,
+          "update_token": null,
+          "started_at": 1783193720,
+          "last_cards_json": null,
+          "generation": 1783193720000,
+          "phase": "starting",
+          "last_attempt_at": 1783193720
+        }
+      ]
+    }
+  },
+  "no card without a token": {
+    "requests": [],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct4",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166730,
+          "delivered_at": 1783166700,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": null,
+          "update_token": null,
+          "started_at": 1783193720,
+          "last_cards_json": null,
+          "generation": 1783193720000,
+          "phase": "starting",
+          "last_attempt_at": 1783193720
+        }
+      ]
+    }
+  },
+  "the stall alarm": {
+    "requests": [
+      {
+        "connection": 5,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783193780}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783194080",
+          "apns-collapse-id: b2c3ee27c4fce201dc0380e2f72547b094cf7957c50ff5d02302a0b7213aa935"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Regular Staff: work stalled\",\"body\":\"Regular Staff: a conversation save keeps failing. Größe 7, since 19:36 UTC.\"},\"sound\":\"default\",\"thread-id\":\"panels-stall-alarm\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/\"}",
+        "answer": {
+          "status": 200
+        }
+      },
+      {
+        "connection": 6,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          ":authority: api.sandbox.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783193780}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783194080",
+          "apns-collapse-id: b2c3ee27c4fce201dc0380e2f72547b094cf7957c50ff5d02302a0b7213aa935"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Regular Staff: work stalled\",\"body\":\"Regular Staff: a conversation save keeps failing. Größe 7, since 19:36 UTC.\"},\"sound\":\"default\",\"thread-id\":\"panels-stall-alarm\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/\"}",
+        "answer": {
+          "status": 200
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct4",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166730,
+          "delivered_at": 1783166700,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": null,
+          "update_token": null,
+          "started_at": 1783193720,
+          "last_cards_json": null,
+          "generation": 1783193720000,
+          "phase": "starting",
+          "last_attempt_at": 1783193720
+        }
+      ]
+    }
+  },
+  "the backup alarm": {
+    "requests": [
+      {
+        "connection": 5,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783193780}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783194080",
+          "apns-collapse-id: 9a7e186e2280d865a28698b89faef2ea656fca740b1a05a295a4a52d37c4615d"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Regular Staff: backup failed\",\"body\":\"A backup of the Regular Staff database failed its integrity check, so no new snapshot was kept. Earlier snapshots are unchanged. Check the database before the next update.\"},\"sound\":\"default\",\"thread-id\":\"panels-backup-failed\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/\"}",
+        "answer": {
+          "status": 200
+        }
+      },
+      {
+        "connection": 6,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          ":authority: api.sandbox.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783193780}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783194080",
+          "apns-collapse-id: 9a7e186e2280d865a28698b89faef2ea656fca740b1a05a295a4a52d37c4615d"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Regular Staff: backup failed\",\"body\":\"A backup of the Regular Staff database failed its integrity check, so no new snapshot was kept. Earlier snapshots are unchanged. Check the database before the next update.\"},\"sound\":\"default\",\"thread-id\":\"panels-backup-failed\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/\"}",
+        "answer": {
+          "status": 200
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct4",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166730,
+          "delivered_at": 1783166700,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": null,
+          "update_token": null,
+          "started_at": 1783193720,
+          "last_cards_json": null,
+          "generation": 1783193720000,
+          "phase": "starting",
+          "last_attempt_at": 1783193720
+        }
+      ]
+    }
+  },
+  "an alarm that is too long": {
+    "requests": [],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct4",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166730,
+          "delivered_at": 1783166700,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": null,
+          "update_token": null,
+          "started_at": 1783193720,
+          "last_cards_json": null,
+          "generation": 1783193720000,
+          "phase": "starting",
+          "last_attempt_at": 1783193720
+        }
+      ]
+    }
+  },
+  "the update alarm, and a fault": {
+    "requests": [
+      {
+        "connection": 7,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          ":authority: api.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783193780}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783194080",
+          "apns-collapse-id: a06aac3035b63d249a33f0db69d813a1ac5518f807d382e515787a0843afca56"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Regular Staff: update failed\",\"body\":\"No space.\"},\"sound\":\"default\",\"thread-id\":\"panels-update-failed\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/\"}",
+        "answer": {
+          "status": 503,
+          "reason": "Shutdown"
+        }
+      },
+      {
+        "connection": 8,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          ":authority: api.sandbox.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783193780}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783194080",
+          "apns-collapse-id: a06aac3035b63d249a33f0db69d813a1ac5518f807d382e515787a0843afca56"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Regular Staff: update failed\",\"body\":\"No space.\"},\"sound\":\"default\",\"thread-id\":\"panels-update-failed\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/\"}",
+        "answer": {
+          "status": 200
+        }
+      }
+    ],
+    "home": {
+      "phones": [
+        {
+          "device_token": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        },
+        {
+          "device_token": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+        }
+      ],
+      "alerts": [
+        {
+          "subject_id": "t_direct4",
+          "status": "delivered",
+          "attempts": 1,
+          "next_attempt_at": 1783166730,
+          "delivered_at": 1783166700,
+          "last_error": null
+        },
+        {
+          "subject_id": "t_direct3",
+          "status": "failed",
+          "attempts": 1,
+          "next_attempt_at": 1783166550,
+          "delivered_at": null,
+          "last_error": "Native push rejected delivery (HTTP 410)"
+        }
+      ],
+      "cards": [
+        {
+          "push_to_start_token": null,
+          "update_token": null,
+          "started_at": 1783193720,
+          "last_cards_json": null,
+          "generation": 1783193720000,
+          "phase": "starting",
+          "last_attempt_at": 1783193720
+        }
+      ]
+    }
+  },
+  "warnings": [
+    "%s native push failed: %s backup alarm Native notification payload exceeds the size limit",
+    "%s native push failed: %s backup alarm Native notification payload exceeds the size limit",
+    "%s native push failed: %s update failure Native push rejected delivery (HTTP 503)"
+  ]
+}

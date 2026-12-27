@@ -61,7 +61,7 @@ export function seedDemo(databasePath: string): void {
         );
         const manager = create_manager(tx, {
           title: 'Plan the summer opening',
-          goal: 'Prepare the Saturday schedule, signs, and volunteer assignments.',
+          frame: 'Prepare the Saturday schedule, signs, and volunteer assignments.',
           project_id: project.id,
           clock,
         });

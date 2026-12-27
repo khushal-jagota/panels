@@ -256,6 +256,43 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
   });
 }
 
+export interface ChartWeeks { block: ChartBlock; data: LineChartDatum[]; range: string; averaged: boolean }
+
+/** The same dates drawn by week, or undefined when weeks would not draw fewer columns. */
+export function chartWeeks(block: ChartBlock, data: LineChartDatum[], range: string, projection?: ChartProjection): ChartWeeks | undefined {
+  if (!hasDateAxis(block, data, projection, range)) return undefined;
+  if (block.binding) {
+    const days = categoryRange(projection, range), weekly = projection?.kind === 'category' ? projection.ranges.find(item => item.id === 'weekly') : undefined;
+    if (!days || !weekly || days.id === 'weekly' || days.id === 'monthly') return undefined;
+    const since = weekStart(days.first_date), weeks = chartData(block, [], 'weekly', projection).filter(week => week.key >= since);
+    return weeks.length && weeks.length < data.length ? { block, data: weeks, range: 'weekly', averaged: false } : undefined;
+  }
+  const averaged = block.aggregate !== 'sum', grouped = new Map<string, LineChartDatum[]>();
+  for (const datum of data) grouped.set(weekStart(datum.key), [...grouped.get(weekStart(datum.key)) ?? [], datum]);
+  if (grouped.size >= data.length) return undefined;
+  const keys = [...new Set(data.flatMap(datum => Object.keys(datum.values)))];
+  // An average of whole readings needs a decimal, or a small one reads as 0.
+  const written = Math.max(...chartReadings(data).map(reading => writtenFormat.format(writtenNumber(reading)).split('.')[1]?.length ?? 0));
+  const decimals = Math.max(1, block.format?.decimals ?? Math.min(4, written));
+  const weeks = [...grouped].map(([monday, days]): LineChartDatum => ({
+    key: `week:${monday}`, ...periodLabels('weekly', monday),
+    values: Object.fromEntries(keys.map(key => {
+      // The parts of a stacked chart share the same days, so they still add up to the average total.
+      const read = days.filter(day => block.stacked && key !== 'target' ? chartReadings([day]).length > 0 : day.values[key] !== undefined).length;
+      const known = days.flatMap(day => day.values[key] === undefined ? [] : [day.values[key]!]), sum = known.reduce((total, value) => total + value, 0);
+      return [key, !known.length ? undefined : averaged ? Number((sum / read).toFixed(decimals)) : sum];
+    })),
+  }));
+  // The verdict of a week compares its own reading with its own target.
+  return { block: { ...block, expectation: undefined, ...(averaged ? { format: { ...block.format, decimals } } : {}) }, data: weeks, range, averaged };
+}
+
+function weekStart(date: string): string {
+  const day = new Date(date + 'T12:00:00Z');
+  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+  return day.toISOString().slice(0, 10);
+}
+
 export function referenceAt(block: ChartBlock, date: string): number | undefined {
   const refs = [...(block.reference ?? [])].sort((a, b) => a.date.localeCompare(b.date));
   const exact = refs.find(r => r.date === date);
@@ -289,11 +326,11 @@ export function allocationSummary(series: ChartSeries[], reading: LineChartDatum
   const total = summary ? categoryNumber(summary.actual) : values.reduce((sum, item) => sum + item.value!, 0);
   if (total === undefined) return 'Current reading unavailable';
   if (total <= 0) return '';
-  if (summary) return [...values].sort((a, b) => b.value! - a.value! || a.index - b.index).map(item => `${(item.value! / total * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}% ${item.name.toLowerCase()}`).join(' · ');
+  if (summary) return [...values].sort((a, b) => b.value! - a.value! || a.index - b.index).map(item => `${(item.value! / total * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}% ${item.name.toLowerCase()}`).join(', ');
   const shares = values.map(item => ({ ...item, exact: item.value! / total * 100, percent: Math.floor(item.value! / total * 100) }));
   const remaining = 100 - shares.reduce((sum, item) => sum + item.percent, 0);
   [...shares].sort((a, b) => (b.exact - b.percent) - (a.exact - a.percent) || a.index - b.index).slice(0, remaining).forEach(item => item.percent++);
-  return shares.sort((a, b) => b.exact - a.exact || a.index - b.index).map(item => `${item.percent}% ${item.name.toLowerCase()}`).join(' · ');
+  return shares.sort((a, b) => b.exact - a.exact || a.index - b.index).map(item => `${item.percent}% ${item.name.toLowerCase()}`).join(', ');
 }
 
 export interface ChartHeadline { figureLabel?: string; value: number | undefined; target: number | undefined; label: string | undefined; day?: string; missingCount: number; point?: ScalarChartPoint; categorySummary?: CategoryChartSummary; coverage_status?: MeasureValue['coverage_status'] }
@@ -304,7 +341,7 @@ export function chartHeadline(block: ChartBlock, data: LineChartDatum[], activeK
     const inspected = activeKey ? selected?.point_summaries.find(item => item.key === activeKey) : undefined;
     const summary = inspected?.summary ?? selected?.summary;
     return {
-      figureLabel: inspected ? data.find(item => item.key === inspected.key)?.label : selected?.headline_label ? selected.headline_label + (block.headline === 'most_recent' && summary?.date ? ` · ${periodLabels(selected.headline_label === 'Most recent week' ? 'weekly' : selected.headline_label === 'Most recent month' ? 'monthly' : 'daily', summary.date).label}` : '') + (summary?.actual.partial ? ' · Some readings missing' : '') : undefined,
+      figureLabel: inspected ? data.find(item => item.key === inspected.key)?.label : selected?.headline_label ? selected.headline_label + (block.headline === 'most_recent' && summary?.date ? `, ${periodLabels(selected.headline_label === 'Most recent week' ? 'weekly' : selected.headline_label === 'Most recent month' ? 'monthly' : 'daily', summary.date).label}` : '') + (summary?.actual.partial ? '. Some readings missing' : '') : undefined,
       value: categoryNumber(summary?.actual), target: categoryNumber(summary?.comparison),
       label: inspected ? data.find(item => item.key === inspected.key)?.label : summary?.date ?? undefined,
       missingCount: summary?.actual.missing_dates.length ?? 0, categorySummary: summary, coverage_status: categoryCoverage(summary),
@@ -379,4 +416,17 @@ export function allocationData(data: LineChartDatum[], series: ChartSeries[], se
 export function missingReadingText(data: LineChartDatum[], label?: string): string {
   if (!data.some(d => Object.entries(d.values).some(([key, value]) => key !== 'target' && value !== undefined))) return 'No readings yet';
   return label ? `No reading for ${label}` : 'No readings in this range';
+}
+
+/** What a figure without its card must still say: no reading, an older day, or missing readings. */
+export function figureNote(block: ChartBlock, data: LineChartDatum[], headline: ChartHeadline, today?: string): string | undefined {
+  if (headline.value === undefined) return missingReadingText(data, headline.label).replace('No', 'no');
+  if (block.binding) {
+    const { date } = headline.categorySummary ?? {};
+    if (block.headline === 'most_recent' && date && date !== today) return calendarDayText(date);
+    return headline.missingCount > 0 || headline.categorySummary?.actual.partial ? 'some readings missing' : undefined;
+  }
+  if (block.aggregate === 'sum') return headline.missingCount > 0 ? 'some readings missing' : undefined;
+  const day = headline.point?.date ?? headline.day;
+  return block.measure_id && day !== today ? headline.label : undefined;
 }

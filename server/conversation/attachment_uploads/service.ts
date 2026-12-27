@@ -21,6 +21,7 @@ import { dirname, join } from 'node:path';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
 import { observe_shutdown } from '../shutdown.ts';
+import type { MediaSize } from '../message_content.ts';
 import type { KeptMessageFile } from '../message_files.ts';
 import { MEDIA_TYPE_SUFFIX } from '../record/message_files.ts';
 import { destination_from_json, destination_to_json, AttachmentUploadError } from './contracts.ts';
@@ -40,7 +41,7 @@ import {
 } from './logic/rules.ts';
 import { ATTACHMENT_UPLOAD_LIMITS } from './configuration.ts';
 import type { AttachmentUploadLimits } from './configuration.ts';
-import { probe_video } from './probe.ts';
+import { missing_probe_notice, probe_media_size, probe_video } from './probe.ts';
 import { known_safe_file_media_type, validated_image_media_type } from '../file_validation.ts';
 
 export interface AttachmentUploadServiceOptions {
@@ -92,6 +93,7 @@ function remove_if_present(path: string): void {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
   }
 }
+const VIDEO_NAME = /\.(mp4|mov|webm)$/i;
 export class AttachmentUploadService {
   private sealed = false;
   private readonly transfers = new Set<Promise<AttachmentUploadStatus>>();
@@ -175,16 +177,22 @@ export class AttachmentUploadService {
         media_type: row.media_type,
         expires_at: row.expires_at,
         error: row.error,
+        notice:
+          row.state === 'ready' &&
+          VIDEO_NAME.test(row.filename) &&
+          !row.media_type?.startsWith('video/')
+            ? missing_probe_notice()
+            : null,
       };
     };
     return sql ? read(sql) : this.database.read(read);
   }
 
-  /** A complete upload that something other than a message takes. Its bytes stay here until expiry. */
+  /** A complete upload that something other than a message takes. Its bytes stay here until `release`. */
   ready_file(
     sql: ReadSql,
     upload_id: string,
-  ): { path: string; media_type: string; byte_count: number } {
+  ): { path: string; media_type: string; byte_count: number; uploader: Principal } {
     const row = this.row(sql, upload_id);
     if (row.state !== 'ready' || row.expires_at <= this.now() || row.media_type === null)
       throw new AttachmentUploadError('The upload is not ready. Send the file again.', 409);
@@ -192,7 +200,41 @@ export class AttachmentUploadService {
       path: this.temporary(upload_id),
       media_type: row.media_type,
       byte_count: row.byte_count,
+      uploader: JSON.parse(row.uploader) as Principal,
     };
+  }
+
+  /** A file that came with a decision, before or after a conversation takes it. */
+  decision_file(upload_id: string): {
+    path: string;
+    filename: string;
+    media_type: string;
+    uploader: Principal;
+  } {
+    const row = this.database.read((sql) => this.row(sql, upload_id));
+    return {
+      path: this.path(row),
+      filename: row.filename,
+      media_type: row.media_type ?? 'application/octet-stream',
+      uploader: JSON.parse(row.uploader) as Principal,
+    };
+  }
+
+  /** The taker has its own copy when this commits. The next cleanup removes the bytes here. */
+  release(tx: TransactionSql, upload_id: string): void {
+    tx.run(
+      "UPDATE conversation_video_uploads SET state='cancelled',expires_at=? WHERE upload_id=? AND state='ready'",
+      [this.now(), upload_id],
+    );
+  }
+
+  /** The shape of a stored picture or video, or null when it cannot be read. */
+  async media_size(upload_id: string): Promise<MediaSize | null> {
+    const row = this.database.read((sql) => this.row(sql, upload_id));
+    if (!/^(image|video)\//.test(row.media_type ?? '')) return null;
+    const temporary = this.temporary(upload_id);
+    const path = file_stat(temporary) !== null ? temporary : this.path(row);
+    return await probe_media_size(path, { signal: this.signal });
   }
 
   private disk_capacity(sql: ReadSql, free_bytes: number, incoming = 0): void {
@@ -208,8 +250,11 @@ export class AttachmentUploadService {
   reserve(uploader: Principal, request: ReserveAttachmentUpload): AttachmentUploadStatus {
     if (this.sealed) throw new AttachmentUploadError('Uploads are shutting down.', 503);
     validate_filename(request.filename);
-    if (request.byte_count > this.limits.max_file_bytes)
-      throw new AttachmentUploadError('File exceeds the 250 MiB limit.', 413);
+    if (!request.any_size && request.byte_count > this.limits.max_file_bytes)
+      throw new AttachmentUploadError(
+        'The file exceeds the 250 MiB limit. Choose a smaller file.',
+        413,
+      );
     if (!request.destination.id || UNSAFE_IDENTIFIER_CHARACTER.test(request.destination.id))
       throw new AttachmentUploadError('Invalid destination.');
     const upload_id = 'vu_' + randomUUID().replaceAll('-', '');
@@ -330,7 +375,10 @@ export class AttachmentUploadService {
           ) {
             const chunk = incoming.subarray(offset, offset + this.limits.transfer_chunk_bytes);
             if (received + chunk.length > declared)
-              throw new AttachmentUploadError('Transfer exceeds its reserved size.', 413);
+              throw new AttachmentUploadError(
+                'The file is larger than expected. Attach it again.',
+                413,
+              );
             received = await this.store_chunk(output, chunk, received);
             if (received - recorded >= this.limits.progress_record_bytes) {
               this.record_progress(upload_id, received);
@@ -370,7 +418,7 @@ export class AttachmentUploadService {
   }
 
   private async classify(path: string, filename: string): Promise<string> {
-    if (/\.(mp4|mov|webm)$/i.test(filename)) {
+    if (VIDEO_NAME.test(filename)) {
       try {
         return await this.probe(path, filename, { signal: this.signal });
       } catch {
@@ -431,7 +479,10 @@ export class AttachmentUploadService {
     this.signal?.throwIfAborted();
     this.database.write((tx) => {
       if (this.row(tx, upload_id).state !== 'transferring')
-        throw new AttachmentUploadError('The upload was cancelled or expired.', 409);
+        throw new AttachmentUploadError(
+          'The upload was canceled or expired. Attach the file again.',
+          409,
+        );
       tx.run('UPDATE conversation_video_uploads SET received_bytes=? WHERE upload_id=?', [
         received,
         upload_id,
@@ -443,7 +494,10 @@ export class AttachmentUploadService {
   private mark_ready(upload_id: string, media_type: string): AttachmentUploadStatus {
     this.database.write((tx) => {
       if (this.row(tx, upload_id).state !== 'transferring')
-        throw new AttachmentUploadError('The upload was cancelled or expired.', 409);
+        throw new AttachmentUploadError(
+          'The upload was canceled or expired. Attach the file again.',
+          409,
+        );
       tx.run("UPDATE conversation_video_uploads SET state='ready',media_type=? WHERE upload_id=?", [
         media_type,
         upload_id,
@@ -626,7 +680,8 @@ export class AttachmentUploadService {
       throw new AttachmentUploadError('The attachment file is missing. Attach it again.', 409);
     const recorded = tx.get(
       `SELECT 1 FROM conversation_events
-       WHERE conversation_id=? AND ${PROMPT_OUTCOMES} AND instr(payload,?) LIMIT 1`,
+       WHERE conversation_id=? AND (${PROMPT_OUTCOMES} OR kind='message_to_owner')
+         AND instr(payload,?) LIMIT 1`,
       [row.conversation_id, row.stored_file_id],
     );
     if (!recorded) {

@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Config } from '../core/config.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { is_executor_link_connection } from '../core/http/executor_link.ts';
+import { machine_code_connection } from '../core/http/machine_code_connection.ts';
 export function require_preview_ingress(request: IncomingMessage, config: Config): void {
   const headers = new Map<string, string[]>();
   for (let i = 0; i < request.rawHeaders.length; i += 2) {
@@ -9,9 +9,9 @@ export function require_preview_ingress(request: IncomingMessage, config: Config
     headers.set(name, [...(headers.get(name) ?? []), request.rawHeaders[i + 1]!.trim()]);
   }
   let message: string | undefined;
-  // Raw upgrades skip the request hooks that keep the local executor link to executor routes.
-  if (is_executor_link_connection(request.socket))
-    message = 'the local executor link serves executor routes only';
+  // Raw upgrades skip the request hooks that keep a machine link to executor routes.
+  if (machine_code_connection(request.socket) !== null)
+    message = 'a machine link serves executor routes only';
   else if (
     config.trusted_ingress_provider !== 'tailscale' ||
     !config.trusted_ingress_allowed_login ||

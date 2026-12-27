@@ -28,6 +28,11 @@ export const installed_unit = (root: string) =>
   join(unit_directory(join(root, 'account')), KILLED_SERVICE);
 /** The same unit in the home folder `root`. */
 export const unit_of = (root: string) => VPS_UNIT.replaceAll('%h/Deployments/Panels/current', root);
+/** The one file of the memory that a backup holds. */
+export function write_memory(data: string, note: string): void {
+  fs.mkdirSync(join(data, 'memory/copy'), { recursive: true });
+  fs.writeFileSync(join(data, 'memory/copy/note.md'), note);
+}
 
 /**
  * `before:<step>` stops after the work of a step and before the record names it.
@@ -130,9 +135,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         return { kind: 'returned', returncode: 0 };
       },
       async snapshot(deployed_revision) {
-        new InstallationRecord(request).snapshot_taken(
-          await create_database_backup(database, request.backup_directory, deployed_revision),
+        // The snapshot can hold an older memory than the home, because the update prepares it.
+        write_memory(data, 'older');
+        const snapshot = await create_database_backup(
+          database,
+          request.backup_directory,
+          deployed_revision,
         );
+        write_memory(data, 'live');
+        new InstallationRecord(request).snapshot_taken(snapshot);
       },
       async schema_steps(_descriptor, backup_taken) {
         applySchemaSteps(
@@ -161,7 +172,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         throw new Error('this attempt staged no copy');
       },
       async restore(snapshot) {
-        await restore_database_snapshot(snapshot, database, { live_stopped: true });
+        await restore_database_snapshot(snapshot, database, {
+          live_stopped: true,
+          failed_update: true,
+        });
       },
       async healthy(sha) {
         if (sha === KILLED_FROM) return true;

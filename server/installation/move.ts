@@ -122,7 +122,7 @@ export async function install_moved_home(
   const attempt: InstallationAttempt = { files: new InstallationFiles(deps.execution), root_path };
   const { files } = attempt;
   try {
-    const service = (attempt.service = await deps.service(request, deps));
+    const service = (attempt.service = await deps.service(request, deps, { names_app: false }));
     await service.preflight(deps.execution);
     await check_home_port(request.port);
     assert_release_execution(deps.execution);
@@ -181,7 +181,7 @@ export async function install_moved_home(
       join(root_path, 'data/planner.db'),
       deps.execution,
     );
-    await write_service_files(service, files, deps);
+    await write_service_files(service.files, files, deps);
     await write_start_links(service, files);
     // The machine's join may have written the command already. It is never replaced.
     if (!(await exists(command_link)))

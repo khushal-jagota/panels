@@ -16,9 +16,12 @@ import {
   NOTIFICATION_SUBJECTS,
   NOTIFICATION_TYPE_BY_ID,
   notification_preference_is_valid,
+  URGENT_MESSAGE_TYPE,
+  URGENT_SUBJECT_KEY,
 } from './contracts.ts';
 import {
   agent_attention_flags,
+  DELIVERY_IS_URGENT,
   reconcile_attention as reconcile_source_attention,
   TASK_ALERT_IS_CURRENT,
   TICKET_ATTENTION_ROWS,
@@ -257,6 +260,7 @@ export function queue_deliveries(
             subject_label?: string;
             permission?: boolean;
             stage_label?: string;
+            urgent_message?: string;
             message?: NotificationMessage;
           });
     const attention: AttentionEdge = {
@@ -268,10 +272,14 @@ export function queue_deliveries(
       message: context.message ?? null,
       occurred_at: edge.occurred_at,
     };
+    const urgent =
+      context.urgent_message !== undefined &&
+      preferences.get(preference_key(URGENT_SUBJECT_KEY, URGENT_MESSAGE_TYPE))!;
     const intent = decide_notification(attention, {
+      urgent,
       enabled:
         !!edge.task_alert_is_current &&
-        (preferences.get(preference_key(key, edge.notification_type)) ?? false),
+        (urgent || (preferences.get(preference_key(key, edge.notification_type)) ?? false)),
     });
     if (intent) {
       allowed.push({ edge, intent });
@@ -351,9 +359,10 @@ export function pending_deliveries(
           route: string;
           tag: string;
           attempts: number;
+          urgent: number;
         }
     >(
-      `SELECT d.subject_kind,d.subject_id,d.notification_type,d.generation,d.attempts,d.title,d.body,d.route,d.tag,
+      `SELECT d.subject_kind,d.subject_id,d.notification_type,d.generation,d.attempts,d.title,d.body,d.route,d.tag,${DELIVERY_IS_URGENT} AS urgent,
        s.subscription_id,s.endpoint,s.p256dh,s.auth
      FROM notification_deliveries d JOIN notification_push_subscriptions s ON s.subscription_id=d.subscription_id
      WHERE d.status IN ('pending','retry') AND d.next_attempt_at<=? AND s.disabled_at IS NULL
@@ -374,7 +383,14 @@ export function pending_deliveries(
         p256dh: row.p256dh,
         auth: row.auth,
       },
-      intent: { title: row.title, body: row.body, route: row.route, tag: row.tag, reply: null },
+      intent: {
+        title: row.title,
+        body: row.body,
+        route: row.route,
+        tag: row.tag,
+        reply: null,
+        ...(row.urgent ? { urgent: true } : {}),
+      },
       attempts: row.attempts,
     }));
 }

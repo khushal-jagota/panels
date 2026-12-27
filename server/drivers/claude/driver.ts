@@ -21,6 +21,9 @@ export const claude_driver: AgentDriver<null> = {
       environment,
     );
   },
+  async answer_question(call, host) {
+    return await (await import('./runtime/small_agent.ts')).answer_claude_question(call, host);
+  },
   async create(input, host) {
     const { create_claude_instance } = await import('./runtime/instance.ts');
     return create_claude_instance(input, host);

@@ -1,8 +1,9 @@
 import type { AvatarsResponse } from "../../../../server/managers/contracts";
+import { shownAvatar, type Look } from "../avatars/avatars.svelte";
 
-export function squarePortrait({ managers, chief }: AvatarsResponse, draw: number) {
-  const active = managers.filter((manager) => !manager.settled);
-  return active.length ? active[Math.floor(draw * active.length)].avatar : chief.avatar;
+export function squarePortrait(avatars: AvatarsResponse, draw: number): Look {
+  const active = avatars.managers.filter((manager) => !manager.settled);
+  return shownAvatar(avatars, active.length ? { kind: "manager", id: active[Math.floor(draw * active.length)].id } : { kind: "chief" })!;
 }
 
 export function fitPortrait(canvas: HTMLCanvasElement) {

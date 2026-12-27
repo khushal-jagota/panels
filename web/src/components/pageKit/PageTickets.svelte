@@ -3,6 +3,6 @@
  import type {ManagerPrincipal} from '../../lib/types';
  let {principal}: {principal:ManagerPrincipal}=$props();
 </script>
-<section class="page-tickets" aria-label="Workers">{#key `${principal.kind}:${principal.id}`}<ManagerChildren {principal}/>{/key}</section>
+<section class="page-tickets" aria-label="Tasks">{#key `${principal.kind}:${principal.id}`}<ManagerChildren {principal}/>{/key}</section>
 <style>
 .page-tickets{margin-top:0}</style>

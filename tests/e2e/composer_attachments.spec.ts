@@ -74,7 +74,7 @@ async function dropAndPaste(scope: Locator, input: Locator, label: string, video
   const previews = scope.locator('.chat-att');
   await expect(previews).toHaveCount(2);
   for (const [index, file] of picked.entries())
-    await expect.poll(async () => (await previews.nth(index).getAttribute('title'))?.split(' · ')[0]).toBe(file.name);
+    await expect.poll(async () => (await previews.nth(index).getAttribute('title'))?.split(', ')[0]).toBe(file.name);
   await expect.poll(() => transferred.length, { timeout: WAIT_MS }).toBe(2);
   expect(reserved).toHaveLength(2);
   for (const [index, file] of picked.entries()) {
@@ -194,6 +194,7 @@ async function expectRecordedStructuredAnswer(page: Page, conversation: string, 
   await chooseLens(page, 'full');
   const recorded = page.locator('[data-conversation-user-input-state="answered"]');
   await expect(recorded).toHaveCount(1);
+  await recorded.locator('button.cv-item-row').click();
   await expect(page.locator('[data-conversation-user-input-answers]')).toBeVisible();
   const rows = recorded.locator('[data-conversation-user-input-answers] > div');
   const scope = rows.filter({ has: page.getByText('Scope', { exact: true }) });
@@ -268,7 +269,7 @@ test('drop and paste reach a docked send and a restored structured answer', asyn
       const restored = composer.locator('.chat-att');
       await expect(restored).toHaveCount(2);
       for (const [index, file] of attachments.entries())
-        await expect.poll(async () => (await restored.nth(index).getAttribute('title'))?.split(' · ')[0]).toBe(file.name);
+        await expect.poll(async () => (await restored.nth(index).getAttribute('title'))?.split(', ')[0]).toBe(file.name);
       await composer.scrollIntoViewIfNeeded();
       await settleComposerGeometry(composer);
       await input.scrollIntoViewIfNeeded();
@@ -306,7 +307,7 @@ test('drop and paste reach an artifact reply and the final Chief composer', asyn
   await connectedMessage(server, conversation, ticketPrincipal(ticket), artifact(server, ticket, 'reply-evidence'));
   const review = await openReviewPass(context, server, '[data-review-reply]');
   review.setDefaultTimeout(WAIT_MS);
-  await review.locator('a.file-preview-artifact-link[href*="reply-evidence.md"]').click();
+  await review.locator('[data-message-card-open][href*="reply-evidence.md"]').click();
   await expect(review.locator('[data-review-artifact]')).toBeVisible();
   const bar = review.locator('[data-review-artifact] [data-artifact-bar]');
   const replyInput = bar.locator('[data-review-reply]');
@@ -324,10 +325,10 @@ test('drop and paste reach an artifact reply and the final Chief composer', asyn
   await post(server, `/api/test/signals/${chiefConversation}/start`);
   await bindConversation(server, 'agent', 'manager_chief', chiefConversation);
   await post(server, `/api/test/signals/${chiefConversation}/finish`);
-  const page = await openPage(context, server, '#/review', '[data-review-chief-composer]');
+  const page = await openPage(context, server, '#/review', '[data-review-staff-message]');
   page.setDefaultTimeout(WAIT_MS);
   await expect(page.locator('[data-review-empty]')).toBeVisible();
-  const chief = page.locator('[data-review-chief-composer]');
+  const chief = page.locator('[data-review-staff-message]');
   const input = chief.locator('[data-review-reply]');
   const chiefText = 'Chief, review the attached recording and binary file.';
   await input.fill(chiefText);

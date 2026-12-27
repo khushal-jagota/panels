@@ -26,6 +26,21 @@ export class UntrustedRelease extends Error {
   }
 }
 
+/** The host gave no answer, or it said to come later. */
+export class ReleaseHostBusy extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'ReleaseHostBusy';
+  }
+}
+/** GitHub also uses 403 for its limit of requests. */
+export function says_later({ status, headers }: Response): boolean {
+  if (status === 429 || status >= 500) return true;
+  return (
+    status === 403 && (headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after'))
+  );
+}
+
 export function release_request_headers(
   token_file: string | null,
   accept = 'application/vnd.github+json',

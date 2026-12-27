@@ -1,6 +1,6 @@
 /** The complete local runner owns command, native and source work. Storage stays with its host. */
 import type { SimulatorClones } from '../simulators/clones.ts';
-import type { KeptWork, WorkerSetupReport } from '../../wire.generated.ts';
+import type { KeptWork, TicketPullRequest, WorkerSetupReport } from '../../wire.generated.ts';
 import type {
   BackendEventSink,
   BackendEventValue,
@@ -31,6 +31,7 @@ import type {
   MachineNativeChildrenOptions,
   MachineRunningChild,
 } from './contracts.ts';
+import type { MachineSecrets } from './logic/key_redaction.ts';
 import type { MachineSourceWorkContract } from './retirement_contracts.ts';
 import type { HomeDepartures } from '../transport/home_departure.ts';
 import type { MoveFilesAnswer } from '../transport/artifact_sync.ts';
@@ -42,6 +43,8 @@ export interface MachineEventsDependencies {
   readonly state: MachineChildStateContract;
   readonly sources: MachineSourceWorkContract;
   readonly publication: MachineOutputPublication;
+  /** Read for each event, because they change. */
+  readonly secrets: () => MachineSecrets;
   readonly supports_agent_turns?: () => boolean;
   /** The home decodes `NativeTimersReported` and the timer mark on an agent-started turn. */
   readonly supports_native_timers?: () => boolean;
@@ -97,6 +100,7 @@ export interface MachineRunnerOptions {
   readonly child_processes: OwnedChildProcesses;
   readonly journal: MachineCommandDependencies['journal'];
   readonly outbox: OutboxStore;
+  readonly secrets: MachineEventsDependencies['secrets'];
   readonly supports_agent_turns?: MachineEventsDependencies['supports_agent_turns'];
   readonly supports_native_timers?: MachineEventsDependencies['supports_native_timers'];
   readonly confirm_agent_turn?: MachineEventsDependencies['confirm_agent_turn'];
@@ -112,6 +116,7 @@ export interface MachineRunnerContract
   readonly native_children: MachineNativeChildrenContract;
   cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void>;
   readonly cleanup_uncertainties: WorkerCleanupUncertainty[];
+  can_still_use_account(program: string, account_id: string): Promise<boolean>;
   readonly legacy_cleanup_notice: string | null;
   /** The host calls this again and again. Only cleanups that are due do any work. */
   repeat_open_cleanups(): Promise<void>;

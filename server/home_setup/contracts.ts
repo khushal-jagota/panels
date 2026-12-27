@@ -10,7 +10,8 @@ export interface HomeSetup {
 export interface FirstTask {
   /** Null: the person gave no task. */
   readonly text: string | null;
-  /** 'code': the Coding package is here, and no project has code. */
+  /** 'code': the person gave no task, the Coding package is here, no project has code, and
+   * GitHub is not connected. */
   readonly waits_for: 'agent' | 'code' | null;
   /** The agent of The Boss. Only the person changes it. */
   readonly agent: string;

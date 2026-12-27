@@ -13,6 +13,7 @@ import {
 } from '../tests/ticket_fixture.ts';
 import { is_notice_submission, pre_dispatch_validate } from '../needs/data.ts';
 import { report_ticket_turns } from '../tickets/turn_reports.ts';
+import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
 import { add_decision_note, decision_notes } from '../tickets/data/step_attempts.ts';
 import { deployment_participants } from '../conversation/deploy_interruptions/participants.ts';
 import { PromptDispatchDecision } from '../conversation/contracts.ts';
@@ -29,7 +30,7 @@ import { configured_worker_type_registry } from '../worker_types/configuration.t
 import { restart_worker } from '../tickets/worker_restart.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { delete_ticket } from '../tickets/deletion.ts';
-import { create_manager } from '../managers/data.ts';
+import { create_manager, read_unwritten_frame } from '../managers/data.ts';
 import { delete_manager } from '../managers/service.ts';
 import { TestClock } from '../core/clock.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
@@ -153,9 +154,9 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     message_files: new ConversationMessageFiles(fixture_path(database)),
   };
   database.write((tx) => {
-    tx.run(`INSERT INTO managers(id,title,project_id,manager_backend,manager_model,
+    tx.run(`INSERT INTO managers(id,title,unwritten_frame,project_id,manager_backend,manager_model,
       manager_reasoning_effort,created_at,updated_at)
-      VALUES ('m_existing','Manager','project_vylo','codex','sample-primary','high',1,1)`);
+      VALUES ('m_existing','Manager','Grow ferns.','project_vylo','codex','sample-primary','high',1,1)`);
     tx.run(
       "INSERT INTO agents(agent_key,conversation_id,machine_id) VALUES ('manager_m_existing','manager-conversation',?)",
       [ORIGINAL_MAC_MACHINE_ID],
@@ -202,6 +203,7 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
         kind: 'start',
         previous_manager_id: 'si_existing',
         vendor_session_cursor: 'retained-provider-session',
+        manager_frame: 'Grow ferns.',
       },
     ]);
     // A home restart must observe this exact start before rewriting a never-run prompt.
@@ -218,6 +220,29 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     await mailbox.finish_by_proof(start.command_id, failure);
     await refused;
     await expect(restored.observe_session_load()).rejects.toBeInstanceOf(SessionContinuityFailed);
+
+    // The home keeps what a Manager is for until the machine code says that it is in the files.
+    // Older machine code starts the Manager and does not say it.
+    const unwritten = () => database.read((sql) => read_unwritten_frame(sql, 'm_existing'));
+    expect(unwritten()).toBe('Grow ferns.');
+    for (const [command_id, result, kept] of [
+      ['older-start', {}, 'Grow ferns.'],
+      ['written-start', { manager_frame_written: true }, ''],
+    ] as [string, WireValue<'CommandOutcome'>['result'], string][]) {
+      expect(await runs.put({ ...start, command_id })).toBe(true);
+      await mailbox.poll(identity, 0, 0);
+      const child_outcome = {
+        command_id,
+        child: start.child,
+        disposition: 'succeeded' as const,
+        result,
+      };
+      const reply = await mailbox.record_results(identity, {
+        outcomes: [{ command_id, child_outcome, model_list: null }],
+      });
+      expect(reply.recorded).toEqual([command_id]);
+      expect(unwritten()).toBe(kept);
+    }
   } finally {
     const stop = { deadline: performance.now() / 1000 + 2 };
     await Promise.all([runs.stop(stop), presence.stop(stop), mailbox.stop(stop)]);
@@ -346,6 +371,8 @@ async function remote_fixture(
       return runs.wait_prompt_result(command, options);
     },
     machine_is_present: () => present,
+    takes_agent_access: () => true,
+    change_access: async () => null,
     deliver_steer(command) {
       return steer(command);
     },
@@ -446,6 +473,7 @@ async function remote_fixture(
     const { ConversationStartRequest } = await import('../conversation/contracts.ts');
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: 'core',
         model: '',
         workspace_folder: '/workspace',
@@ -1581,6 +1609,21 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     await vi.waitFor(() => expect(assignment()!.closed_at_ms).not.toBeNull());
     expect(gone).toHaveBeenCalled();
     await lease_adds_no_stop();
+
+    // Loading the first closed run must not decode another conversation's invalid counter.
+    f.database.write((tx) => {
+      expect(
+        tx.run(
+          "UPDATE machine_runs SET turn_number=9007199254740992 WHERE conversation_id=? AND stop_state='closed'",
+          [next_conversation_id!],
+        ).changes,
+      ).toBe(1);
+    });
+    f.core.conversations.delete(first_conversation_id);
+    expect(f.core.conversation_state(first_conversation_id)?.last_ended_turn_token).toEqual({
+      conversation_id: first_conversation_id,
+      turn_number: 1,
+    });
   };
   // A Worker that never ran, or whose first message has no certain answer, starts again at once.
   const check_restart_without_a_worker = async () => {
@@ -1693,7 +1736,9 @@ test('a delete removes a Ticket whose Worker has no process that can prove its s
   const target = { database: f.database, conversations: f.core, principal: OWNER };
   const check_deletes = async () => {
     f.database.write((tx) =>
-      tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+      tx.run(
+        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+      ),
     );
     for (const machine of ['present', 'away']) {
       const manager_id = f.database.write((tx) =>
@@ -2101,6 +2146,7 @@ test('Send now on a later message leaves the earlier one queued across two home 
   };
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'other',
       model: 'model',
       workspace_folder: '/workspace',
@@ -3058,8 +3104,9 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       void send(`work ${turns}`, 'queue');
       await start_next(++turns);
       expect(file('Landed.', null)).toBe('filed');
-      const { proposal_id } = read(f.database, ticket.id);
-      const command = { decision: 'send_back', field: 'consequences', proposal_id, attachments };
+      const { proposal_id, pending_proposal } = read(f.database, ticket.id);
+      const { field } = pending_proposal!;
+      const command = { decision: 'send_back', field, proposal_id, attachments };
       f.database.write((tx) =>
         apply(
           tx,
@@ -3071,6 +3118,14 @@ test('an interrupt returns each steer that the agent did not read, one time and 
           100,
           uploads,
         ),
+      );
+      await copy_sent_back_files(
+        f.database,
+        uploads.db_path,
+        uploads,
+        ticket.id,
+        () => 100,
+        async (save) => save(),
       );
       await steer_opener(`redo ${turns}`, true);
       const cancels = f.cancels.length;
@@ -3102,6 +3157,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
           `clear${turns}`,
           {
             ...command,
+            field: read(f.database, ticket.id).pending_proposal!.field,
             proposal_id: read(f.database, ticket.id).proposal_id,
             attachments: [],
             message: null,

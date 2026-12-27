@@ -18,6 +18,7 @@ export async function copyStoredFile(
     id, fileKey: randomClientId(), fileName: copy.filename, byteCount: copy.byte_count,
     mediaType: copy.media_type ?? piece.media_type, destination: { ...destination },
     uploadId: copy.upload_id, phase: "ready", receivedBytes: copy.received_bytes,
+    notice: copy.notice ?? undefined,
     // The kept file stands in for a local copy until the new message has its own.
     ...(piece.media_type.startsWith("image/") ? { previewUrl: href }
       : piece.media_type.startsWith("video/") ? { localVideoUrl: href } : {}),

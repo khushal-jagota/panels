@@ -8,6 +8,7 @@ import remarkGfm from 'remark-gfm';
 import type { TranscriptRow } from './transcript';
 import { messageContentText } from './wire';
 import type { ConversationViewStatus } from './view/contracts';
+import type { CloudStatusLine } from '../cloud/words';
 import { shown_question, type ConversationActivity } from '../../../../server/conversation/activity.ts';
 
 export function latestUnreadReply(rows: readonly TranscriptRow[], readThrough: number): string | null {
@@ -36,7 +37,7 @@ export function dockPreviewText(source: string | null | undefined): string | nul
 }
 
 type PaneRole = 'Worker' | 'Manager' | 'Chief';
-const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Manager', Chief: CHIEF_LABEL };
+const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Task', Manager: 'Manager', Chief: CHIEF_LABEL };
 export function paneTitleFor(title: string | null | undefined, role: PaneRole): string {
   return linkLabels(title?.trim() || ROLE_TITLES[role]);
 }
@@ -92,7 +93,7 @@ export const FIRST_COPY = 'Getting the code for the first time';
  * A machine Panels cannot read, and a past conversation, say only that: "Machine offline",
  * the dock's words, with a still dot and no clock, also while its setup is recorded. */
 export function conversationState(facts: ConversationStateFacts): ConversationStateReading {
-  if (facts.readOnly) return { state: 'read-only', text: 'Past conversation · read only', mark: null };
+  if (facts.readOnly) return { state: 'read-only', text: 'Past conversation, read only', mark: null };
   if (facts.activityUncertain) return { state: 'offline', text: 'Machine offline', mark: 'dot' };
   if (facts.activity === 'waiting_for_you') return { state: 'waiting', text: waitingWords(facts.waitingFor ?? null), mark: 'dot' };
   if (facts.waitingOnPage) return { state: 'waiting', text: USER_REVIEW, mark: 'dot' };
@@ -119,7 +120,7 @@ export function askWaitingFor(status: Pick<ConversationViewStatus, 'pending_perm
 export function waitingWords(kind: AskWaitingFor): string {
   return kind === 'approval' ? USER_PERMISSION
     : kind === 'answer' ? USER_ANSWER
-    : 'Needs User input';
+    : 'Needs your input';
 }
 
 const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['working', 'running-command', 'setting-up', 'offline', 'read-only']);
@@ -129,20 +130,24 @@ export function paneHeadStatus(facts: ConversationStateFacts): PaneHeadStatus | 
   return HEAD_STATES.has(reading.state) ? reading : null;
 }
 
-/** The dock's status line says one of six things: the agent working, waiting on the person's
- * answer or approval, being set up, idle, the Ticket's command running, or a machine Panels cannot read, which it says with
+/** The dock's status line says one of these things: the agent working, waiting on the person's
+ * answer or approval, being set up, idle, the Ticket's command running, what its cloud computer does, or a machine Panels cannot read, which it says with
  * no motion and no clock. A failed send or turn can coexist with live background work. */
 export type DockStatus =
   | { kind: 'working'; clock: string | null; failure?: string }
   | { kind: 'waiting'; waitingFor: AskWaitingFor; clock: null }
   | { kind: 'first-copy'; clock: string | null }
+  | { kind: 'cloud'; line: CloudStatusLine; clock: string | null }
   | { kind: 'running-command' | 'setting-up' | 'idle' | 'offline'; clock: null };
 export function dockStatusFrom(facts: {
   conversation: ConversationStateFacts;
   offline: boolean;
   turnClock: string | null;
   setupClock?: string | null;
+  cloud?: { line: CloudStatusLine; clock: string | null } | null;
 }): DockStatus {
+  // A sleeping computer keeps the open question of its agent.
+  if (facts.cloud && facts.conversation.activity !== 'waiting_for_you') return { kind: 'cloud', ...facts.cloud };
   if (facts.offline) return { kind: 'offline', clock: null };
   // The turn or message shows its failure. It must not hide a live clock or setup.
   const activity = { ...facts.conversation, waitingOnPage: null };

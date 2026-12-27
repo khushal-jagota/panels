@@ -31,3 +31,5 @@ export const PAGES_KEPT = 10;
 export const ARRIVAL_WAIT_MS = 1000;
 /** A page that draws later than this no longer goes to the place where the reader left it. */
 export const PLACE_WAIT_MS = 15_000;
+/** A page that still enters stands this near to its copy, so a press on the copy is a press on it. */
+export const PRESS_SLACK_PX = 4;

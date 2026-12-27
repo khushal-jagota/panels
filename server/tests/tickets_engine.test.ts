@@ -1,3 +1,4 @@
+import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { write_create_ticket } from '../tickets/routes.ts';
 import { claim_notice_submission } from '../needs/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
@@ -25,7 +26,7 @@ import {
 import { TicketWorkspaceResources } from '../tickets/resource_versions.ts';
 import { save as save_schedule, schedule } from '../schedules/data.ts';
 import { run_due } from '../schedules/clock.ts';
-import { CHIEF, OWNER } from '../core/contracts.ts';
+import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { register_machine } from '../machines/executor_credentials.ts';
 import {
@@ -226,9 +227,24 @@ test('a07_closeout_routing', () => {
   t3 = accept(db, t3, 'implementation', 'done');
   expect(t3.stage).toBe('needs_consequences');
   expect(t3.ceiling).toBe('done');
-  expect(
-    compose_worker_step_prompt(t3, { worker_type_definition: t3.workflow }).model_text,
-  ).toContain('Regular Staff accepts the proposal automatically.');
+  const step = (reviewer: Principal | null, look: object = {}) => {
+    const stages = t3.workflow.stages.map((s) => (s.id === t3.stage ? { ...s, ...look } : s));
+    const workflow = { ...t3.workflow, stages };
+    const stage_reviewers = { ...t3.stage_reviewers, [t3.stage]: reviewer };
+    return compose_worker_step_prompt(
+      { ...t3, workflow, stage_reviewers },
+      { worker_type_definition: workflow },
+    ).model_text;
+  };
+  expect(step(null)).toContain('Regular Staff accepts the proposal automatically.');
+  // A design costs the Worker a minute, so only a review by the User asks for one.
+  const asks = 'Design this proposal for its task';
+  const structure = [{ id: 'words', kind: 'text', label: 'Words', guidance: 'All.' }];
+  expect(step(OWNER)).toContain(asks);
+  expect(step(null)).not.toContain(asks);
+  expect(step({ kind: 'manager', id: 'm_1' })).not.toContain(asks);
+  expect(step(OWNER, { structure })).not.toContain(asks);
+  expect(step(null, { structure, design: { by: 'worker' } })).toContain(asks);
   t3 = propose(db, t3, 'c');
   expect(t3.stage).toBe('done');
   expect(t3.pending_proposal).toBeNull();
@@ -299,6 +315,42 @@ test('a36_onward_scope', () => {
   t2 = propose(db, t2, 'draft');
   expect(t2.pending_proposal).not.toBeNull();
   expect(t2.stage).toBe('needs_implementation');
+  // The Worker type sets who reviews, until the creator names someone.
+  const saved_preset = {
+    ...t.workflow,
+    stages: t.workflow.stages.map((s) =>
+      s.id === 'needs_implementation' ? { ...s, reviewer: 'none' as const } : s,
+    ),
+  };
+  const reviewed_by = (
+    principal: data.CreationOptions['principal'],
+    stated_holder?: typeof principal,
+  ) =>
+    db.read((sql) =>
+      data.resolve_ticket_creation_context(sql, {
+        title: 'Typed',
+        brief: 'Do it.',
+        worker_type: 'coding',
+        saved_preset,
+        principal,
+        stated_holder,
+        now,
+        title_max_chars: 80,
+      }),
+    ).plan;
+  const all = (p: typeof OWNER | typeof boss) => ({
+    needs_brief: p,
+    needs_what_changes: p,
+    needs_implementation: p,
+    needs_consequences: p,
+  });
+  expect(reviewed_by(OWNER)).toEqual({ ...all(OWNER), needs_implementation: null });
+  expect(reviewed_by(OWNER, boss)).toEqual(all(boss));
+  // A Worker must name who reviews its Brief, so that is no choice for the later stages.
+  expect(reviewed_by({ kind: 'ticket', id: t.id }, boss)).toEqual({
+    ...all(boss),
+    needs_implementation: null,
+  });
   let planned = propose(db, make(plan), 'Change');
   expect(() => edit(db, planned, { stage_reviewers: { needs_what_changes: null } })).toThrow(
     /pending/,
@@ -477,6 +529,24 @@ test('a36_onward_scope', () => {
   planned = propose(db, planned, 'Built');
   expect(planned.stage).toBe('needs_consequences');
   expect(propose(db, planned, 'Report').pending_proposal?.body).toBe('Report');
+  // The same Reviewers in a new order can make an offline Approve skip Checks.
+  planned = propose(db, second, 'Change');
+  const reordered = edit(db, planned, {
+    remove_stages: ['needs_checks'],
+    add_stages: [{ before: 'needs_implementation', id: 'needs_checks' }],
+  });
+  expect(
+    approve('offline', {
+      expected_stage_reviewers: planned.stage_reviewers,
+      next_ceiling: 'needs_implementation',
+      next_holder: OWNER,
+    })?.outcome,
+  ).toBe('refused');
+  expect(read(db, planned.id)).toMatchObject({
+    pending_proposal: planned.pending_proposal,
+    stage_reviewers: { needs_checks: OWNER },
+  });
+  expect(accept(db, reordered, 'what_changes', null, null).ceiling).toBe('needs_checks');
   let t3 = propose(db, create(db), 'body');
   t3 = accept(db, t3, 'what_changes', 'needs_consequences');
   expect(t3.ceiling).toBe('needs_consequences');
@@ -717,7 +787,9 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
   src.models = ['newer'];
   src.model = 'newer';
   const card = await src.snapshot(backend);
-  db.write((tx) => save_machine_model_list(tx, saved.ticket!.input.machine_id as string, card));
+  db.write((tx) =>
+    save_machine_model_list(tx, saved.ticket!.input.machine_id as string, card, card.backend_key),
+  );
   expect.soft(() => change('Fruit', { title: 'Count fruit' })).not.toThrow();
   // A named model that the list omits is saved. Only its tool can say that it does not exist.
   change('Fruit', { employee_launch_model: 'missing' });
@@ -757,14 +829,10 @@ test('only a switch-off refuses a model, and only a default asks the destination
       [ORIGINAL_MAC_MACHINE_ID, 'original-model'],
       [grant.machine_id, 'remote-model'],
     ])
-      tx.run(
-        'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
-        [
-          machine_id,
-          'codex',
-          JSON.stringify({ models_complete: true, available_models: [{ model_id }] }),
-        ],
-      );
+      seed_card(tx, machine_id, 'codex', {
+        models_complete: true,
+        available_models: [{ model_id }],
+      });
   });
   const options = { workspace_folder: '/synthetic' };
   expect(
@@ -774,6 +842,7 @@ test('only a switch-off refuses a model, and only a default asks the destination
         parse_backend_instance_id('codex'),
         'original-model',
         grant.machine_id,
+        null,
       ),
     ),
   ).toBeUndefined();
@@ -811,20 +880,20 @@ test('only a switch-off refuses a model, and only a default asks the destination
   source.model = 'new-choice';
   const refresh = vi.fn(async () => {
     const card = { ...(await source.snapshot(backend)), models_complete: true };
-    db.write((tx) => save_machine_model_list(tx, grant.machine_id, card));
+    db.write((tx) => save_machine_model_list(tx, grant.machine_id, card, card.backend_key));
     return card;
   });
   bind_model_source(db, (machine) =>
     machine === grant.machine_id ? { retained: () => null, snapshot: refresh } : null,
   );
   const target = grant.machine_id;
-  expect(await discover_model(db, target, backend, '')).toBe('new-choice');
+  expect(await discover_model(db, target, backend, '', null)).toBe('new-choice');
   expect(refresh).toHaveBeenLastCalledWith(backend, expect.objectContaining({ refresh: true }));
   refresh.mockClear();
-  expect(await discover_model(db, target, backend, 'future-choice')).toBe('future-choice');
+  expect(await discover_model(db, target, backend, 'future-choice', null)).toBe('future-choice');
   expect(refresh).not.toHaveBeenCalled();
   const check = (name: string) =>
-    db.read((sql) => require_usable_model(sql, backend, name, target));
+    db.read((sql) => require_usable_model(sql, backend, name, target, null));
   check('previous');
   db.write((tx) =>
     tx.run('INSERT INTO backend_model_enablement VALUES(?,?,0)', ['claude', 'previous']),
@@ -839,13 +908,18 @@ test('only a switch-off refuses a model, and only a default asks the destination
   source.models = [alias, 'other'];
   const card = await source.snapshot(backend);
   db.write((tx) =>
-    save_machine_model_list(tx, target, {
-      ...card,
-      default_model_id: exact,
-      available_models: card.available_models.map((m) =>
-        m.model_id === alias ? { ...m, resolved_model_id: exact } : m,
-      ),
-    }),
+    save_machine_model_list(
+      tx,
+      target,
+      {
+        ...card,
+        default_model_id: exact,
+        available_models: card.available_models.map((m) =>
+          m.model_id === alias ? { ...m, resolved_model_id: exact } : m,
+        ),
+      },
+      card.backend_key,
+    ),
   );
   const launch = (saved: string, pick?: string) => {
     const t = create(db, {
@@ -860,13 +934,15 @@ test('only a switch-off refuses a model, and only a default asks the destination
       conversation_id: null,
       sender_label: 'test',
       now,
-      pick: pick ? { backend_key: backend, model: pick, reasoning_effort: null } : null,
+      pick: pick
+        ? { backend_key: backend, account_id: null, model: pick, reasoning_effort: null }
+        : null,
     });
   };
   const probe = new Deferred<typeof card>();
   const snapshot = vi.fn(() => probe.promise);
   bind_model_source(db, () => ({ retained: () => null, snapshot }));
-  const discovery = discover_model(db, target, backend, '');
+  const discovery = discover_model(db, target, backend, '', null);
   expect(snapshot).toHaveBeenCalledOnce();
   snapshot.mockClear();
   const check_launches = async () => {
@@ -891,7 +967,7 @@ test('only a switch-off refuses a model, and only a default asks the destination
     shared_workspace_folder: '',
     machine_id: target,
     manager_id: 'synthetic',
-    choice: { backend_key: backend, model: alias, reasoning_effort: null },
+    choice: { backend_key: backend, account_id: null, model: alias, reasoning_effort: null },
   });
   const result = await send_to_agent_conversation(
     system,
@@ -913,7 +989,7 @@ test('only a switch-off refuses a model, and only a default asks the destination
     default_model_id: null,
     available_models: [],
   });
-  await expect(discover_model(db, target, backend, '')).resolves.toBe('');
+  await expect(discover_model(db, target, backend, '', null)).resolves.toBe('');
   snapshot.mockClear();
   await check_launches();
 
@@ -926,7 +1002,9 @@ test('only a switch-off refuses a model, and only a default asks the destination
     write_model_enablement(tx, backend, alias, false);
   });
   await expect(launch(exact)).rejects.toThrow('disabled');
-  db.write((tx) => save_machine_model_list(tx, target, { ...card, default_model_id: null }));
+  db.write((tx) =>
+    save_machine_model_list(tx, target, { ...card, default_model_id: null }, card.backend_key),
+  );
   const unnamed = await launch('');
   expect(system.backend_model(unnamed.conversation_id!)).toBe('');
   expect(snapshot).not.toHaveBeenCalled();

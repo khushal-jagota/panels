@@ -1,11 +1,18 @@
 <script lang="ts">
+  import type { CloudView } from "../../../../server/shared/cloud";
+  import { cloudStatusLine } from "../../lib/cloud/words";
   import { unreadMessage } from "../../../../server/shared/conversation";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import type { ConversationViewStatus } from "../../lib/conversation/view/contracts";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
+  import { accountCards, chosenAccountId } from "../../lib/conversation/accountCards";
+  import { accountName, accountWasRemoved, removedAccount } from "../../lib/agentAccounts";
+  import type { EmployeeConfigurationSnapshot } from "../../lib/types";
   import { machineName, machineActivityKnown, EXTERNAL_LOCALE, type TicketLocale } from "../../lib/ticketMachines";
+  import { readKnownMachines } from "../../lib/machines/knownMachines.svelte";
   import { executorAnswerAvailable, executorAnswerSentence, executorAskUncertain } from "../../lib/conversation/executorEvidence";
+  import { answeredOnItsPage, readOnItsPage, repliedOnItsPage } from "../../lib/review/returnPlace";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
   /** A conversation, bound to the system that runs it.
    *
@@ -24,15 +31,17 @@
    * a person has to get themselves out of before they can type.
    */
   import {SvelteSet} from "svelte/reactivity";
+  import {openedRowsOf} from "../../lib/conversation/openedRows";
   import { onMount, setContext, tick, untrack, type Snippet } from "svelte";
   import ConversationPane from "./ConversationPane.svelte";
   import { statusForAsks } from "../../lib/conversation/askEntrance";
-  import {ConversationViewReader,type ViewReaderAnchor} from "../../lib/conversation/view/reader.svelte";
+  import {ConversationViewReader,readMessageReceipts,type ViewReaderAnchor} from "../../lib/conversation/view/reader.svelte";
   import {copyViewReaderAnchor} from "../../lib/conversation/view/copyAnchor";
   import {pageCover,returningConversationAnchor,sayConversationPlace} from "../../lib/pageSwipe/pagePlace.svelte";
   import {rowForBody} from "../../lib/conversation/view/presentation";
   import { fateSentence, sendBodyFor, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import { dropUploads, editableUploadsFromRecorded, RESEND_RECORDED_MESSAGE, uploadsFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
+  import { chatAnswersOwner, type ChatAnswersOwner } from "../../lib/chatPages/chatPage";
   import { readOwnerSend, type SendOwner } from "../../lib/conversation/ownerSend";
   import { MACHINE_WAITING_REASON, type MachineWaitingReason } from "../../lib/conversation/heldPrompts";
   import {
@@ -55,9 +64,9 @@
   import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
-  import { hasNoConversation, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
+  import { hasNoConversation, isInEarlierHistory, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessage } from "../../lib/conversation/sentMessages/fate";
   import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
-  import { sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
+  import { ASK_FIRST_WAIT_MILLISECONDS, sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
     liveAskFrom,
     liveUserInputFrom
@@ -106,6 +115,7 @@
     emptyState,
     sendMessage,
     onNewConversation,
+    onSaveAccount,
     readOnly = false,
     readOnlyNotice,
     historyOwner,
@@ -113,6 +123,7 @@
     selectedPastConversationId = $bindable(null),
     workerSetup = null,
     runningCommand = false,
+    cloud = null,
     title = null,
     subtitle = null
   }: {
@@ -160,6 +171,9 @@
      *  sender with no conversation is making one, and the answer names it. */
     sendMessage: (body: OwnerSendBody) => Promise<DeliveredMessage>;
     onNewConversation?: () => Promise<void | boolean>;
+    /** Saves the account of the next conversation. Null is the default account. A Ticket has none:
+     *  its account changes only with a new conversation. */
+    onSaveAccount?: (choice: EmployeeConfigurationSnapshot) => Promise<unknown>;
     /** One display boundary for historical transcripts. The pane removes every action. */
     readOnly?: boolean;
     /** Why this conversation takes no message, when it is not a past one. */
@@ -175,22 +189,27 @@
     workerSetup?: import("../../lib/navigation/contracts").WorkerSetup | null;
     /** The owning Ticket's stage runs its command; the status line says so while no turn runs. */
     runningCommand?: boolean;
+    /** The cloud computer of the owner, or null. */
+    cloud?: CloudView | null;
   } = $props();
 
   let view = $state<ConversationView | null>(null);
   // Ticket suggestions use the same resolved workspace as ordinary creation.
   let pickerTicketId = $derived(uploadOwner?.kind === "ticket" ? uploadOwner.id : null);
   const destinationMachineId = $derived(view?.machine_id ?? machineId ?? startValues?.machine_id);
-  const machines = createQuery(() => ({...queries.machines(), enabled: !!destinationMachineId}), () => queryClient);
-  const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines, savedMachineName));
+  const machines = readKnownMachines(() => !!destinationMachineId, () => queryClient);
+  const destinationName = $derived(machineName(locale, destinationMachineId, machines.list, savedMachineName));
   let remote = $derived(locale === EXTERNAL_LOCALE);
   const healthQuery = createQuery(() => ({...queries.executorHealth(destinationMachineId ?? ""), enabled:remote && !!destinationMachineId}), () => queryClient);
-  let activityUncertain = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
+  const machineSilent = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
+  const cloudLine = $derived(cloudStatusLine(cloud));
+  // A cloud computer that does not run is no fault: its own line says why nobody hears from it.
+  let activityUncertain = $derived(machineSilent && cloudLine === null);
   const pickerQuery = createQuery(() => ({
     ...queries.ticketBackends(pickerTicketId ?? "", machineId, locale, startValues),
     // A Mac Panels cannot reach cannot list its models: the read would only be refused (409)
     // again on every change. It reads when the Mac is back.
-    enabled: pickerTicketId !== null && !readOnly && startValues?.workspace_folder !== undefined && !activityUncertain
+    enabled: pickerTicketId !== null && !readOnly && startValues?.workspace_folder !== undefined && !machineSilent
   }), () => queryClient);
   let pickerReadError = $derived.by(() => {
     const problem = pickerTicketId === null ? null : shownReadError(pickerQuery.error, pickerQuery.data !== undefined);
@@ -282,7 +301,7 @@
     if(askStatus?.pending_permission===null)return null;
     const row=liveAskFrom(visibleRows);if(row!==null)return row;
     const pending=view?.pending_permission_ask;
-    return pending&&pending.ask_id===askStatus?.pending_permission?.request_id ? {askId:pending.ask_id,title:pending.title,detail:pending.detail,options:pending.options}:null;
+    return pending&&pending.ask_id===askStatus?.pending_permission?.request_id ? {askId:pending.ask_id,title:pending.title,detail:pending.detail,reason:pending.reason,options:pending.options}:null;
   });
   let userInput = $derived.by(()=>{
     if(askStatus?.pending_user_input===null)return null;
@@ -306,7 +325,7 @@
   let userInputNote = $derived(userInputCustomNote ?? (userInputAvailabilityUnknown ? executorAskUncertain(destinationName) : null));
   // What the composer has picked, so a refused message sent again from the thread runs
   // under the model the person is looking at — the one its next step asks them to choose.
-  let composerSelection: RunSelection | null = null;
+  let composerSelection = $state.raw<RunSelection | null>(null);
   let pane: ReturnType<typeof ConversationPane> | undefined;
   const sendOwner = $derived<SendOwner | null>(
     uploadOwner && uploadOwner.kind !== "conversation" ? { kind: uploadOwner.kind, id: uploadOwner.id } : null
@@ -317,6 +336,7 @@
     ? sentMessageLedger(sentMessageLedgerKey(sendOwner), sendOwner) : sentMessageLedger(persistenceKey));
   // Resend on a message the conversation turned away: the same words and kept files, read
   // back from the conversation, as a new message with the choice it was first sent with.
+  setContext<ChatAnswersOwner>(chatAnswersOwner, () => readOnly ? null : sendOwner);
   setContext<MachineWaitingReason>(MACHINE_WAITING_REASON, () => view?.machine_waiting_reason ?? null);
   setContext<ResendRecordedMessage>(RESEND_RECORDED_MESSAGE, {
     available: () => !readOnly,
@@ -335,13 +355,16 @@
       if (!edited) errorNote = "Finish the current draft before editing this message.";
       return edited ?? false;
     },
-    resend: async (recordedIn, content, mode, refusedSequence, uncertainId) => {
+    resend: async (recordedIn, content, mode, messageId, refusedSequence) => {
       if (readOnly || recordedIn !== openedId) return false;
-      if (uncertainId !== undefined) {
-        if (!sendOwner || !uncertainId) return false;
+      const uncertain = refusedSequence === undefined;
+      if (uncertain && (!sendOwner || !messageId)) return false;
+      let answersPage: ComposerSendContext["answersPage"];
+      if (sendOwner && messageId) {
         try {
-          const answer = await readOwnerSend(sendOwner, uncertainId);
-          if (answer?.outcome !== "uncertain" || recordedIn !== openedId) return false;
+          const answer = await readOwnerSend(sendOwner, messageId);
+          if ((uncertain && answer?.outcome !== "uncertain") || recordedIn !== openedId) return false;
+          answersPage = answer?.answers_page;
         } catch { return false; }
       }
       const destination = destinationNow(recordedIn);
@@ -354,7 +377,7 @@
       }
       const sent = !readOnly && recordedIn === openedId && (await send(content.filter(piece => piece.piece === "text"),
         mode, composerSelection, undefined,
-        { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads }, refusedSequence)) !== "refused";
+        { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads, answersPage }, refusedSequence)) !== "refused";
       if (!sent) dropUploads(uploads);
       return sent;
     }
@@ -405,6 +428,7 @@
         sequence: eligibleSequence
       };
       advancingRead = request;
+      readOnItsPage(reading.conversation_id);
       void advanceOwnerRead(reading.conversation_id, eligibleSequence)
         .then((advanced) => {
           // A confirmed read invalidates its exact conversation before any recovery can
@@ -446,14 +470,49 @@
     runningBackendKey = backendKey;
   });
   let pickerBackends = $derived(pickerTicketId === null ? backends : pickerQuery.data ?? []);
-  let backendSnapshot = $derived(
-    pickerBackends.find((snapshot) => snapshot.backend_key === backendKey) ?? null
-  );
-  let current = $derived<RunValues>({backendKey:view?.backend_key??null,model:view?.model??null,reasoningEffort:view?.reasoning_effort??null});
+  const accounts = createQuery(() => queries.agentAccounts(), () => queryClient);
+  let accountId = $derived(view === null ? startValues?.account_id ?? null : view.account_id ?? null);
+  let backendSnapshot = $derived.by(() => {
+    if (backendKey === null) return null;
+    const chosen = chosenAccountId(pickerBackends, backendKey, accountId);
+    return accountCards(pickerBackends).find(card => card.account_id === chosen)
+      ?? pickerBackends.find(card => card.backend_key === backendKey) ?? null;
+  });
+  async function saveAccount(next: string | null): Promise<void> {
+    if (view === null || onSaveAccount === undefined) return;
+    const saved = startValues?.backend_key === view.backend_key ? startValues : view;
+    await onSaveAccount({ employee_backend: view.backend_key, employee_launch_model: saved.model,
+      employee_launch_reasoning_effort: saved.reasoning_effort, employee_account_id: next });
+  }
+  async function chooseNextAccount(next: string): Promise<void> {
+    errorNote = null;
+    try { await saveAccount(next); } catch (error) { errorNote = sentenceFor(error); }
+  }
+  let accountLine = $derived.by(() => {
+    if (readOnly || ownerLoading) return null;
+    const removed = removedAccount(accounts.data, accountId);
+    const removedText = removed && `${accountWasRemoved(removed.name)} Choose another one in the model menu.`;
+    if (view === null) {
+      const picked = composerSelection !== null
+        && (composerSelection.accountId !== undefined || composerSelection.backendKey !== startValues?.backend_key);
+      return removedText && !picked ? { text: removedText } : null;
+    }
+    if (onSaveAccount === undefined || accountId === null) return null;
+    const next = startValues?.backend_key === view.backend_key ? startValues.account_id ?? null : null;
+    const nextName = next === null || next === accountId || removedAccount(accounts.data, next) ? null : accountName(accounts.data, next);
+    if (nextName === null) return removedText ? { text: removedText } : null;
+    const isDefault = accounts.data?.accounts.find(account => account.account_id === accountId)?.is_default === true;
+    return {
+      text: `${removed ? "" : `This conversation stays on ${accountName(accounts.data, accountId)}. `}The next one uses ${nextName}.`,
+      undo: () => saveAccount(removed || isDefault ? null : accountId)
+    };
+  });
+  let current = $derived<RunValues>({backendKey:view?.backend_key??null,accountId:view?.account_id??null,model:view?.model??null,reasoningEffort:view?.reasoning_effort??null});
   // What a pick is measured against: the conversation's own values, or before there is one
   // what starting it would use.
   let runsNow = $derived<RunValues>(view !== null ? current : {
     backendKey: startValues?.backend_key ?? null,
+    accountId: startValues?.account_id ?? null,
     model: startValues?.model ?? null,
     reasoningEffort: startValues?.reasoning_effort ?? null
   });
@@ -462,6 +521,7 @@
     .flatMap(item => item.kind === "row" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
   const refusedRowIds = $derived(new Set(reader?.pages.flatMap(page => page.items)
     .flatMap(item => item.kind === "row" && item.row_kind === "prompt_refused" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
+  const loadedFromSequence = $derived(reader?.pages.find(page => page.scope.kind === "timeline")?.items[0]?.order.sequence ?? null);
   /** What the ledger holds for the conversation on screen, in the lens on screen. A send still
    *  in this tab, from this composer or Review, shows wherever the composer is, so it can be acted on. */
   const shownSentMessages = $derived(ledger.messages.filter(message => {
@@ -471,6 +531,7 @@
     // Its row is on screen, so its copy waits here only for an answer from home.
     if (admittedMessageIds.has(message.messageId) && (isKnownFromItsRowOnly(message) || hasNoConversation(message))) return false;
     if (!readOnly && hasNoConversation(message)) return true;
+    if (!admittedMessageIds.has(message.messageId) && isInEarlierHistory(message, loadedFromSequence)) return false;
     if (openedId !== null) return message.conversationId === openedId;
     return !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
   }));
@@ -595,8 +656,7 @@
     previousStatus = null;
     // A swipe back to this page opens the conversation at the line where it was read.
     viewAnchor=returningConversationAnchor(id);
-    viewFolds=new Set();
-    openTools=new SvelteSet();
+    ({folds:viewFolds,tools:openTools}=openedRowsOf(id));
     view = null;
     reader = null;
     void ledger.check();
@@ -612,8 +672,8 @@
 
   function closeStream(): void {reader?.close();reader=null;}
 
-  /** Ask the record which of the messages still unanswered it has rows for. */
-  async function reconcileReceipts(local:ConversationViewReader):Promise<void>{
+  /** Ask the record which of the messages without a drawn row it has rows for, and where. */
+  async function reconcileReceipts(local:Pick<ConversationViewReader,"id"|"receipts">,isCurrent=()=>reader===local):Promise<void>{
     const target = ledger;
     // The reader publishes rows before Svelte runs the ledger effect.
     const drawn = admittedMessageIds;
@@ -621,12 +681,22 @@
     for (let offset = 0; offset < ids.length; offset += 64) {
       // A replacement reader cancels this request and reconciles its own snapshot.
       const receipts = await local.receipts(ids.slice(offset, offset + 64)).catch(error => {
-        if (reader !== local) return null;
+        if (!isCurrent()) return null;
         throw error;
       });
-      if (!receipts || reader !== local) return;
+      if (!receipts || !isCurrent()) return;
       await target.takeReceipts(receipts.receipts);
     }
+  }
+  let receiptsAgain:ReturnType<typeof setTimeout>|undefined;
+  /** A quiet conversation has no later frame that would ask again after a failed read. */
+  function followReceipts(local:ConversationViewReader):void{
+    clearTimeout(receiptsAgain);
+    void reconcileReceipts(local).catch(()=>{
+      if(reader!==local)return;
+      clearTimeout(receiptsAgain);
+      receiptsAgain=setTimeout(()=>{if(reader===local)followReceipts(local);},ASK_FIRST_WAIT_MILLISECONDS);
+    });
   }
   /** The conversation whose open failed at its tail. The reader keeps retrying on its own, and
    *  opening the pane can replace it, so the first good snapshot of any reader of that
@@ -651,7 +721,7 @@
       if(local.status && frame)followRecord(local.status, frame === "first");
       if(local.coverage!==lastCoverage){
         lastCoverage=local.coverage;
-        void reconcileReceipts(local).catch(()=>undefined);
+        followReceipts(local);
       }
     },viewAnchor,viewFolds,openTools,useKept);
     reader=local;
@@ -681,7 +751,8 @@
     opening=true;
     // The record supplies the queue and controls even if the socket never opens.
     // It has no revision shared with the feed, so the first frame still checks the gap.
-    await refreshView(id);
+    // The receipts come first too, or the first rows would show with old sends after them.
+    await Promise.all([refreshView(id),reconcileReceipts({id,receipts:ids=>readMessageReceipts(id,ids)},()=>openedId===id).catch(()=>undefined)]);
     if(openedId!==id)return;
     const local=attachReader(id);
     try{
@@ -777,10 +848,11 @@
     if (!target.ready) await target.load();
     const sentAtUnixMilliseconds = sendContext?.sentAtUnixMilliseconds ?? Date.now();
     const messageId = sendContext?.messageId ?? mintSentMessageId(sentAtUnixMilliseconds);
-    const { content: _sentContent, ...request } = sendBodyFor({
+    const { content: _sentContent, ...body } = sendBodyFor({
       message: { content, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
       runsNow, selection: runSelection, conversationId: conversationTarget
     });
+    const request = { ...body, ...(sendContext?.answersPage && { answers_page: sendContext.answersPage }) };
     // A send behind one still in the destination's line waits its turn, so the order holds.
     const waits = fromComposer || target.lineIsBusy;
     const refusal = await target.submit({
@@ -796,6 +868,8 @@
       errorNote = refusal;
       return "refused";
     }
+    const repliedIn = conversationTarget ?? openedId ?? conversationId;
+    if (repliedIn) repliedOnItsPage(repliedIn);
     if (waits) {
       void target.pump();
       return "accepted";
@@ -803,6 +877,16 @@
     const fate = target.find(messageId)?.fate;
     if (fate?.kind === "refused") return "refused";
     return fate?.kind === "uncertain" || fate?.kind === "no_answer" ? "uncertain" : "accepted";
+  }
+
+  /** A refused first message takes the choice in the box. A choice that names no account keeps the
+   *  account of the message: another one can mean another bill. A cloud computer has only one. */
+  function selectionToSendAgain(message: SentMessage, pinned: string | null): RunSelection | null {
+    const sent = message.runSelection ?? null;
+    if (message.fate.kind !== "refused" || pinned !== null || composerSelection === null) return sent;
+    if (composerSelection.accountId !== undefined || sent?.accountId === undefined
+      || sent.backendKey !== composerSelection.backendKey || startValues?.runs_on_first_account) return composerSelection;
+    return { ...composerSelection, accountId: sent.accountId };
   }
 
   /** Try again on a message that has no settled answer, or one the server refused. Home is
@@ -829,8 +913,8 @@
         // Keep the original until the replacement has a saved copy.
         const pieces = requestContent(message);
         const away = (await send(pieces, message.mode,
-          message.runSelection ?? null, message.displayMessageId ?? message.messageId,
-          { messageId: mintSentMessageId(), expectedConversationId: pinned, uploads: messageUploads(message) })) !== "refused";
+          selectionToSendAgain(message, pinned), message.displayMessageId ?? message.messageId,
+          { messageId: mintSentMessageId(), expectedConversationId: pinned, uploads: messageUploads(message), answersPage: message.request?.answers_page })) !== "refused";
         if (away) await target.apply({kind: "remove", messageId});
         return;
       }
@@ -919,7 +1003,10 @@
       askNote = fate !== "refused"
         ? null
         : "The backend did not take that answer. Cancelling the turn always works.";
-      if (fate !== "refused") answeredPermissionAsk = askId;
+      if (fate !== "refused") {
+        answeredPermissionAsk = askId;
+        answeredOnItsPage(pressedIn);
+      }
       void refreshView();
     } catch (error) {
       askNote = sentenceFor(error);
@@ -946,7 +1033,10 @@
       askNote = fate !== "refused"
         ? null
         : "The backend did not take those answers. Try again or stop the turn.";
-      if (fate !== "refused") answeredUserInput = requestId;
+      if (fate !== "refused") {
+        answeredUserInput = requestId;
+        answeredOnItsPage(pressedIn);
+      }
       void refreshView();
       return fate !== "refused";
     } catch (error) {
@@ -976,7 +1066,10 @@
       askNote = fate !== "refused"
         ? null
         : "The backend did not take that decline. Try again or stop the turn.";
-      if (fate !== "refused") answeredUserInput = requestId;
+      if (fate !== "refused") {
+        answeredUserInput = requestId;
+        answeredOnItsPage(pressedIn);
+      }
       void refreshView();
       return fate !== "refused";
     } catch (error) {
@@ -1079,6 +1172,7 @@
     return () => {
       stopWatchingTheConnection();
       document.removeEventListener("visibilitychange", onVisible);
+      clearTimeout(receiptsAgain);
       closeStream();
     };
   });
@@ -1095,6 +1189,10 @@
   roleLabel={uploadOwner?.kind === "chief" ? "Chief" : (historyOwner ?? uploadOwner)?.kind === "manager" ? "Manager" : "Worker"}
   conversationId={openedId ?? ""}
   {backendKey}
+  {accountId}
+  runsOnFirstAccount={startValues?.runs_on_first_account === true}
+  {accountLine}
+  onSaveAccount={onSaveAccount ? (next) => void chooseNextAccount(next) : undefined}
   machineId={destinationMachineId ?? null}
   conversationExists={started}
   backends={pickerBackends}
@@ -1120,6 +1218,7 @@
   {permissionAvailable}
   {userInputAvailable}
   {activityUncertain}
+  {cloudLine}
   {destinationName}
   {current}
   readError={pickerReadError}

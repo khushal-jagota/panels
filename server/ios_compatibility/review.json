@@ -1,18 +1,13 @@
 {
   "oldest_supported_build": 36,
-  "decision": "minimum_raised",
-  "contract_sha256": "d1096982a8da530875372ab14fd38ccab12c2c3f8db7140df7077c731a9e3aa1",
-  "evidence": "Compared 7f7ffcd08198234be095bc7fe7052f7b9185dea0 with 1ac4ef52225cc33dc8eeefeb6349873f1b80119e on private homes with fictional data. The release commit 2c32aac70fc7ef143ff3f135b2ea8f61a4436b03 has the same ios and server trees and the same outside inputs of the app. Build 36 is signed from 1ac4ef522. Its 569 offline host tests and the system models group passed on that commit, and PanelsTests compiled. In the simulator, the new home refused build 35, which showed the way to TestFlight and sent nothing. After the update to 36, the waiting texts arrived one time and the draft stayed. Build 36 sent a text and a photo message, approved a proposal and opened a full tool output on the new home. On the old home it asked for the home update and sent nothing. The new home deletes the old file form and the old conversation read, so the floor rises to 36 and the home level to 2. Update the home first. Known limit: a photo message that build 35 packed before the update stays unsent on the phone. This check excludes devices and notifications through Apple.",
+  "decision": "compatible",
+  "contract_sha256": "55b7252a7af80fbe92017becd8f66a866a197fc8353969c7cee31cd1408ebe5c",
   "internal_testflight": {
-    "read_at": "2026-12-23T04:29:15Z",
-    "external_groups": [
-      {
-        "name": "External Testers",
-        "testers": 0
-      }
-    ],
     "group": "Team",
     "build": 36,
-    "expires_at": "2027-03-23T04:27:11Z"
-  }
+    "expires_at": "2027-03-23T04:27:11Z",
+    "read_at": "2026-12-27T01:21:03Z",
+    "external_groups": [{"name": "External Testers", "testers": 0}]
+  },
+  "evidence": "Compared e35f1ec530e22355489e7fed12e1de57b5ea9b18 and 05c73719595538d7c6bf2329e0f1733efa27df6d on fresh private homes. Simulated builds 36 and 37 read Review and a workspace, approved, sent with a delivered outcome and received snapshots on connection and reconnect. Build 35 received 426 without a decision or send and received no socket frames. The compared responses add account, Review, cloud and notification fields and remove no observed fields. Keep floor 36 and home level 2. Update the home first. The probe excludes native draft retention, device behavior and push delivery."
 }

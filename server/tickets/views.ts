@@ -1,9 +1,11 @@
+import { cloud_view } from '../cloud/view.ts';
 import { reviewerLabel, NO_FURTHER_REVIEW } from '../shared/identity.ts';
 import {
   CHIEF_ID,
   ORDINARY_MANAGERS,
   supervisor_with_id,
   ticket_manager_fields,
+  ticket_is_archived,
 } from '../managers/supervisors.ts';
 import { reviewChoices } from './logic/review_choices.ts';
 /** Public Ticket reads. All queries share the caller's read snapshot. */
@@ -17,13 +19,19 @@ import type {
   TicketFieldApproval,
   TicketNeed,
 } from './contracts.ts';
-import { approvalLabel, settled_ticket_group } from './logic/status_presentation.ts';
+import { settled_ticket_group } from './logic/status_presentation.ts';
+import { agentApprovalLabel } from './logic/agent_status_words.ts';
 import * as data from './data/index.ts';
+import { github_blocker } from '../github/data.ts';
 import { read_machine } from '../machines/data.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_decision } from './data/step_attempts.ts';
-import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
+import { review_agents } from '../agent_identity/review_agents.ts';
+import type { ReviewConversation } from '../shared/ticketWorkspace.ts';
+import { reviewedStage } from '../shared/agentReviewer.ts';
+import { filed_card, filed_texts_for_agents, live_pages } from './data/filed_texts.ts';
 import { isDeepStrictEqual } from 'node:util';
+import { stage_before } from './logic/rules/rounds.ts';
 import { stage_line } from './logic/rules/stage_changes.ts';
 import { stage_owner_label } from '../worker_types/guidance.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
@@ -82,13 +90,19 @@ export function blocker_summary_json(summary: ReturnType<typeof blocker_summary>
   return {
     blocked_by: summary.blocked_by
       .filter((r) => r.active)
-      .map((r) => ({ ticket_id: r.ticket_id, title: r.title, stage: r.stage, href: r.href })),
+      .map((r) => ({
+        ticket_id: r.ticket_id,
+        title: r.title,
+        stage: r.stage,
+        href: r.href,
+        archived: r.archived,
+      })),
   };
 }
 function approval_label(approval: TicketFieldApproval): string {
   return approval.principal?.kind === 'manager'
     ? approval.display_label
-    : approvalLabel(approval, false);
+    : agentApprovalLabel(approval, false);
 }
 /** Also of a removed machine, which is on no list any more. */
 export function ticket_machine_name(sql: ReadSql, ticket: Pick<Ticket, 'machine_id'>): string {
@@ -102,6 +116,7 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
   );
   return {
     is_backlogged: ticket.is_backlogged,
+    manager_archived_at: ticket.manager_archived_at,
     id: ticket.id,
     title: ticket.title,
     worker_type: ticket.worker_type,
@@ -112,9 +127,12 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     employee_backend: ticket.employee_backend,
     employee_launch_model: ticket.employee_launch_model,
     employee_launch_reasoning_effort: ticket.employee_launch_reasoning_effort,
+    employee_account_id: ticket.employee_account_id,
     stage: ticket.stage,
     deadline: ticket.deadline,
     starting_branch: ticket.starting_branch,
+    without_memory: ticket.without_memory,
+    slowed_down: ticket.slowed_down,
     project_id: ticket.project_id,
     project: ticket.project_name,
     manager_id: ticket_manager_fields(ticket.manager_id).manager_id,
@@ -213,11 +231,11 @@ export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number)
 function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
   const decision = current_decision(sql, ticket);
   if (decision !== null) return { ...decision };
-  const { stages } = ticket.workflow;
-  const before = stages[stages.findIndex((stage) => stage.id === ticket.stage) - 1];
+  const before = stage_before(ticket.workflow, ticket.stage);
   const field = before?.gating_field ?? null;
   const approval = field === null ? undefined : ticket.field_approvals[field];
-  if (field === null || approval === undefined || approval.method === 'unknown') return null;
+  if (field === null || approval === undefined || ['unknown', 'failed'].includes(approval.method))
+    return null;
   return {
     decision: approval.method === 'auto_accept' ? 'accepted_automatically' : 'approve',
     field,
@@ -230,6 +248,26 @@ function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
     delivery: null,
   };
 }
+export function review_conversations(sql: ReadSql, ticket_id: string): ReviewConversation[] {
+  return review_agents(sql, ticket_id)
+    .map(({ id, conversation_id }) => {
+      const { stage, agent } = reviewedStage(id);
+      const { created_at } = sql.get<{ created_at: number }>(
+        'SELECT created_at FROM conversations WHERE conversation_id=?',
+        [conversation_id],
+      )!;
+      return { stage, reviewer: agent, conversation_id, created_at };
+    })
+    .sort((a, b) => a.created_at - b.created_at);
+}
+/** Only a wait that a person or a machine update can end is on the page. */
+export function github_wait(sql: ReadSql, ticket: Ticket): Json {
+  const reason =
+    ticket.step_attempt?.state === 'queued' && !ticket.is_backlogged
+      ? github_blocker(sql, ticket.id, ticket.machine_id)
+      : null;
+  return reason === null ? {} : { github_wait: reason };
+}
 export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Principal): Json {
   const broken = broken_ticket(sql, id);
   if (broken) return broken;
@@ -239,10 +277,20 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
     pending = ticket.pending_proposal;
   // The iPhone app draws the card. An agent reads the filed text.
   const card = pending && reader.kind === 'owner' && filed_card(sql, ticket, pending.field)?.card;
+  const pages =
+    pending && reader.kind === 'owner' ? live_pages(sql, id, pending.field, pending.body) : [];
   const result = {
     ...detail,
     machine_name: ticket_machine_name(sql, ticket),
-    ...(card && { pending_proposal: { ...(detail.pending_proposal as Json), card } }),
+    cloud: cloud_view(sql, ticket.machine_id),
+    ...github_wait(sql, ticket),
+    ...((card || pages.length) && {
+      pending_proposal: {
+        ...(detail.pending_proposal as Json),
+        ...(card && { card }),
+        ...(pages.length && { pages }),
+      },
+    }),
     decision: last_decision(sql, ticket),
     ...filed_texts_for_agents(sql, ticket),
     record_sha256: data.ticket_record_sha256(sql, id),
@@ -253,6 +301,8 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
       'SELECT tc.conversation_id,c.created_at FROM ticket_conversations tc JOIN conversations c ON c.conversation_id=tc.conversation_id WHERE tc.ticket_id=? ORDER BY c.created_at,tc.conversation_id',
       [id],
     ),
+    /** Oldest first. A stage has two when its review moved from one agent to another. */
+    review_conversations: review_conversations(sql, id),
   };
   return summary.blocked ? { ...result, blocker_summary: blocker_summary_json(summary) } : result;
 }
@@ -266,8 +316,10 @@ export function list_tickets(
   const clauses: string[] = [],
     params: string[] = [];
   if (stage !== null) {
-    clauses.push('t.stage=?');
-    params.push(stage);
+    clauses.push(
+      "(t.stage=? OR EXISTS(SELECT 1 FROM json_each(t.workflow_json,'$.stages') s WHERE json_extract(s.value,'$.id')=t.stage AND json_extract(s.value,'$.repeats')=?))",
+    );
+    params.push(stage, stage);
   }
   if (project_id !== null) {
     clauses.push('t.project_id=?');
@@ -301,9 +353,12 @@ interface SummaryRecord {
 interface ListedTickets {
   manager: LegacyTicketListFilters['manager'];
   manager_id: string | null;
+  with_archived: boolean;
   done: boolean | null;
   is_backlogged: boolean | null;
 }
+/** Open work of an archived Manager. Only a list of that Manager, or of everything, has it. */
+const PUT_AWAY = `t.stage<>'done' AND ${ticket_is_archived('t')}`;
 /** A broken Ticket passes `done` and `is_backlogged`: each list decides itself if it shows one. */
 function listed_where(listed: ListedTickets): { where: string; params: string[] } {
   const clauses = ['TRUE'],
@@ -317,6 +372,7 @@ function listed_where(listed: ListedTickets): { where: string; params: string[] 
     clauses.push('t.manager_id=?');
     params.push(listed.manager_id);
   }
+  if (!listed.with_archived) clauses.push(`NOT (${PUT_AWAY})`);
   if (listed.done !== null) settled.push(listed.done ? "t.stage='done'" : "t.stage<>'done'");
   if (listed.is_backlogged !== null)
     settled.push(listed.is_backlogged ? 't.is_backlogged' : 'NOT t.is_backlogged');
@@ -362,7 +418,13 @@ function hidden_counts(
   manager: ListedTickets['manager'],
   manager_id: string | null,
 ): { backlog: number; done: number } {
-  const { where, params } = listed_where({ manager, manager_id, done: null, is_backlogged: null });
+  const { where, params } = listed_where({
+    manager,
+    manager_id,
+    with_archived: manager !== null || manager_id !== null,
+    done: null,
+    is_backlogged: null,
+  });
   return sql.get<{ backlog: number; done: number }>(
     `SELECT COUNT(*) FILTER (WHERE t.stage<>'done' AND t.is_backlogged) AS backlog,COUNT(*) FILTER (WHERE t.stage='done') AS done FROM tickets t WHERE ${where} AND t.integrity_error_reason IS NULL`,
     params,
@@ -390,6 +452,16 @@ function summary_row(row: SummaryRecord, v: Json): Json {
     recap_stage_changed: Boolean(v.recap_stage_changed),
   };
 }
+/** A Ticket in a new round of a stage is also at that stage. */
+function at_stage(sql: ReadSql, id: string, stage: string, named: readonly string[]): boolean {
+  if (named.includes(stage)) return true;
+  if (!/_\d+$/.test(stage)) return false;
+  const row = sql.get<{ repeats: string | null }>(
+    "SELECT json_extract(s.value,'$.repeats') AS repeats FROM tickets t,json_each(t.workflow_json,'$.stages') s WHERE t.id=? AND json_extract(s.value,'$.id')=t.stage",
+    [id],
+  );
+  return !!row?.repeats && named.includes(row.repeats);
+}
 function in_manager(filters: { manager: LegacyTicketListFilters['manager'] }, v: Json): boolean {
   return (
     !filters.manager ||
@@ -414,6 +486,7 @@ export function list_ticket_summaries_by_flags(
   const records = summary_records(sql, filters.search, {
     manager: filters.manager,
     manager_id,
+    with_archived: filters.manager !== null || manager_id !== null,
     done: live_only
       ? false
       : filters.stages.length === 1 && filters.stages[0] === 'done'
@@ -452,8 +525,9 @@ export function list_ticket_summaries_by_flags(
       continue;
     if (!filters.include_terminal && v.terminal) continue;
     if (
-      (filters.stages.length && !filters.stages.includes(String(v.stage))) ||
-      filters.excluded_stages.includes(String(v.stage))
+      (filters.stages.length && !at_stage(sql, row.id, String(v.stage), filters.stages)) ||
+      (filters.excluded_stages.length &&
+        at_stage(sql, row.id, String(v.stage), filters.excluded_stages))
     )
       continue;
     if (filters.search) {
@@ -516,6 +590,7 @@ export function list_ticket_summaries(
   const records = summary_records(sql, filters.search, {
     manager: filters.manager,
     manager_id,
+    with_archived: filters.scope === 'all' || filters.manager !== null || manager_id !== null,
     done:
       filters.scope === 'done'
         ? true
@@ -550,8 +625,9 @@ export function list_ticket_summaries(
     if (filters.worker_types.length && !filters.worker_types.includes(String(v.worker_type)))
       continue;
     if (
-      (filters.stages.length && !filters.stages.includes(String(v.stage))) ||
-      filters.excluded_stages.includes(String(v.stage))
+      (filters.stages.length && !at_stage(sql, row.id, String(v.stage), filters.stages)) ||
+      (filters.excluded_stages.length &&
+        at_stage(sql, row.id, String(v.stage), filters.excluded_stages))
     )
       continue;
     const settled_need = settled_ticket_group(v);

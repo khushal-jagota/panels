@@ -1,3 +1,4 @@
+import { account_of_repository } from '../github/data.ts';
 import { dirname } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';
@@ -7,7 +8,13 @@ import {
   projectsRevision,
   updateProject,
 } from '../projects/data/index.ts';
-import { create_chosen_projects } from '../github/projects.ts';
+import { create_chosen_projects, create_project_together } from '../github/projects.ts';
+import {
+  add_project_repository,
+  remove_project_repository,
+  update_project_repository,
+} from '../projects/data/repositories.ts';
+import { normalizeRepositoryUrl } from '../projects/logic/index.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
@@ -60,7 +67,12 @@ test('Project stores repository_url and default_branch with branch-requires-url 
     { full_name: 'Khushal-Jagota/Panels', default_branch: 'staging' },
     { full_name: 'acorn-books/shop', default_branch: 'main' },
     { full_name: 'mira/shop', default_branch: 'trunk' },
-  ];
+  ].map((repository) => ({ ...repository, account_id: 'one' }));
+  database.write((tx) =>
+    tx.run(
+      "INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at) VALUES('one','github','GitHub','github','short_code','none','active',0,0)",
+    ),
+  );
   database.write((tx) =>
     updateProject(tx, created.id, { repository_url: 'git@github.com:khushal-jagota/panels' }, now),
   );
@@ -74,6 +86,8 @@ test('Project stores repository_url and default_branch with branch-requires-url 
     },
   ]);
   expect(database.write((tx) => create_chosen_projects(tx, chosen, now))).toEqual([]);
+
+  expect(database.read((sql) => account_of_repository(sql, 'acorn-books/shop'))).toBe('one');
 
   expect(cleared).not.toHaveProperty('colour');
   const before = database.read(projectsRevision);
@@ -91,7 +105,9 @@ test('Project stores repository_url and default_branch with branch-requires-url 
     );
   });
   database.write((tx) =>
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    ),
   );
   const holder = (title: string, project_id: string | null) =>
     database.write((tx) => create_manager(tx, { title, project_id, clock }).id);
@@ -194,6 +210,89 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   expect(() => edit(database, waits, { project_id: null })).toThrow('does not match manager');
 });
 
+test('A Project holds several repositories, one of them its main one, each with a folder name of its own', () => {
+  const database = fixture();
+  const chosen = ['shop-app', 'shop-server'].map((name) => ({
+    full_name: `acme/${name}`,
+    default_branch: 'main',
+  }));
+  const { id } = database.write((tx) => create_project_together(tx, 'Shop', chosen, now));
+  const add = (repository_url: string) =>
+    database.write((tx) =>
+      add_project_repository(tx, id, { repository_url, ticket_use: 'when_needed' }, now),
+    );
+  // Another owner, another form of an address, and a name that the Ticket folder uses itself.
+  add('https://github.com/mira/Shop-App');
+  add('https://example.com/tools/logs.git/');
+  expect(() => add('git@github.com:ACME/shop-server')).toThrow('has this repository already');
+  // Each form of GitHub is saved as HTTPS without a login, because only that uses the connection.
+  for (const form of [
+    'git@GitHub.com:acme/ssh',
+    'github.com:acme/ssh.git',
+    'ssh://git@github.com:22/acme/ssh',
+    'ssh://git@ssh.github.com:443/acme/ssh.git',
+    'https://mira@github.com/acme/ssh',
+    'https://mira:invented@github.com/acme/ssh.git',
+  ])
+    expect(normalizeRepositoryUrl(form)).toBe('https://github.com/acme/ssh.git');
+  for (const other of [
+    'git@github.com.example.com:acme/ssh',
+    'git@github-work:acme/ssh.git',
+    'https://notgithub.com/acme/ssh',
+    'https://git.example/github.com/acme/ssh',
+  ])
+    expect(normalizeRepositoryUrl(other)).toBe(other);
+  // Each agent reads the address, so it must not hold a login. A name alone is no secret.
+  expect(() => add('https://sam:invented@git.example/shop.git')).toThrow('a password or a token');
+  // An address from before this check stays, also when it comes back with another change.
+  const old = 'https://sam:invented@git.example/old.git';
+  const kept = database.write((tx) => {
+    const { repository_url, default_branch } = readProject(tx, id);
+    tx.run(
+      "UPDATE project_repositories SET repository_url=? WHERE project_id=? AND ticket_use='main'",
+      [old, id],
+    );
+    const saved = updateProject(tx, id, { repository_url: old, default_branch: 'main' }, now);
+    updateProject(tx, id, { repository_url, default_branch }, now);
+    return saved.repository_url;
+  });
+  expect(kept).toBe(old);
+  const read = () => database.read((sql) => readProject(sql, id));
+  const shape = () => read().repositories.map(({ name, ticket_use }) => [name, ticket_use]);
+  expect(shape()).toEqual([
+    ['shop-app', 'main'],
+    ['shop-server', 'every_ticket'],
+    ['Shop-App-2', 'when_needed'],
+    ['logs-2', 'when_needed'],
+  ]);
+  expect(read()).toMatchObject({
+    repository_url: 'https://github.com/acme/shop-app.git',
+    default_branch: 'main',
+  });
+  // The list from GitHub knows the ones that are not the main one too.
+  expect(database.write((tx) => create_chosen_projects(tx, chosen, now))).toEqual([]);
+
+  const [main, server] = read().repositories;
+  expect(() =>
+    database.write((tx) =>
+      update_project_repository(tx, id, main!.id, { ticket_use: 'when_needed' }),
+    ),
+  ).toThrow('in every Ticket');
+  expect(() =>
+    database.write((tx) => updateProject(tx, id, { repository_url: null }, now)),
+  ).toThrow('Remove the other repositories');
+  database.write((tx) => {
+    update_project_repository(tx, id, server!.id, { ticket_use: 'when_needed' });
+    updateProject(tx, id, { repository_url: 'https://github.com/acme/shop-web.git' }, now);
+    remove_project_repository(tx, id, server!.id, now);
+  });
+  expect(shape()).toEqual([
+    ['shop-web', 'main'],
+    ['Shop-App-2', 'when_needed'],
+    ['logs-2', 'when_needed'],
+  ]);
+});
+
 test('MachineRuns populates StartRun.workspace_repository from the own Project of a Ticket', async () => {
   const database = fixture();
   const db_path = fixture_path(database);
@@ -211,7 +310,9 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
     ),
   );
   const manager_id = database.write((tx) => {
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    );
     return create_manager(tx, { title: 'Manager', project_id: null, clock }).id;
   });
   expect(database.read((sql) => readProject(sql, project.id)).repository_url).toBe(
@@ -308,6 +409,7 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
     });
     const values = worker_resolve(database, ticket);
     const start = new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'conv_remote_repo',
       backend_key: values.backend_key,
       model: values.model,

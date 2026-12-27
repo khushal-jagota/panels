@@ -12,6 +12,7 @@ import type {
   BackendEventSink,
   ChildReference,
   RetainedBackendChildFactory,
+  RetainedRunSelection,
 } from '../conversation/backends/contracts.ts';
 import { record_cancellation } from '../conversation/cancellations.ts';
 import type { ResolvedConversationStart } from '../conversation/contracts.ts';
@@ -34,7 +35,7 @@ import { now_ms } from './clock.ts';
 import { CommandSettlementReason } from './contracts.ts';
 import type { WireValue } from './contracts.ts';
 import { ExecutorStore } from './data/runs.ts';
-import type { ChildOwner } from './data/runs.ts';
+import { workspace_ticket, type ChildOwner } from './data/runs.ts';
 import { agents_to_stop_again, is_revoked } from './data/agent_revocation.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import {
@@ -51,7 +52,12 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRemoteChild } from './home_remote_child.ts';
 import { awaited_home_request } from '../work_moves/homes_data.ts';
+import { read_unwritten_frame } from '../managers/data.ts';
 import { previous_manager_id } from '../managers/id_replacements.ts';
+
+const ACCESS_CHANGE_ANSWER_SECONDS = 10;
+export const MACHINE_CANNOT_ASK_FIRST =
+  'Update this machine, then send a message again. Its version does not know the mode of this agent program.';
 interface Drain {
   reference: ChildReference;
   replaced_by: string;
@@ -131,6 +137,8 @@ export class MachineRuns {
   create(options: Parameters<BackendChildFactory>[0]): MachineRemoteChild {
     this.admit();
     const owner = this.require_current_owner(options.resolved_start);
+    if (options.resolved_start.asks_first && !this.presence.agent_access())
+      throw new BackendSpawnFailed(MACHINE_CANNOT_ASK_FIRST);
     const previous =
       owner.kind === 'manager'
         ? this.database.read((sql) => previous_manager_id(sql, owner.id))
@@ -150,9 +158,9 @@ export class MachineRuns {
       retained_runs: this.retained_runs.bind(this),
     });
   }
-  retained_runs() {
+  retained_runs(selection?: RetainedRunSelection) {
     this.admit();
-    return this.store.retained_runs();
+    return this.store.retained_runs(selection);
   }
   recover(
     reference: ChildReference,
@@ -163,7 +171,7 @@ export class MachineRuns {
     const child = this.make_child(reference, {
       event_sink: options.event_sink ?? null,
       pending_prompt:
-        this.store.retained_runs().find((run) => same_reference(run.reference, reference))
+        this.store.retained_runs(reference).find((run) => same_reference(run.reference, reference))
           ?.pending_prompt ?? null,
     });
     this.children.set(reference.child_id, child);
@@ -181,24 +189,27 @@ export class MachineRuns {
   ): WireValue<'WorkspaceRepository'> | null => {
     this.admit();
     const owner = this.require_current_owner(start);
-    if (owner.kind !== 'ticket') return null;
-    return this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
+    const ticket_id = workspace_ticket(owner);
+    if (ticket_id === null) return null;
+    return this.database.read((sql) => read_ticket_workspace_repository(sql, ticket_id));
   };
   /** After a move, each start brings the files or the home until the machine has them all. */
   private awaited_files = (start: ResolvedConversationStart) => {
     this.admit();
     const owner = this.require_current_owner(start);
     if (owner.kind === 'conversation') return {};
-    if (owner.kind !== 'ticket') {
+    const ticket_id = workspace_ticket(owner);
+    if (ticket_id === null) {
       const request = this.database.read((sql) => awaited_home_request(sql, owner.id));
       // Older machine code would start the agent in an empty home.
       if (request.home_list !== undefined && !this.presence.brings_homes())
         throw new BackendSpawnFailed(
           'Update this machine, then send a message again. Its machine code cannot bring the moved home.',
         );
-      return request;
+      const manager_frame = this.database.read((sql) => read_unwritten_frame(sql, owner.id));
+      return manager_frame ? { ...request, manager_frame } : request;
     }
-    const request = this.database.read((sql) => moved_files_request(sql, owner.id));
+    const request = this.database.read((sql) => moved_files_request(sql, ticket_id));
     // Older machine code would start the Worker without the files.
     if (request.bring_ticket_files && !this.presence.brings_ticket_files())
       throw new BackendSpawnFailed(
@@ -246,6 +257,11 @@ export class MachineRuns {
           "Machine runs require the Ticket's current conversation identity",
         );
       return { kind: 'ticket', id: principal.id };
+    }
+    if (actor === 'reviewer') {
+      if (principal?.kind !== 'reviewer')
+        throw new BackendSpawnFailed('This review does not need its agent any more');
+      return { kind: 'reviewer', id: principal.id };
     }
     if (actor === 'chief') {
       if (principal?.kind !== 'chief')
@@ -362,6 +378,22 @@ export class MachineRuns {
       )
         throw new ExecutorValidationError('Prompt outcome does not match its command');
       return outcome;
+    });
+  }
+  /** Without it, the machine starts these programs with full access and cannot change that. */
+  takes_agent_access(): boolean {
+    return this.presence.agent_access();
+  }
+  /** Null: no answer in time. */
+  change_access(command: WireValue<'ChildCommand'>): Promise<WireValue<'CommandOutcome'> | null> {
+    return this.own(async () => {
+      if (!(await this.put(command))) return null;
+      const result = await this.mailbox.wait_result(
+        command.command_id,
+        ACCESS_CHANGE_ANSWER_SECONDS,
+        { signal: this.cancellation.signal },
+      );
+      return result?.child_outcome ?? null;
     });
   }
   supports_steer_file_preparation(child: ChildReference): boolean {

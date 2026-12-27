@@ -10,6 +10,8 @@ enum ConversationItemIconName: String, CaseIterable, Sendable {
 enum ConversationItemMark: Equatable, Sendable {
     case icon(ConversationItemIconName)
     case glyph(ConversationToolKind)
+    /// The own icon of a connected service.
+    case service(String, String)
 }
 
 /// The words are the web's (web/src/components/conversation/ConversationTranscript.svelte and
@@ -24,6 +26,8 @@ struct ConversationItemLine: Equatable {
     var displayLabel: String { InlineMarkdown.label(label) }
     var displayPreview: String? { previewLiteral ? preview : preview.map(InlineMarkdown.label) }
     var ended: String? = nil
+    /// Goes to more lines instead of losing words.
+    var wraps = false
 }
 
 struct ConversationStatusLine: Equatable {
@@ -33,20 +37,15 @@ struct ConversationStatusLine: Equatable {
 }
 
 enum ConversationItemPresentation {
-    static func duration(_ seconds: Int) -> String {
-        if seconds >= 3600 { return "\(seconds / 3600)h \((seconds % 3600) / 60)m" }
-        if seconds >= 60 { return seconds % 60 == 0 ? "\(seconds / 60)m" : "\(seconds / 60)m \(seconds % 60)s" }
-        return "\(seconds)s"
-    }
     static func agentName(_ principal: ConversationBody.Principal?, senderLabel: String?, title: String?) -> String {
         if principal?.kind == "chief" { return RoleName.boss }
         if let title = title?.trimmingCharacters(in: .whitespaces), !title.isEmpty { return title }
         let fromLabel = nameFromSenderLabel(senderLabel ?? "")
         if !fromLabel.isEmpty { return fromLabel }
         switch principal?.kind {
-        case "ticket": return "Worker \(principal!.id)"
+        case "ticket": return "Task \(principal!.id)"
         case "manager": return "Manager \(principal!.id)"
-        default: return principal?.id ?? "another Manager or Worker"
+        default: return principal?.id ?? "another Manager or task"
         }
     }
 
@@ -56,7 +55,7 @@ enum ConversationItemPresentation {
         let trimmed = label.trimmingCharacters(in: .whitespaces)
         guard let expression = try? NSRegularExpression(pattern: #"^(?:Worker on|Manager) "(.+)" \((?:ticket|manager) [^)]+\)"#),
               let match = expression.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
-              let range = Range(match.range(at: 1), in: trimmed) else { return trimmed }
+              let range = Range(match.range(at: 1), in: trimmed) else { return trimmed == "User" ? "You" : trimmed }
         return String(trimmed[range])
     }
 
@@ -105,22 +104,22 @@ enum ConversationItemPresentation {
         let plain = reason.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: #"(?i)^(?:not delivered\b[\s·:.]*)+"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
-        guard !plain.isEmpty else { return "Not delivered. The Manager or Worker did not receive it." }
+        guard !plain.isEmpty else { return "Not delivered. The backend did not receive it." }
         let sentence = plain.prefix(1).uppercased() + plain.dropFirst()
         return "Not delivered. \(sentence)\(sentence.last.map { ".!?".contains($0) } == true ? "" : ".")"
     }
 
     static func stepFailure(_ body: ConversationBody) -> String {
         let reason = switch body.reason {
-        case "backend_did_not_start": "The Worker did not start"
-        case "model_resolution_failed": "The Worker's model is unavailable"
+        case "backend_did_not_start": "The task did not start"
+        case "model_resolution_failed": "The task’s model is unavailable"
         default: ConversationDelivery.refusalText(body.reason)
         }
-        return undeliveredLine("Not delivered · " + reason).words
+        return undeliveredLine(Undelivered.note("Not delivered", reason)).words
     }
 
     static func stepDecision(_ decision: ConversationBody.StepDecision) -> ConversationItemLine {
-        let name = RoleName.title(decision.decidedBy.kind, fallback: "Manager or Worker")
+        let name = decision.decidedBy.kind == "owner" ? "you" : RoleName.title(decision.decidedBy.kind, fallback: "Manager or task")
         let approved = decision.decision == "approve"
         return ConversationItemLine(mark: .icon(approved ? .check : .sendBack),
             label: (approved ? "Approved " : "Sent back ") + decision.fieldLabel, preview: "by \(name)")
@@ -142,11 +141,12 @@ enum ConversationItemPresentation {
     }
 
     static func workerBrief(_ brief: String) -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.panels), label: "Worker brief", preview: oneLine(brief))
+        ConversationItemLine(mark: .icon(.panels), label: "Task brief", preview: oneLine(brief))
     }
 
-    static func panelsMessage() -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.panels), label: "Regular Staff system")
+    static func panelsMessage(memoryPages: Int?) -> ConversationItemLine {
+        let label = memoryPages.map { "The memory added \($0) \($0 == 1 ? "page" : "pages")" } ?? "Regular Staff system"
+        return ConversationItemLine(mark: .icon(.panels), label: label)
     }
 
     static func safetyCheck(_ body: ConversationBody) -> ConversationItemLine {
@@ -162,7 +162,7 @@ enum ConversationItemPresentation {
     }
 
     static func ticketCreated(_ title: String, deleted: Bool) -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.ticket), label: deleted ? "Worker deleted" : "Worker created", preview: title)
+        ConversationItemLine(mark: .icon(.ticket), label: deleted ? "Task deleted" : "Task created", preview: title)
     }
 
     static func ask(_ body: ConversationBody, current: Bool, activityUnknown: Bool, machine: String?) -> ConversationItemLine {
@@ -194,7 +194,7 @@ enum ConversationItemPresentation {
         case "always allow", "allow always": return "Permission always allowed"
         case "deny", "reject", "reject once", "deny once": return "Permission denied"
         case "always deny", "reject always", "always reject": return "Permission always denied"
-        default: return "Permission · \(answered)"
+        default: return "Permission: \(answered)"
         }
     }
 
@@ -213,12 +213,16 @@ enum ConversationItemPresentation {
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
+    static func runValuesName(model: String?, effort: String?, in backend: TicketBackend?) -> String {
+        var parts = [model.flatMap { ModelName.display($0, in: backend) } ?? "the backend's own model"]
+        if let effort, !effort.isEmpty { parts.append(effort.prefix(1).uppercased() + effort.dropFirst()) }
+        return parts.joined(separator: " ")
+    }
+
     static func statusLine(_ body: ConversationBody, turnDuration: Double?, backend: TicketBackend? = nil) -> ConversationStatusLine? {
         switch body.kind {
         case "model_changed":
-            var parts = [body.model.flatMap { ModelName.display($0, in: backend) } ?? "the backend's own model"]
-            if let effort = body.reasoningEffort, !effort.isEmpty { parts.append(effort.prefix(1).uppercased() + effort.dropFirst()) }
-            return .init(mark: .icon(.model), words: "Model changed to " + parts.joined(separator: " · "))
+            return .init(mark: .icon(.model), words: "Model changed to " + runValuesName(model: body.model, effort: body.reasoningEffort, in: backend))
         case "context_compacted": return .init(mark: .icon(.compact), words: "Context compacted")
         case "agent_turn_started": return body.reason.map { .init(mark: .dot, words: $0) }
         case "turn_stopped": return .init(mark: .icon(.stop), words: "Stopped before it finished")
@@ -226,7 +230,7 @@ enum ConversationItemPresentation {
             if body.automaticCompactionResult == "not_compacted" { return .init(mark: nil, words: "context was not compacted") }
             if body.ending == "interrupted" {
                 let seconds = Int(turnDuration ?? 0)
-                return .init(mark: .icon(.stop), words: seconds > 0 ? "Stopped after " + ConversationItemPresentation.duration(seconds) : "Stopped before it finished")
+                return .init(mark: .icon(.stop), words: seconds > 0 ? "Stopped after " + WorkedLine.duration(seconds) : "Stopped before it finished")
             }
             return nil
         case "unsupported": return .init(mark: .icon(.info), words: body.title ?? ConversationItem.unsupportedText)
@@ -238,13 +242,37 @@ enum ConversationItemPresentation {
         var reason: String
         var detail: String?
         var offersAnotherModel: Bool
+        /// Said under the line when no control can take the step.
+        var next: String? = nil
+    }
+    struct UsageLimit: Equatable {
+        let sentence: String
+        let tool: String
+        let thisModelOnly: Bool
+        /// The server names the account while the program has several.
+        let namesAccount: Bool
+        /// The server's own sentence for a used-up allowance (`account_limit_message`).
+        init?(_ said: String?) {
+            let form = /(?:the turn failed: )?(([\w .\-]+?)( account "[^"\n]+")? is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)/
+            guard let match = said?.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: form) else { return nil }
+            sentence = String(match.1)
+            tool = String(match.2)
+            namesAccount = match.3 != nil
+            thisModelOnly = match.4 != nil
+        }
     }
     static func turnFailure(_ errorSummary: String?, focus: Bool = false, savedSessionMissing: Bool = false) -> TurnFailure {
         let said = errorSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
         if savedSessionMissing {
             return TurnFailure(reason: ConversationDelivery.savedSessionMissing, detail: said?.isEmpty == false ? said : nil, offersAnotherModel: false)
         }
+        if let limit = UsageLimit(said) {
+            return TurnFailure(reason: String(limit.sentence.dropLast()), detail: nil, offersAnotherModel: limit.thisModelOnly,
+                               next: limit.thisModelOnly ? (limit.namesAccount ? "Choose another model, use another account in a new conversation, or send a message after the limit resets." : nil)
+                                   : "Send a message after the limit resets. Another \(limit.tool) model does not help, but \(limit.namesAccount ? "another account, or a backend that does not use this account," : "a backend that does not use this account") can, in a new conversation.")
+        }
         let causes: [(String, String, Bool)] = [
+            (#"^The [\w .-]+ account has ended\."#, "The account has ended", false),
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),
             (#"(?i)unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|sign[ -]?in"#, "The provider would not accept the sign-in", false),
             (#"(?i)disconnect|connection (?:reset|closed|refused|lost)|network|socket hang up|econnreset|timed out|timeout"#, "The connection to the model dropped", false),
@@ -267,10 +295,9 @@ enum ConversationItemPresentation {
         return said[range].trimmingCharacters(in: .whitespaces)
     }
 
-    static func turnHead(settled: Bool, durationSeconds: Double?, activityUnknown: Bool, waitingFor: String?) -> ConversationStatusLine {
+    static func turnHead(settled: Bool, worked: WorkedLine, activityUnknown: Bool, waitingFor: String?) -> ConversationStatusLine {
         if settled {
-            let seconds = Int(durationSeconds ?? 0)
-            return .init(mark: .icon(.check), words: seconds > 0 ? "Worked for " + ConversationItemPresentation.duration(seconds) : "Worked")
+            return .init(mark: .icon(.check), words: WorkedLine.sentence(seconds: worked.seconds, turns: worked.turns))
         }
         if activityUnknown { return .init(mark: nil, words: "Current activity is unknown") }
         if let waitingFor { return .init(mark: .waiting, words: waitingFor) }
@@ -284,8 +311,8 @@ enum ConversationItemPresentation {
     static let discardedNote = "discarded without being delivered"
 
     static func undeliveredLine(_ note: String) -> (failed: Bool, words: String) {
-        guard let range = note.range(of: #"^Not (?:delivered|sent)(?:\s*·\s*)?"#, options: .regularExpression) else { return (false, note) }
+        guard let range = note.range(of: #"^Not (?:delivered|sent)(?:\s*[·.]\s*)?"#, options: .regularExpression) else { return (false, note) }
         let reason = note[range.upperBound...].trimmingCharacters(in: .whitespaces)
-        return (true, reason.isEmpty ? "Not delivered" : "Not delivered · " + reason.prefix(1).uppercased() + reason.dropFirst())
+        return (true, reason.isEmpty ? "Not delivered" : Undelivered.note("Not delivered", reason))
     }
 }

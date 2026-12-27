@@ -1,4 +1,4 @@
-import { CHIEF_LABEL } from '../shared/identity.ts';
+import { CHIEF_LABEL, reviewerLabel } from '../shared/identity.ts';
 import { supervisor_with_id } from '../managers/supervisors.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { PlannerError, type Principal } from '../core/contracts.ts';
@@ -13,8 +13,12 @@ export function actor_name(sql: ReadSql, principal: Principal): string {
     const row = sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [principal.id]);
     return row ? `Manager ${row.title}` : 'Manager';
   }
-  return 'Worker';
+  return reviewerLabel(principal);
 }
+
+/** An agent that reviews has its conversation in the `agents` table, as The Boss and a Manager do. */
+export const REVIEWER_KEY_PREFIX = 'reviewer_';
+export const reviewer_agent_key = (reviewer_id: string) => REVIEWER_KEY_PREFIX + reviewer_id;
 
 /** Saved role materials never establish authority. */
 export function canonical_principal(sql: ReadSql, conversation_id: string): Principal | null {
@@ -22,6 +26,12 @@ export function canonical_principal(sql: ReadSql, conversation_id: string): Prin
     conversation_id,
   ]);
   if (ticket) return { kind: 'ticket', id: ticket.id };
+  const reviewer = sql.get<{ agent_key: string }>(
+    `SELECT agent_key FROM agents WHERE conversation_id=? AND agent_key GLOB '${REVIEWER_KEY_PREFIX}*'`,
+    [conversation_id],
+  );
+  if (reviewer)
+    return { kind: 'reviewer', id: reviewer.agent_key.slice(REVIEWER_KEY_PREFIX.length) };
   const supervisor = sql.get<{ id: string }>(
     "SELECT managers.id FROM managers JOIN agents ON agents.agent_key='manager_' || managers.id WHERE agents.conversation_id=?",
     [conversation_id],
@@ -29,7 +39,8 @@ export function canonical_principal(sql: ReadSql, conversation_id: string): Prin
   return supervisor ? supervisor_with_id(supervisor.id) : null;
 }
 /**
- * Whether the Ticket or the Manager that this conversation was made for is deleted. The answer
+ * Whether the Ticket or the Manager that this conversation was made for is deleted. A reviewer
+ * goes with its Ticket. The answer
  * comes from the saved rows, so it stays true after a restart. The Boss and a conversation that
  * was made for nobody are never gone.
  */
@@ -42,7 +53,7 @@ export function conversation_owner_is_gone(sql: ReadSql, conversation_id: string
   const identity = new Map(JSON.parse(row.identity) as [string, string][]);
   const ticket_id = identity.get('PLAN_TICKET_ID');
   const manager_id = identity.get('PLAN_MANAGER_ID');
-  if (identity.get('PLAN_ACTOR') === 'worker' && ticket_id !== undefined)
+  if (['worker', 'reviewer'].includes(identity.get('PLAN_ACTOR') ?? '') && ticket_id !== undefined)
     return sql.get('SELECT 1 FROM tickets WHERE id=?', [ticket_id]) === undefined;
   if (identity.get('PLAN_ACTOR') === 'manager' && manager_id !== undefined)
     return (

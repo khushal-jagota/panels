@@ -187,9 +187,11 @@ export function railPreview(node: HTMLElement, options: RailPreviewOptions | nul
   const guarded = Object.fromEntries(Object.entries(listeners).map(([name, listener]) =>
     [name, ((event: Event) => { if (current) listener(event); }) as EventListener]));
   for (const [name, listener] of Object.entries(guarded)) node.addEventListener(name, listener, capture(name));
+  const mark = () => node.toggleAttribute("data-has-preview", current !== null);
+  mark();
   return {
-    update(next: typeof options) { current = next; if (!next) input.dispose(); },
-    destroy() { input.dispose(); for (const [name, listener] of Object.entries(guarded)) node.removeEventListener(name, listener, capture(name)); }
+    update(next: typeof options) { current = next; mark(); if (!next) input.dispose(); },
+    destroy() { current = null; mark(); input.dispose(); for (const [name, listener] of Object.entries(guarded)) node.removeEventListener(name, listener, capture(name)); }
   };
 }
 

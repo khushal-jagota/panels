@@ -111,7 +111,7 @@ struct UsageView: View {
             if let accounts {
                 Section {
                     ForEach(accounts.accounts) { account in
-                        UsageLedgerAccount(account: account, backend: store.backendLabel(account.backendKey),
+                        UsageLedgerAccount(account: account, backend: store.backendLabel(account.backendKey), label: account.shownLabel(store.agentAccounts),
                                            color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map(PanelsTheme.providerColor) ?? PanelsTheme.accent,
                                            updated: updatedAccounts.contains(account.accountKey), now: now)
                     }
@@ -157,7 +157,7 @@ struct UsageView: View {
                         .overlay(alignment: .leading) {
                             MoreSelectableText(value, style: .largeTitle, weight: .semibold, color: .clear, monospacedDigits: true)
                         }
-                    MoreSelectableText(metric == "Cost" ? "Recorded cost · USD" : "Recorded tokens", style: .footnote, color: PanelsTheme.muted)
+                    MoreSelectableText(metric == "Cost" ? "Recorded cost in USD" : "Recorded tokens", style: .footnote, color: PanelsTheme.muted)
                 }.padding(.vertical, PanelsTheme.Space.sm)
                 if let summary, !summary.periods.isEmpty {
                     Chart(Array(summary.periods.enumerated()), id: \.offset) { index, period in
@@ -169,7 +169,7 @@ struct UsageView: View {
                         }
                     }.chartXAxis(.hidden).chartYAxis { AxisMarks(position: .leading) }
                         .frame(height: 140).accessibilityLabel("Recorded \(metric.lowercased()) by period")
-                    MoreSelectableText("\(summary.periods.first?.label ?? "") – \(summary.periods.last?.label ?? "") · \(summary.timezone)", style: .caption2, color: PanelsTheme.faint)
+                    MoreSelectableText("\(summary.periods.first?.label ?? "") – \(summary.periods.last?.label ?? ""), \(summary.timezone)", style: .caption2, color: PanelsTheme.faint)
                 }
             } footer: {
                 // Below the totals, so a machine that answers does not move them.
@@ -201,7 +201,7 @@ struct UsageView: View {
                 Section {
                     ForEach(summary.sources.filter { provider == "All" || $0.provider == provider }, id: \.id) { source in
                         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-                            MoreSelectableValue(summary.namesMachines ? "\(source.machine) · \(store.backendLabel(source.provider))" : "\(store.backendLabel(source.provider)) · \(source.host)", value: source.state.capitalized)
+                            MoreSelectableValue(summary.namesMachines ? "\(source.machine), \(store.backendLabel(source.provider))" : "\(store.backendLabel(source.provider)), \(source.host)", value: source.state.capitalized)
                             ForEach(source.issues, id: \.self) { MoreSelectableText($0, style: .footnote, color: PanelsTheme.muted) }
                         }
                     }
@@ -282,6 +282,7 @@ struct UsageLedgerAccount: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let account: UsageAccounts.Account
     let backend: String
+    let label: String?
     let color: Color
     let updated: Bool
     let now: Date
@@ -301,14 +302,14 @@ struct UsageLedgerAccount: View {
                         Spacer(minLength: PanelsTheme.Space.sm)
                         accountStatus
                     }
-                    if let label = account.accountLabel { Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint) }
+                    if let label { Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint) }
                     if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint) }
                 }
             } else {
                 HStack(spacing: PanelsTheme.Space.sm) {
                     ConversationBackendMark(backend: account.backendKey)
                     Text(backend).font(titleFont).lineLimit(1)
-                    if let label = account.accountLabel {
+                    if let label {
                         Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle)
                     }
                     if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint).lineLimit(1) }
@@ -349,7 +350,7 @@ struct UsageLedgerAccount: View {
         let limit = UsagePresentation.limit(window, now: now)
         let spent = !account.checking && limit.nearlySpent
         let names = VStack(alignment: .leading, spacing: 2) {
-            Text(window.label).font(rowFont).foregroundStyle(PanelsTheme.muted).lineLimit(1)
+            Text(window.name).font(rowFont).foregroundStyle(PanelsTheme.muted).lineLimit(1)
             if let reset = limit.fullTime {
                 Text(reset).font(noteFont).foregroundStyle(PanelsTheme.faint).monospacedDigit()
             }
@@ -371,7 +372,7 @@ struct UsageLedgerAccount: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(window.label)
+        .accessibilityLabel(window.name)
         .accessibilityValue(limit.voiceOver)
     }
 

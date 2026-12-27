@@ -78,7 +78,7 @@ struct WorkMoveSheet: View {
         }
         Section {
             ForEach(choices, id: \.machineId) { machine in
-                CheckRow(label: machine.name + (machine.available == false ? " · offline" : ""), selected: machine.machineId == selected) {
+                CheckRow(label: machine.name + (machine.available == false ? " offline" : ""), selected: machine.machineId == selected) {
                     destination = machine.machineId
                 }.accessibilityIdentifier("work-move-machine-\(machine.machineId)")
             }
@@ -187,7 +187,7 @@ struct WorkMoveLine: View {
                         RingSpinner(size: .compact)
                         if lookup.confirmed(progress) {
                             TimelineView(.animation(minimumInterval: 0.1)) { time in
-                                Text("Moving · \(WorkMoveProgress.duration(progress.totalMs(now: time.date.timeIntervalSince1970 * 1000)))").monospacedDigit()
+                                Text("Moving for \(WorkMoveProgress.duration(progress.totalMs(now: time.date.timeIntervalSince1970 * 1000)))").monospacedDigit()
                             }
                         } else { Text("Moving") }
                     } else {

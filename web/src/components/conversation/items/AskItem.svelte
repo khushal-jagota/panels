@@ -15,7 +15,7 @@
       if (label === "always allow") return "Permission always allowed";
       if (label === "deny" || label === "reject") return "Permission denied";
     }
-    return `Permission · ${answeredLabel}`;
+    return `Permission: ${answeredLabel}`;
   }
 </script>
 
@@ -56,8 +56,9 @@
     if (waiting) return row.kind === "permission_ask" ? USER_PERMISSION : USER_ANSWER;
     if (row.kind === "permission_ask") {
       if (row.state === "dead") return "Permission expired";
+      if (row.answeredBy === "time_limit") return "Permission denied, no answer in one minute";
       const answered = permissionAnswerLabel(row.options, row.answeredOptionLabel);
-      return row.answeredByDangerousMode ? `${answered} by Dangerous mode` : answered;
+      return row.answeredBy ? `${answered} by Dangerous mode` : answered;
     }
     if (row.state === "dead") return "Question expired";
     if (row.state === "failed") return "Question failed";
@@ -93,6 +94,7 @@
   const answers = $derived(row.kind === "user_input" && row.state === "answered" ? row.answers : null);
   const words = $derived([deadSentence, failure, fateSentence].filter((line): line is string => line !== null));
 
+  const hasRecord = $derived(answers !== null || words.length > 0);
   const showCommand = $derived(!waiting && command !== null);
 </script>
 
@@ -102,7 +104,7 @@
       {#each row.questions as question (question.question_id)}
         {@const answer = answers[question.question_id]}
         <div class="cv-ask-answer">
-          <span><LinkedText text={question.header || question.question} /></span>{#if answer?.answers.length}<span>{" · "}<LinkedText text={answer.answers.join(", ")} /></span>{/if}
+          <span><LinkedText text={question.header || question.question} /></span>{#if answer?.answers.length}{" "}<span class="cv-ask-given"><LinkedText text={answer.answers.join(", ")} /></span>{/if}
           {#if answer?.attachments?.length}<MessagePieces content={answer.attachments} {conversationId} />{/if}
         </div>
       {/each}
@@ -111,8 +113,9 @@
   {#each words as line (line)}<div>{line}</div>{/each}
 {/snippet}
 
-{#snippet commandDetails()}
-  <pre data-conversation-ask-detail>{command}</pre>
+{#snippet details()}
+  {#if hasRecord}<div class="cv-item-words">{@render record()}</div>{/if}
+  {#if command !== null}<pre data-conversation-ask-detail>{command}</pre>{/if}
 {/snippet}
 
 <ConversationItem
@@ -124,8 +127,7 @@
   {ended}
   {open}
   onToggle={() => (open = !open)}
-  note={!waiting && (answers || words.length) ? record : undefined}
-  details={showCommand ? commandDetails : undefined}
+  details={showCommand || (!waiting && hasRecord) ? details : undefined}
   copyText={showCommand ? () => command ?? "" : undefined}
   data-conversation-row={row.kind}
   data-conversation-ask-state={row.kind === "permission_ask" ? row.state : undefined}
@@ -133,5 +135,6 @@
 />
 
 <style>
+  .cv-ask-given { margin-inline-start: var(--cv-s2); color: var(--cv-t2); }
   .cv-ask-answer + .cv-ask-answer { margin-top: var(--cv-s1); }
 </style>

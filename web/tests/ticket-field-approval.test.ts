@@ -1,6 +1,6 @@
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
-import TicketStageSection from '../src/components/TicketStageSection.svelte';
+import TicketStageSection from './fixtures/TicketStageSectionWithQueryClient.svelte';
 import type { TicketFieldApproval } from '../src/lib/types';
 
 function field(approval?: TicketFieldApproval): string {
@@ -19,18 +19,27 @@ describe('Ticket field approval presentation', () => {
       {method: 'auto_accept', principal: null, display_label: 'Auto-accepted'},
       {method: 'unknown', principal: null, display_label: 'Approval unknown'},
     ];
-    const labels = ['Approved by User', 'Approved by The Boss', 'Approved by Manager', 'Auto-accepted', 'Approval unknown'];
-    const reviewers = ["User", "The Boss", "Manager", "None", "Unknown"];
+    const labels = ['You approved', 'The Boss approved', 'Manager approved', 'Auto-accepted', 'Approval unknown'];
+    const reviews = ["You approved", "The Boss approved", "Manager approved", "Not reviewed", "Reviewed"];
     approvals.forEach((approval, index) => {
       const html = field(approval);
       expect(html).toContain('aria-expanded="false"');
       expect(html.match(/<button[^>]*>[\s\S]*?<\/button>/)?.[0]).toContain(labels[index]);
-      expect(html).toContain('Reviewer ' + reviewers[index]);
+      expect(html).toMatch(new RegExp(`class="reviewer-name[^>]*>(<!--.*?-->)*${reviews[index]}<`));
       expect(html).not.toContain('Agreed plan');
       expect(html).not.toContain('data-markdown-inline-edit');
       expect(html).not.toContain('Project release');
       expect(html).not.toContain('item-private-id');
     });
+    // Risk: a stage that was sent back reads as approved. The Worker's mark for Done must not show on it.
+    const back = field({method: 'sent_back', principal: {kind: 'chief', id: 'chief'}, display_label: 'Sent back by Chief'});
+    expect(back).toContain('The Boss sent it back');
+    expect(back).not.toContain('stage-mark--completed');
+    expect(back).not.toContain('approved');
+    // Risk: a command that failed before its repair reads as passed.
+    const failed = field({method: 'failed', principal: null, display_label: 'Failed'});
+    expect(failed).toContain('>Failed<');
+    expect(failed).toContain('stage-mark--errored');
     expect(field()).not.toContain('page-meta');
     expect(field()).not.toContain('Approval unknown');
   });

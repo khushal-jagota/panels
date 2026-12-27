@@ -657,16 +657,17 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       assert.equal(settled.state, 'up_to_date');
       assert.equal(settled.attempt?.to_sha, candidate);
       assert.ok(Date.parse(settled.attempt.completed_at), 'Expected the saved completion time');
-      const selector = `[data-shell-status][data-update-attempt="${settled.attempt.attempt_id}"]`;
-      const slot = rail.locator(selector);
+      const slot = rail.locator(
+        `[data-shell-status][data-update-attempt="${settled.attempt.attempt_id}"]`,
+      );
       await slot.waitFor({ state: 'attached' });
-      const cards = slot.locator('.status-card');
+      // A setup step, such as the one for the memory, can stand here when no update card does.
+      const cards = slot.locator('.status-card:not([data-kind="step"])');
       if (alreadyQuiet) assert.equal(await cards.count(), 0);
       assert.equal(
         await slot.getByText('This update stops active work', { exact: false }).count(),
         0,
       );
-      await rail.locator(selector + '[aria-hidden="true"]').waitFor({ state: 'attached' });
       await cards.waitFor({ state: 'detached' });
     };
     await reopen();

@@ -20,9 +20,11 @@
   {#if task.text !== null}<article class="chat-u"><MessagePieces bubble content={[{ piece: "text", text: task.text }]} conversationId="" /></article>{/if}
   {#if words}
     <article class="chat-a">
+      <div class="message-words">
       <p>{words}</p>
       {#if task.waits_for === "code"}<Button onclick={() => { officeLater.step = "code"; }}>Connect GitHub</Button>
       {:else if task.waits_for === "agent"}<Button onclick={() => { officeLater.step = "agent"; }}>Choose your agents</Button>{/if}
+      </div>
     </article>
   {/if}
 </div>

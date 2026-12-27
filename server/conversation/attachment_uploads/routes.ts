@@ -7,6 +7,7 @@ import { HttpError } from '../../core/http/errors.ts';
 import { numeric_value } from '../../core/http/numeric_json.ts';
 import { read_ticket } from '../../tickets/data/index.ts';
 import { read_manager } from '../../managers/data.ts';
+import { UploadHttpError } from '../http.ts';
 import { Fields, body_fields, object } from '../http/intake.ts';
 import { MessageFileMissing } from '../record/message_files.ts';
 import { mutable_conversation } from '../routes.ts';
@@ -78,8 +79,7 @@ async function upload_answer<T>(operation: () => T | Promise<T>): Promise<T> {
   try {
     return await operation();
   } catch (error) {
-    if (error instanceof AttachmentUploadError)
-      throw new HttpError(error.status_code, error.message);
+    if (error instanceof AttachmentUploadError) throw new UploadHttpError(error);
     throw error;
   }
 }

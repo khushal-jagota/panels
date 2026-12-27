@@ -23,15 +23,15 @@
       return { text: unclear ? "Not saved." : errorMessage(error), actions: [{ label: "Try again", run: () => saves.retry(edit) }] };
     }
     if (edit?.state === "changed") return {
-      text: "Not saved · The saved text is different now.",
+      text: "Not saved. The saved text is different now.",
       actions: [
         ...(edit.showsSaved ? [] : [{ label: "Show saved", run: () => saves.showSaved(edit) }]),
         { label: "Save mine", run: () => saves.saveMine(edit) }
       ]
     };
-    if (edit?.state === "gone") return { text: "Not saved · This stage was removed.", actions: [] };
+    if (edit?.state === "gone") return { text: "Not saved. This stage was removed.", actions: [] };
     if (note?.kind === "changed") return { text: CHANGED_ELSEWHERE, actions: [] };
-    if (note?.kind === "partGone") return { text: "Not saved · This part was removed.", actions: [] };
+    if (note?.kind === "partGone") return { text: "Not saved. This part was removed.", actions: [] };
     if (note?.kind === "failed") return { text: "Could not save. Regular Staff did not change the stages.", actions: [] };
     if (note?.kind === "unknown") return { text: NO_CLEAR_ANSWER, actions: [] };
     if (note) return { text: errorMessage(note.error), actions: [] };

@@ -17,6 +17,8 @@ import {
   PromptDeliveryUncertain,
 } from '../contracts.ts';
 import { ShutdownDeadlineExceeded } from '../../lifecycle/contracts.ts';
+import { read_presence } from '../../executor/home_presence_store.ts';
+import { conversation_machine_id } from '../../machines/conversation_machine.ts';
 import type { BackgroundTaskEnded } from '../backends/contracts.ts';
 import { message_content_text, text_message_content } from '../message_content.ts';
 import {
@@ -48,6 +50,14 @@ function due_for_automatic_compaction(
     due_at_or_before: Math.floor(host.unix_time_now()) - AUTOMATIC_COMPACTION_AFTER_SECONDS,
     activity_after: Math.floor(host.unix_time_now()) - AUTOMATIC_COMPACTION_BEFORE_SECONDS,
     conversation_id,
+  });
+}
+
+/** A stop and a compaction are commands, and a command wakes the machine. */
+function machine_sleeps(host: SqliteProcessConversationSystem, conversation_id: string): boolean {
+  return host.options.store.start_admission_database.read((sql) => {
+    const machine_id = conversation_machine_id(sql, conversation_id);
+    return machine_id !== null && read_presence(sql, machine_id)?.asleep_since_ms != null;
   });
 }
 
@@ -105,6 +115,7 @@ export async function sweep_idle_children(host: SqliteProcessConversationSystem)
           state.phase === 'idle' &&
           state.child !== null &&
           state.held_prompts.length === 0 &&
+          !machine_sleeps(host, conversation_id) &&
           automatic_compaction_is_due(host, state)
         ) {
           return await host.reserve_turn(state, true);
@@ -155,6 +166,7 @@ export async function sweep_idle_children(host: SqliteProcessConversationSystem)
             idle_for < (host.options.idle_child_stop_after_seconds ?? IDLE_CHILD_STOP_AFTER_SECONDS)
           )
             return;
+          if (machine_sleeps(host, conversation_id)) return;
         }
         host.discard_child(state, child);
       });

@@ -1,28 +1,45 @@
 import type { DriverManifest } from '../core/manifest.ts';
 
+export const CODEX_APPROVES_FOR_ME = 'approve_for_me';
+
+const SIGN_OUT_WARNING = 'This can also sign you out of Codex on your other computers.';
+
 export const codex_manifest: DriverManifest = {
   executable: { name: 'codex' },
   home: {
     environment_name: 'CODEX_HOME',
     default_path: '~/.codex',
     isolated_directory_name: 'codex',
+    skills: { directory: 'skills', form: 'links' },
+  },
+  // The login is in `auth.json`. The keychain option names its entry for the folder.
+  accounts: 'several',
+  access: {
+    modes: [
+      {
+        id: 'ask_for_approval',
+        label: 'Ask for approval',
+        detail: 'Asks before it changes something outside its own folder or uses the internet.',
+        acts: 'asks',
+      },
+      {
+        id: CODEX_APPROVES_FOR_ME,
+        label: 'Approve for me',
+        detail: 'Its own reviewer decides. It asks you only if a step looks unsafe.',
+        acts: 'asks',
+      },
+      { id: 'full_access', label: 'Full access', detail: 'No questions.', acts: 'free' },
+    ],
+    starts_with: 'full_access',
   },
   launcher_environment_names: ['OPENAI_API_KEY'],
   install: { release_check: true, darwin_path_executable: true },
-  account_install: { kind: 'npm', package: '@openai/codex' },
-  read_only_prompt_arguments: [
-    'exec',
-    // The operating system sandbox refuses every write, whatever the model runs.
-    '--sandbox',
-    'read-only',
-    // No user configuration or rules: no MCP server, and no command allowed past the sandbox.
-    '--ignore-user-config',
-    '--ignore-rules',
-    '--ephemeral',
-    '--color',
-    'never',
-    '-',
-  ],
+  account_install: { kind: 'npm', package: '@openai/codex', tells_progress: true },
+  memory: {
+    small_model_family: 'luna',
+    middle_model_family: 'sol',
+    works_without_other_tools: true,
+  },
   status_recipe: {
     executable_name: 'codex',
     missing_binary_diagnosis: '`codex` is not installed or not on PATH.',
@@ -35,5 +52,13 @@ export const codex_manifest: DriverManifest = {
     native_update_beside_active_files: true,
     manual_only_detail: 'Update this copy of Codex with its installer on this machine.',
   },
+  home_sign_in: 'chatgpt',
   sign_out: { kind: 'command', arguments: ['logout'] },
+  sign_out_warning: SIGN_OUT_WARNING,
+  removal_sign_out: {
+    ends: 'every_login',
+    warning: SIGN_OUT_WARNING,
+    // openai/codex: `login/src/auth/storage.rs`, and `secrets/src/local.rs` for the encrypted store.
+    login_files: ['auth.json', 'secrets/codex_auth.age'],
+  },
 };

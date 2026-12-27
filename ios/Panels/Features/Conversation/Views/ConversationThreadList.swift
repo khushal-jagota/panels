@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WebKit
 
 @MainActor @Observable final class ConversationThreadScroll {
     @ObservationIgnored private(set) var policy = ConversationScrollPolicy()
@@ -29,7 +30,25 @@ import UIKit
 /// pictures only near the screen. `nil` until the list has placed the row.
 @MainActor @Observable final class ConversationRowViewport {
     static let space = "conversation-row"
-    var visible: CGRect?
+    var visible: CGRect? { didSet { if let visible { watchers.values.forEach { $0(visible) } } } }
+    /// The live pages of the row. A cell off screen gets no update from SwiftUI, and its pages must stop.
+    @ObservationIgnored var watchers: [String: (CGRect) -> Void] = [:]
+    @ObservationIgnored private var strips: [ObjectIdentifier: (top: CGFloat, placed: CGFloat, next: CGFloat)] = [:]
+
+    /// A picture that gets its size changes the height of its strip. The strip says so before the
+    /// list measures the row.
+    func strip(_ set: PictureSet, takes height: CGFloat) { strips[ObjectIdentifier(set), default: (.infinity, height, height)].next = height }
+    func strip(_ set: PictureSet, startsAt top: CGFloat) { strips[ObjectIdentifier(set)]?.top = top }
+
+    /// How much the strips that start above this place grew since the list last measured the row.
+    func takePictureGrowth(above place: CGFloat) -> CGFloat {
+        var growth: CGFloat = 0
+        for (id, strip) in strips where strip.next != strip.placed {
+            if strip.top < place { growth += strip.next - strip.placed }
+            strips[id]?.placed = strip.next
+        }
+        return growth
+    }
 }
 
 extension EnvironmentValues {
@@ -60,6 +79,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     let scrolledFromTop: (CGFloat) -> Void
     let endEditing: () -> Void
     let drawing: AnyHashable
+    var place: ConversationThreadPlace? = nil
+    /// This thread takes the place of another one of the same chat.
+    var takesOver = false
     @ViewBuilder let cell: (Entry) -> Cell
     // A copy of the page's whole environment hides from VoiceOver that a button in a hosted row is disabled.
     @Environment(AppStore.self) private var store: AppStore?
@@ -88,6 +110,13 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
         coordinator.attach(view, layout: layout)
+        if let place {
+            if takesOver, let row = place.now?() ?? place.left { coordinator.opensAt = .row(row.id, row.top) }
+            place.left = nil
+            place.reader = layout
+            place.now = { [weak layout] in layout?.readerRow }
+            coordinator.place = place
+        }
         return view
     }
 
@@ -123,6 +152,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     static func dismantleUIView(_ view: ConversationThreadCollectionView, coordinator: Coordinator) {
         coordinator.stopReturn()
         coordinator.setMoving(false)
+        if let place = coordinator.place, place.reader === coordinator.layout { place.left = coordinator.layout.readerRow }
     }
 
     @MainActor final class Coordinator: NSObject, UICollectionViewDelegate, ConversationThreadListControl {
@@ -137,6 +167,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         var dragStarted: () -> Void = {}
         var scrolledFromTop: (CGFloat) -> Void = { _ in }
         var endEditing: () -> Void = {}
+        fileprivate var place: ConversationThreadPlace?
+        fileprivate var opensAt: ConversationThreadListLayout.Anchor?
         private var isMoving = false
         private var lastScrolledFromTop: CGFloat = -1
         /// SwiftUI updates the list now, and can drop a state that changes in the middle of it.
@@ -145,7 +177,10 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         func attach(_ view: ConversationThreadCollectionView, layout: ConversationThreadListLayout) {
             self.view = view
             self.layout = layout
-            layout.ids = { [weak self] in self?.order ?? [] }
+            // A layout pass that waits runs before the data source takes the new rows, and must
+            // not place rows that the list does not have yet.
+            layout.ids = { [weak self] in self?.dataSource.snapshot().itemIdentifiers ?? [] }
+            layout.pictureGrowth = { [weak self] id, place in self?.viewports[id]?.takePictureGrowth(above: place) ?? 0 }
             layout.followsBottom = { [weak self] in
                 guard let self, placeBeforeField == nil else { return false }
                 return scroll?.policy.shouldFollowContent ?? true
@@ -277,6 +312,20 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
                     view.layoutIfNeeded()
                 }
                 layout.endUpdate()
+                if !closes, let start = opensAt {
+                    opensAt = nil
+                    if case .row(let id, _) = start, ids.contains(id) {
+                        scroll?.update { $0.beginGesture() }
+                        owning {
+                            layout.go(to: start)
+                            view.layoutIfNeeded()
+                            layout.go(to: start)
+                        }
+                        scroll?.update { $0.endGesture(distance: distanceFromLatest) }
+                        publishVisibleRows()
+                        return
+                    }
+                }
                 scrollToLatest(animated: false)
                 publishVisibleRows()
                 return
@@ -508,7 +557,12 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             publishVisibleRows()
         }
 
-        @objc func tapped() { endEditing() }
+        @objc func tapped(_ tap: UITapGestureRecognizer) {
+            // A tap in a live page can open the keyboard for a field of the page.
+            var touched = view.hitTest(tap.location(in: view), with: nil)
+            while let current = touched, !(current is WKWebView) { touched = current.superview }
+            if touched == nil { endEditing() }
+        }
 
         func setMoving(_ moving: Bool) {
             guard moving != isMoving else { return }
@@ -651,6 +705,8 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     var appearsAtOnce: (String) -> Bool = { _ in false }
     var holdsPlace: (String) -> Bool = { _ in true }
     var gap: (String) -> CGFloat = { _ in 0 }
+    /// How much the pictures of a row that start above a place in it grew since the last measure.
+    var pictureGrowth: (String, CGFloat) -> CGFloat = { _, _ in 0 }
     var held: (() -> Bool)?
     private var isHeld: Bool { held?() ?? collectionView?.isTracking ?? false }
     private(set) var heights: [String: CGFloat] = [:]
@@ -739,8 +795,11 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
         let context = super.invalidationContext(forPreferredLayoutAttributes: preferred, withOriginalAttributes: original)
         guard order.indices.contains(preferred.indexPath.item), let view = collectionView else { return context }
         let id = order[preferred.indexPath.item]
-        let anchor = pending ?? currentAnchor(resizing: [id])
+        var anchor = pending ?? currentAnchor(resizing: [id])
         let before = view.contentOffset.y
+        // Pictures that start above the visible top grow upward, so the words under them stay.
+        let growth = pictureGrowth(id, visibleTop - (frame(of: id)?.minY ?? 0))
+        if pending == nil, case .row(id, let top) = anchor { anchor = .row(id, top - growth) }
         heights[id] = preferred.frame.height
         build()
         context.contentOffsetAdjustment = CGPoint(x: 0, y: offset(for: anchor) - before)
@@ -750,7 +809,7 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     // MARK: The anchor
 
     /// A row that the reader scrolls into view from above grows upward, off screen. A row already
-    /// on screen that grows across the visible top keeps its own top.
+    /// on screen that grows across the visible top keeps its own top, unless its pictures grow.
     func currentAnchor(keeping: Set<String>? = nil, resizing: Set<String> = []) -> Anchor {
         if followsBottom() { return .bottom }
         let top = visibleTop
@@ -763,6 +822,12 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
             return .row(order[item], frames[item].minY - top)
         }
         return .bottom
+    }
+
+    /// The first row that the reader sees, or nothing at the newest line.
+    var readerRow: (id: String, top: CGFloat)? {
+        if case .row(let id, let top) = currentAnchor() { return (id, top) }
+        return nil
     }
 
     /// The offset stays within the content's limits, except under a finger, which may hold the

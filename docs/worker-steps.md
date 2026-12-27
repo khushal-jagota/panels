@@ -24,7 +24,7 @@ A Worker step is one prompt that asks a Ticket's Worker to fill the current stag
 
 All of these must hold:
 
-- It is not backlogged.
+- It is not backlogged, and its Manager is not archived.
 - It can run here: its stable destination names the home, or its registered extra destination has a present [executor](executor.md). Away work waits with its machine name.
 - The stage is not terminal and has a field for the Worker to fill.
 - The Ticket's status is empty. That one check keeps out parked proposals, blockers, an active attempt, and errors.
@@ -48,6 +48,8 @@ Automatic admission carries the same stable machine ID as the Ticket. A rename n
 ## How a step is sent
 
 Regular Staff saves the decision and opens a step in one write. Review returns once that write commits. The step opener carries the full attributed guidance and its attachments. With a running Worker, the opener of a decision with a note uses Steer. It is the same for an approval and a send-back. With an idle Worker, it starts the next step. If a steer must wait, the same prompt remains in the queue.
+
+A send back opens a [new round of the stage](tickets.md). Its step stays queued until the mover has copied the files of the old proposal.
 
 **A proposal counts only when the agent has read the note of the last decision.** The agent program takes a steer at once, but the agent reads it only when its running command ends. So delivery alone proves nothing. A note is read when one of these is true:
 
@@ -84,7 +86,7 @@ Each step opens with the current Brief. If it is too long, the Worker reads it i
 
 ## When the stages change
 
-The guide goes to a Worker once, so [a change of the stages ahead](tickets.md#change-the-stages-ahead) needs its own words. The next message that starts a turn brings a short note after it, whoever sent the message. The note shows the line of stages, what is gone, and the text of the new stages. It interrupts nothing and wakes nobody.
+The guide goes to a Worker once, so [a change of the stages ahead](tickets.md#change-the-stages-ahead) needs its own words. The next message that starts a turn brings a short note after it, whoever sent the message. The note shows the line of stages, what is gone, and the text of the new stages. It interrupts nothing and wakes nobody. If only the text of a stage changed, because the User [went back to an older version](worker-types.md#go-back-to-a-version), the note comes when that stage starts. It is one sentence with the new text.
 
 `ticket_conversations.known_stages` holds the stages that the Worker still knows, and is empty when it is up to date. The note is the difference from the stages now. So several changes make one note, and changes that cancel each other make none. A message into a running turn and an agent's own command, such as `/compact`, go without the note. The next turn brings it. A new conversation and a memory-loss note carry the current guide.
 
@@ -97,24 +99,24 @@ A command stage's step is one run of its command, not a prompt. The mover starts
                                                  │
  apply(command_run_ended) ◄── result, by attempt ┘
    pass ──► apply(propose): checks, then the ceiling
-   fail ──► errored attempt, one notice to the supervisor,
-            and one to a Worker that asked for this run
+   fail ──► the stages that the stage sets for a fail, then the command again
+            without them, or after two repairs: errored attempt, one notice to
+            the supervisor, and one to a Worker that asked for this run
+   broken ──► errored attempt, as above
    interrupted, safe to rerun ──► the recovery rule below
 ```
 
-The home's one receiver judges each result. Exit 0 is a pass: the output becomes the stage's proposal through the same checks and ceiling as a Worker's, with a link to its run record. A nonzero exit, a timeout, a folder that could not be prepared, or output that a check refuses is a fail. A fail errors the attempt, shows its reason on the Ticket, and tells the supervisor once. The reason holds the last lines of the command's log, or of its output when the log is empty, and the path of that file. An interrupted command that is safe to rerun goes through the recovery rule below. Any other interruption is a fail, so a command that sends or deploys never acts twice by accident. A run with proof that it never started is due again. When the stage asks for a [proposal in parts](tickets.md), the output must fill the parts, so an output that is empty or too large to carry is a fail there. Each run prints the whole proposal, so an optional part that it leaves out is gone. The Worker or a supervisor can also file the stage's proposal, and the card shows who did.
+The home's one receiver judges each result. Exit 0 is a pass: the output becomes the stage's proposal through the same checks and ceiling as a Worker's, with a link to its run record. A nonzero exit, a timeout, or output that a check refuses is a fail. [What happens then](#after-a-fail) is a setting of the stage. A folder that could not be prepared, or a run that was stopped or cut off, is broken: a repair of the work cannot help. A broken run, or a fail without that setting, errors the attempt, shows its reason on the Ticket, and tells the supervisor once. The reason holds the last lines of the command's log, or of its output when the log is empty, and the path of that file. An interrupted command that is safe to rerun goes through the recovery rule below. Any other interruption stops the stage, so a command that sends or deploys never acts twice by accident. A run with proof that it never started is due again. When the stage asks for a [proposal in parts](tickets.md), the output must fill the parts, so an output that is empty or too large to carry is a fail there. Each run prints the whole proposal, so an optional part that it leaves out is gone. The Worker or a supervisor can also file the stage's proposal, and the card shows who did.
 
-**A rerun is explicit.** Rerun on the web page and `panels ticket rerun` run the command again. The supervisor can ask for it. So can the Ticket's own Worker, but only at a command stage: it cannot restart itself or act on another Ticket. Whoever asked hears of the fail, so a rerun that the Worker asked for also tells the Worker. No other fail wakes the Worker, because an automatic fix-and-rerun is a loop.
+**A command can wait for the User.** If an agent that asks first wrote it, the step stays queued until the User allows the command. See [the modes of an agent program](conversations.md#the-modes-of-an-agent-program).
+
+**A rerun is explicit.** Rerun on the web page and `panels ticket rerun` run the command again. The supervisor can ask for it. So can the Ticket's own Worker, but only at a command stage: it cannot restart itself or act on another Ticket. Whoever asked hears of the fail, so a rerun that the Worker asked for also tells the Worker. Apart from the repair below, no other fail wakes the Worker.
+
+<a id="after-a-fail"></a>**After a fail.** A command stage can set `after_fail`: `repair`, or a list of stages that its author wrote. After a fail, those stages come after the failed one, and then a new round of the command, such as Tests, Repair, Tests 2. The failed stage stays with how the command ended, and its approval has the method `failed`. The first added stage is a normal step, and its opener holds that text. The Reviewer of the command moves to the new round. An added stage has no Reviewer unless its author names one. The third fail of a command stops the Ticket, as a fail without the setting does. That number is fixed. An added stage can be a command too, but it cannot have its own `after_fail`. An unread note goes to the first added stage.
 
 **One rule stops a run.** Each run has a row that stays unfinished until its machine reports the end. The mover stops an unfinished run whose attempt is no longer active, whatever ended the attempt: a send back, a rerun, a move, a delete or a proposal that someone filed. No step starts in that folder, and no cleanup clears it, until the run ends. A move waits for that end before it checks the folder, as it does for a Worker.
 
 A send back at a command stage takes text only: the server refuses files, and the web hides file controls on the note box. A valid send back runs the command again with the note in its context. The pass that becomes the proposal is the receipt for that note, so a failed or stopped run leaves the note for the next one. A note on an approval is for the next Worker too, so it goes on to the next opener. That opener also names the command stage and its run record, because a row is not the Worker's context.
-
-### Ready commands
-
-A ready command is a command that Panels ships, so a stage can call it by name: `panels ready-command <name>`. It is an ordinary `panels` command in the release, so machine code at the same revision brings it, and the runner treats it like any other command. The context file names the branch the checkout started from, as well as the fields above.
-
-There is one so far. `panels ready-command external-review --agent codex|claude` reviews the Ticket's commits against the merge base with that branch. It runs the named agent's CLI once, without a conversation, with the machine's normal login. The agent's own flags make it read-only: Codex runs in its `read-only` sandbox without user configuration or rules, and Claude runs restricted, with only its Read, Grep and Glob tools. The prompt gives the agent the accepted fields and the patch. A send back's note goes first, as what the human asked the reviewer to focus on. The review is the output, so findings go in the proposal and the ceiling holder decides. Any agent that can review may review, the Worker's own included, though another agent gives a more independent read. The command fails only when the review cannot run: the agent fails, or it returns nothing.
 
 ## Where it shows up
 
@@ -126,7 +128,7 @@ An ordinary message with a captured interruption notice can resume the same atte
 
 A fresh opener and a compaction notice tell the Worker where to read the last decision. It stays readable after a conversation change, and a read note does not travel again.
 
-A blocked or backlogged Ticket keeps its queued resume until the pause ends. A Ticket at Done or with a parked proposal has no open attempt. After two resumes in a row, another interruption errors the attempt and alerts its supervisor once. A new stage, a send back or a restart resets the count. If a machine is away, its turns stay open until it returns and reports them.
+A blocked or backlogged Ticket keeps its queued resume until the pause ends. A Ticket at Done or with a parked proposal has no open attempt. A stop by the archive of its Manager also waits, and it does not count. After two resumes in a row, another interruption errors the attempt and alerts its supervisor once. A new stage, a send back or a restart resets the count. If a machine is away, its turns stay open until it returns and reports them.
 
 Database work runs on the server's main thread, so it delays every request until it ends. Related start facts share a transaction when no file or process operation separates them. Custody, dispatch, and acceptance retain their separate recovery boundaries. Restart preserves ownership if the old Worker cannot stop. After a proven stop, a configuration failure clears the old link and leaves an errored attempt until explicit restart. Automatic work cannot resume with the old settings.
 
@@ -137,7 +139,6 @@ Database work runs on the server's main thread, so it delays every request until
 - `server/runtime/command_step_start.ts`: a command stage's start, and the receiver of its result.
 - `server/command_runs/`: the run's row, its result, and the machine's side.
 - `server/tickets/data/command_results.ts`: what a run's result does to its attempt.
-- `server/ready_commands/`: the ready commands, such as the external reviewer.
 - `server/needs/mover.ts`: the mover, which starts each ready step and stops turns.
 - `server/runtime/worker_memory.ts`: the memory-loss note's text and message id.
 - `server/runtime/logic/stage_change_note.ts`: the note about changed stages.

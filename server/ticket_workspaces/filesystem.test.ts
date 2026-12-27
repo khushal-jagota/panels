@@ -2,7 +2,8 @@ import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { pathToFileURL } from 'node:url';
 import * as workspace_git from './filesystem/shared.ts';
 import * as child_git from '../environments/ticket_scratch/collect.ts';
-import { inspect_work_move } from './filesystem/work_move.ts';
+import { inspect_work_move as inspect_every_checkout } from './filesystem/work_move.ts';
+import type { CheckoutProof } from './filesystem/work_move.ts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   mkdtempSync,
@@ -42,10 +43,16 @@ import {
   prepare_workspace,
 } from './filesystem.ts';
 import { flock } from '../core/locks/flock.ts';
-import { clean_mirrors, warm_mirror } from './filesystem/mirror.ts';
-import { git, ticket_match } from './filesystem/shared.ts';
+import { clean_mirrors, fill_missing_mirror, warm_mirror } from './filesystem/mirror.ts';
+import { git, note_asks_first, ticket_match } from './filesystem/shared.ts';
+import { github_not_connected } from './start_failures.ts';
 import { RETENTION_SECONDS } from './contracts.ts';
 import type { WorkspaceOptions, WorkspaceCleanupOptions } from './contracts.ts';
+
+/** For Tickets with one repository. The type keeps their proof usable as a repository. */
+const inspect_work_move: (
+  ...args: Parameters<typeof inspect_every_checkout>
+) => Promise<Omit<CheckoutProof, 'further'>> = (...args) => inspect_every_checkout(...args);
 
 const swap = vi.hoisted(() => ({
   mounted: undefined as ((name: string) => boolean) | undefined,
@@ -115,7 +122,7 @@ function folder(name = ticket): string {
   return path;
 }
 async function command(path: string, args: string[], input?: string): Promise<string> {
-  const result = await git(admit(path), args, options, input);
+  const result = await git(admit(path), args, { ...options, checkout_asks_first: false }, input);
   expect(result.stderr, args.join(' ')).toBeDefined();
   expect(result.returncode, result.stderr).toBe(0);
   return result.stdout.trim();
@@ -210,6 +217,52 @@ test('a Ticket keeps its checkout or restores its branch and warns only on a fre
       options,
     ),
   ).rejects.toThrow(/Cannot clone/);
+});
+
+// Risk: A checkout with its own filter must work as before, and the choice can change at any time.
+test('git uses the own settings of a checkout until an agent that asks first starts in its Ticket folder', async () => {
+  const { remote } = await published_project({ 'tracked.txt': 'main' });
+  const repository = { repository_url: remote, default_branch: 'main' };
+  const path = folder();
+  const copied = async (checkout: string) =>
+    (await git(checkout, ['config', 'trial.own'], options)).returncode !== 0;
+  let finish: ((signal: AbortSignal) => Promise<void>) | undefined;
+  await prepare_workspace(path, ticket, repository, {
+    ...options,
+    defer_clone: (clone) => {
+      finish = clone;
+    },
+  });
+  await finish!(new AbortController().signal);
+  const checkout = join(path, 'worktree');
+  const arrived = join(path, 'artifacts', 'copy');
+  await command(root, ['clone', remote, arrived]);
+  for (const each of [checkout, arrived]) await command(each, ['config', 'trial.own', 'yes']);
+  await prepare_workspace(path, ticket, repository, options);
+  expect([await copied(checkout), await copied(arrived)]).toEqual([false, true]);
+
+  rmSync(checkout, { recursive: true });
+  await prepare_workspace(path, ticket, repository, {
+    ...options,
+    // The access changes while a preparation still holds the marker of before.
+    admit_path: (each) => {
+      if (basename(each).startsWith('.clone-')) note_asks_first(path);
+      return admit(each);
+    },
+  });
+  await command(checkout, ['config', 'trial.own', 'yes']);
+  await prepare_workspace(path, ticket, repository, options);
+  expect(await copied(checkout)).toBe(true);
+
+  const other = folder('t_other');
+  await prepare_workspace(other, 't_other', repository, options);
+  const second = join(other, 'worktree');
+  await command(second, ['config', 'trial.own', 'yes']);
+  expect(await copied(second)).toBe(false);
+  await prepare_workspace(other, 't_other', repository, { ...options, checkout_asks_first: true });
+  expect(await copied(second)).toBe(true);
+  rmSync(join(other, '.panels-workspace.json'));
+  expect(await copied(second)).toBe(true);
 });
 
 test('the synthetic guard rejects outside paths and symlink escapes before product dispatch', () => {
@@ -537,8 +590,8 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
         options,
       ),
     ).toBe(checkout);
-    expect(readFileSync(join(path, 'AGENTS.md'), 'utf8')).toContain('## logs/');
-    expect(readFileSync(join(path, 'CLAUDE.md'), 'utf8')).toContain('## logs/');
+    expect(readFileSync(join(path, 'AGENTS.md'), 'utf8')).toContain('## Build output');
+    expect(readFileSync(join(path, 'CLAUDE.md'), 'utf8')).toContain('## Build output');
     const marker = read_workspace_identity(path);
     const branch = await command(checkout, ['branch', '--show-current']);
     writeFileSync(join(path, 'artifacts', 'keep.txt'), 'review evidence');
@@ -882,6 +935,21 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       timeout.mockRestore();
     }
     expect(readdirSync(mirror_root).filter((name) => name.endsWith('.git'))).toHaveLength(1);
+    // A start that ends during the fetch must not keep the lock from the next one.
+    const ended = new AbortController();
+    const locked = { ...options, mirror_root: join(root, 'locked') };
+    const cut = vi.spyOn(child_git, 'git').mockImplementation(async (...args) => {
+      if (args[1].includes('fetch')) ended.abort();
+      return original_git(...args);
+    });
+    try {
+      await expect(fill_missing_mirror(url, { ...locked, signal: ended.signal })).rejects.toThrow(
+        'aborted',
+      );
+    } finally {
+      cut.mockRestore();
+    }
+    await fill_missing_mirror(url, { ...locked, signal: AbortSignal.timeout(5_000) });
     await publish('second');
     await warm_mirror(url, early);
     expect(await command(cached, ['rev-parse', 'main'])).toBe(original_tip);
@@ -986,32 +1054,17 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   'a failed clone stops with a clear error and never leaves an empty worktree',
   async () => {
+    const repository = { repository_url: join(root, 'missing.git'), default_branch: 'main' };
     const path = folder();
     workspace_identity(admit(path));
+    await expect(prepare_workspace(path, ticket, repository, options)).rejects.toThrow(
+      'Cannot clone the Project repository',
+    );
+    // Git repeats this address in its error, as it repeats the answer of the home.
+    const signed_out = github_not_connected('acorn-books/shop');
     await expect(
-      prepare_workspace(
-        path,
-        ticket,
-        { repository_url: join(root, 'missing.git'), default_branch: 'main' },
-        options,
-      ),
-    ).rejects.toThrow('Cannot clone the Project repository');
-    const explain_refused_clone = vi
-      .fn()
-      .mockResolvedValueOnce('retry')
-      .mockResolvedValueOnce({ sentence: 'GitHub is not connected on this machine.' });
-    const repository = { repository_url: join(root, 'missing.git') };
-    await expect(
-      prepare_workspace(path, ticket, repository, {
-        ...options,
-        git_execution: {
-          children: new OneShotChildren(),
-          environment: process.env,
-          explain_refused_clone,
-        },
-      }),
-    ).rejects.toThrow(/^GitHub is not connected on this machine\.$/);
-    expect(explain_refused_clone).toHaveBeenCalledTimes(2);
+      prepare_workspace(path, ticket, { repository_url: join(root, signed_out) }, options),
+    ).rejects.toThrow(new RegExp(`^${signed_out}$`));
     vi.stubEnv('PATH', join(root, 'no-programs'));
     try {
       await expect(prepare_workspace(path, ticket, repository, options)).rejects.toThrow(
@@ -1517,7 +1570,7 @@ test('a move recovers untouched and published work but refuses unpublished work'
   const on_default_branch = vi.fn(async (_words: string) => {});
   const started = await prepare_workspace(third, ticket, no_start, {
     ...options,
-    on_default_branch,
+    tell_worker: on_default_branch,
   });
   expect(await command(started, ['rev-parse', 'HEAD'])).toBe(main);
   expect(on_default_branch.mock.calls).toEqual([[expect.stringContaining('gone-too is not on')]]);

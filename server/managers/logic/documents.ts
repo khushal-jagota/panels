@@ -5,6 +5,7 @@ import {
   numeric_value,
   numeric_kind,
 } from '../../core/http/numeric_json.ts';
+import type { Block } from '../../shared/pages.ts';
 import type { ManagerPageDocument as PageDocument } from '../contracts.ts';
 type ObjectValue = Record<string, unknown>;
 const fail = (message: string): never => {
@@ -12,8 +13,24 @@ const fail = (message: string): never => {
 };
 type Schema = string | { [key: string]: Schema } | readonly Schema[];
 const tone = 'neutral|attention|bad|good';
+const action: Schema = {
+  name: 'string',
+  label: 'string',
+  do: 'action-step',
+  'ask?': 'string',
+  'confirm?': 'string',
+  'box_button?': 'string',
+};
 const definitions: Record<string, Record<string, Schema>> = {
   text: { type: '=text', id: 'string', text: 'string' },
+  html: { type: '=html', id: 'string', 'title?': 'string', file: 'string' },
+  buttons: {
+    type: '=buttons',
+    id: 'string',
+    actions: [action],
+    'file?': 'string',
+    'above_tickets?': 'boolean',
+  },
   checklist: {
     type: '=checklist',
     id: 'string',
@@ -51,6 +68,7 @@ const definitions: Record<string, Record<string, Schema>> = {
     id: 'string',
     title: 'string',
     'summary?': 'string',
+    'actions?': [action],
     'blocks?': ['block'],
     'views?': [{ id: 'string', label: 'string', blocks: ['block'] }],
   },
@@ -136,6 +154,9 @@ function validate(
     if (!object(value) || typeof value.type !== 'string' || !definitions[value.type])
       fail(`${path}: invalid value or block shape`);
     validate(value, definitions[(value as ObjectValue).type as string]!, path, chartValidator);
+  } else if (schema === 'action-step') {
+    if (!object(value) || typeof value.kind !== 'string')
+      fail(`${path}: expected an object with a kind`);
   } else if (schema === 'nullable-string') {
     if (value !== null && typeof value !== 'string') fail(`${path}: invalid value or block shape`);
   } else if (schema === 'nullable-tone') {
@@ -161,6 +182,22 @@ function validate(
     if (numeric_value(value) === undefined || !Number.isFinite(numeric_value(value)))
       fail(`${path}: expected a finite number`);
   } else if (typeof value !== schema) fail(`${path}: unexpected value type`);
+}
+export const is_page_document = (value: unknown): value is PageDocument =>
+  object(value) && Array.isArray(value.blocks);
+/** The same page with each block changed, also in sections, grids and views. */
+export function change_blocks(page: PageDocument, change: (block: Block) => Block): PageDocument {
+  const inside = (holder: unknown): unknown => {
+    if (!object(holder)) return holder;
+    const changed = { ...holder };
+    if (Array.isArray(holder.blocks))
+      changed.blocks = holder.blocks.map((block) =>
+        object(block) ? inside(change(block as unknown as Block)) : block,
+      );
+    if (Array.isArray(holder.views)) changed.views = holder.views.map(inside);
+    return changed;
+  };
+  return inside(page) as PageDocument;
 }
 export function has_page_readings(value: unknown): boolean {
   if (!object(value)) return false;
@@ -210,7 +247,7 @@ export function prepare_plain_document(
   );
   const identities = new Set<string>();
   const block_types = new Map<string, unknown>();
-  const visit = (items: ObjectValue[]): void => {
+  const visit = (items: ObjectValue[], inside = false): void => {
     for (const block of items) {
       const id = block.id as string;
       if (!id.trim() || identities.has(id)) fail('page: component IDs must be nonempty and unique');
@@ -230,6 +267,11 @@ export function prepare_plain_document(
             }
           }
         }
+      if (block.type === 'buttons') {
+        if (!(block.actions as unknown[]).length) fail('buttons need at least one action');
+        if (inside && 'above_tickets' in block)
+          fail('above_tickets is for buttons that stand in no section, grid or view');
+      }
       if (block.type === 'section' && 'blocks' in block === 'views' in block)
         fail('section needs either blocks or views');
       if (block.type === 'table') {
@@ -271,9 +313,9 @@ export function prepare_plain_document(
         }
       }
       if (block.type === 'chart') chartValidation?.semantics(block);
-      if (Array.isArray(block.blocks)) visit(block.blocks as ObjectValue[]);
+      if (Array.isArray(block.blocks)) visit(block.blocks as ObjectValue[], true);
       if (Array.isArray(block.views))
-        for (const view of block.views as ObjectValue[]) visit(view.blocks as ObjectValue[]);
+        for (const view of block.views as ObjectValue[]) visit(view.blocks as ObjectValue[], true);
     }
   };
   visit((document as ObjectValue).blocks as ObjectValue[]);

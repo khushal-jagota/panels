@@ -1,15 +1,13 @@
 import type { PermissionAskOption } from '../events.ts';
 
-const ALLOW_KINDS_IN_ORDER = ['allow_once', 'allow_always', 'allow_plan_bypass'];
-
-export function dangerous_mode_option_id(ask: {
+/**
+ * The yes of Dangerous mode ends with Dangerous mode, so it takes only a choice that counts once. A
+ * lasting choice stays in the program, and a plan bypass changes its mode. Without a choice for once,
+ * the ask waits for a person.
+ */
+export const dangerous_mode_option_id = (ask: {
   readonly options: readonly PermissionAskOption[];
   readonly withheld_options: readonly PermissionAskOption[];
-}): string | null {
-  const offered = [...ask.options, ...ask.withheld_options];
-  for (const kind of ALLOW_KINDS_IN_ORDER) {
-    const option = offered.find((candidate) => candidate.option_kind === kind);
-    if (option) return option.option_id;
-  }
-  return null;
-}
+}): string | null =>
+  [...ask.options, ...ask.withheld_options].find(({ option_kind }) => option_kind === 'allow_once')
+    ?.option_id ?? null;

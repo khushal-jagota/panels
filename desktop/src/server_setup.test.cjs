@@ -1,6 +1,6 @@
 // The server's side of a setup is an SSH server and the lines of scripts/panels_server_setup.sh.
-// The SSH server here is the one that ssh2 includes. The script never runs in this file: a stub
-// answers in its place. The workflow "First server and machine installation" runs the real one.
+// The SSH server here is the one that ssh2 includes. There a stub answers in place of the script.
+// One test runs the script itself, with stand-ins for the system, as far as the installer. The workflow "First server and machine installation" runs the real one.
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const { generateKeyPairSync, createHash } = require('node:crypto');
@@ -155,6 +155,81 @@ test('the app understands every line and every refusal of the setup script', () 
       kind: 'refused', name, sentence: 'In words.',
     });
   }
+});
+
+// Risk: a new try refuses a home that broke off for good, or takes a ready home for one.
+test('a new try hands a home that broke off to the installer, and leaves each other home alone', { skip: process.platform !== 'linux' }, (t) => {
+  const place = mkdtempSync(join(folder, 'script-'));
+  const [bin, home] = [join(place, 'bin'), join(place, 'home')];
+  for (const path of [bin, home, join(place, 'run'), join(place, 'systemd')]) mkdirSync(path);
+  // The installer stand-in keeps its words and refuses, so the script ends there.
+  writeFileSync(join(place, 'installer.py'), 'import sys\nprint("INSTALLER", *sys.argv[1:])\nsys.exit(1)\n');
+  const [crontab, protections] = [join(place, 'crontab'), join(place, 'protections')];
+  const commands = {
+    getconf: 'echo glibc 2.39',
+    crontab: `echo "$*" >>'${crontab}'`,
+    uname: 'case "$1" in -s) echo Linux ;; *) echo x86_64 ;; esac',
+    id: 'echo 0', loginctl: '', systemctl: '', flock: '', tailscale: 'exit 1',
+    getent: `echo "panels:x:1:1::${home}:/bin/sh"`,
+    setpriv: 'while [ "$1" != env ]; do shift; done; exec "$@"',
+    df: 'echo Avail; echo 99999', awk: 'echo 9999',
+    curl: `while [ "$1" != --output ]; do shift; done
+case "$3" in
+  */panels_keep_running.sh) echo 'echo "$*" >>"${protections}"' >"$2" ;;
+  */panels_install.py) cp '${join(place, 'installer.py')}' "$2" ;;
+  *) exit 1 ;;
+esac`,
+  };
+  for (const [name, text] of Object.entries(commands))
+    writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  const replaced = [
+    ['/run/systemd/system', join(place, 'systemd')],
+    ['RUN=/run/regular-staff-setup', `RUN=${join(place, 'run/setup')}`],
+    ['NOTE_FOLDER=/var/lib/regular-staff-setup', `NOTE_FOLDER=${join(place, 'note')}`],
+    ['PATH=/usr/local/bin:/usr/bin:/bin LANG', `PATH=${bin}:/usr/local/bin:/usr/bin:/bin LANG`],
+    ['HOME_PORT=8767', 'HOME_PORT=0'],
+  ];
+  const text = replaced.reduce((all, [from, to]) => {
+    assert.ok(all.includes(from), from);
+    return all.replaceAll(from, to);
+  }, script);
+  const root = join(home, '.local/share/panels-home');
+  const tryAgain = (...files) => {
+    rmSync(root, { recursive: true, force: true });
+    for (const file of files) {
+      mkdirSync(join(root, file, '..'), { recursive: true });
+      writeFileSync(join(root, file), '{}');
+    }
+    return run();
+  };
+  const run = () => {
+    const ran = spawnSync('/bin/sh', ['-s'], { input: text, encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}` } });
+    return ran.stdout + ran.stderr;
+  };
+  const refuses = (name, stand_in, words) => {
+    writeFileSync(join(bin, name), `#!/bin/sh\n${stand_in}\n`, { mode: 0o755 });
+    assert.match(run(), words);
+    assert.ok(!existsSync(protections), 'a refusal comes before the first change');
+    if (commands[name]) writeFileSync(join(bin, name), `#!/bin/sh\n${commands[name]}\n`, { mode: 0o755 });
+    else rmSync(join(bin, name));
+  };
+  const minimum = readFileSync(join(__dirname, '../../server/environments/updates/logic/runtime_contract.ts'), 'utf8')
+    .match(/MINIMUM_GLIBC = '([\d.]+)'/)[1];
+  refuses('getconf', 'echo glibc 2.9', new RegExp(`too old: glibc 2\\.9\\. Regular Staff needs glibc ${minimum} or newer`));
+  refuses('getconf', 'exit 1', /does not have the C library/);
+  refuses('python3', 'exit 1', /python3 of this server is too old/);
+  assert.match(tryAgain(), /^INSTALLER home$/m);
+  assert.equal(readFileSync(protections, 'utf8'), '--no-packages panels\n');
+  const removes = /^INSTALLER home --remove-unfinished$/m;
+  assert.match(tryAgain('installation-unfinished.json', 'data/config.yaml'), removes);
+  // A power loss can come before the mark is complete, or before it is there.
+  assert.match(tryAgain('installation-unfinished.json.new'), removes);
+  rmSync(join(root, 'installation-unfinished.json.new'));
+  assert.match(run(), removes);
+  const ready = tryAgain('data/planner.db', 'data/config.yaml');
+  assert.match(ready, /already on this server, in .*panels-home\. Nothing was changed/);
+  assert.doesNotMatch(ready, /INSTALLER/);
+  assert.ok(!existsSync(crontab), 'no step before the installer writes a crontab');
 });
 
 test('a first server is remembered before the password goes out, and split lines arrive whole', async (t) => {

@@ -12,6 +12,7 @@
   import { queries } from "../lib/queryCatalogue";
   import type { ViewerFile, ViewerTarget } from "../lib/filePreview";
   import FileDocument from "../components/FileDocument.svelte";
+  import { hearFileLinks } from "../lib/artifactViewer.svelte";
   import { targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
@@ -71,16 +72,16 @@
     else shownFile = file;
   }
   async function sendMessage(body: OwnerSendBody): Promise<DeliveredMessage> {
-    if (!owner || ownerError) throw new Error("The artifact's conversation is unavailable.");
+    if (!owner || ownerError) throw new Error("This file’s conversation can’t load.");
     return postOwnerSend(ownerSendPath(owner), body);
   }
 </script>
 
 <section class="file-preview-route" data-file-preview-route>
   {#if target?.kind === "conversation-file"}
-    <FileDocument {target} />
+    <FileDocument {target} registerArtifactFrame={(frame) => hearFileLinks(frame, (hash) => { window.location.hash = hash; }, (preview) => { window.location.hash = preview; })} />
   {:else if target}
-    <ManagerFrame openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
+    <ManagerFrame owner={owner ? { kind: owner.kind, id: owner.id } : undefined} openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
       <p>{linkLabels(owner?.title ?? "Artifact")}</p>
       {#snippet conversation()}
         {#if owner && !ownerError}
@@ -95,9 +96,9 @@
               senderLabel="owner" {sendMessage} />
           {/key}
         {:else if ownerError || ownerLoaded}
-          <p data-artifact-owner-unavailable>The artifact's conversation is unavailable.</p>
+          <p data-artifact-owner-unavailable>This file’s conversation can’t load.</p>
           {#if shownReadError(ownerError, owner !== null)}<ErrorLine error={ownerError} />{/if}
-        {:else}<p>Loading the artifact's conversation…</p>{/if}
+        {:else}<p>Loading the file’s conversation…</p>{/if}
       {/snippet}
     </ManagerFrame>
   {:else}<div class="quiet-line">file preview not found</div>{/if}

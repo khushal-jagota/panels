@@ -77,7 +77,7 @@ export function installCompatibility(app: FastifyInstance): void {
     }
     if (error instanceof HttpError) {
       if (error.statusCode >= 500) log_server_error(request, error.statusCode, error);
-      reply.code(error.statusCode).send({ detail: error.detail });
+      reply.code(error.statusCode).send(error.toPayload());
       return;
     }
     if (error instanceof PlannerError) {

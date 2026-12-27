@@ -2,7 +2,7 @@ import { writable } from "svelte/store";
 import { DEVICE_REMOVED_CODE } from "../../../server/client_versions/contracts";
 import { desktopBridge } from "../desktop/bridge";
 import { clientIdentityHeaders, forgetClientDeviceId } from "./clientIdentity";
-import { inDesktopApp } from "./savedSession";
+import { inDesktopApp, stopSavingSession } from "./savedSession";
 
 /** True once the home refused this browser as removed. The page shows that it was removed. */
 export const browserRemoved = writable(false);
@@ -43,6 +43,7 @@ export function deviceRemoved(): void {
     return;
   }
   removedHere = true;
+  stopSavingSession();
   browserRemoved.set(true);
   void eraseThisBrowser();
 }
@@ -54,6 +55,7 @@ async function eraseThisBrowser(): Promise<void> {
   // Remove mostly arrives over the live connection. The rest does not wait for that answer.
   void fetch("/api/meta", { headers: clientIdentityHeaders(), cache: "no-store" }).catch(() => {});
   forgetClientDeviceId();
+  void navigator.clearAppBadge?.().catch(() => {});
   try { localStorage.clear(); } catch { /* storage can be disabled */ }
   try { sessionStorage.clear(); } catch { /* storage can be disabled */ }
   try {

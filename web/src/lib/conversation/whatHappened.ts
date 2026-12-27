@@ -1,4 +1,4 @@
-import { senderName } from "../../../../server/shared/identity";
+import { senderOnScreen } from "../senderOnScreen";
 
 import {
   messageNotDelivered,
@@ -10,6 +10,7 @@ import {
 } from "./transcript";
 import type { ToolCallRow, TranscriptRow } from "./transcript";
 import { presentToolCall, presentTense } from "./toolCallPresentation";
+import { connectionCardLine } from "./connectionCard";
 import { messageContentText } from "./wire";
 
 export { presentTense };
@@ -30,7 +31,9 @@ export function lastTurnFailedFrom(rows: readonly TranscriptRow[]): boolean {
 export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Happened | null {
   switch (row.kind) {
     case 'credential_request':
-      return { who: null, text: row.request.state === 'pending' ? `${row.request.provider} API key requested` : `${row.request.name} · ${row.request.state === 'reused' ? 'saved' : row.request.state}` };
+      return { who: null, text: row.request.state === 'pending' ? `${row.request.provider} API key requested` : `${row.request.name} ${row.request.state === 'reused' ? 'saved' : row.request.state}` };
+    case 'connection_card':
+      return { who: null, text: connectionCardLine(row.card) };
     case "agent_turn_started":
       return { who: null, text: oneLine(row.reason) };
     case "background_task_started":
@@ -46,7 +49,7 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
     case "prompt_uncertain":
       return {
         who: senderOf(row.senderLabel, ownSenderLabel),
-        text: "delivery uncertain · do not resend"
+        text: "delivery uncertain, do not resend"
       };
     case "prompt_discarded":
       return { who: senderOf(row.senderLabel, ownSenderLabel), text: PROMPT_DISCARDED_SENTENCE };
@@ -82,7 +85,7 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
 }
 
 export function senderOf(senderLabel: string, ownSenderLabel: string): string {
-  return senderName(promptLabelFor(senderLabel, ownSenderLabel) ?? "User");
+  return senderOnScreen(promptLabelFor(senderLabel, ownSenderLabel) ?? "owner");
 }
 
 export function toolCallSentence(row: ToolCallRow): string {

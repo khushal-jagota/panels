@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kept } from "../../lib/keptPage.svelte";
   import LinkedText from "../LinkedText.svelte";
   import { shownReadError } from "../../lib/connectionSign";
   import { createQuery } from "@tanstack/svelte-query";
@@ -18,7 +19,8 @@
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { launchModelParts } from "../../lib/settings/launchModel";
-  import { labelize } from "../../lib/ui";
+  import { labelize, workerTypeName } from "../../lib/ui";
+  import { wideLayout } from "../../lib/stage/frame.svelte";
 
   /* Workers: one row per Worker type with its stage count and model. A Worker type's page
      holds its model beside the title, the path of its stages with one open stage, and the
@@ -42,7 +44,7 @@
   let search = $state("");
   const terms = $derived(search.trim().toLowerCase().split(/\s+/));
   const rows = $derived(sortedWorkers.map(item => ({
-    ...item, ...launchModelParts(item.launch_defaults, backends.data ?? [], drivers.data?.drivers)
+    ...item, label: workerTypeName(item.label), ...launchModelParts(item.launch_defaults, backends.data ?? [], drivers.data?.drivers)
   })));
   const matches = $derived(rows.filter(({label, model, effort}) => {
     const text = [label, model, effort].join(" ").toLowerCase();
@@ -54,16 +56,15 @@
   // so stages that arrive before the settings would stay unseen.
   let workflow = $derived(detail !== null && record.data?.worker_type === detail ? record.data : undefined);
   let name = $derived.by(() => {
-    if (detail === null) return "Worker types";
-    return workerDetail?.manifest.label
+    if (detail === null) return "Task types";
+    return workerTypeName(workerDetail?.manifest.label
       || workers.data?.workers.find((item) => item.worker_type === detail)?.label
-      || labelize(detail);
+      || labelize(detail));
   });
-  let skillOpen = $state(false);
-  $effect.pre(() => { void detail; skillOpen = false; });
+  const skillOpen = kept("skill-open", false);
   // The text stays while its row closes.
   let skillShown = $state(false);
-  $effect.pre(() => { if (skillOpen) skillShown = true; });
+  $effect.pre(() => { if (skillOpen.value) skillShown = true; });
   let modelError = $state<string | null>(null);
 </script>
 
@@ -75,13 +76,13 @@
 {#snippet modelProblem()}<span class="worker-model-error" role="alert">{modelError}</span>{/snippet}
 {#snippet skeleton()}<WorkerTypeSkeleton />{/snippet}
 
-<SettingsPage title={name} parent={detail === null ? undefined : { label: "Worker types", href: settingsHref("workers") }}
+<SettingsPage title={name} parent={detail === null ? undefined : { label: "Task types", href: settingsHref("workers") }}
   actions={detail === null ? undefined : model} meta={detail !== null && modelError ? modelProblem : undefined}>
   {#if detail === null}
-    <SettingsRead error={workers.error} hasData={workers.data !== undefined} onRetry={() => workers.refetch()} loadingText="Loading Worker types…" rows={8}>
+    <SettingsRead error={workers.error} hasData={workers.data !== undefined} onRetry={() => workers.refetch()} loadingText="Loading task types…" rows={8}>
       <label class="settings-search">
         <PageIcon name="search" />
-        <input type="search" aria-label="Find a Worker type or model" placeholder="Find a Worker type or model" autocomplete="off" bind:value={search} />
+        <input type="search" aria-label="Find a task type or model" placeholder={wideLayout.current ? "Find a task type or model" : "Find a type"} autocomplete="off" bind:value={search} />
       </label>
       <SettingsSection first>
         {#if shownReadError(manifests.error, manifests.data !== undefined)}
@@ -98,13 +99,13 @@
             {/snippet}
           </SettingsRow>
         {:else}
-          <p class="settings-none" role="status">{rows.length ? "No matching Worker types" : "No Worker types yet."}</p>
+          <p class="settings-none" role="status">{rows.length ? "No matching task types" : "No task types yet."}</p>
         {/each}
       </SettingsSection>
     </SettingsRead>
   {:else}
     {#key detail}
-      <SettingsRead error={worker.error ?? record.error} hasData={Boolean(workflow && workerDetail)} onRetry={() => Promise.all([worker.refetch(), record.refetch()])} loadingText="Loading Worker type…" {skeleton}>
+      <SettingsRead error={worker.error ?? record.error} hasData={Boolean(workflow && workerDetail)} onRetry={() => Promise.all([worker.refetch(), record.refetch()])} loadingText="Loading task type…" {skeleton}>
         {#if workflow && workerDetail}
           {@const settings = workerDetail.settings}
           {@const skill = settings.candidate_specialist_skill || settings.specialist_skill}
@@ -113,10 +114,10 @@
             <SettingsSection>
               <SettingsRow label="Generated specialist skill">
                 {#snippet control()}
-                  <Button variant="ghost" aria-expanded={skillOpen} aria-controls="worker-settings-skill" onclick={() => (skillOpen = !skillOpen)}>{skillOpen ? "Hide" : "Show"}</Button>
+                  <Button variant="ghost" aria-expanded={skillOpen.value} aria-controls="worker-settings-skill" onclick={() => (skillOpen.value = !skillOpen.value)}>{skillOpen.value ? "Hide" : "Show"}</Button>
                 {/snippet}
               </SettingsRow>
-              <div class="worker-skill-fold" id="worker-settings-skill" inert={!skillOpen} use:fold={{ open: skillOpen, onclosed: () => { skillShown = false; } }}>
+              <div class="worker-skill-fold" id="worker-settings-skill" inert={!skillOpen.value} use:fold={{ open: skillOpen.value, onclosed: () => { skillShown = false; } }}>
                 <div>
                   {#if skillShown}
                     <div class="worker-skill-text worker-type-text" data-worker-skill>

@@ -78,6 +78,7 @@ it("keeps Worker rows through each catalogue state and shows only known stage co
 it("shows schedule results, the empty list and a read error with retry", () => {
   const page = (data?: unknown, error: unknown = null) => {
     reads.set('["schedules"]', { data, error, isError: !!error, isFetching: false });
+    reads.set('["watches"]', { data: { groups: [], reads: [] }, error: null, isFetching: false });
     return render(ScheduleSettings).body.replace(/<!--[\s\S]*?-->/g, "");
   };
   const rows = page([{ manager_id: "garden", manager: "Garden", schedules: [{
@@ -86,9 +87,9 @@ it("shows schedule results, the empty list and a read error with retry", () => {
   }] }]);
   expect(rows).toContain("Garden");
   expect(rows).toContain("Water beds");
-  expect(rows).toContain("Next ·");
+  expect(rows).toContain("Next: ");
   expect(rows).toContain("Failed. Machine unavailable.");
-  expect(page([])).toContain("No Workers or Manager wakes are scheduled.");
+  expect(page([])).toContain("No tasks, Manager wakes or scripts are set up.");
   const failed = page(undefined, new Error("Cannot read schedules"));
   expect(failed).toContain("Cannot read schedules");
   expect(failed).toContain("Retry");

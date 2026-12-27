@@ -9,7 +9,7 @@ import {
 import { compareItems, type ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
 import { selectThreadOutput } from '../../../lib/conversation/threadOutput';
 import { streamTravelFits, type LatestPlacementIntent } from './placement';
-import { NEAR_NEWEST_LINE_PIXELS, SENT_MESSAGE_TOP_GAP_PIXELS } from './viewportConfiguration';
+import { SENT_MESSAGE_TOP_GAP_PIXELS } from './viewportConfiguration';
 
 type FocusRow = { node: HTMLElement; height: number; width: number; working: boolean };
 type Latest = LatestPlacementIntent<ConversationViewReader>;
@@ -232,6 +232,8 @@ export class ThreadController {
   }
   startGesture(direction: Navigation, top: number) {
     this.intent++;
+    // A second wheel event can see the new position before the first scroll event.
+    if (this.gesture?.direction === direction) top = this.gesture.top;
     this.gesture = { direction, top, moved: false };
   }
   wrote(top: number) {
@@ -260,7 +262,7 @@ export class ThreadController {
     return (
       !!this.latest ||
       unloaded ||
-      (this.history && height > 0 && (clipped || distance > NEAR_NEWEST_LINE_PIXELS))
+      (this.history && height > 0 && (clipped || distance >= 0.5))
     );
   }
 }

@@ -4,11 +4,14 @@ import type {
   BackendSnapshot,
   ConversationBackendKey,
 } from "../wire";
+import type { RemovedAgentAccount } from "../../agentAccounts";
 import type { ModelPickerView } from "../modelPicker";
 import type { DriverPresentation } from "../../drivers/contracts";
 
 export type ComposerRunSelection = Readonly<{
   backendKey: ConversationBackendKey;
+  /** Absent: the person named no account. */
+  accountId?: string;
   model: string | null;
   reasoningEffort: string | null;
 }> | null;
@@ -17,6 +20,9 @@ export type ComposerRunControlsInput = Readonly<{
   selection: ComposerRunSelection;
   readError?: string | null;
   backendKey: ConversationBackendKey | null;
+  accountId?: string | null;
+  runsOnFirstAccount?: boolean;
+  removedAccounts?: readonly RemovedAgentAccount[];
   conversationExists: boolean;
   running: boolean;
   current: RunValues;
@@ -35,7 +41,7 @@ export type ComposerRunControlsInput = Readonly<{
 }>;
 
 export type ComposerRunSelectionIntent =
-  | { intent: "choose_backend"; backendKey: ConversationBackendKey }
+  | { intent: "choose_backend"; row: string }
   | { intent: "choose_model"; model: string; reasoningEffort: string | null };
 
 export type ComposerRunControlsView = Readonly<{
@@ -63,7 +69,7 @@ export type ComposerRunControlsView = Readonly<{
 }>;
 
 export type ComposerRunControlIntents = Readonly<{
-  chooseBackend: (backendKey: ConversationBackendKey) => void;
+  chooseBackend: (row: string) => void;
   chooseModel: (model: string, reasoningEffort: string | null) => void;
   chooseDeliveryMode: (mode: import("../wire").PromptDeliveryMode) => void;
   send: () => void;

@@ -256,23 +256,23 @@ describe("manager rail projection", () => {
 
     const ticket = {...card("reviewing", {stage:"review", stage_label:"Review"}), ceiling:"needs_consequences",
       ceiling_label:"Consequences", ceiling_holder:{kind:"chief",id:"chief"}, conversation_signal:{working:true}};
-    const approval = "Review at Consequences · Reviewer The Boss";
+    const approval = "The Boss’s review at Consequences";
     const setup = {step:"preparing_workspace" as const, began_at:1, machine_id:"local"};
     expect(workspaceWorkerStage({...ticket, worker_setup:setup, conversation_signal:undefined})).toEqual({current:"At Review", approval});
     expect(workspaceWorkerStage({...ticket, worker_setup:{...setup, step:"starting_worker"}})).toEqual({current:"Working on Review", approval});
-    expect(workspaceWorkerStage({...ticket, stage_ownership:"user"}).current).toBe("Working with the User on Review");
-    expect(workspaceWorkerStage({...ticket, group:"status_awaiting_approval"})).toEqual({current:"Needs Manager review at Review · Reviewer The Boss", approval:""});
-    expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"owner",id:"owner"}})).toEqual({current:"Needs User review at Review", approval:""});
-    expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).current).toBe("Needs Manager review at Review · Reviewer Design");
-    expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).approval).toBe("Review at Consequences · Reviewer Design");
-    expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"owner",id:"owner"}}).approval).toBe("Review at Consequences · Reviewer User");
+    expect(workspaceWorkerStage({...ticket, stage_ownership:"user"}).current).toBe("Working with you on Review");
+    expect(workspaceWorkerStage({...ticket, group:"status_awaiting_approval"})).toEqual({current:"The Boss’s review at Review", approval:""});
+    expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"owner",id:"owner"}})).toEqual({current:"Needs your review at Review", approval:""});
+    expect(workspaceWorkerStage({...ticket, group:"awaiting_approval", ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).current).toBe("Manager review at Review");
+    expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).approval).toBe("Manager review at Consequences");
+    expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"owner",id:"owner"}}).approval).toBe("Your review at Consequences");
     expect(workspaceWorkerStage({...ticket, group:"done"})).toEqual({current:"Done", approval:""});
     expect(workspaceWorkerStage({...ticket, conversation_signal:undefined, agent_state:"running_command"}).current).toBe("Running the command of Review");
-    expect(workspaceWorkerStage({...ticket, conversation_signal:{working:false}})).toEqual({current:"At Review · Idle", approval});
-    expect(workspaceWorkerStage({...ticket, ceiling:"review", ceiling_label:"Review"}).approval).toBe("Review at this stage · Reviewer The Boss");
-    expect(workspaceWorkerStage({...ticket, ceiling:"done", ceiling_label:"Done"}).approval).toBe("No further review");
+    expect(workspaceWorkerStage({...ticket, conversation_signal:{working:false}})).toEqual({current:"Idle at Review", approval});
+    expect(workspaceWorkerStage({...ticket, ceiling:"review", ceiling_label:"Review"}).approval).toBe("The Boss’s review at this stage");
+    expect(workspaceWorkerStage({...ticket, ceiling:"done", ceiling_label:"Done"}).approval).toBe("No more reviews");
     expect(workspaceWorkerStage({...ticket, ceiling:undefined, ceiling_label:undefined}).approval).toBe("");
-    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Errored at Review"], ["awaiting_answer", "Needs User answer at Review"], ["backlog", "Backlogged at Review"], ["assigned", "Paired on Review"]] as const)
+    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Stuck at Review"], ["awaiting_answer", "Needs your answer at Review"], ["backlog", "For later at Review"], ["assigned", "With you on Review"]] as const)
       expect(workspaceWorkerStage({...ticket, group})).toEqual({current, approval});
     expect(workspaceWorkerStage({...ticket, stage_label:undefined})).toEqual({current:"", approval:""});
   });
@@ -309,7 +309,7 @@ describe('canonical navigation workspace presentation',()=>{
         const members=ids.map(id=>({kind:'manager' as const,id}));
         const view=knowledge.accept({...adapter.getPublication()!,view:{id:'rail',scopeGeneration:0,contentVersion:ids.join(','),orderingGeneration:'fixture',
           windows:[{window_id:'rail_parents',request:{section:'rail_parents',owner:null,group:'all',child_filter:'all',anchor:null,direction:'after',limit:60},
-            members,total:3,previous:null,next:null,forward_overlap:null,backward_overlap:null}],
+            members,total:3,first_position:0,previous:null,next:null,forward_overlap:null,backward_overlap:null}],
           counts:{running_conversations:0,out_claims:0,review:0,unread:0,settled:0},workingTickets:[]}});
         const projected=navigationWorkspacePresentation(view);
         // BoardRoute filters membership before it builds the rail. Dependency order cannot win.
@@ -326,7 +326,7 @@ describe('canonical navigation workspace presentation',()=>{
       adapter.publishSnapshot(currentSnapshot({...continuity,records:[source,...sourceRecords.slice(1)]}),'hover');
       const ticket=navigationWorkspacePresentation(knowledge.accept(adapter.getPublication()!)).tickets[0];
       expect(ticket).toMatchObject({ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder_name:'Parent',stage_ownership:'user'});
-      expect(workspaceWorkerStage(ticket)).toEqual({current:'Needs User answer at Implementation', approval:'Review at Consequences · Reviewer Parent'});
+      expect(workspaceWorkerStage(ticket)).toEqual({current:'Needs your answer at Implementation', approval:'Manager review at Consequences'});
     } finally {adapter.destroy();}
   });
   it('preserves independent canonical structural facts and exact known/unknown conversation values',()=>{
@@ -406,7 +406,7 @@ describe('canonical navigation workspace presentation',()=>{
       expect(staleLabels.gatingField.needs_implementation).toBe('implementation');
       const ticket=navigationWorkspacePresentation(knowledge.getView()!).tickets[0];
       expect(ticket.gating_field).toBe('consequences');
-      expect(workspaceWorkerStage(ticket)).toEqual({current:'At Implementation · Idle', approval:''});
+      expect(workspaceWorkerStage(ticket)).toEqual({current:'Idle at Implementation', approval:''});
     } finally {adapter.destroy();}
   });
   it('retains exact historical unread addresses independently of current conversation and visible sidebar classification',()=>{

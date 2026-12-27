@@ -59,6 +59,7 @@
 </div>
 
 <style>
+  .settings-row-title:has(.settings-row-tag) { flex-wrap:wrap; }
   /* A flow root, so that the space under a last row's error stays in the card. */
   .settings-item { display:flow-root; position:relative; --settings-lead-size:24px; --settings-lead:0px; }
   .settings-item--avatar { --settings-lead-size:32px; }
@@ -104,12 +105,25 @@
     .settings-row-actions + .settings-row-control { margin-left:0; }
     .settings-row--stack, .settings-row--value { flex-wrap:wrap; row-gap:var(--space-2); }
     .settings-row--stack .settings-row-label, .settings-row--value .settings-row-label { flex-basis:100%; }
+    /* The icon stays beside the name, and the choice goes below both. */
+    .settings-item--lead .settings-row--stack .settings-row-label { flex-basis:calc(100% - var(--settings-lead)); }
+    .settings-item--lead .settings-row--stack .settings-row-lead { align-self:flex-start; }
     .settings-row--stack .settings-row-control { width:100%; margin:0; }
     .settings-row--stack .settings-row-control > :global(.segmented) { width:100%; }
     .settings-row--stack .settings-row-control :global(.segmented-option) { flex:1; }
     .settings-row--value { row-gap:var(--space-1); }
     .settings-row--value .settings-row-value { width:100%; max-width:none; font-size:var(--type-small); line-height:1.45; text-align:left; }
     .settings-row-detail { margin:0; }
+  }
+  @media (max-width: 319px) {
+    /* Larger text: the value stands under the name. */
+    .settings-row--link:has(> .settings-row-value) { flex-wrap:wrap; row-gap:0; }
+    .settings-row--link:has(> .settings-row-value) .settings-row-label { flex-basis:calc(100% - var(--settings-lead) - 32px); }
+    .settings-row--link > .settings-row-value { order:1; flex:1 0 100%; max-width:none; padding-left:var(--settings-lead); font-size:var(--type-small); text-align:left; }
+  }
+  @media (max-width: 265px) {
+    .settings-row-title { flex-wrap:wrap; column-gap:var(--space-2); row-gap:0; }
+    .settings-row--stack .settings-row-control :global(.segmented-option) { padding-inline:var(--space-1); }
   }
   @media (prefers-reduced-motion: reduce) {
     .settings-row--link, .settings-row-open, .settings-row-chevron { transition:none; }

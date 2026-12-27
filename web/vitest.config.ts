@@ -7,6 +7,8 @@ export default defineConfig({
   plugins: [svelte()],
   // A test that asks for a page (`@vitest-environment happy-dom`) gets Svelte's browser build.
   environments: { client: { resolve: { conditions: ["browser", "module", "development"] } } },
+  // The page script in ../assets is also a part of this app.
+  server: { fs: { allow: [".."] } },
   test: {
     // Outside CI, two workers: an uncapped run on the shared VPS starts hundreds of processes.
     maxWorkers: process.env.CI ? undefined : 2,

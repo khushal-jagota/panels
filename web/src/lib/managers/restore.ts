@@ -1,5 +1,7 @@
 import { mutateJsonAndWaitForScreen } from "../mutate";
+import { forgetArchive } from "./archive.svelte";
 
-export function restoreManager(id: string): Promise<unknown> {
-  return mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(id)}/restore`, { method: "POST" });
+export async function restoreManager(id: string): Promise<void> {
+  await mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(id)}/restore`, { method: "POST" });
+  forgetArchive(id);
 }

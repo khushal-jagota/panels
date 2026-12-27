@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Review</title>
+<style>
+body { display: flex; flex-direction: column; width: min(808px, 100%); margin: 0 auto; padding: 0 24px 24px; }
+main { flex: 1; min-height: 0; padding-top: 30vh; }
+h1 { margin: 0 0 32px; font-size: 44px; line-height: 1.1; letter-spacing: -0.025em; font-weight: 700; color: var(--strong); }
+h1 span { display: block; font-weight: 600; color: var(--quiet); }
+main button { height: 40px; margin-right: 8px; padding: 0 18px; }
+.first { background: var(--strong); color: Canvas; }
+button:disabled { opacity: 0.4; cursor: default; }
+#working { margin: 0 0 12px; font-size: 13px; color: var(--quiet); }
+.message { min-height: 52px; border-radius: 26px; background: var(--fill); color: var(--strong); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1><b id="lead"></b><span id="detail"></span></h1>
+  <button class="first" data-panels="review-new">Review new</button>
+  <button data-panels="review-skipped">Review skipped</button>
+</main>
+<p id="working"></p>
+<div class="message" data-panels="message"></div>
+<script>
+const say = (id, text) => { document.getElementById(id).textContent = text; };
+addEventListener("review", ({ detail: facts }) => {
+  const count = facts.new, { skipped, total, working } = facts;
+  say("lead", !total ? "All clear." : count && skipped ? `${total} to review.` : skipped ? `${skipped} skipped.` : `${count} new.`);
+  say("detail", !total ? "Nothing to review." : count && skipped ? `${count} new, ${skipped} skipped.` : skipped ? "Nothing new." : "Ready to review.");
+  say("working", working ? `${working} staff working` : "");
+});
+</script>
+</body>
+</html>

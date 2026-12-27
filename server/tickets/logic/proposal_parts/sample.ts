@@ -4,6 +4,8 @@ import type { ProposalPart, ProposalStructure } from './contracts.ts';
 const SENTENCES =
   'This is sample text, so you can see its length and its place. The Worker writes the real words. ' +
   'Look at the order of the parts and at what stands out first. ';
+const ANYTHING_TEXT =
+  'The first draft is ready.\n\n- It covers all points of the Brief.\n- One question is still open.';
 const picture = (at: number) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="750"><rect width="600" height="750" fill="hsl(${200 + at * 40} 26% 50%)"/><text x="300" y="390" font-family="sans-serif" font-size="48" fill="#fff" text-anchor="middle">Picture ${at}</text></svg>`;
 const HTML =
@@ -26,6 +28,8 @@ export function sample_filing(structure: ProposalStructure): {
         const text = SENTENCES.repeat(2).slice(0, limit);
         return text.slice(0, text.lastIndexOf('.') + 1 || text.lastIndexOf(' '));
       }
+      case 'anything':
+        return ANYTHING_TEXT;
       case 'number':
         return '128';
       case 'choice':

@@ -38,6 +38,15 @@ export function chief_role_text(shared_workspace_folder: string): string {
 export function manager_role_text(shared_workspace_folder: string): string {
   return `${role_directive('panels-manager')} You are a Manager.${DISPLAY_TERMS}${repositories_text(shared_workspace_folder)}`;
 }
+export const REVIEWER_ROLE_TEXT =
+  'You review one proposal of a Ticket. You are not its Worker, and you did not do this work. ' +
+  'Judge the proposal by the instructions of its stage, the Brief and the review questions. Look at the real result, not only at the text. ' +
+  'Send back only what must change, and say why. ' +
+  'Decide in this turn, with one command: approve, send back, or move the review. ' +
+  'Nobody reads what you write here, and nobody answers a question. ' +
+  'Move the review if you cannot judge it, or if the same problem comes back after a send back. ' +
+  'Do not do the work of the Worker. Do not commit, push, or change files or records.' +
+  DISPLAY_TERMS;
 export interface ConversationStartValues extends RunChoice {
   role_materials: ConversationRoleMaterials;
   workspace_folder: string;
@@ -102,6 +111,32 @@ export function resolve_worker_conversation_start(o: {
     role_materials: worker_conversation_role_materials(o.ticket_id),
     workspace_folder: o.workspace_folder,
     workspace_path_policy: o.workspace_path_policy ?? 'home_relative',
+    access: FLOOR_DEFAULT_ACCESS,
+    machine_id: o.machine_id,
+  };
+}
+/** An agent that reviews starts in the Ticket's folder, with the model that its Reviewer choice names. */
+export function resolve_reviewer_conversation_start(o: {
+  ticket_id: string;
+  project_id: string | null;
+  choice: RunChoice;
+  workspace_folder: string;
+  workspace_path_policy: WorkspacePathPolicy;
+  machine_id: string;
+}): ConversationStartValues {
+  return {
+    ...o.choice,
+    role_materials: new ConversationRoleMaterials({
+      role_text: REVIEWER_ROLE_TEXT,
+      identity_environment_variables: [
+        ['PLAN_ACTOR', 'reviewer'],
+        ['PLAN_TICKET_ID', o.ticket_id],
+        ['PLAN_TICKET_WORKSPACE_MANAGED', '1'],
+        ['PLAN_TICKET_PROJECT_ID', o.project_id ?? ''],
+      ],
+    }),
+    workspace_folder: o.workspace_folder,
+    workspace_path_policy: o.workspace_path_policy,
     access: FLOOR_DEFAULT_ACCESS,
     machine_id: o.machine_id,
   };

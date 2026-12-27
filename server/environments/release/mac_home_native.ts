@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, open, realpath, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, open, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { macho_arm64, paths } from '../../executor/machine/packaging/build.ts';
+import { macho_arm64, paths } from '../../executor/machine/packaging/native_files.ts';
 import { path_is_within } from '../../core/path_containment.ts';
 import { resolved_path } from '../paths.ts';
 import type { DarwinNodeRuntimeContract, ReleaseExecution } from './contracts.ts';
@@ -9,7 +9,11 @@ import type { DarwinHomeInventory, DarwinHomeMachO } from './mac_home_contracts.
 import { native_format, hash_native_file } from './native/elf.ts';
 import { assert_release_execution, run_release_command } from './process.ts';
 import { validate_app_tree } from './identity.ts';
-import { RUNTIME_CONTRACT_PATH, RUNTIME_INVENTORY_PATH } from './configuration.ts';
+import {
+  BUNDLED_NODE_PATH,
+  RUNTIME_CONTRACT_PATH,
+  RUNTIME_INVENTORY_PATH,
+} from './configuration.ts';
 import {
   MAC_HOME_MINIMUM_OS,
   MAC_HOME_NATIVE_TOOL_SECONDS,
@@ -157,6 +161,15 @@ export async function complete_mac_home_runtime(
   app: string,
   execution: ReleaseExecution,
 ): Promise<DarwinNodeRuntimeContract> {
+  const host_node = await realpath(process.execPath);
+  await mkdir(join(app, 'node/bin'), { recursive: true });
+  await cp(host_node, join(app, BUNDLED_NODE_PATH));
+  await cp(join(dirname(dirname(host_node)), 'LICENSE'), join(app, 'node/LICENSE'));
+  // better-sqlite3 13.1.1 selects darwin-arm64 in its default loader, and its unused x64 prebuild
+  // cannot enter this arm64-only Mach-O closure.
+  await rm(join(app, 'server/node_modules/better-sqlite3/prebuilds/darwin-x64.node'), {
+    force: true,
+  });
   const inventory = await collect_mac_home_inventory(app, execution);
   const bytes = Buffer.from(JSON.stringify(inventory, null, 2) + '\n');
   const contract: DarwinNodeRuntimeContract = {

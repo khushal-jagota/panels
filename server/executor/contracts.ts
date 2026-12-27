@@ -20,11 +20,13 @@ export interface PresenceRecord {
   last_contact_at_ms: number | null;
   last_lease_at_ms: number | null;
   continuous_since_ms: number | null;
+  /** The home let this machine sleep on purpose. Its next lease ends it. */
+  asleep_since_ms: number | null;
   lease: WireTypes['LeaseRequest'] | null;
   refusal: ExecutorRefusal | null;
 }
 export interface PresenceJudgement {
-  presence: 'never' | 'refused' | 'present' | 'not_heard_from';
+  presence: 'never' | 'refused' | 'present' | 'asleep' | 'not_heard_from';
   since_ms: number | null;
 }
 

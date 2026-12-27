@@ -1,6 +1,10 @@
+import { BACKLOGGED } from "../../../server/tickets/logic/status_presentation";
 import { WORK_ITEM_TICKET_GROUPS, type WorkItemTicketFacts, type WorkItemTicketGroupKey } from "./workItemPresentation";
 import type { ViewOwner, ViewWindowRequest } from "./navigation/contracts";
 import { viewWindow } from "./navigation/views/owner";
+
+/** The most rows that the server sends for one list. A longer group scrolls in its own area. */
+export const LIST_WINDOW_ROWS = 60;
 
 export type TicketsCardGroupKey = string;
 export type TicketsCardGroup<T extends WorkItemTicketFacts = WorkItemTicketFacts, W = unknown> = {
@@ -12,21 +16,20 @@ export type TicketsCardGroup<T extends WorkItemTicketFacts = WorkItemTicketFacts
 };
 
 export const TICKETS_CARD_ACTIVE_GROUPS = WORK_ITEM_TICKET_GROUPS.filter((group) => group.key !== "backlog" && group.key !== "done");
-/** "Needs User review", "Needs User answer" and "Paired" start open. A reader's choice lasts for the visit. */
+/** "Needs User review", "Needs User answer" and "Paired" start open. A reader's choice lasts as long as the window (groupsLeft.ts). */
 export const ticketsCardGroupOpen = (key: string, chosen: Readonly<Record<string, boolean>>): boolean =>
   chosen[key] ?? (key === "awaiting_approval" || key === "awaiting_answer" || key === "assigned");
 
 export function ticketsCardWindow(
   owner: ViewOwner, key: WorkItemTicketGroupKey, total: number, open: boolean,
-  page?: Pick<ViewWindowRequest, "anchor" | "direction">,
+  start = 0,
 ): ViewWindowRequest {
   const child_filter = key === "backlog" ? "backlogged" : key === "done" ? "done" : "active";
-  const maxRows = owner.kind === "chief" && child_filter !== "active" ? 30 : 60;
   return viewWindow("children", owner, {
     child_filter,
     group: child_filter === "active" ? key : "all",
-    limit: open ? Math.min(total, maxRows) : 0,
-    ...(open ? page : undefined),
+    limit: open ? Math.min(total, LIST_WINDOW_ROWS) : 0,
+    ...(open && start > 0 ? { start } : undefined),
   });
 }
 
@@ -40,7 +43,7 @@ export function ticketsCardGroups<T extends WorkItemTicketFacts, W>(
     const group = byKey.get(definition.key);
     return group ? [{ ...group, label: definition.label }] : [];
   });
-  groups.push({ key: "backlog", label: "Backlogged", ...backlog });
+  groups.push({ key: "backlog", label: BACKLOGGED, ...backlog });
   groups.push({ key: "done", label: "Done", ...done });
   return groups.filter((group) => group.total > 0);
 }

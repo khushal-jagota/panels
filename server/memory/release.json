@@ -1,0 +1,54 @@
+{
+  "address": "https://github.com/khushal-jagota/gbrain/releases/download/build-0.60.886.0-3",
+  "gbrain": {
+    "version": "0.60.886.0",
+    "commit": "95ac71fc894dd18ce35a1fd6c1d9b020b140b111",
+    "maker": "https://github.com/garrytan/gbrain/releases/download/v0.60.886.0",
+    "skills": {
+      "source": "https://codeload.github.com/garrytan/gbrain/tar.gz",
+      "sha256": "854624ff985a1f0b00704152dabb6ae46496fe0343cb540855f1221745791aca"
+    },
+    "files": {
+      "linux": {
+        "name": "gbrain-linux-x64.tar.xz",
+        "sha256": "8e63e3779b1a0d62aa07ceb60ad71b136c88cfa89aeed75fa142af3f4b16ca22"
+      },
+      "darwin": {
+        "name": "gbrain-darwin-arm64.tar.xz",
+        "sha256": "18bfe33ca032a2882efad76d941d7ec27de25beb6f5650c0bd4c0708ecd28a91"
+      },
+      "helper": {
+        "name": "gbrain-helper-darwin-arm64.zip",
+        "sha256": "cae92bba6a4ef1a5d326b6af94bc53c0ce0afa579737507be640be4a784c3d07"
+      }
+    }
+  },
+  "postgres": {
+    "version": "17.12.0",
+    "maker": "https://github.com/theseus-rs/postgresql-binaries/releases/download/17.12.0",
+    "files": {
+      "linux": {
+        "name": "postgresql-17.12.0-linux-x64.tar.gz",
+        "sha256": "3296d7262a2ca74ab1f1bd387be012f2d6958e26eb62ea8cb45e50afbf0d85f0",
+        "maker_name": "postgresql-17.12.0-x86_64-unknown-linux-gnu.tar.gz",
+        "maker_sha256": "af316b6e42266ec0a153bdc9194e0b1b5f12c9ce4f0b13d9a96dfca77d9aaecc"
+      },
+      "darwin": {
+        "name": "postgresql-17.12.0-darwin-arm64.tar.gz",
+        "sha256": "582350cbc5b1b554b01d70ca590a0894da11dcd5f9165a22e8bcee0dbc6f0adf",
+        "maker_name": "postgresql-17.12.0-aarch64-apple-darwin.tar.gz",
+        "maker_sha256": "2f752033b208f9a6a12ef64a9ee23bf19149cff160841980db1e221bf7d24809"
+      }
+    }
+  },
+  "pgvector": {
+    "version": "0.8.7",
+    "maker": "https://github.com/pgvector/pgvector/archive/refs/tags",
+    "files": {
+      "source": {
+        "name": "pgvector-0.8.7.tar.gz",
+        "sha256": "cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85"
+      }
+    }
+  }
+}

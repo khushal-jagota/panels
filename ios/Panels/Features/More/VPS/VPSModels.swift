@@ -165,7 +165,7 @@ struct VPSInstrument: Identifiable, Sendable {
         let value = sample.value, cores = sample.coreCount
         let panels = sample.services.first { $0.identity == "panels-live" || $0.name == "panels-live" }
         func own(_ text: String?) -> String? { panels == nil ? nil : text.map { "Regular Staff " + $0 } }
-        func joined(_ parts: String?...) -> String { parts.compactMap { $0 }.joined(separator: " · ") }
+        func joined(_ parts: String?...) -> String { parts.compactMap { $0 }.joined(separator: ", ") }
         func split(_ text: String, _ after: String = "") -> (String, String) {
             let parts = text.split(separator: " ", maxSplits: 1).map(String.init)
             return (parts[0], ((parts.count > 1 ? parts[1] : "") + after))
@@ -195,7 +195,7 @@ struct VPSInstrument: Identifiable, Sendable {
         else if let free, free < 5e9 { memoryCard.severity = .raised; memoryCard.warning = "Filling" }
 
         var loadCard = VPSInstrument(kind: .load, value: load, text: load.map { String(format: "%.1f", $0) } ?? missing("load_1"), unit: "",
-            detail: "\(two(value("load_5"))) at 5 min · \(two(value("load_15"))) at 15 min · \(cores) cores")
+            detail: "\(two(value("load_5"))) at 5 min, \(two(value("load_15"))) at 15 min, \(cores) cores")
         if let load, cores > 0, load > Double(cores) {
             loadCard.severity = load > Double(cores) * 1.5 ? .wrong : .raised
             loadCard.warning = "Over \(cores) cores"
@@ -282,14 +282,14 @@ enum VPSPresentation {
     }
     static func machine(_ sample: VPSSample) -> String {
         ["\(sample.coreCount) cores", bytes(sample.value("memory_total_bytes")) + " memory", bytes(sample.value("filesystem.total_bytes")) + " disk",
-         uptime(sample.value("uptime_seconds")).map { "up " + $0 }].compactMap { $0 }.joined(separator: " · ")
+         uptime(sample.value("uptime_seconds")).map { "up " + $0 }].compactMap { $0 }.joined(separator: ", ")
     }
     static func freshness(_ latest: VPSLatest, now: Date, failed: Bool) -> (stale: Bool, text: String) {
         let seconds = now.timeIntervalSince1970
         guard failed || stale(latest, now: seconds) else { return (false, "Now") }
         guard let at = latest.collection.lastSampleAt ?? latest.sample?.timestamp else { return (true, "No feed") }
         let age = max(0, seconds - at)
-        return (true, (age < 60 ? "\(Int(age)) s ago" : AgeText.ago(Date(timeIntervalSince1970: at), now: now)) + " · No feed")
+        return (true, (age < 60 ? "\(Int(age)) s ago" : AgeText.ago(Date(timeIntervalSince1970: at), now: now)) + ", no feed")
     }
     static func cpuShare(_ percent: Double?, cores: Int) -> Double? {
         guard let percent, cores > 0 else { return nil }

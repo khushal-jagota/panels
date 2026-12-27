@@ -57,7 +57,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   page.setDefaultTimeout(WAIT_MS);
   const lifecycleViewport = { width: 560, height: 1100 };
   await page.setViewportSize(lifecycleViewport);
-  const worker = page.locator('[data-screen="ticket"]');
+  const worker = page.locator('[data-screen="ticket"]:not([data-page-copy] *)');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   const brief = worker.locator('[data-stage-state][data-field="brief"]');
   const heading = brief.locator('.step');
@@ -92,13 +92,13 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   expect(deferred.stage).toEqual(before.stage);
   expect(deferred.pending_proposal).toEqual(before.pending_proposal);
   expect(deferred.conversation_id).toEqual(before.conversation_id);
-  await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
+  await expect(worker.locator('[data-page-state]')).toHaveText('For later');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await page.reload();
-  await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
+  await expect(worker.locator('[data-page-state]')).toHaveText('For later');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await page.goto(server.base + '/#/backlog');
-  await page.waitForFunction("location.hash === '#/workspace'", undefined, { timeout: WAIT_MS });
+  await page.waitForFunction("location.hash === '#/review'", undefined, { timeout: WAIT_MS });
   await expect(page.locator('[data-backlog-tickets]')).toHaveCount(0);
   const sibling = await api.post(server, '/api/tickets', {
     title: 'Second backlogged Ticket',
@@ -109,7 +109,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await api.post(server, `/api/tickets/${sibling.id}/backlog`, {});
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(server.base + `/#/workspace/item/${item.id}`);
-  const children = page.locator(`[data-manager-children="manager:${item.id}"]`);
+  const children = page.locator(`[data-manager-children="manager:${item.id}"]:not([data-page-copy] *)`);
   const backlogGroup = children.locator('[data-workspace-group="backlog"]');
   await backlogGroup.locator('.group-head').click();
   await expect(backlogGroup.locator('.group-head')).toHaveAttribute('aria-expanded', 'true');
@@ -120,9 +120,14 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(sidebar).toBeVisible();
   await expect(sidebar.locator(`[data-ticket-id="${ticketId}"], [data-ticket-id="${sibling.id}"]`)).toHaveCount(0);
   await expect(backlogGroup.locator('[data-ticket-id]')).toHaveCount(2);
+  const preview = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
   await deferredRow.hover();
+  await expect(preview).toContainText(ticket.title);
+  await children.locator(`[data-ticket-id="${sibling.id}"]`).hover();
+  await expect(preview).toContainText(sibling.title);
+  await backlogGroup.locator('.group-head').hover();
+  await expect(preview).toHaveCount(0);
   await deferredRow.focus();
-  await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"]')).toHaveCount(0);
   // Risk (#1912): a page waits for its read before it draws. Risk: a page that opens again shows
   // the title of its last copy beside a newer one in the sidebar.
   const renamed = 'Renamed while its page was closed';
@@ -141,7 +146,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
         messageBox: Boolean(screen?.querySelector('[data-conversation-layer-host] :is(textarea, [contenteditable="true"])')) });
     }));
   }));
-  expect(firstFrame).toEqual({ title: renamed, state: 'Backlogged', messageBox: true });
+  expect(firstFrame).toEqual({ title: renamed, state: 'For later', messageBox: true });
   const read = page.waitForResponse((response) => bodies(new URL(response.url())));
   answer();
   await read;
@@ -156,7 +161,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await api.patch(server, `/api/tickets/${ticketId}`, { ceiling_holder: { kind: 'owner', id: 'owner' } });
   const parked = (await api.get(server, path)).pending_proposal;
   expect(parked.proposal_id).not.toBe(before.pending_proposal.proposal_id);
-  await backlogGroup.locator('.group-head').click();
+  // The group is open, as the person left it.
   await expect(deferredRow).toContainText(replaced);
   await page.route(bodies, (route) => route.fulfill({ status: 500, body: '{}' }));
   await deferredRow.click();
@@ -168,7 +173,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(shownProposal).toHaveAttribute('data-proposal-id', String(parked.proposal_id), { timeout: WAIT_MS });
   await page.setViewportSize(lifecycleViewport);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);
-  await expect(worker.locator('[data-page-state]')).toHaveText('Backlogged');
+  await expect(worker.locator('[data-page-state]')).toHaveText('For later');
   const resumePromise = page.waitForResponse((response) => response.url().endsWith(`/${ticketId}/resume`));
   await openPageMenu();
   await lifecycleAction.click();
@@ -177,14 +182,15 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const resumed = await api.get(server, path);
   expect(resumed.is_backlogged).toBe(false);
   expect(resumed.pending_proposal).toEqual(parked);
-  await expectLifecycleAction('Move to backlog');
+  await expectLifecycleAction('Save for later');
   await page.reload();
-  await expectLifecycleAction('Move to backlog');
-  await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
+  await expectLifecycleAction('Save for later');
+  await worker.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
   await chooseLens(page, 'full');
   await expect(page.getByText(transcript, { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Close the conversation' }).click();
+  // A phone has Back in place of the close button, and its sidebar is a drawer.
+  await worker.locator('[data-conversation-collapse]').click();
 
   await api.patch(server, `/api/managers/${item.id}/settled`, { settled: true });
   await page.goto(server.base + '/#/workspace');
@@ -199,6 +205,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(settings).toBeInViewport({ ratio: 1 });
   await settings.click();
   await page.setViewportSize(viewport);
+  await page.locator('[data-phone-top-button="sidebar"]:not([data-page-copy] *)').click();
   const settled = page.locator('[data-stage-bottom-card] [data-stage-place="settled"]');
   await expect(settled).toBeVisible();
   await settled.click();

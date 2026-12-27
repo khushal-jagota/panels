@@ -82,7 +82,7 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await page.locator('[data-review-reply]').fill('Use Postgres, please.');
   await page.locator('[data-review-send]').click();
   await expect(page.locator('[data-review-reply]')).toHaveValue('Use Postgres, please.');
-  await expect(page.locator('[data-review-reply-note]')).toHaveText('Not delivered · The agent is not taking messages.');
+  await expect(page.locator('[data-review-reply-note]')).toHaveText('Not delivered. The agent is not taking messages.');
   await expect(page.locator('[data-review-send]')).not.toHaveClass(/sent|failed|unsure|is-sending/);
   await expect(page.locator('[data-review-card]')).toBeVisible();
   await page.locator('a[href*="reply.md"]').first().click();
@@ -91,7 +91,7 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
   await bar.locator('[data-review-reply]').fill('Use Postgres 16, please.');
   await expect(bar.locator('[data-review-reply-note]')).toHaveCount(0);
   await bar.locator('[data-review-send]').click();
-  await expect(bar.locator('[data-review-reply-note]')).toHaveText('Not delivered · The agent is not taking messages.');
+  await expect(bar.locator('[data-review-reply-note]')).toHaveText('Not delivered. The agent is not taking messages.');
   await expect(bar.locator('[data-review-reply]')).toHaveValue('Use Postgres 16, please.');
   await expect(page.locator('[data-review-artifact] [data-ticket-artifact]')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __seen: { outgoing: number } }).__seen.outgoing)).toBe(0);
@@ -169,16 +169,14 @@ test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply'
     };
     requestAnimationFrame(frame);
   });
-  await context.route(/\/conversation\/send$/, async (route) => {
-    await connectedMessage(server, 'reply-proof', ticketPrincipal(ticket), 'While you typed: one more thing?');
-    await route.continue();
-  });
   const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.evaluate(() => { (window as unknown as { __shows: string[] }).__shows.length = 0; });
   await page.locator('[data-review-reply]').fill('Go ahead.');
   const sent = page.waitForResponse(/\/conversation\/send$/);
   await page.locator('[data-review-send]').click();
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toBeVisible();
+  await connectedMessage(server, 'reply-proof', ticketPrincipal(ticket), 'While you typed: one more thing?');
   await expect(reviewFront(page).locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
   await (await sent).finished();
   await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 0)));

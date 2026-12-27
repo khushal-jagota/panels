@@ -1,11 +1,15 @@
 import { CHIEF, OWNER } from '../contracts.ts';
 import type { Principal } from '../contracts.ts';
+import { reviewedStage } from '../../shared/agentReviewer.ts';
+import { page_of_file_id } from '../../shared/message_pages.ts';
 import { is_record } from '../records.ts';
 import { ARTIFACTS_DIRECTORY } from '../../files/logic/ticket_folder.ts';
 
 /** A Ticket and its contents have different parents. Its Worker owns the latter. */
 export type Target =
   | { kind: 'panels' | 'manager' | 'chief' | 'ticket'; id: string }
+  /** The review that waits on this Ticket. An agent that reviews reaches nothing else. */
+  | { kind: 'review'; id: string }
   | { kind: 'work'; owner: Principal }
   | { kind: 'author'; author: Principal };
 
@@ -23,6 +27,10 @@ function scopeOf(actor: Principal) {
 /** One rule for every target. Authorship identifies who is speaking, even for the owner. */
 export function standsAbove(actor: Principal, target: Target, supervisor: Supervisor): boolean {
   if (target.kind === 'author') return sameAuthor(actor, target.author);
+  if (target.kind === 'review') {
+    if (actor.kind === 'reviewer') return reviewedStage(actor.id).ticket_id === target.id;
+    return standsAbove(actor, { kind: 'ticket', id: target.id }, supervisor);
+  }
   const scope = scopeOf(actor);
   if (scope.everything) return true;
   const subject = target.kind === 'work' ? target.owner : target;
@@ -97,14 +105,25 @@ export function commandTarget(
   const read = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
   const fallback = read ? null : panels;
   const ticket = (id: string): Target => ({ kind: 'ticket', id });
+  const review = (id: string): Target => ({ kind: 'review', id });
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
+  // Every agent can ask for fresh figures. It changes nothing that belongs to a person.
+  if (route === '/api/agent-accounts/refresh') return null;
+  // An agent sets this wait in its own name. The address takes no other agent.
+  if (route === '/api/github/check-waits') return null;
   if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
+  // The route takes only the scripts of the caller itself.
+  if (family === 'watches' && (actor.kind === 'manager' || actor.kind === 'ticket'))
+    return owned(actor);
   // A Manager can save a Worker type. The rule to ask the User first is for the agent.
   if (family === 'worker-types' && method === 'POST' && actor.kind === 'manager')
     return owned(actor);
+  // An agent reads and writes the memory in its own name. The settings of the memory act on Panels.
+  if (family === 'memory' && section === 'commands' && !read) return owned(actor);
   if (family === 'tickets') {
     const id = params.ticket_id;
-    if (read) return route.includes('/decision-operations/') ? ticket(id) : null;
+    if (route.includes('/decision-operations/')) return review(id);
+    if (read) return null;
     if (!id) {
       // A Worker submits its own Brief. The creation writer checks the assignment and ceiling.
       if (actor.kind === 'ticket' && method === 'POST' && !section) return owned(actor);
@@ -116,9 +135,19 @@ export function commandTarget(
     if (route.endsWith('/propose')) return proposalTarget(id);
     if (method === 'PATCH' && !action && Object.keys(body).every((key) => key === 'recap'))
       return owned({ kind: 'ticket', id });
+    if (
+      method === 'PATCH' &&
+      !action &&
+      Object.keys(body).every((key) =>
+        ['stage_reviewers', 'expected_stage_reviewers', 'review_note'].includes(key),
+      )
+    )
+      return review(id);
     // A Worker reruns the command of its own Ticket. It never restarts itself.
     if (route.endsWith('/restart-worker') && body.rerun_command === true)
       return owned({ kind: 'ticket', id });
+    // A Worker takes a repository of its own Project when the work needs it.
+    if (route.endsWith('/repositories')) return owned({ kind: 'ticket', id });
     return ticket(id);
   }
   if (family === 'collections')
@@ -133,9 +162,7 @@ export function commandTarget(
       read ||
       route.endsWith('/page') ||
       route.endsWith('/package') ||
-      (method === 'PATCH' &&
-        !action &&
-        Object.keys(body).every((k) => k === 'goal' || k === 'recap'))
+      (method === 'PATCH' && !action && Object.keys(body).every((k) => k === 'recap'))
     )
       return record;
     return { kind: 'manager', id };
@@ -160,10 +187,17 @@ export function commandTarget(
     return read || section === 'everything' ? panels : workTarget(body.owner);
   }
   if (family === 'recap-requests') return workTarget(body.target);
-  if (family === 'messages' || family === 'message-attachments') return null;
+  if (family === 'messages' || family === 'message-attachments')
+    // An agent that reviews answers with its decision, so it writes to nobody.
+    return actor.kind === 'reviewer' && !read ? panels : null;
   if (family === 'credentials' && section === 'requests') {
     if (read || !params.request_id) return null;
     return route.endsWith('/save') ? panels : facts.credentialRequest(params.request_id);
+  }
+  if (family === 'connections') {
+    // Each agent acts through the permissions of the account, and it asks in its own name.
+    if (read) return section === 'sign-ins' ? panels : null;
+    return ['run', 'files', 'sign-in-requests', 'waits'].includes(section ?? '') ? null : panels;
   }
   if (family === 'conversation') {
     if (section === 'search') return owned(actor);
@@ -178,6 +212,9 @@ export function commandTarget(
       return upload ? [target, { kind: 'author', author: upload.uploader }] : target;
     }
     if (section === 'owner-sends' || route.endsWith('/owner-read')) return panels;
+    // The copy of a page holds files that its agent can read, and another agent possibly cannot.
+    if (params.conversation_id && params.stored_file_id && page_of_file_id(params.stored_file_id))
+      return owned(facts.conversation(params.conversation_id) as Principal);
     if (
       params.conversation_id &&
       (!read || route.endsWith('/cancellations') || route.includes('/answer-receipts/'))

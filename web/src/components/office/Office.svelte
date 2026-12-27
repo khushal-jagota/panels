@@ -110,7 +110,6 @@
   .office :global(.office-link) { display: block; width: fit-content; margin: var(--space-3) 0 0; padding: var(--space-1) 0; border: 0; background: none; color: var(--tone-secondary); font: 13px/20px var(--font-ui); text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; cursor: pointer; }
   .office :global(.office-link:hover) { color: var(--tone-strong); }
   .office :global(.office-problem) { margin: 0; color: var(--accent-error); font: 15px/22px var(--font-ui); overflow-wrap: anywhere; text-wrap: pretty; }
-  .office :global(.office-problem a) { color: inherit; text-underline-offset: .2em; }
   /* The chosen card of a set. The app's own held look is see-through, and the picture shows through it. */
   .office :global([role="radio"]) { --key-held: linear-gradient(var(--surface-selected), var(--surface-selected)), var(--surface-1); --key-held-shadow: 0 0 0 2px var(--tone-strong); }
   /* The Mac window is never this narrow. A browser is: the words then stand on the plain wall. */

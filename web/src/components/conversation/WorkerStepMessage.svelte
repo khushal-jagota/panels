@@ -34,12 +34,12 @@
 <article class="chat-system" data-conversation-row="prompt" data-conversation-worker-step="">
   {#each decisions as decision, index (index)}<StepDecisionItem {decision} {conversationId} />{/each}
   {#if (lens === "full" || (outcome && decisions.length === 0)) && briefPieces.length}
-    <ConversationItem icon="panels" label="Worker brief" {preview} {open} onToggle={() => (open = !open)}
+    <ConversationItem icon="panels" label="Task brief" {preview} {open} onToggle={() => (open = !open)}
       details={briefWords} copyText={() => brief} data-conversation-worker-brief="" />
   {/if}
   {#if failure}
     <UndeliveredLine align="start" outcome={failure.outcome} reason={failure.reason} detail={failure.detail} busy={restart?.busy ?? false}
-      primary={restart?.needed() ? { label: "Try again", busyLabel: "Sending…", title: "Restart the Worker and send this again", run: () => void restart.restart(), attributes: { "data-conversation-step-retry": "" } } : null}
+      primary={restart?.needed() ? { label: "Try again", busyLabel: "Sending…", title: "Restart and send this again", run: () => void restart.restart(), attributes: { "data-conversation-step-retry": "" } } : null}
       menuActions={[{ label: "Copy error", onSelect: copyError, attributes: { "data-conversation-status-copy-error": "" } }]} />
   {/if}
 </article>

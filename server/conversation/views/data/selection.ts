@@ -16,6 +16,7 @@ import {
   type Source,
   type Candidate,
 } from '../logic/layout.ts';
+import type { LookupKind } from '../projection_contracts.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewPageCursor } from '../contracts.ts';
 import { FACTS_VERSION } from '../../record/data/facts.ts';
 import { TRANSCRIPT_KINDS, read_items, read_calls, type Fact } from './items.ts';
@@ -49,8 +50,8 @@ function read_task_positions(sql: ReadSql, id: string) {
     `SELECT sequence,kind,json_extract(payload,'$.task_id') AS task,
       json_extract(payload,'$.parent_task_id') AS parent,
       json_extract(payload,'$.run_id') AS run_id,json_extract(payload,'$.tool_call_id') AS tool_call_id
-     FROM conversation_events WHERE conversation_id=? AND kind IN ('background_task_started','background_task_ended')
-     ORDER BY sequence`,
+     FROM conversation_events INDEXED BY conversation_event_kind
+     WHERE conversation_id=? AND kind IN ('background_task_started','background_task_ended') ORDER BY sequence`,
     [id],
   );
   const active = new Map<string, (typeof rows)[number]>();
@@ -98,6 +99,11 @@ function read_task_positions(sql: ReadSql, id: string) {
     }
   }
   return { launches, linked_runs, previous, next, parents, children, updates, enriched };
+}
+
+/** A card keeps its row and changes in place, also after its turn. */
+function outlives_turn(kind: LookupKind | null): boolean {
+  return kind === 'credential_request' || kind === 'connection_card';
 }
 
 export function message_sequence(
@@ -177,10 +183,13 @@ export class Selection {
       case 'credential_request':
         predicate = "kind='credential_request' AND json_extract(payload,'$.request.request_id')=?";
         break;
+      case 'connection_card':
+        predicate = "kind='connection_card' AND json_extract(payload,'$.card.card_id')=?";
+        break;
       default:
         return;
     }
-    const first = lookup_kind === 'credential_request' ? previous : !previous;
+    const first = outlives_turn(lookup_kind) ? previous : !previous;
     return this.sql.get<Position>(
       `SELECT sequence FROM conversation_events WHERE conversation_id=? AND ${predicate}
       AND sequence${previous ? '<' : '>'}? ORDER BY sequence ${first ? 'ASC' : 'DESC'} LIMIT 1`,
@@ -195,7 +204,7 @@ export class Selection {
     if (
       !previous &&
       match !== undefined &&
-      lookup_kind !== 'credential_request' &&
+      !outlives_turn(lookup_kind) &&
       this.neighbor({ sequence: match, effect: fact.effect }, true) !== fact.sequence
     )
       return;
@@ -292,7 +301,7 @@ export class Selection {
           effect.row_kind = null;
           continue;
         }
-        if (effect.lookup_kind !== 'credential_request') continue;
+        if (!outlives_turn(effect.lookup_kind)) continue;
       }
       open.set(key, fact);
     }
@@ -303,7 +312,7 @@ export class Selection {
         if (
           !exactRun &&
           fact.settlement_sequence !== null &&
-          fact.effect.lookup_kind !== 'credential_request'
+          !outlives_turn(fact.effect.lookup_kind)
         )
           continue;
         const next = this.partner(fact, false);
@@ -474,7 +483,6 @@ export class Selection {
         case 'explicit_reply_missing':
           continue;
         case 'message_to_agent':
-        case 'proposal_filed':
         case 'proposal_decided':
           if (lens === 'focus') continue;
           break;
@@ -686,7 +694,7 @@ export class Selection {
       const prior = new Set<number>();
       const events = this.sql.all<Fact>(
         `SELECT kind,sequence,CASE WHEN kind='tool_call_finished' THEN json_remove(payload,'$.detail') ELSE payload END AS payload FROM conversation_events WHERE conversation_id=? AND sequence BETWEEN ? AND ?
-        AND kind IN (${OUTCOME_KINDS_SQL},'tool_call_finished','background_task_started','background_task_ended','credential_request','answer_applied')`,
+        AND kind IN (${OUTCOME_KINDS_SQL},'tool_call_finished','background_task_started','background_task_ended','credential_request','connection_card','answer_applied')`,
         [this.id, Math.max(after + 1, s.first), s.last],
       );
       for (const row of events) {

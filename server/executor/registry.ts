@@ -13,6 +13,7 @@ import type {
   BackendEventSink,
   ChildReference,
   RetainedBackendChildFactory,
+  RetainedRunSelection,
   RetainedBackendRun,
 } from '../conversation/backends/contracts.ts';
 import { BackendSpawnFailed } from '../conversation/backends/contracts.ts';
@@ -38,6 +39,9 @@ import type {
   CommandRunRequest,
   CommandRunStopRequest,
   PreviewRequest,
+  TicketCodeRequest,
+  TicketCodeResult,
+  MacSourcesRequest,
   ServerMoveNotice,
   KeptWork,
   WorkMoveSourceRequest,
@@ -46,9 +50,11 @@ import type {
 import { CommandRunReceiverSlot } from '../command_runs/home.ts';
 import { CommandRunRefused } from '../command_runs/contracts.ts';
 import type { CommandRunReceiver } from '../command_runs/contracts.ts';
+import { RelayChannels, type MachineRelay } from './relay.ts';
 import type { PreviewMachine } from '../previews/remote.ts';
 import { PreviewError } from '../previews/contracts.ts';
 import {
+  MAC_SOURCES_LIMIT_SECONDS,
   PREVIEW_REGISTRATION_LIMIT_SECONDS,
   WORK_MOVE_FILES_LIMIT_SECONDS,
 } from './configuration.ts';
@@ -70,6 +76,7 @@ export class HomeExecutorRegistry {
   /** Includes an endpoint whose asynchronous start did not finish. */
   private readonly owned = new Set<HomeExecutor>();
   readonly command_runs = new CommandRunReceiverSlot();
+  readonly channels: RelayChannels;
   private readonly moving_homes: MovingHomes;
   private readonly pending = new Map<string, Promise<HomeExecutor>>();
   private configuration:
@@ -81,6 +88,7 @@ export class HomeExecutorRegistry {
     | undefined;
   private updates: MachineUpdateServiceContract | undefined;
   private server_move_notice: ((machine_id: string) => ServerMoveNotice | null) | undefined;
+  private connections_copy: ((machine_id: string) => string | null) | undefined;
   private server_move: { is_running(): boolean } | undefined;
   private started = false;
   private starting: Promise<void> | undefined;
@@ -94,6 +102,7 @@ export class HomeExecutorRegistry {
     this.options = options;
     this.db_path = options.db_path;
     this.moving_homes = new MovingHomes(options.db_path);
+    this.channels = new RelayChannels(database);
     void this.completion.promise.catch(() => {});
   }
 
@@ -115,6 +124,7 @@ export class HomeExecutorRegistry {
       owner.configure(configuration.core, configuration.app, configuration.admission);
     if (this.updates) this.bind_owner_updates(owner, this.updates);
     if (this.server_move_notice) this.bind_owner_server_move(owner, this.server_move_notice);
+    if (this.connections_copy) this.bind_owner_connections(owner, this.connections_copy);
     return owner;
   }
 
@@ -323,6 +333,64 @@ export class HomeExecutorRegistry {
     }
   }
 
+  /** Null when the machine is away or has older code, so nobody can say. */
+  async ask_ticket_code(
+    machine_id: string,
+    request: TicketCodeRequest,
+    limit_seconds: number,
+  ): Promise<TicketCodeResult | null> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint?.presence.is_present() || !endpoint.presence.supports_ticket_code()) return null;
+    const command = await endpoint.mailbox.put_ticket_code_request(request);
+    try {
+      const result = await endpoint.mailbox.wait_result(command.command_id, limit_seconds);
+      return result?.ticket_code_result ?? null;
+    } finally {
+      await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
+    }
+  }
+
+  /** Which machines hold the reader of messages and contacts, and if they are there now. */
+  mac_sources_presence(machine_id: string): 'present' | 'away' | null {
+    const presence = this.get(machine_id)?.presence;
+    if (!presence?.supports_mac_sources()) return null;
+    return presence.is_present() ? 'present' : 'away';
+  }
+  /**
+   * Null when the machine is away. A mailbox command is saved, so the messages go only through
+   * the channel.
+   */
+  async ask_mac_sources(
+    machine_id: string,
+    request: Omit<MacSourcesRequest, 'channel'>,
+    opens_channel: boolean,
+  ): Promise<{ readonly error: string | null; readonly relay: MachineRelay | null } | null> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint || this.mac_sources_presence(machine_id) !== 'present') return null;
+    const channel = this.channels.expect(machine_id);
+    const command = await endpoint.mailbox.put_mac_sources_request({
+      ...request,
+      channel: opens_channel ? channel.id : null,
+    });
+    try {
+      const result = await endpoint.mailbox.wait_result(
+        command.command_id,
+        MAC_SOURCES_LIMIT_SECONDS,
+      );
+      const relay = channel.take();
+      if (!result?.mac_sources_result) {
+        relay?.close();
+        return null;
+      }
+      return { ...result.mac_sources_result, relay };
+    } finally {
+      channel.take();
+      await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
+    }
+  }
+
   /** "Command stages in the core" binds the one receiver of every machine's run results. */
   bind_command_run_receiver(receiver: CommandRunReceiver): void {
     this.admit();
@@ -393,6 +461,20 @@ export class HomeExecutorRegistry {
     this.admit();
     this.server_move_notice = notice;
     for (const owner of this.owned) this.bind_owner_server_move(owner, notice);
+  }
+
+  /** Each lease reply names the connections that the home has now. */
+  bind_connections(hash: (machine_id: string) => string | null): void {
+    this.admit();
+    this.connections_copy = hash;
+    for (const owner of this.owned) this.bind_owner_connections(owner, hash);
+  }
+
+  private bind_owner_connections(
+    owner: HomeExecutor,
+    hash: (machine_id: string) => string | null,
+  ): void {
+    owner.presence.connections_copy = () => hash(owner.machine_id);
   }
 
   private bind_owner_server_move(
@@ -470,8 +552,8 @@ export class HomeExecutorRegistry {
     );
   }
 
-  retained_runs(): readonly RetainedBackendRun[] {
-    return [...this.owners.values()].flatMap((owner) => owner.runs.retained_runs());
+  retained_runs(selection?: RetainedRunSelection): readonly RetainedBackendRun[] {
+    return [...this.owners.values()].flatMap((owner) => owner.runs.retained_runs(selection));
   }
 
   open_runs() {

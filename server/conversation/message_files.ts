@@ -9,7 +9,12 @@ export interface ConversationMessageFiles {
   keep(
     conversation_id: string,
     contents: Uint8Array,
-    options: { media_type: string; sender_message_id?: string | null; piece_index?: number },
+    options: {
+      media_type: string;
+      sender_message_id?: string | null;
+      piece_index?: number;
+      stored_file_id?: string;
+    },
   ): Promise<KeptMessageFile>;
   read(conversation_id: string, stored_file_id: string): Promise<Uint8Array>;
   media_type_of(conversation_id: string, stored_file_id: string): Promise<string | null>;

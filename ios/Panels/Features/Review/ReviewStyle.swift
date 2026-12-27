@@ -11,6 +11,7 @@ enum ReviewStyle {
 /// accent fill with inverse ink for the one action that moves work forward.
 struct ReviewButtonStyle: ButtonStyle {
     var primary = false
+    var pressed: (Bool) -> Void = { _ in }
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -22,6 +23,7 @@ struct ReviewButtonStyle: ButtonStyle {
             .background(primary ? PanelsTheme.accent : PanelsTheme.Web.button, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .opacity(isEnabled ? 1 : 0.38)
+            .onChange(of: configuration.isPressed) { _, isPressed in pressed(isPressed) }
     }
 }
 
@@ -68,6 +70,21 @@ struct DecisionForegroundFade: ViewModifier {
     }
 }
 
+/// Reports once the end of the content is above the scroll fade, while `watched`.
+struct ReviewSeenToItsEnd: ViewModifier {
+    let watched: Bool
+    let seen: () -> Void
+    @Environment(\.decisionScrollBottom) private var bottom
+    @State private var end: CGFloat?
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { end = $0 }
+            .onChange(of: watched && end != nil && bottom != nil && end! <= bottom! - ReviewStyle.contentFadeHeight, initial: true) { _, now in
+                if now { seen() }
+            }
+    }
+}
+
 /// A continuous opaque surface below the scroll fade, above the keyboard and home indicator.
 struct ReviewDock<Content: View>: View {
     @ViewBuilder let content: Content
@@ -89,7 +106,55 @@ struct ReviewButtonRow<Content: View>: View {
     }
 }
 
-/// A note on the card itself, never a banner: a refusal, or a proposal that moved.
+/// The open card no longer waits. The line and the button take the place of its decision buttons.
+struct ReviewEnded {
+    /// Empty while the home is asked what happened.
+    let line: String?
+    let button: String
+    let act: () -> Void
+}
+
+extension ReviewSession {
+    /// What stands in place of the card's buttons once it no longer waits.
+    func ended(_ item: ReviewItem, leave: @escaping (_ opensNewVersion: Bool) -> Void) -> ReviewEnded? {
+        guard let notice, notice.item.id == item.id else { return nil }
+        return ReviewEnded(line: noticeLine, button: notice.button) { leave(notice.newVersion != nil) }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var reviewEnded: ReviewEnded? = nil
+}
+
+/// The decision buttons keep their place when the card ends, so nothing on the card moves.
+struct ReviewDecisionRow<Buttons: View>: View {
+    /// A voice note still runs.
+    var held = false
+    @ViewBuilder let buttons: Buttons
+    @Environment(\.reviewEnded) private var ended
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        ZStack {
+            ReviewButtonRow { buttons }
+                .opacity(ended == nil ? 1 : 0).allowsHitTesting(ended == nil).accessibilityHidden(ended != nil)
+            if let ended {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.sm))
+                    : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.md))
+                layout {
+                    Text(ended.line ?? "").panelsScaledFont(size: 14).foregroundStyle(PanelsTheme.Web.secondary)
+                        .lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("review.ended")
+                    Button(ended.button) { Haptics.play(.tap); ended.act() }
+                        .buttonStyle(ReviewButtonStyle()).fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
+                        .disabled(held).accessibilityIdentifier("review.ended.next")
+                }
+            }
+        }
+    }
+}
+
+/// A note on the card itself, never a banner: a refusal, or an older home.
 struct ReviewInlineNote: View {
     enum Tone { case refused, info }
     let tone: Tone
@@ -122,8 +187,8 @@ struct StageHeader<Mark: View, Key: View>: View {
     let label: String
     var current = true
     var row: Row? = nil
-    /// A moved proposal's Reviewer title, if wider than the standard role words.
-    var reviewerTitle: String? = nil
+    /// The words on the Reviewer key.
+    var reviewWords: String? = nil
     @ViewBuilder let mark: Mark
     @ViewBuilder let reviewer: (_ showsFace: Bool) -> Key
     @Environment(\.dynamicTypeSize) private var size
@@ -136,7 +201,7 @@ struct StageHeader<Mark: View, Key: View>: View {
             }
         } else {
             let needed = StageHeaderFit.requiredWidth(label: label, hasMark: row != nil,
-                                                      reviewerTitle: reviewerTitle, dynamicTypeSize: size)
+                                                      reviewWords: reviewWords, dynamicTypeSize: size)
             ViewThatFits(in: .horizontal) {
                 headerRow(showsFace: true)
                     .frame(minWidth: needed)
@@ -178,7 +243,8 @@ struct ReviewerKey: View {
     var open = false
     var showsFace = true
     let person: Principal?
-    let name: String
+    /// Who decided, on a completed step.
+    var passed: String? = nil
     let show: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -186,31 +252,26 @@ struct ReviewerKey: View {
 
     private var avatar: ReviewerAvatar { .forReviewer(person) }
     private var showFace: Bool { showsFace && !typeSize.isAccessibilitySize && avatar != .none }
-    static func spokenLabel(for name: String) -> String { "Reviewer \(InlineMarkdown.label(name))" }
 
     var body: some View {
         let server = LocalStore.server(store.baseURL)
         let proposal = stage == ticket.stage ? ticket.pendingProposal : nil
         let draft = proposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) } ?? ""
-        let reviewer = InlineMarkdown.label(name)
-        let spoken = Self.spokenLabel(for: name)
+        let words = passed ?? ReviewWords.waiting(person)
         Button(action: show) {
-            HStack(spacing: showFace ? 0 : 4) {
-                Text("Reviewer").opacity(0.75)
+            HStack(spacing: StageHeaderFit.faceGap) {
+                Text(words).fontWeight(.medium)
                 if showFace {
                     ReviewerFaceView(avatar: avatar, size: StageHeaderFit.buttonFaceSize, showDashForNone: false)
-                        .padding(.leading, 8)
-                        .padding(.trailing, 4)
                 }
-                Text(reviewer).fontWeight(.medium)
             }
             .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
             .padding(.horizontal, 12).frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(StageKeyStyle(reviewer: true, open: open))
-        .systemCopyText(spoken)
-        .accessibilityLabel(spoken)
+        .systemCopyText(words)
+        .accessibilityLabel(words)
         .accessibilityIdentifier("decision.reviewer")
         // A handoff changes the draft identity. Wait for any voice note or decision on this proposal.
         .disabled(held)
@@ -220,16 +281,20 @@ struct ReviewerKey: View {
     }
 }
 
-/// The card of a proposal in parts, or else its text.
+/// A proposal or a result of any shape. The home sends no card for one text.
 struct ProposalContent: View {
-    let proposal: TicketProposal
-    let lead: Bool
+    let card: ProposalCard?
+    let text: String
+    let pages: [ShownPage]?
+    var lead = false
     /// The space at each side.
     let bleed: CGFloat
     @Environment(AppStore.self) private var store
     var body: some View {
-        if let card = proposal.card { ProposalCardView(card: card, home: store.baseURL, files: store.client.cardFiles, bleed: bleed) }
-        else { PanelsMarkdown(source: proposal.body, baseURL: store.baseURL, emphasizesFirstParagraph: lead) }
+        Group {
+            if let card { ProposalCardView(card: card, home: store.baseURL, files: store.client.cardFiles, bleed: bleed) }
+            else { TextWithPictures(text: text, baseURL: store.baseURL, emphasizesFirstParagraph: lead, bleed: bleed) }
+        }.environment(\.pageSizes, pages.sizes)
     }
 }
 
@@ -240,8 +305,7 @@ struct CommandRunLine: View {
     var body: some View {
         if let run = proposal.commandRun {
             VStack(alignment: .leading, spacing: 4) {
-                let words = "Proposed by the command · [Run record](\(run.recordPath(ticketID: ticketID)))"
-                Text(LocalizedStringKey(words))
+                InlineProse("Proposed by the command. [Run record](\(run.recordPath(ticketID: ticketID)))")
                 if run.checkoutChanged { Text("Checkout changed during the run") }
             }
             .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
@@ -293,6 +357,8 @@ struct DecisionNoteActions: View {
     var returned: Undelivered? = nil
     /// The note's pictures and files, where the note takes them (Review and the Ticket page).
     var attachments: ComposerDraft? = nil
+    /// What the User chose and wrote in the HTML of the proposal.
+    var answers: () -> KeptAnswers.Summary? = { nil }
     /// False while the note on screen belongs to an old proposal: a new file would go to that draft.
     var takesFiles = true
     /// A command takes text only. A file that the note already holds stays until the person removes it.
@@ -306,9 +372,11 @@ struct DecisionNoteActions: View {
     @State private var inputID = UUID()
     @State private var requestedNote = false
     @State private var returnedOpen = false
+    @State private var backPress = PressedWords()
+    @State private var approvePress = PressedWords()
     @State private var picking = AttachmentPicking()
     private var empty: Bool {
-        note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true)
+        note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true) && answers()?.changed != true
     }
     private var holdsRefusedFiles: Bool {
         guard isCommandStage, let attachments else { return false }
@@ -316,7 +384,16 @@ struct DecisionNoteActions: View {
     }
     private var focused: Bool { textEntry?.focus.wrappedValue == inputID }
     var body: some View {
+        let answers = self.answers(), words = answers?.text ?? ""
         VStack(spacing: 10) {
+            if let answers, answers.count > 0 {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(answers.count == 1 ? "1 answer goes with your decision" : "\(answers.count) answers go with your decision")
+                        .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("review.answers")
+                    AnswersText(text: answers.shown)
+                }
+            }
             VStack(alignment: .leading, spacing: 6) {
                 if let attachments, !attachments.attachments.isEmpty || attachments.preparingPhoto {
                     ConversationAttachmentTray(pieces: attachments.attachments, inPreparation: attachments.filesInPreparation,
@@ -352,24 +429,28 @@ struct DecisionNoteActions: View {
             }.padding(.leading, attachments == nil || isCommandStage ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)
                 .background(PanelsTheme.Web.composer, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused || (requestedNote && empty) ? PanelsTheme.Web.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
-            ReviewButtonRow {
+            ReviewDecisionRow(held: !noteEnabled) {
                 if showsSendBack {
                     Button {
+                        guard backPress.take(shown: words, now: self.answers()?.text ?? "") else { return }
                         if empty { requestedNote = true; textEntry?.requestFocus(inputID) }
                         else { textEntry?.endEditing(); onSendBack() }
                     } label: { actionLabel("Send back", systemImage: "arrow.uturn.backward", active: busyAction == "back") }
-                        .buttonStyle(ReviewButtonStyle())
+                        .buttonStyle(ReviewButtonStyle { backPress.press($0, words: words) })
                         .disabled(!ready || !canReturn || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                         .accessibilityIdentifier("review.sendBack")
                 }
-                Button { textEntry?.endEditing(); onApprove() } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
-                    .buttonStyle(ReviewButtonStyle())
+                Button {
+                    guard approvePress.take(shown: words, now: self.answers()?.text ?? "") else { return }
+                    textEntry?.endEditing(); onApprove()
+                } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
+                    .buttonStyle(ReviewButtonStyle { approvePress.press($0, words: words) })
                     .disabled(!ready || approvalOff || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                     .accessibilityLabel(busyAction == "approve" ? ApprovalWords(ends: ends).saving : ApprovalWords(ends: ends).action)
                     .accessibilityIdentifier("review.approve")
             }
             if showsSendBack && !canReturn {
-                Text("No Worker conversation exists for this revision.").textSelection(.enabled)
+                Text("This task has no conversation for this version.").textSelection(.enabled)
                     .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
             }
             if let error {
@@ -387,7 +468,7 @@ struct DecisionNoteActions: View {
         .onChange(of: blurRequest) { _, _ in textEntry?.endEditing() }
     }
     private var noteField: some View {
-        let prompt = requestedNote && empty ? "Add a note to send back" : "Add a note for the Worker…"
+        let prompt = requestedNote && empty ? "Add a note to send back" : "Add a note…"
         return TextField(prompt, text: $note, prompt: .panelsPrompt(prompt), axis: .vertical)
             .lineLimit(1...5).panelsScaledFont(size: 15)
             .foregroundStyle(PanelsTheme.Web.strong)

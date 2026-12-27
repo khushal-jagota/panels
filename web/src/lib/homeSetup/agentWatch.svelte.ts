@@ -1,7 +1,6 @@
 import { ConversationWireError, queuedBackendUpdate, readBackends, type BackendSnapshot } from "../conversation/wire";
 import type { DriverPresentation } from "../drivers/contracts";
 import { errorMessage } from "../ui";
-import { agent_is_ready } from "../../../../server/home_setup/ready_agent";
 import { agentRow, type AgentRow } from "./agentRow";
 
 const POLL_MS = 5_000;
@@ -16,6 +15,8 @@ export class AgentWatch {
   problem = $state<string | null>(null);
   /** The person pressed Sign in on these. */
   started = $state.raw<readonly string[]>([]);
+  /** These became ready after the person started them here. */
+  madeReady = $state.raw<readonly string[]>([]);
   /** An agent that became ready a moment ago. */
   news = $state<string | null>(null);
   /** The setup is open. After it, only an install that runs is worth a question. */
@@ -42,7 +43,7 @@ export class AgentWatch {
       // Only a read that asks says why an install failed.
       const failures = new Map(this.cards?.map(card => [card.backend_key, card.install_failure]));
       this.cards = found.map(card => card.installed || card.install_failure !== undefined ? card : { ...card, install_failure: failures.get(card.backend_key) });
-      for (const card of found) if (this.started.includes(card.backend_key) && agent_is_ready(card)) this.arrived(card.backend_key);
+      for (const card of found) if (this.started.includes(card.backend_key) && card.readiness.selectable) this.arrived(card.backend_key);
       this.problem = null;
     } catch (cause) {
       if (mine === this.reads) this.problem = errorMessage(cause);
@@ -56,6 +57,7 @@ export class AgentWatch {
   leave(key: string): void { this.started = this.started.filter(item => item !== key); }
   private arrived(key: string): void {
     this.leave(key);
+    this.madeReady = [...this.madeReady, key];
     this.news = key;
     setTimeout(() => { if (this.news === key) this.news = null; }, NEWS_MS);
   }

@@ -7,7 +7,10 @@ export function message_attachment_path(
   target: { kind: string; id: string },
   message_id: string,
   filename: string,
+  /** For a file that a proposal shows. */
+  any_size = false,
 ): string {
   const params = new URLSearchParams({ kind: target.kind, id: target.id, message_id, filename });
+  if (any_size) params.set('any_size', 'true');
   return prefix + '?' + params;
 }

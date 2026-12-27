@@ -2,6 +2,7 @@ import { mediaSizeOf } from "./mediaFrame";
 import type { LinkedMedia } from "./conversation/view/contracts";
 import { clientFetch } from "./clientIdentity";
 import { isManagedFile, targetFromHref } from "./filePreview";
+import { readManagedFile } from "./managedFileRead";
 import { REQUEST_LIMIT_MS } from "./requestLimit/config";
 import { signalWithLimit } from "./requestLimit/limit";
 
@@ -27,6 +28,14 @@ export async function readLinkedMedia(href: string, signal: AbortSignal): Promis
     height: Number(response.headers.get("x-media-height")),
   });
   return { kind: type, ...size };
+}
+
+/**
+ * The server sends an SVG from chat only as a download, so the app builds the picture. It is a
+ * data address because a script in it can never run on the Panels origin.
+ */
+export async function readSvgPicture(href: string, signal: AbortSignal): Promise<string> {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(await readManagedFile(href, signal))}`;
 }
 
 function delay(milliseconds: number, signal: AbortSignal): Promise<void> {

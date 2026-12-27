@@ -7,20 +7,32 @@ struct AppShell: View {
     @Environment(NotificationController.self) private var notifications
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.verticalSizeClass) private var heightClass
     @State private var updateRequired = false
     @State private var savedReviewWork = ReviewSavedWork()
     @State private var reviewSession = ReviewSession()
     @State private var rowActions = RowActions()
+    @State private var archivedFrom: [String: (from: AppPlace, to: AppPlace)] = [:]
     @State private var destination: AppDestination = .review
     @State private var paths: [AppDestination: [AppRoute]] = [:]
     /// The Sidebar's offset lives in this object, so a moving finger redraws the Sidebar, not the shell.
     @State private var sidebar = SidebarPresentation()
     @State private var sidebarWidth: CGFloat = 0
+    @State private var frame = PageFrame()
+    /// The width of the Sidebar beside the page of an opened iPhone Duo.
+    @AppStorage("panels.sidebar.beside-width") private var savedBesideWidth = Double(SidebarWidth.start)
+    @State private var besideWidth: CGFloat?
     @State private var savingTime = UIBackgroundTaskIdentifier.invalid
     @State private var arrivals = 0
     @State private var cardClose: SidebarCardClose?
+    @State private var connecting: ConnectRequest?
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
+    private var beside: Bool { PageFrame.fits(idiom: UIDevice.current.userInterfaceIdiom, width: widthClass, height: heightClass) }
+    private var chats: ChatInPage { ChatInPage(root: destination, current: { [store] in store.currentConversationID($0) }) }
+    private var openChats: [Int: ConversationOwner] { beside ? chats.all(currentPath) : [:] }
     private var reviewQueue: ResourceHandle<ReviewQueueResponse> { store.reviewQueueResource }
 
     private var cardRequests: [SidebarCard] {
@@ -31,21 +43,68 @@ struct AppShell: View {
                 cards.append(receipt)
             }
         }
+        if let accounts = connections.value?.accounts,
+           let stopped = SidebarCard.stopped(accounts, hidden: store.sidebarCards.hiddenStops) { cards.append(stopped) }
+        if offersMemory, let card = SidebarCard.memory(store.memory.view) { cards.append(card) }
         return cards
     }
+    /// After the setup, only the pages of the memory read it.
+    private var offersMemory: Bool {
+        store.memory.isShown && store.memory.view.map { SidebarCard.memory($0) != nil } != false
+    }
+    private var connections: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
 
     var body: some View {
-        GeometryReader { geometry in
+        followingPlaces
+        .onChange(of: store.serverConnection.banner) { _, banner in
+            if banner == .homeBack { tellHomeIsBack() }
+        }
+        .onChange(of: store.serverConnection.networkAvailable, initial: true) { _, available in
+            Outbox.shared.networkAvailable = available
+            if available, scenePhase == .active {
+                store.resources.resumeActiveReads()
+                Task { await store.refresh(afterWrite: false) }
+            }
+        }
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active { await store.serverConnection.watchNetwork() }
+        }
+        .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
+            guard scenePhase == .active else { return }
+            await Outbox.shared.takeFailedShares()
+            await Outbox.shared.run(api: store.client)
+        }
+        // The Sidebar's cards join the scope first and stay in it, so opening the Sidebar never
+        // changes the stream.
+        .task(id: "\(store.baseURL.absoluteString):\(AppStore.follows(scenePhase))") {
+            store.setNavigationDemand("sidebar", [ViewWindowRequest(section: "rail_parents", limit: NavigationScope.maximumWindowRows)])
+            if AppStore.follows(scenePhase) { await store.run() }
+        }
+    }
+
+    // One chain of modifiers in five parts, from the inside to the outside. As one expression it is
+    // too long for the compiler.
+    private var pages: some View {
+        frame.turns(to: beside)
+        return GeometryReader { geometry in
             let width = min(geometry.size.width * 0.85, 400)
+            // While the phone is half open, the gap of 8 pt after the Sidebar lies on the fold. Its own
+            // width returns after that.
+            let fold = geometry.fold.map { $0 - 4 }
+            let side = fold ?? besideWidth ?? SidebarWidth.dragged(to: savedBesideWidth)
             ZStack(alignment: .leading) {
                 stack
-                    .gesture(SidebarEdgePan(enabled: !sidebar.open && currentPath.isEmpty,
+                    .modifier(BesidePanel(beside: beside, sidebar: side))
+                    // The pages change with the phone, so none slides in or out.
+                    .transaction(value: beside) { $0.animation = nil; $0.disablesAnimations = true }
+                    .gesture(SidebarEdgePan(enabled: !beside && !sidebar.open && currentPath.isEmpty,
                                             began: edgeDragBegan,
                                             changed: { sidebar.drag($0, width: width) },
                                             ended: { edgeDragEnded(velocity: $0, width: width) }))
-                if sidebar.shown {
+                if beside { staying(width: side, folded: fold != nil) }
+                if !beside, sidebar.shown {
                     SidebarOverlay(presentation: sidebar, width: width, current: destination, reviewBadge: reviewBadge,
-                                   select: select, openSettings: openSettings, close: closeSidebar,
+                                   select: select, openSettings: openSettings, openConnections: openConnections, close: closeSidebar,
                                    beginDrag: sidebar.beginDrag,
                                    drag: { sidebar.drag($0, width: width) },
                                    endDrag: { sidebar.endDrag(velocity: $0, width: width, reduceMotion: reduceMotion) })
@@ -53,11 +112,21 @@ struct AppShell: View {
                         .transition(.identity)
                 }
             }
+            .onChange(of: beside, initial: true) { _, beside in
+                frame.setBeside(beside)
+                if beside { sidebar.reset() }
+            }
+            .onChange(of: destination, initial: true) { _, shown in frame.inReview = shown == .review }
+            .onChange(of: OpenChats(all: openChats, last: currentPath.indices.last), initial: true) { _, open in show(open) }
             .onChange(of: width, initial: true) { _, width in
                 sidebarWidth = width
                 sidebar.fit(width: width)
             }
         }
+    }
+
+    private var watchingUpdates: some View {
+        pages
         .task {
             while !Task.isCancelled {
                 updateRequired = NativeBuildGate.requiresUpdate(store.baseURL)
@@ -89,12 +158,21 @@ struct AppShell: View {
             do { try await Task.sleep(for: .seconds(max(0, hold))) } catch { return }
             store.sidebarCards.expire(id)
         }
+    }
+
+    private var takingNotifications: some View {
+        watchingUpdates
         .allowsHitTesting(!store.contentCovered)
         .accessibilityHidden(store.contentCovered)
         .environment(savedReviewWork)
         .environment(reviewSession)
         .environment(rowActions)
+        .environment(frame)
         .resourceDemand(store.healthResources)
+        .resourceDemand(connections)
+        .modifier(OffersMemory(memory: store.memory, reads: offersMemory) { select(.review) })
+        .modifier(FollowsPageAccess(store: store))
+        .sheet(item: $connecting) { ConnectSheet($0, store: store) }
         .onChange(of: notifications.verifiedMove, initial: true) { _, _ in store.adoptSavedMove() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { store.adoptSavedMove() } }
         .task(id: notifications.pendingOpen?.id) { openNotification() }
@@ -104,6 +182,10 @@ struct AppShell: View {
         .alert("Notification", isPresented: Binding(get: { notifications.routingError != nil }, set: { if !$0 { notifications.routingError = nil } })) {
             Button("OK") { notifications.routingError = nil }
         } message: { Text(notifications.routingError ?? "") }
+    }
+
+    private var followingReview: some View {
+        takingNotifications
         .onChange(of: ReviewSavedWork.Key(server: LocalStore.server(store.baseURL), revision: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))), initial: true) { _, key in
             savedReviewWork.refresh(key.server)
             let url = store.baseURL
@@ -123,14 +205,17 @@ struct AppShell: View {
         .resourceDemand(reviewQueue)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
-                reviewSession.leaveApp(session: store.connectionSession)
                 saveWorkerTypes()
             }
         }
+    }
+
+    private var followingPlaces: some View {
+        followingReview
         // Khushal chose that a destination change gives a selection haptic, and that pushes and
         // back navigation give a light impact. One observer, because Settings and a notification
         // change both at once.
-        .onChange(of: ShownPage(destination: destination, path: currentPath)) { old, new in
+        .onChange(of: ShownPage(destination: destination, path: currentPath.map(\.asOwnChat))) { old, new in
             Haptics.play(old.destination != new.destination ? .selection : .tap)
         }
         .onChange(of: LocalStore.server(store.baseURL)) { _, _ in
@@ -140,37 +225,21 @@ struct AppShell: View {
         }
         .onChange(of: store.deletedManager) { _, deleted in
             guard let deleted else { return }
-            paths[.manager(deleted.id)] = nil
-            for (place, path) in paths { paths[place] = AppRoute.path(path, without: deleted) }
-            if destination == .manager(deleted.id) { showDestination(.chief) }
+            go(place.without(deleted))
+        }
+        .onChange(of: store.archives.leaving) { old, new in
+            for id in new.subtracting(old) {
+                let from = place, to = from.without(DeletedManager(id: id, ticketIDs: []))
+                if from != to { go(to); archivedFrom[id] = (from, to) }
+            }
+            // A failed archive takes a person back, only if they are still where the press left them.
+            for id in old.subtracting(new) {
+                if let left = archivedFrom.removeValue(forKey: id), store.archives.failures[id] != nil, place == left.to { go(left.from) }
+            }
         }
         .modifier(SharePortraits())
         .modifier(SidebarPictures())
         .modifier(RowActionSheets(actions: rowActions, store: store))
-        .onChange(of: store.serverConnection.banner) { _, banner in
-            if banner == .homeBack { tellHomeIsBack() }
-        }
-        .onChange(of: store.serverConnection.networkAvailable, initial: true) { _, available in
-            Outbox.shared.networkAvailable = available
-            if available, scenePhase == .active {
-                store.resources.resumeActiveReads()
-                Task { await store.refresh(afterWrite: false) }
-            }
-        }
-        .task(id: scenePhase == .active) {
-            if scenePhase == .active { await store.serverConnection.watchNetwork() }
-        }
-        .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
-            guard scenePhase == .active else { return }
-            await Outbox.shared.takeFailedShares()
-            await Outbox.shared.run(api: store.client)
-        }
-        // The Sidebar's cards join the scope first and stay in it, so opening the Sidebar never
-        // changes the stream.
-        .task(id: "\(store.baseURL.absoluteString):\(AppStore.follows(scenePhase))") {
-            store.setNavigationDemand("sidebar", [ViewWindowRequest(section: "rail_parents", limit: NavigationScope.maximumWindowRows)])
-            if AppStore.follows(scenePhase) { await store.run() }
-        }
     }
 
     private func tellHomeIsBack() {
@@ -204,8 +273,15 @@ struct AppShell: View {
 
     private var stack: some View {
         let shown = destination
-        return RouteStack(path: Binding(get: { paths[shown] ?? [] }, set: { paths[shown] = $0 })) {
+        return RouteStack(path: Binding(
+            get: { beside ? chats.pages(paths[shown] ?? []) : paths[shown] ?? [] },
+            set: { paths[shown] = beside ? chats.path(paths[shown] ?? [], showing: $0) : $0 }
+        )) {
             root(shown)
+        }
+        .onAppear {
+            frame.closeChat = { if chats.open(currentPath) != nil { paths[destination]?.removeLast() } }
+            frame.select = { select($0) }
         }
         .id(shown)
         .environment(\.sidebarPageArriving, arrivals > 0)
@@ -215,30 +291,111 @@ struct AppShell: View {
         switch destination {
         case .review:
             ReviewView(savedWork: savedReviewWork, session: reviewSession, isActive: currentPath.isEmpty && scenePhase == .active)
-            .toolbar(.hidden, for: .navigationBar)
-            .overlay(alignment: .topLeading) { reviewSidebarButton.padding(.leading, 16).padding(.top, 4) }
+            .modifier(ReviewSidebarButton(beside: beside) { sidebarButton } overPage: {
+                reviewSidebarButton.padding(.leading, 16).padding(.top, 4)
+            })
         case .chief: RouteDestination(route: .chief).toolbar { sidebarToolbarItem }
         case .manager(let id): RouteDestination(route: .orchestrator(id)).toolbar { sidebarToolbarItem }
         case .settings: RouteDestination(route: .settings).toolbar { sidebarToolbarItem }
         }
     }
 
-    private var sidebarToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) { sidebarButton }
+    @ToolbarContentBuilder private var sidebarToolbarItem: some ToolbarContent {
+        if !beside { ToolbarItem(placement: .topBarLeading) { sidebarButton } }
+    }
+
+    // MARK: Beside the page
+
+    private func show(_ open: OpenChats) {
+        frame.chats = open.all
+        if let last = open.last, open.all[last] != nil {
+            frame.openChatAt = last
+            // A chat from a link is now the page's own chat, and it stays that when a new conversation starts.
+            let own = currentPath[last].asOwnChat
+            if currentPath[last] != own { paths[destination]?[last] = own }
+        } else {
+            frame.openChatAt = nil
+        }
+    }
+
+    /// The Ticket of the page on screen.
+    private var openTicketID: String? {
+        for route in currentPath.reversed() { if case .ticket(let id) = route { return id } }
+        return nil
+    }
+
+    /// The Manager or The Boss that the page on screen belongs to.
+    private var holder: AppDestination? {
+        for route in currentPath.reversed() {
+            switch route {
+            case .ticket(let id):
+                guard let ticket = store.presentation?.ticketsById[id] else { continue }
+                return ticket.managerId.map { .manager($0) } ?? .chief
+            case .orchestrator(let id): return .manager(id)
+            case .chief: return .chief
+            default: continue
+            }
+        }
+        if destination == .review, let item = reviewSession.shown {
+            if case .manager(let id) = item.owner { return .manager(id) }
+            return item.owningTicketID.flatMap { store.presentation?.ticketsById[$0]?.managerId }.map { .manager($0) } ?? .chief
+        }
+        return destination == .review || destination == .settings ? nil : destination
+    }
+
+    private var ground: Color {
+        let owner: AvatarOwner = if case .manager(let id) = holder { .manager(id) } else { .chief }
+        let look = AvatarDrafts.shared.shown(owner, in: store.resources.handle(AvatarResources.all).value)
+        return PanelsTheme.Web.pageGround(look?.colour ?? "colour-steel", scheme: colorScheme)
+    }
+
+    @ViewBuilder private func staying(width side: CGFloat, folded: Bool) -> some View {
+        PageGround(sidebar: side).fill(ground, style: FillStyle(eoFill: true))
+            .ignoresSafeArea().allowsHitTesting(false)
+        SidebarView(width: side, current: destination, reviewBadge: reviewBadge, beside: true, holder: holder, ticket: openTicketID,
+                    openTicket: { id, manager in
+                        var next = place
+                        next.paths[manager] = [.ticket(id)]
+                        next.destination = manager
+                        go(next)
+                    },
+                    select: select, openSettings: openSettings, openConnections: openConnections)
+            .frame(width: side).background(ground)
+            .ignoresSafeArea()
+        if !folded {
+            SidebarGrip(width: side, resize: resizeBeside, ended: { savedBesideWidth = Double(besideWidth ?? side) })
+                .frame(width: 24).offset(x: side - 8)
+                .ignoresSafeArea()
+        }
+    }
+
+    private func resizeBeside(_ next: CGFloat) {
+        let now = besideWidth ?? SidebarWidth.dragged(to: savedBesideWidth)
+        guard next != now else { return }
+        let snaps = (next == SidebarWidth.faces) != (now == SidebarWidth.faces)
+        if snaps { Haptics.play(.snap) }
+        withAnimation(snaps && !reduceMotion ? PanelsTiming.move.animation : nil) { besideWidth = next }
     }
 
     private var sidebarButton: some View {
-        Button { openSidebar(width: sidebarWidth) } label: { Image(systemName: "sidebar.left") }
+        Button { openSidebar(width: sidebarWidth) } label: { BarIcon("Open sidebar", systemImage: "sidebar.left") }
             .accessibilityLabel("Open sidebar")
             .accessibilityIdentifier("sidebar-button")
     }
 
     @ViewBuilder private var reviewSidebarButton: some View {
         if #available(iOS 26.0, *) {
-            sidebarButton.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+            sidebarButton.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
         } else {
-            sidebarButton.buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
+            sidebarButton.labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
         }
+    }
+
+    private var place: AppPlace { AppPlace(destination: destination, paths: paths) }
+
+    private func go(_ next: AppPlace) {
+        paths = next.paths
+        showDestination(next.destination)
     }
 
     private func showDestination(_ next: AppDestination) {
@@ -250,6 +407,18 @@ struct AppShell: View {
 
     private func openSettings() {
         select(.settings, arrive: { paths[.settings] = [] })
+    }
+
+    private func openConnections(_ stopped: ConnectionAccount?) {
+        Haptics.play(.press)
+        if let stopped {
+            connecting = .again(stopped, in: store.connectionCatalog.index?.byID[stopped.service])
+        } else {
+            select(.settings, arrive: {
+                store.connectionCatalog.showsStopped = true
+                paths[.settings] = [.settingsPage(.connections)]
+            })
+        }
     }
 
     private func select(_ next: AppDestination) { select(next, arrive: {}) }
@@ -268,6 +437,9 @@ struct AppShell: View {
         if next == .review {
             reviewSession.showSummary()
             paths[.review] = []
+        } else if frame.beside {
+            // A Worker has no Back beside the Sidebar, so its Manager's card opens the Manager's page.
+            paths[next] = []
         }
         cardClose?.dropSwitch()
         let server = store.baseURL
@@ -295,7 +467,12 @@ struct AppShell: View {
     private var reviewInputs: [String] {
         [store.baseURL.absoluteString, String(reviewQueue.entry.publication), String(reviewQueue.isStale),
          store.view?.contentVersion ?? "", savedReviewWork.key.map { "\($0.server):\($0.revision)" } ?? "",
-         String(store.followsChanges), String(store.connectionSession)]
+         String(store.followsChanges), String(store.connectionSession), store.archives.leaving.sorted().joined()]
+    }
+
+    private struct OpenChats: Equatable {
+        let all: [Int: ConversationOwner]
+        let last: Int?
     }
 
     private struct ShownPage: Equatable {
@@ -373,6 +550,9 @@ struct AppShell: View {
         case .chief:
             paths[.chief] = conversation.map { [.conversation(owner: .chief, id: $0)] } ?? []
             showDestination(.chief)
+        case .settings:
+            paths[.settings] = []
+            showDestination(.settings)
         }
     }
 }
@@ -420,5 +600,35 @@ private struct SidebarEdgePan: UIGestureRecognizerRepresentable {
             }
             return true
         }
+    }
+}
+
+/// A mode that changes on any device opens or closes the pages here.
+private struct FollowsPageAccess: ViewModifier {
+    let store: AppStore
+
+    func body(content: Content) -> some View {
+        let access = store.agentsAskFirst
+        content
+            .resourceDemand(access)
+            .onChange(of: access.isStale ? nil : access.value, initial: true) { _, now in
+                if let now { PageAccess.shared.hear(now, server: LocalStore.server(store.baseURL)) }
+            }
+    }
+}
+
+/// The card for the first setup, and the setup over the whole screen.
+private struct OffersMemory: ViewModifier {
+    @Bindable var memory: StaffMemory
+    let reads: Bool
+    let toReview: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .resourceDemand(memory.meta)
+            .resourceDemand(memory.page, active: reads)
+            .fullScreenCover(isPresented: $memory.setupIsOpen) {
+                MemorySetup { memory.setupIsOpen = false; toReview() }
+            }
     }
 }

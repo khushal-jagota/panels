@@ -189,6 +189,9 @@ function appFile(desktop: DesktopApp, name: string): any {
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
 }
 
+/** A page that comes back can have a still copy over it for a moment. */
+const TICKET_TITLE = '.ticket-title:not([data-page-copy] *)';
+
 test('the screens reach the server through the app, and links leave it', async ({ serverFactory, newContext }, testInfo) => {
   // Screen verification requires real files, while builds remain under TMPDIR.
   const appRoot = mkdtempSync(join(tmpdir(), 'desktop-forward-screens-'));
@@ -251,7 +254,7 @@ test('the screens reach the server through the app, and links leave it', async (
       (globalThis as { nativeRequests?: NativeRequest[] }).nativeRequests ?? []);
 
     await page.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
-    const title = page.locator('.ticket-title');
+    const title = page.locator(TICKET_TITLE);
     await expect(title).toHaveText('Desktop ticket before the change', { timeout: WAIT_MS });
     await captureSuccess(page, 'desktop-ticket.png');
 
@@ -454,7 +457,7 @@ test('the screens reach the server through the app, and links leave it', async (
       }
       const checkTicket = async (target: Page, ticket: typeof tickets[number]) => {
         await target.evaluate(id => { location.hash = `#/workspace/${id}`; }, ticket.id);
-        await expect(target.locator('.ticket-title')).toHaveText(ticket.title, { timeout: WAIT_MS });
+        await expect(target.locator(TICKET_TITLE)).toHaveText(ticket.title, { timeout: WAIT_MS });
         await expect(target.getByText(ticket.brief, { exact: true })).toBeVisible({ timeout: WAIT_MS });
       };
       for (const ticket of tickets) await checkTicket(page, ticket);
@@ -464,11 +467,11 @@ test('the screens reach the server through the app, and links leave it', async (
       // Replace each scope at once, so that every earlier subscription is ended before its snapshot.
       for (const ticket of tickets) await page.evaluate(id => { location.hash = `#/workspace/${id}`; }, ticket.id);
       const current = tickets.at(-1)!;
-      await expect(page.locator('.ticket-title')).toHaveText(current.title, { timeout: WAIT_MS });
+      await expect(page.locator(TICKET_TITLE)).toHaveText(current.title, { timeout: WAIT_MS });
       const read = await page.evaluate(async () => (await fetch('/api/meta')).status);
       expect(read).toBe(200);
       await api.patch(server, `/api/tickets/${current.id}`, { title: 'Desktop navigation live update' });
-      await expect(page.locator('.ticket-title')).toHaveText('Desktop navigation live update', { timeout: WAIT_MS });
+      await expect(page.locator(TICKET_TITLE)).toHaveText('Desktop navigation live update', { timeout: WAIT_MS });
       current.title = 'Desktop navigation live update';
 
       // The diagnostic control shares this exact private server and its eight Tickets.
@@ -622,7 +625,7 @@ test('a link in a message opens in the browser, and a page of the connected serv
 
     await press(1);
     await expect.poll(() => pageUrl(page), { timeout: WAIT_MS }).toBe(`panels://app/#/workspace/${otherId}`);
-    await expect(page.locator('.ticket-title')).toHaveText('Ticket the link opens', { timeout: WAIT_MS });
+    await expect(page.locator(TICKET_TITLE)).toHaveText('Ticket the link opens', { timeout: WAIT_MS });
     expect(await desktop.openedOutside()).toEqual(['https://panels.example.org:8473/']);
 
     await page.evaluate(() => window.open('ftp://files.example.org/report', '_blank'));
@@ -715,14 +718,14 @@ test('the native side shows a notification from the server, and a click opens it
         ),
       );
     await expect.poll(shown, { timeout: WAIT_MS }).toEqual([
-      { title: 'Ticket that waits on Khushal', body: expect.stringContaining('needs User review') },
+      { title: 'Ticket that waits on Khushal', body: expect.stringContaining('is ready for your review') },
     ]);
 
     await desktop.app.evaluate(() =>
       (globalThis as { shownNotifications?: RecordedNotification[] }).shownNotifications![0]!.emit('click'),
     );
     await expect.poll(() => pageUrl(page), { timeout: WAIT_MS }).toBe(`panels://app/#/workspace/${ticketId}`);
-    await expect(page.locator('.ticket-title')).toHaveText('Ticket that waits on Khushal', { timeout: WAIT_MS });
+    await expect(page.locator(TICKET_TITLE)).toHaveText('Ticket that waits on Khushal', { timeout: WAIT_MS });
   } finally {
     await desktop.app.close();
   }
@@ -739,7 +742,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     })
   ).id as string;
   const nothing = await closedAddress();
-  const title = (page: Page) => page.locator('.ticket-title');
+  const title = (page: Page) => page.locator(TICKET_TITLE);
   const railRow = (page: Page) => page.locator(`[data-ticket-id="${ticketId}"]`).first();
   const savedMark = (page: Page) => page.locator('[data-navigation-health]:visible');
 

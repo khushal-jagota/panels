@@ -199,11 +199,26 @@ export function native_wire_fixtures(): WireTypes {
     KeptWork: {
       items: [{ owner_id: 't_01234567', path: '/w/t_01234567', reason: 'work that is not pushed' }],
       count: 1,
+      account_folders: [{ program: 'claude', account_id: 'acc_work', outcome: 'sign_out_failed' }],
     },
     HomeEntry: { relative_path: 'rules/git.md', kind: 'file', mode: 0o644, modified_us: 1 },
     TicketFileListLine: { unsent: { relative_path: 'artifacts/a.txt', reason: 'unreadable' } },
     WorkMoveProof: { published_branch: 'ticket/work', published_revision: 'a'.repeat(40) },
     WorkMoveSourceResult: { proof: null, error: 'Unpushed work' },
+    TicketCodeRequest: {
+      ticket_id: 't_01234567',
+      operation: 'read',
+      repository: { repository_url: 'https://github.com/shop/app.git', default_branch: 'main' },
+    },
+    MacSourcesRequest: {
+      channel: 'a'.repeat(32),
+      key_sha256: 'b'.repeat(64),
+      imessage: true,
+      contacts: false,
+      show: 'imessage',
+    },
+    MacSourcesResult: { error: null },
+    TicketCodeResult: { error: null, checkouts: [], pull_requests: null },
     PreviewRequest: { ticket_id: 't_01234567', generation: 'a'.repeat(32), port: 5173 },
     PreviewResult: { error: null },
     CommandRunRequest: {
@@ -333,6 +348,12 @@ export function native_wire_fixtures(): WireTypes {
     BackendEvent: backend_event,
     LiveEventBatch: { events: [backend_event] },
     LiveReadRequest: { child, path: '/api/tickets', params: { limit: 2 } },
+    ServiceCall: {
+      child,
+      command_run: null,
+      path: '/api/connections/run',
+      body: { account: 'gmail' },
+    },
     WaitingConversation: waiting,
     WorkingTurn: working,
     WorkerCleanupUncertainty: cleanup_uncertainty,
@@ -490,6 +511,7 @@ export function native_wire_fixtures(): WireTypes {
       error_summary: 'fixture summary',
       standard_error_tail: 'fixture stderr',
       model_not_found: true,
+      account_limit: { resets_at: '2026-12-26T14:00:00.000Z', this_model_only: true },
     },
     VendorSessionCursorRebound: { vendor_session_cursor: 'cursor' },
     ComposerCatalogReported: {

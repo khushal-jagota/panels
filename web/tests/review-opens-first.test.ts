@@ -27,16 +27,16 @@ it('keeps and sends a waiting message when Review opens first after a reload', a
     senderLabel: 'owner', mode: 'queue', sentAtUnixMilliseconds: 1, fate: { kind: 'waiting' },
     request: { conversation_id: 'c', sender_label: 'owner', mode: 'queue', sender_message_id: 'waiting', sent_at_unix_milliseconds: 1 }
   }]);
-  const key = './ReviewChiefMessage.svelte';
-  const load = () => import('../src/components/ReviewChiefMessage.svelte');
+  const key = './ReviewStaffMessage.svelte';
+  const load = () => import('../src/components/ReviewStaffMessage.svelte');
   await expect(cachedImport(key, async () => { throw new Error('offline'); })).rejects.toThrow('offline');
   expect(importSettled(key)).toBe(false);
   const retry = cachedImport(key, load);
   expect(cachedImport(key, load)).toBe(retry);
-  const { default: ReviewChiefMessage } = await retry;
+  const { default: ReviewStaffMessage } = await retry;
   expect(importSettled(key)).toBe(true);
   expect(cachedImport(key, load)).toBe(retry);
-  const review = mount(ReviewChiefMessage, { target: document.body });
+  const review = mount(ReviewStaffMessage, { target: document.body });
   try {
     await vi.waitFor(() => expect(posted).toEqual(['waiting']));
     expect((await recallSentMessages('owner:chief')).map(message => message.messageId)).toEqual(['waiting']);

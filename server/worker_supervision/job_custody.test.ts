@@ -68,6 +68,9 @@ class Jobs implements WorkerJobPrimitives {
       label: `com.panels.worker.${'a'.repeat(20)}.${token}`,
     };
   }
+  async running_pid() {
+    return this.state === 'running' ? 42 : null;
+  }
   async status() {
     return this.state;
   }
@@ -112,6 +115,24 @@ test('new Mac custody rejects a duplicate and retires by job label despite unava
   ).rejects.toThrow('retained Worker job');
   jobs.state = 'running';
   const record = await records.read(supervisor.path);
+  // A restricted launcher can hide its whole environment even when the job has a PID.
+  const recovered = new WorkerSupervisionRuntime({
+    jobs,
+    primitives: {
+      ...no_process_evidence,
+      snapshot: async () =>
+        new Map([
+          [42, { pid: 42, parent: 1, birth: 'old', group: 42, session: 42, zombie: false }],
+        ]),
+      worker_identity: () => null,
+    },
+  });
+  runtimes.push(recovered);
+  await writeFile(supervisor.path, '{');
+  await expect(
+    WorkerSupervisor.create(environment, root, { runtime: recovered, ...worker_launch }),
+  ).rejects.toThrow('PID 42');
+  await records.write(supervisor.path, record);
   record.state = 'running';
   await records.write(supervisor.path, record);
   expect((await inspect_record(supervisor.path, { runtime: owner })).complete).toBe(false);
@@ -270,7 +291,7 @@ test('the executor waits past the old five seconds, and never reports the placeh
   const owner = new WorkerSupervisionRuntime({
     primitives: no_process_evidence,
     jobs,
-    clock: () => (now += 0.5),
+    clock: () => now,
   });
   runtimes.push(owner);
   const environment = { PLAN_TICKET_ID: 'test-ticket', [RECORD_ROOT_ENV]: root };
@@ -278,19 +299,40 @@ test('the executor waits past the old five seconds, and never reports the placeh
     runtime: owner,
     ...worker_launch,
   });
-  const starting = slow.started(process.pid);
-  while (now < START_SECONDS * 3) await pause(5);
-  const record = await records.read(slow.path);
-  record.state = 'running';
-  await records.write(slow.path, record);
-  jobs.state = 'running';
-  await expect(starting).resolves.toBeUndefined();
+  const read = records.read;
+  const reads = vi.spyOn(records, 'read');
+  // Return the pending snapshot so the executor must check its deadline before it sees running.
+  reads.mockImplementationOnce(async (path) => {
+    const pending = await read(path);
+    now += START_SECONDS * 3;
+    await records.write(path, { ...pending, state: 'running' });
+    jobs.state = 'running';
+    return pending;
+  });
+  await expect(slow.started(process.pid)).resolves.toBeUndefined();
+
   const ended = await records.read(slow.path);
-  Object.assign(ended, { state: 'pending', reason: 'Launch pending', launch_revoked: true });
+  ended.state = 'pending';
+  ended.reason = 'Launch pending';
   ended.launch_steps = [{ step: 'proxy_started', at: 0 }];
   await records.write(slow.path, ended);
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  reads.mockImplementationOnce(async (path) => {
+    const pending = await read(path);
+    now += app_launcher_start_budget().executor;
+    return pending;
+  });
   await expect(slow.started(process.pid)).rejects.toThrow(
-    'App-launcher launch ended before registration (last step: proxy_started; steps: proxy_started 0.00s)',
+    new Error(
+      'App-launcher launch registration deadline expired (last step: proxy_started; steps: proxy_started 0.00s)',
+    ),
+  );
+
+  ended.launch_revoked = true;
+  await records.write(slow.path, ended);
+  await expect(slow.started(process.pid)).rejects.toThrow(
+    new Error(
+      'App-launcher launch ended before registration (last step: proxy_started; steps: proxy_started 0.00s)',
+    ),
   );
 });

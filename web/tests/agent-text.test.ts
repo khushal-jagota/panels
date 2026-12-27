@@ -82,7 +82,7 @@ describe("links in agent text", () => {
     expect(prepared).toContain("[clip](/files/tickets/t_e33faqfu/artifacts/clip.mp4)");
     expect(prepared).toContain("[How creators show apps](#/workspace/t_3jx9ezjx)");
     expect(prepared).toContain("[t_k8hwjfv9](#/workspace/t_k8hwjfv9)");
-    expect(prepared).toContain("[t_f5u31k39](#/workspace/t_f5u31k39)");
+    expect(prepared).toContain("[`t_f5u31k39`](#/workspace/t_f5u31k39)");
     expect(prepared).toContain("[/files/tickets/t_d8pebrx5/artifacts/what-changes.html](#/preview?");
   });
 

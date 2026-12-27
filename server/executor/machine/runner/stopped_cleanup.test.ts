@@ -8,7 +8,7 @@
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -81,6 +81,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     throw new Error('Outside this fixture');
   };
   const runner = new MachineRunner({
+    secrets: () => [],
     ...unexpected_workspaces,
     incarnation: 'inc',
     journal: stores.journal,
@@ -95,7 +96,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     native: native_fixture_options({
       paths,
       workspace_home: root,
-      native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
+      native_skill_home: () => ({ path: root, skills_directory: 'skills', skill_form: 'links' }),
       snapshot_directory: root,
       on_failure: (error) => failures.push(error),
       factory: () => () => ({
@@ -226,11 +227,33 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
       conversation_id: 'left',
       source_child_id: 'left-child',
       source_incarnation: 'old-inc',
+      added_account: 'claude/acc_work',
     });
+    // Before that kill, the agent holds back the removal of its own account alone. Its Manager has
+    // no Ticket. A record of another computer, or one without an account, holds nothing back.
+    const with_account = join(folder, 'c'.repeat(32) + '.json');
+    const { killed: _, added_account: __, ...running } = await records.read(record_path);
+    for (const [change, holds_back] of [
+      [{ added_account: 'claude/acc_work' }, true],
+      [{ added_account: 'claude/acc_work', host: 'darwin:other' }, false],
+      [{ added_account: 'claude/acc_team' }, false],
+      [{}, false],
+    ] as const) {
+      await records.write(with_account, {
+        ...running,
+        ticket_id: '',
+        state: 'running',
+        ...change,
+      });
+      const answer = await runner.can_still_use_account('claude', 'acc_work');
+      expect(answer, JSON.stringify(change)).toBe(holds_back);
+    }
+    await rm(with_account);
     // The kill was accepted before the restart, so the Ticket is free while the process hangs.
     expect((await reconcile(folder, { runtime: supervision })).complete).toBe(true);
     await runner.refresh_worker_cleanup();
     expect(runner.cleanup_uncertainties).toEqual([]);
+    expect(await runner.can_still_use_account('claude', 'acc_work')).toBe(false);
     const repeat = async () => {
       supervision.unfinished.set(record_path, { delay: 60, due: 0 });
       await runner.repeat_open_cleanups();
@@ -269,6 +292,45 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     expect(told()[0]).toMatchObject({ payload: { child: no_start.child } });
     await vi.waitFor(() => expect(runner.native_children.retained_children()).toEqual([]), 10_000);
     start_fails = false;
+
+    // The home deletes its copy of the frame only when this result names it.
+    const start_manager = (id: string): ChildCommand => {
+      const command = start(id, '');
+      if (command.arguments.kind !== 'start') throw new Error('Expected a start');
+      command.arguments.manager_frame = 'Grow ferns.';
+      command.arguments.resolved_start.role_materials!.identity_environment_variables = [
+        ['PLAN_ACTOR', 'manager'],
+        ['PLAN_MANAGER_ID', 'm_one'],
+      ];
+      return command;
+    };
+    // Risk: a Manager with a broken file cannot start, or the home loses the only copy.
+    const manager_home = paths.manager_home('m_one');
+    await mkdir(manager_home, { recursive: true });
+    await writeFile(join(manager_home, 'CLAUDE.md'), '# Mine\n');
+    const agents_file = join(manager_home, 'AGENTS.md');
+    const breaks: [string, () => Promise<unknown>][] = [
+      ['missing-target', () => symlink('missing.md', agents_file)],
+      ['refused-write', () => mkdir(`${agents_file}.new`)],
+    ];
+    for (const [id, break_file] of breaks) {
+      await break_file();
+      const start_broken = start_manager(id);
+      const started = await run(start_broken);
+      expect(started.disposition, JSON.stringify(started)).toBe('succeeded');
+      expect(started.result, id).not.toHaveProperty('manager_frame_written');
+      expect(await readFile(join(manager_home, 'CLAUDE.md'), 'utf8')).toBe('# Mine\n');
+      await run(stop(`stop-${id}`, start_broken));
+      await rm(agents_file, { force: true });
+    }
+    await rm(`${agents_file}.new`, { recursive: true });
+    const manager = start_manager('manager');
+    expect(await run(manager)).toMatchObject({
+      disposition: 'succeeded',
+      result: { manager_frame_written: true },
+    });
+    expect(await readFile(join(manager_home, 'CLAUDE.md'), 'utf8')).toContain('Grow ferns.');
+    await run(stop('stop-manager', manager));
 
     expect((await snapshot_cleanup(paths, cleanup, { ticket_id: 't_one' })).sources).toEqual([]);
     expect(await run(recheck('before-stop'))).toMatchObject({
@@ -343,7 +405,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
       disposition: 'refused',
       result: { error_message: expect.stringContaining('cleanup is not proven') },
     });
-    // A cached record must still be checked for its Ticket. An unknown file blocks any start.
+    // A cached record must still be checked for its Ticket.
     const scoped = (ticket_id: string) => snapshot_cleanup(paths, cleanup, { ticket_id });
     expect((await scoped('t_left')).sources).toContainEqual(
       expect.objectContaining({ ticket_id: 't_left' }),
@@ -360,14 +422,73 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     await writeFile(broken, '{"ticket_id":"t_bad"}', { mode: 0o600 });
     expect((await scoped('t_bad')).uncertainties[0]?.reason).toContain(broken);
     expect((await scoped('t_unknown')).uncertainties).toEqual([]);
+    await writeFile(broken, '{"ticket_id":""}');
+    await runner.refresh_worker_cleanup();
+    expect(runner.legacy_cleanup_notice).toContain(broken);
+    expect(runner.cleanup_uncertainties.some((item) => item.ticket_id === '')).toBe(false);
     await writeFile(broken, '{');
-    expect(await run(start('unknown', 't_unknown'))).toMatchObject({
-      disposition: 'refused',
-      result: { error_message: expect.stringContaining(broken) },
-    });
+    const try_start = async (id: string) => {
+      const command = start(id, 't_' + id);
+      expect(await run(command)).toMatchObject({ disposition: 'succeeded' });
+      expect(await run(stop('end-' + id, command))).toMatchObject({ disposition: 'succeeded' });
+      agent = undefined;
+    };
+    await runner.refresh_worker_cleanup();
+    expect(runner.legacy_cleanup_notice).toContain(broken);
     expect(await run(recheck('bad-record', stopped))).toMatchObject({
-      result: { complete: false, reason: expect.stringContaining(broken) },
+      result: { complete: true },
     });
+    await try_start('other1');
+    await try_start('other2');
+    const old = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], {
+      env: { PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_old', PLAN_WORKER_PROCESS_ROOT: folder },
+      stdio: 'ignore',
+    });
+    const ended = once(old, 'exit');
+    try {
+      expect(await run(start('old', 't_old'))).toMatchObject({
+        disposition: 'refused',
+        result: { error_message: expect.stringContaining('PID ' + old.pid) },
+      });
+      await try_start('other3');
+      supervision.record_tickets.set(join(folder, 'live.json'), {
+        ticket_id: 't_live',
+        child_id: 'current-child',
+        incarnation: 'inc',
+      });
+      const inspect = vi
+        .spyOn(primitives, 'worker_identity')
+        .mockImplementation((pid) =>
+          pid === old.pid
+            ? { ticket_id: 't_live', child_id: 'current-child', incarnation: 'inc' }
+            : null,
+        );
+      expect((await scoped('t_live')).uncertainties).toEqual([]);
+      inspect.mockImplementation((pid) =>
+        pid === old.pid
+          ? { ticket_id: 't_live', child_id: 'current-child', incarnation: 'old-inc' }
+          : null,
+      );
+      expect((await scoped('t_live')).uncertainties[0]?.reason).toContain('PID ' + old.pid);
+      inspect.mockImplementation((pid) => (pid === old.pid ? {} : null));
+      for (const id of ['unknown1', 'unknown2'])
+        expect(await run(start(id, 't_' + id))).toMatchObject({
+          disposition: 'refused',
+          result: { error_message: expect.stringContaining('PID ' + old.pid) },
+        });
+      inspect.mockRestore();
+    } finally {
+      old.kill('SIGKILL');
+      await ended;
+    }
+    const fail = vi.spyOn(primitives, 'snapshot').mockRejectedValue(new Error('offline'));
+    expect((await scoped('t_unknown')).uncertainties[0]?.reason).toMatch(/process list.*offline/);
+    expect(fail).toHaveBeenCalledTimes(3);
+    fail.mockRestore();
+    const journal = vi.spyOn(cleanup, 'read_commands').mockRejectedValue(new Error('offline'));
+    expect((await scoped('t_unknown')).uncertainties[0]?.reason).toContain('source evidence');
+    expect(journal).toHaveBeenCalledTimes(3);
+    journal.mockRestore();
     await rm(broken);
     await rm(record_path);
     expect(agent).toBeUndefined();

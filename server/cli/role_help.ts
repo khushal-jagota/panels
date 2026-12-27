@@ -5,17 +5,28 @@ type Card = readonly (readonly [job: string, paths: readonly string[]])[];
 const WORKER_CARD: Card = [
   [
     'Your Ticket',
-    ['ticket show', 'ticket propose', 'ticket rerun', 'conversation search', 'recap'],
+    [
+      'ticket show',
+      'ticket propose',
+      'ticket rerun',
+      'ticket repository add',
+      'conversation search',
+      'recap',
+    ],
   ],
   ['Create a Ticket', ['ticket schema', 'ticket create']],
-  ['Talk', ['send-message', 'message status', 'file get']],
-  ['Look around', ['agent list', 'ticket list', 'ticket history', 'manager list', 'manager show']],
+  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
+  [
+    'Look around',
+    ['agent list', 'account list', 'ticket list', 'ticket history', 'manager list', 'manager show'],
+  ],
 ];
 const READS: Card[number] = [
   'What needs whom',
   [
     'review',
     'agent list',
+    'account list',
     'ticket list',
     'ticket show',
     'ticket preview',
@@ -25,7 +36,15 @@ const READS: Card[number] = [
     'manager show',
   ],
 ];
-const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back']];
+const DECIDE: Card[number] = [
+  'Decide',
+  ['ticket approve', 'ticket send-back', 'ticket move-review'],
+];
+const REVIEWER_CARD: Card = [
+  DECIDE,
+  ['Read', ['ticket show', 'ticket history', 'ticket preview', 'file get']],
+  ['Look around', ['ticket list', 'manager list', 'manager show']],
+];
 const STRUCTURES: Card[number] = [
   'Proposals with parts',
   ['structure schema', 'structure preview', 'structure save', 'structure show', 'structure answer'],
@@ -44,6 +63,8 @@ const STEER = [
   'ticket delete',
   'ticket restart-worker',
   'ticket rerun',
+  'ticket repository add',
+  'ticket repository remove',
   'ticket request-recap',
 ];
 const MANAGER_CARD: Card = [
@@ -54,12 +75,13 @@ const MANAGER_CARD: Card = [
   STRUCTURES,
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
   ['Turn yourself into a package', ['package guide', 'package draft']],
-  ['Talk', ['send-message', 'message status', 'file get']],
+  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
 ];
 const CHIEF_CARD: Card = [
   READS,
   ['Diagnostics', ['conversation cancellations']],
   DECIDE,
+  ["Sort the User's Review", ['move-review-cards', 'order-review-cards']],
   [
     'Create and steer',
     [
@@ -78,21 +100,28 @@ const CHIEF_CARD: Card = [
     ],
   ],
   STRUCTURES,
-  ['Your own record', ['recap', 'page show', 'page edit']],
+  ['Your own record', ['recap', 'page show', 'page edit', 'review-page guide']],
   [
     'Publish a Ticket preview',
     ['preview prepare', 'preview register', 'preview show', 'preview stop'],
   ],
-  ['Talk', ['send-message', 'message status', 'file get']],
+  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
 ];
-export const ROLE_CARDS: Record<'worker' | 'manager' | 'chief', Card> = {
+export const ROLE_CARDS: Record<'worker' | 'reviewer' | 'manager' | 'chief', Card> = {
   worker: WORKER_CARD,
+  reviewer: REVIEWER_CARD,
   manager: MANAGER_CARD,
   chief: CHIEF_CARD,
 };
+const CALLERS: Record<keyof typeof ROLE_CARDS, string> = {
+  worker: 'a Worker',
+  reviewer: 'an agent that reviews',
+  manager: 'a Manager',
+  chief: CHIEF_LABEL,
+};
 export function role_of(environment: NodeJS.ProcessEnv): keyof typeof ROLE_CARDS | null {
   const actor = environment.PLAN_ACTOR?.trim();
-  return actor === 'worker' || actor === 'manager' || actor === 'chief' ? actor : null;
+  return actor && Object.hasOwn(ROLE_CARDS, actor) ? (actor as keyof typeof ROLE_CARDS) : null;
 }
 /** The other groups an agent may use: not hidden, not only host commands, not all on the card. */
 function other_groups(root: CliCommand, card: Card): string[] {
@@ -115,9 +144,7 @@ export function role_card(root: CliCommand, role: keyof typeof ROLE_CARDS): stri
   const card = ROLE_CARDS[role];
   const rows = card.flatMap(([, paths]) => paths).map((path) => `panels ${path}`);
   const width = Math.max(...rows.map((row) => row.length)) + 2;
-  const lines = [
-    `Regular Staff commands for ${role === 'worker' ? 'a Worker' : role === 'chief' ? CHIEF_LABEL : 'a Manager'}.`,
-  ];
+  const lines = [`Regular Staff commands for ${CALLERS[role]}.`];
   for (const [job, paths] of card) {
     lines.push('', `${job}:`);
     for (const path of paths) {

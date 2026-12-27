@@ -1,3 +1,4 @@
+import { self_improving_staff_is_shown } from '../memory/shown.ts';
 import { NO_FURTHER_REVIEW } from '../shared/identity.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 /** Runtime handlers load only after selection. */
@@ -56,10 +57,15 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   const by_path = new Map<string, CliCommand>([['', root]]);
   const group_audiences = new Map<string, Audience>();
-  const group = (path: string, description: string, audience: Audience | null = null) => {
+  const group = (
+    path: string,
+    description: string,
+    audience: Audience | null = null,
+    settings: { hidden?: boolean } = {},
+  ) => {
     const words = path.split(' ');
     const current = new CliCommand(words, description);
-    by_path.get(words.slice(0, -1).join(' '))!.addCommand(current);
+    by_path.get(words.slice(0, -1).join(' '))!.addCommand(current, settings);
     by_path.set(path, current);
     if (audience) group_audiences.set(path, audience);
     return current;
@@ -95,6 +101,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
 
   const daily_time = 'Use server-local 24-hour HH:MM with digits 0–9.';
+  group('account', 'Read the accounts of each agent program.', 'everyone');
+  command(
+    'account list',
+    'List accounts, where each is signed in, and how much is left. It refreshes old figures first.',
+    [json_output()],
+  );
   group('agent', 'Read staff activity.', 'everyone');
   command('agent list', 'List active staff and their current activity.', [json_output()]);
   group('attention', 'Read where User involvement went over selected dates.', 'data');
@@ -201,7 +213,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
 
   group(
     'credential',
-    'List and request credentials by name. Only a running command reads a value.',
+    'List and request saved keys by name. Only a running command reads a value.',
     'data',
   );
   command('credential list', 'List credential names and metadata without secret values.', [
@@ -225,29 +237,152 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('expected_revision', '--expected-revision <INTEGER>', integer(1), { required: true }),
     json_output(),
   ]);
-  command('credential request', 'Ask the User for a named API key in this conversation.', [
-    option('request_id', '--request-id <UUID>', uuid, { required: true }),
-    option('name', '--name <TEXT>', text, { required: true }),
-    option('provider', '--provider <TEXT>', text, { required: true }),
-    option('use_context', '--use <TEXT>', text, { required: true }),
-    option('auth_kind', '--auth-kind <CHOICE>', choice(['bearer', 'header', 'fields']), {
-      required: true,
-    }),
-    option('header_name', '--header-name <TEXT>', text, {}),
-    option('field_names', '--field <NAME>', text, {
-      description: 'A named value for --auth-kind fields. Repeat for each field.',
-      repeat: true,
-    }),
-    option('file_field_names', '--file-field <NAME>', text, {
-      description: 'A named value the User enters from a file, such as a .p8 key. Repeat for each.',
-      repeat: true,
-    }),
-    option('help_hint', '--help-text <TEXT>', text, {}),
-    option('help_url', '--help-url <TEXT>', text, {}),
-    option('replace_id', '--replace-id <TEXT>', text, {}),
-    option('expected_revision', '--expected-revision <INTEGER>', integer(1), {}),
+  command(
+    'credential request',
+    'Ask the User for a named key in this conversation. Use it when a program needs the key itself, such as a website, or when `panels service` does not know the service.',
+    [
+      option('request_id', '--request-id <UUID>', uuid, { required: true }),
+      option('name', '--name <TEXT>', text, { required: true }),
+      option('provider', '--provider <TEXT>', text, { required: true }),
+      option('use_context', '--use <TEXT>', text, { required: true }),
+      option('auth_kind', '--auth-kind <CHOICE>', choice(['bearer', 'header', 'fields']), {
+        required: true,
+      }),
+      option('header_name', '--header-name <TEXT>', text, {}),
+      option('field_names', '--field <NAME>', text, {
+        description: 'A named value for --auth-kind fields. Repeat for each field.',
+        repeat: true,
+      }),
+      option('file_field_names', '--file-field <NAME>', text, {
+        description:
+          'A named value the User enters from a file, such as a .p8 key. Repeat for each.',
+        repeat: true,
+      }),
+      option('help_hint', '--help-text <TEXT>', text, {}),
+      option('help_url', '--help-url <TEXT>', text, {}),
+      option('replace_id', '--replace-id <TEXT>', text, {}),
+      option('expected_revision', '--expected-revision <INTEGER>', integer(1), {}),
+      json_output(),
+    ],
+  );
+
+  group(
+    'agent-sign-in',
+    'Sign in one time at the home for the agents of machines without their own sign-in.',
+    'data',
+  );
+  const SIGN_IN_AGENT = () => argument('backend', '<AGENT>', text, {});
+  command('agent-sign-in list', 'Show the agents that the home can keep a sign-in for.', [
     json_output(),
   ]);
+  command('agent-sign-in start', 'Print the link that the User opens to sign in.', [
+    SIGN_IN_AGENT(),
+    option('another_account', '--another-account', boolean, {
+      default: false,
+      description: 'Use another account than the last one.',
+    }),
+    json_output(),
+  ]);
+  command(
+    'agent-sign-in finish',
+    'Finish the sign-in with the address where the browser ended. Give it on stdin.',
+    [SIGN_IN_AGENT(), ...text_input('value'), json_output()],
+  );
+  command(
+    'agent-sign-in key',
+    'Test and save the key that the User made for one agent. Give it on stdin.',
+    [
+      SIGN_IN_AGENT(),
+      option('body_file', '--body-file <FILE>', readable_file, {
+        description: 'Read the key from this file, or - for stdin. Default: stdin.',
+      }),
+      json_output(),
+    ],
+  );
+  command('agent-sign-in sign-out', 'End the sign-in of the home for one agent.', [
+    SIGN_IN_AGENT(),
+    json_output(),
+  ]);
+
+  group('service', 'Use the services that the User connected, such as mail or a calendar.', 'data');
+  const SERVICE_ACCOUNT = () =>
+    argument('account', '<SERVICE_OR_ACCOUNT>', text, {
+      description: 'The service, or the account ID when a service has more than one account.',
+    });
+  const SCRIPT = () =>
+    option('script', '--script <FILE>', readable_path('file', true), {
+      description:
+        'The script that sends this. The User approves a script once for one account. A changed script asks again.',
+    });
+  command('service list', 'List the connected accounts and what each one allows.', [json_output()]);
+  command('service tools', 'List the tools of one account, and what each one does now.', [
+    SERVICE_ACCOUNT(),
+    option('search', '--search <TEXT>', text, { description: 'Only tools with these words.' }),
+    option('tool', '--tool <NAME>', text, { description: 'Show one tool and its input.' }),
+    json_output(),
+  ]);
+  command(
+    'service run',
+    'Run one tool with a JSON input. If the User must allow it, the card stays open and Regular Staff does it after the answer.',
+    [
+      SERVICE_ACCOUNT(),
+      argument('tool', '<TOOL>', text, {}),
+      json_input(),
+      SCRIPT(),
+      json_output(),
+    ],
+  );
+  command(
+    'service direct',
+    'Send one request to a service outside its list of tools. Use the tool instead if one does the same thing. The input has method, endpoint, and optionally query, headers and body.',
+    [SERVICE_ACCOUNT(), json_input(), SCRIPT(), json_output()],
+  );
+  command(
+    'service as',
+    'Run git or gh with one GitHub account. Use it only if the wrong account was used.',
+    [
+      argument('account', '<ACCOUNT>', text, {
+        description: 'The name or the ID of the account in `panels service list`.',
+      }),
+      argument('program', '<PROGRAM...>', text, {
+        description: 'The command after --, for example: -- git push origin fix',
+      }),
+    ],
+  );
+  command(
+    'service file',
+    'Give a file to the home for a tool. Put the printed object in the input of the tool. A file that a tool gives back has a link for `panels file get`.',
+    [argument('path', '<FILE>', readable_path('file', true), {}), json_output()],
+  );
+  command('service request', 'Ask the User to connect a service or to sign in again.', [
+    argument('service', '<SERVICE>', text, {}),
+    option('reason', '--reason <TEXT>', text, {
+      required: true,
+      description: 'What you need it for, in one short sentence.',
+    }),
+    json_output(),
+  ]);
+  command('service result', 'Print the result of an action that the User allowed.', [
+    argument('card_id', '<CARD_ID>', text, {}),
+    json_output(),
+  ]);
+  command(
+    'service permissions',
+    'Change what an account allows. Only The Boss and the User can do this.',
+    [
+      SERVICE_ACCOUNT(),
+      option('permission', '--set <CHOICE>', choice(['none', 'changes', 'custom']), {
+        description: 'none: no permissions. changes: ask before changes. custom: for each tool.',
+      }),
+      ...(['allow', 'ask', 'off'] as const).map((tool_choice) =>
+        option(tool_choice, `--${tool_choice} <TOOL>`, text, {
+          description: `Under custom, set this tool to ${tool_choice}. Repeat for each tool.`,
+          repeat: true,
+        }),
+      ),
+      json_output(),
+    ],
+  );
 
   group('dataset', 'Define datasets and read their dated rows.', 'data');
   command('dataset create', 'Create a dataset from a JSON definition.', [
@@ -369,6 +504,18 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('live_stopped', '--live-stopped', boolean, { required: true }),
     ],
   );
+  command(
+    'environment take-over-machines',
+    'Make this stopped home the one that its machines accept. Stop every other copy of it first.',
+    [
+      option('database', '--database <FILE>', readable_path('file', true), { required: true }),
+      option('live_stopped', '--live-stopped', boolean, { required: true }),
+      option('yes', '--yes', boolean, {
+        default: false,
+        description: 'Confirm that no other copy of this home runs.',
+      }),
+    ],
+  );
   command('environment run', 'Replace this process with panels serve for one prepared instance.', [
     ...environment_inputs(['staging']),
     option('test_mode', '--test-mode', boolean, { default: false, hidden: true }),
@@ -411,6 +558,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('executor server-address', 'Check and save the HTTPS address of this machine’s server.', [
     option('url', '--url <URL>', text, { required: true }),
   ]);
+  command(
+    'executor link',
+    'Carry the requests of this machine over the link that its home opens.',
+    [
+      option('listen', '--listen <ADDRESS:PORT>', text, { required: true }),
+      option('socket', '--socket <PATH>', text, { required: true }),
+    ],
+  );
   command('executor run', 'Run the executor service for one registered machine.', [
     option('executor_id', '--executor-id <TEXT>', text, { required: true }),
     option('application_revision', '--application-revision <TEXT>', text, { required: true }),
@@ -510,12 +665,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
       description: 'Reasoning effort, for a model that takes one.',
     }),
-    option('goal_file', '--goal-file <FILE>', readable_file, {
-      description: 'Read the Manager purpose from this file, or - for stdin.',
+    option('account', '--account <NAME>', text, {
+      description:
+        'Account of that backend, by name (panels account list). Default: the default account.',
+    }),
+    option('frame_file', '--frame-file <FILE>', readable_file, {
+      description:
+        'What the User wants, in their words, from this file or - for stdin. It goes into the instructions that the Manager keeps in its folder.',
     }),
     json_output(),
   ]);
-  command('manager configure', "Change a Manager's backend, model, and reasoning effort.", [
+  command('manager configure', "Change a Manager's backend, model, reasoning effort, or account.", [
     MANAGER_ID(),
     option('backend', '--backend <BACKEND>', text, {
       description: 'Backend for its conversation.',
@@ -524,20 +684,22 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
       description: 'Reasoning effort, for a model that takes one.',
     }),
+    option('account', '--account <NAME>', text, {
+      description: 'Account for its next conversation, by name (panels account list).',
+    }),
     json_output(),
   ]);
-  const tickets_to = (which: string) =>
-    option('tickets_to', '--tickets-to <HOLDER>', text, {
-      description: `Who takes its ${which}: chief for The Boss, or a Manager id. Their Workers keep going.`,
-    });
   command(
     'manager archive',
-    'Stop a Manager and keep its record. User and The Boss only. Restore brings it back.',
-    [MANAGER_ID(), tickets_to('open Tickets'), json_output()],
+    'Stop a Manager and all its Workers, and keep them together. No Ticket moves. User and The Boss only. Restore brings them all back.',
+    [MANAGER_ID(), json_output()],
   );
   command('manager delete', 'Delete one Manager permanently. User and The Boss only.', [
     MANAGER_ID(),
-    tickets_to('Tickets, open and done'),
+    option('tickets_to', '--tickets-to <HOLDER>', text, {
+      description:
+        'Who takes its Tickets, open and done: chief for The Boss, or a Manager id. Their Workers keep going.',
+    }),
     option('delete_tickets', '--delete-tickets', boolean, {
       default: false,
       description:
@@ -597,9 +759,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     MANAGER_ID(),
     json_output(),
   ]);
-  command('manager set', 'Change one Manager field. The goal field is its purpose.', [
+  command('manager set', 'Change one Manager field.', [
     MANAGER_ID(),
-    argument('field', '<FIELD>', choice(['goal', 'project', 'project-id', 'recap', 'title']), {}),
+    argument('field', '<FIELD>', choice(['project', 'project-id', 'recap', 'title']), {}),
     ...text_input('value'),
     option('clear', '--clear', boolean, { default: false, description: 'Clear a nullable field.' }),
     json_output(),
@@ -618,7 +780,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [
       argument('manager_id', '[MANAGER_ID]', text, {}),
       argument('part_names', '[PART_NAMES...]', text, {
-        description: 'Parts to print: goal, recap. Separate them by spaces or commas.',
+        description: 'Parts to print: recap.',
       }),
       json_output(),
     ],
@@ -722,6 +884,39 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       ],
     );
   }
+  group('watch', 'Look at connected services on a timer with a small script.', 'everyone');
+  const watchName = () => argument('name', '<NAME>', text);
+  command('watch guide', 'Read how to write a script, with an example.', [json_output()]);
+  command('watch list', 'List your scripts, and the reads of all scripts by service.', [
+    json_output(),
+  ]);
+  command('watch show', 'Read one script with its memory and its last test.', [
+    watchName(),
+    json_output(),
+  ]);
+  command('watch save', 'Save a new script, or change its text or its timer.', [
+    watchName(),
+    option('file', '--file <FILE>', readable_file, {
+      description: 'Read the script from this file, or - for stdin.',
+    }),
+    option('every', '--every <MINUTES>', integer(1), {
+      description: 'Minutes between two looks. The shortest timer is 1.',
+    }),
+    json_output(),
+  ]);
+  command('watch test', 'Run a script one time. It wakes nobody and saves nothing.', [
+    watchName(),
+    option('memory', '--memory <JSON>', text, {
+      description: 'Use this memory for the test. Default: the saved memory.',
+    }),
+    json_output(),
+  ]);
+  command('watch on', 'Put a script with a good test on its timer.', [watchName(), json_output()]);
+  command('watch off', 'Take a script off its timer. It keeps its memory.', [
+    watchName(),
+    json_output(),
+  ]);
+  command('watch delete', 'Delete a script and its memory.', [watchName(), json_output()]);
   group('measure-source', 'Configure measure sources and their runs.', 'data');
   command('measure-source create', 'Create a measure source from a JSON definition.', [
     json_input(),
@@ -824,6 +1019,46 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group('memory', 'Use the memory of this Regular Staff (GBrain), when it is on.', 'everyone', {
+    hidden: !self_improving_staff_is_shown(),
+  });
+  command('memory commands', 'List the commands of GBrain, or show one with its fields.', [
+    argument('name', '[NAME]', text, {}),
+    json_output(),
+  ]);
+  command('memory use', 'Run one command of GBrain with its fields as a JSON object.', [
+    argument('name', '<NAME>', text, { required: true }),
+    json_input(),
+    json_output(),
+  ]);
+
+  group(
+    'review-page',
+    'Make the final page of Review as HTML: the page that shows when no card is left.',
+    'data',
+  );
+  command(
+    'review-page guide',
+    'Print how to make the page, and save a copy of the standard page as HTML to start from.',
+    [
+      option('out', '--out <DIR>', text, {
+        description: 'Save review-page.html in this folder. Default: TMPDIR.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'review-page preview',
+    'Draw a page that is not saved yet, from a JSON object {page}, at several window sizes.',
+    [json_input(), out_folder(), json_output()],
+  );
+  command(
+    'review-page save',
+    'Replace the final page of Review from a JSON object {page}. A null page brings the standard page back. Only the User and The Boss can do this.',
+    [json_input(), json_output()],
+  );
+  command('review-page show', 'Read the saved final page of Review.', [json_output()]);
+
   group('simulator', 'Manage disposable simulators for a Mac Ticket.', 'worker');
   command('simulator clone', 'Clone a simulator for this Ticket and print its new UDID.', [
     argument('source', '<SOURCE_UDID>', text),
@@ -874,7 +1109,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  command('project list', 'List projects.', [...page_inputs(), json_output()]);
+  command('project repositories', 'List the repositories of the connected GitHub accounts.', [
+    option('search', '--search <TEXT>', text, { description: 'Only names with these words.' }),
+    json_output(),
+  ]);
+  command('project list', 'List projects with their repositories.', [
+    ...page_inputs(),
+    json_output(),
+  ]);
   command('project set', 'Change one project field.', [
     argument('project_id', '<PROJECT_ID>', text, {}),
     argument(
@@ -896,20 +1138,41 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
 
   group(
-    'ready-command',
-    'Run a command that Regular Staff ships, from a command stage on a Ticket machine.',
-    'host',
+    'project repository',
+    "Change a project's repositories. The first one is its main one.",
+    'data',
   );
+  const project_repository = () => [
+    argument('project_id', '<PROJECT_ID>', text, {}),
+    argument('repository', '<REPOSITORY>', text, {
+      description: 'Its name in `panels project show`.',
+    }),
+  ];
+  const repository_use = () =>
+    option('use', '--use <USE>', choice(['every-ticket', 'when-needed']), {
+      description: 'Whether each new Ticket gets it, or only a Ticket that asks for it.',
+    });
+  const repository_branch = () =>
+    option('default_branch', '--default-branch <TEXT>', text, {
+      description: 'Default Git branch for Ticket checkouts.',
+    });
+  command('project repository add', 'Add a repository to a project.', [
+    argument('project_id', '<PROJECT_ID>', text, {}),
+    argument('repository_url', '<REPOSITORY_URL>', text, {}),
+    repository_branch(),
+    repository_use(),
+    json_output(),
+  ]);
+  command('project repository set', 'Change the use or the branch of a repository.', [
+    ...project_repository(),
+    repository_branch(),
+    repository_use(),
+    json_output(),
+  ]);
   command(
-    'ready-command external-review',
-    "Review the Ticket's commits against its starting branch with another agent, read-only. Prints the review.",
-    [
-      option('agent', '--agent <DRIVER>', text, {
-        required: true,
-        description:
-          "The agent that reviews, by driver name. Another agent than the Ticket's Worker gives a more independent read.",
-      }),
-    ],
+    'project repository remove',
+    'Remove a repository from a project. A Ticket that has started keeps it.',
+    [...project_repository(), json_output()],
   );
 
   group('file', 'Open files that Regular Staff serves.', 'everyone');
@@ -922,11 +1185,48 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   });
   command(
     'review',
-    'Show what waits on the User, oldest first, as Review shows it.',
+    'Show what waits on the User, in the order of Review, and which cards are new or skipped.',
     [json_output()],
     {
       audience: 'supervisor',
     },
+  );
+  command(
+    'move-review-cards',
+    "Move cards in the User's Review to new or to skipped. Only The Boss can do this.",
+    [
+      argument('to', '<new|skipped>', choice(['new', 'skipped'])),
+      option('ticket_ids', '--ticket <TICKET_ID>', text, {
+        description: 'Move the card of this Ticket. Repeat for each Ticket.',
+        repeat: true,
+      }),
+      option('manager_ids', '--manager <MANAGER_ID>', text, {
+        description: 'Move the cards of this Manager. Repeat for each Manager.',
+        repeat: true,
+      }),
+      option('chief', '--chief', boolean, {
+        default: false,
+        description: "Move The Boss's own cards.",
+      }),
+      json_output(),
+    ],
+    { audience: 'supervisor' },
+  );
+  command(
+    'order-review-cards',
+    "Put cards first in the User's Review, in the order that you name them. Only The Boss can do this.",
+    [
+      argument('cards', '[CARDS...]', text, {
+        description:
+          'Ticket IDs, Manager IDs or chief, as panels review --json shows them. New and skipped cards each go first in their own pile. The other cards keep their order.',
+      }),
+      option('oldest_first', '--oldest-first', boolean, {
+        default: false,
+        description: 'Remove every place, so that all cards are oldest first again.',
+      }),
+      json_output(),
+    ],
+    { audience: 'supervisor' },
   );
 
   command(
@@ -945,8 +1245,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     { audience: 'everyone' },
   );
   command(
+    'wait-for-checks',
+    'Get a message when the GitHub checks of a pull request end, so that you can end your turn.',
+    [argument('url', '<PULL_REQUEST_URL>', text), json_output()],
+    { audience: 'everyone' },
+  );
+  command(
     'send-message',
-    'Send one message to the User, The Boss, a Ticket, or a Manager.',
+    'Send one message to the User, The Boss, a Ticket, or a Manager. HTML in a message to the User runs in the chat, as in a proposal: a complete `<div>...</div>` that starts on its own line, or `![Name](/files/.../page.html)` alone on its line. The home keeps a copy with the local pictures. A form with `data-answers` sends what the User chose back as one message, once for each page. HTML in a code block stays code.',
     [
       option('owner', '--owner', boolean, { default: false, description: 'Send to the User.' }),
       option('chief', '--chief', boolean, {
@@ -957,13 +1263,18 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description: "Send to a Ticket's Worker.",
       }),
       option('manager_id', '--manager <MANAGER_ID>', text, { description: 'Send to a Manager.' }),
+      option('urgent', '--urgent', boolean, {
+        default: false,
+        description:
+          'Only with --owner. Use it only when something breaks or is lost while it waits for the User.',
+      }),
       option('mode', '--mode <CHOICE>', choice(['queue', 'steer', 'send_now']), {
         default: 'steer',
         description: 'Steer into the running turn, queue behind it, or interrupt it.',
       }),
       option('files', '--file <PATH>', text, {
         description:
-          'Attach a file to the message. Repeat for each file. The recipient reads the path in its prompt.',
+          'Attach a file to the message. Repeat for each file. You see it in the message. An agent reads its path in the prompt.',
         repeat: true,
       }),
       ...text_input(),
@@ -971,12 +1282,18 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     ],
     { audience: 'everyone' },
   );
+  command(
+    'iphone-code',
+    'Make the code that connects the iPhone of the User, as a picture and a link for a message.',
+    [out_folder()],
+    { audience: 'everyone' },
+  );
   command('serve', 'Start the Regular Staff web server and its background work.', [], {
     audience: 'host',
   });
 
   const skill_change_help =
-    "The User can edit skills directly. The Boss must first get the User's explicit approval in chat for the exact change. If the proposal changes, The Boss must ask again. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
+    "The User can edit skills directly. The Boss must first get the User's explicit approval in chat for the exact change. If the proposal changes, The Boss must ask again. The User can give The Boss a lasting permission to change skills without this approval. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
   const worker_type_save_help =
     "A save also writes the skill of the Worker type. The Boss and Managers must first get the User's explicit approval in chat for the exact change. If the change is different after that, ask again. The one exception is a message from the Proposal part of a Worker type page: The Boss answers it with structure answer. The server does not check consent. Only the User and The Boss can delete a Worker type.";
   const skill_change_command = (
@@ -1036,7 +1353,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     option('holder', '--holder <HOLDER>', text, {
       description:
-        'Choose a Reviewer. Use owner for User, chief for The Boss, or the assigned Manager id. Default: the Reviewer that the plan names for the --ceiling stage, or else the present one.',
+        'Choose a Reviewer. Use owner for User, chief for The Boss, the assigned Manager id, or BACKEND/MODEL/REASONING for an agent. Default: the Reviewer that the plan names for the --ceiling stage, or else the present one.',
     }),
     option('note', '--note <TEXT>', text, {
       description: 'Include instructions for the Worker in the approval.',
@@ -1171,7 +1488,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'ticket propose',
-    'File the proposal for the current Stage of your own Ticket. Prints the Stage it was filed at.',
+    'File the proposal for the current Stage of your own Ticket. Prints the Stage it was filed at. HTML in the text shows live, and so does a file, as ![Name](artifacts/page.html), if the Stage takes them. Send a text of more than 100 KB on stdin, not with --message.',
     text_input().concat([
       option('stage', '--stage <STAGE>', text, {
         description:
@@ -1180,6 +1497,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('read_note', '--read-note <NUMBER>', integer(1), {
         description:
           'Say that you read the note of the last decision, by the number of its proposal. Needed only for a note that came during your turn.',
+      }),
+      option('card', '--card <FILE>', readable_file, {
+        description:
+          'Design the card of this proposal, on a Stage that lets its Worker do so. The JSON file holds "structure" and "design". See panels structure schema --for proposal.',
       }),
       json_output(),
     ]),
@@ -1206,15 +1527,23 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     TICKET_ID(),
     json_output(),
   ]);
-  command('ticket restart-worker', 'Restart the Worker of a Ticket, optionally on another model.', [
-    TICKET_ID(),
-    option('backend', '--backend <BACKEND>', text, { description: 'Backend to restart on.' }),
-    option('model', '--model <MODEL>', text, { description: 'Model on that backend.' }),
-    option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
-      description: 'Reasoning effort, for a model that takes one.',
-    }),
-    json_output(),
-  ]);
+  command(
+    'ticket restart-worker',
+    'Restart the Worker of a Ticket, optionally on another model or account.',
+    [
+      TICKET_ID(),
+      option('backend', '--backend <BACKEND>', text, { description: 'Backend to restart on.' }),
+      option('model', '--model <MODEL>', text, { description: 'Model on that backend.' }),
+      option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
+        description: 'Reasoning effort, for a model that takes one.',
+      }),
+      option('account', '--account <NAME>', text, {
+        description:
+          'Account of the backend, by name (panels account list). Default: the saved one, or the first one on a cloud computer.',
+      }),
+      json_output(),
+    ],
+  );
   command('ticket rerun', 'Rerun the command of a Ticket at a command stage.', [
     argument('ticket_id', '[TICKET_ID]', text, {
       envNames: ['PLAN_TICKET_ID'],
@@ -1222,6 +1551,44 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
+  group('ticket repository', 'The repositories of a Ticket.', 'everyone');
+  command(
+    'ticket repository add',
+    'Add a repository of the project to a Ticket, and wait until its checkout is there.',
+    [
+      argument('name', '<NAME>', text, { description: 'Its name in `panels project show`.' }),
+      option('ticket_id', '--ticket <TICKET_ID>', text, {
+        envNames: ['PLAN_TICKET_ID'],
+        description: 'Default: your own Ticket.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'ticket repository remove',
+    'Take a repository from a Ticket, for example one that its machine cannot clone. The files of a checkout stay.',
+    [
+      argument('name', '<NAME>', text, { description: 'Its name in the Ticket.' }),
+      option('ticket_id', '--ticket <TICKET_ID>', text, {
+        required: true,
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'ticket move-review',
+    'Give the review that waits to someone else. An agent that reviews can add a note for them.',
+    [
+      TICKET_ID(),
+      option('to', '--to <REVIEWER>', text, {
+        required: true,
+        description:
+          'Use owner for User, chief for The Boss, the assigned Manager id, or BACKEND/MODEL/REASONING for an agent.',
+      }),
+      ...text_input(),
+      json_output(),
+    ],
+  );
   command('ticket resume', 'Resume automatic Worker steps under the existing gates.', [
     TICKET_ID(),
     json_output(),
@@ -1272,15 +1639,25 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Say which parts the proposal of a Stage has, and how its card looks.',
     'data',
   );
-  command('structure schema', 'Show how to write a structure and a design.', [json_output()]);
+  command('structure schema', 'Show how to write a structure and a design.', [
+    option('for', '--for <WHAT>', choice(['stage', 'proposal']), {
+      description:
+        'stage: one look for each proposal of a Stage. proposal: the look of the one that you file now.',
+      default: 'stage',
+    }),
+    json_output(),
+  ]);
   command(
     'structure preview',
     'Check a structure file, draw its card on web and phone, and show the text for the agent.',
     [
-      json_input(),
+      option('input_json', '--input-json <FILE>', readable_file, {
+        description:
+          'Read the structure and the design from this file, or - for stdin. Without it, --content shows in the standard look.',
+      }),
       option('content', '--content <FILE>', readable_file, {
         description:
-          'Fill the card with this proposal text. Its files count from its folder. Default: sample content.',
+          'Fill the card with this proposal text. Its files count from its folder, and artifacts/ is the one of your Ticket. Default: sample content.',
       }),
       out_folder(),
       json_output(),

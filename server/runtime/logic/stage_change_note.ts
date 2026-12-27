@@ -17,6 +17,20 @@ export function stage_change_note(
   const known_ahead = known.filter((s) => !passed.has(s.id));
   if (isDeepStrictEqual(ahead, known_ahead)) return null;
   const old = new Map(known.map((s) => [s.id, s]));
+  const texts = ahead
+    .filter((s) => !isDeepStrictEqual(old.get(s.id), s))
+    .map((s) => `\n${render_stage(s).join('\n\n').trimEnd()}`);
+  const line = (list: readonly { id: string }[]) => list.map(({ id }) => id).join();
+  if (line(ahead) === line(known_ahead)) {
+    // The Worker gets a new text when its stage starts, and until then it still knows the old one.
+    if (isDeepStrictEqual(old.get(ahead[0]!.id), ahead[0])) return null;
+    return [
+      '[Stages changed]',
+      'The guidance changed, so follow the text below and not the one for the same stage in your guide.',
+      ...texts,
+      '[/Stages changed]',
+    ].join('\n');
+  }
   const removed = known_ahead.filter((s) => !ahead.some(({ id }) => id === s.id));
   return [
     '[Stages changed]',
@@ -28,9 +42,7 @@ export function stage_change_note(
         ]
       : []),
     'This line replaces the one in your guide. For each new stage, wait until the Ticket reaches it.',
-    ...ahead
-      .filter((s) => !isDeepStrictEqual(old.get(s.id), s))
-      .map((s) => `\n${render_stage(s).join('\n\n').trimEnd()}`),
+    ...texts,
     '[/Stages changed]',
   ].join('\n');
 }

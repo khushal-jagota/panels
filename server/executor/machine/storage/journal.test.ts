@@ -58,10 +58,10 @@ async function actual_failure(owner: OutboxCleanup, message: string): Promise<vo
   );
 }
 const command =
-  '{"command_sequence":1,"command_id":"stop","created_at_vps_ms":1,"child_command":{"command_id":"stop","child":{"executor_incarnation":"inc","child_id":"child","conversation_id":"c"},"operation":"stop","turn":null,"arguments":{"kind":"stop"},"file_dependencies":[]},"model_list_request":null,"backend_request":null,"work_move_request":null,"preview_request":null,"command_run_request":null,"command_run_stop_request":null}';
+  '{"command_sequence":1,"command_id":"stop","created_at_vps_ms":1,"child_command":{"command_id":"stop","child":{"executor_incarnation":"inc","child_id":"child","conversation_id":"c"},"operation":"stop","turn":null,"arguments":{"kind":"stop"},"file_dependencies":[]},"model_list_request":null,"backend_request":null,"work_move_request":null,"preview_request":null,"command_run_request":null,"command_run_stop_request":null,"ticket_code_request":null,"mac_sources_request":null}';
 const reply = '{"commands":[' + command + ']}';
 const result =
-  '{"command_id":"stop","child_outcome":null,"model_list":null,"backend_result":null,"work_move_result":null,"preview_result":null}';
+  '{"command_id":"stop","child_outcome":null,"model_list":null,"backend_result":null,"work_move_result":null,"preview_result":null,"ticket_code_result":null,"mac_sources_result":null}';
 const duplicate = command.replace('"command_sequence":1', '"command_sequence":2');
 const repeated = '{"commands":[' + duplicate + ']}';
 const large_result = result.replace(
@@ -685,12 +685,13 @@ test('legacy compaction resumes from its last batch and preserves cleanup eviden
     expect(payload_size('old-33')).toBeGreaterThan(0);
 
     insert.run('broken', 67, Buffer.from('{'), 'finished', null, 0);
-    const broken = await snapshot_cleanup({ run: f.root }, fixture_cleanup_dependencies(journal), {
+    const cleanup = fixture_cleanup_dependencies(journal);
+    vi.spyOn(cleanup.runtime.primitives, 'snapshot').mockResolvedValue(new Map());
+    const broken = await snapshot_cleanup({ run: f.root }, cleanup, {
       ticket_id: 't_other',
     });
-    expect(broken.uncertainties).toMatchObject([
-      { ticket_id: 't_other', reason: expect.stringContaining('command broken') },
-    ]);
+    expect(broken.notice).toContain('command broken');
+    expect(broken.uncertainties).toEqual([]);
     db.exec("DELETE FROM commands WHERE command_id='broken'");
     await f.owner.stop(deadline());
     expect(progress()).toBe(31);

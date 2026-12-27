@@ -12,7 +12,8 @@
   } from "../lib/filePreview";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { readManagedFile } from "../lib/managedFileRead";
-  import { mediaFrame, mediaSizeOf, type MediaSize } from "../lib/mediaFrame";
+  import { mediaSizeOf, type MediaSize } from "../lib/mediaFrame";
+  import { pictureBoxStyle } from "../lib/pictureSize";
 
   import { readLinkedMedia } from "../lib/chatMediaPreview";
   import ChatMediaImage from "./conversation/ChatMediaImage.svelte";
@@ -22,20 +23,16 @@
     mode = "embedded",
     depth = 0,
     visited = [],
-    download,
     linkText,
     mediaSize = null,
-    backdrop,
     chatMedia = false
   }: {
     target: FilePreviewTarget;
     mode?: "embedded" | "full";
     depth?: number;
     visited?: string[];
-    download?: { href: string; fileName: string };
     linkText?: string;
     mediaSize?: MediaSize | null;
-    backdrop?: string;
     chatMedia?: boolean;
   } = $props();
 
@@ -50,11 +47,6 @@
   }
 
   let text = $state<string | null>(null);
-  /**
-   * The server sends an SVG from chat only as a download, so the app builds the picture. It is a
-   * data address because a script in it can never run on the Panels origin.
-   */
-  let svgPicture = $state<string | null>(null);
   let error = $state("");
   const original = $derived(resolvePreview(target));
   const linked = $derived(target.kind === "conversation-file" && target.fileName === undefined);
@@ -72,9 +64,6 @@
     }).catch(() => {});
     return () => controller.abort();
   });
-  let chatSvg = $derived(target.kind === "conversation-file" && !target.href.startsWith("data:")
-    && resolved.kind === "image" && /\.svg$/i.test(target.fileName ?? ""));
-  let pictureHref = $derived(chatSvg ? svgPicture : resolved.href);
   let expansion = $derived(markdownExpansionFor(resolved, depth, visited));
   let artifactLink = $derived(mode === "embedded" && ["html", "markdown", "text", "table", "pdf"].includes(resolved.kind));
   let shouldFetchText = $derived(resolved.kind === "markdown" && expansion.expandable && !artifactLink);
@@ -89,15 +78,16 @@
   let inline = $derived(!showsMedia && !showsDocument && !failedMedia);
 
   let embeddedMedia = $derived(mode === "embedded" && showsMedia && (resolved.kind === "image" || resolved.kind === "video"));
-  let frame = $derived(mediaFrame(mediaSize ?? (media?.href === original.href ? mediaSizeOf(media) : null)));
+  let loaded = $state.raw<{ href: string; size: MediaSize } | null>(null);
+  const boxStyle = $derived(pictureBoxStyle(mediaSize ?? (media?.href === original.href ? mediaSizeOf(media) : null)
+    ?? (loaded?.href === original.href ? loaded.size : null)));
   let measuredDuration = $state<{ href: string; seconds: number } | null>(null);
   let duration = $derived(measuredDuration?.href === resolved.href ? measuredDuration.seconds : 0);
   function clock(seconds: number) {
     return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
   }
   function openViewer(event: MouseEvent, kind: "image" | "video") {
-    openMediaViewer({ href: pictureHref ?? resolved.href, label: resolved.label, kind,
-      downloadName: download?.fileName ?? resolved.label }, event.currentTarget as HTMLElement);
+    openMediaViewer([{ href: resolved.href, label: resolved.label, kind, downloadName: resolved.label }], 0, event.currentTarget as HTMLElement);
   }
 
   function onMediaError() {
@@ -115,14 +105,12 @@
     const current = resolved;
     text = null;
     error = "";
-    svgPicture = null;
-    if (!visible || !(shouldFetchText || chatSvg)) return;
+    if (!visible || !shouldFetchText) return;
     const controller = new AbortController();
     readManagedFile(current.href, controller.signal)
       .then((body) => {
         if (controller.signal.aborted) return;
-        if (chatSvg) svgPicture = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(body)}`;
-        else text = body;
+        text = body;
       })
       .catch((err) => {
         if (!controller.signal.aborted) error = err instanceof Error ? err.message : String(err);
@@ -133,7 +121,7 @@
 </script>
 
 {#snippet openLink(href: string | undefined)}
-  <a class="file-preview-link" {href} rel="noopener noreferrer">Open {resolved.label}</a>
+  <a {href} rel="noopener noreferrer">Open {resolved.label}</a>
 {/snippet}
 
 <!-- It fills the viewer (FileDocument), because the file has no size yet. -->
@@ -142,7 +130,7 @@
 {/snippet}
 
 {#snippet nameLink(href: string | undefined)}
-  <a class="file-preview-link file-preview-name-link" {href} rel="noopener noreferrer">
+  <a data-file-name-link {href} rel="noopener noreferrer">
     Open {resolved.label}
   </a>
 {/snippet}
@@ -156,35 +144,31 @@
 >
   {#if mode === "embedded" && showsMedia && resolved.kind === "audio"}
     {@render nameLink(resolved.previewHref ?? resolved.href)}
-    {#if download}<a class="pv-act file-preview-media-download" href={download.href} download={download.fileName}>Download</a>{/if}
-  {/if}{#if artifactLink}<a class="file-preview-artifact-link" href={resolved.previewHref ?? resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>{#if download}{" "}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
+  {/if}{#if artifactLink}<a href={resolved.previewHref ?? resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
   {:else if failedMedia}
     <div class:file-preview-media={mode === "embedded"} class="failed-media"
-      data-media-frame={frame.kind} style={frame.style} data-file-media-failed>
+      style={boxStyle} data-file-media-failed>
       <FileWait name={resolved.label} load={resolved.href} waiting={false} failed cover={false} onAgain={again}
         reason="It was moved or deleted, this browser cannot open it, or the connection was lost.">
-        {#if download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>
-        {:else if linked}<a class="file-preview-artifact-link" href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>{/if}
+        {#if linked}<a href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>{/if}
       </FileWait>
     </div>
   {:else if embeddedMedia && resolved.kind === "image"}
     <button type="button" class="file-preview-media" data-media-open="image"
-      data-media-frame={frame.kind} style={frame.style}
+      style={boxStyle}
       aria-label={`Open ${resolved.label}`} onclick={event => openViewer(event, "image")}>
-      {#if backdrop}<img class="file-preview-backdrop" src={backdrop} alt="" aria-hidden="true" />{/if}
-      {#if visible && pictureHref}
-        <ChatMediaImage href={pictureHref} kind="image" alt={resolved.label}
-          preview={chatMedia} {inView} hasBackdrop={Boolean(backdrop)} onerror={onMediaError} />
+      {#if visible}
+        <ChatMediaImage href={resolved.href} kind="image" alt={resolved.label}
+          preview={chatMedia} {inView} onerror={onMediaError} onSize={size => { loaded = { href: resolved.href, size }; }} />
       {/if}
     </button>
   {:else if embeddedMedia && resolved.kind === "video"}
     <button type="button" class="file-preview-media file-preview-media--video" data-media-open="video"
-      data-media-frame={frame.kind} style={frame.style}
+      style={boxStyle}
       aria-label={`Play ${resolved.label}`} onclick={event => openViewer(event, "video")}>
-      {#if backdrop}<video class="file-preview-backdrop" src={`${backdrop}#t=0.1`} preload="metadata" muted playsinline tabindex="-1" aria-hidden="true"></video>{/if}
       {#if visible}
         <ChatMediaImage href={resolved.href} kind="video" alt={resolved.label}
-          preview={chatMedia} {inView} hasBackdrop={Boolean(backdrop)} onerror={onMediaError}
+          preview={chatMedia} {inView} onerror={onMediaError} onSize={size => { loaded = { href: resolved.href, size }; }}
           onDuration={seconds => { measuredDuration = { href: resolved.href, seconds }; }} />
       {/if}
       <span class="file-preview-media-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z" /></svg></span>
@@ -229,7 +213,6 @@
     {/key}{@render fullWait()}
   {:else if error && !linked}
     <FileUnavailable name={resolved.label} />
-    {#if mode === "embedded" && download}<a class="pv-act" href={download.href} download={download.fileName}>Download</a>{/if}
   {:else if resolved.kind === "markdown" && expansion.expandable}
     <article class="file-preview-document">
       <div class="file-preview-document-header">
@@ -244,9 +227,9 @@
   {:else if resolved.kind === "markdown"}
     {@render openLink(resolved.previewHref ?? resolved.href)}
   {:else if linked}
-    <a class="file-preview-artifact-link" href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
+    <a href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
   {:else if resolved.kind === "download"}
-    <a class="file-preview-link" href={resolved.href} download="">Download {resolved.label}</a>
+    <a href={resolved.href} download="">Download {resolved.label}</a>
   {:else}
     {@render openLink(resolved.href)}
   {/if}

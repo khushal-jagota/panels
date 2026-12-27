@@ -1,5 +1,6 @@
 import { readFileSync, writeSync } from 'node:fs';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
+import { refusal_words } from '../../installation/refusal_words.ts';
 import type { ReleaseExecution } from '../release/contracts.ts';
 import { install_mac_executor, parse_mac_join_request } from './join.ts';
 
@@ -48,6 +49,6 @@ try {
   process.off('SIGTERM', terminate);
 }
 if (failure !== undefined) {
-  writeSync(2, `Join refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
+  writeSync(2, `Join refused: ${refusal_words(failure)}\n`);
   process.exitCode = interrupted === 'SIGINT' ? 130 : interrupted === 'SIGTERM' ? 143 : 1;
 } else process.stdout.write('Machine joined. The server accepted its credential and lease.\n');

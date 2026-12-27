@@ -19,6 +19,7 @@ import type {
   SourceRunDetail,
 } from './contracts.ts';
 import { encode_record } from './records.ts';
+import { script_command, state_before_run } from '../command_approvals/data.ts';
 import * as data from './data.ts';
 import { record_failure } from './notices.ts';
 import * as retention from './retention.ts';
@@ -106,6 +107,14 @@ export function request_run(
     now,
   });
 }
+/** Null for a scheduled run. */
+export function run_requester(sql: ReadSql, run_id: string): Principal | null {
+  const { requested_by } = sql.get<{ requested_by: string | null }>(
+    'SELECT requested_by FROM measure_source_runs WHERE id=?',
+    [run_id],
+  )!;
+  return requested_by && JSON.parse(requested_by);
+}
 export function admit_scheduled_run(
   sql: TransactionSql,
   id: string,
@@ -171,17 +180,10 @@ export function claim_run(
       return null;
     }
   } else {
-    const { requested_by } = sql.get<{ requested_by: string | null }>(
-      'SELECT requested_by FROM measure_source_runs WHERE id=?',
-      [id],
-    )!;
+    const requester = run_requester(sql, id);
     if (
-      !requested_by ||
-      !isAbove(
-        sql,
-        JSON.parse(requested_by),
-        owned(data.read_source(sql, run.source_id).responsible),
-      )
+      !requester ||
+      !isAbove(sql, requester, owned(data.read_source(sql, run.source_id).responsible))
     ) {
       fail(sql, run, failure('interrupted'), { now, status: 'interrupted', notify: false });
       return null;
@@ -195,6 +197,21 @@ export function claim_run(
     return null;
   if (!current_definition(sql, run)) {
     fail(sql, run, failure('stale_definition'), { now });
+    return null;
+  }
+  const source = data.read_source(sql, run.source_id);
+  const state = state_before_run(
+    sql,
+    [{ kind: 'chart_script', owner_id: source.id }],
+    script_command(source.name, selected_script(source).text),
+    now,
+  );
+  if (state !== 'allowed') {
+    const response_body =
+      state === 'waiting'
+        ? 'The User must allow this script first. The card waits in the chat of its agent. Run it again after the answer.'
+        : 'The User did not allow this script. Ask the User what to change. A changed script asks again.';
+    fail(sql, run, failure('needs_user', { response_body }), { now });
     return null;
   }
   sql.run("UPDATE measure_source_runs SET status='running',started_at=? WHERE id=?", [now, id]);
@@ -230,6 +247,11 @@ export function complete_run(
       else if (e instanceof TypeError || e instanceof RangeError) f = failure('invalid_output');
       else throw e;
     }
+  }
+  if (f?.code === 'paused') {
+    // It only read until here. A daily run keeps its place, so it collects on the same day after the pause.
+    sql.run("UPDATE measure_source_runs SET status='pending',started_at=NULL WHERE id=?", [id]);
+    return data.read_run_detail(sql, id);
   }
   if (f !== null)
     fail(sql, run, f, { now, status: f.code === 'interrupted' ? 'interrupted' : 'failed' });

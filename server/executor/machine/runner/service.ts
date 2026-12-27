@@ -236,7 +236,7 @@ export class MachineCommandService implements MachineCommandServiceContract {
             );
     } catch (error) {
       cause = error;
-      result = error_outcome(record.command, error);
+      result = error_outcome(record.command, error, this.dependencies.secrets?.());
     }
     const child_id = record.command.child.child_id;
     if (

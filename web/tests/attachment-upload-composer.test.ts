@@ -52,7 +52,7 @@ describe("video attachment send intent", () => {
     const other = { ...video(), id: 2, fileKey: "other" };
     const first = entry(attachment); const second = entry(other, "second", 2);
     await ledger.add(first); await ledger.add(second);
-    expect(queuedMessageLabel(ledger.find(first.messageId)!.content)).toBe("captured words · recording.mp4");
+    expect(queuedMessageLabel(ledger.find(first.messageId)!.content)).toBe("captured words, recording.mp4");
     attachment.uploadId = "ready-token"; attachment.phase = "validating";
     await ledger.pump(); expect(ids()).toEqual([]);
     // Later edits are another draft and cannot change the queued snapshot.
@@ -82,7 +82,7 @@ describe("video attachment send intent", () => {
     let attempts = 0;
     const adapter: AttachmentUploadAdapter = {
       reserve: vi.fn(async () => status(`upload-${++attempts}`)),
-      transfer: vi.fn(async (_id, _file, _signal, progress) => {progress(100); if (attempts === 1) return transfer.promise; return status("upload-2");}),
+      transfer: vi.fn(async (_id, _file, _signal, progress) => {progress(100); if (attempts === 1) return transfer.promise; return {...status("upload-2"), notice: "ffmpeg is missing"};}),
       status: vi.fn(async () => status()), copy: vi.fn(), cancel: vi.fn(async () => undefined)
     };
     const ledger = new SentMessageLedger("retry", null, adapter);
@@ -103,6 +103,7 @@ describe("video attachment send intent", () => {
       await vi.waitFor(() => expect(sent).toEqual(["first"]));
       // The whole file went again under a new reservation, and the dropped one was let go.
       expect(adapter.transfer).toHaveBeenCalledTimes(2);
+      expect(attachment.notice).toBe("ffmpeg is missing");
       expect(adapter.cancel).toHaveBeenCalledWith("upload-1");
     } finally { vi.useRealTimers(); }
   });
@@ -217,7 +218,7 @@ describe("video attachment send intent", () => {
 });
 // Generic tokens must survive the same ready-reference reload boundary as video did.
 it("accepts arbitrary and empty files under one cap, and restores ready refs without file bytes", async () => {
-  const transfers = new AttachmentTransfers({ reserve: vi.fn(), transfer: vi.fn(), status: vi.fn(async () => ({ ...status("binary-token"), filename: "archive.bin", byte_count: 24 * 1024 * 1024, received_bytes: 24 * 1024 * 1024, media_type: "application/octet-stream" })), copy: vi.fn(), cancel: vi.fn() }, () => {});
+  const transfers = new AttachmentTransfers({ reserve: vi.fn(), transfer: vi.fn(), status: vi.fn(async () => ({ ...status("binary-token"), filename: "archive.bin", notice: "ffmpeg is missing", byte_count: 24 * 1024 * 1024, received_bytes: 24 * 1024 * 1024, media_type: "application/octet-stream" })), copy: vi.fn(), cancel: vi.fn() }, () => {});
   const empty = transfers.create({ name: "empty.unknown", size: 0, type: "" } as File, 1, destination);
   expect(empty.byteCount).toBe(0);
   const selected = transfers.create({ name: "archive.bin", size: 24 * 1024 * 1024, type: "application/octet-stream" } as File, 2, destination);
@@ -228,7 +229,7 @@ it("accepts arbitrary and empty files under one cap, and restores ready refs wit
   const [restored] = restoredPendingUploads(pieces, destination);
   expect(restored.phase).toBe("validating"); expect(restored.file).toBeUndefined();
   await transfers.validate(restored);
-  expect(restored.fileName).toBe("archive.bin"); expect(restored.byteCount).toBe(24 * 1024 * 1024);
+  expect(restored.notice).toBe("ffmpeg is missing"); expect(restored.fileName).toBe("archive.bin"); expect(restored.byteCount).toBe(24 * 1024 * 1024);
   expect(pendingUploadsAsPieces([restored])).toEqual(pieces);
 });
 
@@ -332,7 +333,18 @@ it("restores File bytes after screen replacement and resumes only proven refused
   rememberDraftUploads("update-test", [attachment, reserved]);
   await flushFiles();
   original.dispose();
+  // Earlier versions left bytes with no draft. Keep a waiting send with the same name.
+  const { put, read, nameOf } = await import("../src/lib/outbox/storage");
+  vi.stubGlobal("location", { protocol: "panels:" });
+  Object.assign(window, { localStorage: { length: 0 } });
+  const queued = { ...attachment, fileKey: "queued" };
+  await put(nameOf("file", "orphan"), { attachment: { ...attachment, fileKey: "orphan" } });
+  await put(nameOf("file", "queued"), { attachment: queued });
+  await saveSentMessages("owner:ticket:queued", [entry(queued)]);
   await restoreFiles([]);
+  await vi.waitFor(async () => expect(await read(nameOf("file", "orphan"))).toBeUndefined());
+  expect(await read(nameOf("file", "queued"))).toBeDefined();
+
   const attachments = recallDraftUploads("update-test");
   expect(await attachments[0]!.file!.text()).toBe("preserved-file-bytes");
   const owner = new AttachmentTransfers(adapter, () => undefined);
@@ -343,11 +355,21 @@ it("restores File bytes after screen replacement and resumes only proven refused
   expect(adapter.reserve).toHaveBeenCalledOnce();
   expect(adapter.transfer).toHaveBeenCalledOnce();
   expect(attachments[1]!.phase).toBe("interrupted");
+  // A ready upload still needs its bytes until the answer goes through.
+  const { finishUserInputDraft } = await import("../src/lib/conversation/userInput");
+  const answerKey = nameOf("file", attachment.fileKey!);
+  expect(await read(answerKey)).toBeDefined();
+  finishUserInputDraft("c", { requestId: "r", questions: [] },
+    { q: { answers: [], attachments: pendingUploadsAsPieces([attachments[0]!]) } }, "owner:chief");
+  await flushFiles();
+  expect(await read(answerKey)).toBeUndefined();
+  expect(await read(nameOf("file", reserved.fileKey!))).toBeDefined();
   await restoreFiles([{id:"refused-put", input:"/api/conversation/attachment-uploads/reserved-before-update/bytes", method:"PUT", body:null}]);
   await vi.waitFor(() => expect(attachments[1]!.phase).toBe("ready"));
   expect(adapter.reserve).toHaveBeenCalledOnce();
   expect(adapter.transfer).toHaveBeenLastCalledWith("reserved-before-update", expect.any(File), expect.any(AbortSignal), expect.any(Function));
   owner.dispose();
+  vi.unstubAllGlobals();
 });
 
 // An update replaces the page, so a file whose only bytes are here must be saved first. A saved

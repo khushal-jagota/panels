@@ -2,21 +2,16 @@ import SwiftUI
 
 private typealias Palette = PanelsTheme.Web
 
-private extension PanelsTheme.Web {
+enum ShareStyle {
     static let tile = Color(dark: 0x222222, light: Paper.well)
     static let iconFill = Color(dark: 0x262626, light: Paper.control)
-    static let ringTrack = Color(hex: 0x4a4a4a)
-    static let ringHead = Color(hex: 0xd9d9d9)
-    static let scrimError = Color(hex: 0xf0c9c6)
 }
 
+/// This view reads nothing that changes. Each part below observes only what it shows, so a
+/// letter in the note updates nothing outside the note.
 struct ShareSheetView: View {
-    @Bindable var model: ShareModel
+    let model: ShareModel
     let cancel: () -> Void
-    @FocusState private var noteFocused: Bool
-    @State private var reasonOpen = false
-    @ScaledMetric(relativeTo: .body) private var signSize: CGFloat = 16
-    private var undelivered: Undelivered? { if case .failed(let value) = model.phase { value } else { nil } }
 
     var body: some View {
         NavigationStack {
@@ -54,140 +49,35 @@ struct ShareSheetView: View {
     private var sheet: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if !model.items.isEmpty { shared.padding(.bottom, 20) }
+                ShareItemsView(model: model)
                 Text("Send to").font(.system(size: 13)).foregroundStyle(Palette.tertiary)
                     .padding(.horizontal, 4).padding(.bottom, 6)
-                destinations
-                if let note = model.managersNote {
-                    Text(note).font(.system(size: 13)).foregroundStyle(Palette.tertiary)
-                        .padding(.horizontal, 4).padding(.top, 8)
-                }
+                ShareRecipients(model: model)
             }
             .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+        .safeAreaInset(edge: .bottom, spacing: 0) { ShareDock(model: model) }
     }
+}
 
-    // MARK: Shared items
+private extension ShareModel {
+    var undelivered: Undelivered? { if case .failed(let value) = phase { value } else { nil } }
+}
 
-    private var shared: some View {
-        let media = model.items.filter(\.isMedia)
-        return VStack(alignment: .leading, spacing: 8) {
-            if media.count == 1 { single(media[0]) }
-            else if media.count > 1 {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                    ForEach(media) { tile($0) }
-                }
-            }
-            ForEach(media.filter { $0.error != nil }) { item in
-                Text(left(item)).font(.system(size: 13)).foregroundStyle(Palette.error).padding(.horizontal, 2)
-            }
-            ForEach(model.items.filter { !$0.isMedia }) { card($0) }
+private struct ShareRecipients: View {
+    let model: ShareModel
+    @State private var reasonOpen = false
+    @ScaledMetric(relativeTo: .body) private var signSize: CGFloat = 16
+
+    var body: some View {
+        destinations
+        if let note = model.managersNote {
+            Text(note).font(.system(size: 13)).foregroundStyle(Palette.tertiary)
+                .padding(.horizontal, 4).padding(.top, 8)
         }
     }
-
-    private func left(_ item: ShareItem) -> String {
-        let thing = item.kind == .video ? "This video" : "This photo"
-        return thing + (item.tooLarge ? " is too large to include." : " could not be included.") + " The rest will send."
-    }
-
-    private func single(_ item: ShareItem) -> some View {
-        Group {
-            if let preview = item.preview {
-                Image(decorative: preview, scale: 1).resizable().scaledToFit()
-                    .overlay(alignment: .bottomLeading) { badge(item) }
-                    .overlay { state(item, icon: 22) }
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .frame(maxWidth: .infinity, maxHeight: 176, alignment: .leading)
-            } else {
-                Palette.tile.frame(width: 132, height: 176)
-                    .overlay { state(item, icon: 22) }
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel(item.kind == .video ? "Video" : "Photo")
-    }
-
-    private func tile(_ item: ShareItem) -> some View {
-        Palette.tile.aspectRatio(1, contentMode: .fit)
-            .overlay { if let preview = item.preview { Image(decorative: preview, scale: 1).resizable().scaledToFill() } }
-            .overlay(alignment: .bottomLeading) { badge(item) }
-            .overlay { state(item, icon: 22) }
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .accessibilityElement()
-            .accessibilityLabel(item.kind == .video ? "Video" : "Photo")
-    }
-
-    @ViewBuilder private func badge(_ item: ShareItem) -> some View {
-        if item.kind == .video, let duration = item.duration {
-            HStack(spacing: 4) {
-                Image(systemName: "play.fill").font(.system(size: 9))
-                Text(Self.length(duration))
-            }
-            .font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
-            .padding(6)
-        }
-    }
-
-    @ViewBuilder private func state(_ item: ShareItem, icon: CGFloat) -> some View {
-        if item.preparing {
-            Color.black.opacity(0.45).overlay { ShareRing(track: Palette.ringTrack, head: Palette.ringHead) }
-        } else if item.error != nil {
-            Color.black.opacity(0.55).overlay {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: icon)).foregroundStyle(Palette.scrimError)
-            }
-        }
-    }
-
-    private static func length(_ seconds: Double) -> String {
-        let whole = Int(seconds.rounded())
-        return "\(whole / 60):" + String(format: "%02d", whole % 60)
-    }
-
-    @ViewBuilder private func card(_ item: ShareItem) -> some View {
-        switch item.kind {
-        case .text where item.error == nil:
-            Text(InlineMarkdown.label(item.text ?? "")).font(.system(size: 15)).foregroundStyle(Palette.text).lineLimit(6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14).padding(.vertical, 12)
-                .panelsCard(Palette.surface2, radius: 12)
-        case .link where item.error == nil:
-            let host = Self.host(item.text)
-            row(title: item.title.map(InlineMarkdown.label) ?? host, detail: item.title == nil ? nil : host, failed: false) {
-                if let icon = item.icon { Image(decorative: icon, scale: 1).resizable().scaledToFit().frame(width: 28, height: 28) }
-                else { Text(host.prefix(1).uppercased()).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.tertiary) }
-            }
-        default:
-            let failure = item.error == nil ? nil : item.tooLarge ? "Too large to include" : "Could not be included"
-            row(title: item.name.isEmpty ? "File" : item.name, detail: failure ?? item.detail, failed: failure != nil) {
-                Image(systemName: "doc").font(.system(size: 20)).foregroundStyle(Palette.tertiary)
-            }
-        }
-    }
-
-    private func row(title: String, detail: String?, failed: Bool, @ViewBuilder icon: () -> some View) -> some View {
-        HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 8).fill(Palette.iconFill).frame(width: 44, height: 44).overlay { icon() }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.strong).lineLimit(1)
-                if let detail { Text(detail).font(.system(size: 13)).foregroundStyle(failed ? Palette.error : Palette.tertiary).lineLimit(1) }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(10).frame(minHeight: 64)
-        .panelsCard(Palette.surface2, radius: 12)
-    }
-
-    private static func host(_ link: String?) -> String {
-        let host = link.flatMap(URL.init(string:))?.host() ?? link ?? ""
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    }
-
-    // MARK: Destinations
 
     private var destinations: some View {
         VStack(spacing: 0) {
@@ -203,7 +93,7 @@ struct ShareSheetView: View {
 
     private func destination(_ title: String, _ value: ShareModel.Destination) -> some View {
         let selected = model.destination == value
-        let failed = selected ? undelivered : nil
+        let failed = selected ? model.undelivered : nil
         return Button {
             guard !selected else { if failed != nil { reasonOpen = true }; return }
             model.destination = value
@@ -228,7 +118,7 @@ struct ShareSheetView: View {
         return Button { reasonOpen = true } label: {
             Image(systemName: sign.icon).font(.system(size: signSize, weight: .medium))
                 .foregroundStyle(sign.failure ? Palette.errorText : Palette.secondary)
-                .frame(width: side, height: side).background(Palette.iconFill, in: Circle())
+                .frame(width: side, height: side).background(ShareStyle.iconFill, in: Circle())
                 .contentShape(Rectangle().inset(by: min(0, (side - 44) / 2)))
         }
         .buttonStyle(.plain)
@@ -242,32 +132,42 @@ struct ShareSheetView: View {
                 .presentationCompactAdaptation(.popover)
         }
     }
+}
 
-    // MARK: Dock
+private struct ShareDock: View {
+    let model: ShareModel
+    @State private var focus = ShareNoteFocus()
 
-    private var dock: some View {
+    var body: some View {
         VStack(spacing: 10) {
-            note
-            sendButton
+            ShareNote(model: model, focus: focus)
+            ShareSendButton(model: model, focus: focus)
         }
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
         .background(Palette.surface)
         .overlay(alignment: .top) { Palette.border.frame(height: 1) }
-        .onChange(of: undelivered) { _, failure in
-            if failure?.unconfirmed == false { UINotificationFeedbackGenerator().notificationOccurred(.error) }
-        }
     }
+}
 
-    private var note: some View {
-        TextField("", text: $model.message, prompt: Text("Add a note…").foregroundStyle(Palette.tertiary), axis: .vertical)
-            .lineLimit(1...5).font(.system(size: 15)).foregroundStyle(Palette.strong)
-            .focused($noteFocused)
+private struct ShareNote: View {
+    let model: ShareModel
+    let focus: ShareNoteFocus
+    @State private var height = ShareNoteTextView.oneLine
+    @State private var focused = false
+
+    var body: some View {
+        ShareNoteEditor(model: model, focus: focus, busy: model.isBusy, height: $height, focused: $focused)
+            .frame(height: height)
             .padding(12)
             .frame(minHeight: 44)
             .background(Palette.composer, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(noteFocused ? Palette.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
-            .disabled(model.isBusy)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused ? Palette.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
     }
+}
+
+private struct ShareSendButton: View {
+    let model: ShareModel
+    let focus: ShareNoteFocus
 
     private var sendTitle: String {
         switch model.phase {
@@ -283,9 +183,9 @@ struct ShareSheetView: View {
         }
     }
 
-    private var sendButton: some View {
+    var body: some View {
         Button {
-            noteFocused = false
+            focus.end()
             Task { await model.send() }
         } label: {
             HStack(spacing: 10) {
@@ -300,6 +200,9 @@ struct ShareSheetView: View {
         .buttonStyle(PressStyle())
         .disabled(!model.canSend)
         .accessibilityIdentifier("share.send")
+        .onChange(of: model.undelivered) { _, failure in
+            if failure?.unconfirmed == false { UINotificationFeedbackGenerator().notificationOccurred(.error) }
+        }
     }
 }
 

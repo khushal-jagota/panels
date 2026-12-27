@@ -9,6 +9,7 @@
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { isDesktopWindow } from "../lib/stage/frame.svelte";
   import LinkHolderPreview from "./linkPreview/LinkHolderPreview.svelte";
+  import { claimsCards } from "../lib/review/claimsCards";
   import LinkPreviewRow from "./linkPreview/LinkPreviewRow.svelte";
 
   const navigation = navigationApplication();
@@ -23,7 +24,7 @@
       words: wordsOf(link),
       openPage: { path: new URL(link.anchor.ownerDocument.URL).pathname, title: link.anchor.ownerDocument.title },
       ticketTitle: (id) => workspace?.rawTicketsById.get(id)?.value.title ?? null,
-      reviewCount: workspace?.globalCounts?.review ?? null
+      reviewCount: workspace?.globalCounts ? workspace.globalCounts.review + $claimsCards : null
     });
   }
   function wordsOf(link: HoveredLink): string {
@@ -78,10 +79,10 @@
     if (!shown) return null;
     const { preview } = shown;
     if (preview.kind === "holder") {
-      return facts?.gone && holder ? goneRow(holder.words, preview.holder.kind === "manager" ? "Manager" : "Worker") : null;
+      return facts?.gone && holder ? goneRow(holder.words, preview.holder.kind === "manager" ? "Manager" : "task") : null;
     }
     // A missing picture keeps the frame that it opened with, or the preview jumps.
-    if (facts?.gone) return { ...goneRow(preview.name, preview.row.object === "app" ? "Worker" : "file"), picture: preview.row.picture };
+    if (facts?.gone) return { ...goneRow(preview.name, preview.row.object === "app" ? "task" : "file"), picture: preview.row.picture };
     const title = preview.row.title ?? facts?.title ?? (facts ? preview.name : knownTitle(preview.read) ?? null);
     return { ...preview.row, title };
   });

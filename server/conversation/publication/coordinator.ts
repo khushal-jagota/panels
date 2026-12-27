@@ -1,6 +1,6 @@
 import { activity_holds_work, conversation_activity } from '../activity.ts';
 import { randomUUID } from 'node:crypto';
-import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import type { Database, TransactionSql } from '../../core/database/contracts.ts';
 import type { CurrentAuthority } from '../../shared/navigation.ts';
 import {
   SignalUnavailable,
@@ -22,40 +22,13 @@ import type {
 import type { SaveAttempt } from '../runtime/contracts.ts';
 import { save_attempt } from '../runtime/save_attempt.ts';
 import type { RuntimeMutation } from '../runtime/contracts.ts';
+import { NO_SIGN_IN_ROWS, connection_waits, sign_in_rows } from '../../connections/waiting.ts';
+import type { ConnectionWait, SignInRows } from '../../connections/waiting.ts';
+import { connection_attention } from './attention.ts';
 import { readAllDurableFacts } from './durable.ts';
 import { read_durable_facts } from './reader.ts';
 import * as persistence from './persistence.ts';
 import { open_questions, type PendingTurn } from './questions.ts';
-
-export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): Set<string> {
-  if (
-    ids.size === 0 ||
-    sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential_requests'") ===
-      undefined
-  )
-    return new Set();
-  return new Set(
-    sql
-      .all<{ conversation_id: string }>(
-        // One parameter: server start names every conversation, past SQLite's parameter limit.
-        'SELECT DISTINCT conversation_id FROM credential_requests ' +
-          'WHERE conversation_id IN (SELECT value FROM json_each(?)) ' +
-          "AND json_extract(body,'$.state')='pending'",
-        [JSON.stringify([...ids])],
-      )
-      .map((row) => row.conversation_id),
-  );
-}
-
-export function conversation_awaiting_answer(
-  sql: ReadSql,
-  conversation_id: string,
-  open_ask: boolean,
-): boolean {
-  return (
-    open_ask || pendingCredentialConversations(sql, new Set([conversation_id])).has(conversation_id)
-  );
-}
 
 const identity = () => randomUUID().replaceAll('-', '');
 
@@ -76,6 +49,7 @@ type PublishedAttention = (
   tx: TransactionSql,
   conversation_id: string,
   attention: ConversationAttention,
+  previous: ConversationAttention | undefined,
 ) => void;
 
 export class SignalPublicationCoordinator implements SignalPublicationSource {
@@ -147,11 +121,12 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
   private attention(
     tx: TransactionSql,
     id: string,
-    batch?: { durable: SignalDurableFacts; pending_keys: ReadonlySet<string> },
+    sign_ins: SignInRows,
+    batch?: { durable: SignalDurableFacts; waits: ReadonlyMap<string, ConnectionWait> },
   ): ConversationAttention | null {
     const durable = batch?.durable ?? read_durable_facts(tx, id);
     if (!durable) return null;
-    const pending_keys = batch?.pending_keys ?? pendingCredentialConversations(tx, new Set([id]));
+    const waits = batch?.waits ?? connection_waits(tx, [id]);
     if (!this.turn) throw new Error('Signal runtime is not bound');
     const turn = this.turn(id);
     const questions = open_questions(tx, id, turn);
@@ -169,10 +144,39 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         working: activity_holds_work(activity),
         message_for_owner: durable.message_for_owner,
       },
-      awaiting_answer: open_ask || pending_keys.has(id),
+      ...connection_attention(waits.get(id), sign_ins.rows.get(id), open_ask),
       open_questions: questions,
       last_turn_failed: durable.last_turn_failed,
+      unread_urgent_message: durable.unread_urgent_message,
     };
+  }
+
+  private sign_in_rows(tx: TransactionSql): SignInRows {
+    return sign_in_rows(tx, (id) => open_questions(tx, id, this.turn?.(id) ?? null).length > 0);
+  }
+
+  /**
+   * A change in one conversation can move the row of a sign-in to another one, where nothing
+   * changed. That one is published again too.
+   */
+  private publish_moved_sign_ins(tx: TransactionSql): SignInRows {
+    const changed = tx
+      .all<{ conversation_id: string }>('SELECT conversation_id FROM signal_publication_dirty')
+      .map(({ conversation_id }) => conversation_id);
+    const waited = [...persistence.published_attention(tx, changed).values()].some(
+      ({ waiting_sign_ins }) => waiting_sign_ins.length > 0,
+    );
+    if (
+      !waited &&
+      ![...connection_waits(tx, changed).values()].some(({ sign_ins }) => sign_ins.length > 0)
+    )
+      return NO_SIGN_IN_ROWS;
+    const sign_ins = this.sign_in_rows(tx);
+    for (const [id, { review_ask }] of persistence.published_attention(tx, sign_ins.waiting)) {
+      const had = review_ask?.kind === 'sign_in' ? review_ask.card_id : undefined;
+      if (had !== sign_ins.rows.get(id)) persistence.mark_changed(tx, id);
+    }
+    return sign_ins;
   }
 
   initialize(): void {
@@ -190,12 +194,13 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         tx.run('DELETE FROM signal_publication_dirty');
         tx.run('DELETE FROM signal_publication_associations');
         const facts = readAllDurableFacts(tx);
-        const pending_keys = pendingCredentialConversations(
+        const waits = connection_waits(
           tx,
-          new Set(facts.map((row) => row.conversation_id)),
+          facts.map((row) => row.conversation_id),
         );
+        const sign_ins = this.sign_in_rows(tx);
         for (const { conversation_id, durable } of facts) {
-          const attention = this.attention(tx, conversation_id, { durable, pending_keys })!;
+          const attention = this.attention(tx, conversation_id, sign_ins, { durable, waits })!;
           const value = new ConversationSignalPublicationV1({
             conversation_id,
             runtime_epoch: epoch,
@@ -238,6 +243,7 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
     if (base.runtime_epoch !== this.epoch) throw new SignalUnavailable('obsolete producer epoch');
     const replacements: ConversationSignalPublicationV1[] = [];
     const deletions: SignalDeletion[] = [];
+    const sign_ins = this.publish_moved_sign_ins(tx);
     for (const row of tx.all<{ conversation_id: string }>(
       'SELECT conversation_id FROM signal_publication_dirty ORDER BY conversation_id',
     )) {
@@ -246,7 +252,10 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         'SELECT revision,value FROM signal_publication_values WHERE conversation_id=?',
         [id],
       );
-      const attention = this.attention(tx, id);
+      const before = previous?.value
+        ? (JSON.parse(previous.value) as ConversationSignalPublicationV1).attention
+        : undefined;
+      const attention = this.attention(tx, id, sign_ins);
       let body: string | null;
       let revision: number;
       if (attention === null) {
@@ -259,14 +268,7 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         });
         body = null;
       } else {
-        if (
-          previous?.value !== undefined &&
-          previous.value !== null &&
-          persistence.encode(
-            (JSON.parse(previous.value) as ConversationSignalPublicationV1).attention,
-          ) === persistence.encode(attention)
-        )
-          continue;
+        if (before && persistence.encode(before) === persistence.encode(attention)) continue;
         revision = previous ? previous.revision + 1 : 0;
         const value = new ConversationSignalPublicationV1({
           conversation_id: id,
@@ -282,7 +284,7 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         ON CONFLICT(conversation_id) DO UPDATE SET revision=excluded.revision,value=excluded.value`,
         [id, revision, body],
       );
-      if (attention !== null) sync(() => this.published(tx, id, attention));
+      if (attention !== null) sync(() => this.published(tx, id, attention, before));
     }
     const associations = persistence.associations(tx);
     const cursor = { ...base, sequence: base.sequence + 1 };

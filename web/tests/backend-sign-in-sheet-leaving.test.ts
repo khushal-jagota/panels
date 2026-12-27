@@ -4,6 +4,7 @@
  * The ports or the server's answers are fakes, so no agent signs in or out.
  */
 
+import { readiness } from "./support/backendReadiness";
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 
@@ -29,6 +30,7 @@ it("removing the sheet during a switch leaves the next machine signed in", async
     started_at: "2026-12-22T00:00:00+00:00", deadline_at: "2026-12-22T00:15:00+00:00", detail: null, account_label: null
   });
   const ports: SheetPorts = {
+    accountId: undefined,
     machine: id => ({
       start: async () => { calls.push(`start ${id}`); return { sign_in: signIn(id) }; },
       read: async () => ({ sign_in: calls.includes(`start ${id}`) ? signIn(id) : null }),
@@ -69,7 +71,7 @@ it("a page that goes away cancels its sign-in, but not one that can come back or
     if (init.method === "POST") running = { session_id: "s1", state: "pending", verification_url: "https://auth.example.test/device", user_code: "ABCD-1234" };
     return Response.json({ sign_in: running });
   });
-  const sheet = mount(BackendSignInSheet, { target: document.body, props: { ports: createSheetPorts(async () => {}) } });
+  const sheet = mount(BackendSignInSheet, { target: document.body, props: { ports: createSheetPorts(async () => {}, undefined) } });
   flushSync();
   sheet.open({ key: "claude", label: "Claude Code" }, "sign_in", [choice("vps", "VPS 1")]);
   flushSync();
@@ -107,10 +109,10 @@ it("a closed sheet starts no sign-in after the install, and a lost answer starts
     const { pathname } = new URL(String(input instanceof Request ? input.url : input), "http://home.test");
     asked.push(`${init?.method ?? "GET"} ${pathname}`);
     if (pathname.endsWith("/install")) return new Promise<Response>(resolve => { answer = resolve; });
-    return json({ backends: [{ backend_key: "claude", installed: false, can_sign_in: true, can_install: true, available_models: [], diagnoses: [] }] });
+    return json({ backends: [{ backend_key: "claude", installed: false, can_sign_in: true, can_install: true, readiness: readiness("unknown", "Unavailable."), available_models: [], diagnoses: [] }] });
   });
   const missing = { ...choice("vps", "VPS 1"), snapshot: { backend_key: "claude", installed: false, can_install: true, can_sign_in: true } as BackendSnapshot };
-  const sheet = mount(BackendSignInSheet, { target: document.body, props: { ports: createSheetPorts(async id => { asked.push(`read again ${id}`); }) } });
+  const sheet = mount(BackendSignInSheet, { target: document.body, props: { ports: createSheetPorts(async id => { asked.push(`read again ${id}`); }, undefined) } });
   flushSync();
   sheet.open({ key: "claude", label: "Claude Code" }, "sign_in", [missing]);
   flushSync();

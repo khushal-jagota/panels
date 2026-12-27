@@ -16,6 +16,7 @@ import type { OwnedProcess } from '../../lifecycle/owned_processes.ts';
 import { authentication_state } from '../acp/authentication.ts';
 import { AcpClient } from '../acp/client.ts';
 import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from '../acp/configuration.ts';
+import type { ExecutorDriver } from '../core/executor.ts';
 import { driver_environment } from '../core/environment.ts';
 import type { DriverManifest } from '../core/manifest.ts';
 import {
@@ -39,6 +40,7 @@ export interface SignInEngineBounds {
   readonly session_seconds: number;
   readonly exchange_seconds: number;
   readonly sign_out_seconds: number;
+  readonly saved_login_tries: number;
   readonly status_poll_seconds: number;
 }
 export const SIGN_IN_ENGINE_BOUNDS: SignInEngineBounds = {
@@ -46,6 +48,8 @@ export const SIGN_IN_ENGINE_BOUNDS: SignInEngineBounds = {
   session_seconds: 15 * 60,
   exchange_seconds: 60,
   sign_out_seconds: 60,
+  // OpenCode 2.0 misses the login in four of five runs. `sign_out_seconds` still ends all tries.
+  saved_login_tries: 20,
   status_poll_seconds: 10,
 };
 export interface SignInReading {
@@ -53,6 +57,8 @@ export interface SignInReading {
   readonly account_label: string | null;
 }
 export interface SignInEngineHost {
+  readonly sign_in_environment?: ExecutorDriver['sign_in_environment'];
+  readonly saved_logins?: ExecutorDriver['saved_logins'];
   readonly label: string;
   readonly manifest: Pick<DriverManifest, 'home' | 'sign_in' | 'sign_out'>;
   readonly environment: Readonly<Record<string, string | undefined>>;
@@ -60,12 +66,16 @@ export interface SignInEngineHost {
   executable(): string;
   executable_stamp?(): string;
   readonly child_processes: OwnedChildProcesses;
+  /** Gets all that the sign-in command printed, if it failed by itself. */
+  command_failed?(output: string): void;
   read_login(signal: AbortSignal): Promise<SignInReading>;
+  before_sign_out?(): Promise<void>;
   readonly platform?: NodeJS.Platform;
   now?(): Date;
   readonly bounds?: Partial<SignInEngineBounds>;
 }
 
+const LAST_OUTPUT_MS = 1000;
 const OUTPUT_LIMIT_CHARACTERS = 64 * 1024;
 const PASTE_LIMIT_CHARACTERS = 16_384;
 /** A hidden terminal this wide keeps a long link on one line. */
@@ -121,7 +131,7 @@ export interface Offer {
  */
 export class OutputReader {
   private readonly recipe: Pick<CommandSignInRecipe, 'link' | 'code' | 'answers'>;
-  private text = '';
+  text = '';
   private held = '';
   private answered_until = 0;
   private next_answer = 0;
@@ -222,6 +232,8 @@ export function read_paste(text: string, paste: SignInPaste, state: string | nul
 interface Run {
   readonly owned: OwnedProcess;
   readonly exit_code: Promise<number | null>;
+  /** The last output can come after the exit. */
+  readonly output_ended: Promise<unknown>;
   send(line: string): Promise<void>;
   stop(options?: StopOptions): Promise<void>;
 }
@@ -276,8 +288,14 @@ async function start_run(
     stream.on('data', (chunk: Buffer) => on_output(decoder.write(chunk)));
   }
   const ending = terminal ? '\r' : '\n';
+  const output_ended = Promise.all(
+    [owned.child.stdout, owned.child.stderr].map(
+      (stream) => new Promise<void>((resolve_end) => stream.once('close', () => resolve_end())),
+    ),
+  );
   return {
     owned,
+    output_ended,
     exit_code: owned.exited.then(() => owned.child.exitCode),
     send: (line) =>
       new Promise<void>((resolve_send, reject) =>
@@ -308,14 +326,26 @@ class Answering {
       this.sending = this.sending.then(() => run.send(line)).catch(() => {});
   }
 }
+class SignInEnvironmentRefused extends SignInUnavailable {}
+class SignOutCommandFailed extends Error {}
+/** The saved logins themselves show it, so no older card can say otherwise. */
+class SavedLoginStays extends SignInUnavailable {}
+
 /** The environment a sign-in or sign-out runs with: no Panels settings, keys or tokens. */
 function run_environment(
   host: SignInEngineHost,
   extra: Readonly<Record<string, string>> = {},
 ): Record<string, string> {
+  let overrides;
+  try {
+    overrides = host.sign_in_environment?.(host.environment);
+  } catch (error) {
+    throw new SignInEnvironmentRefused(reason(error));
+  }
   return {
     ...driver_environment(host.environment, host.manifest.home, ['LANG', 'LC_ALL', 'TMPDIR']),
     ...extra,
+    ...Object.fromEntries(overrides ?? []),
   };
 }
 function expand_arguments(argv: readonly string[], home: string | null): string[] {
@@ -437,11 +467,15 @@ export class SignInEngine implements DriverSignInController {
   }
   private lock: Promise<void> = Promise.resolve();
   readonly sign_out?: () => Promise<void>;
+  readonly sign_out_for_removal?: () => Promise<'confirmed' | 'unconfirmed'>;
 
   constructor(host: SignInEngineHost) {
     this.host = host;
     this.bounds = { ...SIGN_IN_ENGINE_BOUNDS, ...host.bounds };
-    if (host.manifest.sign_out !== undefined) this.sign_out = () => this.sign_out_now();
+    if (host.manifest.sign_out !== undefined) {
+      this.sign_out = () => this.sign_out_now();
+      this.sign_out_for_removal = () => this.sign_out_and_confirm();
+    }
   }
   read(): SignInSession | null {
     return this.session === null ? null : this.view(this.session);
@@ -680,7 +714,14 @@ export class SignInEngine implements DriverSignInController {
       offer,
       state_token,
       hand,
-      finished: run.exit_code.then((code) => (handed ? new Promise<never>(() => {}) : code === 0)),
+      finished: run.exit_code.then(async (code) => {
+        if (handed) return await new Promise<never>(() => {});
+        if (code !== 0 && this.host.command_failed) {
+          await observe_promise(run.output_ended, LAST_OUTPUT_MS);
+          this.host.command_failed(reader.text);
+        }
+        return code === 0;
+      }),
       stop: (options) => run.stop(options),
     };
   }
@@ -739,8 +780,9 @@ export class SignInEngine implements DriverSignInController {
   private finished_by_itself(session: Session, succeeded: boolean): void {
     void this.with_lock(async () => {
       if (this.session !== session || !this.waiting(session)) return;
-      // A run waiting for a paste that stops by itself has ended the sign-in, whatever its code.
-      if (!succeeded || session.state !== 'pending' || session.observer) {
+      const paste = this.paste();
+      const browser_can_finish = paste?.kind === 'code' && paste.browser_can_finish;
+      if (!succeeded || session.observer || (session.state !== 'pending' && !browser_can_finish)) {
         await this.settle(
           session,
           'ended',
@@ -861,8 +903,12 @@ export class SignInEngine implements DriverSignInController {
       if (this.session !== null && this.waiting(this.session))
         await this.settle(this.session, 'ended', 'The sign-in was cancelled by sign-out.');
       try {
+        await this.host.before_sign_out?.();
         await this.run_sign_out(this.host.manifest.sign_out!);
       } catch (error) {
+        // A refused environment must never start a status probe or count as a logout.
+        if (error instanceof SignInEnvironmentRefused || error instanceof SavedLoginStays)
+          throw error;
         // Some agents refuse to sign out when nothing is signed in (Vibe). That is the outcome asked for.
         if (!(await this.reads_signed_out()))
           throw new SignInUnavailable(
@@ -877,6 +923,24 @@ export class SignInEngine implements DriverSignInController {
       this.session = null;
     });
   }
+  private sign_out_and_confirm(): Promise<'confirmed' | 'unconfirmed'> {
+    return this.with_lock(async () => {
+      if (this.session !== null && this.waiting(this.session))
+        await this.settle(this.session, 'ended', 'The sign-in was cancelled by sign-out.');
+      // An agent can delete its login first and fail at the provider. Only a login that was never
+      // there makes that failure harmless.
+      const nobody_was_signed_in = await this.reads_signed_out();
+      try {
+        return await this.run_sign_out(this.host.manifest.sign_out!);
+      } catch (error) {
+        if (error instanceof SignInEnvironmentRefused || error instanceof SavedLoginStays)
+          throw error;
+        if (nobody_was_signed_in) return 'confirmed';
+        if (await this.reads_signed_out()) return 'unconfirmed';
+        throw error;
+      }
+    });
+  }
   private async reads_signed_out(): Promise<boolean> {
     try {
       const reading = await this.host.read_login(this.within(this.bounds.status_poll_seconds));
@@ -885,7 +949,7 @@ export class SignInEngine implements DriverSignInController {
       return false;
     }
   }
-  private async run_sign_out(recipe: SignOutRecipe): Promise<void> {
+  private async run_sign_out(recipe: SignOutRecipe): Promise<'confirmed' | 'unconfirmed'> {
     const signal = this.within(this.bounds.sign_out_seconds);
     if (recipe.kind === 'remove_files') {
       const home = this.host.home;
@@ -896,7 +960,7 @@ export class SignInEngine implements DriverSignInController {
           throw new Error(`${path} is not inside the agent's home.`);
         await rm(target, { force: true });
       }
-      return;
+      return 'confirmed';
     }
     if (recipe.kind === 'acp') {
       await with_acp(
@@ -915,9 +979,51 @@ export class SignInEngine implements DriverSignInController {
           }
         },
       );
-      return;
+      return 'confirmed';
     }
-    const reader = new OutputReader({ link: /$^/, answers: recipe.answers });
+    if (recipe.kind === 'each_saved_login') return this.sign_out_each_login(recipe, signal);
+    return this.run_sign_out_command(recipe, signal);
+  }
+  private async sign_out_each_login(
+    recipe: Extract<SignOutRecipe, { kind: 'each_saved_login' }>,
+    signal: AbortSignal,
+  ): Promise<'confirmed' | 'unconfirmed'> {
+    const run = (argv: readonly string[]) =>
+      this.run_sign_out_command({ kind: 'command', arguments: argv }, signal);
+    const saved_logins = () => this.host.saved_logins!(run_environment(this.host));
+    try {
+      await run(recipe.list_arguments);
+    } catch (error) {
+      if (!(error instanceof SignOutCommandFailed)) throw error;
+      return run(recipe.older_arguments);
+    }
+    try {
+      let failure: unknown;
+      for (let tries = 0; tries < this.bounds.saved_login_tries; tries++)
+        for (const login of saved_logins())
+          try {
+            await run(recipe.arguments.map((argument) => argument.replace('{login}', login)));
+          } catch (error) {
+            if (!(error instanceof SignOutCommandFailed)) throw error;
+            failure = error;
+          }
+      if (saved_logins().length)
+        throw failure ?? new Error(`${this.host.label} still has the login.`);
+      return 'confirmed';
+    } catch (error) {
+      throw new SavedLoginStays(
+        `Regular Staff could not sign ${this.host.label} out: ${reason(error)}`,
+      );
+    }
+  }
+  private async run_sign_out_command(
+    recipe: Extract<SignOutRecipe, { kind: 'command' }>,
+    signal: AbortSignal,
+  ): Promise<'confirmed' | 'unconfirmed'> {
+    const reader = new OutputReader({
+      link: recipe.unconfirmed ?? /(?!)/,
+      answers: recipe.answers,
+    });
     const answering = new Answering();
     const run = await start_run(
       [this.host.executable(), ...expand_arguments(recipe.arguments, this.host.home)],
@@ -932,7 +1038,11 @@ export class SignInEngine implements DriverSignInController {
       if (!exit.completed)
         throw new Error(`${this.host.label} did not finish signing out in time.`);
       if (exit.value !== 0)
-        throw new Error(`${this.host.label} stopped with code ${exit.value} while signing out.`);
+        throw new SignOutCommandFailed(
+          `${this.host.label} stopped with code ${exit.value} while signing out.`,
+        );
+      if (recipe.unconfirmed !== undefined) await observe_promise(run.output_ended, LAST_OUTPUT_MS);
+      return reader.offer(true) === null ? 'confirmed' : 'unconfirmed';
     } finally {
       await run.stop(this.stop_options);
     }

@@ -1,3 +1,5 @@
+import { createContext } from "svelte";
+import type { Action } from "svelte/action";
 import { createQuery } from "@tanstack/svelte-query";
 import { staffWorking } from "../../crew/words";
 import type { workingCrews } from "../../crew/workingCrews.svelte";
@@ -5,9 +7,11 @@ import type { PreviewHolder } from "../../linkPreview/describe";
 import { headlineFor, headlinesQuery } from "../../pageKit/headlines";
 import { refreshAtBoundary } from "../../pageKit/presentation";
 import { queries } from "../../queryCatalogue";
-import { railFocus } from "../../railFocus.svelte";
+import { shownRailFocus } from "../../railFocus.svelte";
 import { workspaceListRecap } from "../../workspaceRail";
 import type { NavigationPresentation } from "../presentation";
+
+export const [getPageWorkerPreview, setPageWorkerPreview] = createContext<Action<HTMLElement, string>>();
 
 export function holderPreview(source: () => { holder: PreviewHolder | null; visible: boolean; workspace: NavigationPresentation | null }, crews: ReturnType<typeof workingCrews>) {
   const chiefSettings = createQuery(() => queries.chiefSettings());
@@ -24,7 +28,7 @@ export function holderPreview(source: () => { holder: PreviewHolder | null; visi
   // On the large cards the preview also says what the crew shows. A settled Manager has no card.
   const staff = $derived.by(() => {
     const id = chief ? "chief" : manager?.settled === false ? manager.id : null;
-    const crew = railFocus.setting === 0 && id ? crews.of(id) : null;
+    const crew = shownRailFocus() === 0 && id ? crews.of(id) : null;
     return crew && staffWorking(crew.length);
   });
 

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { PROTOCOL_VERSION, ndJsonStream } from '@agentclientprotocol/sdk/unstable';
-import type { NewSessionResponse } from '@agentclientprotocol/sdk/unstable';
+import type { InitializeResponse, NewSessionResponse } from '@agentclientprotocol/sdk/unstable';
 import { ensure_cli_compatible } from '../../../conversation/backends/cli_compatibility.ts';
 import {
   APP_CARD_READ_LIMIT_SECONDS,
@@ -33,6 +33,7 @@ import {
   antigravity_requires_sign_in,
 } from './flavor.ts';
 import type { AntigravityLaunchOptions } from './flavor.ts';
+import { gemini_key_message } from './home_sign_in.ts';
 import { remove_antigravity_session_files } from './session_files.ts';
 
 export class AntigravityModelCatalog {
@@ -140,10 +141,13 @@ export class AntigravityModelCatalog {
       client = connection;
       const request = <T>(method: string, params: unknown) =>
         connection.request<T>(method, params, { signal });
-      await request('initialize', {
+      const initialized = await request<InitializeResponse>('initialize', {
         protocolVersion: PROTOCOL_VERSION,
         clientInfo: { name: 'panels', title: 'Panels', version: '2.0.0' },
       });
+      const home_sign_in = this.launch_options.home_sign_in?.();
+      if (home_sign_in !== undefined)
+        await request('authenticate', await gemini_key_message(home_sign_in, initialized));
       const session = await request<NewSessionResponse>('session/new', { cwd, mcpServers: [] });
       session_id = session.sessionId;
       return await read_model_list(

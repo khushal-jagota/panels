@@ -34,7 +34,8 @@ final class VideoAttachmentTests: XCTestCase {
             if kind == "Photo" { capture("attachment-popover") }
             photos.tap()
 
-            let media = app.descendants(matching: .any)
+            // A Photos grid group can have the same label as its first thumbnail.
+            let media = app.images
                 .matching(NSPredicate(format: "label BEGINSWITH[c] %@", kind + ",")).firstMatch
             XCTAssertTrue(media.waitForExistence(timeout: 15), app.debugDescription)
             if kind == "Video" { capture("system-photos-picker") }
@@ -84,8 +85,8 @@ final class VideoAttachmentTests: XCTestCase {
         XCTAssertEqual((landed["sends"] as? [[String: Any]])?.count, 1)
         let thread = app.collectionViews["conversation-thread"]
         await fulfillment(of: [
-            expectation(for: ready, evaluatedWith: thread.buttons["conversation-image"]),
-            expectation(for: ready, evaluatedWith: thread.buttons["conversation-video"])
+            expectation(for: ready, evaluatedWith: thread.buttons["picture"]),
+            expectation(for: ready, evaluatedWith: thread.buttons["picture-film"])
         ], timeout: 10)
         capture("photo-and-video-delivered")
     }

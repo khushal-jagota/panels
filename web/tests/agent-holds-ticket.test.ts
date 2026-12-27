@@ -1,4 +1,5 @@
-import { WORKER_STATUS_LABEL, ticketStatusLabel } from "../../server/tickets/logic/status_presentation";
+import { WORKER_STATUS_LABEL } from "../../server/tickets/logic/status_presentation";
+import { AGENT_STATUS_WORDS, ticketStatusLabel } from "../../server/tickets/logic/agent_status_words";
 import { describe, expect, it } from "vitest";
 import {
   managerHeading,
@@ -16,8 +17,8 @@ describe("a worker that holds the claim but is between turns", () => {
     expect(workspaceMark(held)).toBeNull();
     expect(managerHeading(held)).toBe(WORKER_STATUS_LABEL);
     expect(ticketPageMark(held)).toBe("current-running");
-    expect(ticketStatusLabel(held.ticket_status)).toBe(WORKER_STATUS_LABEL);
-    expect(ticketStatusLabel("agent")).toBe(WORKER_STATUS_LABEL);
+    expect(ticketStatusLabel(held.ticket_status)).toBe(AGENT_STATUS_WORDS.worker_owned);
+    expect(ticketStatusLabel("agent")).toBe(AGENT_STATUS_WORDS.worker_owned);
   });
 });
 
@@ -33,8 +34,8 @@ describe("a broken worker", () => {
   const broken = ticketFacts({ ticket_status: "agent_owned", last_turn_failed: true });
 
   it("is named before the work it holds", () => {
-    expect(workspaceMark(broken)).toBe("Errored");
-    expect(managerHeading(broken)).toBe("Errored");
+    expect(workspaceMark(broken)).toBe("Stuck");
+    expect(managerHeading(broken)).toBe("Stuck");
     expect(ticketPageMark(broken)).toBe("errored");
   });
 });

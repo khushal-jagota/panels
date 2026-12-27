@@ -1,7 +1,11 @@
+// @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { cardRows, type CardValues, type ProposalPart } from "../src/lib/proposalCard/layout";
 import { fillDesign } from "../src/lib/proposalCard/design";
-import { frameLink } from "../src/lib/proposalCard/frame";
+import { frameLink, pressedAction } from "../src/lib/proposalCard/frame";
+import { drop } from "../src/lib/settings/proposalEdits";
+import { addShape } from "../src/lib/settings/proposalShapes";
 
 const part = (id: string, kind: string, more = {}) => ({ id, kind, label: id, guidance: "", ...more }) as ProposalPart;
 const structure = [
@@ -14,7 +18,7 @@ const values: CardValues = { call: "Hold", tests: "98", late: "1200", names: [{ 
 // Risk: a value of an agent becomes HTML or a mark of the design, and an empty part shows. The
 // server checks the names in a design, and nothing else proves how it is filled.
 describe("a card", () => {
-  it("fills a design with text only, draws every filled part once, and opens only the links that it may", () => {
+  it("fills a design with text only, draws every filled part once, opens only the links that it may, and starts from Text alone", () => {
     const design = `{{#risk}}Risk {{risk}}{{/risk}}{{^risk}}No risk{{/risk}} {{late}} {{tests}} <part name="call"></part><part name="risk"></part>` +
       `{{#names}}[{{number}} {{name}}{{#note}}: {{note}}{{/note}}]{{/names}}`;
     const pieces = { picture: (address: string) => address, part: (drawn: ProposalPart) => `(${drawn.id})` };
@@ -30,11 +34,13 @@ describe("a card", () => {
     expect(cardRows(old)).toEqual([]);
     expect(fillDesign("{{^constructor}}Absent{{/constructor}}", old, pieces)).toBe("Absent");
 
-    // HTML opens only other sites, and a design also the files that its card names.
+    // HTML opens other sites and pages of the app that only show themselves, and a design also the files that its card names.
     const file = "/files/tickets/t_1/artifacts/a.html";
-    const refused = ["/files/tickets/t_2/artifacts/a.html", "https://panels.test/#/review", "//panels.test/", "javascript:alert(1)",
+    const refused = ["/files/tickets/t_2/artifacts/a.html", "//panels.test/", "javascript:alert(1)",
       "http://panels.test/#/review", "https://panels.test:8443/", "https://panels.test./#/review", "https://PANELS.test.:1/api/x",
-      "data:text/html,x", "panels://x", "/files/../#/review", "/api/tickets/t_1"];
+      "data:text/html,x", "panels://x", "/api/tickets/t_1", "/api/x#/review",
+      "#/setup/agents?machine=m_1", "/#//setup/agents?machine=m_1", "https://panels.test/#/setup", "#/nothing", "#/preview?source=ticket&ticket=t_1&path=artifacts/a.html",
+      "#/workspace/t_abcd2345?source=ticket&ticket=t_abcd2345&path=artifacts/a.html"];
     const site = "https://example.com/a";
     // The card names all of these. Only the file can open.
     const named = new Set([file, site, ...refused.slice(1)]);
@@ -42,5 +48,29 @@ describe("a card", () => {
     expect([site, file].map(open(new Set()))).toEqual(["outside", null]);
     expect([site, file].map(open(named))).toEqual(["outside", "file"]);
     for (const files of [new Set<string>(), named]) expect(refused.map(open(files))).toEqual(refused.map(() => null));
+
+    const page = (href: string) => frameLink(href, { origins: ["panels://app", "https://panels.test"], files: new Set() });
+    expect(["#/workspace/t_1", "/#/workspace/manager/m_1", "https://panels.test/#/settings/usage", "https://panels.test/?updated=1#/review", "#/ticket/t_1"].map(page))
+      .toEqual(["#/workspace/t_1", "#/workspace/manager/m_1", "#/settings/usage", "#/review", "#/workspace/t_1"].map((href) => ({ kind: "page", href })));
+
+    // A press on a button of an agent counts only with the saved name, and if the button shows the saved words.
+    const saved = [{ name: "reddit", label: "Reddit replies…" }];
+    const press = (act: string, words: string) => pressedAction(saved, { act, words, value: "", direct: true, at: { left: 0, top: 0, width: 1, height: 1 } });
+    expect(press("reddit", "9:00\n Reddit  REPLIES")).toBe(saved[0]);
+    expect([press("reddit", "Show more"), press("reddit", ""), press("delete", "Reddit replies")]).toEqual([null, null, null]);
+
+    // Text on a stage that takes anything stands alone, so the Worker writes no headings.
+    const kinds = (kind: "text" | "number") => addShape({}, kind, new Set()).proposal.structure!.map((one) => one.kind);
+    expect([kinds("text"), kinds("number")]).toEqual([["text"], ["text", "number"]]);
+    expect(drop(addShape({}, "text", new Set()).proposal, "text")).toEqual({});
+
+    // One value of the app decides for the HTML of an agent too, so these files hold no color of their own.
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8") as string;
+    const tokens = read("../../assets/tokens.css");
+    const names = JSON.parse(read("../src/lib/proposalCard/frameNames.json")) as Record<string, string>;
+    const parts = ["frameParts", "fold"].map((name) => read(`../src/lib/proposalCard/${name}.css`)).join("\n");
+    expect(parts.replace(/url\("[^"]*"\)/g, "").match(/#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(/gi)).toBeNull();
+    const used = [...parts.matchAll(/var\(--([\w-]+)/g)].map(([, name]) => name!).filter((name) => name !== "at");
+    expect([...Object.values(names), ...used.map((name) => names[name] ?? `--${name}`)].filter((token) => !tokens.includes(`  ${token}:`))).toEqual([]);
   });
 });

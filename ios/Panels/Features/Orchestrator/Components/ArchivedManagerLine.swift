@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Stands where an archived Manager's message box was.
+/// Stands where the message box of an archived Manager was, or of a Worker archived with it.
 struct ArchivedManagerLine: View {
     let managerID: String
     let archivedAt: Double
+    var withManager = false
     @Environment(AppStore.self) private var store
     @State private var restoring = false
     @State private var failure: String?
@@ -11,7 +12,7 @@ struct ArchivedManagerLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
             HStack(spacing: PanelsTheme.Space.md) {
-                Text("Archived \(ManagerRetirementWords.archivedDay(archivedAt)). Restore it to send a message.")
+                Text(withManager ? "Archived with its Manager \(day). Restore the Manager to go on." : "Archived \(day). Restore it to send a message.")
                     .panelsScaledFont(size: 15).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 RestoreManagerButton(restoring: restoring) { restore() }
@@ -23,6 +24,8 @@ struct ArchivedManagerLine: View {
         .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.sm)
         .accessibilityElement(children: .contain).accessibilityIdentifier("manager-archived")
     }
+
+    private var day: String { ManagerRetirementWords.archivedDay(archivedAt) }
 
     private func restore() {
         guard !restoring else { return }

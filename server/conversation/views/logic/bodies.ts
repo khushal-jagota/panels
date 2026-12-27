@@ -100,7 +100,7 @@ function shown_decisions(payload: StepOpenerRecord): readonly StepDecision[] {
   return opener_words(payload).startsWith(decisions_prefix(payload)) ? payload.step_decisions : [];
 }
 /** The owner's own message, including one recorded before prompts carried their sender. */
-function from_owner(payload: {
+export function from_owner(payload: {
   sender: Principal | null;
   recipient: Principal | null;
   sender_label: string;
@@ -145,7 +145,9 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
     case 'safety_check_refused':
     case 'ticket_created':
     case 'package_drafted':
+    case 'proposal_filed':
     case 'credential_request':
+    case 'connection_card':
     case 'permission_asked':
     case 'permission_answered':
     case 'user_input_requested':
@@ -161,7 +163,7 @@ function from_agent(payload: { sender: Principal | null }) {
 }
 /**
  * Whether Team shows this event. Team is Focus with the messages between this agent and other
- * agents, and the proposals and decisions this agent made. Decisions it received keep Focus's rule.
+ * agents, and the decisions this agent made. Decisions it received keep Focus's rule.
  */
 export function in_team(payload: ConversationEventPayload, subagent = false): boolean {
   switch (payload.kind) {
@@ -174,7 +176,6 @@ export function in_team(payload: ConversationEventPayload, subagent = false): bo
     case 'prompt_discarded':
       return from_owner(payload) || from_agent(payload);
     case 'message_to_agent':
-    case 'proposal_filed':
     case 'proposal_decided':
       return true;
     default:
@@ -240,6 +241,8 @@ export function row_body(
   switch (source.kind) {
     case 'credential_request':
       return settlement?.kind === 'credential_request' ? settlement.request : source.request;
+    case 'connection_card':
+      return settlement?.kind === 'connection_card' ? settlement.card : source.card;
     case 'agent_turn_started':
       return { kind: source.kind, reason: source.reason };
     case 'background_task_started':
@@ -266,6 +269,7 @@ export function row_body(
         mode: source.mode,
         sent_at_unix_milliseconds: sent_at_milliseconds(source, created_at),
         ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
+        ...(source.memory_pages === null ? {} : { memory_pages: source.memory_pages }),
       };
     case 'prompt_delivery_refused':
       return {
@@ -360,7 +364,8 @@ export function row_body(
         body.answer_fate =
           answer.fate === 'saved' ? (dead_reason !== null ? 'unconfirmed' : 'saved') : 'applied';
       }
-      if (answer?.answered_by_dangerous_mode) body.answered_by_dangerous_mode = true;
+      if (answer?.answered_by === 'dangerous_mode') body.answered_by_dangerous_mode = true;
+      if (answer?.answered_by === 'time_limit') body.answered_by_time_limit = true;
       return body;
     }
     case 'user_input_requested':
@@ -460,6 +465,7 @@ export function row_body(
         ticket_id: source.ticket_id,
         ticket_title: source.ticket_title,
         field_label: source.field_label,
+        ...(source.text ? { text: source.text } : {}),
       };
     case 'proposal_decided':
       return {

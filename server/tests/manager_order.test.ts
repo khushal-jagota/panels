@@ -12,6 +12,7 @@ import { create_manager, update_manager, set_manager_settled } from '../managers
 import { order_manager, read_manager_order } from '../managers/order.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
+import { parseView } from '../navigation/logic/view.ts';
 import { readContent } from '../navigation/views/read.ts';
 import type { ViewRequest } from '../shared/navigation.ts';
 
@@ -29,7 +30,9 @@ test('one committed Manager order survives reopen and owns the navigation window
   });
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'view-epoch',0)");
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    );
   });
   const create = (title: string) =>
     database.write((tx) => create_manager(tx, { title, project_id: 'project_vylo', clock })).id;
@@ -73,6 +76,20 @@ test('one committed Manager order survives reopen and owns the navigation window
   };
   const window = () =>
     database.read((sql) => readContent(sql, request)[1].windows[0]!.members.map((row) => row.id));
+  const from = (start: unknown, more: object = {}) => {
+    const windows = [{ ...request.windows[0], limit: 2, start, ...more }];
+    const read = database.read(
+      (sql) => readContent(sql, parseView({ ...request, windows }))[1].windows[0]!,
+    );
+    return [read.first_position, read.members.map((row) => row.id), read.total];
+  };
+  const [first, second, third] = window();
+  expect(from(0)).toEqual([0, [first, second], 3]);
+  expect(from(2)).toEqual([2, [third], 3]);
+  // The list can get shorter while the person is at its end.
+  expect(from(9)).toEqual([1, [second, third], 3]);
+  for (const start of [-1, 1.5, '1', null]) expect(() => from(start)).toThrow('window start');
+  expect(() => from(1, { direction: 'before' })).toThrow('window start');
   const all = () => database.read((sql) => read_manager_order(sql).map((row) => row.id));
   const app = Fastify();
   installCompatibility(app);

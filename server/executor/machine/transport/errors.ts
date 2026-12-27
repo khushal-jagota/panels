@@ -1,4 +1,5 @@
 import { MACHINE_REMOVED_CODE } from '../../../machines/contracts.ts';
+import { ExecutorValidationError } from '../../protocol.ts';
 /** Transport diagnostics must never include provider or request payloads. */
 export class ExecutorHttpError extends Error {
   readonly status: number;
@@ -47,6 +48,26 @@ export function http_error(status: number, body: Uint8Array): ExecutorHttpError 
     }
   } catch {}
   return new ExecutorHttpError(status, code, message);
+}
+
+/**
+ * Failures of requests that had no effect: they did not reach the home, or the home said so with
+ * its mark. Nothing else about an error proves that.
+ */
+const not_taken = new WeakSet<object>();
+export function mark_not_taken<T>(error: T): T {
+  if (error instanceof Error) not_taken.add(error);
+  return error;
+}
+export const was_not_taken = (error: unknown): boolean =>
+  error instanceof Error && not_taken.has(error);
+
+export function home_fault(error: unknown): 'not_taken' | 'refused' | 'no_answer' {
+  if (was_not_taken(error)) return 'not_taken';
+  return error instanceof ExecutorValidationError ||
+    (error instanceof ExecutorHttpError && error.status < 500)
+    ? 'refused'
+    : 'no_answer';
 }
 
 /** The client accepts an answer only from the saved server, so this one is the server's own. */

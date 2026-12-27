@@ -1,6 +1,7 @@
 import { usageAliases } from "./usage-aliases.mjs";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
+import { startFiles } from "./build/start-files.mjs";
 import { markdownWorkerPlugins } from "./build/markdown-worker.mjs";
 
 const backend = process.env.PLAN_WEB_BACKEND || "http://127.0.0.1:8787";
@@ -8,13 +9,15 @@ const backend = process.env.PLAN_WEB_BACKEND || "http://127.0.0.1:8787";
 export default defineConfig({
   base: "/_app/",
   resolve: { alias: usageAliases },
-  plugins: [svelte()],
+  plugins: [svelte(), startFiles()],
   worker: { plugins: markdownWorkerPlugins },
   build: {
     outDir: "dist",
     emptyOutDir: true
   },
   server: {
+    // The page script in ../assets is also a part of this app.
+    fs: { allow: [".."] },
     host: "127.0.0.1",
     port: 5173,
     strictPort: false,

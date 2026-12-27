@@ -8,6 +8,8 @@ import {
   fetch_release,
   release_api,
   release_request_headers,
+  ReleaseHostBusy,
+  says_later,
   UntrustedRelease,
 } from '../../environments/release/source.ts';
 import {
@@ -15,6 +17,11 @@ import {
   ARCHIVE_MAX_COMPRESSED_BYTES,
 } from '../../environments/release/configuration.ts';
 import { find_trusted_publication } from '../../environments/release/published_releases.ts';
+import type {
+  ReleasePackage,
+  TrustedPublication,
+} from '../../environments/release/published_releases.ts';
+import { LINUX_RUNTIME_ARCHIVE_NAME } from '../../environments/updates/machine/configuration.ts';
 import { with_zip_member } from '../../environments/updates/zip.ts';
 import type { AppManifest } from '../../environments/updates/contracts.ts';
 import type { ServerMovePlatform } from '../contracts.ts';
@@ -25,6 +32,16 @@ import {
 import type { ServerPackageSource } from './cache.ts';
 
 const REFUSED = 'The release host refused the server package request.';
+function cut_off(error: unknown): never {
+  throw new ReleaseHostBusy('The answer of the release host was cut off.', { cause: error });
+}
+async function* whole(body: ReadableStream<Uint8Array>) {
+  try {
+    yield* Readable.fromWeb(body);
+  } catch (error) {
+    cut_off(error);
+  }
+}
 export class GitHubReleaseServerPackages implements ServerPackageSource {
   private readonly repository: string;
   private readonly api: string;
@@ -51,11 +68,11 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof UntrustedRelease) throw error;
-      throw new Error('The release host is unavailable.', { cause: error });
+      throw new ReleaseHostBusy('The release host is unavailable.', { cause: error });
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
-      throw new Error(REFUSED);
+      throw says_later(response) ? new ReleaseHostBusy(REFUSED) : new Error(REFUSED);
     }
     return response;
   }
@@ -65,8 +82,9 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
       AbortSignal.timeout(SERVER_MOVE_RELEASE_REQUEST_SECONDS * 1000),
     ]);
     const response = await this.get(path, request, binary);
+    const text = await response.text().catch(cut_off);
     try {
-      return JSON.parse(await response.text());
+      return JSON.parse(text);
     } catch (error) {
       throw new Error(REFUSED, { cause: error });
     }
@@ -77,19 +95,49 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
     archive: string,
     signal: AbortSignal,
   ): Promise<{ manifest: AppManifest; archive_sha256: string }> {
+    const published = await this.save(
+      { system: platform, role: 'home' },
+      APP_ARCHIVE_NAME,
+      revision,
+      archive,
+      signal,
+    );
+    return {
+      manifest: published.selected.manifest as AppManifest,
+      archive_sha256: published.archive_sha256,
+    };
+  }
+  /** The machine code of one release for a Linux computer. The caller checks the fingerprint. */
+  async download_linux_machine(
+    revision: string,
+    archive: string,
+    signal: AbortSignal,
+  ): Promise<{ archive_sha256: string }> {
+    const linux = { system: 'linux', role: 'executor' } as const;
+    return await this.save(linux, LINUX_RUNTIME_ARCHIVE_NAME, revision, archive, signal);
+  }
+  private async save(
+    wanted: ReleasePackage,
+    member: string,
+    revision: string,
+    archive: string,
+    signal: AbortSignal,
+  ): Promise<TrustedPublication> {
     const deadline = AbortSignal.any([
       signal,
       AbortSignal.timeout(SERVER_MOVE_PACKAGE_DOWNLOAD_SECONDS * 1000),
     ]);
     const published = await find_trusted_publication({
       repository: this.repository,
-      package: { system: platform, role: 'home' },
+      package: wanted,
       revision,
       read_page: (page) => this.json(`releases?per_page=100&page=${page}`, deadline),
       read_proof: (id) => this.json(`releases/assets/${id}`, deadline, true),
     });
     if (published === null)
-      throw new Error(`No ${platform} server package is published for ${revision}.`);
+      throw new Error(
+        `No ${wanted.system} ${wanted.role === 'home' ? 'server' : 'machine'} package is published for ${revision}.`,
+      );
     const work = await mkdtemp(join(dirname(archive), '.asset-'));
     try {
       const zip = join(work, 'asset.zip');
@@ -98,7 +146,7 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
       const output = await open(zip, 'wx', 0o600);
       try {
         let received = 0;
-        for await (const chunk of Readable.fromWeb(response.body as ReadableStream<Uint8Array>)) {
+        for await (const chunk of whole(response.body as ReadableStream<Uint8Array>)) {
           deadline.throwIfAborted();
           received += (chunk as Uint8Array).byteLength;
           if (received > ARCHIVE_MAX_COMPRESSED_BYTES)
@@ -110,7 +158,7 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
       } finally {
         await output.close();
       }
-      await with_zip_member(zip, APP_ARCHIVE_NAME, (input) =>
+      await with_zip_member(zip, member, (input) =>
         pipeline(input, createWriteStream(archive, { flags: 'wx', mode: 0o600 }), {
           signal: deadline,
         }),
@@ -118,9 +166,6 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
     } finally {
       await rm(work, { recursive: true, force: true });
     }
-    return {
-      manifest: published.selected.manifest as AppManifest,
-      archive_sha256: published.archive_sha256,
-    };
+    return published;
   }
 }

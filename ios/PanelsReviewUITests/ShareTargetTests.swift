@@ -36,6 +36,8 @@ final class ShareTargetTests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 15), safari.debugDescription)
         menu.tap()
         let share = safari.buttons.matching(NSPredicate(format: "label == 'Share'")).firstMatch
+        // Safari in iOS 27 keeps Share under Tab Actions.
+        if !share.waitForExistence(timeout: 3) { safari.buttons.matching(NSPredicate(format: "label == 'Tab Actions'")).firstMatch.tap() }
         XCTAssertTrue(share.waitForExistence(timeout: 10), safari.debugDescription)
         share.tap()
         openPanels(in: safari)

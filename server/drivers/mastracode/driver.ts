@@ -1,5 +1,6 @@
 import { NO_DRIVER_CONFIG, type AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
+import { openai_key } from '../core/openai_key.ts';
 
 export const mastracode_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('mastracode'),
@@ -15,6 +16,23 @@ export const mastracode_driver: AgentDriver<null> = {
       environment_name: 'MASTRA_APP_DATA_DIR',
       default_path: '~/.local/share/mastracode',
       isolated_directory_name: 'mastracode',
+      skills: { directory: 'skills', form: 'links' },
+      driver_folders: ['panels-sessions', 'panels-unresolved'],
+    },
+    // The login is in `auth.json`.
+    accounts: 'several',
+    access: {
+      modes: [
+        {
+          id: 'yolo_off',
+          label: 'YOLO off',
+          detail: 'It cannot ask, so it skips what needs your yes.',
+          acts: 'asks',
+        },
+        { id: 'yolo_on', label: 'YOLO on', detail: 'No questions.', acts: 'free' },
+      ],
+      starts_with: 'yolo_off',
+      cannot_ask: true,
     },
     launcher_environment_names: ['PLAN_MASTRACODE_EXECUTABLE'],
     reserved_environment_prefixes: ['MASTRACODE_', 'MASTRA_'],
@@ -24,6 +42,7 @@ export const mastracode_driver: AgentDriver<null> = {
       version_pattern: /^(\d+\.\d+\.\d+)$/,
     },
     account_install: { kind: 'npm', package: 'mastracode' },
+    home_sign_in: openai_key,
     status_recipe: {
       executable_name: 'mastracode',
       missing_binary_diagnosis:
@@ -46,15 +65,13 @@ export const mastracode_driver: AgentDriver<null> = {
       link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
       code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
-    // No logout command or ACP logout. auth.json holds every provider it signed in.
-    sign_out: { kind: 'remove_files', paths: ['auth.json'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {
     sessions: {
       supportsModelSwitchInSession: false,
       requiresVerifiedResume: true,
-      fixesDangerousModeAtStart: true,
+      fixesAccessAtStart: true,
     },
     turns: {
       supportsActiveSteering: false,

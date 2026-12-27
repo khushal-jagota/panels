@@ -50,5 +50,5 @@
     .rail-mark-name { max-width:var(--tooltip-width); border-radius:var(--tooltip-radius); background:var(--popover-fill); box-shadow:var(--tooltip-shadow); color:var(--tone-primary); font:var(--weight-small) var(--type-small)/18px var(--font-ui); }
   }
   .rail-mark:hover .rail-mark-name { opacity:1; transition-delay:var(--rail-mark-name-delay); }
-  .rail-mark:has(:global([data-machine-activity-unknown="true"])) .rail-mark-name { display:none; }
+  .rail-mark:has(:global([data-machine-activity-unknown="true"])) .rail-mark-name, :global([data-has-preview]) .rail-mark-name { display:none; }
 </style>

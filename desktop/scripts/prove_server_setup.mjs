@@ -195,10 +195,12 @@ root('umount', '/home/panels');
 root('rmdir', '/home/panels');
 
 say('A lost connection does not stop the work, and one setup runs at a time');
+// The installer comes from main, so it can still say the older line.
+const INSTALLER_STARTED = /^(Looking for the newest version|Host prerequisites passed)/;
 const installing = (then) => {
   let done = false;
   return (event) => {
-    if (done || event.kind !== 'output' || !event.line.startsWith('Host prerequisites passed')) return;
+    if (done || event.kind !== 'output' || !INSTALLER_STARTED.test(event.line)) return;
     done = true;
     then();
   };

@@ -1,8 +1,12 @@
-import { mediaFrame, mediaSizeOf, type MediaSize } from "./mediaFrame";
+import { mediaSizeOf, type MediaSize } from "./mediaFrame";
+import { pictureBoxStyle } from "./pictureSize";
+import { openMediaViewer } from "./mediaViewer.svelte";
 import type { MessageMedia } from "./chatMediaPreview";
 import type { MarkdownPresentationController } from "./markdown/textLocation";
 import { mount, unmount } from "svelte";
+import { FILED_PAGE } from "../../../server/tickets/logic/proposal_parts/addresses.ts";
 import ChatChart from "./markdown/charts/ChatChart.svelte";
+import LivePage from "../components/proposalCard/LivePage.svelte";
 import FilePreview from "../components/FilePreview.svelte";
 import ManagedMarkdownRegion from "../components/ManagedMarkdownRegion.svelte";
 import { isManagedFile, resolvePreview, targetFromHref, resolveMarkdownHref, previewHashHref } from "./filePreview";
@@ -54,6 +58,13 @@ type ReadOnlyRenderInput = {
   baseHref?: string;
 };
 
+const LIVE_PAGE_ADDRESS = new RegExp(`^${FILED_PAGE}$`, "i");
+const LIVE_PAGE_LINE = new RegExp(`!\\[[^\\n]*\\]\\(${FILED_PAGE}\\)`, "i");
+/** A long text comes and goes with the scroll, and a live page in it would start again each time. */
+export function rendersInWindows(text: string): boolean {
+  return text.length >= MARKDOWN_WORKER_THRESHOLD && !LIVE_PAGE_LINE.test(text);
+}
+
 type ManagedMarkdownMode = "read-only" | "editable";
 
 const EDITABLE_CARET_GUARD = "\u200b";
@@ -76,7 +87,7 @@ export function presentedSource(host: Pick<Element, "closest">, source: string):
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: "read-only"; linkedMedia?: MessageMedia; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: "read-only"; linkedMedia?: MessageMedia; linksStay?: boolean; mediaLinksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface;
 
 export function createManagedMarkdownSurface(
@@ -86,7 +97,7 @@ export function createManagedMarkdownSurface(
 
 export function createManagedMarkdownSurface(
   host: HTMLElement,
-  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; onRendered?: () => void; presentation?: MarkdownPresentationController }
+  options: { mode: ManagedMarkdownMode; linkedMedia?: MessageMedia; linksStay?: boolean; mediaLinksStay?: boolean; onRendered?: () => void; presentation?: MarkdownPresentationController }
 ): ReadOnlyManagedMarkdownSurface | EditableManagedMarkdownSurface {
   const mode = options.mode;
   const previews = new Map<HTMLElement, MountedPreview>();
@@ -173,7 +184,7 @@ export function createManagedMarkdownSurface(
     const next = { ...input, source: presentedSource(host, input.source) };
     rendering = true;
     options.presentation?.begin();
-    if (next.source.length < MARKDOWN_WORKER_THRESHOLD) {
+    if (!rendersInWindows(next.source)) {
       cancelReadOnlyWork();
       resetVisibleContentHeight(host);
       repaint(next.source, next);
@@ -238,7 +249,7 @@ export function createManagedMarkdownSurface(
 
   function holdsNothing(): boolean {
     return !(host.textContent ?? "").replaceAll(EDITABLE_CARET_GUARD, "").trim()
-      && host.querySelector("img, hr, input, [data-markdown-atomic-slot]") === null;
+      && host.querySelector("img, hr, input, [data-markdown-atomic-slot], [data-outside-picture]") === null;
   }
 
   function caretGuard(position: "before" | "after"): HTMLSpanElement {
@@ -343,18 +354,35 @@ export function createManagedMarkdownSurface(
         target.mediaKind = media?.kind ?? null;
         if (media) mediaSize = mediaSizeOf(media);
       }
+      const live = isImage && !chatMedia && LIVE_PAGE_ADDRESS.test(href);
+      const resolved = resolvePreview(target);
+      const staysLink = options.linksStay ? resolved.kind !== "audio" : options.mediaLinksStay && (resolved.kind === "image" || resolved.kind === "video");
+      if (staysLink && !isImage && target.kind !== "external-link") {
+        renderedTarget.setAttribute("href", resolved.previewHref ?? resolved.href);
+        continue;
+      }
       const claimed = isImage
-        ? !withinLink(renderedTarget, root) && (resolvePreview(target).kind === "image" || target.kind === "conversation-file")
+        ? !withinLink(renderedTarget, root) && resolved.kind !== "external" && !(chatMedia && resolved.kind === "video" && target.kind !== "conversation-file")
         : target.kind !== "external-link";
       if (!claimed) {
         if (renderedTarget instanceof HTMLImageElement) {
           const image = renderedTarget;
           image.removeAttribute("src"); image.loading = "eager";
-          if (chatMedia) {
-            const frame = mediaFrame(mediaSize);
-            image.classList.add("chat-image-frame");
-            image.dataset.mediaFrame = frame.kind;
-            if (frame.style) image.style.cssText = frame.style;
+          image.classList.add("text-picture");
+          image.style.cssText = pictureBoxStyle(mediaSize);
+          const measure = () => { image.style.cssText = pictureBoxStyle(mediaSizeOf({ width: image.naturalWidth, height: image.naturalHeight })); };
+          image.addEventListener("load", measure);
+          if (mode === "read-only" && !withinLink(image, root)) {
+            image.classList.add("opens");
+            image.tabIndex = 0;
+            image.setAttribute("role", "button");
+            const open = () => openMediaViewer([{ href: resolvedHref, label, kind: "image", downloadName: label }], 0, image);
+            image.addEventListener("click", open);
+            image.addEventListener("keydown", event => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              open();
+            });
           }
           const stop = observeVisibleContent(image, visible => {
             if (visible) image.src = resolvedHref;
@@ -366,7 +394,7 @@ export function createManagedMarkdownSurface(
       }
       const slot = document.createElement("span");
       slot.className = "file-preview-slot";
-      const previewKind = resolvePreview(target).kind;
+      const previewKind = resolved.kind;
       if (previewKind === "image" || previewKind === "video") slot.dataset.mediaSlot = "";
       if (mode === "editable") {
         slot.contentEditable = "false";
@@ -381,7 +409,9 @@ export function createManagedMarkdownSurface(
       }
       const preview: MountedPreview = {
         slot,
-        component: mount(FilePreview, {
+        component: live
+          ? mount(LivePage, { target: slot, props: { address: href, name: renderedTarget.getAttribute("alt") ?? "" } })
+          : mount(FilePreview, {
           target: slot,
           props: { target, depth, visited: [...visited], mediaSize,
             chatMedia,
@@ -524,19 +554,19 @@ function groupAdjacentMedia(root: HTMLElement): void {
     node !== null && ((node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())
       || (node instanceof HTMLElement && node.tagName === "BR"));
   for (const first of Array.from(root.querySelectorAll<HTMLElement>("[data-media-slot]"))) {
-    if (first.parentElement?.classList.contains("file-preview-grid")) continue;
+    if (first.parentElement?.classList.contains("file-preview-row")) continue;
     let last: HTMLElement = first;
     let count = 1;
     for (let next = first.nextSibling; next && (isGap(next) || isMedia(next)); next = next.nextSibling) {
       if (isMedia(next)) { last = next; count += 1; }
     }
     if (count < 2) continue;
-    const grid = document.createElement("span");
-    grid.className = "file-preview-grid";
-    first.before(grid);
+    const row = document.createElement("span");
+    row.className = "file-preview-row";
+    first.before(row);
     for (let node: Node | null = first; node; ) {
       const following: Node | null = node === last ? null : node.nextSibling;
-      grid.appendChild(node);
+      row.appendChild(node);
       node = following;
     }
   }

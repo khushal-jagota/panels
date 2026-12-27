@@ -26,19 +26,17 @@ function draw(): string {
 }
 
 describe("a created Ticket", () => {
-  it("draws a line in Focus that links the Ticket under its title now", () => {
+  it("links the Ticket under its title now, and keeps the title from creation without a link once it is deleted", () => {
     read.data = { title: "Renamed since" };
     const html = draw();
     expect(html).toContain('href="#/workspace/t_synthetic"');
     expect(html).toContain("Renamed since");
-    expect(html).toContain("Worker created");
-  });
+    expect(html).toContain("Task created");
 
-  it("keeps the title from creation and no link once the Ticket is deleted", () => {
     read.error = new PlannerFetchError("ticket not found", "not_found", { status: 404 });
-    const html = draw();
-    expect(html).toContain("Title at creation");
-    expect(html).toContain("Worker deleted");
-    expect(html).not.toContain("href=");
+    const deleted = draw();
+    expect(deleted).toContain("Title at creation");
+    expect(deleted).toContain("Task deleted");
+    expect(deleted).not.toContain("href=");
   });
 });

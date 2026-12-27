@@ -1,22 +1,38 @@
+import { KeptMessagePages } from '../conversation/message_pages/kept.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { readSync } from 'node:fs';
-import { expect, test } from 'vitest';
+import { mkdir, readFile, truncate, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { pack_page } from '../cli/pack_page.ts';
+import { DatabaseReaders } from '../database_readers/index.ts';
+import { checkpointDatabase } from '../core/database/index.ts';
+import { attachment_size } from '../conversation/views/linked_media.ts';
+import { expect, test, onTestFinished, vi } from 'vitest';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
-import { fixture, fixture_path } from './ticket_fixture.ts';
+import { create, fixture, fixture_path } from './ticket_fixture.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
 import { ResolvedConversationStart } from '../conversation/contracts.ts';
 import {
   AgentMessageDeltaFrame,
+  AgentMessageEventPayload,
   CommandReplyEventPayload,
   PromptEventPayload,
   TurnEndedEventPayload,
 } from '../conversation/events.ts';
 import { MessageImage, text_message_content } from '../conversation/message_content.ts';
 import { ConversationViewLiveOutput } from '../conversation/views/live_output.ts';
-import { conversation_view_frames } from '../conversation/views/routes.ts';
+import {
+  conversation_view_frames,
+  conversation_view_snapshot,
+} from '../conversation/views/routes.ts';
 import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import { ViewBodyChanged } from '../conversation/views/data/storage.ts';
-test('replay joins live publication without a hole and bounded views reset safely', async () => {
+
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>();
+  return { ...real, readFile: vi.fn(real.readFile) };
+});
+test('replay joins live publication without a hole and bounded views and page copies stay bounded', async () => {
   const database = fixture();
   const store = new ConversationStore(database, { integer_now: () => 100 });
   const tail = new ConversationViewLiveOutput();
@@ -37,6 +53,11 @@ test('replay joins live publication without a hole and bounded views reset safel
       access: 'full',
     }),
   );
+  const readers = new DatabaseReaders(fixture_path(database), () =>
+    checkpointDatabase(database, 'PASSIVE'),
+  );
+  onTestFinished(() => readers.close());
+  expect(await attachment_size({ database, readers }, id, photo.stored_file_id)).toBeNull();
   store.append_events(id, [
     new PromptEventPayload({
       content: [
@@ -49,8 +70,10 @@ test('replay joins live publication without a hole and bounded views reset safel
   ]);
   let during_replay = false;
   const runtime: ConversationViewRuntime = {
+    readers,
     database,
     message_files,
+    message_pages: new KeptMessagePages(database, fixture_path(database), message_files),
     store,
     live_tail: tail,
     sse_heartbeat_ms: 100,
@@ -98,6 +121,31 @@ test('replay joins live publication without a hole and bounded views reset safel
         [clip]: { kind: 'video' },
       }),
     );
+    const run = vi.spyOn(readers, 'run');
+    readers.seal();
+    expect(await attachment_size(runtime, id, photo.stored_file_id)).toEqual({
+      width: 720,
+      height: 480,
+    });
+    expect(run).not.toHaveBeenCalled();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 2; i++) {
+        const { page } = await conversation_view_snapshot(runtime, id, 'full', true);
+        expect(page.items).toContainEqual(
+          expect.objectContaining({
+            linked_media: {
+              [href]: { kind: 'image', width: 720, height: 480 },
+              [clip]: { kind: 'video' },
+            },
+          }),
+        );
+      }
+      expect(warning).toHaveBeenCalledTimes(1);
+    } finally {
+      warning.mockRestore();
+      run.mockRestore();
+    }
     const repeated = await frames.next();
     expect(repeated.value).toContain('"from_sequence":2');
     expect(repeated.value).toContain('"upserts":[]');
@@ -139,6 +187,70 @@ test('replay joins live publication without a hole and bounded views reset safel
     }
     expect((await frames.next()).value).toContain('"reason":"overflow"');
     expect((await frames.next()).done).toBe(true);
+
+    // Risk: the copy of a page with many large videos read each of them, and tried again when
+    // nothing could change. Gap: no test had a page above the limit.
+    const ticket = create(database, { title: 'Films' });
+    database.write((tx) =>
+      tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [id, ticket.id]),
+    );
+    const folder = `/files/tickets/${ticket.id}/artifacts`;
+    const artifacts = join(dirname(fixture_path(database)), folder);
+    await mkdir(artifacts, { recursive: true });
+    const films = Array.from({ length: 12 }, (_, index) => `film${index}.mp4`);
+    const MIB = 1024 * 1024;
+    for (const [name, size] of [
+      ...films.map((film) => [film, 12] as const),
+      ['huge.html', 65],
+    ] as const) {
+      await writeFile(join(artifacts, name), '');
+      await truncate(join(artifacts, name), size * MIB);
+    }
+    await writeFile(join(artifacts, 'dot.png'), 'dot');
+    await writeFile(
+      join(artifacts, 'films.html'),
+      films.map((film) => `<video src="${film}"></video>`).join('') + '<img src="dot.png">',
+    );
+    await writeFile(join(artifacts, 'late.html'), '<img src="late.png">');
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    onTestFinished(async () => {
+      await runtime.message_pages.close();
+      timers.mockRestore();
+    });
+    const keep = (name: string) => {
+      const [event] = store.append_events(id, [
+        new AgentMessageEventPayload({
+          content: text_message_content(`![Page](${folder}/${name})`),
+        }),
+      ]);
+      runtime.message_pages.keep_new(event!);
+      return async () => (await message_files.read(id, `page_${event!.sequence}_0`)).toString();
+    };
+    const names_read = () =>
+      vi.mocked(readFile).mock.calls.map(([file]) => String(file).split('/').at(-1));
+    const kept = await vi.waitFor(keep('films.html'), { timeout: 20_000 });
+    expect(names_read().filter((name) => name?.endsWith('.mp4'))).toEqual(films.slice(0, 3));
+    // A small file after the large ones still fits.
+    expect(kept.match(/src="data:/g)).toHaveLength(4);
+    keep('huge.html');
+    // Only the last page misses a file that can still come, so only it gets a new try.
+    await vi.waitFor(keep('late.html'));
+    const new_tries = () => timers.mock.calls.filter(([, wait]) => wait === 5_000);
+    await vi.waitFor(() => expect(new_tries()).toHaveLength(1));
+    expect(names_read()).not.toContain('huge.html');
+
+    // A file that fills the space to the last character still fits.
+    const whole = '<img src="data:image/png;base64,AAAA">';
+    const page = '<img src="dot.png">';
+    for (const [most, packed] of [
+      [26, whole],
+      [25, page],
+    ] as const) {
+      const read = async (_: string, most_bytes: number) =>
+        most_bytes < 3 ? 'too_large' : Buffer.alloc(3);
+      const limit = { most, too_large: new Set<string>() };
+      expect(await pack_page(read, `${folder}/page.html`, page, new Set(), limit)).toBe(packed);
+    }
   } finally {
     await frames.return(undefined);
     tail.close_subscriptions();

@@ -257,7 +257,7 @@ test('Another machine declares its setup while its start is open, and a withdraw
           conversation_id,
         ]);
         tx.run(
-          "UPDATE projects SET repository_url='https://github.com/acorn-books/shop' WHERE id='project_vylo'",
+          "INSERT OR REPLACE INTO project_repositories(id,project_id,name,repository_url,ticket_use,created_at) VALUES('shop','project_vylo','shop','https://github.com/acorn-books/shop','main',0)",
         );
         tx.run("UPDATE tickets SET project_id='project_vylo' WHERE id=?", [ticket.id]);
       });
@@ -326,6 +326,7 @@ test('Another machine declares its setup while its start is open, and a withdraw
       const values = worker_resolve(database, ticket);
       const start = {
         ...values,
+        account_id: undefined,
         conversation_id,
         role_materials: {
           ...values.role_materials,

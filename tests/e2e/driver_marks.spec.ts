@@ -20,11 +20,14 @@ test('test_driver_marks_load_from_the_live_server_routes', async ({ signalServer
   snapshots.backend_models = { codex: ["sample-primary"] };
   for (const driver of drivers) {
     const card = await snapshots.snapshot(parse_backend_instance_id(driver.driver_kind));
-    withDatabase(server, (db) => db.write((tx) => save_machine_model_list(tx, HOME_MACHINE_ID, card)));
+    withDatabase(server, (db) => db.write((tx) => save_machine_model_list(tx, HOME_MACHINE_ID, card, card.backend_key)));
   }
   const codex = drivers.find((driver) => driver.driver_kind === 'codex');
   expect(codex).toBeDefined();
   const ticketId = await createConversationTicket(server, 'Draw the driver marks');
+  withDatabase(server, (db) => db.write((tx) => tx.run(
+    "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES ('c_saved','claude','sample','/synthetic','full',1)",
+  )));
   const context = await newContext();
   const chipIconUrl = new URL(codex!.icon.url, server.base).href;
   const chipMaskResponse = context.waitForEvent('response', (response) => response.url() === chipIconUrl);
@@ -35,9 +38,16 @@ test('test_driver_marks_load_from_the_live_server_routes', async ({ signalServer
 
   await page.locator(TRIGGER).click();
   const rail = page.locator(`${PICKER} [data-conversation-backend-rail]`);
+  await expect(rail.locator('[data-conversation-backend]')).toHaveCount(2);
+  await expect(rail.locator('[data-conversation-backend="codex"]')).toBeVisible();
+  await expect(rail.locator('[data-conversation-backend="claude"]')).toBeVisible();
+  await rail.getByRole('button', { name: 'Show all providers' }).click();
   for (const driver of drivers)
     await expect(rail.locator(`[data-conversation-backend="${driver.driver_kind}"]`)).toHaveCount(1);
   const rows = rail.locator('[data-conversation-backend]');
+  await expect.poll(() => rail.evaluate((list) => list.scrollHeight > list.clientHeight)).toBe(true);
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(rows.last()).toBeInViewport();
   const marks = rows.locator('img');
   await expect(marks).toHaveCount(await rows.count());
   await expect

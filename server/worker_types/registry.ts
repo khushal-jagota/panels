@@ -28,6 +28,10 @@ export function validate_definition(
       worker_type,
       toolset_profile: profile.toolset_profile,
     });
+  if (definition.stages.every((s) => s.is_terminal || s.reviewer === 'none'))
+    throw new PlannerError('validation', 'At least one stage of a Worker type needs a review.', {
+      worker_type,
+    });
   // A saved default may name a backend this build lacks.
   parse_backend_instance_id(profile.default_backend);
   if (
@@ -58,8 +62,8 @@ export function workflow_manifest(
     worker_type,
     label: definition.label,
     guidance: definition.guidance,
-    // The User's note is for the Reviewer. Every reader of a workflow gets this, the Worker too.
-    stages: definition.stages.map(({ review_note: _note, ...s }) => s),
+    // The note is for the Reviewer. Every reader of a workflow gets this, the Worker too.
+    stages: definition.stages.map(({ review_note: _note, review_note_by: _by, ...s }) => s),
     fields: definition.fields.map((f) => ({ ...f })),
     advance: Object.fromEntries(
       definition.stages.flatMap((s, i) =>

@@ -7,8 +7,10 @@ import {
   transcribe_conversation_audio,
   VoiceTranscriptionUnconfigured,
   VoiceTranscriptionFailed,
+  VoiceTranscriptionUnreadable,
 } from './index.ts';
 import type { VoiceTranscriptionAdapters } from './index.ts';
+import { voice_key } from './key.ts';
 import { VOICE_ANSWER_LIMIT_SECONDS } from './configuration.ts';
 import type { ConversationHttpWriteScope } from '../http/writes.ts';
 export function createVoiceRoutes(options: {
@@ -56,7 +58,8 @@ export function createVoiceRoutes(options: {
               {
                 base_url: services.config.voice_transcription_base_url,
                 model: services.config.voice_transcription_model,
-                api_key: services.config.voice_transcription_api_key,
+                api_key: voice_key(services.saved_keys, services.config),
+                media_type,
                 signal,
               },
               options.adapters,
@@ -68,6 +71,9 @@ export function createVoiceRoutes(options: {
           if (error instanceof VoiceTranscriptionUnconfigured)
             // 503 also means "try again soon". Without a key, a second try cannot work.
             throw new HttpError(501, error.message);
+          // Both apps keep the recording and offer Retry for a 400. The web app drops Retry for 422.
+          if (error instanceof VoiceTranscriptionUnreadable)
+            throw new HttpError(400, error.message);
           if (error instanceof VoiceTranscriptionFailed) throw new HttpError(502, error.message);
           throw error;
         } finally {

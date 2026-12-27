@@ -66,7 +66,10 @@ function stored_hermes() {
       "UPDATE managers SET manager_backend='hermes',manager_model=?,manager_reasoning_effort=NULL WHERE id='chief'",
       [MODEL],
     );
-    tx.run("INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'hermes',?,NULL)", [MODEL]);
+    tx.run(
+      "INSERT OR REPLACE INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'hermes',?,NULL)",
+      [MODEL],
+    );
     const manager = create_manager(tx, {
       title: 'Saved Hermes Manager',
       project_id: 'project',

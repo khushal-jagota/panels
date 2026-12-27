@@ -147,9 +147,9 @@ Before you start agent work, install and sign in to the backend that you want to
 - **Codex:** install the `codex` CLI and make it available on `PATH`.
 - **Claude Code:** install the `claude` CLI and make it available on `PATH`. `PLAN_CLAUDE_EXECUTABLE` can select another executable.
 
-Voice input uses Groq transcription. Set `PLAN_GROQ_API_KEY` to enable it. This is separate from your agent subscription.
+Voice input uses Groq transcription. To enable it, add a Groq key with the name `Voice transcription` in Settings, Connections. This is separate from your agent subscription.
 
-Ticket stages and approvals are not an operating-system sandbox.
+Ticket stages decide when work goes on and what waits for your review. What an agent can open on the computer is a separate choice, which you make in the settings of that agent. [Permissions](https://regularstaff.com/docs/permissions) shows how.
 
 ## Development
 

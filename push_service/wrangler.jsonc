@@ -1,0 +1,37 @@
+{
+  "name": "regularstaff-push",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "push.regularstaff.com", "custom_domain": true }],
+  "triggers": { "crons": ["5 0 * * *"] },
+  // Our own fault lines only. A request log can hold network addresses.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+  // worker.ts reads the sender as text and gives it to the container.
+  "build": { "command": "cp sender.ts sender.txt", "watch_dir": "sender.ts" },
+  "version_metadata": { "binding": "VERSION" },
+  "ratelimits": [
+    { "name": "PASS_REQUESTS", "namespace_id": "2601", "simple": { "limit": 20, "period": 60 } },
+    { "name": "WIDE_PASS_REQUESTS", "namespace_id": "2602", "simple": { "limit": 100, "period": 60 } },
+  ],
+  "durable_objects": { "bindings": [{ "name": "SENDER", "class_name": "SenderHost" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SenderHost"] }],
+  "containers": [
+    {
+      "class_name": "SenderHost",
+      // Node 24.20.0. A copy of the official image in our own storage. See README.md.
+      "image": "registry.cloudflare.com/regularstaff-push-node@sha256:a747ad80c8a161b650d79a6da9c422005b91148b18b8d2c669eb5a0b7c07e600",
+      "instance_type": "lite",
+      "max_instances": 1,
+    },
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "regularstaff-push",
+      // Written at the first setup. See README.md.
+      "database_id": "SET_AT_FIRST_SETUP",
+    },
+  ],
+}

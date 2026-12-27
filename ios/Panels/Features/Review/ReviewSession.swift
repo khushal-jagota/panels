@@ -52,10 +52,24 @@ struct MovedReviewer: Equatable, Sendable {
     let principal: Principal
 }
 
+enum ReviewEnding: Equatable, Sendable {
+    case moved(MovedReviewer)
+    case newVersion(ReviewItem)
+    /// Decided, read, answered, deleted or put away. The queue does not say which.
+    case gone
+}
+
+/// The open card no longer waits. It stays until the User leaves it.
 struct ReviewNotice: Equatable, Sendable {
+    static let notWaiting = "This no longer waits for you."
     let item: ReviewItem
-    let reviewer: String
-    let principal: Principal
+    let ending: ReviewEnding
+    var movedTo: MovedReviewer? { if case .moved(let reviewer) = ending { reviewer } else { nil } }
+    var principal: Principal? { movedTo?.principal }
+    var newVersion: ReviewItem? { if case .newVersion(let item) = ending { item } else { nil } }
+    /// A Reviewer who hands the proposal back gives the same text a new number.
+    var isNewFiling: Bool { newVersion.map { $0.waitingSince > item.waitingSince } ?? false }
+    var button: String { newVersion == nil ? "Next card" : isNewFiling ? "See the new version" : "Open it again" }
 }
 
 enum ReviewPass: Equatable, Sendable { case new, skipped }
@@ -65,10 +79,14 @@ struct ReviewSummary: Equatable, Sendable {
     static let skippedPassTitle = "Review skipped"
     let newCount: Int
     let skippedCount: Int
+    /// The count leaves these out, because only the web can answer them.
+    var claims = 0
+    static func claimsWait(_ claims: Int) -> String { claims == 1 ? "A claim waits on the web." : "Claims wait on the web." }
+    private var onlyClaims: Bool { claims > 0 && newCount + skippedCount == 0 }
     /// The words the Live Activity says too (ios/LiveActivity/ReviewActivityContentState.swift).
     var wording: ReviewCountWording { ReviewCountWording(newCount: newCount, skippedCount: skippedCount) }
-    var headline: String { wording.headline }
-    var detail: String { wording.detail }
+    var headline: String { onlyClaims ? Self.claimsWait(claims) : wording.headline }
+    var detail: String? { onlyClaims ? nil : wording.detail }
     var passes: [ReviewPass] { (newCount > 0 ? [.new] : []) + (skippedCount > 0 ? [.skipped] : []) }
     func otherPass(from pass: ReviewPass) -> (pass: ReviewPass, title: String, shortTitle: String)? {
         switch pass {
@@ -78,10 +96,9 @@ struct ReviewSummary: Equatable, Sendable {
     }
 }
 
-/// The card on screen is always in the latest queue and leaves when the server drops it. Four
-/// things hold a card that the queue no longer has: its own exit while it runs, a refused
-/// decision, a proposal that moved to another reviewer while on screen, and a proposal that the
-/// live view still shows with the owner.
+/// Only the User leaves the card on screen. When the server drops it, it stays with its decision
+/// off and a notice says what happened. A proposal that the live view still shows with the owner
+/// keeps its decision until that view answers.
 struct ReviewQueue: Equatable, Sendable {
     private(set) var summary = true
     private(set) var pinned: ReviewItem?
@@ -95,8 +112,7 @@ struct ReviewQueue: Equatable, Sendable {
     private(set) var passSkippedIDs: Set<String> = []
     enum Coverage: Equatable, Sendable {
         case card
-        case markRead(through: Int)
-        case reply(through: Int)
+        case messages(through: Int)
     }
     private(set) var handled: [String: Coverage] = [:]
     private(set) var seenRefusals: Set<String> = []
@@ -104,30 +120,26 @@ struct ReviewQueue: Equatable, Sendable {
     /// The reason waits until the card opens again, so it does not move the text under the
     /// reader.
     private(set) var readBeforeRefusal: String?
-    /// The card on screen when the app went to the background, and the connection
-    /// session then. The first fresh queue of a later session decides whether it is still there.
-    private(set) var away: (cardID: String, session: Int)?
-
-    static func == (lhs: ReviewQueue, rhs: ReviewQueue) -> Bool {
-        lhs.summary == rhs.summary && lhs.pinned == rhs.pinned && lhs.leaving == rhs.leaving && lhs.notice == rhs.notice
-            && lhs.skipped == rhs.skipped && lhs.setAside == rhs.setAside && lhs.handled == rhs.handled
-            && lhs.pendingSkips == rhs.pendingSkips && lhs.pass == rhs.pass && lhs.passSkippedIDs == rhs.passSkippedIDs
-            && lhs.seenRefusals == rhs.seenRefusals && lhs.returned == rhs.returned && lhs.readBeforeRefusal == rhs.readBeforeRefusal && lhs.away?.cardID == rhs.away?.cardID && lhs.away?.session == rhs.away?.session
-    }
 
     func cards(_ live: [ReviewItem], refusals: [ReviewRefusal]) -> [ReviewItem] {
         let refusedIDs = Set(refusals.map(\.item.id))
         let remaining = live.filter { !isHandled($0) && !refusedIDs.contains($0.id) }
         var seen: Set<String> = []
-        return (refusals.map(\.item).filter { !isHandled($0) } + remaining).filter { seen.insert($0.id).inserted }
+        return (refusals.map(\.item).filter { !isHandled($0) } + remaining).filter { seen.insert($0.id).inserted }.map(pastHandledMessages)
+    }
+
+    /// The queue still holds the finished messages until the server applies the reply or the read mark.
+    private func pastHandledMessages(_ item: ReviewItem) -> ReviewItem {
+        guard item.isMessage, case .messages(let through) = handled[item.id] else { return item }
+        var item = item
+        item.ownerReadThroughSequence = max(item.ownerReadThroughSequence, through)
+        return item
     }
 
     private func isHandled(_ item: ReviewItem) -> Bool {
         switch handled[item.id] {
         case .card: true
-        // The first remaining message can share the old timestamp and card ID.
-        case .markRead(let through): item.ownerReadThroughSequence < through
-        case .reply(let through): item.unreadRunIsCovered(through: through)
+        case .messages(let through): item.ownerReadThroughSequence < through && (item.latestOwnerMessageSequence ?? 0) <= through
         case nil: false
         }
     }
@@ -154,13 +166,13 @@ struct ReviewQueue: Equatable, Sendable {
         return ReviewSummary(newCount: cards.count - skippedCount, skippedCount: skippedCount)
     }
 
-    mutating func reconcile(_ live: [ReviewItem], refusals: [ReviewRefusal], moved: (ReviewItem) -> MovedReviewer?, freshSession: Int?,
-                            window: [ReviewItem]? = nil, holding: Bool = false,
+    mutating func reconcile(_ live: [ReviewItem], refusals: [ReviewRefusal], moved: (ReviewItem) -> MovedReviewer?,
+                            window: [ReviewItem]? = nil, holding: Bool = false, actedHere: (ReviewItem) -> Bool = { _ in false },
                             unsettled: (ReviewItem) -> Bool = { _ in false }) {
         var liveHandled = Set(live.filter(isHandled).map(\.id))
-        // Saved work can hide the old run before a newer message joins it offline.
-        for item in window ?? [] where item.isMessage {
-            if case .markRead = handled[item.id], isHandled(item) { liveHandled.insert(item.id) }
+        // Saved work can hide the old run before a newer message joins it.
+        for item in live + (window ?? []) where item.isMessage {
+            if case .messages(let through) = handled[item.id], item.ownerReadThroughSequence < through { liveHandled.insert(item.id) }
         }
         let heldAsks = Set((window ?? live).filter { $0.isAsk && $0.waitingSince != ReviewItem.unknownAskTime }.map(\.id))
         handled = handled.filter { liveHandled.contains($0.key) || heldAsks.contains($0.key) }
@@ -169,15 +181,11 @@ struct ReviewQueue: Equatable, Sendable {
         }
         let cards = cards(live, refusals: refusals)
         let newRefusals = refusals.filter { !seenRefusals.contains($0.refusalID) }
-        if let away, let freshSession, freshSession > away.session {
-            self.away = nil
-            if !summary && returned.isEmpty && newRefusals.isEmpty && !cards.contains(where: { $0.id == away.cardID }) { showSummary() }
-        }
         // A refusal that lands during an exit is next once the exit ends.
         if leaving != nil { return }
         if holding, let current = shown {
             if let reviewer = moved(current) {
-                notice = ReviewNotice(item: current, reviewer: reviewer.name, principal: reviewer.principal)
+                notice = ReviewNotice(item: current, ending: .moved(reviewer))
                 pinned = nil
             }
             return
@@ -196,23 +204,38 @@ struct ReviewQueue: Equatable, Sendable {
         defer { if readBeforeRefusal != shown?.id { readBeforeRefusal = nil } }
         if let current = notice {
             if let back = cards.first(where: { $0.id == current.item.id }) { notice = nil; pinned = back; return }
-            if let reviewer = moved(current.item) { notice = ReviewNotice(item: current.item, reviewer: reviewer.name, principal: reviewer.principal); return }
-            notice = nil; pinned = nil
+            notice = ReviewNotice(item: current.item, ending: ending(of: current.item, in: cards, moved: moved))
+            return
         }
         if let current = pinned {
             if let fresh = cards.first(where: { $0.id == current.id }), !skipped.contains(current.id) { pinned = fresh; return }
-            if current.isProposal, !cards.contains(where: { $0.id == current.id }), let reviewer = moved(current) {
-                notice = ReviewNotice(item: current, reviewer: reviewer.name, principal: reviewer.principal)
+            // The User's own act on this phone, also on another page, leaves the card at once. It
+            // hides the card from `live` before the server's queue drops it.
+            let own = actedHere(current) || current.isReturned || (window ?? live).contains { $0.id == current.id }
+            if !own {
+                let ending = ending(of: current, in: cards, moved: moved)
+                // The queue can answer before the live view.
+                if ending == .gone, current.isProposal, unsettled(current) { return }
+                notice = ReviewNotice(item: current, ending: ending)
                 pinned = nil
                 return
             }
-            // The queue can answer before the live view. A decision saved on this phone hides
-            // the card from `live` only, so that card leaves at once.
-            if current.isProposal, !(window ?? live).contains(where: { $0.id == current.id }), unsettled(current) { return }
         }
         pinned = returned.first.flatMap { id in cards.first { $0.id == id } } ?? cards.first { !hidden($0) }
         returned.removeAll { $0 == pinned?.id }
         if pinned == nil { showSummary() }
+    }
+
+    private func ending(of item: ReviewItem, in cards: [ReviewItem], moved: (ReviewItem) -> MovedReviewer?) -> ReviewEnding {
+        if let newer = cards.last(where: { $0.follows(item) }) { return .newVersion(newer) }
+        return moved(item).map(ReviewEnding.moved) ?? .gone
+    }
+
+    mutating func openNewVersion() {
+        guard let next = notice?.newVersion else { return }
+        notice = nil; pinned = next
+        skipped.remove(next.id)
+        returned.removeAll { $0 == next.id }
     }
 
     func skipsWholeEntry(_ item: ReviewItem, in cards: [ReviewItem]) -> Bool {
@@ -228,13 +251,12 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     mutating func showSummary() {
-        summary = true; pinned = nil; notice = nil; away = nil; leaving = nil
+        summary = true; pinned = nil; notice = nil; leaving = nil
         returned = []; readBeforeRefusal = nil
     }
 
     mutating func skip(_ item: ReviewItem, reopens: Bool = false) {
         guard shown?.id == item.id else { return }
-        away = nil
         if reopens {
             readBeforeRefusal = nil
             returned.insert(item.id, at: 0)
@@ -247,10 +269,14 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     mutating func resolve(_ item: ReviewItem, coverage: Coverage = .card) {
-        guard shown?.id == item.id, leaving == nil else { return }
+        guard let shown, shown.id == item.id, leaving == nil else { return }
         leaving = item
-        away = nil
         handled[item.id] = coverage
+        // The messages that the owner has not seen are the next card.
+        if case .messages(let through) = coverage, (shown.latestOwnerMessageSequence ?? 0) > through {
+            returned.removeAll { $0 == item.id }
+            returned.insert(item.id, at: 0)
+        }
     }
 
     mutating func finishExit(_ item: ReviewItem) {
@@ -262,16 +288,18 @@ struct ReviewQueue: Equatable, Sendable {
 
     mutating func startPass(_ next: ReviewPass, in cards: [ReviewItem]) {
         summary = false
-        away = nil
         skipped = []
         pass = next
         passSkippedIDs = next == .skipped ? Set(cards.filter(isSkipped).map(\.id)) : []
         pinned = nil; notice = nil
         returned = []; readBeforeRefusal = nil
     }
+}
 
-    mutating func leaveApp(session: Int) {
-        away = shown.flatMap { $0.id == leaving?.id ? nil : ($0.id, session) }
+private extension ReviewItem {
+    func follows(_ other: ReviewItem) -> Bool {
+        isProposal && other.isProposal && ticketId == other.ticketId && field == other.field
+            && (waitingSince, proposalID ?? 0) > (other.waitingSince, other.proposalID ?? 0)
     }
 }
 
@@ -296,6 +324,13 @@ struct ReviewQueue: Equatable, Sendable {
     @ObservationIgnored private var readRefusals: () -> [ReviewRefusal] = { [] }
     @ObservationIgnored private var moved: (ReviewItem) -> MovedReviewer? = { _ in nil }
     @ObservationIgnored private var unsettled: (ReviewItem) -> Bool = { _ in false }
+    @ObservationIgnored private var actedHere: (ReviewItem) -> Bool = { _ in false }
+    /// The Worker that the User deleted or put in the backlog from the card's own menu.
+    @ObservationIgnored private var putAwayTicket: String?
+    @ObservationIgnored private var server: String?
+    /// How the card with this ID ended, read from the home. No text means that the read failed.
+    private var reason: (cardID: String, text: String?)?
+    @ObservationIgnored private var readingReason: String?
     @ObservationIgnored private let skipStores: (AppStore, ReviewSkipStore.Name) -> ReviewSkipStore
     @ObservationIgnored private var skipStore: ReviewSkipStore?
     @ObservationIgnored private var skipScope: (server: String, name: ReviewSkipStore.Name)?
@@ -307,7 +342,12 @@ struct ReviewQueue: Equatable, Sendable {
     private(set) var exits = 0
     var shown: ReviewItem? { queue.shown }
     var notice: ReviewNotice? { queue.notice }
-    var summary: ReviewSummary { queue.counts(cards) }
+    var summary: ReviewSummary {
+        var summary = queue.counts(cards)
+        summary.claims = claims
+        return summary
+    }
+    private var claims = 0
     var pass: ReviewPass { queue.pass }
     private(set) var loaded = false
     private(set) var unavailable = false
@@ -315,18 +355,24 @@ struct ReviewQueue: Equatable, Sendable {
     func update(store: AppStore, savedWork: ReviewSavedWork) {
         let rawQueue = store.reviewQueueResource.value
         update(review: store.review, unavailable: rawQueue?.available == false, store: store, savedWork: savedWork,
-               session: store.connectionSession, connected: store.followsChanges)
+               connected: store.followsChanges)
     }
 
-    func update(review: ReviewResponse?, unavailable: Bool = false, store: AppStore, savedWork: ReviewSavedWork, session: Int, connected: Bool) {
+    func update(review: ReviewResponse?, unavailable: Bool = false, store: AppStore, savedWork: ReviewSavedWork, connected: Bool) {
         let server = LocalStore.server(store.baseURL)
+        if let old = self.server, old != server { queue.showSummary(); exits += 1 }
+        self.server = server
         let decided = savedWork.decisions(server)
         self.unavailable = unavailable
+        claims = review?.claims ?? 0
         let decidedHere = Set(window.map(\.id)).subtracting(live.map(\.id))
-        window = review?.items ?? []
+        // The cards of a Manager leave at the press on Archive.
+        window = (review?.items ?? []).filter { item in
+            if case .manager(let id) = item.owner { !store.archives.leaving.contains(id) } else { true }
+        }
         live = ReviewSavedWork.cards(window, decisions: decided)
         stateChange.schedule(decided.compactMap { $0.comesBackLater(than: .now) }.min()) { [weak self] in
-            self?.update(review: review, unavailable: unavailable, store: store, savedWork: savedWork, session: session, connected: connected)
+            self?.update(review: review, unavailable: unavailable, store: store, savedWork: savedWork, connected: connected)
         }
         for item in live where decidedHere.contains(item.id) { decisions.dropResolved(item.id) }
         let view = store.view
@@ -339,6 +385,21 @@ struct ReviewQueue: Equatable, Sendable {
             let matches = (item.pendingAsk?.askIdentity).map { $0 == answer.request.id }
                 ?? (item.waitingSince != ReviewItem.unknownAskTime && work.reviewAskWaitingSince == item.waitingSince)
             if matches { asks.append(ReviewRefusal(item: item, note: latest.note, refusalID: latest.refusalAttempt)) }
+        }
+        let openAsks = Set(window.compactMap(\.pendingAsk?.askIdentity) + window.compactMap(\.keyRequest?.cardId))
+        for saved in decided where saved.kind == "askAnswer" && saved.refused {
+            guard let work = Outbox.shared.work(server, id: saved.id), case .connection(let card, _) = work.askAnswer?.request,
+                  !openAsks.contains(card), let owner = work.owner else { continue }
+            let (kind, id) = switch owner {
+            case .ticket(let id): ("ticket", id)
+            case .manager(let id): ("manager", id)
+            case .chief: ("chief", "chief")
+            }
+            let item = ReviewItem(reviewItemType: ReviewItem.lateAnswerType, field: saved.id,
+                                  title: presentation?.ticketsById[id]?.title ?? "Connection request",
+                                  waitingSince: work.reviewAskWaitingSince ?? 0, conversationId: saved.conversationID,
+                                  ownerKind: kind, ownerId: id)
+            asks.append(ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt))
         }
         readRefusals = { [window, live, weak self] in
             ReviewSavedWork.refusals(decided, live: window.filter { item in !item.isProposal || live.contains(item) }, title: { summary in
@@ -353,10 +414,16 @@ struct ReviewQueue: Equatable, Sendable {
         unsettled = { [decisions] item in
             decisions.isMovingReviewer(item.id) || connected && view.flatMap { presentation?.waitsForOwner(item, in: $0) } == true
         }
+        let archived = store.archives.leaving
+        actedHere = { [weak self, askDecisions] item in
+            if case .manager(let id) = item.owner, archived.contains(id) { return true }
+            if let ticket = item.owningTicketID, ticket == self?.putAwayTicket { return true }
+            return ReviewSavedWork.cards([item], decisions: decided).isEmpty || askDecisions.loaded(item.id)?.settledKey(item) == true
+        }
         loaded = review != nil
         loadPendingSkips(server: server, name: review?.skipStoreName, store: store)
-        // The queue is its own read: a live connection can still show the old one.
-        reconcile(freshSession: review?.current == true ? session : nil)
+        reconcile()
+        readReason(api: store.client)
         noteReturns(decided, known: savedWork.key?.server == server)
         if connected { sendSkips(store: store) }
     }
@@ -418,16 +485,24 @@ struct ReviewQueue: Equatable, Sendable {
 
     func reviewerSheetClosed() { reconcile() }
 
-    private func reconcile(freshSession: Int? = nil) {
+    private func reconcile() {
         refreshRefusals()
-        let held = shown.map { decisions.holdsCard($0.id) } ?? false
-        queue.reconcile(live, refusals: refusals, moved: moved, freshSession: freshSession,
-            window: window, holding: held, unsettled: unsettled)
+        // A queue that is missing or unavailable is empty, and that says nothing about the card.
+        let held = !loaded || unavailable || shown.map { decisions.holdsCard($0.id) } ?? false
+        queue.reconcile(live, refusals: refusals, moved: moved,
+            window: window, holding: held, actedHere: actedHere, unsettled: unsettled)
         cards = queue.cards(live, refusals: refusals)
+        if shown?.owningTicketID != putAwayTicket { putAwayTicket = nil }
     }
 
     func skip(_ item: ReviewItem, store: AppStore) {
         guard shown?.id == item.id else { return }
+        if notice != nil {
+            keepWords()
+            queue.skip(item)
+            reconcile()
+            return
+        }
         refreshRefusals()
         let reopens = queue.readBeforeRefusal == item.id && returnedDecisions[item.id] != nil
         if item.isReturned || reopens {
@@ -462,7 +537,69 @@ struct ReviewQueue: Equatable, Sendable {
         reconcile()
     }
 
+    /// The line of the ended card. It stays empty while the home is asked.
+    var noticeLine: String? {
+        guard let notice else { return nil }
+        switch notice.ending {
+        case .moved(let reviewer): return "\(reviewer.name) reviews this now."
+        case .newVersion: return notice.isNewFiling ? "The Worker filed a new version." : "This waits for you again."
+        case .gone: return reason.flatMap { $0.cardID == notice.item.id ? $0.text ?? ReviewNotice.notWaiting : nil }
+        }
+    }
+
+    private func readReason(api: APIClient) {
+        guard let notice, notice.ending == .gone else { return }
+        let item = notice.item
+        guard readingReason != item.id, reason?.cardID != item.id || reason?.text == nil else { return }
+        readingReason = item.id
+        Task {
+            let text = await api.howEnded(item)
+            if readingReason == item.id { readingReason = nil }
+            if self.notice?.item.id == item.id { reason = (item.id, text) }
+        }
+    }
+
+    func openNewVersion(_ item: ReviewItem) {
+        guard shown?.id == item.id else { return }
+        keepWords()
+        queue.openNewVersion()
+        // Also when the open card waits again by now: it left the screen for the new version.
+        exits += 1
+        reconcile()
+    }
+
+    /// The card's own menu deleted its Worker or put it in the backlog.
+    func putAway(_ ticketID: String) {
+        if let item = notice?.item, item.owningTicketID == ticketID { keepWords(); queue.skip(item); exits += 1 }
+        else { putAwayTicket = ticketID }
+        reconcile()
+    }
+
+    /// The User leaves an ended card. The new version takes the note when it opens
+    /// (`DecisionGuidance.restoreNote`). Other words go to the message box of their agent, unsent.
+    private func keepWords() {
+        guard let notice, let server else { return }
+        let item = notice.item
+        switch item.reviewItemType {
+        case "message":
+            guard let owner = item.owner, let decision = messageDecisions.loaded(item.id),
+                  decision.returnedWords == nil, !decision.accepted else { return }
+            decision.composer.moveToMessageBox(of: owner)
+        case "ask":
+            guard let owner = item.owner, let decision = askDecisions.loaded(item.id), !decision.saved else { return }
+            for id in decision.editors.keys.sorted() { decision.editors[id]?.moveToMessageBox(of: owner) }
+        default:
+            guard let decision = decisions.loaded(item.id), let proposal = decision.proposal else { return }
+            let note = decision.noteAttachments
+            let answers = KeptAnswers.shared.summary(AnswersScope(server: server, ticketID: item.ticketId, proposal: proposal))
+            // The same text that comes back keeps its answers itself.
+            if answers.changed, notice.newVersion == nil || notice.isNewFiling { note.draft = answers.under(note.draft) }
+            if notice.newVersion == nil { note.moveToMessageBox(of: .ticket(item.ticketId)) }
+        }
+    }
+
     func startPass(_ next: ReviewPass) {
+        keepWords()
         reconcile()
         queue.startPass(next, in: cards)
         exits += 1
@@ -471,6 +608,7 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     func showSummary() {
+        keepWords()
         queue.showSummary()
         exits += 1
         reconcile()
@@ -480,11 +618,10 @@ struct ReviewQueue: Equatable, Sendable {
         exits == presentation && shown?.id == item.id
     }
 
-    func leaveApp(session: Int) { queue.leaveApp(session: session) }
-
     func upcoming(_ count: Int) -> [ReviewItem] {
-        let shown = self.shown
-        let waiting = cards.filter { !queue.hidden($0) && $0.id != shown?.id }
+        let shown = self.shown, newVersion = notice?.newVersion
+        // A new version takes the note as it loads, so it loads only once the User opens it.
+        let waiting = cards.filter { !queue.hidden($0) && $0.id != shown?.id && $0.id != newVersion?.id }
         return Array(((shown.map { [$0] } ?? []) + waiting).prefix(count))
     }
 
@@ -505,6 +642,7 @@ struct ReviewQueue: Equatable, Sendable {
         return decision
     }
     var all: [ReviewDecision] { Array(decisions.values) }
+    func loaded(_ id: String) -> ReviewDecision? { decisions[id] }
     func holdsCard(_ id: String) -> Bool { decisions[id].map { $0.savingDecision || $0.choosingReviewer } ?? false }
     func isMovingReviewer(_ id: String) -> Bool { decisions[id]?.movingReviewer == true }
     func dropResolved(_ id: String) { if decisions[id]?.resolved == true { decisions[id] = nil } }
@@ -519,6 +657,7 @@ struct ReviewQueue: Equatable, Sendable {
         decisions[item.id] = decision
         return decision
     }
+    func loaded(_ id: String) -> ReviewMessageDecision? { decisions[id] }
     func refreshAttempts() { for decision in decisions.values { decision.refreshAttempt() } }
     func retain(_ ids: Set<String>) { decisions = decisions.filter { ids.contains($0.key) } }
     func drop(_ id: String) { decisions[id] = nil }
@@ -533,5 +672,6 @@ struct ReviewQueue: Equatable, Sendable {
         decisions[item.id] = decision
         return decision
     }
+    func loaded(_ id: String) -> ReviewAskDecision? { decisions[id] }
     func retain(_ ids: Set<String>) { decisions = decisions.filter { ids.contains($0.key) } }
 }

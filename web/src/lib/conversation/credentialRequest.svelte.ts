@@ -8,7 +8,6 @@ export class CredentialRequestDraft {
   helpOpen = $state(false);
   busy = $state(false);
   error = $state('');
-  invalid = $state<'name' | 'secret' | null>(null);
   saveFailed = $state(false);
   stale = $state(false);
   reviewed = $state(false);
@@ -38,6 +37,6 @@ export function pastedKeyNote(value: string, bearer: boolean): { text: string; r
   const count = Array.from(saved).length;
   const length = `${count} ${count === 1 ? 'character' : 'characters'}`;
   return removed.length
-    ? { text: `${length} · Removes ${removed.join(' and ')}`, removes: true }
+    ? { text: `${length}, removes ${removed.join(' and ')}`, removes: true }
     : { text: length, removes: false };
 }

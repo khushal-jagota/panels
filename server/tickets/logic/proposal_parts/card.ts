@@ -1,6 +1,17 @@
 /** The values that a card draws, from the values of a filed text. */
-import type { CardValue, CardValues, PartValue, PartValues, ProposalPart } from './contracts.ts';
+import {
+  type CardValue,
+  type CardValues,
+  type PartValue,
+  type PartValues,
+  type ProposalPart,
+} from './contracts.ts';
+import { map_content } from './content.ts';
 import { is_items } from './kinds.ts';
+
+/** A text with the address of each file that it shows. */
+export const with_addresses = (text: string, address: (path: string) => string): string =>
+  map_content(text, { html: (html) => html, file: (path) => address(path) || null });
 
 /** Each file and HTML part gets its address in place of its path. */
 export function card_values(
@@ -20,6 +31,7 @@ export function card_values(
         caption,
         address: o.address(path),
       }));
+    if (part.kind === 'anything') return o.text(with_addresses(value as string, o.address));
     if (part.kind === 'html') return { address: o.address(value as string) };
     if (part.kind === 'file') {
       const path = value as string;

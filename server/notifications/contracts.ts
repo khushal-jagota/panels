@@ -1,5 +1,5 @@
 import { CHIEF_LABEL } from '../shared/identity.ts';
-import { USER_ANSWER } from '../tickets/logic/status_presentation.ts';
+import { USER_REVIEW, USER_ANSWER, PAIRED, ERRORED } from '../tickets/logic/status_presentation.ts';
 import type { Principal } from '../core/contracts.ts';
 export const PANELS_NOTIFICATION_SUBJECT_KEY = 'panels';
 export const BACKUP_FAILED_NOTIFICATION_TYPE = 'backup_failed';
@@ -15,35 +15,43 @@ export interface NotificationSubject {
   principal_kind: Principal['kind'] | null;
   notification_type_ids: readonly string[];
 }
+export const URGENT_SUBJECT_KEY = 'urgent';
+export const URGENT_MESSAGE_TYPE = 'urgent_message';
 export const NOTIFICATION_TYPES: readonly NotificationType[] = [
+  {
+    id: URGENT_MESSAGE_TYPE,
+    label: 'Urgent messages',
+    description: 'Something breaks or is lost while it waits for you. Works when Message is off.',
+    default_enabled: true,
+  },
   {
     id: 'awaiting_reply',
     label: 'Message',
-    description: 'An unread message needs a User reply.',
+    description: 'A message is waiting for your reply.',
     default_enabled: true,
   },
   {
     id: 'awaiting_answer',
     label: USER_ANSWER,
-    description: 'A question needs a User answer.',
+    description: 'Staff have a question for you.',
     default_enabled: true,
   },
   {
     id: 'awaiting_approval',
-    label: 'Needs User review',
-    description: 'A Worker’s proposal needs User review.',
+    label: USER_REVIEW,
+    description: 'Work is ready for your review.',
     default_enabled: true,
   },
   {
     id: 'assigned',
-    label: 'Paired',
-    description: 'The User and the Worker share a Paired stage.',
+    label: PAIRED,
+    description: 'You and staff work on a step together.',
     default_enabled: true,
   },
   {
     id: 'errored',
-    label: 'Error',
-    description: 'A Worker failed and needs attention.',
+    label: ERRORED,
+    description: 'A task is stuck.',
     default_enabled: true,
   },
   {
@@ -62,8 +70,14 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
 export const NOTIFICATION_TYPE_BY_ID = new Map(NOTIFICATION_TYPES.map((item) => [item.id, item]));
 export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
   {
+    key: URGENT_SUBJECT_KEY,
+    label: 'Urgent',
+    principal_kind: null,
+    notification_type_ids: [URGENT_MESSAGE_TYPE],
+  },
+  {
     key: 'tickets',
-    label: 'Workers',
+    label: 'Tasks',
     principal_kind: 'ticket',
     notification_type_ids: [
       'awaiting_reply',
@@ -132,6 +146,7 @@ export interface NotificationIntent {
   route: string;
   tag: string;
   reply: NotificationReply | null;
+  urgent?: boolean;
 }
 export interface PushSubscription {
   subscription_id: string;
@@ -167,6 +182,8 @@ export interface APNsDevice {
   environment: 'development' | 'production';
   registration_version: number;
   updated_at: number;
+  /** Set when device_token is an address at the notification service. It locks the words. */
+  message_key: string | null;
 }
 export interface PendingAPNsDelivery {
   edge: EdgeKey;
@@ -183,6 +200,10 @@ export interface APNsResult {
   retryable?: boolean;
   error?: string | null;
   invalidated_at_ms?: number | null;
+  /** Seconds that a card must wait. */
+  retry_after?: number;
+  /** The same request can never succeed. */
+  malformed?: boolean;
 }
 export interface WebPushAdapter {
   send(
@@ -196,9 +217,11 @@ export interface LiveActivityPush {
   token: string;
   bundle_id: string;
   environment: APNsDevice['environment'];
-  payload: Buffer;
+  message_key: string | null;
+  plan: LiveActivityPlan;
 }
 export interface APNsAdapter {
+  reaches(phone: { message_key: string | null }): boolean;
   send(
     delivery: PendingAPNsDelivery,
     options: { server_url: string; now: number },
@@ -248,12 +271,14 @@ export interface ActivityDeviceState {
   can_start: boolean;
   pending_attempt_id: number | null;
   last_attempt_at: number | null;
+  next_attempt_at: number | null;
 }
 export interface LiveActivityDevice extends ActivityDeviceState {
   device_id: string;
   bundle_id: string;
   environment: APNsDevice['environment'];
   registration_version: number;
+  message_key: string | null;
 }
 export interface LiveActivityPlan {
   kind: 'start' | 'update' | 'end';

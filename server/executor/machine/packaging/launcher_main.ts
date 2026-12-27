@@ -4,16 +4,16 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { run_release_command } from '../../../environments/release/process.ts';
-import { mac_launcher_bundle } from '../platform.ts';
-import { macho_arm64 } from './build.ts';
+import { mac_launcher_bundle, MAC_APP_NAME } from '../platform.ts';
+import { macho_arm64 } from './native_files.ts';
 
 const LAUNCHER_COMMAND_SECONDS = 120;
 
 export async function build_mac_launcher(output: string, identity: string): Promise<void> {
   if (process.platform !== 'darwin' || process.arch !== 'arm64')
     throw new Error('The launcher build requires Darwin arm64');
-  if (!isAbsolute(output) || basename(output) !== 'Panels TypeScript.app')
-    throw new Error('The launcher output must be an absolute path to Panels TypeScript.app');
+  if (!isAbsolute(output) || basename(output) !== MAC_APP_NAME)
+    throw new Error('The launcher output must be an absolute path to ' + MAC_APP_NAME);
   if (!identity) throw new Error('A signing identity is required. Use "-" for ad-hoc signing.');
   try {
     await lstat(output);

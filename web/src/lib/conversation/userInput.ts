@@ -1,3 +1,5 @@
+import { flushDrafts } from "../outbox/drafts";
+import { releaseSubmittedFiles, uploadFileKeys } from "../outbox/files";
 import { publishAttachmentDraft, removeDraftUploads } from "./attachmentUploads/uploads";
 import { readComposerDraft, textDraft, writeComposerDraft } from "./composerDraft";
 import type {
@@ -185,7 +187,10 @@ export function finishUserInputDraft(
     && !first.options.some(option => option.label === offered.trim())) {
     textDraft(messageKey).clearSubmitted(offered);
   }
-  removeDraftUploads([...answeredUploadIds(answers)].map(uploadId => ({ uploadId })));
+  const uploads = answeredUploadIds(answers);
+  removeDraftUploads([...uploads].map(uploadId => ({ uploadId })));
+  // An answer can borrow a file from chat. Wait for the withdrawal to reach storage.
+  if (uploads.size) releaseSubmittedFiles(Object.values(uploadFileKeys(uploads)), { drafts: flushDrafts().catch(() => undefined) });
   for (const question of request.questions)
     publishAttachmentDraft(userInputUploadDraftKey(messageKey, conversationId, request.requestId, question.question_id), []);
   clearUserInputDraft(conversationId, request.requestId);

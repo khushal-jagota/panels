@@ -10,10 +10,10 @@ struct ArtifactsRow: View {
             VStack(spacing: 0) {
                 Rectangle().fill(PanelsTheme.border).frame(height: 0.5)
                 Button { opened.toggle() } label: {
-                    HStack { Text("Artifacts"); Spacer(); Text(count.formatted()).foregroundStyle(PanelsTheme.faint) }
+                    HStack { Text("Files"); Spacer(); Text(count.formatted()).foregroundStyle(PanelsTheme.faint) }
                         .font(.body).foregroundStyle(PanelsTheme.text).frame(minHeight: 50).contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                    .accessibilityLabel("Artifacts")
+                    .accessibilityLabel("Files")
                     .accessibilityValue("\(count) files, \(opened ? "expanded" : "collapsed")")
                 if opened { ArtifactListView(owner: owner, count: count) }
             }
@@ -58,7 +58,7 @@ struct ArtifactFileRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(InlineMarkdown.label(entry.label))
         .accessibilityValue(downloading ? "Downloading for sharing" : (entry.path as NSString).pathExtension.uppercased())
-        .accessibilityHint("Opens artifact")
+        .accessibilityHint("Opens file")
         .accessibilityAction(named: "Share") { Task { await share() } }
         .accessibilityAction(named: "Copy link") { copyLink() }
         .sheet(isPresented: $sharing) { if let shareDocument { ArtifactShareSheet(document: shareDocument) } }

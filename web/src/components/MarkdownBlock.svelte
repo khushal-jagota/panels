@@ -3,10 +3,10 @@
   import { createMarkdownPresentation, type MarkdownPresentationController } from "../lib/markdown/textLocation";
   import { messageMedia, type MessageMedia } from "../lib/chatMediaPreview";
   import { getContext, onDestroy, untrack } from "svelte";
-  import { MARKDOWN_WORKER_THRESHOLD } from "../lib/markdown/config";
   import { observeVisibleContent, resetVisibleContentHeight } from "../lib/visibleContent";
   import {
     createManagedMarkdownSurface,
+    rendersInWindows,
     type ReadOnlyManagedMarkdownSurface
   } from "../lib/managedMarkdown";
 
@@ -16,6 +16,8 @@
     depth = 0,
     visited = [],
     baseHref,
+    message = false,
+    mediaLinksStay = false,
     registerPresentation
   }: {
     text?: unknown;
@@ -23,6 +25,10 @@
     depth?: number;
     visited?: string[];
     baseHref?: string;
+    /** The words of a message: a file or picture link in them stays a link. */
+    message?: boolean;
+    /** A link to a picture or a film stays a link. */
+    mediaLinksStay?: boolean;
     registerPresentation?: RegisterMarkdownPresentation;
   } = $props();
   const linkedMedia = getContext<MessageMedia | undefined>(messageMedia);
@@ -35,7 +41,7 @@
     untrack(() => target.dispatchEvent(new CustomEvent('conversation-text-presentation', {bubbles:true,
       detail:{token,phase}})));
   }
-  const large = $derived(typeof text === "string" && text.length >= MARKDOWN_WORKER_THRESHOLD);
+  const large = $derived(typeof text === "string" && rendersInWindows(text));
 
   const needsPresentation = $derived(registerPresentation !== undefined);
 
@@ -89,7 +95,7 @@
       pendingPresentation = {};
       announce(target, 'before', pendingPresentation);
     }
-    surface ??= createManagedMarkdownSurface(target, { mode: "read-only", linkedMedia, presentation: presentation ?? undefined, onRendered: () => {
+    surface ??= createManagedMarkdownSurface(target, { mode: "read-only", linkedMedia, linksStay: message, mediaLinksStay, presentation: presentation ?? undefined, onRendered: () => {
       target.removeAttribute("data-markdown-rendering");
       if (pendingPresentation) announce(target, 'after', pendingPresentation);
       pendingPresentation = null;

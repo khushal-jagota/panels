@@ -18,11 +18,7 @@ const access = createReadAccess(path, { statementLimit: READER_STATEMENT_LIMIT }
 function reply(job: ReadJob | 'ready'): ReadReply {
   if (job === 'ready') return 'ready';
   try {
-    const body = timed_task(
-      'reader.read',
-      () => access.read((sql) => answer(sql, job.name, job.input)),
-      job.name,
-    );
+    const body = timed_task('reader.read', () => answer(access, job.name, job.input), job.name);
     return { body };
   } catch (error) {
     if (error instanceof PlannerError)

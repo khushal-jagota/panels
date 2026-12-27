@@ -1,6 +1,7 @@
-/** The two-finger swipe in the Mac app: back and forward through the pages the reader visited.
+/** Every page comes back as the reader left it, by the swipe, by Back and by a link, in the wide layout.
  *
- *  Depth is the normal move: the page slides off, and a copy of the other page moves under it at
+ *  The two-finger swipe is the Mac app's: back and forward through the pages the reader visited.
+ *  Depth is its normal move: the page slides off, and a copy of the other page moves under it at
  *  a slower pace. The live page then arrives behind that copy, which leaves once the page is
  *  drawn, so the reader never waits. With no copy to show, the page moves a little and fades
  *  into the other (the short slide). Inside an open file, the swipe presses the viewer's own
@@ -8,13 +9,17 @@
  *
  *  The window's history is the one list of visited pages. Nothing here keeps its own. */
 import { desktopBridge } from "../../desktop/bridge";
+import { pageAt, viewAt } from "./pageAddress";
+import { blockScroll } from "../pageKit/blockScroll.svelte";
+import { phonePlace } from "../phone/travel.svelte";
 import { move, release } from "../motion/engine";
 import { wideLayout } from "../stage/frame.svelte";
 import { listenForUserScroll } from "../workspaceRailInteraction";
-import { ARRIVAL_WAIT_MS, GIVE_PX, GIVE_SOFTNESS_PX, PAGES_KEPT, PLACE_WAIT_MS, SHORT_REACH_PX, SHORT_SHIFT_PX } from "./config";
+import { ARRIVAL_WAIT_MS, GIVE_PX, GIVE_SOFTNESS_PX, PAGES_KEPT, PLACE_WAIT_MS, PRESS_SLACK_PX, SHORT_REACH_PX, SHORT_SHIFT_PX } from "./config";
 import { depth } from "./logic/depth";
 import { createSwipeGesture, swipeGoes, type SwipeDirection } from "./logic/gesture";
 import { copyPage, type PageCopy } from "./pageCopies";
+import { layerIsOpen, pageEnters, pageLoads, sidewaysRoom } from "./pageState";
 import { pageCover, pageScroll, placeOf, setReturningPlace, type PagePlace } from "./pagePlace.svelte";
 
 /** The part of the Navigation API that the swipe reads. TypeScript's DOM types lack it. */
@@ -24,33 +29,14 @@ type PageHistory = EventTarget & {
   entries(): HistoryPlace[];
   traverseTo(key: string): { committed: Promise<unknown>; finished: Promise<unknown> };
 };
-type PlaceChange = Event & { from: HistoryPlace };
+type PlaceChange = Event & { from: HistoryPlace; navigationType: string | null };
 
 const VIEWER = "[data-ticket-artifact]:not([data-artifact-waiting])";
-/** Every kind of dialog and menu, whatever element draws it. A tooltip or a hover preview is not one. */
-const LAYER = "dialog[open], [role='dialog'], [role='alertdialog'], [aria-modal='true'], [role='menu'], :popover-open:not([role='tooltip'], .rail-hover-panel)";
-const layerIsOpen = () => [...document.querySelectorAll(LAYER)].some((layer) => layer.checkVisibility({ visibilityProperty: true }));
-const BUSY = ":is(.skeleton-region, .skeleton, .conversation-transcript-region)[aria-busy='true'], [data-page-body-waiting]";
-
+const PRESSABLE = "a, button, [role=button], input, textarea, [contenteditable=true]";
 const PRESSES = ["pointerdown", "mousedown", "mouseup", "click", "contextmenu"];
 const RELEASES = ["pointerup", "pointercancel"];
 
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
-
-/** Which ways this element, or one around it, can still scroll sideways. */
-function sidewaysRoom(target: Element | null): { back: boolean; forward: boolean } {
-  const room = { back: false, forward: false };
-  for (let node = target; node; node = node.parentElement) {
-    const most = node.scrollWidth - node.clientWidth;
-    if (most <= 1) continue;
-    const overflow = node.ownerDocument.defaultView?.getComputedStyle(node).overflowX;
-    const scrolls = overflow === "auto" || overflow === "scroll" || node === node.ownerDocument.scrollingElement && overflow !== "hidden";
-    if (!scrolls) continue;
-    room.back ||= node.scrollLeft > 0;
-    room.forward ||= node.scrollLeft < most - 1;
-  }
-  return room;
-}
 
 /** Whether the movement is a whole number of mouse wheel steps. A trackpad scrolls in pixels. */
 function wholeWheelSteps(event: WheelEvent): boolean {
@@ -70,17 +56,25 @@ export function pageSwipeWheel(event: WheelEvent): void {
   wheelInFrame?.(event);
 }
 
-/** Starts the swipe on `frame`, the page's place in the window. `page` is the live page in it
- *  and `layer` holds the copies. `readAhead` starts the reads of the page at an address. */
-export function startPageSwipe(parts: {
-  frame: HTMLElement; page: HTMLElement; layer: HTMLElement; readAhead: (hash: string) => void;
+/** The page follows its address in the task that says it changed. A step between two places with one
+ *  address says nothing. */
+const addressChanged = () => new Promise<void>((done) => {
+  addEventListener("hashchange", () => done(), { once: true });
+  setTimeout(done, 100);
+});
+
+/** Starts the returns, and the swipe in the Mac app, on `frame`, the page's place in the window. `page` is the live page in it
+ *  and `layer` holds the copies. `readAhead` starts the reads of the page at an address, and
+ *  `copyStands` says whether that page still opens as its copy shows it. */
+export function startPageReturns(parts: {
+  frame: HTMLElement; page: HTMLElement; layer: HTMLElement; readAhead: (hash: string) => void; copyStands: (hash: string) => boolean;
 }): () => void {
-  const { frame, page, layer, readAhead } = parts;
+  const { frame, page, layer, readAhead, copyStands } = parts;
   const history = (window as unknown as { navigation?: PageHistory }).navigation;
   const bridge = desktopBridge();
-  if (!history || !bridge?.swipeBetweenPages || !bridge.onScrollEnd) return () => {};
+  if (!history) return () => {};
 
-  /** The last pages, by the key of their place in the history: where the reader left each one, and
+  /** The last pages, by the view at their address: where the reader left each one, and
    *  a copy of it when it can have one. */
   const pages = new Map<string, { place: PagePlace; copy: PageCopy | null }>();
   let allowedByMac = false;
@@ -107,7 +101,9 @@ export function startPageSwipe(parts: {
   let bound: string | null = null;
   let trip = 0;
 
-  const keyNow = (): string => history.currentEntry!.key;
+  const hashOf = (place: HistoryPlace): string => new URL(place.url ?? location.href).hash;
+  /** A page is one page, however often the history holds it, so it has one place and one copy. */
+  const keptAs = (place: HistoryPlace): string => viewAt(hashOf(place));
   const placeAt = (direction: SwipeDirection): HistoryPlace | null =>
     history.entries()[(history.currentEntry?.index ?? -2) + direction] ?? null;
 
@@ -138,8 +134,9 @@ export function startPageSwipe(parts: {
   }
 
   /** Keeps the page as the reader leaves it, and returns its copy. */
-  function keep(key: string): PageCopy | null {
+  function keep(left: HistoryPlace): PageCopy | null {
     if (unsettled) return null;
+    const key = keptAs(left);
     const copy = copyPage(page);
     pages.delete(key);
     pages.set(key, { place: placeOf(page), copy });
@@ -159,13 +156,6 @@ export function startPageSwipe(parts: {
     if (mine === trip) turning = false;
   }
 
-  /** Whether a part that the reader sees still loads. A conversation at rest says that its hidden
-   *  transcript loads for as long as it stays closed. */
-  const loading = () => [...page.querySelectorAll(BUSY)].some((part) =>
-    !part.closest("[data-conversation-dock-state='rest'] [data-conversation-pane]"));
-  const entering = () => page.getAnimations({ subtree: true }).some((animation) => animation.playState === "running"
-    && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
-
   /** Puts the page where the reader left it. It waits for a page that is still too short, and a page
    *  that has drawn and stayed shorter goes as far as it can. */
   function goToPlace(drawn: boolean): void {
@@ -175,7 +165,9 @@ export function startPageSwipe(parts: {
     if (drawn || most >= returning.scroll) scroll.scrollTop = Math.min(most, returning.scroll);
   }
 
-  /** Follows a page that a swipe brought until it has drawn: nothing in it loads or still fades in.
+  const atPlace = () => !returning || Math.abs((pageScroll(page)?.scrollTop ?? returning.scroll) - returning.scroll) < 1;
+
+  /** Follows a page that came back until it has drawn: nothing in it loads or still fades in.
    *  Its copy leaves then, or after a second. A slower page still goes to its place. */
   async function arrive(): Promise<void> {
     const mine = ++arrival;
@@ -185,7 +177,7 @@ export function startPageSwipe(parts: {
       if (mine !== arrival) return;
       const waited = performance.now() - start;
       goToPlace(false);
-      quiet = !loading() && !entering() ? quiet + 1 : 0;
+      quiet = !pageLoads(page) && !pageEnters(page) ? quiet + 1 : 0;
       if (quiet >= 2) goToPlace(true);
       // A press can be on a link that leaves this page, so its click lands first.
       if ((quiet >= 2 || waited > PLACE_WAIT_MS) && !pressing) stopReturning(true);
@@ -242,7 +234,7 @@ export function startPageSwipe(parts: {
         if (goes) {
           turning = true;
           bound = to.key;
-          const left = standing ?? keep(keyNow());
+          const left = standing ?? keep(history!.currentEntry!);
           if (!standing && left) {
             leaving = left.node;
             if (back) layer.append(leaving); else layer.prepend(leaving);
@@ -271,7 +263,7 @@ export function startPageSwipe(parts: {
           if (leaving !== page) await nextFrame().then(nextFrame); else await moves;
           if (mine !== trip) return;
           setCover(target);
-          goingTo(pages.get(to.key)?.place ?? null);
+          goingTo(pages.get(keptAs(to))?.place ?? null);
           await change(goTo(to), mine);
           if (mine !== trip) return;
           void arrive();
@@ -311,7 +303,7 @@ export function startPageSwipe(parts: {
           if (goes) {
             await move(moved, { x: away(0.5), opacity: 0 }, "state", { from, hold: true }).finished;
             if (mine !== trip) return;
-            if (to) { keep(keyNow()); goingTo(pages.get(to.key)?.place ?? null); }
+            if (to) { keep(history!.currentEntry!); goingTo(pages.get(keptAs(to))?.place ?? null); }
             await change(turn, mine);
             if (mine !== trip) return;
             if (to) void arrive();
@@ -350,8 +342,8 @@ export function startPageSwipe(parts: {
     if (step && body) return shortSlide(direction, body, () => step.click(), null);
     const place = placeAt(direction);
     if (!place) return nowhere(direction);
-    readAhead(new URL(place.url ?? location.href).hash);
-    const copy = pages.get(place.key)?.copy;
+    readAhead(hashOf(place));
+    const copy = copyStands(hashOf(place)) ? pages.get(keptAs(place))?.copy : null;
     return copy ? depthSwipe(direction, place, copy) : shortSlide(direction, page, goTo(place), place);
   }
 
@@ -390,23 +382,63 @@ export function startPageSwipe(parts: {
   function placeChanged(event: Event): void {
     const { from } = event as PlaceChange;
     const now = history!.currentEntry?.key;
-    if (from.key === now || turning && (bound === null || bound === now)) return;
+    if (phonePlace.on || from.key === now || turning && (bound === null || bound === now)) return;
     trip += 1;
     turning = false;
     if (swipe) { swipe = null; gesture.drop(); }
     settle?.();
-    if (allowedByMac) keep(from.key);
+    keep(from);
     goingTo(null);
     uncover();
+    const to = history!.currentEntry;
+    // An open file or conversation changes the address of a page that stays.
+    if (to && pageAt(hashOf(from)) !== pageAt(hashOf(to))) void returnTo(to, (event as PlaceChange).navigationType === "traverse");
   }
 
-  /** A press on a copy, or on a page in the middle of a move, would land on something else. It is
+  /** The reader went to a page without a swipe. It shows at its place from its first frame, or its
+   *  copy stands over it until it has drawn. A link asks for the page itself, so its conversation
+   *  opens only on the way back. */
+  async function returnTo(to: HistoryPlace, back: boolean): Promise<void> {
+    const left = pages.get(keptAs(to));
+    if (!left || keptAs(to) === "review" || blockScroll.request) return;
+    const mine = trip;
+    goingTo(back ? left.place : { ...left.place, conversation: null });
+    await addressChanged();
+    await nextFrame();
+    if (mine !== trip) return;
+    goToPlace(false);
+    const copyShowsIt = back || left.place.conversation?.state !== "opened";
+    if (left.copy && copyShowsIt && copyStands(hashOf(to)) && (pageLoads(page) || !atPlace())) {
+      setCover(left.copy);
+      layer.append(left.copy.node);
+      left.copy.placeScrolls();
+      rest();
+    }
+    void arrive();
+  }
+
+  /** The live page has the same control at the pressed place as the copy that stands over it. */
+  function copyShows(target: EventTarget | null): boolean {
+    const live = target instanceof Element ? target.closest(PRESSABLE) : null;
+    if (!live || !cover) return false;
+    // A link that was renamed since still leads to the same page.
+    const does = (control: Element) => control.getAttribute("href") ?? control.textContent;
+    const at = live.getBoundingClientRect();
+    return [...cover.node.querySelectorAll(PRESSABLE)].some((shown) => {
+      const box = shown.getBoundingClientRect();
+      return does(shown) === does(live) && Math.abs(box.top - at.top) < PRESS_SLACK_PX && Math.abs(box.left - at.left) < PRESS_SLACK_PX;
+    });
+  }
+
+  /** A press on a copy lands when the live page has the same control there, and the copy leaves. Any
+   *  other press on a copy, or on a page in the middle of a move, would land on something else. It is
    *  ignored to its click and no further. A click that the app makes itself always lands. */
   let pressIgnored = false;
   function press(event: Event): void {
     if (!event.isTrusted) return;
     if (event.type === "pointerdown") {
       pressing = true;
+      if (cover && !settle && !swipe && copyShows(event.target)) uncover();
       pressIgnored = layer.childElementCount > 0 || settle !== null;
     }
     if (!pressIgnored) return;
@@ -432,9 +464,10 @@ export function startPageSwipe(parts: {
   }
 
   // The reader changes the setting in macOS and comes back to the window.
-  const readSetting = () => void bridge.swipeBetweenPages!().then((allowed) => { allowedByMac = allowed; }, () => { allowedByMac = false; });
+  const swipes = bridge?.swipeBetweenPages && bridge.onScrollEnd ? bridge : null;
+  const readSetting = () => void swipes?.swipeBetweenPages!().then((allowed) => { allowedByMac = allowed; }, () => { allowedByMac = false; });
   readSetting();
-  const stopScrollEnd = bridge.onScrollEnd(lifted);
+  const stopScrollEnd = swipes?.onScrollEnd!(lifted);
   window.addEventListener("focus", readSetting);
   window.addEventListener("blur", lifted);
   // Anywhere in the window, also over the sidebar. Only the page moves.
@@ -449,7 +482,7 @@ export function startPageSwipe(parts: {
     trip += 1;
     goingTo(null);
     uncover();
-    stopScrollEnd();
+    stopScrollEnd?.();
     stopReaderScroll();
     page.removeEventListener("pointerdown", readerActed);
     for (const kind of PRESSES) frame.removeEventListener(kind, press, { capture: true });

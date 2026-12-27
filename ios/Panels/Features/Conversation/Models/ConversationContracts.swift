@@ -51,7 +51,7 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     let senderMessageId: String?
     let turnKey: String?
     let sourceSequence: Int?
-    let body: ConversationDeliveredBody?
+    var body: ConversationDeliveredBody?
     var linkedMedia: [String: LinkedMedia?]? = nil
     struct LinkedMedia: Codable, Equatable, Sendable {
         let kind: String
@@ -129,7 +129,7 @@ struct ConversationBodyChunk: Decodable, Sendable {
 }
 private func otherSenderLabel(_ label: String?) -> String? {
     guard let label, !["You", "owner"].contains(label) else { return nil }
-    return label
+    return label == "User" ? "You" : label
 }
 
 struct ConversationBody: Equatable, Codable, Sendable {
@@ -147,6 +147,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var sender: Principal? = nil
     var recipient: Principal? = nil
     var workerStep: WorkerStep? = nil
+    /// Panels added this text from the memory, with so many pages.
+    var memoryPages: Int? = nil
     var answerFate: String? = nil
     var toOwner: Bool? = nil
     var deliveryFailure: String? = nil
@@ -189,6 +191,9 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var fields: [RequestField]? = nil
     var replacement: RequestReplacement? = nil
     var credential: RequestCredential? = nil
+    var cardId: String? = nil
+    var card: ConnectionCard? = nil
+    var words: ConnectionCardWords? = nil
     struct Answer: Equatable, Codable, Sendable { let questionId: String; let answers: [String] }
     struct WorkerStep: Equatable, Codable, Sendable {
         let decisions: [StepDecision]
@@ -235,13 +240,6 @@ struct ConversationBody: Equatable, Codable, Sendable {
         var height: Int? = nil
         var isImage: Bool { piece == "image" || mediaType?.hasPrefix("image/") == true }
         var isVideo: Bool { mediaType?.hasPrefix("video/") == true }
-        static let mediaBoxMaximumHeight = 240.0
-        static let mediaBoxMinimumHeight = 48.0
-        func mediaBoxHeight(width boxWidth: Double) -> Double {
-            guard let width, let height, width > 0, height > 0 else { return Self.mediaBoxMaximumHeight }
-            let shaped = boxWidth * Double(height) / Double(width)
-            return min(Self.mediaBoxMaximumHeight, max(Self.mediaBoxMinimumHeight, shaped))
-        }
     }
     struct Question: Equatable, Codable, Sendable { let question: String }
     var text: String {
@@ -249,11 +247,11 @@ struct ConversationBody: Equatable, Codable, Sendable {
         switch kind {
         case "agent_turn_started": return reason ?? ""
         case "safety_check_refused":
-            return ["Safety check blocked", toolName, reason].compactMap { $0 }.joined(separator: " · ")
+            return ["Safety check blocked", toolName, reason].compactMap { $0 }.joined(separator: ". ")
         case "background_task_started", "background_task_ended":
             let label = launchesSubagent == true ? "Subagent" : "Background task"
             let state = taskStatus ?? (kind == "background_task_started" ? "started" : "ended")
-            return "\(label) \(state) · " + (taskDescription ?? "Task")
+            return "\(label) \(state). " + (taskDescription ?? "Task")
         case "model_changed": return [model, reasoningEffort].compactMap { $0 }.joined(separator: " ")
         case "context_compacted": return "Context compacted"
         case "command_reply": return replyText ?? ""
@@ -266,6 +264,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
             if ending == "failed" { return errorSummary ?? "The turn failed." }
             if ending == "interrupted" { return "Stopped" }
             return automaticCompactionResult == "not_compacted" ? "Automatic compaction did not complete." : ""
+        case "connection_card": return [words?.settled, words?.title, words?.line, card?.serviceName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
         case "credential_request": return [name, provider, use, help].compactMap { $0 }.joined(separator: "\n")
         default: break
         }
@@ -280,6 +279,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     }
     var isFromPanels: Bool {
         guard isPrompt, !isOwnerPrompt else { return false }
+        if memoryPages != nil { return true }
         if let sender { return sender.kind == "system" }
         return (senderLabel ?? "").trimmingCharacters(in: .whitespaces).range(of: #"^Panels\b"#, options: .regularExpression) != nil
     }
@@ -299,11 +299,13 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     var liveToolProgress: ConversationBodyReference? = nil
     var activity: ConversationActivity? = nil
     var waitingMessagesRevision: Int? = nil
+    /// The live pages that have their answer, each as `AnsweredPage.key`.
+    var answeredPages: [String]? = nil
 
     enum CodingKeys: String, CodingKey {
         case authority, turnRunning, liveOutput, rest, stoppedWithoutEnding, runtimeEpoch, pendingPermission
         case pendingUserInput, backgroundTasks, diagnosticsExpired, liveToolKey, liveToolProgress, activity
-        case waitingMessagesRevision
+        case waitingMessagesRevision, answeredPages
     }
 
     var requests: [RequestIdentity] {
@@ -381,6 +383,7 @@ extension ConversationStatus {
         liveToolKey = try c.decodeIfPresent(String.self, forKey: .liveToolKey)
         liveToolProgress = try c.decodeIfPresent(ConversationBodyReference.self, forKey: .liveToolProgress)
         waitingMessagesRevision = try c.decodeIfPresent(Int.self, forKey: .waitingMessagesRevision)
+        answeredPages = try c.decodeIfPresent([String].self, forKey: .answeredPages)
         // An older server sends no activity, and this build may not name a newer one; the turn,
         // its asks and background tasks then decide.
         guard authority == "current" else { activity = nil; return }
@@ -397,7 +400,8 @@ struct ConversationReadBoundary: Equatable, Sendable {
 protocol ConversationServing: Sendable {
     func markConversationRead(_ id: String, through: Int) async throws -> Int
     func conversationSnapshot(_ id: String, lens: ConversationLens, transcript: Bool) async throws -> ConversationSnapshot
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String
+    /// The whole text. `start` is the part that the phone has already.
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String) async throws -> String
     func conversationReceipts(_ id: String, messageIDs: [String]) async throws -> [ConversationReceipt]
     func conversationPage(_ id: String, cursor: ConversationCursor) async throws -> ConversationPage
     func conversationScope(_ id: String, lens: ConversationLens, scope: ConversationCursor.Scope) async throws -> ConversationPage
@@ -407,6 +411,8 @@ protocol ConversationServing: Sendable {
 struct ConversationConfiguration: Decodable, Sendable {
     let machineId: String?
     let backendKey: String
+    /// Older servers omit it.
+    let accountId: String?
     /// Older servers omit this field; then Steer stays offered.
     let supportsSteer: Bool
     let model: String?
@@ -422,26 +428,33 @@ struct ConversationConfiguration: Decodable, Sendable {
         let body: ConversationBody
         var content: [ConversationBody.Piece] { body.content ?? [] }
         var queueSender: String? { otherSenderLabel(body.senderLabel) }
+        /// What the conversation switches to when this message runs. Older servers omit it.
+        var selectionChange: SelectionChange? = nil
         var taken: PendingMessage? { senderMessageId.map { PendingMessage(senderMessageId: $0, body: body) } }
         var queueLabel: String {
             content.compactMap { part in
                 if part.piece == "text" { return part.text }
                 return part.fileName ?? (part.isImage ? "Image message" : "File message")
-            }.filter { !$0.isEmpty }.joined(separator: " · ")
+            }.filter { !$0.isEmpty }.joined(separator: ", ")
         }
         var text: String { content.compactMap(\.text).joined(separator: "\n") }
+    }
+    struct SelectionChange: Equatable, Decodable, Sendable {
+        let model: String
+        let reasoningEffort: String?
     }
     struct PendingMessage: Equatable, Decodable, Sendable {
         let senderMessageId: String
         let body: ConversationBody
     }
-    enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, machineWaitingReason, heldPrompts, pendingMessages, latestSequence, ownerReadThroughSequence }
+    enum CodingKeys: String, CodingKey { case machineId, backendKey, accountId, supportsSteer, model, reasoningEffort, machineWaitingReason, heldPrompts, pendingMessages, latestSequence, ownerReadThroughSequence }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machineId = try values.decodeIfPresent(String.self, forKey: .machineId)
         latestSequence = try values.decodeIfPresent(Int.self, forKey: .latestSequence)
         ownerReadThroughSequence = try values.decodeIfPresent(Int.self, forKey: .ownerReadThroughSequence)
         backendKey = try values.decode(String.self, forKey: .backendKey)
+        accountId = try values.decodeIfPresent(String.self, forKey: .accountId)
         supportsSteer = try values.decodeIfPresent(Bool.self, forKey: .supportsSteer) ?? true
         model = try values.decodeIfPresent(String.self, forKey: .model)
         reasoningEffort = try values.decodeIfPresent(String.self, forKey: .reasoningEffort)
@@ -478,12 +491,13 @@ extension ConversationConfiguration.PendingMessage {
     }
 }
 extension ConversationConfiguration.HeldPrompt {
-    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId }
+    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId, selectionChange }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
         heldPromptId = try values.decode(String.self, forKey: .heldPromptId)
         senderMessageId = try values.decodeIfPresent(String.self, forKey: .senderMessageId)
         body = try ConversationBody(waiting: decoder)
+        selectionChange = try values.decodeIfPresent(ConversationConfiguration.SelectionChange.self, forKey: .selectionChange)
     }
 }
 struct ConversationRow: Identifiable, Equatable {
@@ -502,6 +516,8 @@ struct ConversationRow: Identifiable, Equatable {
     var pieces: [ConversationBody.Piece] = []
     var presentation: Presentation = .message
     var breakBefore = false
+    /// What the line of a finished turn says, with the quiet turns that share it.
+    var worked: WorkedLine? = nil
     var scopeExpanded = false
     var scopeLoading = false
     var attachments: [ConversationSend.Piece] = []
@@ -571,7 +587,7 @@ struct ConversationLiveOutput: Equatable, Codable, Sendable {
     let reference: ConversationBodyReference
 }
 extension ConversationServing {
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String { "" }
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String) async throws -> String { "" }
 }
 
 struct OwnerSendOutcome: Decodable, Sendable {

@@ -16,12 +16,16 @@ struct SettingsPlaces: View {
             place("Notifications", symbol: "bell", route: .settingsPage(.notifications))
         }.listRowBackground(PanelsTheme.raised)
         Section {
-            place("Managers and Workers", symbol: "person", route: .settingsPage(.staff))
-            place("Worker types", symbol: "square.3.layers.3d", route: .settingsPage(.workerTypes))
+            place("Managers and staff", symbol: "person", route: .settingsPage(.staff))
+            place("Task types", symbol: "square.3.layers.3d", route: .settingsPage(.workerTypes))
             place("Schedules", symbol: "clock", route: .settingsPage(.schedules))
             place("Archived", symbol: "archivebox", route: .settingsPage(.archived))
+            if store.memory.isShown {
+                place(MemoryWords.name, symbol: "chart.line.uptrend.xyaxis", route: .settingsPage(.memory))
+            }
         }.listRowBackground(PanelsTheme.raised)
         Section {
+            place("Connections", symbol: "powerplug", route: .settingsPage(.connections))
             place("Usage", symbol: "chart.bar", route: .usage)
             place("Devices", symbol: "iphone", route: .devices)
             place("Machines", symbol: "desktopcomputer", route: .settingsPage(.machines))
@@ -41,7 +45,7 @@ struct SettingsPlaces: View {
         }
         let host = store.baseURL.host ?? store.baseURL.absoluteString
         return Button { showingServer = true } label: {
-            SettingsRow("Regular Staff server", symbol: "server.rack", detail: "\(state) · \(host)") { SettingsChevron() }
+            SettingsRow("Regular Staff server", symbol: "server.rack", detail: "\(state), \(host)") { SettingsChevron() }
                 .contentShape(Rectangle())
         }
         .foregroundStyle(PanelsTheme.text)
@@ -56,7 +60,7 @@ struct SettingsPlaces: View {
     private var updatesRow: some View {
         let status = store.updateStatus
         let detail = status?.settingsDetail ?? (status?.state == "up_to_date" ? "Up to date" : nil)
-        return SettingsLink(route: .updates, copies: ["Updates", detail].compactMap { $0 }.joined(separator: " · ")) {
+        return SettingsLink(route: .updates, copies: ["Updates", detail].compactMap { $0 }.joined(separator: ", ")) {
             SettingsRow("Updates", symbol: "arrow.clockwise") {
                 if let detail {
                     Text(detail).font(PanelsTheme.TypeScale.small)

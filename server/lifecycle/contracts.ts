@@ -1,3 +1,4 @@
+import type { SavedKeys } from '../connections/keys/index.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { Config } from '../core/config.ts';
 import type { Clock } from '../core/clock.ts';
@@ -68,6 +69,7 @@ export interface OwnedOneShotChildren {
 }
 export interface BackgroundCompositionContext {
   database: Database;
+  saved_keys: SavedKeys;
   config: Config;
   clock: Clock;
   changes: ChangeSignal;
@@ -189,7 +191,7 @@ export interface UnitLifecycleContext extends ManagedEntrypointArguments {
 export interface CapabilityCaptureRoots {
   readonly application_root: string;
   readonly database_parent: string;
-  readonly managed_roots: Readonly<Record<'files' | 'skills' | 'worker-settings', string>>;
+  readonly managed_roots: Readonly<Record<string, string>>;
   readonly snapshot_destination: string;
 }
 export class ServerRestartConnectionError extends ServerLifecycleError {

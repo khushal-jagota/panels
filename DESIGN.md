@@ -74,6 +74,8 @@ recessed composer).
    chrome, and "helpful" text. The owner built this — don't explain it back to him ("remembers
    the thread", session ids, hint bars: gone).
 
+   Do not join two texts with a middle dot. Write them as one phrase ("Opus 5.6 Medium"), use a
+   comma or a sentence, or separate different kinds of text with space and tone.
 2. **Content only.** Strip per-item decoration. No avatars, name labels, timestamps, counts, or
    action buttons unless they do real work. A conversation turn *is* its text; a ticket field *is* its
    value.
@@ -116,7 +118,7 @@ recessed composer).
    selected or current state with a left-edge line: selection is a fill. Every page has one
    line above its title (where it lives, then its own facts) and only its recap below; the
    rail keeps one left edge, with the Manager's name, not an indent, carrying its structure.
-   There is one button (`Button.svelte`, `.button`): 28px tall, radius 8, padding 0 12,
+   There is one button (`Button.svelte`, `.button`, and a plain `button` in the HTML of an agent): 30px tall, radius 8, padding 0 12,
    label 13.5/450; primary is inverse, secondary a 13% fill, ghost no fill; a hover adds
    one 6% step. There is one segmented control (`SegmentedControl.svelte`, `.segmented`)
    with a 12% selected segment, and one focus ring: 1.5px accent, 2px off the control.
@@ -159,23 +161,31 @@ character lives in the frame (the seams, the dark ground between the panels) and
   Steel is the Chief's default. The check mark is dark on Bubblegum, Lime and Lavender. A pointer or keyboard focus previews a swatch throughout the frame.
   Done saves the avatar and colour together. Cancel, Escape or an outside press restores both.
   Shuffle keeps the colour. Reset restores all defaults.
+- **A Manager's character can be black and white.** The checkbox under the portrait changes only the character: charcoal felt, white accents and neutral eyes. The Manager colour stays on the page, the sidebar card with its scene and crew, and Review. The final Review portrait keeps the choice of the Manager it draws. The Boss, the User and package art have no such choice.
 - **Charts use the shared series palette.** For a split by project, each stack segment, line or grouped bar takes the next series colour.
   A press names the parts. These charts have no legend.
 - **One solid colour.** The seams show one step of one colour. A layer on top replaces the colour
   beneath it, so the frame never shows a muddy third colour. Hovering a sidebar card leaves the
   seams as they are.
 - **The avatar carries the colour into the sidebar.** Each Manager's name, and the Chief's, starts
-  with its Felt 2 avatar, dyed in its colour: 52 px in Focus and All, 40 px in the hover card and the page
+  with its Felt 2 avatar, dyed in its colour: 38 px in Focus and All, 40 px in the hover card and the page
   title, 32 px in the settled list, 20 px in a page's top line. It rests a little dim and lights
   with its name. The sidebar avatar uses Rest or Lit in its shadows and keeps its felt highlights. Its gaze follows the pointer across the whole card, even when the list scrolls. Each header and Ticket keeps its own highlight and preview.
   Managers only uses the large illustrated card for every Manager and Chief. The same portrait and name move as the card changes size.
-  On these cards a crew stands on the ground of the scene, below the name: small gray copies of the portrait, one for each Ticket at work, 20 at most.
+  On these cards a crew stands on the ground of the scene, below the name: small gray copies of the portrait, one for each Ticket at work, 20 at most. Over 720 px the crew is one row on the bottom edge of the card, closer together when it is large.
   It is background. It takes the Manager's color only when the card is pointed at, focused or selected.
-  A letter beside the portrait is an unread message. Three quiet dots are the Manager's own work. The letter takes priority.
+  A letter at the portrait is an unread message. Three quiet dots are the Manager's own work. The letter takes priority. Over 720 px both stand behind the character's shoulder, turned 14 degrees. They do not cover the face or the name.
   At rest, one figure in the whole sidebar nods every six seconds, together with the dots. Nothing moves with reduced motion.
   The iPhone cards show the same crew in full color by default, in dark and light, and keep the speech bubble with two lines for a message or three dots for work.
   The iPhone keeps the scene colors at all times.
-  In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
+  In Focus and All the avatar box starts 12 px inside the card. The name is 16/20 and wraps at a 60 px inset. A single line gives a 48 px header. Two lines add 6 px above and below the text. A Ticket list adds a 2 px gap, 4 px on each side and 6 px below. Its rows start 12 px in. Cards stand 6 px apart.
+  In Managers only a card is at least 80 px high. Its avatar is 86 px on a header over 290 px and 75 px up to 290 px. The name is 16/19 in the middle of the height, on the whole scene, with no fade around it. A long name makes the card taller, and a crew keeps 14 px free below the name. On the narrowest sidebar, or with a very long word, the name stands below a 60 px avatar.
+  Each scene is drawn one time, 520 px wide, and the card shows its right end. Place the moon, the clouds and the birds from the right end, because the card cuts the left part.
+  The phone layout always shows the large cards in their colour: a 96 px card with a 104 or 88 px avatar (72 px above a name), a 4 px gap and foot, and cards 8 px apart.
+- **Each device chooses how strong the colour is.** Settings → Appearance → Colour offers Full, Calm (the default) and Still. It applies on screens over 720 px. The phone layout and the iPhone app do not have it.
+  The frame shows 100% of its colour in Full, 70% in dark and 45% in light in Calm, and none in Still. Still thus shows no fade, pulse or colour preview in the frame.
+  The background of a big card that is pointed at or selected takes 80% of the scene colour in Full and 45% in Calm and Still. Its picture is a little less saturated. Marks and the Review count keep their full colour.
+  The characters and crews also tone down (`lib/avatars/tone.ts`): slightly in Full, and one step more in Calm and Still. Each keeps all its own colours, and a loud colour comes down the most. Black and white wins over the tone. The phone layout and the website show the felt as it is drawn.
 - **The User is the plainest member of the staff family.** One still drawing (`lib/avatars/user.ts`): Pale oat
   in dark mode, warm gray in light mode. It has no colour family, and the Manager editor does not offer it. It shows only
   where someone can change or choose a Reviewer: 20 px on the Reviewer key of an unfinished stage, in its list and in the
@@ -199,9 +209,12 @@ character lives in the frame (the seams, the dark ground between the panels) and
   Review independently picks a random active Manager’s portrait, or the Chief’s if none are active.
   The portrait fills 80% of the square before the panel clips it. Its eyes and head follow the pointer across the page.
   The square moves or shrinks to clear the headline, buttons and composer. It disappears if less than 80 px fits.
-- **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
+- **Small touches.** The bottom card's places show a deep tile on hover, one colour each, and keep it, pushed in, while open; the
   Focus switch rests gray, takes color on hover and pulses on each change. The conversation switch does the same. Links in text are rose at rest and show a cobalt block with
-  white words on hover.
+  white words on hover. One rule in `assets/app.css` owns them: a link with no class of its own
+  and a Markdown link. A button that reads as a link takes `text-link`. Do not give a link a class
+  or a colour for its look. The sealed frame of a
+  designed card has its own copy.
 - **Controls under the pointer.** A few controls keep their look at rest. On hover they rise like
   the other keys and take a deep fill with white ink: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
   button violet, and Approve, Send it back and the Reviewer key cobalt. With its panel open, Approve or the Reviewer key is held down like any other menu key. A dim Send stays grey.
@@ -237,6 +250,9 @@ starts at speed and slows to a stop on its target.
 - **Loading never moves what is shown.** A placeholder takes the size of what is coming when that
   size is known, such as one row for each row on its way. Inside a fold it takes no size, so the
   fold only grows. What stands under a card that cannot know its size yet waits unseen.
+- **A long list has its true length from the start.** Grey rows hold the place of the rows that are
+  on their way, so the scrollbar is right and the row being read stays where it is. If the rows
+  cannot load, their place says so and offers Try again.
 - **A page comes at the click.** It draws its line, title and composer at once from what the
   sidebar holds. Its body comes in one piece when its reads are in, with a short fade if they
   came after the page drew. A wait under a second shows no placeholder. A placeholder that does
@@ -253,7 +269,7 @@ starts at speed and slows to a stop on its target.
 ## Applied so far
 
 - **The conversation** (`web/src/components/conversation/`, `web/src/lib/conversation/`,
-  `assets/app.css`) — Web Focus pairs blue owner bubbles on the right with gray replies
+  `assets/app.css`) — Web Focus pairs quiet gray owner bubbles on the right with replies
   on the left (`web/src/components/conversation/focus.css`). Team and Full keep plain
   agent prose. All three share permissions and a recessed composer with the model and effort
   in force plus Steer, Send Now, run-when-free, Stop and New when applicable.

@@ -1,3 +1,4 @@
+import type { StageReviewerSetting } from './agentReviewer.ts';
 import type { ProposalStructure, StageDesign } from '../tickets/logic/proposal_parts/contracts.ts';
 /**
  * A worker stage runs on its own. A user stage is a discussion with a person that files after
@@ -7,7 +8,7 @@ import type { ProposalStructure, StageDesign } from '../tickets/logic/proposal_p
 export type StageOwnershipMode = 'worker' | 'user' | 'command';
 /** What a command stage runs. It cannot change after the Ticket reaches the stage. */
 export interface CommandStageDeclaration {
-  /** Shell command text. Keep it short: the logic lives in a repository script or a ready command. */
+  /** Shell command text. Keep it short: the logic lives in a repository script. */
   readonly text: string;
   readonly time_limit_seconds: number;
   /** Names of the saved keys the command asks for at run time. Never a value. */
@@ -15,25 +16,52 @@ export interface CommandStageDeclaration {
   /** An interrupted run starts again on its own. Off for a command that sends or deploys. */
   readonly safe_to_rerun: boolean;
 }
+/**
+ * What a command stage does after a fail. Its stages come after the failed one, and then the
+ * command runs again. `repair` is one ready stage. Without a value, the supervisor is told.
+ */
+export type AfterFail = 'repair' | readonly StageDefinition[];
+/** The third fail stops the Ticket. */
+export const MAX_REPAIRS = 2;
+/** For a line that says what the stage does after a fail. */
+export function after_fail_words(after_fail: AfterFail | undefined): string {
+  if (after_fail === undefined) return 'Tell the Manager';
+  const stages = after_fail === 'repair' ? ['Repair'] : after_fail.map((stage) => stage.label);
+  return `${stages.join(', ')}, then run again`;
+}
+/** The Brief, or a new round of it. */
+export const is_brief_field = (field: string) => /^brief(_\d+)?$/.test(field);
 export interface ManifestStage {
   id: string;
   label: string;
   gating_field: string | null;
   is_terminal: boolean;
   ownership_mode: StageOwnershipMode | null;
+  /** On a new round after a send back or a failed command: the ID of the first round. Only a Ticket's own stage has it. */
+  repeats?: string;
   instructions?: string;
+  /** What the memory learned for this stage. It comes before the instructions. */
+  learned?: string;
+  /** The version of its guidance. Absent for the first one. Only Panels counts it. */
+  version?: number;
+  /** What a command stage does after a fail. */
+  after_fail?: AfterFail;
 }
 export interface StageDefinition extends Readonly<ManifestStage> {
   readonly instructions: string;
   /** Present on a command stage, and only there. */
   readonly command?: CommandStageDeclaration;
   readonly review_questions?: readonly string[];
-  /** The parts of the stage's proposal. A stage without it takes free text. */
+  /** The parts of the stage's proposal. A stage without it takes anything. */
   readonly structure?: readonly unknown[];
   /** How the card of those parts looks. The Worker does not get it. */
   readonly design?: Readonly<Record<string, unknown>>;
-  /** What the User asked the Reviewer to check in this review. Only a saved Ticket workflow has it. */
+  /** Who reviews it on a new Ticket. Absent leaves it to the creator. A Ticket's own stage never has it. */
+  readonly reviewer?: StageReviewerSetting;
+  /** What the last Reviewer asked the present one to check. Only a saved Ticket workflow has it. */
   readonly review_note?: string;
+  /** Who wrote the note. Absent for the User. */
+  readonly review_note_by?: string;
 }
 export interface FieldDefinition {
   readonly id: string;
@@ -80,13 +108,67 @@ export interface WorkerTypeManifest extends WorkflowManifest {
   default_reasoning_effort: string | null;
 }
 
+/** What a version of a stage holds. */
+export interface StageGuidanceText {
+  readonly learned: string;
+  readonly instructions: string;
+  readonly review_questions: readonly string[];
+  /** The parts of the proposal and the look of its card. */
+  readonly structure?: readonly unknown[];
+  readonly design?: Readonly<Record<string, unknown>>;
+  /** The older version that the User went back to. */
+  readonly went_back_to?: number;
+}
+export interface SavedStageVersion extends StageGuidanceText {
+  readonly version: number;
+  readonly saved_at: number;
+  /** `memory` for the memory, else the kind of the person or agent. Null for the first text. */
+  readonly saved_by: string | null;
+  readonly reason: string | null;
+  /** The problem that this version must fix. */
+  readonly problem: string | null;
+}
+export interface WaitingGuidance {
+  readonly learned: string;
+  readonly review_questions: readonly string[];
+  readonly reason: string;
+  readonly problem: string | null;
+  /** What stays of the text of today, word for word, when the User says yes. */
+  readonly hard_facts?: string;
+}
+export interface StageLearning {
+  /** The memory does not change what is locked. */
+  readonly guidance_locked: boolean;
+  readonly locked_questions: readonly string[];
+  /** The text of the memory that waits for the yes of the User, or that a lock keeps out. */
+  readonly waiting: WaitingGuidance | null;
+  readonly versions: readonly SavedStageVersion[];
+}
+/** The version that the User went back to, until they let the stage use a text of the memory again. */
+export function back_at_version(versions: readonly SavedStageVersion[]): number | null {
+  const last = versions
+    .filter(({ went_back_to, saved_by }) => went_back_to !== undefined || saved_by === 'memory')
+    .reduce<SavedStageVersion | null>(
+      (newest, one) => (newest && newest.version > one.version ? newest : one),
+      null,
+    );
+  return last?.went_back_to ?? null;
+}
+export interface WorkerTypeLearning {
+  /** Which model and effort fit, in the words of the User. It changes no setting. */
+  readonly advice: string;
+  readonly stages: Readonly<Record<string, StageLearning>>;
+}
+
 // The stored Worker type record, exactly as GET /api/worker-types/{type} returns it
 // and POST /api/worker-types takes it back. The write door replaces the whole record
 // and refuses unknown keys, so an edit reads this, changes one value, and posts it
 // back unchanged otherwise.
 export type WorkerTypeRecordStage = ManifestStage & {
   review_questions?: string[];
-  /** The parts of its proposal, and how the card looks. Absent for free text. */
+  /** Who reviews it on a new Ticket. Absent leaves it to the creator. */
+  reviewer?: StageReviewerSetting;
+  /** The parts of its proposal, and how the card looks. Absent when it takes anything. */
   structure?: ProposalStructure;
   design?: StageDesign;
   /** A command stage's command. Agents declare it at creation; the editor keeps it as it is. */

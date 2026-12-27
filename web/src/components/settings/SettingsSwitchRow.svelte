@@ -1,14 +1,19 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSwitch from "./SettingsSwitch.svelte";
   import { createOptimisticSwitch, toggleOptimistically } from "../../lib/settings/optimisticSwitch";
 
-  let { label, description, rowId, checked, save, switchLabel = label, failureText = "Could not save. Regular Staff did not change this setting.", danger = false }: {
+  let { label, tag, description, lead, problem = null, rowId, actions, checked, save, switchLabel = label, failureText = "Could not save. Regular Staff did not change this setting.", danger = false }: {
     label: string;
+    tag?: string;
     danger?: boolean;
-    description?: string;
+    description?: string | Snippet;
+    lead?: Snippet;
+    /** What is wrong with the thing itself. A failed save shows in its place. */
+    problem?: string | null;
     rowId?: string;
+    actions?: Snippet;
     checked: boolean;
     save: (next: boolean) => Promise<unknown>;
     switchLabel?: string;
@@ -28,6 +33,6 @@
   }
 </script>
 
-<SettingsRow {label} {description} {rowId} {danger} error={switchState.error}>
+<SettingsRow {label} {tag} {description} {lead} {rowId} {actions} {danger} error={switchState.error ?? problem}>
   {#snippet control()}<SettingsSwitch checked={switchState.shown} label={switchLabel} onchange={next => void toggle(next)} />{/snippet}
 </SettingsRow>

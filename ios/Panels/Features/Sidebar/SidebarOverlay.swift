@@ -378,6 +378,7 @@ struct SidebarOverlay: View {
     let reviewBadge: Int
     let select: (AppDestination) -> Void
     let openSettings: () -> Void
+    let openConnections: (ConnectionAccount?) -> Void
     let close: () -> Void
     let beginDrag: () -> Void
     let drag: (CGFloat) -> Void
@@ -391,7 +392,8 @@ struct SidebarOverlay: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Close sidebar")
             SidebarView(width: width, current: current, reviewBadge: reviewBadge,
-                        opening: presentation.offset < width, select: select, openSettings: openSettings)
+                        opening: presentation.offset < width, select: select, openSettings: openSettings,
+                        openConnections: openConnections)
                 .frame(width: width)
                 .background(PanelsTheme.Web.ground.ignoresSafeArea())
                 .shadow(color: PanelsTheme.Web.sidebarShadow.opacity(shown), radius: 21, x: 18)

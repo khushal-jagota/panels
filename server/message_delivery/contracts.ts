@@ -1,4 +1,5 @@
 import type { Principal } from '../core/contracts.ts';
+import type { AnsweredPage } from '../conversation/message_pages/data.ts';
 import type { PromptDeliveryFate, RefusalCode } from '../conversation/contracts.ts';
 export class MessageRecordedToOwner {}
 export class MessageAcceptedForDelivery {}
@@ -22,6 +23,8 @@ export interface OwnerSendOutcome {
   readonly conversation_removed: boolean | null;
   /** Present when only a new conversation can continue. A retry cannot succeed. */
   readonly saved_session_missing?: true;
+  /** The page that a refused or uncertain message answers. A retry must name it again. */
+  readonly answers_page?: AnsweredPage;
   /** Present when the iPhone that sent this reply gets a push of the refusal. */
   readonly refusal_has_push?: true;
 }
@@ -37,6 +40,8 @@ export const OwnerSendRefusalReason = {
   /** The recipient's machine can never join again: it has no machine credential. */
   machine_unavailable: 'machine_unavailable',
   conversation_save_failed: 'conversation_save_failed',
+  /** The page has its one answer already, from this or another device. */
+  page_answered: 'page_answered',
 } as const;
 export type OwnerSendRefusalReason =
   (typeof OwnerSendRefusalReason)[keyof typeof OwnerSendRefusalReason];

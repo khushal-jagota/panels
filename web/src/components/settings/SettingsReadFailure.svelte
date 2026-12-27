@@ -8,7 +8,8 @@
   const reason = $derived.by(() => {
     const message = errorMessage(error);
     // The client's own word for a request that got no answer at all.
-    return message === "network error" ? "The server did not answer." : message;
+    if (message === "network error") return "The server did not answer.";
+    return /^(HTTP \d+|Internal Server Error|invalid JSON in response)$/.test(message) ? "Regular Staff could not read this. Try again." : message;
   });
   let holder: HTMLElement;
   const region = () => holder.closest<HTMLElement>("[data-settings-focus]");

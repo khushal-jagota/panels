@@ -1,30 +1,49 @@
-import { CHIEF_LABEL } from '../../shared/identity.ts';
+import { CHIEF_LABEL, reviewerLabel } from '../../shared/identity.ts';
 import { CHIEF_ID } from '../../managers/supervisors.ts';
 import type { Ticket } from '../../tickets/contracts.ts';
 import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/stages.ts';
-import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
-import type { ProposalStructure } from '../../tickets/logic/proposal_parts/contracts.ts';
 import {
+  brief_field,
+  first_round,
+  is_failed,
+  is_sent_back,
+  last_round,
+  stage_before,
+} from '../../tickets/logic/rules/rounds.ts';
+import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
+import { asks_worker_to_design, shape_of } from '../../tickets/logic/proposal_parts/contracts.ts';
+import {
+  CARD_INSTRUCTIONS,
   change_instructions,
   filing_instructions,
 } from '../../tickets/logic/proposal_parts/filing.ts';
 import { render_workflow_guide, stage_owner_label } from '../../worker_types/guidance.ts';
 function first_read(ticket: Ticket): string {
-  return ticket.workflow.fields.some((field) => field.id === 'brief')
-    ? 'panels ticket show brief'
-    : 'panels ticket show workflow';
+  const brief = brief_field(ticket);
+  return `panels ticket show ${brief ?? 'workflow'}`;
 }
 export const READ_LAST_DECISION =
   'Read the note of the last decision with panels ticket show --decision.';
 export const FOLLOW_YOUR_WORKFLOW_GUIDE =
   'Follow this Ticket’s workflow guide. ' +
   'Read the full guide again with panels ticket show workflow if needed.';
+function supervisor_words(ticket: Ticket): [name: string, recipient: string] {
+  return ticket.manager_id !== CHIEF_ID
+    ? ['your Manager', `--manager ${ticket.manager_id}`]
+    : [CHIEF_LABEL, '--chief'];
+}
+/** The Worker skill sends a question to the next Reviewer, and an agent there cannot answer. */
+function agent_reviewer_text(ticket: Ticket): string {
+  if (ticket.ceiling_holder.kind !== 'agent') return '';
+  const [supervisor, recipient] = supervisor_words(ticket);
+  return (
+    ` The next Reviewer is ${reviewerLabel(ticket.ceiling_holder)}, an agent that cannot answer messages. ` +
+    `For help or a blocker, write to ${supervisor} with \`panels send-message ${recipient}\`.`
+  );
+}
 /** Part of the guide: a Worker cannot change its stages, and its Ticket can pass the place for one. */
 export function new_stage_request(ticket: Ticket): string {
-  const [supervisor, recipient] =
-    ticket.manager_id !== CHIEF_ID
-      ? ['your Manager', `--manager ${ticket.manager_id}`]
-      : [CHIEF_LABEL, '--chief'];
+  const [supervisor, recipient] = supervisor_words(ticket);
   return (
     'If the User wants a separate step before or after a stage, or a check by someone else, for example “add a security review after this”, ' +
     `that is a new stage, and only ${supervisor} can add it. Ask with \`panels send-message ${recipient}\`, ` +
@@ -32,14 +51,28 @@ export function new_stage_request(ticket: Ticket): string {
     'Any other work that the User asks for, for example “also run the slow tests before you finish”, is part of your current stage: do it.'
   );
 }
-/** How to file a stage that takes parts. After Send back, Panels still has the last text. */
+/** The Worker knows the stage by the ID in its guide. */
+function new_round_text(ticket: Ticket): string {
+  const { stages } = ticket.workflow;
+  const stage = stages.find(({ id }) => id === ticket.stage);
+  if (!stage?.repeats) return '';
+  const last = last_round(ticket.workflow, stage)!;
+  return (
+    ` '${stage.label}' is a new round of '${first_round(ticket.workflow, stage).label}' with the same instructions, ` +
+    `because the proposal of '${last.label}' was sent back. That proposal stays in the Ticket: panels ticket show ${last.gating_field}.`
+  );
+}
+/** How to file the stage. After Send back, Panels still has the parts of the last text. */
 function proposal_help(ticket: Ticket, has_last_text: boolean): string | null {
   const stage = ticket.workflow.stages.find(({ id }) => id === ticket.stage);
-  if (!stage?.structure) return null;
-  const structure = stage.structure as ProposalStructure;
+  if (!stage?.gating_field) return null;
+  const structure = shape_of(stage);
   return [
-    ...(has_last_text ? [change_instructions(structure, stage.gating_field!)] : []),
+    ...(has_last_text ? [change_instructions(structure, stage.gating_field)] : []),
     filing_instructions(structure),
+    ...(asks_worker_to_design(stage, ticket.stage_reviewers[stage.id]?.kind === 'owner')
+      ? [CARD_INSTRUCTIONS]
+      : []),
   ].join('\n\n');
 }
 export interface WorkerStepInput {
@@ -88,16 +121,21 @@ export function compose_worker_step_prompt(
     "Do the work that this Stage's instructions ask for before you propose. " +
     'Do not repeat an external action that is already complete. ' +
     `Stage owner: ${owner_label}.`;
+  instruction += new_round_text(ticket) + agent_reviewer_text(ticket);
   if (options.resume_reason != null)
     instruction =
       `Your last turn on this step was cut off: ${options.resume_reason}. ` +
       'Check what it left behind, and do not repeat an external action that may already have happened. ' +
       instruction;
-  const before =
-    options.worker_type_definition.stages[
-      options.worker_type_definition.stages.findIndex((stage) => stage.id === ticket.stage) - 1
-    ];
-  if (before?.ownership_mode === 'command' && options.previous_command_run)
+  const before = stage_before(options.worker_type_definition, ticket.stage);
+  const failed =
+    before?.gating_field && is_failed(ticket, before.gating_field) ? before : undefined;
+  if (failed)
+    instruction =
+      `The command of the Stage before this one, '${failed.label}', failed. How it ended is below. ` +
+      'After this Regular Staff runs the command again, so you do not start it. ' +
+      instruction;
+  else if (before?.ownership_mode === 'command' && options.previous_command_run)
     instruction =
       `The Stage before this one, '${before.label}', was a command that Regular Staff ran. ` +
       `Its run record is in your Ticket folder at artifacts/${options.previous_command_run.run_record}/ ` +
@@ -106,11 +144,15 @@ export function compose_worker_step_prompt(
         ? 'The checkout changed during that run. '
         : '') +
       instruction;
-  const brief = ticket.field_values.brief;
+  const brief_name = brief_field(ticket);
+  const brief =
+    brief_name === null || is_sent_back(ticket, brief_name)
+      ? undefined
+      : ticket.field_values[brief_name];
   // Never send a clipped Brief. Large fields stay available through the CLI.
   const include_brief = brief && brief.length <= 16_384;
   instruction += include_brief
-    ? ' Read the complete Brief below first. If you suspect later edits, read panels ticket show brief in full.'
+    ? ` Read the complete Brief below first. If you suspect later edits, read ${first_read(ticket)} in full.`
     : ` Read your Ticket first: ${first_read(ticket)}. Read the entire result in sections if needed.`;
   if (ticket.workflow.specialist_skill)
     instruction += ` Specialist skill: ${ticket.workflow.specialist_skill}. Read it in full if missing from context.`;
@@ -127,15 +169,34 @@ export function compose_worker_step_prompt(
         quoted: false,
       },
       ...(include_brief ? [{ name: 'Ticket Brief', text: brief, quoted: true }] : []),
+      ...(failed
+        ? [
+            {
+              name: 'How the command failed',
+              text: ticket.field_values[failed.gating_field!]!,
+              quoted: true,
+            },
+          ]
+        : []),
       ...(help ? [{ name: 'How to file this proposal', text: help, quoted: true }] : []),
     ],
   });
+}
+/** What a step is about. The guide around it says nothing about the work. */
+export function subject_of_worker_step(text: string): string {
+  const title = / ticket \S+ — (.+?)(?:\. It is at|, at) Stage '/u.exec(text)?.[1];
+  const brief = /\[Ticket Brief\]\n(.*?)\n\[\/Ticket Brief\]/su.exec(text)?.[1];
+  return [title, brief].filter(Boolean).join('\n');
 }
 function _render_worker_step_input(item: WorkerStepInput): string {
   return item.quoted ? `[${item.name}]\n${item.text}\n[/${item.name}]` : item.text;
 }
 
-export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = false): string {
+export function worker_step_memory_loss_prompt(
+  ticket: Ticket,
+  has_last_text = false,
+  repositories_text = '',
+): string {
   const help = proposal_help(ticket, has_last_text);
   return (
     'Your context was compacted, so the conversation you were working from is gone. ' +
@@ -143,7 +204,7 @@ export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = f
     (ticket.workflow.specialist_skill
       ? `Reload ${ticket.workflow.specialist_skill} in full. `
       : '') +
-    `Follow this Ticket’s workflow guide, then continue this step. ${READ_LAST_DECISION}` +
+    `Follow this Ticket’s workflow guide, then continue this step. ${READ_LAST_DECISION}${agent_reviewer_text(ticket)}` +
     '\n\n[Ticket workflow guidance]\n' +
     render_workflow_guide(ticket.workflow) +
     '\n[/Ticket workflow guidance]\n\n' +
@@ -151,13 +212,18 @@ export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = f
     (help ? `\n\n[How to file this proposal]\n${help}\n[/How to file this proposal]` : '') +
     (ticket.starting_branch
       ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
-      : '')
+      : '') +
+    repositories_text
   );
 }
 
-export function mid_step_memory_loss_prompt(ticket: Ticket, has_last_text = false): string {
+export function mid_step_memory_loss_prompt(
+  ticket: Ticket,
+  has_last_text = false,
+  repositories_text = '',
+): string {
   return (
     `You are part-way through a step on ticket ${ticket.id} — ${ticket.title}, at Stage '${ticket.stage}'. ` +
-    worker_step_memory_loss_prompt(ticket, has_last_text)
+    worker_step_memory_loss_prompt(ticket, has_last_text, repositories_text)
   );
 }

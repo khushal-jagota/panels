@@ -14,7 +14,7 @@ function outcome(sequence: number, kind: "prompt" | "prompt_delivery_uncertain",
 describe("message-specific settlement", () => {
   it("says why a send was suppressed, and nothing when a running turn takes the message", () => {
     expect(fateSentence({ fate: "suppressed", reason: "proposal_revision_changed" }))
-      .toBe("not sent · proposal_revision_changed");
+      .toBe("not sent: proposal_revision_changed");
     expect(fateSentence({ fate: "injected" })).toBeNull();
   });
 

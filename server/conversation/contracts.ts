@@ -118,6 +118,8 @@ export class ConversationStartRequest {
   readonly conversation_id: string;
   readonly model: string;
   readonly backend_key: BackendInstanceId | null;
+  /** Null: the first account of the program. The caller finds the default account. */
+  readonly account_id: string | null;
   readonly reasoning_effort: string | null;
   readonly role_materials: ConversationRoleMaterials | null;
   readonly workspace_folder: string | null;
@@ -129,6 +131,7 @@ export class ConversationStartRequest {
     conversation_id: string;
     model: string;
     backend_key?: BackendInstanceId | null;
+    account_id: string | null;
     reasoning_effort?: string | null;
     role_materials?: ConversationRoleMaterials | null;
     workspace_folder?: string | null;
@@ -140,6 +143,7 @@ export class ConversationStartRequest {
     this.machine_id = values.machine_id ?? null;
     this.model = values.model;
     this.backend_key = values.backend_key === undefined ? null : values.backend_key;
+    this.account_id = values.account_id;
     this.reasoning_effort = values.reasoning_effort === undefined ? null : values.reasoning_effort;
     this.role_materials = values.role_materials === undefined ? null : values.role_materials;
     this.workspace_folder = values.workspace_folder === undefined ? null : values.workspace_folder;
@@ -153,18 +157,25 @@ export class ConversationStartRequest {
 export class ResolvedConversationStart {
   readonly conversation_id: string;
   readonly backend_key: BackendInstanceId;
+  /** Absent: the first account of the program, never the default one. */
+  readonly account_id?: string;
   readonly model: string;
   readonly reasoning_effort: string | null;
   readonly role_materials: ConversationRoleMaterials | null;
   readonly workspace_folder: string;
   readonly access: ConversationAccess;
   readonly workspace_path_policy: WorkspacePathPolicy;
-  /** The owner's Dangerous mode was on when this process started. A backend that Panels
-   * normally keeps from acting without approval starts in its own full-access mode. */
+  /** The program was free when this process started. The name is the one of the machine
+   * protocol. */
   readonly dangerous_mode: boolean;
+  /** Absent: a program that starts with full access unless it is told otherwise does so. */
+  readonly asks_first?: true;
+  /** The mode that the User chose. Only the driver knows it. */
+  readonly mode?: string;
   constructor(values: {
     conversation_id: string;
     backend_key: BackendInstanceId;
+    account_id?: string;
     model: string;
     reasoning_effort: string | null;
     role_materials: ConversationRoleMaterials | null;
@@ -172,9 +183,12 @@ export class ResolvedConversationStart {
     access: ConversationAccess;
     workspace_path_policy?: WorkspacePathPolicy;
     dangerous_mode?: boolean;
+    asks_first?: boolean;
+    mode?: string;
   }) {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
+    if (values.account_id !== undefined) this.account_id = values.account_id;
     this.model = values.model;
     this.reasoning_effort = values.reasoning_effort;
     this.role_materials = values.role_materials;
@@ -185,6 +199,8 @@ export class ResolvedConversationStart {
         ? WorkspacePathPolicy.home_relative
         : values.workspace_path_policy;
     this.dangerous_mode = values.dangerous_mode ?? false;
+    if (values.asks_first) this.asks_first = true;
+    if (values.mode !== undefined) this.mode = values.mode;
   }
 }
 export class DeploymentRecoveryReference {
@@ -371,6 +387,7 @@ export interface SendOptions {
   quoted_messages?: readonly QuotedMessage[];
 }
 export interface RecordMessageToOwnerOptions {
+  urgent?: boolean;
   sender_label: string;
   sender: Principal;
   recipient: Principal;
@@ -469,9 +486,12 @@ export interface ConversationSystem {
   force_stop(conversation_id: string, origin: CancellationOrigin): Promise<boolean>;
   /**
    * The delete or the archive is saved. Discard the messages that wait, before any other work of
-   * this conversation. After a delete it also takes nothing more.
+   * this conversation. An archive keeps those of people and agents for a restore. After a delete
+   * the conversation takes nothing more.
    */
   close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
+  /** The agent is no longer archived, so the messages that waited for that go out. */
+  deliver_waiting_messages(conversation_id: string): void;
   /**
    * The machine of this conversation was removed, so no process proves its end. Ends the turn and
    * discards what waits.
@@ -486,8 +506,11 @@ export interface ConversationSystem {
   /** The agent's program is there, also between turns. A message to it starts nothing. */
   agent_program_runs(conversation_id: string): Promise<boolean>;
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
-  /** The Dangerous mode switch changed: answer, or give back, the permission asks that wait. */
-  settle_permission_asks_for_dangerous_mode?(): Promise<void>;
+  /**
+   * The access of a program or Dangerous mode changed: tell the agents that work, and answer, or give back, the
+   * permission asks that wait. The answer counts the agents of each program that did not take it.
+   */
+  apply_program_access?(): Promise<Readonly<Record<string, number>>>;
   has_pending_user_input(conversation_id: string): Promise<boolean>;
 }
 
@@ -509,8 +532,18 @@ export interface ConversationAttention {
   readonly awaiting_answer: boolean;
   /** Oldest first. A key request is not one of them, because it outlives the turn. */
   readonly open_questions: readonly OpenQuestion[];
+  /**
+   * What the row of this conversation in Review asks, or null without a row. A conversation that
+   * waits for a sign-in has none while another one has the row of that sign-in.
+   */
+  readonly review_ask:
+    { readonly kind: 'question' } | { readonly kind: 'sign_in'; readonly card_id: string } | null;
+  /** The sign-in cards that wait here, with a row or without. */
+  readonly waiting_sign_ins: readonly string[];
   /** Work that started again clears it, also when the agent started that work itself. */
   readonly last_turn_failed: boolean;
+  /** The newest unread message to the User that its sender marked as urgent. */
+  readonly unread_urgent_message: string | null;
 }
 export class ConversationSignalPublicationV1 {
   readonly conversation_id: string;
@@ -593,6 +626,7 @@ export interface SignalInvalidation {
   readonly reason: 'initializing' | 'authority_lost' | 'detached' | 'shutdown';
 }
 export interface SignalDurableFacts {
+  readonly unread_urgent_message: string | null;
   readonly message_for_owner: boolean;
   readonly last_turn_failed: boolean;
   readonly has_live_background_task: boolean;

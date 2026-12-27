@@ -54,8 +54,8 @@ describe("Mac version evidence", () => {
   it("shows both versions and labels refusal as historical, disconnected contact", () => {
     const html = render(MachineStatus, { props: { health: refused } }).body;
     expect(html).toContain("Machine needs an update");
-    expect(html).toContain("Machine: old-mac-revi · protocol 18 · outbox 5");
-    expect(html).toContain("Server: new-server-r · protocol 19 · outbox 5");
+    expect(html).toContain("Machine: old-mac-revi, protocol 18, outbox 5");
+    expect(html).toContain("Server: new-server-r, protocol 19, outbox 5");
     expect(html).toContain("Last refusal:");
     expect(html).toContain("Machine is not connected.");
     expect(html).toContain("Last contact:");
@@ -64,7 +64,7 @@ describe("Mac version evidence", () => {
     const html = render(MachineStatus, { props: { health: { ...refused, refusal: { ...refused.refusal!, peer_identity: null } } } }).body;
     expect(html).toContain("Machine needs an update");
     expect(html).not.toContain("Mac: ");
-    expect(html).toContain("Server: new-server-r · protocol 19 · outbox 5");
+    expect(html).toContain("Server: new-server-r, protocol 19, outbox 5");
   });
   it("shows a Mac Ticket paused while the Mac is away, not as an update refusal", () => {
     const ticket = { locale: "external" as const, group: "agent" as const, conversation_signal: { working: true } };
@@ -113,7 +113,7 @@ it("keeps mapped cleanup and legacy evidence visible while the executor is prese
   expect(html).toContain("Cleanup not proven");
   expect(html).toContain("Recorded tool remains");
   expect(html).toContain("#/workspace/affected-ticket");
-  expect(html).toContain("Affected Worker");
+  expect(html).toContain("Affected task");
   expect(html).toContain("An older process record needs operator review");
   // The Ticket moved away. Settings names both machines. The page of another Ticket stays quiet.
   const cached = (body: unknown) => ({ body, epoch: null, revision: null, decodedBytes: 0 });
@@ -132,7 +132,7 @@ it("keeps mapped cleanup and legacy evidence visible while the executor is prese
     { ticket_id: "", conversation_id: "b", reason: "Worker stop deadline expired", agent: { kind: "chief", id: "chief" } },
   ] } } }).body;
   expect(agents).toMatch(/href="#\/workspace\/manager\/m_one"[^]*Code health[^]*href="#\/workspace\/chief-of-staff"[^]*The Boss/);
-  expect(agents).not.toContain("Affected Worker");
+  expect(agents).not.toContain("Affected task");
   queryClient.clear();
 });
 
@@ -162,4 +162,13 @@ it("resolves only the recorded machine and follows its current stored name", () 
   expect(unknownActivityText()).toBe("Current activity is unknown.");
   expect(machineUpdateStatusLabel({request_id: "update", target_revision: "next", phase: "waiting", detail: null}, "Studio")).toBe("Studio waits to update");
   expect(unknownActivityText("Machine")).toBe("Current activity on Machine is unknown.");
+  // While the cloud is off, nothing offers it, and a computer that exists keeps its name and its row.
+  const withCloud = (on: boolean, computers: object[]) => render(MachineIdentityWithQueryClient, {
+    props: { machines, locale: "external", machineId: "box", cloud: { on, computers } }
+  }).body;
+  const box = { machine_id: "box", state: "asleep", since_ms: 1, problem: null, owner: null };
+  expect(withCloud(true, [])).toContain("Not set up");
+  expect(withCloud(false, [])).not.toContain("machines:cloud");
+  expect(withCloud(false, [box])).toContain('aria-label="Runs on Cloud"');
+  expect(withCloud(false, [box])).toContain("1 asleep");
 });

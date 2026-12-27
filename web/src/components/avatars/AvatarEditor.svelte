@@ -7,16 +7,21 @@
   import { queries } from "../../lib/queryCatalogue";
   import { clearDraft, ownerKey, sameAvatar, saveAvatar, savedEntry, setDraft, shownAvatar, type AvatarOwner } from "../../lib/avatars/avatars.svelte";
   import { AVATAR_COLOUR_NAMES, avatarLabel, BRIGHT_COLOURS } from "../../lib/avatars/labels";
+  import { characterTone } from "../../lib/avatars/tone";
   import { canvasPixels, colourIndex, loadFelt, paintFelt } from "../../lib/avatars/felt";
   import { closeEditorMotion, liftAvatar, measureEditorHero, motionReduced, openEditorMotion, playAvatar, pressAvatar, windAvatar, type AvatarMotion } from "../../lib/avatars/motion";
   import { desktopPopovers, openPopover, popoverOut } from "../../lib/motion/popover";
+  import { whoLooksLike } from "../../lib/stickers/sheet.svelte";
+  import type { StaffMember } from "../../lib/stickers/staff.svelte";
   import FeltAvatar from "./FeltAvatar.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { owner, name, trigger, onClose }: {
+  let { owner, name, trigger, staff = [], onClose }: {
     owner: AvatarOwner;
     name: string;
     trigger: HTMLElement;
+    /** People whose look a sticker can take. */
+    staff?: readonly StaffMember[];
     onClose: (saved: boolean, refocus: boolean) => void;
   } = $props();
 
@@ -25,14 +30,16 @@
   // The editor starts from what the screen shows; later reads do not move the draft.
   let draft = $state<Avatar | null>(untrack(() => shownAvatar(source.data, owner)?.avatar ?? null));
   let chosenColour = $state(untrack(() => entry?.colour));
+  let blackAndWhite = $state(untrack(() => entry?.black_and_white ?? false));
   let preview = $state<AvatarColour>();
   const visibleColour = $derived(preview ?? chosenColour);
   const colours = MANAGER_COLOURS;
   const colourColumns = $derived(colours.length / 2);
+  const colourLabel = $derived(owner.kind === "manager" ? "Manager colour" : "Colour");
   const swatches: HTMLButtonElement[] = [];
 
   $effect(() => {
-    if (draft && visibleColour) setDraft(owner, { avatar: draft, colour: visibleColour });
+    if (draft && visibleColour) setDraft(owner, { avatar: draft, colour: visibleColour, black_and_white: blackAndWhite });
   });
 
   function chooseColour(colour: AvatarColour) {
@@ -60,7 +67,7 @@
   const indexOf = (avatar: Avatar, field: number) => field === 0 ? CHARACTERS_SHOWN.indexOf(avatar.character) : EYES_SHOWN.indexOf(avatar.eyes);
   const withChoice = (avatar: Avatar, field: number, index: number): Avatar =>
     field === 0 ? { ...avatar, character: CHARACTERS_SHOWN[index] } : { ...avatar, eyes: EYES_SHOWN[index] };
-  const atDefault = $derived(!!draft && !!entry && sameAvatar(draft, entry.avatar_default) && chosenColour === entry.colour_default);
+  const atDefault = $derived(!blackAndWhite && !!draft && !!entry && sameAvatar(draft, entry.avatar_default) && chosenColour === entry.colour_default);
 
   function adjust(next: Avatar) {
     if (!draft) return;
@@ -81,8 +88,17 @@
   }
   function reset() {
     if (!entry || atDefault) return;
+    blackAndWhite = false;
     chooseColour(entry.colour_default);
     adjust(entry.avatar_default);
+  }
+
+  const asStaff = $derived(draft && chosenColour && whoLooksLike(staff, { avatar: draft, colour: chosenColour, black_and_white: blackAndWhite }));
+  function takeLook({ name, look }: StaffMember) {
+    blackAndWhite = look.black_and_white ?? false;
+    chooseColour(look.colour);
+    adjust(look.avatar);
+    status = name;
   }
 
   export function cancel(refocus = true) {
@@ -92,10 +108,10 @@
   }
   async function done() {
     if (!draft || !entry || !chosenColour || saving) return;
-    if (sameAvatar(draft, entry.avatar) && chosenColour === entry.colour) { clearDraft(owner); onClose(false, true); return; }
+    if (sameAvatar(draft, entry.avatar) && chosenColour === entry.colour && blackAndWhite === (entry.black_and_white ?? false)) { clearDraft(owner); onClose(false, true); return; }
     saving = true; error = null;
     try {
-      await saveAvatar(owner, draft, chosenColour, entry);
+      await saveAvatar(owner, { avatar: draft, colour: chosenColour, black_and_white: blackAndWhite }, entry);
       clearDraft(owner);
       onClose(true, true);
     } catch (failure) {
@@ -126,7 +142,7 @@
     for (let field = 0; field < 2; field++) for (const [index, el] of tiles[field].entries()) {
       if (!el) continue;
       const look = withChoice(draft, field, index);
-      paintFelt(el, TILE, field === 1 ? "eyes" : "choice", { character: AVATAR_CHARACTERS.indexOf(look.character), eyes: AVATAR_EYES.indexOf(look.eyes), colour });
+      paintFelt(el, TILE, field === 1 ? "eyes" : "choice", { character: AVATAR_CHARACTERS.indexOf(look.character), eyes: AVATAR_EYES.indexOf(look.eyes), colour, blackAndWhite, tone: characterTone() });
     }
   });
 
@@ -141,6 +157,9 @@
     pop.style.left = `${Math.round(x)}px`; pop.style.top = `${Math.round(y)}px`;
     measureEditorHero();
   }
+
+  // The error line makes the editor taller.
+  $effect(() => { if (error) place(); });
 
   function onDocumentPointerDown(event: PointerEvent) {
     const target = event.target as Node;
@@ -200,20 +219,19 @@
   });
 </script>
 
-<div bind:this={pop} class="avatar-editor popover-panel" popover="manual" out:popoverOut|global role="dialog" aria-modal={narrow} aria-label={`Edit avatar for ${name}`} tabindex="-1"
-  onscroll={measureEditorHero} data-avatar-editor>
+<div bind:this={pop} class="avatar-editor popover-panel" class:avatar-editor--staff={staff.length > 0} popover="manual" out:popoverOut|global role="dialog" aria-modal={narrow} aria-label={owner.kind === "sticker" ? name : `Edit avatar for ${name}`} tabindex="-1" data-avatar-editor>
   <div class="avatar-editor-head">
     <h2 class="avatar-editor-name" title={linkLabels(name)}>{linkLabels(name)}</h2>
     <div class="avatar-editor-tools">
       <button type="button" class="avatar-editor-tool" aria-label="Shuffle avatar" title="Shuffle avatar" onclick={shuffle}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h2.5c5.5 0 7 12 12 12H21m-4-4 4 4-4 4M3 18h2.5c2.4 0 3.6-2 4.6-4m3.7-5C15 7 16 6 18 6h3m-4-4 4 4-4 4"/></svg>
       </button>
-      <button type="button" class="avatar-editor-tool" aria-label="Reset avatar" title="Reset avatar" aria-disabled={atDefault} tabindex={atDefault ? -1 : 0} onclick={reset}>
+      {#if owner.kind !== "sticker"}<button type="button" class="avatar-editor-tool" aria-label="Reset avatar" title="Reset avatar" aria-disabled={atDefault} tabindex={atDefault ? -1 : 0} onclick={reset}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.4 7M3 4v7h7"/></svg>
-      </button>
+      </button>{/if}
     </div>
   </div>
-  <div class="avatar-editor-portrait">
+  <div class="avatar-editor-portrait" class:above-choice={owner.kind !== "chief"}>
     <button type="button" class="avatar-editor-play" aria-label="Play avatar motion" disabled={reducedMotion}
       onclick={(event) => { if (event.detail === 0 && hero) playAvatar(hero); }}
       onpointerenter={() => { if (hero) windAvatar(hero); }}
@@ -227,9 +245,24 @@
   </div>
   {#if draft}
     <div class="avatar-editor-controls">
+      {#if owner.kind !== "chief"}
+        <label class="black-and-white"><input type="checkbox" bind:checked={blackAndWhite} /><span>Black and white</span></label>
+      {/if}
+      {#if staff.length}
+        <div class="avatar-editor-field">
+          <div class="avatar-editor-line"><span>From your staff</span><span class="avatar-editor-current">{linkLabels(asStaff?.name ?? "")}</span></div>
+          <div class="avatar-editor-staff">
+            {#each staff as person (person.id)}
+              <button type="button" class="avatar-editor-pick" aria-pressed={asStaff?.id === person.id} aria-label={linkLabels(person.name)} title={linkLabels(person.name)} onclick={() => takeLook(person)}>
+                <FeltAvatar look={{ ...person.look, colour: person.look.colour }} size={TILE} role="choice" />
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
       <div class="avatar-editor-field">
-        <div class="avatar-editor-line"><span>Colour</span><span class="avatar-editor-current">{AVATAR_COLOUR_NAMES[colourIndex(visibleColour)]}</span></div>
-        <div class="avatar-editor-set swatches" style:--columns={colourColumns} role="radiogroup" aria-label="Colour">
+        <div class="avatar-editor-line"><span>{colourLabel}</span><span class="avatar-editor-current">{AVATAR_COLOUR_NAMES[colourIndex(visibleColour)]}</span></div>
+        <div class="avatar-editor-set swatches" style:--columns={colourColumns} role="radiogroup" aria-label={colourLabel}>
           {#each colours as colour, index (colour)}
             {@const label = AVATAR_COLOUR_NAMES[colourIndex(colour)]}
             <button type="button" class="swatch" bind:this={swatches[index]} role="radio" aria-label={label} title={label}
@@ -279,8 +312,9 @@
     position:fixed; inset:auto; margin:0; box-sizing:border-box;
     width:min(calc(var(--rail-preview-width) + var(--space-6)), calc(100vw - var(--space-5))); max-height:calc(100dvh - var(--space-5)); padding:var(--inset);
     background:var(--surface-raised); color:var(--tone-primary); border:var(--border-hairline) solid var(--border-raised); border-radius:var(--radius-lg);
-    box-shadow:var(--shadow-float); overscroll-behavior:contain; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--surface-selected) transparent;
+    box-shadow:var(--shadow-float); display:flex; flex-direction:column; overflow:hidden;
     transform-origin:top left; -webkit-user-select:none; user-select:none; touch-action:manipulation; }
+  .avatar-editor > * { flex:none; }
   .avatar-editor:focus { outline:none; }
   .avatar-editor::backdrop { background:transparent; }
   .avatar-editor-head { display:flex; justify-content:space-between; align-items:center; gap:var(--space-2); min-height:var(--window-control-size); }
@@ -296,10 +330,14 @@
   .avatar-editor-play:active { cursor:grabbing; }
   .avatar-editor-play:disabled { opacity:1; background:none; filter:none; cursor:default; }
   .avatar-editor-play :global(.avatar-editor-hero) { width:auto; height:100%; max-width:100%; aspect-ratio:1/1; }
-  .avatar-editor-controls { display:flex; flex-direction:column; gap:var(--section); min-width:0; }
+  .avatar-editor > .avatar-editor-controls { display:flex; flex:0 1 auto; flex-direction:column; gap:var(--section); min-width:0; min-height:0; margin:calc(-1 * var(--space-1)) calc(-1 * var(--inset)); padding:var(--space-1) var(--inset);
+    overflow:hidden auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--surface-selected) transparent; }
+  .avatar-editor-controls > * { flex:none; }
   .avatar-editor-line { display:flex; justify-content:space-between; align-items:baseline; margin:0 0 var(--space-1); color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:var(--rail-row-line); }
   .avatar-editor-current { color:var(--tone-primary); }
   .avatar-editor-set { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:var(--gap); align-items:center; }
+  .avatar-editor-staff { display:flex; gap:var(--gap); overflow-x:auto; scrollbar-width:none; }
+  .avatar-editor-staff .avatar-editor-pick { flex:none; width:var(--thumb); }
   .swatches { grid-template-columns:repeat(var(--columns), minmax(0, 1fr)); }
   .swatch { display:grid; place-items:center; min-width:0; height:calc(var(--window-control-size) + var(--gap)); padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; }
   .swatch span { width:var(--space-5); aspect-ratio:1; border-radius:50%; display:grid; place-items:center; color:var(--media-overlay-text); }
@@ -316,7 +354,7 @@
   .avatar-editor-pick canvas { width:min(100%, var(--thumb)); height:auto; max-height:100%; aspect-ratio:1; pointer-events:none; }
   .avatar-editor-pick--eyes { height:var(--lids); }
   .avatar-editor-pick--eyes canvas { width:min(100%, var(--lids)); }
-  .avatar-editor-pick[aria-checked="true"] { background:var(--surface-selected); box-shadow:inset 0 0 0 var(--border-hairline) var(--border-raised); }
+  .avatar-editor-pick:is([aria-checked="true"], [aria-pressed="true"]) { background:var(--surface-selected); box-shadow:inset 0 0 0 var(--border-hairline) var(--border-raised); }
   .avatar-editor-error { margin-top:var(--section); }
   .avatar-editor-end { display:flex; gap:var(--space-2); margin-top:var(--section); }
   .avatar-editor-end .button { flex:1; height:var(--tap); }
@@ -332,11 +370,21 @@
   @media (min-width:540px) and (max-height:525px) {
     .avatar-editor { width:min(calc(100vw - var(--space-5)), calc(var(--setup-column-width) + var(--space-6))); display:grid;
       grid-template-columns:minmax(0, 1fr) minmax(0, var(--rail-preview-width)); grid-template-rows:auto 1fr auto; column-gap:var(--space-4); align-items:center; --inset:var(--space-3); --portrait:var(--setup-tile-height); }
-    .avatar-editor-controls { grid-area:1/2/4/3; }
+    .avatar-editor-controls { grid-area:1/2/4/3; max-height:calc(100% + 2 * var(--space-1)); }
     .avatar-editor-portrait { width:100%; --portrait:min(var(--setup-tile-height), 30dvh); }
     .avatar-editor-end { grid-area:3/1; }
     .avatar-editor-head { flex-wrap:wrap; gap:var(--space-1); }
     .avatar-editor-tools { margin-left:auto; }
   }
-  @media (prefers-reduced-motion: reduce) { .avatar-editor-tool, .avatar-editor .button { transition:none; } .avatar-editor-play { cursor:default; } }
+  /* The row of staff takes its height from the portrait. */
+  .avatar-editor--staff { --portrait:var(--setup-button-min-width); --section:var(--space-2); }
+  @media (min-width:721px) and (max-height:905px) { .avatar-editor--staff { --thumb:var(--button-main-height); --lids:var(--button-main-height); } }
+  .avatar-editor .above-choice { margin-bottom:0; }
+  @media (min-height:526px) and (max-height:805px) { .avatar-editor .above-choice { height:calc(var(--portrait) - var(--space-6)); } }
+  .black-and-white { display:flex; align-items:center; justify-content:center; gap:var(--space-2); width:fit-content; min-height:var(--window-control-size); margin-inline:auto; padding-inline:var(--space-2);
+    border-radius:var(--radius-md); color:var(--tone-primary); font-size:var(--type-small); font-weight:var(--weight-small); cursor:pointer; transition:background-color var(--motion-fast); }
+  .black-and-white:focus-within { background:var(--segment-hover-fill); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .black-and-white:hover { background:var(--segment-hover-fill); } }
+  .black-and-white input { width:var(--space-4); height:var(--space-4); margin:0; accent-color:var(--tone-primary); cursor:pointer; }
+  @media (prefers-reduced-motion: reduce) { .black-and-white, .avatar-editor-tool, .avatar-editor .button { transition:none; } .avatar-editor-play { cursor:default; } }
 </style>

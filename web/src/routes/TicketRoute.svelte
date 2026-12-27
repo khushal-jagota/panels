@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { reviewerLabel } from "../lib/ceilingHolder";
+  import { BACKLOGGED } from "../../../server/tickets/logic/status_presentation";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
   import { EXTERNAL_LOCALE } from "../lib/ticketMachines";
+  import ConnectGitHubLink from "../components/connections/ConnectGitHubLink.svelte";
   import MachineStatus from "../components/machines/MachineStatus.svelte";
   import MachineIdentity from "../components/machines/MachineIdentity.svelte";
 
@@ -21,8 +24,8 @@
   import { rowAheadOfRead, settledFieldEdit, settledPartsEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
 
   import { workspaceAddress } from "../lib/workspaceAddress";
-  import { errorCode, labelize } from "../lib/ui";
-  import { canSendBack, isCommandStage } from "../lib/lifecycle";
+  import { errorCode, labelize, workerTypeName } from "../lib/ui";
+  import { afterFailWords, canSendBack, isCommandStage } from "../lib/lifecycle";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import { conversationDock } from "../lib/conversation/layout/dock";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
@@ -35,25 +38,33 @@
     type OwnerSendBody
   } from "../lib/conversation/wire";
   import BriefConfiguration from "../components/BriefConfiguration.svelte";
+  import CommandApprovalStep from "../components/CommandApprovalStep.svelte";
+  import CloudSetupStep from "../components/cloud/CloudSetupStep.svelte";
   import StageReviewer from "../components/StageReviewer.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
   import InlineEdit from "../components/InlineEdit.svelte";
   import ResourceState from "../components/ResourceState.svelte";
   import TicketLifecycleControls from "../components/TicketLifecycleControls.svelte";
+  import CloudProblemLine from "../components/cloud/CloudProblemLine.svelte";
   import WorkerErrorLine from "../components/WorkerErrorLine.svelte";
   import { WorkerRestart, provideWorkerRestart } from "../lib/workerRestart.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import ReturnedDecision from "../components/ReturnedDecision.svelte";
   import { forgetReturnedDecisions, returnedDecisions } from "../lib/review/decision";
+  import { keepsPage, kept } from "../lib/keptPage.svelte";
   import TicketStageSection from "../components/TicketStageSection.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
+  import CodeBand from "../components/CodeBand.svelte";
+  import PageCardRow from "../components/pageKit/PageCardRow.svelte";
   import ArtifactsBand from "../components/ArtifactsBand.svelte";
   import WorkerProposalCard from "../components/WorkerProposalCard.svelte";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { artifactForPressOnThePage } from "../lib/managedArtifactPress";
+  import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { proposalContentIdentity } from "../lib/review/proposalState";
   import { type ViewerTarget } from "../lib/filePreview";
   import PageLine from "../components/pageHeader/PageLine.svelte";
+  import ArchivedNotice from "../components/ArchivedNotice.svelte";
   import PageRecap from "../components/pageHeader/PageRecap.svelte";
   import { readPage } from "../lib/pageReads";
   import { createPageBody } from "../lib/pageBody.svelte";
@@ -74,6 +85,8 @@
     onOpenFile?: ((file: ViewerTarget | null) => void) | null;
   } = $props();
   const stableId = untrack(() => id);
+  keepsPage(`ticket:${stableId}`);
+  const slowedDownOpen = kept("slowed-down:open", false);
 
   const navigation=(()=>{
     const context=navigationApplication();
@@ -143,9 +156,10 @@
   let shownConversationId=$derived(selectedPastConversationId ?? conversationId);
   // The Ticket owns its conversations, so its conversation menu offers the earlier ones.
   let historyOwner=$derived({ kind: "ticket" as const, id: stableId });
+  let openReview=$derived(healthyTicket?.review_conversations?.find((review) => review.conversation_id === selectedPastConversationId));
   const askForRow = () => navigation.owner.setDemand("ticket", {
     selected: historyOwner,
-    selected_conversation_id: selectedPastConversationId, windows: []
+    selected_conversation_id: openReview ? null : selectedPastConversationId, windows: []
   });
   // Asked before the last page goes, so that the sidebar keeps the row that this page starts from.
   untrack(askForRow);
@@ -170,6 +184,7 @@
     if (requestedConversationId) conversationState = "opened";
   });
   // Use the assigned Manager’s saved title in the ceiling picker.
+  const archivedAt = $derived(healthyTicket?.manager_archived_at ?? null);
   let ticketManager = $derived(
     section?.detail.manager_id
       ? {
@@ -311,7 +326,7 @@
       headerError = err;
     }
   }
-  let mastheadTypeLabel=$derived(masthead ? masthead.workflow_label ?? (healthyTicket?.worker_type === masthead.worker_type ? healthyTicket?.workflow?.label : null) ?? (masthead.worker_type ? labelize(masthead.worker_type) : 'Custom workflow') : '');
+  let mastheadTypeLabel=$derived(masthead ? workerTypeName(masthead.workflow_label ?? (healthyTicket?.worker_type === masthead.worker_type ? healthyTicket?.workflow?.label : null) ?? (masthead.worker_type ? labelize(masthead.worker_type) : 'Custom workflow')) : '');
 
   // The pointer footprint belongs to the mounted pane, independent of section controls.
 
@@ -319,6 +334,8 @@
 
 </script>
 
+{#snippet archivedNotice()}<ArchivedNotice managerId={healthyTicket!.manager_id!} archivedAt={archivedAt!} withManager />{/snippet}
+{#snippet reviewNotice()}{reviewerLabel(openReview!.reviewer)} reviews in this conversation, read only{/snippet}
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
 <!-- The catcher for links to managed files sits on the whole screen, so a file opens in
@@ -339,18 +356,18 @@
     <div class="ticket-page" data-broken-ticket>
       <main class="ticket-doc" data-page-scroll>
         <header class="ticket-head">
-          <p class="worker-eyebrow">Broken Worker</p>
+          <p class="worker-eyebrow">Broken task</p>
           <h1 class="ticket-title">{linkLabels(brokenTicket.title)}</h1>
         </header>
         <ErrorLine error={{message:brokenTicket.integrity_error.reason}} />
       </main>
     </div>
   {:else}
-  <ResourceState shape="document" layout="fill" error={ticket.error} loading={!masthead} hasData={Boolean(masthead)} loadingText="Loading Worker...">
+  <ResourceState shape="document" layout="fill" error={ticket.error} loading={!masthead} hasData={Boolean(masthead)} loadingText="Loading task...">
     {#if healthyTicket && manifestMissingWorkerType}
       <div class="ticket-page" data-ticket-manifest-error>
         <ErrorLine
-          error={{ code: "invalid_workflow", message: "The Worker’s workflow is unavailable." }}
+          error={{ code: "invalid_workflow", message: "This task’s steps can’t load." }}
         />
       </div>
     {:else if masthead}
@@ -360,7 +377,7 @@
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>
           <!-- Every page has one line above its title: where it lives, and its menu. -->
           <PageLine facts={[masthead.manager, mastheadTypeLabel]} factOwner={masthead.managerOwner}
-            stateFact={pageState?.group === "backlog" ? "Backlogged" : null}>
+            stateFact={archivedAt !== null ? "Archived" : pageState?.group === "backlog" ? BACKLOGGED : null}>
             <!-- Where the Ticket runs leads the line, as its icon alone; the machine's name is
                  the mark's accessible name and tooltip. -->
             {#snippet mark()}<MachineIdentity savedName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale} />{/snippet}
@@ -391,7 +408,7 @@
             </div>
             {/if}
           </div>
-          {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus savedName={ticket.data?.machine_name} machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
+          {#if masthead.locale === EXTERNAL_LOCALE && !healthyTicket?.cloud}<MachineStatus savedName={ticket.data?.machine_name} machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
           {#if whole && healthyTicket}
           {@const detail = healthyTicket}
           <div class:page-arrives={bodyComesLate}>
@@ -401,6 +418,7 @@
               {#each detail.blocker_summary.blocked_by as blocker}
                 <span class="ticket-blocker-chip" data-blocker-chip={blocker.ticket_id}>
                   <a class="ticket-blocker-link" href={blocker.href}>{linkLabels(blocker.title)}</a>
+                  {#if blocker.archived}<span class="ticket-blocker-archived">Archived</span>{/if}
                   <button
                     type="button"
                     class="ticket-blocker-remove"
@@ -412,13 +430,15 @@
               {/each}
             </div>
           {/if}
-          <WorkerErrorLine ticket={detail} restart={workerRestartAction} />
+          <CloudProblemLine cloud={detail.cloud} owner={{kind:"ticket",id:detail.id}} machineId={detail.machine_id ?? ""} conversationId={detail.conversation_id} agent={detail.employee_backend} isDone={section?.record.value.terminal} />
+          {#if archivedAt === null}<WorkerErrorLine ticket={detail} restart={workerRestartAction} />{/if}
+          {#if detail.github_wait}<p class="github-wait" role="status" data-github-wait>{detail.github_wait}. {#if detail.github_wait.includes("sign-in to GitHub")}<ConnectGitHubLink />{:else}It starts by itself after that.{/if}</p>{/if}
           {#if headerError}<ErrorLine error={headerError} />{/if}
           </div>
           {:else if ticket.error && !whole}<ErrorLine error={ticket.error} />{/if}
         </header>
 
-        {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading Worker..." />{/if}
+        {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading task..." />{/if}
         {#if section && whole}
         {@const detail=section.detail}
         {@const lc=section.lifecycle}
@@ -434,9 +454,11 @@
               {#snippet work()}
                 {#if sectionFacts?.agent_state === "running_command"}<p class="command-running" role="status" data-command-running>Running command</p>{/if}
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
+                <CloudSetupStep ticket={detail} />
+                <CommandApprovalStep ticketId={detail.id} />
               {/snippet}
-              <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
-                approval={detail.field_approvals?.[name]} stageState={ticketSectionFieldState(section,sectionFacts ?? {group:"empty"},name)}
+              <TicketStageSection {name} archived={archivedAt !== null} afterFail={afterFailWords(detail, lc.gatedStage[name])} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
+                approval={detail.field_approvals?.[name]} note={detail.sent_back_notes?.[name]} stageState={ticketSectionFieldState(section,sectionFacts ?? {group:"empty"},name)}
                 lifecycle={lc} ticketStage={detail.stage} {work}
                 proposalCard={current && pageProposal ? {
                   ticketId: stableId, conversationId: detail.conversation_id, proposal: pageProposal, lifecycle: lc,
@@ -444,13 +466,24 @@
                   canReturn: canSendBack(detail), briefDetail: detail,
                   onAccept: async () => {}, onReturn: async () => {}
                 } : undefined}
+                reviews={detail.review_conversations?.filter((review) => review.stage === lc.gatedStage[name])}
+                onOpenReview={(id) => { selectedPastConversationId = id; conversationState = "opened"; }}
                 {reviewer} live={current && sectionFacts ? {...sectionFacts, stage_display:sidebarRow?.stage === detail.stage && sidebarRow.group === sectionFacts.group ? sidebarRow.stage_display : undefined, id:detail.id, title:detail.title, stage:detail.stage, is_backlogged:sectionFacts.group === "backlog", blocked:sectionFacts.group === "blocked", conversation_id:conversationId, machine_id:detail.machine_id, locale:detail.locale} : undefined}
                 onSaveValue={(raw, replaced) => saveSettled(settledFieldEdit(name, raw, replaced))}
                 onSaveParts={(raw, replaced) => saveSettled(settledPartsEdit(name, raw, replaced))} />
             {/each}
           </div>
           <div class="page-list worker-bands">
+            <CodeBand ticketId={stableId} ticketReadAt={ticket.dataUpdatedAt} />
             <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
+            {#if detail.slowed_down?.length}
+              <PageCardRow icon="flag" name="What slowed this down" bind:open={slowedDownOpen.value} data-slowed-down
+                meta={`${detail.slowed_down.length} ${detail.slowed_down.length === 1 ? "thing" : "things"}`}>
+                <ul class="slowed-down">
+                  {#each detail.slowed_down as thing, index (index)}<li>{linkLabels(thing)}</li>{/each}
+                </ul>
+              </PageCardRow>
+            {/if}
           </div>
         </div>
         {/if}
@@ -466,7 +499,9 @@
           onClose={() => void artifact.close()}
           revealed={artifact.revealed}
           onReveal={artifact.reveal}
-          bar={artifact.origin === "proposal" && pageProposal && !proposalBarDetached ? proposalBar : undefined}
+          answersTo={artifact.origin === "proposal" ? pageProposal ? proposalAnswers(stableId, pageProposal) : section && !oldCopy ? null : ""
+            : artifact.origin === "conversation" || artifact.shown.kind === "conversation-file" ? { kind: "ticket", id: stableId } : null}
+          bar={artifact.origin === "proposal" && pageProposal && !proposalBarDetached && archivedAt === null ? proposalBar : undefined}
         />
       {/if}
       {#snippet proposalBar()}
@@ -483,17 +518,20 @@
       <div
         class="conversation-layer"
         data-conversation-layer-host
+        data-artifact-origin="conversation"
       >
         <div class="conversation-column">
           <LiveConversation savedMachineName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale}
             bind:conversationState
-            waitingOnPage={selectedPastConversationId === null && pageProposal && sectionFacts?.awaiting_approval ? "approval" : null}
+            waitingOnPage={selectedPastConversationId === null && archivedAt === null && pageProposal && sectionFacts?.awaiting_approval ? "approval" : null}
             conversationId={shownConversationId}
             {historyOwner}
             bind:selectedPastConversationId
             workerSetup={selectedPastConversationId === null ? masthead.worker_setup : null}
+            cloud={selectedPastConversationId === null ? healthyTicket?.cloud : null}
             runningCommand={selectedPastConversationId === null && sectionFacts?.agent_state === "running_command"}
-            readOnly={selectedPastConversationId !== null}
+            readOnly={selectedPastConversationId !== null || archivedAt !== null}
+            readOnlyNotice={openReview ? reviewNotice : selectedPastConversationId === null && archivedAt !== null ? archivedNotice : undefined}
             persistenceKey={messageDraftKey(historyOwner)}
             uploadOwner={historyOwner}
             label={mastheadTypeLabel}
@@ -516,6 +554,8 @@
 <style>
   .ticket-col { padding-top:0; }
   .command-running { margin:0; color:var(--tone-secondary); }
+  .slowed-down { margin:0; padding:var(--cv-s2) var(--list-pad) var(--cv-s3) calc(var(--list-inset) + var(--cv-s4)); font:var(--list-row); color:var(--cv-t2); }
+  .github-wait { margin:var(--space-3) 0 0; color:var(--tone-secondary); }
   .ticket-doc { scrollbar-gutter:auto; isolation:isolate; }
   .ticket-head { padding-top:var(--page-top); }
   .ticket-title-row { display:block; }

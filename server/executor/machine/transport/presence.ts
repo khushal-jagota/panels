@@ -28,6 +28,7 @@ import {
   ACTIVATION_LEASE_SECONDS,
   RECONNECT_WINDOW_SECONDS,
   LEASE_CONTINUITY_SECONDS,
+  HOME_PING_MILLISECONDS,
   MAX_LEASE_WAITING_CONVERSATIONS,
   MAX_WORKSPACE_STATE_IDS,
 } from '../configuration.ts';
@@ -149,7 +150,7 @@ export class MachinePresence {
 }
 export interface MachineLeaseOptions {
   readonly simulators?: Pick<SimulatorClones, 'ticket_ids' | 'public_key'>;
-  readonly client: Pick<MachineHttpClient, 'lease' | 'workspace_states'>;
+  readonly client: Pick<MachineHttpClient, 'lease' | 'workspace_states' | 'ping'>;
   readonly workspace_root: string;
   readonly presence: MachinePresence;
   /** The driver kinds this machine runs, advertised on every lease. */
@@ -165,14 +166,20 @@ export interface MachineLeaseOptions {
     cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void>;
     seal(): void;
   };
+  readonly can_sleep: () => boolean;
   readonly deleted_manager_folders: { cleanup(signal: AbortSignal): Promise<void> };
+  readonly removed_accounts?: { cleanup(signal: AbortSignal): Promise<void> };
+  readonly deleted_chat_folders?: { cleanup(signal: AbortSignal): Promise<void> };
   readonly updates: { offer(update: MacUpdateCheck): void };
   /** Each accepted lease hands its server move notice, or null, to the move runner. */
   readonly server_move?: { notice(notice: ServerMoveNotice | null): void };
   /** After each accepted lease, so the host can follow a server address that changed. */
-  readonly after_lease?: () => void;
+  readonly after_lease?: (connections_copy: string | null) => void;
+  /** What each accepted lease says: do the agents here use the sign-ins of the home? */
+  readonly use_home_sign_ins?: (in_use: boolean) => void;
   readonly replaced: () => void;
   readonly holds_old_server?: boolean;
+  readonly mac_sources?: boolean;
   /** The server that this machine knew before the request. */
   readonly known_server?: () => string | null;
   /** That same server says that it removed this machine. */
@@ -190,6 +197,8 @@ export class MachineLeaseLoop {
   private reconnect_until = 0;
   private activation_until = 0;
   private offered = false;
+  private away = true;
+  private pinging: Promise<boolean> | undefined;
   /** A dropped command poll sees a home stop even while the lease loop sleeps.
    * Repeated failures cannot extend the window. Only a successful lease resets it. */
   reconnect(): void {
@@ -210,6 +219,25 @@ export class MachineLeaseLoop {
   constructor(options: MachineLeaseOptions) {
     this.options = options;
     this.diagnostics = new ConnectionDiagnostics(options.warn);
+  }
+  /**
+   * If the home answers now. A silent home costs one ping, because it then counts as away until it
+   * accepts a lease.
+   */
+  async near(): Promise<boolean> {
+    if (this.away || this.closed) return false;
+    this.pinging ??= this.options.client
+      .ping(HOME_PING_MILLISECONDS)
+      .then(
+        () => true,
+        () => {
+          this.away = true;
+          this.reconnect();
+          return false;
+        },
+      )
+      .finally(() => (this.pinging = undefined));
+    return await this.pinging;
   }
   private request(): LeaseRequest {
     const { outbox, runner, presence } = this.options;
@@ -235,15 +263,21 @@ export class MachineLeaseLoop {
       backend_controls: true,
       backend_installs: true,
       recorded_usage: true,
-      github: true,
+      github_relay: true,
       ticket_previews: true,
+      ticket_code: true,
       command_runs: true,
+      agent_accounts: true,
+      agent_access: true,
       prepare_steer_files: true,
       manager_workspace_handoff: true,
       brings_ticket_files: true,
       brings_homes: true,
+      can_sleep: this.options.can_sleep(),
+      starts_reviewers: true,
       removes_itself: true,
       ...(this.options.holds_old_server ? { holds_old_server: true } : {}),
+      ...(this.options.mac_sources ? { mac_sources: true } : {}),
       ...(this.options.simulators
         ? { simulator_public_key: this.options.simulators.public_key }
         : {}),
@@ -285,6 +319,7 @@ export class MachineLeaseLoop {
         await this.options.removed(known_server);
         return false;
       }
+      this.away = true;
       presence.failed(failure_detail(error));
       this.diagnostics.report(error, 'lease');
       this.reconnect();
@@ -293,6 +328,7 @@ export class MachineLeaseLoop {
     this.cancellation.signal.throwIfAborted();
     if ('error' in reply) {
       const code = typeof reply.error.code === 'string' ? reply.error.code : 'unknown';
+      this.away = true;
       presence.failed(`Lease refused: ${code}`, reply.refusal);
       if (code === 'retry_later') this.reconnect();
       if (code === 'executor_incarnation_not_current') {
@@ -310,9 +346,11 @@ export class MachineLeaseLoop {
     this.reconnect_until = 0;
     this.offered = !!reply.update.prefetch || reply.update.target?.activate === false;
     if (reply.update.target?.activate) this.activation_until = 0;
+    this.away = false;
+    this.options.use_home_sign_ins?.(reply.home_sign_ins === true);
     presence.accepted(reply.agent_started_turns === true, reply.native_timers === true);
     updates.offer(reply.update);
-    this.options.after_lease?.();
+    this.options.after_lease?.(reply.connections_copy ?? null);
     this.options.server_move?.notice(reply.server_move ?? null);
     this.schedule_workspace_cleanup();
     try {
@@ -335,7 +373,12 @@ export class MachineLeaseLoop {
       },
     );
     try {
-      resolve(this.cleanup_manager_folders().then(() => this.cleanup_workspaces()));
+      resolve(
+        this.cleanup_manager_folders()
+          .then(() => this.cleanup_accounts())
+          .then(() => this.cleanup_chat_folders())
+          .then(() => this.cleanup_workspaces()),
+      );
     } catch (error) {
       reject(error);
     }
@@ -347,6 +390,24 @@ export class MachineLeaseLoop {
     } catch (error) {
       if (!(signal.aborted && is_shutdown_business_cancellation(error)))
         this.options.warn(`Manager folder cleanup failed: ${failure_detail(error)}`);
+    }
+  }
+  private async cleanup_accounts(): Promise<void> {
+    const signal = this.cancellation.signal;
+    try {
+      await this.options.removed_accounts?.cleanup(signal);
+    } catch (error) {
+      if (!(signal.aborted && is_shutdown_business_cancellation(error)))
+        this.options.warn(`Account folder cleanup failed: ${failure_detail(error)}`);
+    }
+  }
+  private async cleanup_chat_folders(): Promise<void> {
+    const signal = this.cancellation.signal;
+    try {
+      await this.options.deleted_chat_folders?.cleanup(signal);
+    } catch (error) {
+      if (!(signal.aborted && is_shutdown_business_cancellation(error)))
+        this.options.warn(`Conversation folder cleanup failed: ${failure_detail(error)}`);
     }
   }
   private async cleanup_workspaces(): Promise<void> {

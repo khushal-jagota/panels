@@ -23,11 +23,13 @@ export function machine_lease_request(): WireValue<'LeaseRequest'> {
     admission_stopped: false,
     going_to_sleep: false,
     command_runs: true,
+    github_relay: true,
     driver_kinds: BUILT_IN_MANIFESTS.map((driver) => driver.driver_kind),
     cleanup_uncertainties: [],
     legacy_cleanup_notice: null,
     brings_ticket_files: true,
     brings_homes: true,
+    starts_reviewers: true,
   };
 }
 

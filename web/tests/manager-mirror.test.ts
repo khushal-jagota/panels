@@ -69,7 +69,6 @@ function workspace(rows: ManagerWorkspaceTicket[]): ManagerWorkspace {
   return {
     id: "si_mirror",
     title: "Mirror Item",
-    goal: "",
     recap: "",
     project_id: "project_panels",
     project: "Panels",

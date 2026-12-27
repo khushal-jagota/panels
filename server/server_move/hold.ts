@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { remove_logins_after_move } from '../connections/home_files.ts';
 import type { ServerMoveAttempt, ServerMoveHeldMarker } from './contracts.ts';
 import {
   SERVER_MOVE_ATTEMPT_FILE,
@@ -47,6 +48,7 @@ export async function remove_copy_after_move(data_directory: string): Promise<vo
         recursive: true,
         force: true,
       });
+    await remove_logins_after_move(data_directory);
   } catch (error) {
     console.warn('The copy of the finished move could not be removed', error);
   }

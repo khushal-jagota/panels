@@ -1,5 +1,12 @@
 /** The plain text form of a proposal in parts: Markdown for older apps, search and notices. */
-import type { PartValue, PartValues, ProposalStructure, SimplePart } from './contracts.ts';
+import { with_addresses } from './card.ts';
+import {
+  is_one_text,
+  type PartValue,
+  type PartValues,
+  type ProposalStructure,
+  type SimplePart,
+} from './contracts.ts';
 import { is_items } from './kinds.ts';
 
 const CURRENCY = /^[$€£]$/;
@@ -22,6 +29,8 @@ function part_text(part: SimplePart, value: PartValue, link: (path: string) => s
     case 'text':
     case 'choice':
       return value as string;
+    case 'anything':
+      return with_addresses(value as string, link);
     case 'number':
       return shown_number(value as string, part.unit);
     case 'table':
@@ -44,6 +53,8 @@ export function plain_text(
   values: PartValues,
   link: (path: string) => string,
 ): string {
+  const [first] = structure;
+  if (is_one_text(structure)) return part_text(first as SimplePart, values[first!.id]!, link);
   const sections: string[] = [];
   for (const part of structure) {
     const value = values[part.id];

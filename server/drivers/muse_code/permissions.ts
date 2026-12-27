@@ -2,7 +2,7 @@ import type { Connection, ViewEvent } from '@muse-code/sdk';
 import { PermissionAnswerWriteFailed } from '../../conversation/backends/contracts.ts';
 import { AnswerFate } from '../../conversation/contracts.ts';
 import { Deferred } from '../../core/deferred.ts';
-import { manual_permission } from '../core/manual_permission.ts';
+import { one_time_permission } from '../core/one_time_permission.ts';
 import { control } from './protocol.ts';
 
 type Frame<M extends string> = Extract<ViewEvent, { method: M }>['params'];
@@ -123,18 +123,18 @@ export class MusePermissions {
       previous.requirement.sourceIndex === requirement.sourceIndex &&
       previous.deny.choiceId === deny.choiceId &&
       previous.detail === detail &&
-      previous.allow?.choiceId === (detail ? allow?.choiceId : undefined)
+      previous.allow?.choiceId === allow?.choiceId
     )
       return;
     previous?.sent?.result.reject(new Error('Muse replaced the request.'));
-    const event = manual_permission('Muse Code', detail);
+    const event = one_time_permission('Muse Code', detail, allow !== undefined);
     this.pending.set(approvalId, {
       id: event.ask.ask_id,
       detail,
       subagent,
       requirement,
       deny,
-      allow: event.ask.detail ? allow : undefined,
+      allow,
     });
     return event;
   }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { command_note } from "../../../server/shared/commandNote";
   import LinkedText from "./LinkedText.svelte";
   import { linkLabels } from "../lib/markdownLinks";
   import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
@@ -16,24 +17,25 @@
   import Button from "./Button.svelte";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
-  import ClampedText from "./ClampedText.svelte";
-  import MarkdownBlock from "./MarkdownBlock.svelte";
-  import RequestRecapAction from "./RequestRecapAction.svelte";
+  import ReviewEndedLine from "./ReviewEndedLine.svelte";
+  import type { EndedPart } from "../lib/review/endedPart";
   import SkeletonRegion from "./SkeletonRegion.svelte";
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
   import { pendingUploadsAsPieces, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import DeclineConfirm from "./conversation/DeclineConfirm.svelte";
   import { recallDraftUploads } from "../lib/conversation/attachmentUploads/localSends";
-  import ConversationCredentialRequestCard from "./conversation/ConversationCredentialRequestCard.svelte";
+  import ConnectionCard from "./connections/ConnectionCard.svelte";
+  import KeyRequestCard from "./connections/KeyRequestCard.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { withinScreenWait } from "../lib/mutate";
   import type { ReviewAskItem } from "../lib/types";
   import { machineName } from "../lib/ticketMachines";
+  import { readKnownMachines } from "../lib/machines/knownMachines.svelte";
   import { queries } from "../lib/queryCatalogue";
   import { queryClient } from "../lib/queryClient";
   import { reviewQuestion } from "../lib/review/prepare";
-  import { reviewAskHref, shownAsk } from "../lib/review/asks";
+  import { shownAsk } from "../lib/review/asks";
   import {
     answerPermissionAsk,
     answerUserInput,
@@ -62,7 +64,10 @@
     type UserInputDraft
   } from "../lib/conversation/userInput";
 
-  let { item, onSkip, onResolved, onBusy, embedded = false, footer }: {
+  let { item, onSkip, onResolved, onBusy, onAnswered, ended, embedded = false, footer }: {
+    /** The server took an answer from here. The card can stay until the queue drops the ask. */
+    onAnswered?: () => void;
+    ended?: EndedPart;
     item: ReviewAskItem;
     onSkip: () => void;
     onResolved: () => void;
@@ -80,8 +85,8 @@
   let note = $state<string | null>(null);
   let noteSaved = $state(false);
   let noteDeclined = $state(false);
-  const machines = createQuery(() => ({ ...queries.machines(), enabled: !!view?.machine_id }));
-  const destinationName = $derived(machineName(undefined, view?.machine_id, machines.data?.machines));
+  const machines = readKnownMachines(() => !!view?.machine_id);
+  const destinationName = $derived(machineName(undefined, view?.machine_id, machines.list));
   const displayedNote = $derived(noteSaved ? executorAnswerSentence("saved", destinationName, noteDeclined) : note);
   let draft = $state<UserInputDraft>(emptyUserInputDraft());
   let savedDraft: SavedUserInputDraft | null = null;
@@ -96,14 +101,13 @@
   }
   let destroyed = false;
 
-  const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === "chief" && !embedded }));
-  let recap = $derived(item.owner_kind === "chief" ? chief.data?.recap ?? "" : item.recap);
 
   let shown = $derived(shownAsk(item, view));
   let permission = $derived(shown.permission);
   let userInput = $derived(shown.userInput);
   let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
-  let from = $derived(item.owner_kind === "ticket" ? "the Worker" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
+  let connectionCard = $derived(item.pending_ask?.kind === "connection_card" ? item.pending_ask.card : null);
+  let from = $derived(item.owner_kind === "ticket" ? "the task" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
   let available = $derived(
     permission
       ? executorAnswerAvailable(view, "permission", permission.ask_id)
@@ -115,6 +119,7 @@
   let answers = $derived(userInput ? completeUserInputAnswers(draft, userInput.questions, answerAttachments) : null);
   let filesNote = $derived(userInput ? filesRefusedNote(userInput.questions, answerAttachments) : null);
   let detail = $derived(readableConversationDetail(permission?.detail));
+  let commandNote = $derived(command_note(permission?.detail));
   $effect(() => {
     const active = busy || attachmentReadBusy;
     untrack(() => onBusy?.(active, conversationId));
@@ -183,7 +188,7 @@
       // An answer that waited goes only to the ask it was pressed on, and only while this card shows it.
       if (destroyed || conversationId !== pressedIn || permission?.ask_id !== ask.ask_id) return;
       const { fate } = await answerPermissionAsk(conversationId, ask.ask_id, optionId);
-      if (fate !== "refused") answered = ask.ask_id;
+      if (fate !== "refused") { answered = ask.ask_id; onAnswered?.(); }
       note = sentence(fate, "The backend did not take that answer. Open the conversation to stop the turn.");
       if (fate === "refused") return;
       await withinScreenWait(load());
@@ -218,7 +223,7 @@
       await reachPanels(NOT_DONE_UNREACHABLE);
       if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
       const { fate } = await declineUserInput(conversationId, request.request_id);
-      if (fate !== "refused") answered = request.request_id;
+      if (fate !== "refused") { answered = request.request_id; onAnswered?.(); }
       note = sentence(fate, "The backend did not take that decline. Answer the question or open the conversation to stop the turn.", true);
       if (fate === "refused") return;
       finishUserInputDraft(conversationId, { requestId: request.request_id, questions: request.questions }, {},
@@ -247,7 +252,7 @@
       if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
       const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
       const { fate } = await answerUserInput(conversationId, request.request_id, submitted);
-      if (fate !== "refused") answered = request.request_id;
+      if (fate !== "refused") { answered = request.request_id; onAnswered?.(); }
       note = sentence(fate, "The backend did not take those answers. Try again.");
       if (fate === "refused") return;
       finishUserInputDraft(conversationId, { requestId: request.request_id, questions: request.questions }, submitted, key);
@@ -264,23 +269,23 @@
 
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
   {#if !embedded}
-    <ReviewTopLine card={{ item, href: reviewAskHref(item), onSkip, skipDisabled: busy }} />
-    <div class="review-page-head">
-      <h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1>
-      {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap} /></ClampedText>{/if}
-      <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id} /></div>
-    </div>
+    <ReviewTopLine card={{ item, onSkip, skipDisabled: busy }} />
+    <!-- The top line already names a Manager or the Chief. -->
+    {#if item.owner_kind === "ticket"}
+      <div class="review-page-head"><h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1></div>
+    {/if}
   {/if}
   <SkeletonRegion shape="block" loading={!loaded && !error} loadingText="Loading question...">
     {#if permission || userInput}
       <section class="ask" data-review-card data-review-ask={permission ? "permission" : "question"} data-artifact-origin={`ask:${conversationId}`} class:ask--alone={!embedded}>
-        <div class="ask-line"><h2>{permission ? "Permission" : "Question"}</h2><span class="ask-sep" aria-hidden="true">·</span><span>From {from}</span></div>
+        <div class="ask-line"><h2>{permission ? "Permission" : "Question"}</h2></div>
         {#if permission}
           <p class="ask-lead"><LinkedText text={permission.title} /></p>
+          {#if commandNote}<p class="ask-from-app" data-review-ask-from-app><strong>Regular Staff:</strong> {commandNote}</p>{/if}
           {#if detail}<pre class="ask-detail" data-review-ask-detail>{detail}</pre>{/if}
           <div class="ask-actions">
             {#each permission.options as option (option.option_id)}
-              <Button variant="secondary" data-review-ask-option={option.option_id} disabled={busy || !available} onclick={() => void answerPermission(option.option_id)}>{linkLabels(option.label)}</Button>
+              <Button variant="secondary" data-review-ask-option={option.option_id} disabled={busy || !available || !!ended} onclick={() => void answerPermission(option.option_id)}>{linkLabels(option.label)}</Button>
             {/each}
           </div>
         {:else if userInput}
@@ -293,7 +298,7 @@
                   {#each question.options as option, index (option.label)}
                     <button type="button" class="ask-choice" data-review-ask-choice={option.label}
                       aria-pressed={(draft.selected[question.question_id] ?? []).includes(option.label)}
-                      disabled={busy || !available}
+                      disabled={busy || !available || !!ended}
                       onclick={() => { editAnswer(toggleUserInputChoice(draft, question, option.label), step); }}>
                       <span class="ask-choice-text"><span>{linkLabels(option.label)}</span>{#if option.description}<span class="ask-choice-description">{linkLabels(option.description)}</span>{/if}</span>
                       <span class="ask-number" aria-hidden="true">{index + 1}</span>
@@ -316,7 +321,7 @@
                       (text) => editAnswer(withOwnAnswer(draft, question, text), step)
                     }
                     placeholder={question.options.length ? "Or type an answer…" : "Type an answer…"}
-                    label="User answer"
+                    label="Your answer"
                     disabled={busy || !available}
                     inputAttributes={{ "data-review-ask-own-words": question.question_id }} />
                 </div>
@@ -327,7 +332,7 @@
             </div>
           {/each}
           {#if filesNote}<p class="ask-note" role="alert" data-review-ask-files-refused>{filesNote}</p>{/if}
-          <div class="ask-actions">
+          <div class="ask-actions" style:visibility={ended ? "hidden" : undefined}>
             <Button variant="secondary" data-review-ask-send disabled={busy || attachmentReadBusy || !available || !answers} onclick={() => void submitUserInput()}>Send answer</Button>
             {#if userInput.can_decline}
               <Button variant="secondary" data-review-ask-decline disabled={busy || attachmentReadBusy || !available} onclick={() => void declineQuestion()}>Decline</Button>
@@ -339,16 +344,21 @@
         {#if error}<ErrorLine {error} />{/if}
       </section>
     {:else if credentialRequest}
-      <div class="ask-credential" data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
-        <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} />
+      <div class="ask-credential" inert={!!ended} data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
+        <KeyRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} onanswer={onAnswered} />
+      </div>
+    {:else if connectionCard}
+      <div class="ask-credential" inert={!!ended} data-review-card class:ask--alone={!embedded}>
+        <ConnectionCard card={connectionCard} requester={`From ${linkLabels(item.title)}`} onanswer={onAnswered} />
       </div>
     {:else if error}
       <ErrorLine {error} />
       <div class="ask-actions"><Button variant="secondary" onclick={() => void load()}>Retry</Button></div>
     {:else}
-      <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} needs User input. Open the conversation to see what it asks.</p>
+      <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} needs your input. Open the conversation to see what it asks.</p>
     {/if}
   </SkeletonRegion>
+  {#if ended}<ReviewEndedLine words="This no longer waits for you." {ended} />{/if}
   {#if !embedded}{@render footer?.()}{/if}
 </div>
 
@@ -357,14 +367,15 @@
   .ask--alone { margin-top:var(--space-5); }
   .ask:not(.ask--alone), .ask-credential:not(.ask--alone) { margin-bottom:var(--space-3); }
   .ask-credential:not(.ask--alone) { margin-top:var(--space-4); }
+  :global([data-deck-part]:not([data-deck-leaving]) + [data-deck-part]) .ask { margin-top:var(--space-3); }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }
-  .ask-sep { padding-inline:var(--space-2); color:var(--tone-tertiary); }
   /* The question fills the card, as the proposal text does (owner's choice). */
   .ask-lead { margin:var(--space-2) 0 0; color:var(--tone-primary); font-size:var(--type-body); line-height:var(--leading-body); overflow-wrap:anywhere; }
   .ask-header { margin-top:var(--space-4); color:var(--tone-tertiary); font-size:var(--type-small); }
   .ask-question + .ask-question { margin-top:var(--space-4); }
   .ask-detail { margin:var(--space-3) 0 0; max-height:calc(var(--type-xs) * 12); overflow:auto; color:var(--tone-secondary); font-family:var(--font-mono); font-size:var(--type-xs); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .ask-from-app { margin:var(--space-3) 0 0; color:var(--tone-primary); font-size:var(--type-small); }
   .ask-choices { display:grid; gap:var(--space-1); margin-top:var(--space-4); }
   .ask-choice { display:flex; align-items:center; gap:var(--space-3); width:100%; background:transparent; border:var(--border-hairline) solid var(--border-color); border-radius:var(--radius-sm); color:var(--accent-text); cursor:pointer; font:inherit; font-size:var(--type-sm); padding:var(--space-2) var(--space-3); text-align:start; }
   .ask-choice:hover:not(:disabled), .ask-choice:focus-visible { border-color:var(--accent-bright); }
@@ -376,5 +387,4 @@
   .ask-own-words { margin-top:var(--space-3); }
   .ask-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
   .ask-note { margin:var(--space-3) 0 0; color:var(--tone-secondary); font-size:var(--type-small); }
-  .review-recap-request { display:flex; justify-content:flex-end; margin-top:var(--space-2); font-size:var(--type-sm); }
 </style>

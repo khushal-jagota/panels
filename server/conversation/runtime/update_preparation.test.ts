@@ -7,14 +7,17 @@ import { update_interrupted_work } from './update_preparation.ts';
 test('interruption filters active and background work by the stored destination', () => {
   const changed = new ConversationState({ backend_key: 'codex' } as ConversationRecord, {
     queue: () => [],
+    whole_queue: () => [],
     awaits_steer_answer: () => false,
   });
   const unchanged = new ConversationState({ backend_key: 'codex' } as ConversationRecord, {
     queue: () => [],
+    whole_queue: () => [],
     awaits_steer_answer: () => false,
   });
   const background = new ConversationState({ backend_key: 'codex' } as ConversationRecord, {
     queue: () => [],
+    whole_queue: () => [],
     awaits_steer_answer: () => false,
   });
   changed.phase = 'starting';

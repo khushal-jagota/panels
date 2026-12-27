@@ -68,7 +68,7 @@ const { spring, duration, ease } = motionTokens;
 const physical = ({ visualDuration, bounce }: { visualDuration: number; bounce: number }, restDelta = .001) => { const root = (2 * Math.PI) / (visualDuration * 1.2); return { type: "spring" as const, stiffness: root * root, damping: 2 * (1 - bounce) * root, restDelta, restSpeed: restDelta * 2 }; };
 const settle = physical(spring.smooth);
 const glide = physical(spring.snappy, .0001);
-const follow = { stiffness: glide.stiffness, damping: glide.damping, restDelta: .01 };
+export const pointerFollowSpring = { stiffness: glide.stiffness, damping: glide.damping, restDelta: .01 };
 const draw = { duration: duration.lineReveal, ease: [...ease.inOut] } as const;
 const fadeFast = { duration: duration.instant, ease: [...ease.standard] } as const;
 
@@ -196,7 +196,7 @@ export function LineChart({ data, series, label, unit = "", height = 220, domain
   const drawn = useMotionValue(0);
   const cursor = useMotionValue(1);
   const tipTargetX = useMotionValue(0), tipTargetY = useMotionValue(0);
-  const tipSpringX = useSpring(tipTargetX, follow), tipSpringY = useSpring(tipTargetY, follow);
+  const tipSpringX = useSpring(tipTargetX, pointerFollowSpring), tipSpringY = useSpring(tipTargetY, pointerFollowSpring);
   const live = useRef({ series, hidden, data, positions, single:data.length===1 });
   useLayoutEffect(() => { live.current = { series, hidden, data, positions, single:data.length===1 }; });
 

@@ -10,6 +10,7 @@ import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import { BackendCommands } from '../../conversation/snapshot/commands.ts';
 import { observe_promise } from '../../core/promise_observer.ts';
 import {
+  darwin_worker_identity,
   darwin_worker_process_info,
   darwin_worker_process_snapshot,
   darwin_worker_process_exists,
@@ -107,6 +108,7 @@ export class DarwinWorkerProcesses implements WorkerProcessPrimitives {
     if (!machine) throw new Error('Mac machine identity is unavailable');
     return { host: `darwin:${uuid(machine[1])}`, boot: `darwin:${boot}` };
   }
+  readonly worker_identity = darwin_worker_identity;
   async snapshot(deadline: number): Promise<ReadonlyMap<number, WorkerProcess>> {
     if (this.#clock() >= deadline) throw new Error('Worker inspection deadline expired');
     return this.#native.snapshot(deadline);

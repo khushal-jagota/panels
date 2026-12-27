@@ -1,5 +1,5 @@
 import type { AcpFlavor } from './flavor.ts';
-import { acp_command, create_catalog, type AcpCatalog } from './catalog.ts';
+import { acp_command, create_catalog, home_environment, type AcpCatalog } from './catalog.ts';
 import {
   backend_io_is_test,
   executable_override,
@@ -7,18 +7,41 @@ import {
 import { expand_path } from '../../environments/paths.ts';
 import { worker_process_root_environment } from '../../worker_supervision/config.ts';
 import { create_acp_child_factory } from './child.ts';
+import { acp_home_key } from './home_key.ts';
 import type { DriverCreateInput, DriverInstance } from '../core/driver.ts';
 import type { DriverHost } from '../core/host.ts';
 import type { ExecutorDriver, ExecutorDriverHost } from '../core/executor.ts';
+import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
+type ConversationHost = Pick<
+  ExecutorDriverHost,
+  'executable' | 'environment' | 'child_processes' | 'make_chat_folder'
+>;
+export interface AcpConversation {
+  readonly host: ConversationHost;
+  readonly start: ResolvedConversationStart;
+  /** Null for a new session. */
+  readonly session_id: string | null;
+}
 export function acp_runtime(
   source: AcpCatalog,
   flavor: Omit<AcpFlavor, 'launch'>,
   configuration: (environment: DriverHost['environment']) => (readonly [string, string])[],
+  /** Changes the values of one conversation, for an agent with a home for each conversation. */
+  for_conversation?: (
+    values: (readonly [string, string])[],
+    conversation: AcpConversation,
+  ) => Promise<(readonly [string, string])[]>,
 ) {
   function child_factory(
     host: Pick<
       ExecutorDriverHost,
-      'executable' | 'panels_server_url' | 'environment' | 'child_processes' | 'worker_supervision'
+      | 'executable'
+      | 'panels_server_url'
+      | 'environment'
+      | 'child_processes'
+      | 'worker_supervision'
+      | 'home_sign_in'
+      | 'make_chat_folder'
     >,
     root?: string,
   ) {
@@ -31,12 +54,21 @@ export function acp_runtime(
     return create_acp_child_factory(
       {
         ...flavor,
-        launch: () => {
-          const overrides = configuration(host.environment);
+        requires_sign_in: (error) => {
+          const own = flavor.requires_sign_in?.(error) ?? null;
+          return own !== null && source.home_sign_in && host.home_sign_in
+            ? source.home_sign_in.needed
+            : own;
+        },
+        home_key: acp_home_key(source.driver, host.home_sign_in),
+        launch: async (start, session_id = null) => {
+          let overrides = [...configuration(host.environment), ...home_environment(source, host)];
           overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
           if (root) overrides.push(worker_process_root_environment(root));
+          if (for_conversation)
+            overrides = await for_conversation(overrides, { host, start, session_id });
           return {
-            argv: acp_command(source, host.executable),
+            argv: acp_command(source, host),
             environment_overrides: overrides,
             inherited_environment: host.environment,
           };

@@ -34,50 +34,67 @@ final class ReviewQueueTests: XCTestCase {
     }
 
     private func reconcile(_ queue: inout ReviewQueue, _ live: [ReviewItem], refusals: [ReviewRefusal] = [],
-                           moved: [String: MovedReviewer] = [:], fresh: Int? = nil, window: [ReviewItem]? = nil,
+                           moved: [String: MovedReviewer] = [:], window: [ReviewItem]? = nil,
                            unsettled: Bool = false, holding: Bool = false) {
-        queue.reconcile(live, refusals: refusals, moved: { moved[$0.id] }, freshSession: fresh, window: window,
+        queue.reconcile(live, refusals: refusals, moved: { moved[$0.id] }, window: window,
                         holding: holding, unsettled: { _ in unsettled })
     }
 
-    func testMarkReadHidesOldQueueThroughRepeatedOfflineReads() {
+    /// Risk: after an answer to the first message, the late one is lost, or the answered one shows again
+    /// while the old queue still holds it.
+    func testAMessageThatWasNotSeenIsTheNextCardWithoutTheFinishedOnes() {
         var queue = ReviewQueue()
         var card = chiefMessage
+        card.ownerReadThroughSequence = 60
+        card.latestOwnerMessageSequence = 66
+        queue.startPass(.new, in: [proposal, card])
+        queue.skip(proposal); reconcile(&queue, [card])
+        reconcile(&queue, [proposal, card])
         card.latestOwnerMessageSequence = 67
-        queue.startPass(.new, in: [card])
-        reconcile(&queue, [card])
-        queue.resolve(card, coverage: .markRead(through: 66))
-        queue.finishExit(card)
+        reconcile(&queue, [proposal, card])
+        queue.resolve(card, coverage: .messages(through: 66)); queue.finishExit(card)
         for _ in 0..<2 {
-            reconcile(&queue, [card])
-            XCTAssertTrue(queue.cards([card], refusals: []).isEmpty)
+            reconcile(&queue, [proposal, card])
+            XCTAssertEqual(queue.shown?.id, card.id, "Before the older proposal")
+            XCTAssertEqual(queue.shown?.ownerReadThroughSequence, 66)
         }
+        // The server applies the reply. The first unread message is now a later one.
+        var applied = ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 9, conversationId: "chief", ownerKind: "chief", ownerId: "chief",
+                                 ownerReadThroughSequence: 66)
+        applied.latestOwnerMessageSequence = 67
+        reconcile(&queue, [proposal, applied])
+        XCTAssertNil(queue.notice, "The card still waits")
+        XCTAssertEqual(queue.shown, applied)
+        queue.resolve(applied, coverage: .messages(through: 67)); queue.finishExit(applied)
+        reconcile(&queue, [proposal, applied])
+        XCTAssertEqual(queue.shown?.id, proposal.id)
         let refusal = ReviewRefusal(item: card, note: "Refused", refusalID: "refused")
         reconcile(&queue, [card], refusals: [refusal])
-        XCTAssertEqual(queue.cards([card], refusals: [refusal]), [card])
+        XCTAssertEqual(queue.cards([card], refusals: [refusal]), [card], "A refusal brings all of them back")
     }
 
-    func testMarkReadReleasesSameSecondMessageWhenQueueCatchesUp() {
+    func testMarkReadReleasesNewMessageWhenQueueCatchesUp() {
         var queue = ReviewQueue()
         var card = chiefMessage
         card.latestOwnerMessageSequence = 66
         queue.startPass(.new, in: [card])
         reconcile(&queue, [card])
-        queue.resolve(card, coverage: .markRead(through: 66))
+        queue.resolve(card, coverage: .messages(through: 66))
         queue.finishExit(card)
-        queue.reconcile([], refusals: [], moved: { _ in nil }, freshSession: nil, window: [card])
+        reconcile(&queue, [card])
+        XCTAssertTrue(queue.cards([card], refusals: []).isEmpty)
+        queue.reconcile([], refusals: [], moved: { _ in nil }, window: [card])
         card.latestOwnerMessageSequence = 67
         card.ownerReadThroughSequence = 65
         reconcile(&queue, [card])
-        XCTAssertTrue(queue.cards([card], refusals: []).isEmpty)
+        XCTAssertEqual(queue.cards([card], refusals: []).map(\.ownerReadThroughSequence), [66])
         card.ownerReadThroughSequence = 66
-        XCTAssertEqual(card.id, chiefMessage.id)
         reconcile(&queue, [card])
         XCTAssertEqual(queue.cards([card], refusals: []), [card])
     }
 
-    /// Risk: a card read or handled elsewhere stays on screen.
-    func testShownCardFollowsTheLatestWindow() {
+    /// Risk: a card that ends elsewhere takes the reader away from it.
+    func testOnlyTheUserLeavesTheOpenCard() {
         var queue = ReviewQueue()
         let all = [proposal, ticketMessage, chiefMessage, ask]
         reconcile(&queue, all)
@@ -88,7 +105,18 @@ final class ReviewQueueTests: XCTestCase {
         reconcile(&queue, [older] + all)
         XCTAssertEqual(queue.shown?.id, proposal.id)
         reconcile(&queue, [ticketMessage, chiefMessage, ask])
+        XCTAssertEqual(queue.shown?.id, proposal.id)
+        XCTAssertEqual(queue.notice, ReviewNotice(item: proposal, ending: .gone))
+        reconcile(&queue, [])
+        XCTAssertEqual(queue.shown?.id, proposal.id, "Also as the last card")
+        reconcile(&queue, all)
+        XCTAssertNil(queue.notice, "The card waits again")
+        reconcile(&queue, [ticketMessage, chiefMessage, ask])
+        queue.skip(proposal); reconcile(&queue, [ticketMessage, chiefMessage, ask])
         XCTAssertEqual(queue.shown?.id, ticketMessage.id)
+        reconcile(&queue, [chiefMessage, ask])
+        XCTAssertEqual(queue.notice?.item.id, ticketMessage.id, "A message read elsewhere stays too")
+        reconcile(&queue, [ticketMessage, chiefMessage, ask])
         queue.resolve(ticketMessage)
         reconcile(&queue, [chiefMessage, ask])
         XCTAssertEqual(queue.shown?.id, ticketMessage.id)
@@ -106,32 +134,14 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(queue.cards([chiefMessage, ask], refusals: []).map(\.id), [chiefMessage.id])
     }
 
-    /// Risk: a return to the app moves the owner off a card that is still waiting.
-    func testSummarySelectionAndAfterTheOpenCardLeftWhileAway() {
+    func testAnExplicitReviewSelectionShowsTheSummary() {
         var queue = ReviewQueue()
         let all = [proposal, chiefMessage]
         queue.startPass(.new, in: all); reconcile(&queue, all)
-        XCTAssertEqual(queue.shown?.id, proposal.id)
-        queue.showSummary(); reconcile(&queue, all)
-        XCTAssertNil(queue.shown, "An explicit Review selection shows the summary")
-
-        queue.startPass(.new, in: all); reconcile(&queue, all)
-        queue.leaveApp(session: 4)
-        reconcile(&queue, [chiefMessage], fresh: 4)
-        XCTAssertEqual(queue.shown?.id, chiefMessage.id, "The old session's window is not the return")
-        queue.leaveApp(session: 4)
-        reconcile(&queue, [chiefMessage], fresh: nil)
-        XCTAssertEqual(queue.shown?.id, chiefMessage.id, "Offline, nothing fresh arrives and he stays")
-        reconcile(&queue, [chiefMessage], fresh: 5)
-        XCTAssertEqual(queue.shown?.id, chiefMessage.id, "The card is still there: he stays on it")
-        queue.leaveApp(session: 5)
-        reconcile(&queue, [proposal], fresh: 6)
-        XCTAssertNil(queue.shown, "The card left while away: the summary")
-        queue.startPass(.new, in: all); reconcile(&queue, all)
-        queue.leaveApp(session: 6)
-        queue.resolve(proposal); queue.finishExit(proposal); reconcile(&queue, [chiefMessage])
-        reconcile(&queue, [chiefMessage], fresh: 7)
-        XCTAssertEqual(queue.shown?.id, chiefMessage.id)
+        reconcile(&queue, [chiefMessage])
+        queue.showSummary(); reconcile(&queue, [chiefMessage])
+        XCTAssertNil(queue.shown)
+        XCTAssertNil(queue.notice)
     }
 
     /// Risk: server-marked skips, unsent skips, summary counts, and the two passes disagree.
@@ -192,7 +202,7 @@ final class ReviewQueueTests: XCTestCase {
         var queue = ReviewQueue()
         let gone = ReviewItem(reviewItemType: "proposal", ticketId: "z", field: "plan", title: "Z", waitingSince: 9, proposalID: 3)
         queue.startPass(.new, in: [chiefMessage, ask]); reconcile(&queue, [chiefMessage, ask])
-        let refusal = ReviewRefusal(item: gone, note: "Not sent · the reviewer changed.", refusalID: "op-1")
+        let refusal = ReviewRefusal(item: gone, note: "Not sent. The reviewer changed.", refusalID: "op-1")
         reconcile(&queue, [chiefMessage, ask], refusals: [refusal])
         XCTAssertEqual(queue.shown?.id, chiefMessage.id, "The open card stays")
         queue.skip(chiefMessage); reconcile(&queue, [chiefMessage, ask], refusals: [refusal])
@@ -200,7 +210,7 @@ final class ReviewQueueTests: XCTestCase {
         queue.skip(gone); reconcile(&queue, [chiefMessage, ask], refusals: [refusal])
         XCTAssertEqual(queue.shown?.id, ask.id, "Each refusal is next once")
         queue.resolve(ask)
-        let late = ReviewRefusal(item: gone, note: "Not sent · changed.", refusalID: "op-3")
+        let late = ReviewRefusal(item: gone, note: "Not sent. Changed.", refusalID: "op-3")
         reconcile(&queue, [chiefMessage], refusals: [late])
         XCTAssertEqual(queue.shown?.id, ask.id)
         queue.finishExit(ask); reconcile(&queue, [chiefMessage], refusals: [late])
@@ -220,16 +230,16 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(away.counts(away.cards([chiefMessage], refusals: [refusal])).newCount, 2)
     }
 
-    /// Risk: the connection returns, a decision comes back, and the queue read that lands later
-    /// finds the open card gone. The summary then replaces the refusal for good.
+    /// Risk: a decision comes back while the open card ends, and the User never meets the refusal.
     func testRefusalOnTheReturnIsNextWhenTheOpenCardIsGone() {
         var queue = ReviewQueue()
         queue.startPass(.new, in: [proposal, chiefMessage]); reconcile(&queue, [proposal, chiefMessage])
-        queue.leaveApp(session: 1)
         let refusal = ReviewRefusal(item: ask, note: "Not sent", refusalID: "op-1")
         reconcile(&queue, [proposal, chiefMessage, ask], refusals: [refusal])
         XCTAssertEqual(queue.shown?.id, proposal.id)
-        reconcile(&queue, [chiefMessage, ask], refusals: [refusal], fresh: 2)
+        reconcile(&queue, [chiefMessage, ask], refusals: [refusal])
+        XCTAssertEqual(queue.shown?.id, proposal.id)
+        queue.skip(proposal); reconcile(&queue, [chiefMessage, ask], refusals: [refusal])
         XCTAssertEqual(queue.shown?.id, ask.id, "The refusal follows the card left open")
     }
 
@@ -239,35 +249,46 @@ final class ReviewQueueTests: XCTestCase {
         var queue = ReviewQueue()
         queue.startPass(.new, in: [ask, chiefMessage])
         let refusal = ReviewRefusal(item: chiefMessage, note: "Refused", refusalID: "read@1")
-        queue.reconcile([ask, chiefMessage], refusals: [refusal], moved: { _ in nil }, freshSession: nil)
+        queue.reconcile([ask, chiefMessage], refusals: [refusal], moved: { _ in nil })
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
         queue.resolve(chiefMessage); queue.finishExit(chiefMessage)
-        queue.reconcile([ask, chiefMessage], refusals: [refusal], moved: { _ in nil }, freshSession: nil)
+        queue.reconcile([ask, chiefMessage], refusals: [refusal], moved: { _ in nil })
         XCTAssertEqual(queue.shown?.id, ask.id, "A refusal already seen cannot bring back a card handled since")
         XCTAssertFalse(queue.cards([ask, chiefMessage], refusals: [refusal]).contains { $0.id == chiefMessage.id })
         let again = ReviewRefusal(item: chiefMessage, note: "Refused again", refusalID: "read@2")
-        queue.reconcile([ask, chiefMessage], refusals: [again], moved: { _ in nil }, freshSession: nil)
+        queue.reconcile([ask, chiefMessage], refusals: [again], moved: { _ in nil })
         XCTAssertEqual(queue.cards([ask, chiefMessage], refusals: [again]).map(\.id), [chiefMessage.id, ask.id])
         XCTAssertEqual(queue.shown?.id, ask.id)
         queue.resolve(ask); queue.finishExit(ask)
-        queue.reconcile([chiefMessage], refusals: [again], moved: { _ in nil }, freshSession: nil, window: [ask, chiefMessage])
-        queue.reconcile([ask, chiefMessage], refusals: [again], moved: { _ in nil }, freshSession: nil)
+        queue.reconcile([chiefMessage], refusals: [again], moved: { _ in nil }, window: [ask, chiefMessage])
+        queue.reconcile([ask, chiefMessage], refusals: [again], moved: { _ in nil })
         XCTAssertFalse(queue.cards([ask, chiefMessage], refusals: [again]).contains { $0.id == ask.id }, "Hidden until the window drops it")
-        queue.reconcile([chiefMessage], refusals: [again], moved: { _ in nil }, freshSession: nil)
+        queue.reconcile([chiefMessage], refusals: [again], moved: { _ in nil })
         XCTAssertTrue(queue.handled.isEmpty)
     }
 
-    /// Risk: the Worker files again while the Reviewer sheet is open, the new card slides in behind
-    /// it, and the next tap approves a proposal that the User did not read.
-    func testAnOpenReviewerSheetHoldsItsCard() {
+    /// Risk: the Worker files again, the new card slides in under the finger, and the next tap
+    /// approves a proposal that the User did not read.
+    func testANewVersionWaitsForThePress() {
         var queue = ReviewQueue()
         queue.startPass(.new, in: [proposal]); reconcile(&queue, [proposal])
+        let handedBack = ReviewItem(reviewItemType: "proposal", ticketId: proposal.ticketId, field: proposal.field, title: proposal.title,
+                                    waitingSince: proposal.waitingSince, proposalID: 2)
         let next = ReviewItem(reviewItemType: "proposal", ticketId: proposal.ticketId, field: proposal.field, title: proposal.title,
                               waitingSince: proposal.waitingSince + 60, proposalID: 99)
         reconcile(&queue, [next], holding: true)
         XCTAssertEqual(queue.shown?.id, proposal.id)
-        reconcile(&queue, [next])
+        XCTAssertNil(queue.notice, "An open sheet holds its card")
+        reconcile(&queue, [chiefMessage, handedBack])
+        XCTAssertEqual(queue.notice, ReviewNotice(item: proposal, ending: .newVersion(handedBack)))
+        XCTAssertEqual(queue.notice?.isNewFiling, false, "The Worker filed nothing")
+        reconcile(&queue, [chiefMessage, next])
+        XCTAssertEqual(queue.shown?.id, proposal.id)
+        XCTAssertEqual(queue.notice?.newVersion, next, "The newest one")
+        XCTAssertEqual(queue.notice?.isNewFiling, true)
+        queue.openNewVersion(); reconcile(&queue, [chiefMessage, next])
         XCTAssertEqual(queue.shown?.id, next.id)
+        XCTAssertNil(queue.notice)
     }
 
     /// Risk: a proposal that moved to another reviewer vanishes with no word, or its notice
@@ -279,35 +300,34 @@ final class ReviewQueueTests: XCTestCase {
         queue.startPass(.new, in: [proposal, chiefMessage]); reconcile(&queue, [proposal, chiefMessage])
         reconcile(&queue, [chiefMessage], moved: [proposal.id: MovedReviewer(name: "Chief of Staff", principal: chief)])
         XCTAssertEqual(queue.shown?.id, proposal.id)
-        XCTAssertEqual(queue.notice, ReviewNotice(item: proposal, reviewer: "Chief of Staff", principal: chief))
+        XCTAssertEqual(queue.notice, ReviewNotice(item: proposal, ending: .moved(MovedReviewer(name: "Chief of Staff", principal: chief))))
         XCTAssertEqual(queue.counts(queue.cards([chiefMessage], refusals: [])).newCount, 1, "The notice is not counted")
         reconcile(&queue, [chiefMessage], moved: [proposal.id: MovedReviewer(name: "Wren", principal: wren)])
-        XCTAssertEqual(queue.notice?.reviewer, "Wren")
+        XCTAssertEqual(queue.notice?.movedTo?.name, "Wren")
         XCTAssertEqual(queue.notice?.principal, wren)
         queue.skip(proposal); reconcile(&queue, [chiefMessage], moved: [proposal.id: MovedReviewer(name: "Wren", principal: wren)])
         XCTAssertNil(queue.notice)
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
         // The queue can drop the card before the live view says why. The card stays for that
         // answer.
-        for (moved, shown) in [([proposal.id: MovedReviewer(name: "Wren", principal: wren)], proposal.id), ([:], chiefMessage.id)] as [([String: MovedReviewer], String)] {
+        for moved in [[proposal.id: MovedReviewer(name: "Wren", principal: wren)], [:]] {
             var early = ReviewQueue()
             early.startPass(.new, in: [proposal, chiefMessage]); reconcile(&early, [proposal, chiefMessage])
             reconcile(&early, [chiefMessage], unsettled: true)
             XCTAssertEqual(early.shown?.id, proposal.id)
             XCTAssertNil(early.notice)
             reconcile(&early, [chiefMessage], moved: moved)
-            XCTAssertEqual(early.shown?.id, shown)
-            XCTAssertEqual(early.notice?.reviewer, moved[proposal.id]?.name)
+            XCTAssertEqual(early.notice?.item.id, proposal.id)
+            XCTAssertEqual(early.notice?.movedTo?.name, moved[proposal.id]?.name)
         }
         var saved = ReviewQueue()
         saved.startPass(.new, in: [proposal, chiefMessage]); reconcile(&saved, [proposal, chiefMessage])
         reconcile(&saved, [chiefMessage], window: [proposal, chiefMessage], unsettled: true)
-        XCTAssertEqual(saved.shown?.id, chiefMessage.id)
-        var decided = ReviewQueue()
-        decided.startPass(.new, in: [proposal, chiefMessage]); reconcile(&decided, [proposal, chiefMessage])
-        reconcile(&decided, [chiefMessage])
-        XCTAssertNil(decided.notice)
-        XCTAssertEqual(decided.shown?.id, chiefMessage.id)
+        XCTAssertEqual(saved.shown?.id, chiefMessage.id, "A decision saved on this phone leaves at once")
+        var late = ReviewQueue()
+        late.startPass(.new, in: [proposal, chiefMessage]); reconcile(&late, [proposal, chiefMessage])
+        late.reconcile([chiefMessage], refusals: [], moved: { _ in nil }, actedHere: { _ in true })
+        XCTAssertEqual(late.shown?.id, chiefMessage.id, "Also when the queue drops it first")
     }
 
     /// Risk: a refusal card built from the wrong saved attempt, such as an older refused row
@@ -325,17 +345,17 @@ final class ReviewQueueTests: XCTestCase {
         let refusals = ReviewSavedWork.refusals(outbox.reviewSummaries("a"), live: [proposal], title: { $0.ticketID == "z" ? "Moved Ticket" : nil }, waits: { _ in true })
         XCTAssertEqual(refusals.map(\.item.id), ["z:plan:9.0:proposal:3"])
         XCTAssertEqual(refusals.first?.item.title, "Moved Ticket")
-        XCTAssertEqual(refusals.first?.note, "Not sent · moved")
+        XCTAssertEqual(refusals.first?.note, "Not sent. Moved")
         XCTAssertTrue(ReviewSavedWork.refusals(outbox.reviewSummaries("a"), live: [], title: { _ in nil }, waits: { _ in false }).isEmpty)
         XCTAssertTrue(ReviewSavedWork.refusals(outbox.reviewSummaries("a"), live: [], title: { _ in nil }).isEmpty)
 
         let reply = ConversationSend(conversationId: "chief", content: [.init(text: "Refused reply")], senderMessageId: "reply", sentAtUnixMilliseconds: 1, ownerReadThroughSequence: 3)
-        var refusedReply = PendingWork(id: "reply", created: .now, kind: .message, state: .failed, note: "Not sent · refused", owner: .chief, message: reply)
+        var refusedReply = PendingWork(id: "reply", created: .now, kind: .message, state: .failed, note: "Not sent. Refused", owner: .chief, message: reply)
         refusedReply.completed = Date(timeIntervalSince1970: 100)
         try outbox.save(refusedReply, server: "a")
         let withReply = ReviewSavedWork.refusals(outbox.reviewSummaries("a"), live: [chiefMessage, proposal], title: { _ in nil })
         XCTAssertEqual(withReply.first?.item.id, chiefMessage.id)
-        XCTAssertEqual(withReply.first?.note, "Not sent · refused")
+        XCTAssertEqual(withReply.first?.note, "Not sent. Refused")
         var later = chiefMessage; later.ownerReadThroughSequence = 3
         XCTAssertFalse(ReviewSavedWork.refusals(outbox.reviewSummaries("a"), live: [later], title: { _ in nil }).contains { $0.item.isMessage })
         refusedReply.completed = Date(timeIntervalSince1970: 200)
@@ -357,22 +377,6 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertFalse(raced.dismissed())
         XCTAssertTrue(raced.saved(sheetOpen: false))
         XCTAssertFalse(raced.dismissed())
-    }
-
-    /// A fresh window must not swap a leaving card's exit for the summary, or its sheet goes
-    /// before it reports closed and the queue freezes.
-    func testACardLeavingWhenTheAppGoesAwayFinishesItsExitOnTheReturn() {
-        var queue = ReviewQueue()
-        let all = [proposal, ticketMessage, chiefMessage]
-        queue.startPass(.new, in: all); reconcile(&queue, all)
-        XCTAssertEqual(queue.shown?.id, proposal.id)
-        queue.resolve(proposal)
-        queue.leaveApp(session: 4)
-        reconcile(&queue, all, fresh: 5)
-        XCTAssertEqual(queue.shown?.id, proposal.id, "The exit still runs on the return")
-        queue.finishExit(proposal); reconcile(&queue, all)
-        XCTAssertEqual(queue.shown?.id, ticketMessage.id, "The queue moves on")
-        XCTAssertNil(queue.leaving)
     }
 
     /// Risk: a Review selection during an exit leaves a held card or a late callback changes the
@@ -398,23 +402,97 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertNil(queue.shown, "A repeated selection stays on the summary")
     }
 
-    /// Risk: the connection returns before the queue is read again. Review then takes the old
-    /// queue for the new one, and a card that left while the app was away gives way to the
-    /// next card instead of the summary.
-    @MainActor func testOldQueueOnALiveConnectionDoesNotAnswerForTheCardLeftOpen() {
+    /// Risk: a queue that did not arrive counts as an empty one, and the open card says that it ended.
+    @MainActor func testAMissingQueueSaysNothingAboutTheOpenCard() {
         let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
         let session = ReviewSession()
-        func update(_ items: [ReviewItem], current: Bool, connection: Int) {
-            session.update(review: ReviewResponse(items: items, current: current), store: store, savedWork: ReviewSavedWork(), session: connection, connected: true)
+        func update(_ review: ReviewResponse?, unavailable: Bool = false) {
+            session.update(review: review, unavailable: unavailable, store: store, savedWork: ReviewSavedWork(), connected: true)
         }
-        update([proposal, chiefMessage], current: true, connection: 1)
+        update(ReviewResponse(items: [proposal, chiefMessage]))
         session.startPass(.new)
+        update(nil)
+        update(ReviewResponse(items: []), unavailable: true)
         XCTAssertEqual(session.shown?.id, proposal.id)
-        session.leaveApp(session: 1)
-        update([proposal, chiefMessage], current: false, connection: 2)
-        XCTAssertEqual(session.shown?.id, proposal.id)
-        update([chiefMessage], current: true, connection: 2)
-        XCTAssertNil(session.shown, "The card left while away: the summary")
+        XCTAssertNil(session.notice)
+        update(ReviewResponse(items: [chiefMessage]))
+        XCTAssertEqual(session.notice?.item.id, proposal.id)
+        XCTAssertNil(session.noticeLine, "Nothing false while the home is asked")
+        XCTAssertEqual(session.upcoming(3).map(\.id), [proposal.id, chiefMessage.id])
+    }
+
+    /// Risk: a half-typed reply goes away with a message that was read on another device.
+    @MainActor func testAnEndedCardLeavesItsHalfReplyInTheMessageBox() {
+        let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!), server = LocalStore.server(store.baseURL)
+        let manager = "words-\(UUID().uuidString)", owner = ConversationOwner.manager(manager), id = "words-\(UUID().uuidString)"
+        let message = ReviewItem(reviewItemType: "message", title: "Manager", waitingSince: 1, conversationId: id, ownerKind: "manager",
+                                 ownerId: manager)
+        let session = ReviewSession(), savedWork = ReviewSavedWork()
+        func update(_ items: [ReviewItem]) {
+            session.update(review: ReviewResponse(items: items), store: store, savedWork: savedWork, connected: true)
+        }
+        update([message, chiefMessage]); session.startPass(.new)
+        let composer = session.messageDecisions.decision(for: message, savedWork: savedWork).composer
+        composer.restore(owner: owner, api: store.client, draftID: "review-message:" + id)
+        composer.draft = "Half a reply"
+        update([chiefMessage])
+        XCTAssertEqual(composer.draft, "Half a reply", "The ended card still shows it")
+        session.skip(message, store: store)
+        XCTAssertEqual(session.shown?.id, chiefMessage.id)
+        XCTAssertEqual(LocalStore.shared.draft(server: server, id: "conversation:" + owner.savedName), "Half a reply")
+        XCTAssertEqual(LocalStore.shared.draft(server: server, id: "review-message:" + id) ?? "", "")
+    }
+
+    /// Risk: one photo that moved to the message box takes every later photo of the same reply with
+    /// it, and the reply goes out without the photo.
+    @MainActor func testOnlyThePhotoInPreparationMovesToTheMessageBox() async throws {
+        let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!), server = LocalStore.server(store.baseURL)
+        let manager = "photo-\(UUID().uuidString)", owner = ConversationOwner.manager(manager), id = "photo-\(UUID().uuidString)"
+        let message = ReviewItem(reviewItemType: "message", title: "Manager", waitingSince: 1, conversationId: id, ownerKind: "manager",
+                                 ownerId: manager)
+        let session = ReviewSession(), savedWork = ReviewSavedWork()
+        func update(_ items: [ReviewItem]) {
+            session.update(review: ReviewResponse(items: items), store: store, savedWork: savedWork, connected: true)
+        }
+        func openReply() -> ComposerDraft {
+            let composer = session.messageDecisions.decision(for: message, savedWork: savedWork).composer
+            composer.restore(owner: owner, api: store.client, draftID: "review-message:" + id)
+            return composer
+        }
+        let bytes = try ConversationTests.jpegPhoto(size: 16)
+        func pick(_ name: String, into composer: ComposerDraft) async -> (photo: Task<Bool, Never>, finish: () -> Void) {
+            let (gate, open) = AsyncStream<Void>.makeStream()
+            let (started, start) = AsyncStream<Void>.makeStream()
+            let photo = Task { await composer.attachPhoto(fileName: name, type: .jpeg) { start.yield(); for await _ in gate { break }; return bytes } }
+            for await _ in started { break }
+            return (photo, { open.yield() })
+        }
+        update([message, chiefMessage]); session.startPass(.new)
+        let first = await pick("First.jpg", into: openReply())
+        update([chiefMessage])
+        session.skip(message, store: store)
+
+        update([message, chiefMessage])
+        let reply = openReply(), box = ComposerDraft()
+        box.restore(owner: owner, api: store.client)
+        XCTAssertFalse(reply.preparingPhoto)
+        XCTAssertTrue(box.preparingPhoto, "The message box waits for the photo that moved")
+        reply.draft = "Words"
+        let second = await pick("Second.jpg", into: reply)
+        XCTAssertTrue(reply.preparingPhoto, "The reply waits for its photo")
+        do { _ = try await reply.preparedContent(); XCTFail("The reply does not leave without its photo") }
+        catch { XCTAssertTrue(error is CancellationError) }
+
+        first.finish(); second.finish()
+        let firstKept = await first.photo.value, secondKept = await second.photo.value
+        XCTAssertTrue(firstKept); XCTAssertTrue(secondKept)
+        XCTAssertEqual(reply.attachments.map(\.fileName), ["Second.jpg"])
+        XCTAssertEqual(box.attachments.map(\.fileName), ["First.jpg"])
+        for (composer, draftID) in [(reply, "review-message:" + id), (box, "conversation:" + owner.savedName)] {
+            let saved = try XCTUnwrap(LocalStore.shared.record(server: server, kind: "attachments", id: draftID))
+            XCTAssertEqual(try JSONDecoder().decode([ConversationSend.Piece].self, from: saved.payload), composer.attachments)
+            for file in composer.attachments.compactMap(\.savedFile) { try? FileManager.default.removeItem(at: file.fileURL) }
+        }
     }
 
     /// The same card can open again before its old exit callback runs, and identity alone cannot
@@ -423,7 +501,7 @@ final class ReviewQueueTests: XCTestCase {
         let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
         let review = ReviewResponse(items: [proposal, chiefMessage])
         let session = ReviewSession()
-        session.update(review: review, store: store, savedWork: ReviewSavedWork(), session: 0, connected: false)
+        session.update(review: review, store: store, savedWork: ReviewSavedWork(), connected: false)
         session.startPass(.new)
         let oldPresentation = session.exits
         XCTAssertTrue(session.presents(proposal, at: oldPresentation))
@@ -454,6 +532,21 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(queue.shown?.id, ask.id)
     }
 
+    /// Risk: two asks of one second share a name, so the answer to the first hides the second.
+    func testAnAnswerHidesOnlyItsOwnAsk() {
+        let asks = ["cc1", "cc2"].map { card in
+            var item = ask
+            item.skipMark = ReviewSkipWireMarks(asks: [card: item.waitingSince])
+            return item
+        }
+        var queue = ReviewQueue()
+        queue.startPass(.new, in: asks)
+        reconcile(&queue, [asks[0]])
+        queue.resolve(asks[0]); queue.finishExit(asks[0])
+        reconcile(&queue, [asks[1]])
+        XCTAssertEqual(queue.shown?.skipMark, asks[1].skipMark)
+    }
+
     /// Risk: an ask with no recorded time shares its identity with the next ask in its
     /// conversation, hiding a follow-up behind an answered one.
     func testAnAskWithNoTimeIsNotHeldPastItsAnswer() {
@@ -461,10 +554,10 @@ final class ReviewQueueTests: XCTestCase {
                                   conversationId: "manager", ownerKind: "manager", ownerId: "m")
         var queue = ReviewQueue()
         queue.startPass(.new, in: [timeless])
-        queue.reconcile([timeless], refusals: [], moved: { _ in nil }, freshSession: nil)
+        queue.reconcile([timeless], refusals: [], moved: { _ in nil })
         queue.resolve(timeless); queue.finishExit(timeless)
-        queue.reconcile([], refusals: [], moved: { _ in nil }, freshSession: nil, window: [timeless])
-        queue.reconcile([timeless], refusals: [], moved: { _ in nil }, freshSession: nil)
+        queue.reconcile([], refusals: [], moved: { _ in nil }, window: [timeless])
+        queue.reconcile([timeless], refusals: [], moved: { _ in nil })
         XCTAssertTrue(queue.cards([timeless], refusals: []).contains { $0.id == timeless.id }, "The follow-up ask shows")
     }
 }

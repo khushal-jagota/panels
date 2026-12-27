@@ -32,10 +32,19 @@ type Options = {
   owner: SendOwner;
   destination: () => string | null | Promise<string | null>;
   legacyConversationId?: string;
+  /** The draft of a late message card. Without it the reply shares the owner's draft. */
+  textKey?: string;
 };
 
 // A card and its bar beneath an open artifact edit one draft and send from one list.
 const mounted = new Map<string, { composer: ReviewReplyComposer; references: number; mounts: number }>();
+
+export function isReviewReplyOpen(textKey: string): boolean {
+  for (const { composer, mounts } of mounted.values()) {
+    if (mounts && composer.textKey === textKey) return true;
+  }
+  return false;
+}
 
 export function reviewReplyComposer(options: Options): ReviewReplyComposer {
   let entry = mounted.get(options.draftKey);
@@ -79,7 +88,7 @@ export class ReviewReplyComposer {
   constructor(options: Options) {
     this.#options = options;
     this.#key = options.draftKey;
-    this.#draft = textDraft(messageDraftKey(options.owner));
+    this.#draft = textDraft(this.textKey);
     this.uploadDestination = { ...options.owner, expected_conversation_id: options.legacyConversationId ?? null };
     this.#ledger = sentMessageLedgerFor(options.owner);
     // A reply home takes now shows as sent. One it had taken before this composer heard of it
@@ -97,7 +106,9 @@ export class ReviewReplyComposer {
    *  back into it, and those another screen sent that still wait in the destination's one line
    *  or stepped out of it. */
   get messagesAboveTheBox(): SentMessage[] {
-    return this.#ledger.messages.filter(message => !message.fromServer && (
+    return this.#ledger.messages.filter(message => !message.fromServer
+      // The first card shows what other screens sent.
+      && (this.#options.textKey === undefined || message.sentFrom === this.#key) && (
       message.fate.kind === 'waiting' || message.fate.kind === 'uncertain' || message.fate.kind === 'checking'
       || message.fate.kind === 'no_answer' || (message.fate.kind === 'refused' && (message.restored || this.couldNotReturn(message) || message.sentFrom !== this.#key))));
   }
@@ -146,7 +157,7 @@ export class ReviewReplyComposer {
   /** The note under a box that stays on screen while a reply is held. */
   get heldNote(): string | undefined {
     if (!this.hasHeldReply) return undefined;
-    const recipient = { chief: 'the Boss', manager: 'the Manager', ticket: 'the Worker' }[this.#options.owner.kind];
+    const recipient = { chief: 'the Boss', manager: 'the Manager', ticket: 'the task' }[this.#options.owner.kind];
     return `Queued. It goes when ${recipient} finishes its turn.`;
   }
   get hasUnsettled() { return this.#saving > 0 || this.replies.length > 0; }
@@ -155,8 +166,8 @@ export class ReviewReplyComposer {
       && !this.replies.some(reply => reply.fate.kind === 'waiting' || reply.fate.kind === 'sending')));
   }
   get #transfers() { return attachmentTransfersFor(this.textKey, attachmentUploadAdapter); }
-  /** The draft that this reply shares with the conversation, so a voice note is shared too. */
-  get textKey() { return messageDraftKey(this.#options.owner); }
+  /** The draft that this reply shares with the conversation, so a voice note is shared too. A late card has its own. */
+  get textKey() { return this.#options.textKey ?? messageDraftKey(this.#options.owner); }
   get text() { return this.#draft.text; }
   set text(value: string) {
     this.#draft.text = value;
@@ -381,7 +392,7 @@ export class ReviewReplyComposer {
       fate: { kind: 'waiting' }
     };
     this.#saving += 1;
-    const refusal = await this.#ledger.submit(reply, true);
+    const refusal = await this.#ledger.submit(reply, true, undefined, this.textKey);
     if (!refusal) removeDraftUploads(uploads);
     // Recovery must not prepend the refused reply to its own submitted words.
     this.#draft.clearSubmitted(originalText);

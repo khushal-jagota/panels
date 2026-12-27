@@ -13,21 +13,25 @@
    *
    * The Review screen (`ReviewRoute`) mounts the card.
    */
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { mutateJson } from "../lib/mutate";
+  import { takeFromReview } from "../lib/review/ownActs";
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { queries } from "../lib/queryCatalogue";
   import { buildLifecycle, canSendBack, isCommandStage } from "../lib/lifecycle";
   import { reviewProposalIdentity, reviewProposalDetailMatches } from "../lib/navigation/presentation";
 
-  import type { NavigationReviewProposalItem, TicketDetail } from "../lib/types";
+  import { fetchJson } from "../lib/api";
+  import type { NavigationReviewProposalItem, Principal, TicketDetail } from "../lib/types";
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import InlineEdit from "./InlineEdit.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { proposalNote, proposalNoteKey } from "../lib/review/proposalState";
-  import { shownReadError } from "../lib/connectionSign";
+  import { errorCode } from "../lib/ui";
+  import type { EndedPart } from "../lib/review/endedPart";
+  import { reviewerLabel } from "../lib/ceilingHolder";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import DraftComposer from "./conversation/DraftComposer.svelte";
@@ -44,12 +48,23 @@
     footer,
     decisionActions,
     embedded = false,
-    composerOnly = false
+    composerOnly = false,
+    text,
+    onText,
+    newVersion = false,
+    ended
   }: {
     identity: NavigationReviewProposalItem;
     embedded?: boolean;
     /** Show only the note and the decisions, for the artifact view's composer slot. */
     composerOnly?: boolean;
+    /** What the card showed before, for a version that the server no longer has. */
+    text?: TicketDetail;
+    onText?: (detail: TicketDetail) => void;
+    /** An older version stands above it. */
+    newVersion?: boolean;
+    /** The proposal no longer waits here. `newVersion`: a newer one stands below. */
+    ended?: EndedPart & { newVersion: boolean };
     /** The Ticket whose proposal this is. */
     ticketId: string;
     /** The Ticket field the proposal is filed against. */
@@ -84,13 +99,43 @@
   // The last read that matched this proposal. A decision refreshes the Ticket, which then no
   // longer has the proposal: the card is done, not loading, so it keeps what it showed until
   // the queue moves on. Only a card that never matched waits behind the placeholder.
-  let shownDetail = $state.raw<TicketDetail | undefined>(undefined);
-  $effect(() => { if (healthyDetail && !isStale(healthyDetail)) shownDetail = healthyDetail; });
+  let shownDetail = $state.raw<TicketDetail | undefined>(untrack(() => text));
+  $effect(() => {
+    if (!healthyDetail || isStale(healthyDetail)) return;
+    shownDetail = healthyDetail;
+    const shown = healthyDetail;
+    untrack(() => onText?.(shown));
+  });
   let cardDetail = $derived(healthyDetail && !isStale(healthyDetail) ? healthyDetail : shownDetail);
 
-  // A read ahead that a drop then fails to refresh still shows, so the owner can decide on it.
-  const readError = $derived(shownReadError(detail.error, Boolean(cardDetail)));
+  // A failed read never replaces the text. The top line then offers Refresh.
+  const readError = $derived(cardDetail ? null : detail.error);
   let currentKey = $derived(reviewProposalIdentity(identity));
+  // The read of the card does not say who decided.
+  const decided = createQuery(() => ({
+    queryKey: ["review-decided", currentKey],
+    queryFn: () => fetchJson<{ decision: { decision: string; proposal_id: number | null; actor: Principal; actor_label: string | null } | null }>(`/api/tickets?id=${encodeURIComponent(ticketId)}&detail=full`),
+    enabled: Boolean(ended && !ended.newVersion && healthyDetail && isStale(healthyDetail)),
+    meta: { followsChangeStream: false },
+  }));
+  const endedWords = $derived.by(() => {
+    if (ended?.newVersion) return "The Worker filed a new version. It is below.";
+    if (errorCode(detail.error) === "not_found") return "This task was deleted.";
+    if (!healthyDetail) return "This no longer waits for you.";
+    if (healthyDetail.manager_archived_at != null) return "This task was archived with its Manager.";
+    if (healthyDetail.is_backlogged) return "This task was saved for later.";
+    // A move to another Reviewer gives the same proposal a new ID.
+    const reviewer = healthyDetail.pending_proposal?.field === field ? healthyDetail.stage_reviewers?.[healthyDetail.stage] : null;
+    if (reviewer && reviewer.kind !== "owner") return `${reviewerLabel(reviewer)} reviews this now.`;
+    if (isStale(healthyDetail)) {
+      const last = decided.data?.decision;
+      if (last?.proposal_id !== identity.proposal_id) return "This no longer waits for you.";
+      const approved = last.decision === "approve";
+      if (last.actor.kind === "owner") return approved ? "You approved this on another device." : "You sent this back on another device.";
+      return `${last.actor_label ?? reviewerLabel(last.actor)} ${approved ? "approved this" : "sent this back"}.`;
+    }
+    return "This no longer waits for you.";
+  });
   let ticketHref = $derived(workspaceAddress({ kind: "ticket", id: ticketId }));
 
   let lc = $derived(cardDetail?.workflow ? buildLifecycle(cardDetail.workflow) : null);
@@ -178,7 +223,7 @@
 
 <!-- The queue's own actions about this item: Open ticket and Skip (when the queue gives it). -->
 {#snippet queueActions()}
-  <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={ticketHref}>Open Worker</Button>
+  <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={ticketHref}>Open task</Button>
   {#if onSkip}
     <Button variant="ghost" data-skip="" {...shortcutAttributes("skip")} onclick={onSkip}>Skip</Button>
   {/if}
@@ -197,7 +242,7 @@
   {@const ticketDetail = healthyDetail}
   <div data-review-manifest-error>
     <ErrorLine
-      error={{ code: "invalid_workflow", message: "The Worker’s workflow is unavailable." }}
+      error={{ code: "invalid_workflow", message: "This task’s steps can’t load." }}
     />
     {#if embedded}{:else if decisionActions}{@render decisionActions()}{:else}
     <div class="review-card-actions">{@render queueActions()}</div>
@@ -243,7 +288,8 @@
               ceiling={ticketDetail.ceiling} holder={ticketDetail.ceiling_holder} manager={reviewManager} briefDetail={ticketDetail}
               canReturn={canSendBack(ticketDetail)}
               onAccept={announceResolved}
-              onScope={async (body) => { await write(`/api/tickets/${ticketId}`, { method:"PATCH", body }); }}
+              onScope={async (body) => { await takeFromReview(`proposal:${ticketId}`, () => write(`/api/tickets/${ticketId}`, { method:"PATCH", body })); }}
+              {newVersion} ended={ended && { words: endedWords, ...ended }}
               onReturn={announceResolved}
               {revisionEditor} {composerOnly} bind:revisionUploads bind:attachmentReadBusy holdDecisions={voice.state.phase !== "idle"} />
             {/key}
@@ -264,7 +310,7 @@
             bind:value={note.text}
             bind:intakeBusy={attachmentReadBusy}
             attachmentsHidden={isCommandStage(cardDetail)}
-            placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
+            placeholder={askingForNote ? "Add a note to send back" : "Add a note…"}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}
             {voice}

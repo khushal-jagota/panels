@@ -194,5 +194,5 @@ export async function read_answer<Name extends ReadName>(
   gone?: AbortSignal,
 ): Promise<Buffer> {
   if (services.readers) return services.readers.run(name, input, lane, gone);
-  return Buffer.from(services.database.read((sql) => answer(sql, name, input)).buffer);
+  return Buffer.from(answer(services.database, name, input).buffer);
 }

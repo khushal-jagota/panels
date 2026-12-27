@@ -13,6 +13,18 @@ const AGENT_KEY = 'manager_';
 export const CHIEF_AGENT_KEY = AGENT_KEY + CHIEF_ID;
 export const ORDINARY_MANAGERS = `(SELECT * FROM managers WHERE id<>'${CHIEF_ID}')`;
 
+/** A Ticket is archived while its Manager is. The Ticket itself stores nothing about it. */
+export const ticket_is_archived = (ticket: string) =>
+  `EXISTS(SELECT 1 FROM managers a WHERE a.id=${ticket}.manager_id AND a.archived_at IS NOT NULL)`;
+
+/** The same rule as `review_requests` of a Ticket, for a query that starts at a conversation. */
+export const review_takes_questions_of = (conversation: string) =>
+  `(EXISTS(SELECT 1 FROM tickets t LEFT JOIN managers p ON p.id=t.manager_id
+      WHERE t.conversation_id=${conversation} AND t.stage!='done' AND t.is_backlogged=0
+        AND t.integrity_error_reason IS NULL AND coalesce(p.settled,0)=0)
+    OR EXISTS(SELECT 1 FROM agents a JOIN managers m ON a.agent_key='${AGENT_KEY}'||m.id
+      WHERE a.conversation_id=${conversation} AND m.settled=0))`;
+
 export function manager_agent_key(id: string): string {
   return AGENT_KEY + id;
 }

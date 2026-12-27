@@ -2,26 +2,22 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { test } from 'vitest';
 import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
-import { packaged_server_source } from '../../../executor/machine/packaging/build.ts';
-import { MAC_STATIC_FILES } from '../../../executor/machine/packaging/configuration.ts';
+import { unused_in_packages } from '../configuration.ts';
 import { executable_imports, home_executable_imports } from './check_home_imports.ts';
 
-test('the home and executor only import sources their packages ship', () => {
+test('the home and the machine code import no file that the packages leave out', () => {
   const root = resolve(import.meta.dirname, '../../../..');
-  const reached = home_executable_imports(root);
+  const pruned = BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.pruned_paths ?? []);
+  const reached = [
+    ...home_executable_imports(root),
+    ...executable_imports(root, ['server/executor/machine/cli.ts']),
+  ];
   assert.deepEqual(
-    [...reached].filter((file) => file.startsWith('web/')),
+    reached.filter(
+      (path) =>
+        unused_in_packages(path) ||
+        pruned.some((name) => path === name || path.startsWith(name + '/')),
+    ),
     [],
   );
-
-  const files = executable_imports(root, ['server/executor/machine/cli.ts']);
-  const pruned = BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.pruned_paths ?? []);
-  const missing_executor = [...files].filter(
-    (path) =>
-      path.startsWith('web/') ||
-      pruned.some((name) => path === name || path.startsWith(name + '/')) ||
-      (!MAC_STATIC_FILES.includes(path) &&
-        !(path.startsWith('server/') && packaged_server_source(path.slice('server/'.length)))),
-  );
-  assert.deepEqual(missing_executor, []);
 });

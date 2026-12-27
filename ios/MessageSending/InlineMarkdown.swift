@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 
 enum InlineMarkdown {
     static func label(_ source: String) -> String {
@@ -9,12 +8,9 @@ enum InlineMarkdown {
         return String(value.characters)
     }
 
+    /// Marks the links. `TextLink` gives them their look where they are drawn.
     static func render(_ text: String, baseURL: URL?) -> AttributedString {
-        var value = parse(text, baseURL: baseURL)
-        for run in value.runs where run.link != nil {
-            value[run.range].swiftUI.underlineStyle = .single
-        }
-        return value
+        parse(text, baseURL: baseURL)
     }
 
     private static func parse(_ text: String, baseURL: URL?) -> AttributedString {

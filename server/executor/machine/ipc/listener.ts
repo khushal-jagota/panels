@@ -104,6 +104,9 @@ export class GatewayListener {
         return;
       }
       if (this.closed) return;
+      // Its transfer has its own end, when no data moves.
+      if ((request.payload.arguments as { any_size?: unknown } | undefined)?.any_size === true)
+        clearTimeout(expiry);
       this.admitted.add(socket);
       let response: IpcResponse;
       try {

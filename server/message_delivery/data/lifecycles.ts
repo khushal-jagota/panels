@@ -1,14 +1,24 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
+import { reviewedStage } from '../../shared/agentReviewer.ts';
 import { conversation_owner_is_gone } from '../../agent_identity/data.ts';
 
+/** The archived Manager that this recipient is, or works for. */
 function archived_manager(sql: ReadSql, target: Principal): { id: string; title: string } | null {
-  if (target.kind !== 'manager') return null;
+  const manager_id =
+    target.kind === 'manager'
+      ? target.id
+      : target.kind === 'ticket' || target.kind === 'reviewer'
+        ? sql.get<{ manager_id: string }>('SELECT manager_id FROM tickets WHERE id=?', [
+            target.kind === 'ticket' ? target.id : reviewedStage(target.id).ticket_id,
+          ])?.manager_id
+        : undefined;
+  if (manager_id === undefined) return null;
   return (
     sql.get<{ id: string; title: string }>(
       'SELECT id,title FROM managers WHERE id=? AND archived_at IS NOT NULL',
-      [target.id],
+      [manager_id],
     ) ?? null
   );
 }
@@ -23,13 +33,17 @@ export function recipient_keeps_notices(sql: ReadSql, target: Principal): boolea
     !conversation_is_orphaned(sql, target)
   );
 }
+/** Its waiting messages stay in the queue and do not go out before a restore. */
+export function waits_for_restore(sql: ReadSql, target: Principal): boolean {
+  return archived_manager(sql, target) !== null;
+}
 /** The Ticket or the Manager that this conversation worked for is deleted. */
 function conversation_is_orphaned(sql: ReadSql, target: { kind: string; id: string }): boolean {
   return target.kind === 'conversation' && conversation_owner_is_gone(sql, target.id);
 }
 /** An agent that stops for good, until a restore, or while its home goes to another machine. */
 export interface AgentToStop {
-  readonly kind: 'ticket' | 'manager' | 'chief';
+  readonly kind: 'ticket' | 'manager' | 'chief' | 'reviewer';
   readonly id: string;
   readonly conversation_id: string | null;
 }
@@ -87,7 +101,9 @@ export function require_recipient_available(sql: ReadSql, target: Principal): vo
   if (archived !== null)
     throw new PlannerError(
       'validation',
-      `Manager "${archived.title}" is archived. Restore it before you send it a message.`,
+      target.kind === 'manager'
+        ? `Manager "${archived.title}" is archived. Restore it before you send it a message.`
+        : `This Worker is archived with its Manager "${archived.title}". Restore the Manager before you send it a message.`,
       { manager_id: archived.id },
     );
 }

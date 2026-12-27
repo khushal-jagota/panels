@@ -4,10 +4,12 @@
  */
 import type { Principal } from '../../core/contracts.ts';
 import type { DerivedNeed } from '../contracts.ts';
+import { stageReviewer } from '../../shared/agentReviewer.ts';
 
 export interface TicketNeedFacts {
   readonly ticket_id: string;
   readonly title: string;
+  readonly stage: string;
   readonly parked_field: string | null;
   readonly holder: Principal;
   readonly supervisor: Principal | null;
@@ -53,13 +55,16 @@ export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
     });
   if (
     facts.parked_field !== null &&
-    (facts.holder.kind === 'manager' || facts.holder.kind === 'chief') &&
+    ['manager', 'chief', 'agent'].includes(facts.holder.kind) &&
     facts.holder_can_receive
   )
     needs.push({
       need_key: review_notice_key(facts.ticket_id, facts.parked_field, facts.holder),
       kind: 'review_notice',
-      recipient: facts.holder,
+      recipient:
+        facts.holder.kind === 'agent'
+          ? stageReviewer(facts.ticket_id, facts.stage, facts.holder)
+          : facts.holder,
       summary: `Ticket \`${facts.ticket_id}\` (${facts.title}) filed a proposal for \`${facts.parked_field}\`.`,
     });
   // The compaction need lasts while the attempt is open, so a sent notice stays done.

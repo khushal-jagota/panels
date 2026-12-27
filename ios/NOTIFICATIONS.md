@@ -25,10 +25,10 @@ browser endpoint nor the browser encryption keys.
 | Event | Lock-screen example | Needed from the owner |
 | --- | --- | --- |
 | awaiting_reply | Chief of Staff / The revised proposal is ready for review. | Read or reply |
-| awaiting_answer | iOS app · Needs an answer / A worker is waiting. Open Regular Staff to answer the question. | Answer |
+| awaiting_answer | iOS app / A worker is waiting. Open Regular Staff to answer the question. | Answer |
 | awaiting_approval | iOS app / What Changes waits for your approval. | Decide on the proposal |
 | assigned | Regular Staff / iOS app has a Paired stage. | Work with the Worker |
-| errored | iOS launch · Error / Something failed. Open Regular Staff to inspect the error. | Inspect and decide what to do |
+| errored | iOS launch / Something failed. Open Regular Staff to inspect the error. | Inspect and decide what to do |
 
 These are payload examples, not generated claims about a live ticket. The sender
 must use the real subject label and only assert details established by the edge.
@@ -113,7 +113,7 @@ Permission alone does not prove delivery. Simulator injections bypass Apple and 
 
 The widget extension `PanelsLiveActivity` draws the Review Live Activity. The server starts, updates, and ends it by push. See [Notifications](../docs/notifications.md#review-live-activity) for the lifecycle and start alerts. Its two lines are the Review summary's words for the pushed `count` and `skipped`. The compact Island shows the new cards in the accent, or the skipped cards in the quiet tone when only those wait. A push without `skipped` keeps the neutral `to review.` words.
 
-`ReviewLiveActivityController` enumerates activities at launch, foreground refresh, and activity changes. It keeps the newest start generation and dismisses older activities. Its generation watermark survives activity removal. Token arrival order does not select the activity. Legacy IDs provide stable order without a claim about creation time.
+`ReviewLiveActivityController` enumerates activities at launch, foreground refresh, and activity changes. It keeps the newest start generation and dismisses older activities. Its generation watermark survives activity removal, and a change of home clears it and ends the activities of the last home. A home that moved keeps both. An activity with a generation more than 24 hours in the future ends, and no report names it. Token arrival order does not select the activity. Legacy IDs provide stable order without a claim about creation time.
 
 `NotificationController` serializes inventory reports to `PUT /api/notifications/apns/live-activity` after device registration. Reports include empty inventories, activity states, registration versions, and revisions. A missing token for the same selected activity preserves the server's known token. An explicit no-activity report can clear it. A newer server generation triggers a fresh enumeration. A push-to-start can launch the app without a scene, so the watch starts at launch and device registration uses the saved server. A tap opens Review through `panels://review`.
 

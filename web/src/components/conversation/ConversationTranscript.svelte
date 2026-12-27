@@ -1,9 +1,10 @@
 <script lang="ts">
+  import ConnectionCard from "../connections/ConnectionCard.svelte";
   import type { Snippet } from "svelte";
-  import MarkdownBlock from "../MarkdownBlock.svelte";
-  import ConversationCredentialRequestCard from './ConversationCredentialRequestCard.svelte';
+  import KeyRequestCard from "../connections/KeyRequestCard.svelte";
   import UserMessage from "./UserMessage.svelte";
   import WorkerStepMessage from "./WorkerStepMessage.svelte";
+  import LinkedText from "../LinkedText.svelte";
   import MessagePieces from "./MessagePieces.svelte";
   import MessageActions from "./MessageActions.svelte";
   import TranscriptStatusRow from "./TranscriptStatusRow.svelte";
@@ -28,7 +29,7 @@
     turnEndingStatus,
     TURN_STOPPED_STATUS,
   } from "../../lib/conversation/transcript";
-  import { modelDisplayName } from "../../lib/conversation/composer";
+  import { runValuesName } from "../../lib/conversation/composer";
   import type { BackendModel } from "../../lib/conversation/wire";
   import { SvelteSet } from "svelte/reactivity";
 
@@ -59,12 +60,6 @@
     ownSenderLabel?: string | null;
   } = $props();
 
-  function runValuesLine(model: string | null, reasoningEffort: string | null): string {
-    const parts = [modelDisplayName(models, model) ?? "the backend's own model"];
-    if (reasoningEffort) parts.push(reasoningEffort.charAt(0).toUpperCase() + reasoningEffort.slice(1));
-    return `Model changed to ${parts.join(" · ")}`;
-  }
-
   /** Which items the reader opened, by row key. Each row draws its own transcript, so this
    *  lives as long as the row. */
   let openItems = new SvelteSet<string>();
@@ -79,13 +74,15 @@
 
 </script>
 
+{#snippet lineWords(text: string)}<div class="cv-item-words c2-line-words"><LinkedText {text} /></div>{/snippet}
+
 <div class="c2-transcript" data-conversation-transcript>
   {#each projectedItems as item (item.key)}
     {#if item.row.kind === "prompt" && item.row.workerStep}
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} />
     {:else if item.row.kind === "prompt_refused" && item.row.workerStep}
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId}
-        outcome={{ kind: "refused", reason: workerStepRefusal(item.row.reason), detail: item.row.sentence }} />
+        outcome={{ kind: "refused", reason: workerStepRefusal(item.row.reason, item.row.sentence), detail: item.row.sentence }} />
     {:else if item.row.kind === "prompt_uncertain" && item.row.workerStep}
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} outcome={{ kind: "uncertain" }} />
     {:else if isPromptRow(item.row)}
@@ -109,32 +106,39 @@
       </article>
     {:else if item.row.kind === "streaming_agent_message"}
       <article class="chat-a c2-streaming" data-conversation-row="streaming">
-        <MarkdownBlock text={item.row.text} />
+        <MessagePieces content={[{ piece: "text", text: item.row.text }]} {conversationId} growing />
       </article>
     {:else if item.row.kind === 'credential_request'}
-      <ConversationCredentialRequestCard request={item.row.request} />
+      <KeyRequestCard request={item.row.request} />
+    {:else if item.row.kind === "connection_card"}
+      <ConnectionCard card={item.row.card} />
     {:else if item.row.kind === "permission_ask" || item.row.kind === "user_input"}
       <AskItem row={item.row} {activityUncertain} {destinationName} {conversationId}/>
     {:else if item.row.kind === "model_changed"}
-      <SystemLine mark="model" role="separator" data-conversation-row="model_changed">{runValuesLine(item.row.model, item.row.reasoningEffort)}</SystemLine>
+      <SystemLine mark="model" role="separator" data-conversation-row="model_changed">Model changed to {runValuesName(models, item.row.model, item.row.reasoningEffort)}</SystemLine>
     {:else if item.row.kind === "context_compacted"}
       <!-- The seam the old pane drew for the same thing, in the same stylesheet. What was
            before it has gone from the agent's memory, and a thread that just stopped
            mentioning it would read as an agent that forgot. -->
       <SystemLine mark="compact" role="separator" data-conversation-row="context_compacted">{CONTEXT_COMPACTED_SENTENCE}</SystemLine>
     {:else if item.row.kind === "safety_check_refused"}
+      {@const reason = item.row.reason}
+      {#snippet reasonWords()}{@render lineWords(reason ?? "")}{/snippet}
       <ConversationItem icon="shield-x" label="Safety check blocked" preview={item.row.toolName} previewLiteral
-        note={item.row.reason} data-conversation-row="safety_check_refused"/>
+        details={reason ? reasonWords : undefined} open={openItems.has(item.key)} onToggle={() => toggleItem(item.key)}
+        data-conversation-row="safety_check_refused"/>
     {:else if item.row.kind === "system_notice"}
       {@const text = item.row.noticeText}
-      <ConversationItem icon="model" label="Model" note={text} copyText={() => text} data-conversation-row="system_notice"/>
+      {#snippet noticeWords()}{@render lineWords(text)}{/snippet}
+      <ConversationItem icon="model" label="Model" details={text ? noticeWords : undefined} open={openItems.has(item.key)} onToggle={() => toggleItem(item.key)}
+        copyText={() => text} data-conversation-row="system_notice"/>
     {:else if item.row.kind === "ticket_created"}
       <TicketCreatedRow ticketId={item.row.ticketId} title={item.row.title} />
     {:else if item.row.kind === "package_drafted"}
       <PackageDraftRow managerId={item.row.managerId} title={item.row.title} />
     {:else if item.row.kind === "proposal_filed" || item.row.kind === "proposal_decided"}
-      <ProposalRow ticketId={item.row.ticketId} ticketTitle={item.row.ticketTitle} fieldLabel={item.row.fieldLabel}
-        decision={item.row.kind === "proposal_decided" ? item.row.decision : null} />
+      <ProposalRow ticketId={item.row.ticketId} ticketTitle={item.row.ticketTitle} fieldLabel={item.row.fieldLabel} {conversationId} sequence={item.row.sequence}
+        opens={item.row.kind === "proposal_filed" && !!item.row.text} decision={item.row.kind === "proposal_decided" ? item.row.decision : null} />
     {:else if item.row.kind === "command_reply"}
       <!-- The backend answered a slash command itself. Its words are kept whole, quiet and
            in the tool voice, because they are the backend's output rather than the agent's. -->
@@ -156,4 +160,5 @@
 <style>
   .c2-transcript { display: contents; }
   .chat-a { position: relative; }
+  .c2-line-words { white-space: pre-wrap; }
 </style>

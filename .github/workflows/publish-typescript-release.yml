@@ -227,7 +227,7 @@ jobs:
           set -euo pipefail
           umask 077
           private="$RUNNER_TEMP/panels-mac-publication"
-          mkdir -p "$private"/{home/.codex,home/.claude,config,cache,data,logs,backups,workspace,scratch,runtime,tmp,source}
+          mkdir -p "$private"/{home/.codex,home/.claude,config,cache,data,logs,backups,workspace,scratch,runtime,tmp}
           env -i PATH="$PATH" LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
             GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             PUBLICATION_ROOT="$private" LAUNCHER_APP="$RUNNER_TEMP/panels-launcher/Panels TypeScript.app" HOME="$private/home" CODEX_HOME="$private/home/.codex" CLAUDE_CONFIG_DIR="$private/home/.claude" \
@@ -239,16 +239,9 @@ jobs:
             PLAN_SERVER_URL=http://127.0.0.1:0 PLAN_DISPATCH_ENABLED=false PLAN_TEST_MODE=0 \
             bash --noprofile --norc -euo pipefail <<'MAC'
           printf '{}\n' > "$PLAN_CONFIG_PATH"
-          git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$PUBLICATION_ROOT/source"
-          NODE_ENV=production "$PUBLICATION_ROOT/source/scripts/dev" npm --prefix server ci
-          mkdir "$PUBLICATION_ROOT/source-repeat"
-          git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$PUBLICATION_ROOT/source-repeat"
-          NODE_ENV=production "$PUBLICATION_ROOT/source-repeat/scripts/dev" npm --prefix server ci
           node_distribution=$(node --input-type=module -e 'import{realpathSync}from"node:fs";import{dirname}from"node:path";console.log(dirname(dirname(realpathSync(process.execPath))));')
-          node "$PUBLICATION_ROOT/source/server/executor/machine/packaging/publication_main.ts" \
-            --source "$PUBLICATION_ROOT/source" --node-distribution "$node_distribution" \
-            --node-modules "$PUBLICATION_ROOT/source/server/node_modules" \
-            --repeat-node-modules "$PUBLICATION_ROOT/source-repeat/server/node_modules" \
+          node server/executor/machine/packaging/publication_main.ts \
+            --source "$GITHUB_WORKSPACE" --node-distribution "$node_distribution" \
             --output "$PUBLICATION_ROOT/mac" --revision "$GITHUB_SHA" \
             --launcher-app "$LAUNCHER_APP" \
             --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
@@ -290,7 +283,7 @@ jobs:
           set -euo pipefail
           umask 077
           private="$RUNNER_TEMP/panels-mac-home-publication"
-          mkdir -p "$private"/{home/.codex,home/.claude,config,cache,data,logs,backups,workspace,scratch,runtime,tmp,inputs}
+          mkdir -p "$private"/{home/.codex,home/.claude,config,cache,data,logs,backups,workspace,scratch,runtime,tmp}
           env -i PATH="$PATH" LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
             GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_SHA="$GITHUB_SHA" \
             GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
@@ -307,15 +300,9 @@ jobs:
             PLAN_SERVER_URL=http://127.0.0.1:0 PLAN_DISPATCH_ENABLED=false PLAN_TEST_MODE=0 \
             bash --noprofile --norc -euo pipefail <<'MAC_HOME'
           printf '{}\n' > "$PLAN_CONFIG_PATH"
-          git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$PUBLICATION_ROOT/inputs"
-          NODE_ENV=production "$PUBLICATION_ROOT/inputs/scripts/dev" npm --prefix server ci
-          "$PUBLICATION_ROOT/inputs/scripts/dev" npm --prefix web ci
-          "$PUBLICATION_ROOT/inputs/scripts/dev" npm --prefix web run build
           scripts/dev npm --prefix server ci
           node server/environments/release/mac_home_main.ts \
             --source "$GITHUB_WORKSPACE" --revision "$GITHUB_SHA" --output "$PUBLICATION_ROOT/home-release" \
-            --node-modules "$PUBLICATION_ROOT/inputs/server/node_modules" \
-            --web-dist "$PUBLICATION_ROOT/inputs/web/dist" \
             --public-cli-entrypoint server/cli/main.ts
           MAC_HOME
       - name: Upload the checked Darwin home archive

@@ -341,6 +341,13 @@ export class UserInputFailed {
     this.detail = values.detail;
   }
 }
+/** A used-up allowance that comes back by itself. A spend limit that a person must raise is not one. */
+export interface AccountLimit {
+  /** ISO time, or null if the tool reports none. */
+  readonly resets_at: string | null;
+  /** Another model of this tool can still work. */
+  readonly this_model_only: boolean;
+}
 export type ChildDisposition = 'reusable' | 'broken';
 export class TurnEnded {
   readonly ending: ConversationTurnEnding;
@@ -350,12 +357,17 @@ export class TurnEnded {
   readonly child_disposition: ChildDisposition;
   /** The tool itself said that it cannot use the model. No model ran. */
   readonly model_not_found: boolean;
+  readonly account_limit: AccountLimit | null;
+  /** The service refused the sign-in of the agent. Leaving a machine, it means the one of the home. */
+  readonly sign_in_needed: boolean;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
     standard_error_tail?: string | null;
     child_disposition?: ChildDisposition;
     model_not_found?: boolean;
+    account_limit?: AccountLimit | null;
+    sign_in_needed?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
@@ -363,6 +375,8 @@ export class TurnEnded {
       values.standard_error_tail === undefined ? null : values.standard_error_tail;
     this.child_disposition = values.child_disposition === 'broken' ? 'broken' : 'reusable';
     this.model_not_found = values.model_not_found === true;
+    this.account_limit = values.account_limit ?? null;
+    this.sign_in_needed = values.sign_in_needed === true;
   }
 }
 export class VendorSessionCursorRebound {
@@ -492,6 +506,11 @@ export interface SessionNotice {
   readonly text: string;
   delivered(): void;
 }
+/** The part of a start that a running agent can change. */
+export interface ChangedAccess {
+  readonly asks_first?: boolean;
+  readonly mode?: string;
+}
 export interface BackendChild {
   readonly default_model_ids?: readonly string[];
   /** A child with this reference receives prompts through the durable executor mailbox. */
@@ -564,6 +583,10 @@ export interface BackendChild {
     cancellation?: ExecutorCancellation,
   ): Promise<void | boolean | CancellationResult | PendingCancellation | UnreadSteers>;
   observe_cancellation?(cancellation: ExecutorCancellation): Promise<CancellationResult>;
+  /** Resolves when the running agent works under the new access. */
+  change_access?(access: ChangedAccess): Promise<void>;
+  /** What this process was started with, also after a home restart. */
+  saved_start?(): (ChangedAccess & { readonly dangerous_mode?: boolean }) | null;
   answer_permission_ask(
     ask_id: string,
     option_id: string,
@@ -590,10 +613,11 @@ export interface BackendChildFactory {
     message_files: ConversationMessageFiles;
   }): BackendChild;
 }
+export type RetainedRunSelection = 'open' | { readonly conversation_id: string };
 export interface RetainedBackendChildFactory extends BackendChildFactory {
   recover(
     reference: ChildReference,
     options?: { event_sink?: BackendEventSink | null },
   ): BackendChild | null;
-  retained_runs(): readonly RetainedBackendRun[];
+  retained_runs(selection?: RetainedRunSelection): readonly RetainedBackendRun[];
 }

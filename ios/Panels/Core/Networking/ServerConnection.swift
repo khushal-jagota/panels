@@ -19,7 +19,7 @@ enum ServerConnectionState: Equatable {
     case lost
 }
 
-struct ServerConnectionEvidence {
+struct ServerConnectionEvidence: Equatable {
     private(set) var firstFailure: TimeInterval?
     private(set) var firstAttempt: TimeInterval?
     private(set) var failures = 0
@@ -382,7 +382,8 @@ enum ConnectionTestHooks {
         contact += 1
         deadlineTask?.cancel(); deadlineTask = nil
         if evidence.confirmed { restartLiveWait() }
-        evidence.answered()
+        // Each write wakes every screen that reads the connection, also when nothing changed.
+        if evidence != ServerConnectionEvidence() { evidence.answered() }
         settleBanner()
     }
     func failed(_ error: any Error, attempt: Attempt?) {

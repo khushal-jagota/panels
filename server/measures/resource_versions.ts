@@ -16,12 +16,9 @@ export class MeasureResources implements ResourceProvider {
   capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
     const url = new URL(key, 'http://comparison.invalid');
     if (
-      ![
-        '/api/measures',
-        '/api/measure-sources',
-        '/api/measure-source-runs/',
-        '/api/credentials',
-      ].some((prefix) => url.pathname.startsWith(prefix))
+      !['/api/measures', '/api/measure-sources', '/api/measure-source-runs/'].some((prefix) =>
+        url.pathname.startsWith(prefix),
+      )
     )
       return null;
     const q = url.searchParams;

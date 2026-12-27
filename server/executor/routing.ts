@@ -6,6 +6,7 @@ import type {
   BackendEventSink,
   ChildReference,
   RetainedBackendChildFactory,
+  RetainedRunSelection,
   RetainedBackendRun,
 } from '../conversation/backends/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -18,8 +19,8 @@ export class LocaleBackendChildFactory {
     this.database = database;
     this.remote_factory = remote_factory;
   }
-  retained_runs(): readonly RetainedBackendRun[] {
-    return this.remote_factory.retained_runs();
+  retained_runs(selection?: RetainedRunSelection): readonly RetainedBackendRun[] {
+    return this.remote_factory.retained_runs(selection);
   }
   recover(
     reference: ChildReference,

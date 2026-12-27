@@ -27,6 +27,10 @@ export class TurnInFlight {
   cancel_requested = false;
   /** Claude answered the prompt itself with its error for a model that it cannot use. */
   model_not_found = false;
+  /** Claude's newest own answer in this turn was its rate limit error. */
+  rate_limited = false;
+  /** Claude ended this turn because the service refused its sign-in. */
+  sign_in_refused = false;
   command_replies: string[] = [];
   readonly owned_steer_uuids = new Set<string>();
   prompt_uuid: string | null = null;

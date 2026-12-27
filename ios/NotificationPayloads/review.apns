@@ -1,7 +1,7 @@
 {
   "aps": {
     "alert": {
-      "title": "iOS app \u00b7 Needs approval",
+      "title": "iOS app",
       "body": "The implementation is ready. Review and approve the proposal."
     },
     "sound": "default",

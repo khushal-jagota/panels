@@ -32,7 +32,11 @@ import {
   UserInputRequested,
 } from '../../conversation/backends/contracts.ts';
 import type { UserInputAnswer } from '../../conversation/events.ts';
-import type { BackendEventSink, TurnToken } from '../../conversation/backends/contracts.ts';
+import type {
+  AccountLimit,
+  BackendEventSink,
+  TurnToken,
+} from '../../conversation/backends/contracts.ts';
 import { ComposerCatalogEntry, ComposerCatalogEntryKind } from '../../conversation/contracts.ts';
 import { ConversationTurnEnding, PlanEntry, ToolCallStatus } from '../../conversation/events.ts';
 import { joined_runs_of_text, MessageText } from '../../conversation/message_content.ts';
@@ -44,11 +48,13 @@ import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
 import {
   signed_out_text,
   type AcpFlavor,
+  type AcpPromptFailure,
   type AcpPromptOutcomeWatch,
   type DecodedElicitationForm,
 } from './flavor.ts';
 import type { AcpMessages } from './messages.ts';
 import { permission_choice, permission_scope } from './permission.ts';
+import { name_chatgpt_limit } from '../core/chatgpt_limit.ts';
 import { acp_error_text } from './session_configuration.ts';
 
 export interface ParkedPermissionAsk {
@@ -513,14 +519,16 @@ export class AcpEvents {
     }, limit);
   }
   private failure_text(error: unknown): string {
-    return signed_out_text(this.flavor, error) ?? acp_error_text(error);
+    return signed_out_text(this.flavor, error) ?? name_chatgpt_limit(acp_error_text(error));
   }
   async report_ending(turn: AcpTurn, facts: AcpEndingFacts): Promise<void> {
     let ending: ConversationTurnEnding = ConversationTurnEnding.completed;
     let error_summary: string | null = null;
+    let account_limit: AccountLimit | null = null;
     let response: PromptResponse | null = null;
     let silent = false;
     let refused = false;
+    let sign_in_refused = false;
     const heard = await Promise.race([
       turn.prompt.then(
         (value) => ({ response: value }),
@@ -541,6 +549,7 @@ export class AcpEvents {
     } else if ('error' in heard) {
       ending = ConversationTurnEnding.failed;
       error_summary = normalized_failure_summary(this.failure_text(heard.error));
+      sign_in_refused = Boolean(this.flavor.requires_sign_in?.(heard.error));
     } else response = heard.response;
     if (this.turn !== turn) return;
     if (response) {
@@ -552,7 +561,10 @@ export class AcpEvents {
       if (response.stopReason === 'refusal') {
         ending = ConversationTurnEnding.failed;
         error_summary = normalized_failure_summary(
-          `${this.flavor.label} refused to complete this turn.`,
+          `${this.flavor.label} refused to complete this turn.` +
+            (this.flavor.home_key
+              ? ` If its last message says that the key failed, ${this.flavor.label} needs a new key.`
+              : ''),
         );
         refused = true;
       }
@@ -568,7 +580,7 @@ export class AcpEvents {
           }),
         );
       if (response.stopReason === 'end_turn' && turn.outcome_watch) {
-        let failure: string | null = null;
+        let failure: AcpPromptFailure | null = null;
         try {
           failure = await turn.outcome_watch.failure();
         } catch (error) {
@@ -576,11 +588,16 @@ export class AcpEvents {
         }
         if (failure !== null) {
           ending = ConversationTurnEnding.failed;
-          error_summary = normalized_failure_summary(failure);
+          error_summary = normalized_failure_summary(failure.text);
+          account_limit = failure.account_limit;
+          sign_in_refused = failure.sign_in_refused === true;
         }
       }
     }
     if (this.turn !== turn) return;
+    // The process holds the refused key until its end, so the next prompt needs a new one.
+    if (sign_in_refused && (this.flavor.home_key || this.flavor.sign_in))
+      facts.break_wire(new Error(error_summary ?? 'The key was refused.'));
     this.turn = null;
     await this.flush(turn);
     if (ending === ConversationTurnEnding.completed && turn.agent_outcome === null) {
@@ -607,6 +624,8 @@ export class AcpEvents {
             ? facts.standard_error_tail()
             : null,
         child_disposition: silent || facts.wire_ended() ? 'broken' : 'reusable',
+        account_limit,
+        sign_in_needed: sign_in_refused,
       }),
     );
   }

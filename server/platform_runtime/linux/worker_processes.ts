@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { process_identity } from '../../worker_supervision/logic/process_identity.ts';
+import { readFileSync, readlinkSync, statSync, readdirSync, writeFileSync } from 'node:fs';
 import { getPriority, setPriority } from 'node:os';
 import { join } from 'node:path';
 import type { LocalHostBootIdentity } from '../../conversation/local_child_contracts.ts';
@@ -33,6 +34,7 @@ export class LinuxWorkerProcesses implements WorkerProcessPrimitives {
   readonly requires_containment = true;
   readonly #proc_root: string;
   readonly #machine_id: string;
+  #group_prefix?: string;
   readonly #clock: () => number;
   readonly #native: () => LinuxWorkerProcessSupport;
   constructor(
@@ -70,6 +72,41 @@ export class LinuxWorkerProcesses implements WorkerProcessPrimitives {
   async read_process(pid: number, deadline: number): Promise<WorkerProcess | null> {
     if (this.#clock() >= deadline) throw new Error('Worker inspection deadline expired');
     return this.#read(pid);
+  }
+  worker_identity(pid: number, root: string, tokens: ReadonlySet<string>, legacy: boolean) {
+    const dir = join(this.#proc_root, String(pid));
+    try {
+      if (statSync(dir).uid !== process.getuid!()) return null;
+      const membership = readFileSync(join(dir, 'cgroup'), 'utf8').match(/^0::(.*)$/m)?.[1];
+      let token: string | undefined;
+      if (membership?.includes('/panels-worker-')) {
+        if (!this.#group_prefix) {
+          const parent = readFileSync(join(this.#proc_root, 'self/cgroup'), 'utf8').match(
+            /^0::(.*)$/m,
+          )?.[1];
+          if (!parent) throw new Error('Cannot identify the machine control group');
+          this.#group_prefix = join(parent, 'panels-worker-');
+        }
+        if (membership.startsWith(this.#group_prefix))
+          token = membership.slice(this.#group_prefix.length).match(/^([a-f0-9]{32})(?:\/|$)/)?.[1];
+      }
+      let folder: string | undefined,
+        environment: Buffer = Buffer.alloc(0);
+      try {
+        folder = readlinkSync(join(dir, 'cwd'));
+      } catch {
+        /* A deleted directory need not resolve. */
+      }
+      try {
+        environment = readFileSync(join(dir, 'environ'));
+      } catch {
+        /* A group can still identify a live process. */
+      }
+      return process_identity(environment, root, tokens, legacy, token, folder);
+    } catch (error) {
+      if (['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) return null;
+      throw error;
+    }
   }
   async snapshot(deadline: number): Promise<ReadonlyMap<number, WorkerProcess>> {
     const found = new Map<number, WorkerProcess>();

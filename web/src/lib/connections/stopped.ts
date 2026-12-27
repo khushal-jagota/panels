@@ -1,0 +1,38 @@
+import { writable } from "svelte/store";
+import type { ConnectionAccount } from "../../../../server/shared/connections";
+import { settingsHref } from "../settings/address";
+import { sidebarRequests, type SidebarCard } from "../sidebarCards";
+import { signInAgain } from "./connect";
+
+const ID = "connections-stopped";
+const HIDDEN_KEY = "panels:connections-stopped-hidden";
+/** One stop of one account. A later stop of the same account is another one. */
+const stop = (account: ConnectionAccount) => `${account.account_id}:${account.stopped_at}`;
+let hidden: string[] = [];
+try { hidden = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]") as string[]; } catch { /* Then the card shows again. */ }
+
+/** The Connections page lights the stopped rows and puts this back to false. */
+export const showStopped = writable(false);
+
+/** Keeps the card above Review true to the accounts that wait for a new sign-in. */
+export function showStoppedCard(accounts: readonly ConnectionAccount[]): void {
+  const stopped = accounts.filter(account => account.state === "signed_out");
+  const shown = stopped.filter(account => !hidden.includes(stop(account)));
+  sidebarRequests.update(({ [ID]: _, ...others }) => shown.length ? { ...others, [ID]: card(shown, () => {
+    // Only the stops of now, so the saved list stays short.
+    hidden = stopped.map(stop);
+    try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(hidden)); } catch { /* Then it hides until the next start. */ }
+    showStoppedCard(accounts);
+  }) } : others);
+}
+
+function card(accounts: readonly ConnectionAccount[], close: () => void): SidebarCard {
+  const base = { id: ID, kind: "problem", size: "large", close } as const;
+  const [first] = accounts;
+  const names = [...new Set(accounts.map(account => account.service_name))];
+  if (accounts.length === 1) return { ...base, picture: "connection-stopped", title: `${first!.service_name} stopped`, line: "Your agents cannot use it",
+    action: "Sign in again", press: () => signInAgain(first!) };
+  return { ...base, picture: "connections-stopped", title: names.length === 1 ? `${accounts.length} ${names[0]} accounts stopped` : `${names.length} services stopped`,
+    line: names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`,
+    action: "See them", press: () => { showStopped.set(true); window.location.hash = settingsHref("connections"); } };
+}

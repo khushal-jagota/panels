@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { base64UrlToBytes } from "../../lib/encoding";
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
   import SettingsPage from "./SettingsPage.svelte";
@@ -9,7 +8,7 @@
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
   import { mutateJson } from "../../lib/mutate";
-  import { registerPushSubscription } from "../../lib/pushSubscription";
+  import { pushIsOn, registerPushSubscription, turnOnPush } from "../../lib/pushSubscription";
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
 
@@ -74,20 +73,11 @@
     deviceState = "working";
     deviceError = null;
     try {
-      const permission = await Notification.requestPermission();
+      const permission = await turnOnPush();
       if (permission !== "granted") {
         deviceState = permission === "denied" ? "blocked" : "ready";
         return;
       }
-      const registration = await navigator.serviceWorker.ready;
-      const existing = await registration.pushManager.getSubscription();
-      const subscription =
-        existing ??
-        (await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: base64UrlToBytes(settings.data?.vapid_public_key ?? "")
-        }));
-      subscriptionId = await registerPushSubscription(subscription);
       deviceState = "enabled";
     } catch (error) {
       deviceError = error;
@@ -107,6 +97,7 @@
       }
       await subscription?.unsubscribe();
       subscriptionId = null;
+      pushIsOn.set(false);
       deviceState = "ready";
     } catch (error) {
       deviceError = error;

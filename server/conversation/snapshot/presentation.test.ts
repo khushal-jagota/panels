@@ -27,6 +27,8 @@ function card_models(backend_key: string, models: BackendModel[]) {
       can_sign_in: false,
       reports_allowance_usage: false,
     },
+    undefined,
+    parse_backend_instance_id(backend_key),
   );
   return card.available_models.map((entry) => ({
     model_id: entry.model_id,

@@ -1,6 +1,7 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { record_changed_ticket } from './changed_tickets.ts';
+import { ticket_is_archived } from '../../managers/supervisors.ts';
 import * as rules from '../logic/rules/blockers.ts';
 export const LIVE_BLOCKER_PREDICATE = "blocker.stage != 'done'";
 export function touch_blocked_ticket(tx: TransactionSql, id: string, now: number): void {
@@ -133,8 +134,9 @@ export function blocker_summary(sql: ReadSql, id: string) {
       id: string;
       title: string;
       stage: string;
+      archived: number;
     }>(
-      "SELECT blocker.id,blocker.title,blocker.stage FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id WHERE ticket_blocks.blocked_ticket_id=? ORDER BY blocker.stage != 'done' DESC,blocker.title COLLATE NOCASE,blocker.id",
+      `SELECT blocker.id,blocker.title,blocker.stage,${ticket_is_archived('blocker')} AS archived FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id WHERE ticket_blocks.blocked_ticket_id=? ORDER BY blocker.stage != 'done' DESC,blocker.title COLLATE NOCASE,blocker.id`,
       [id],
     )
     .map((r) => ({
@@ -142,6 +144,7 @@ export function blocker_summary(sql: ReadSql, id: string) {
       title: r.title,
       stage: r.stage,
       active: r.stage !== 'done',
+      archived: !!r.archived,
       href: `#/workspace/${r.id}`,
     }));
   return { blocked: blocked_by.some((r) => r.active), blocked_by };

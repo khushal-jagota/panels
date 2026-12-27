@@ -34,7 +34,7 @@ it("shows a file as text without running it, and reads no more than 256 KB of it
   }
   try {
     const script = '<script>window.ran = true</script><img src="x" onerror="window.ran = true">';
-    for (const fileName of ["page.html", "settings.yaml", "table.csv"])
+    for (const fileName of ["settings.yaml", "table.csv"])
       expect(await shown(inChat(fileName), script)).toEqual({ text: script, cut: false });
     expect(window).not.toHaveProperty("ran");
 

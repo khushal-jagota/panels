@@ -53,7 +53,7 @@ export function project(
           'first_unread_owner_message_at',
           'latest_ask_at',
           'latest_owner_message_sequence',
-          ...(withPendingAsk ? ['pending_ask', 'pending_ask_identity'] : []),
+          ...(withPendingAsk ? ['pending_ask', 'pending_ask_identity', 'asks_in_review'] : []),
           'attention',
         ].map((name) => [name, value[name]]),
       ),
@@ -84,9 +84,9 @@ export function ticket_presentation(
   const { need, ...presentation } = decide_ticket_presentation(value, attention, parentSettled);
   return { ...presentation, needs: NEED_BY_GROUP[need] };
 }
-export function eligibleForOwnerReview(value: Fact): boolean {
+export function eligibleForOwnerReview(value: Fact, parentSettled: boolean): boolean {
   return (
-    ticket_actions(value, false).awaiting_approval &&
+    ticket_actions(value, parentSettled).review_proposal &&
     value.gating_field != null &&
     value.proposal_field != null &&
     value.proposal_created_at != null

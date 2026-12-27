@@ -15,8 +15,9 @@ struct FocusReplyLayouts {
         let width: CGFloat
         let scale: CGFloat
 
-        var textWidth: CGFloat {
-            floor((width - 2 * PanelsTheme.Focus.threadInset) * PanelsTheme.Focus.width - 2 * PanelsTheme.Focus.bubbleInset)
+        var textWidth: CGFloat { textWidth(PanelsTheme.Focus.width) }
+        func textWidth(_ fraction: CGFloat) -> CGFloat {
+            floor((width - 2 * PanelsTheme.Focus.threadInset) * fraction - 2 * PanelsTheme.Focus.bubbleInset)
         }
     }
 
@@ -67,8 +68,8 @@ struct FocusReplyLayouts {
         for source in sources {
             if Task.isCancelled { break }
             var document = PanelsMarkdownMemo().document(source: source, baseURL: request.baseURL,
-                                                        codeSize: PanelsMarkdownTextSize.conversation.code * request.scale, focus: .agent)
-            document.measure(width: request.textWidth, scale: request.scale)
+                                                        codeSize: PanelsMarkdownTextSize.conversation.code * request.scale, focus: .agent, livePages: true)
+            document.measure(width: request.textWidth(FocusWidth.fraction(source)), scale: request.scale)
             result[source] = document
         }
         return result
@@ -157,7 +158,6 @@ struct FocusTextSlice: View {
         // preview work do not land in the same update.
         FocusSlice(selected: selected, margin: 1.5) {
             PanelsSelectableText(prepared: layout) { selected = $0 }
-                .environment(\.markdownLinkInk, FocusMarkdown.agent.ink)
         }
         .frame(width: layout.size.width, height: layout.size.height)
     }

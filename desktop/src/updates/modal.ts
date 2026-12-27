@@ -1,12 +1,8 @@
 import { WebContentsView, type BrowserWindow, type Input, type Event } from 'electron';
 import { join } from 'node:path';
-import { DESKTOP_UPDATE_URL } from './configuration';
+import { DESKTOP_UPDATE_URL, UPDATE_OPEN_MS } from './configuration';
 
-/**
- * Reveal the second renderer only once it has painted; the workspace must not accept input even
- * during that first load.
- */
-export function updateModal(window: BrowserWindow, dismiss: () => void) {
+export function updateModal(window: BrowserWindow, dismiss: (failed: boolean) => void) {
   const view = new WebContentsView({ webPreferences: {
     preload: join(__dirname, '..', 'preload.js'),
     sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
@@ -18,7 +14,8 @@ export function updateModal(window: BrowserWindow, dismiss: () => void) {
     const { width, height } = window.getContentBounds();
     view.setBounds({ x: 0, y: 0, width, height });
   };
-  view.setVisible(false);
+  // A hidden macOS view can wait forever for the first image decode.
+  view.setBackgroundColor('#00000000');
   window.contentView.addChildView(view);
   resize();
   window.on('resize', resize);
@@ -28,13 +25,21 @@ export function updateModal(window: BrowserWindow, dismiss: () => void) {
   // before the offer arrives.
   const blockInput = (event: Event, input: Input) => {
     event.preventDefault();
-    if (input.type === 'keyDown' && input.key === 'Escape') dismiss();
+    if (input.type === 'keyDown' && input.key === 'Escape') dismiss(false);
   };
   workspace.on('before-input-event', blockInput);
   const inWorkspace = (code: string) => workspace.executeJavaScriptInIsolatedWorld(1, [{ code }]);
+  const failed = () => dismiss(true);
+  const openedAt = Date.now();
+  const deadline = setTimeout(failed, UPDATE_OPEN_MS);
+  contents.once('render-process-gone', failed);
+  function ready() {
+    clearTimeout(deadline);
+    contents.off('render-process-gone', failed);
+  }
   let backdrop: string | null = null;
   return {
-    contents,
+    contents, openedAt,
     get backdrop() { return backdrop; },
     async open() {
       const capture = workspace.capturePage();
@@ -47,12 +52,11 @@ export function updateModal(window: BrowserWindow, dismiss: () => void) {
       if (picture.isEmpty()) throw new Error('Empty workspace picture');
       backdrop = picture.toDataURL();
       await contents.loadURL(DESKTOP_UPDATE_URL);
+      if (!contents.isDestroyed()) contents.focus();
     },
-    show() {
-      view.setVisible(true);
-      contents.focus();
-    },
-    close() {
+    ready,
+    close(failed = false) {
+      ready();
       window.off('resize', resize);
       workspace.off('before-input-event', blockInput);
       if (!window.isDestroyed()) {
@@ -62,6 +66,7 @@ export function updateModal(window: BrowserWindow, dismiss: () => void) {
           document.documentElement.inert = false;
           globalThis.updateFocus?.focus({ preventScroll: true });
           delete globalThis.updateFocus;
+          ${failed ? "window.dispatchEvent(new Event('panels-update-open-failed'));" : ''}
         `).catch(error => console.warn('Restore workspace focus:', error));
       }
       if (!contents.isDestroyed()) contents.close();

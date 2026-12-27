@@ -10,12 +10,12 @@ describe("the recap under a page title", () => {
   it("says one is being written only for a recap that was asked for, and only for the wait", () => {
     const now = Math.floor(Date.now() / 1000);
     const awaited = body("", now);
-    expect(awaited).toContain("Writing a new recap");
-    expect(awaited).not.toContain("Ask for a recap");
+    expect(awaited).toContain("Writing a new update");
+    expect(awaited).not.toContain("Ask for an update");
     for (const unasked of [body("", null), body("", now - RECAP_AWAIT_LIMIT_MS / 1000 - 1)]) {
-      expect(unasked).not.toContain("Writing a new recap");
-      expect(unasked).toContain("No recap yet");
-      expect(unasked).toContain("Ask for a recap");
+      expect(unasked).not.toContain("Writing a new update");
+      expect(unasked).toContain("No update yet");
+      expect(unasked).toContain("Ask for an update");
     }
   });
 });

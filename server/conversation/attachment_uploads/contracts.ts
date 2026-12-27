@@ -1,5 +1,5 @@
 /** Canonical attachment upload values. */
-export type DestinationKind = 'chief' | 'manager' | 'ticket' | 'conversation';
+export type DestinationKind = 'chief' | 'manager' | 'ticket' | 'conversation' | 'owner';
 export type UploadState =
   'reserved' | 'transferring' | 'ready' | 'admitted' | 'linked' | 'failed' | 'cancelled';
 export interface UploadDestination {
@@ -12,6 +12,8 @@ export interface ReserveAttachmentUpload {
   readonly destination: UploadDestination;
   readonly filename: string;
   readonly byte_count: number;
+  /** A file that a proposal shows has no size limit. */
+  readonly any_size?: boolean;
 }
 export interface AttachmentUploadStatus {
   upload_id: string;
@@ -23,6 +25,8 @@ export interface AttachmentUploadStatus {
   media_type: string | null;
   expires_at: number;
   error: string | null;
+  /** Why a ready video is only a plain file, and what the person can do. */
+  notice: string | null;
 }
 export interface CheckedAttachmentUpload {
   readonly upload_id: string;
@@ -59,7 +63,7 @@ export function destination_from_json(raw: string): UploadDestination {
     ) ||
     (fields.message_scope !== undefined && typeof fields.message_scope !== 'string') ||
     typeof fields.kind !== 'string' ||
-    !['chief', 'manager', 'ticket', 'conversation'].includes(fields.kind) ||
+    !['chief', 'manager', 'ticket', 'conversation', 'owner'].includes(fields.kind) ||
     typeof fields.id !== 'string' ||
     !(
       fields.expected_conversation_id === null ||

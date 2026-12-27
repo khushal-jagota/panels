@@ -48,11 +48,12 @@ extension APIClient {
                 : question.labels.map(InlineMarkdown.label).joined(separator: ", ")
         }.joined(separator: ", ")
     }
-    /// The folded question: "Rye · Answered", or "Rye · Goes when you’re back online".
+    /// The folded question: "Rye. Answered.", or "Rye. Goes when you’re back online".
     func foldedAnswer(banner: ConnectionBannerState?) -> String? {
         guard let operation, let answerWords else { return nil }
         if unconfirmed { return answerWords }
-        return "\(answerWords) · \(operation.messageState(banner: banner, now: .now).line ?? "Answered")"
+        let stop = answerWords.last.map { ".!?".contains($0) } == true ? " " : ". "
+        return answerWords + stop + Undelivered.sentence(operation.messageState(banner: banner, now: .now).line ?? "Answered")
     }
     private func given(_ question: ReviewAskState.Question) -> [String] {
         savedAnswer?.questions.first { $0.id == question.questionId }?.answers ?? []
@@ -147,6 +148,12 @@ extension APIClient {
     /// Values typed into a credential request are held in memory only and never persisted.
     let credentialDrafts = CredentialRequestDrafts()
     private var loading = false
+    /// This phone saved or declined the key. That write does not go through the outbox.
+    func settledKey(_ item: ReviewItem) -> Bool {
+        guard let request = item.keyRequest else { return false }
+        let draft = credentialDrafts.draft(for: request)
+        return draft.busy || CredentialRequestEntry.current(request, draft: draft).state != "pending"
+    }
 
     var permission: ReviewAskState.Permission? { state?.pendingPermissionAsk }
     var userInput: ReviewAskState.UserInput? { state?.pendingUserInput }
@@ -163,6 +170,11 @@ extension APIClient {
 
     func load(item: ReviewItem, api: APIClient, viewFreshAt: Date?, now: Date = .now) async {
         guard let id = item.conversationId, !loading else { return }
+        if let ask = item.pendingAsk, ask.pendingPermissionAsk?.connection != nil, let owner = item.owner {
+            waitingSince = item.waitingSince
+            loadConnection(ask, id: id, owner: owner, api: api)
+            return
+        }
         dropStaleWindowAsk(now: now)
         owner = item.owner
         conversationID = id
@@ -184,12 +196,23 @@ extension APIClient {
         do {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }
-            accept(read, knownAt: .now, api: api)
             error = nil; readLost = false
+            // The question that is on screen ended. It stays, and it takes no answer.
+            if confirmed, state?.waiting == true, !read.waiting { state?.isRunning = false; return }
+            accept(read, knownAt: .now, api: api)
+            confirmed = true
         } catch {
             guard !Task.isCancelled else { return }
             if state == nil { showReadFailure(error) }
         }
+    }
+    /// The card has all that the ask needs, and it outlives its turn.
+    func loadConnection(_ ask: ReviewAskState, id: String, owner: ConversationOwner, api: APIClient) {
+        self.owner = owner
+        conversationID = id
+        server = LocalStore.server(api.baseURL)
+        error = nil; readLost = false
+        accept(ask, knownAt: .now, api: api)
     }
     private func showReadFailure(_ error: any Error) {
         let failure = ServerReadFailure(error)
@@ -197,6 +220,8 @@ extension APIClient {
         self.error = failure.note
     }
     private var stateKnownAt: Date?
+    /// A read of this card found its question.
+    private var confirmed = false
     @discardableResult private func dropStaleWindowAsk(now: Date) -> Bool {
         guard let windowFreshAt, !Self.windowAskCurrent(viewFreshAt: windowFreshAt, now: now) else { return false }
         state = nil; stateKnownAt = nil; self.windowFreshAt = nil; loaded = false
@@ -321,7 +346,9 @@ extension APIClient {
         guard !dropStaleWindowAsk(now: now), available, let ask = permission, ask.askId == askID,
               ask.options.contains(option), let id = conversationID else { return false }
         let question = AskAnswer.Question(id: ask.askId, prompt: ask.title, answers: [option.optionId], labels: [option.label])
-        return enqueue(AskAnswer(conversationID: id, request: .permission(askID: ask.askId, optionID: option.optionId), questions: [question]), api: api)
+        let request: AskAnswer.Request = ask.connection == nil ? .permission(askID: ask.askId, optionID: option.optionId)
+            : .connection(cardID: ask.askId, answer: option.optionId)
+        return enqueue(AskAnswer(conversationID: id, request: request, questions: [question]), api: api)
     }
 
     private func enqueue(_ answer: AskAnswer, api: APIClient) -> Bool {

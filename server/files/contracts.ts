@@ -30,6 +30,8 @@ export interface FilePart {
   size: number;
   /** It changes when the file changes, so a reader never joins parts of two versions. */
   version: string;
+  /** This HTML runs only in the page of `/files/closed-page.html`. */
+  closed?: true;
 }
 /** Why a part of a Ticket's file is missing. A deleted Ticket has no record. */
 export interface MissingTicketFile {

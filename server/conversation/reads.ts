@@ -9,7 +9,10 @@ import { PromptQueueReason, type WorkspacePathPolicy } from './contracts.ts';
 import type { ConversationEventKind, MessageToOwnerEventPayload } from './events.ts';
 import { public_event } from './http/record.ts';
 import { is_task_notice } from './logic/held_line.ts';
-import { message_content_json_entries } from './message_content.ts';
+import type { ClientIdentity } from '../client_versions/contracts.ts';
+import { gets_page_links, pages_as_file_links } from '../ios_compatibility/message_pages.ts';
+import { message_content_json_entries, MessageText } from './message_content.ts';
+import { message_page_places, read_page_answers } from './message_pages/data.ts';
 import { current_attention } from './publication/attention.ts';
 import { read_question, shown_of_each_kind } from './publication/questions.ts';
 import { conversation_event_payload_from_canonical_json } from './record/codec.ts';
@@ -38,13 +41,14 @@ export function read_conversation_state(
   const record = sql.get<{
     machine_id: string;
     backend_key: BackendInstanceId;
+    account_id: string;
     model: string | null;
     reasoning_effort: string | null;
     workspace_folder: string;
     workspace_path_policy: WorkspacePathPolicy;
     owner_read_through_sequence: number;
   }>(
-    'SELECT machine_id,backend_key,model,reasoning_effort,workspace_folder,workspace_path_policy,' +
+    'SELECT machine_id,backend_key,account_id,model,reasoning_effort,workspace_folder,workspace_path_policy,' +
       'owner_read_through_sequence FROM conversations WHERE conversation_id=?',
     [conversation_id],
   );
@@ -58,6 +62,7 @@ export function read_conversation_state(
     conversation_id,
     machine_id: record.machine_id,
     backend_key: record.backend_key,
+    account_id: record.account_id,
     supports_steer: input.steering_backends.includes(record.backend_key),
     model: record.model,
     reasoning_effort: record.reasoning_effort,
@@ -81,6 +86,7 @@ export function read_conversation_state(
         sender: message.sender ?? null,
         recipient: message.recipient ?? null,
         queue_reason: message.queue_reason ?? PromptQueueReason.requested,
+        selection_change: message.selection_change,
       })),
     pending_permission_ask:
       permission?.kind === 'permission'
@@ -88,6 +94,7 @@ export function read_conversation_state(
             ask_id: permission.ask_id,
             title: permission.title,
             detail: permission.detail,
+            ...(permission.reason && { reason: permission.reason }),
             options: permission.options,
           }
         : null,
@@ -102,8 +109,72 @@ export function read_conversation_state(
   };
 }
 
+interface OwnerMessageRow {
+  sequence: number;
+  payload: string;
+}
+
+function owner_message(
+  sql: ReadSql,
+  conversation_id: string,
+  { sequence, payload }: OwnerMessageRow,
+  client: ClientIdentity | null,
+) {
+  const { content } = conversation_event_payload_from_canonical_json(
+    'message_to_owner',
+    payload,
+  ) as MessageToOwnerEventPayload;
+  const pages = message_page_places(sql, conversation_id, sequence);
+  const answered = pages.filter((place) =>
+    read_page_answers(sql, conversation_id, { sequence, place }),
+  );
+  if (gets_page_links(sql, client))
+    return {
+      sequence,
+      ...(answered.length && { answered_pages: answered }),
+      ...message_content_json_entries(
+        pages_as_file_links({ conversation_id, sequence, pages }, content).map((piece) =>
+          'text' in piece ? new MessageText(piece) : piece,
+        ),
+      ),
+    };
+  if (!pages.length) return { sequence, ...message_content_json_entries(content) };
+  return {
+    sequence,
+    pages,
+    ...(answered.length && { answered_pages: answered }),
+    ...message_content_json_entries(content),
+  };
+}
+
+/** The messages to the User from this sequence on, read or not, that the User did not reply to.
+ * A reply can wait in the queue, where it has no sequence yet. */
+export function read_unanswered_messages(
+  sql: ReadSql,
+  input: { conversation_id: string; from_sequence: number },
+  client: ClientIdentity | null = null,
+) {
+  return sql
+    .all<OwnerMessageRow>(
+      `SELECT sequence,payload FROM conversation_events e
+        WHERE conversation_id=? AND kind='message_to_owner' AND sequence>=?
+        AND NOT EXISTS (SELECT 1 FROM conversation_events reply WHERE reply.conversation_id=e.conversation_id
+          AND reply.kind='prompt' AND reply.sequence>e.sequence AND json_extract(reply.payload,'$.sender.kind')='owner')
+        AND NOT EXISTS (SELECT 1 FROM messages reply WHERE reply.conversation_id=e.conversation_id
+          AND reply.sender_kind='owner' AND reply.state IN ('waiting','sending')
+          AND json_extract(reply.payload,'$.accepted_at_unix_milliseconds')>=e.created_at*1000)
+        ORDER BY sequence`,
+      [input.conversation_id, input.from_sequence],
+    )
+    .map((row) => owner_message(sql, input.conversation_id, row, client));
+}
+
 /** The messages to the User after the User's read mark, oldest first. */
-export function read_unread_messages(sql: ReadSql, input: { conversation_id: string }) {
+export function read_unread_messages(
+  sql: ReadSql,
+  input: { conversation_id: string },
+  client: ClientIdentity | null = null,
+) {
   const mark = sql.get<{ owner_read_through_sequence: number }>(
     'SELECT owner_read_through_sequence FROM conversations WHERE conversation_id=?',
     [input.conversation_id],
@@ -112,22 +183,12 @@ export function read_unread_messages(sql: ReadSql, input: { conversation_id: str
   return {
     owner_read_through_sequence: mark.owner_read_through_sequence,
     messages: sql
-      .all<{ sequence: number; payload: string }>(
+      .all<OwnerMessageRow>(
         "SELECT sequence,payload FROM conversation_events WHERE conversation_id=? AND kind='message_to_owner' " +
           'AND sequence>? ORDER BY sequence',
         [input.conversation_id, mark.owner_read_through_sequence],
       )
-      .map(({ sequence, payload }) => ({
-        sequence,
-        ...message_content_json_entries(
-          (
-            conversation_event_payload_from_canonical_json(
-              'message_to_owner',
-              payload,
-            ) as MessageToOwnerEventPayload
-          ).content,
-        ),
-      })),
+      .map((row) => owner_message(sql, input.conversation_id, row, client)),
   };
 }
 

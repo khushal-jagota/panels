@@ -1,5 +1,4 @@
-import { agent_is_ready, agent_needs_sign_in } from "../../../../server/home_setup/ready_agent";
-import { backendCanBeInstalled, backendCanBeSignedIn } from "../conversation/backendSignIn";
+import { backendCanBeInstalled, backendCanBeSignedIn, machineNeedsSignIn } from "../conversation/backendSignIn";
 import { incompleteModelsReason } from "../conversation/modelPicker";
 import type { BackendSnapshot } from "../conversation/wire";
 import type { DriverPresentation } from "../drivers/contracts";
@@ -13,7 +12,7 @@ export type AgentRow = {
 };
 
 export function agentRow(card: BackendSnapshot, driver: DriverPresentation): AgentRow {
-  if (agent_is_ready(card)) {
+  if (card.readiness.selectable) {
     const warning = incompleteModelsReason(card, card.machine_agent_name ?? driver.label);
     return { state: "ready", problem: null, ...(warning ? { warning } : {}) };
   }
@@ -24,9 +23,9 @@ export function agentRow(card: BackendSnapshot, driver: DriverPresentation): Age
     if (driver.installed_by_person) return { state: "installed_by_person", problem: null };
     return { state: "cannot_answer", problem: card.install_note ?? card.diagnoses[0] ?? null };
   }
-  if (agent_needs_sign_in(card) && backendCanBeSignedIn(card)) return { state: "sign_in", problem: null };
+  if (machineNeedsSignIn(card) && backendCanBeSignedIn(card)) return { state: "sign_in", problem: null };
   // Some agents do not say whether they are signed in. Without a sign-in they list no models.
-  if (backendCanBeSignedIn(card) && card.available_models.length === 0 && card.identity?.status !== "authenticated")
+  if (backendCanBeSignedIn(card) && card.available_models.length === 0 && card.readiness.login.state !== "signed_in")
     return { state: "sign_in", problem: card.diagnoses[0] ?? null };
   return { state: "cannot_answer", problem: card.diagnoses[0] ?? card.identity?.detail ?? null };
 }

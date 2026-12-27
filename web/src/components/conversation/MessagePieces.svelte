@@ -1,147 +1,137 @@
 <script lang="ts">
-  import { getContext, type Snippet } from 'svelte';
-  import { conversationTextPresentations, TextPresentationRegistry } from '../../lib/conversation/view/textPresentation';
+  import { getContext, type Snippet } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
+  import { messageMedia, readLinkedMedia, type MessageMedia as LinkedMediaOfMessage } from "../../lib/chatMediaPreview";
+  import { messageArrival, PART_LANDING_STEP_MS, type MessageArrival } from "../../lib/conversation/messageArrival";
+  import { keepUnchangedParts, messageParts, type DrawnPiece, type MessagePart, type WordsPart } from "../../lib/conversation/messageParts";
+  import type { LinkedMedia } from "../../lib/conversation/view/contracts";
+  import { conversationTextPresentations, TextPresentationRegistry } from "../../lib/conversation/view/textPresentation";
+  import { pictureOfLink } from "../../lib/pictureText";
   import MarkdownBlock from "../MarkdownBlock.svelte";
-  import VisibleMessageImage from "./VisibleMessageImage.svelte";
-  import ConversationFileCard from "./ConversationFileCard.svelte";
-  import LocalMediaTile from "./LocalMediaTile.svelte";
-  import type { LocalMediaPiece } from "../../lib/conversation/localSentMedia";
-  import { mediaSizeOf } from "../../lib/mediaFrame";
-  import { base64DecodedByteCount } from "../../lib/encoding";
-  import {
-    conversationFileHref,
-    type MessagePiece,
-    type SentMessagePiece
-  } from "../../lib/conversation/wire";
+  import { messagePages, type MessagePages, type MessagePagesOf } from "../../lib/chatPages/chatPage";
+  import ChatPage from "./ChatPage.svelte";
+  import ChatPageComing from "./ChatPageComing.svelte";
+  import MessageCard from "./MessageCard.svelte";
+  import PictureStrip from "../PictureStrip.svelte";
 
-  let {
-    content,
-    conversationId,
-    presentationRowKey = null,
-    bubble = false,
-    failed = false,
-    footer,
-    backdrops
-  }: {
+  let { content, conversationId, presentationRowKey = null, bubble = false, growing = false, footer, backdrops, pages: givenPages }: {
+    /** The live pages of a message that no conversation row holds. */
+    pages?: MessagePages;
     presentationRowKey?: string | null;
+    /** The User's own message: its words have the User's bubble, and its attachments stand above them. */
     bubble?: boolean;
-    failed?: boolean;
+    /** The text is still arriving. */
+    growing?: boolean;
     footer?: Snippet;
-    content: readonly Piece[];
+    content: readonly DrawnPiece[];
     backdrops?: ReadonlyMap<number, string>;
     /** Which conversation's files these pieces name. A file is fetched under the
      *  conversation that kept it, so a piece can never reach another one's. */
     conversationId: string;
   } = $props();
-  type Piece = MessagePiece | SentMessagePiece | LocalMediaPiece;
-  const isMediaFile = (piece: Piece) =>
-    piece.piece === "image" || piece.piece === "local_media" || (piece.piece === "file" && /^(image|video)\//.test(piece.media_type));
-  let runs = $derived.by(() => {
-    const result: { at: number; pieces: { piece: Piece; at: number }[] }[] = [];
-    content.forEach((piece, at) => {
-      const last = result[result.length - 1];
-      if (last && isMediaFile(piece) && isMediaFile(last.pieces[0].piece)) last.pieces.push({ piece, at });
-      else if (last && bubble && piece.piece === "text" && last.pieces[0].piece.piece === "text") last.pieces.push({ piece, at });
-      else result.push({ at, pieces: [{ piece, at }] });
+
+  const linkedMedia = getContext<LinkedMediaOfMessage | undefined>(messageMedia);
+  /** Outside a conversation nothing says what a linked file is, so this component asks the server. */
+  function askForLinks(): (path: string) => LinkedMedia[string] | undefined {
+    const found = new SvelteMap<string, LinkedMedia[string]>();
+    const asked = new Set<string>();
+    const unread: string[] = [];
+    const reads = new AbortController();
+    $effect(() => {
+      parts;
+      for (const path of unread.splice(0)) {
+        void readLinkedMedia(path, reads.signal).catch(() => null).then(file => { if (!reads.signal.aborted) found.set(path, file); });
+      }
     });
-    if (!bubble) return result;
-    const isWords = (run: (typeof result)[number]) => run.pieces[0].piece.piece === "text";
-    return [...result.filter(run => !isWords(run)), ...result.filter(isWords)];
-  });
-  const isWordsRun = (run: (typeof runs)[number]) => run.pieces[0].piece.piece === "text";
-  /** v8 (6): a bubble with attachments holds them above its words. */
-  let attachedRuns = $derived(bubble ? runs.filter(run => !isWordsRun(run)) : []);
-  let wordRuns = $derived(bubble ? runs.filter(isWordsRun) : []);
-  let lastWordsAt = $derived(wordRuns.at(-1)?.at ?? null);
-  let oneImage = $derived(attachedRuns.length === 1 && attachedRuns[0].pieces.length === 1 && isOneImage(attachedRuns[0].pieces[0].piece));
-  function isOneImage(piece: Piece): boolean {
-    return piece.piece === "image" || (piece.piece === "local_media" && piece.kind === "image");
+    $effect(() => () => reads.abort());
+    return path => {
+      if (!asked.has(path)) { asked.add(path); unread.push(path); }
+      return found.get(path);
+    };
   }
+  const linkedFile = linkedMedia ? (path: string) => linkedMedia()?.[path] ?? null : askForLinks();
+  const rowPages = getContext<MessagePagesOf | undefined>(messagePages);
+  const pages = $derived(bubble || growing ? null : givenPages ?? rowPages?.() ?? null);
+  const kept = $derived(growing ? [] : pages?.places);
+  let drawn: MessagePart[] = [];
+  const parts = $derived.by(() => drawn = keepUnchangedParts(drawn,
+    messageParts(content, { conversationId, links: linkedFile, attachmentsFirst: bubble, growing, pages: kept && { kept } })));
+
+  const lastWords = $derived(parts.findLast(part => part.part === "words"));
+  const pictures = $derived(parts.find(part => part.part === "media")?.items ?? []);
+  let strip = $state<PictureStrip>();
+  function press(event: MouseEvent): void {
+    const index = pictureOfLink(event, pictures);
+    if (index < 0 || pictures[index]!.sending) return;
+    event.preventDefault();
+    event.stopPropagation();
+    strip?.open(index, (event.target as Element).closest("a"));
+  }
+
   const presentations = getContext<TextPresentationRegistry | undefined>(conversationTextPresentations);
+  const arrival = getContext<MessageArrival | undefined>(messageArrival);
+  // Read once: a message lands when it is first drawn, and never again.
+  // svelte-ignore state_referenced_locally
+  const lands = presentationRowKey !== null && (arrival?.take(presentationRowKey) ?? false);
 </script>
 
-{#snippet drawn(piece: Piece, at: number)}
-  {#if piece.piece === "text"}
-    <MarkdownBlock text={piece.text} registerPresentation={presentationRowKey !== null && presentations ? (host, presentation) => presentations.register(presentationRowKey!, at, host, presentation) : undefined} />
-  {:else if piece.piece === "image"}
-    <VisibleMessageImage
-      outgoing={"data" in piece}
-      src={() => "data" in piece
-        ? `data:${piece.media_type};base64,${piece.data}`
-        : conversationFileHref(conversationId, piece.stored_file_id)}
-      alt={piece.file_name ?? "an image in this message"}
-      size={"data" in piece ? null : mediaSizeOf(piece)}
-      backdrop={backdrops?.get(at)}
-    />
-  {:else if piece.piece === "local_media"}
-    <LocalMediaTile media={piece} />
-  {:else if piece.piece === "attachment_upload"}
-    <span class="message-attachment-reference" data-message-upload-reference>Attached file</span>
-  {:else if piece.piece === "file"}
-    <ConversationFileCard
-      href={"data" in piece
-        ? `data:${piece.media_type};base64,${piece.data}`
-        : conversationFileHref(conversationId, piece.stored_file_id)}
-      fileName={piece.file_name}
-      mediaType={piece.media_type}
-      byteCount={"data" in piece ? base64DecodedByteCount(piece.data) : piece.byte_count}
-      mediaSize={"data" in piece ? null : mediaSizeOf(piece)}
-      backdrop={backdrops?.get(at)}
-    />
+{#snippet words(part: WordsPart)}
+  {#each part.texts as { at, text } (at)}
+    <MarkdownBlock {text} message registerPresentation={presentationRowKey !== null && presentations ? (host, presentation) => presentations.register(presentationRowKey!, at, host, presentation) : undefined} />
+  {/each}
+{/snippet}
+
+{#snippet media()}
+  {#if pictures.length}
+    <div class="message-part message-pictures" data-message-part="media" style:--part-delay={lands ? `${(parts.length - 1) * PART_LANDING_STEP_MS}ms` : undefined}>
+      <PictureStrip bind:this={strip} items={pictures} {backdrops} />
+    </div>
   {/if}
 {/snippet}
 
-{#snippet attachment(run: (typeof runs)[number])}
-  {#if run.pieces.length > 1}
-    <div class="file-preview-grid">
-      {#each run.pieces as entry (entry.at)}{@render drawn(entry.piece, entry.at)}{/each}
-    </div>
-  {:else}
-    {@render drawn(run.pieces[0].piece, run.at)}
-  {/if}
-{/snippet}
-
-{#if bubble && attachedRuns.length > 0}
-  <!-- v8 (6): attachments belong to their message: inside the bubble, above its words, 8px
-       apart; the bubble is 8px around them and 12 16 around the words. -->
-  <div class="c2-bubble c2-bubble--attached" class:is-failed={failed} class:c2-bubble--one-image={oneImage} data-conversation-bubble data-conversation-bubble-attached>
-    <div class="c2-bubble-attachments">
-      {#each attachedRuns as run (run.at)}{@render attachment(run)}{/each}
-    </div>
-    {#each wordRuns as run (run.at)}
-      <div class="c2-bubble-words">
-        {#each run.pieces as entry (entry.at)}{@render drawn(entry.piece, entry.at)}{/each}
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="message-parts" onclickcapture={press} class:is-own={bubble} class:lands data-message-parts>
+  {#if bubble}{@render media()}{/if}
+  <!-- The strip stands outside the list, so words that arrive do not draw its pictures again. -->
+  {#each parts.filter(part => part.part !== "media") as part, index (index)}
+    {#if part.part !== "unfinished"}
+      <div class="message-part" style:--part-delay={lands ? `${index * PART_LANDING_STEP_MS}ms` : undefined}
+        class:message-words={part.part === "words"} class:c2-bubble={bubble && part.part === "words"} data-message-part={part.part}
+        data-conversation-bubble={bubble && part.part === "words" ? "" : undefined}>
+        {#if part.part === "words"}{@render words(part)}{#if footer && part === lastWords}{@render footer()}{/if}
+        {:else if part.part === "page" && growing && part.page.html === undefined}<ChatPageComing name={part.page.name} isTall />
+        {:else if part.part === "page"}<ChatPage page={part.page} {conversationId} message={pages} />
+        {:else if part.part === "coming"}<ChatPageComing />
+        {:else if part.part === "card"}<MessageCard card={part.card} />
+        {:else}<span data-message-upload-reference>Attached file</span>{/if}
       </div>
-    {/each}
-    {#if footer}<div class="c2-bubble-words">{@render footer()}</div>{/if}
-  </div>
-{:else}
-{#each runs as run (run.at)}
-  {#if bubble && run.pieces[0].piece.piece === "text"}
-    <div class="c2-bubble" class:is-failed={failed} data-conversation-bubble>
-      {#each run.pieces as entry (entry.at)}{@render drawn(entry.piece, entry.at)}{/each}
-      {#if footer && run.at === lastWordsAt}{@render footer()}{/if}
-    </div>
-  {:else if run.pieces.length > 1}
-    <div class="file-preview-grid">
-      {#each run.pieces as entry (entry.at)}{@render drawn(entry.piece, entry.at)}{/each}
-    </div>
-  {:else}
-    {@render drawn(run.pieces[0].piece, run.at)}
+    {/if}
+  {/each}
+  {#if !bubble}{@render media()}{/if}
+  {#if footer && !lastWords}
+    <div class="message-part message-words c2-bubble" data-conversation-bubble>{@render footer()}</div>
   {/if}
-{/each}
-{#if bubble && footer && runs.length === 0}
-  <div class="c2-bubble" class:is-failed={failed} data-conversation-bubble>{@render footer()}</div>
-{/if}
-{/if}
+</div>
 
 <style>
-  .c2-bubble {
+  .message-parts {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--msg-part-gap);
+    width: 100%;
     min-width: 0;
-    max-width: 100%;
+  }
+  .message-parts.is-own { align-items: flex-end; }
+  .message-part { min-width: 0; max-width: 100%; }
+  .message-part:not(.message-words) { display: flex; width: 100%; }
+  .is-own > .message-part:not(.message-words) { justify-content: flex-end; }
+  .is-own :global(.picture-track > :first-child) { margin-left: auto; }
+  .message-words:not(.c2-bubble) { width: 100%; }
+  .c2-bubble {
     background: var(--cv-bubble);
     color: var(--cv-t2);
-    border-radius: 18px;
+    border-radius: var(--msg-radius);
     padding: 12px 16px;
     font-family: var(--cv-font);
     font-size: var(--cv-type-prose);
@@ -149,18 +139,9 @@
     overflow-wrap: anywhere;
   }
   .c2-bubble :global(.markdown) { color: inherit; }
-  .c2-bubble.is-failed { outline: 1px solid color-mix(in srgb, var(--cv-failure-ink) 55%, transparent); outline-offset: -1px; }
-  .c2-bubble--attached { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
-  .c2-bubble-attachments { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
-  .c2-bubble-words { padding: 4px 8px; min-width: 0; }
-  .c2-bubble.c2-bubble--attached :global(.c2-piece-image-slot) { display: flex; justify-content: flex-start; max-width: 100%; margin: 0; }
-  .c2-bubble.c2-bubble--attached :global(.file-preview-media) { border-radius: 10px; }
-  .c2-bubble.c2-bubble--attached :global(.conversation-file-card) { margin: 0; border-radius: 10px; }
-  .c2-bubble-attachments > :global(.conversation-file-card) { align-self: stretch; width: auto; max-width: none; }
-  .c2-bubble--one-image { min-width: 240px; }
-  .c2-bubble--one-image > .c2-bubble-words { width: 0; min-width: 100%; }
-  /* In browsers a percentage max-width counts as no cap when the box sizes to its content, so the
-   * picture cap is in pixels. */
-  .c2-bubble--one-image :global(.file-preview-media),
-  .c2-bubble--one-image :global(.file-preview-media > :is(.file-preview-image, .file-preview-video-poster)) { max-width: 320px; }
+  .lands > .message-part { animation: message-part-lands var(--timing-move-duration) var(--timing-ease) var(--part-delay) backwards; }
+  /* In Focus the whole message already slides in (focusMotion.ts), with its first part. */
+  :global([data-conversation-lens="focus"]) .lands > .message-part:first-child { animation: none; }
+  @keyframes message-part-lands { from { opacity: 0; transform: translateY(8px); } }
+  @media (prefers-reduced-motion: reduce) { .lands > .message-part { animation: none; } }
 </style>

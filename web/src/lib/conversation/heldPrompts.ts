@@ -4,5 +4,5 @@ export const MACHINE_WAITING_REASON = Symbol("conversation-machine-waiting-reaso
 export type MachineWaitingReason = () => string | null;
 
 export function queuedMessageLabel(content: readonly MessagePart[]): string {
-  return content.map(partName).filter(Boolean).join(" · ");
+  return content.map(partName).filter(Boolean).join(", ");
 }
