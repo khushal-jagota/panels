@@ -1,3 +1,4 @@
+import { ONCE_ATTEMPTS } from '../configuration.ts';
 import type { Timing } from '../../schedules/contracts.ts';
 import type { ServiceReads, WatchReads } from '../contracts.ts';
 
@@ -21,7 +22,7 @@ export function service_reads(
         count *
         (timing
           ? 'once' in timing.repeat
-            ? 12
+            ? ONCE_ATTEMPTS
             : Math.min(60, timing.times.length)
           : Math.ceil(3600 / every_seconds));
       if (!seen.has(service)) total.scripts++;

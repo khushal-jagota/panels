@@ -42,23 +42,30 @@ extension SavedSchedule {
     var failed: Bool { result == "failed" }
 
     var line: String {
-        let place = timing.zone.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? timing.zone
-        return [kind == "wake" ? "Manager wake" : "Worker", timing.cadence, place].joined(separator: ", ")
-    }
-    var next: String { paused == true ? "Off" : nextAt.map { "Next on " + Self.when($0, zone: timing.zone, day: "EEE, MMM d") } ?? "No further runs" }
-    var last: String? {
-        lastAt.map { [Self.when($0, zone: timing.zone, day: "MMM d"), outcome].filter { !$0.isEmpty }.joined(separator: ". ") }
-    }
-
-    private var outcome: String {
         switch result {
-        case "created": "Worker created"
-        case "sent": "Note sent"
-        case "skipped": "Skipped. " + (reason ?? "")
-        case "failed": "Failed. " + (reason ?? "")
-        default: ""
+        case "created": timing.line + ". Worker created"
+        case "sent": timing.line + ". Note sent"
+        case "skipped": timing.line + ". Skipped"
+        case "failed": timing.line
+        default: timing.line + ". No runs yet"
         }
     }
+
+    var details: String {
+        let next = paused == true ? "Off" : nextAt.map { "Next on " + Self.when($0, zone: timing.zone, day: "EEE, MMM d") } ?? "No further runs"
+        let last = lastAt.map { "Last run on " + Self.when($0, zone: timing.zone, day: "MMM d") + "." }
+        return [next + ".", last, reason].compactMap { $0 }.joined(separator: " ")
+    }
+
+    var change: ScheduleChange? {
+        guard let id, paused == true || nextAt != nil else { return nil }
+        return ScheduleChange(kind: kind, id: id, times: timing.times, once: timing.once)
+    }
+
+    static func place(_ zone: String) -> String {
+        zone.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? zone
+    }
+
     static func when(_ at: Double, zone: String, day: String) -> String {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
@@ -72,6 +79,12 @@ extension SavedSchedule {
 }
 
 extension SavedSchedule.Timing {
+    var once: String? {
+        if case .once(let date) = self.repeat { return date }
+        return nil
+    }
+    var line: String { cadence + ", " + SavedSchedule.place(zone) }
+
     var cadence: String {
         let days: String
         switch self.repeat {
@@ -96,11 +109,12 @@ struct ChartSchedule: Decodable, Sendable, Identifiable {
     let ticketTitle: String?
 
     var line: String {
-        [ticketTitle, "Daily at " + localTime + ", " + zone, on ? nil : "Off"].compactMap { $0 }.joined(separator: " · ")
+        let timing = "Daily at " + localTime + ", " + SavedSchedule.place(zone)
+        return failed ? timing : timing + ". " + (result ?? "No reading yet")
     }
-    var last: String {
-        guard let lastAt else { return "No reading yet" }
-        return [SavedSchedule.when(lastAt, zone: zone, day: "MMM d"), result, "0¢"].compactMap { $0 }.joined(separator: " · ")
+    var details: String {
+        let last = lastAt.map { "Last update on " + SavedSchedule.when($0, zone: zone, day: "MMM d") }
+        return [ticketTitle, last].compactMap { $0 }.joined(separator: ". ")
     }
 }
 
@@ -143,22 +157,21 @@ struct WatchScript: Decodable, Sendable, Identifiable {
         let models: [String]
         let costUsd: Double?
         var account: String?
+        var price: String? {
+            guard let costUsd, costUsd > 0 else { return nil }
+            let cents = costUsd * 100
+            if cents < 0.001 { return "<0.001¢" }
+            return "~" + cents.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(0...3))) + "¢"
+        }
         var line: String {
-            guard calls > 0 else { return "No model call · 0¢" }
-            let price = costUsd.map { cost in
-                let cents = cost * 100
-                if cents > 0 && cents < 0.001 { return "<0.001¢" }
-                return "~" + cents.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(0...3))) + "¢"
-            } ?? "Price unknown"
-            return [calls == 1 ? "1 call" : "\(calls) calls", models.joined(separator: ", "), account ?? "Home account", price]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
+            guard calls > 0 else { return "No model call." }
+            return ([calls == 1 ? "1 call" : "\(calls) calls"] + models + [account ?? "Home account"]).joined(separator: ", ") + (costUsd == nil ? ". Price unknown." : ".")
         }
     }
     let lastAt: Double?
     let completedAt: Double?
     let timing: SavedSchedule.Timing?
     let usage: Usage?
-    var usageLine: String? { usage?.line ?? (lastAt == nil ? nil : "Price unknown") }
     let everySeconds: Int
     let services: [String]
     let on: Bool
@@ -173,7 +186,28 @@ struct WatchScript: Decodable, Sendable, Identifiable {
 
 /// The words of `server/watches/logic/display.ts`, in the time zone of this iPhone.
 extension WatchScript {
+    var change: ScheduleChange? {
+        guard completedAt == nil else { return nil }
+        return ScheduleChange(kind: "script", id: id, times: timing?.times, once: timing?.once,
+                              everyMinutes: timing == nil ? everySeconds / 60 : nil)
+    }
+
     func line(now: Date = .now, zone: TimeZone = .current) -> String {
+        var parts = [(timing?.line ?? Self.capitalized(cadence)) + "."]
+        if completedAt != nil { parts.append("Done.") }
+        if broken == nil {
+            if on, let waitsUntil, waitsUntil > now.timeIntervalSince1970 {
+                parts.append("Waiting until " + Self.moment(waitsUntil, now: now, zone: zone) + ".")
+            } else if lastGoodAt == nil { parts.append("No checks yet.") }
+            else if newsAt != lastGoodAt { parts.append("Nothing new.") }
+            else if news == "ticket" { parts.append("Started a Worker.") }
+            else { parts.append((news == "held" ? "Told " : "Woke ") + agent + ".") }
+        }
+        if let price = usage?.price { parts.append(price) }
+        return parts.joined(separator: " ")
+    }
+
+    func details(now: Date = .now, zone: TimeZone = .current) -> String {
         func moment(_ at: Double) -> String { Self.moment(at, now: now, zone: zone) }
         let first = (services + [cadence]).joined(separator: ", ")
         var parts: [String] = []
@@ -200,9 +234,12 @@ extension WatchScript {
             default: parts.append("Woke \(agent) \(at).")
             }
         }
+        if let problem = problem(now: now, zone: zone) { parts.append(problem) }
+        if let usage { parts.append(usage.line) }
         return parts.joined(separator: " ")
     }
-    func problem(now: Date = .now, zone: TimeZone = .current) -> String? {
+
+    private func problem(now: Date = .now, zone: TimeZone = .current) -> String? {
         guard let broken else { return nil }
         let fault = "Broken since \(Self.moment(broken.since, now: now, zone: zone)). \(broken.reason)"
         guard let toldAt = broken.toldAt else { return fault }
@@ -269,8 +306,9 @@ struct ScheduleChange: Encodable, Sendable {
     var revision: Int?
     var on: Bool?
     var times: [String]?
+    var once: String?
     var everyMinutes: Int?
-    enum CodingKeys: String, CodingKey { case kind, id, revision, on, times, everyMinutes = "every_minutes" }
+    enum CodingKeys: String, CodingKey { case kind, id, revision, on, times, once, everyMinutes = "every_minutes" }
 
     var rowID: String { kind + ":" + id }
 }
@@ -284,12 +322,22 @@ extension APIClient {
         try Self.validate(response, data: data)
     }
 
+    func scheduleWrite(_ change: ScheduleChange) throws -> (url: URL, body: Data) {
+        // Older homes already accept the script switch.
+        if change.kind == "script", let on = change.on {
+            let path = try url("/api/watches").appending(component: change.id).appending(component: "switch")
+            return (path, try JSONEncoder().encode(["on": on]))
+        }
+        return (try url("/api/schedules/edit/control"), try JSONEncoder().encode(change))
+    }
+
     func changeSchedule(_ change: ScheduleChange) async throws {
-        var request = try self.request(try url("/api/schedules/edit/control"))
+        let write = try scheduleWrite(change)
+        var request = try self.request(write.url)
         request.httpMethod = "POST"
         request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(change)
+        request.httpBody = write.body
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
     }

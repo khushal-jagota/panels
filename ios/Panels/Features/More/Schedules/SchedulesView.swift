@@ -19,8 +19,8 @@ struct SchedulesView: View {
                         ForEach(group.schedules, id: \.rowID, content: row)
                         ForEach(group.charts) { chart in
                             ScheduleRow(title: chart.name, tag: "Chart",
-                                        description: chart.failed ? chart.line : chart.line + "\n" + chart.last,
-                                        problem: chart.failed ? chart.last : nil, on: chart.on,
+                                        description: chart.line, details: chart.details,
+                                        problem: chart.failed ? chart.result : nil, on: chart.on,
                                         change: ScheduleChange(kind: "chart", id: chart.id, revision: chart.revision, times: [chart.localTime]),
                                         zone: chart.zone, editor: editor)
                         }
@@ -55,13 +55,9 @@ struct SchedulesView: View {
     }
 
     private func row(_ schedule: SavedSchedule) -> some View {
-        let last = schedule.last.map { $0 + " · 0¢" }
-        let done = schedule.paused != true && schedule.nextAt == nil
-        let change = schedule.id.map { ScheduleChange(kind: schedule.kind, id: $0, times: schedule.timing.times) }
-        return ScheduleRow(title: schedule.name,
-                           description: [schedule.line, schedule.next, schedule.failed ? nil : last].compactMap { $0 }.joined(separator: "\n"),
-                           problem: schedule.failed ? last : nil, on: schedule.paused != true, change: done ? nil : change,
-                           zone: schedule.timing.zone, editor: editor)
+        ScheduleRow(title: schedule.name, tag: schedule.kind == "wake" ? "Reminder" : "Worker",
+                    description: schedule.line, details: schedule.details, problem: schedule.failed ? "Failed" : nil,
+                    on: schedule.paused != true, change: schedule.change, zone: schedule.timing.zone, editor: editor)
     }
 }
 
@@ -69,6 +65,7 @@ private struct ScheduleRow: View {
     let title: String
     var tag: String?
     let description: String
+    let details: String
     let problem: String?
     let on: Bool
     let change: ScheduleChange?
@@ -77,6 +74,8 @@ private struct ScheduleRow: View {
     var askDelete: (() -> Void)?
 
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var expanded = false
     @State private var draft: ScheduleChange?
     @State private var minutes = ""
 
@@ -90,24 +89,6 @@ private struct ScheduleRow: View {
                                   isSaving: editor.isSaving || draft != nil, identifier: identifier) { next in
                     save(ScheduleChange(kind: change.kind, id: change.id, revision: change.revision, on: next))
                 } retry: { await editor.retry(using: store.client, resources: store.resources) }
-                if let draft {
-                    timing(draft)
-                } else {
-                    HStack(spacing: PanelsTheme.Space.lg) {
-                        Button("Edit") {
-                            editor.resetError()
-                            minutes = change.everyMinutes.map { String($0) } ?? ""
-                            draft = change
-                        }
-                        .accessibilityLabel("Edit " + title)
-                        .accessibilityIdentifier(identifier + ".edit")
-                        if let askDelete {
-                            Button("Delete…", action: askDelete)
-                                .foregroundStyle(PanelsTheme.error)
-                                .accessibilityIdentifier(identifier + ".delete")
-                        }
-                    }.buttonStyle(.borderless).disabled(editor.isSaving)
-                }
             } else {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     SettingsRowTitle(title: title, tag: tag)
@@ -116,19 +97,62 @@ private struct ScheduleRow: View {
                 }
                 .accessibilityElement(children: .combine)
                 .systemCopyText([title, description, problem].compactMap { $0 }.joined(separator: "\n"))
-                if let askDelete {
-                    Button("Delete…", action: askDelete).buttonStyle(.borderless).foregroundStyle(PanelsTheme.error)
+            }
+            if let draft {
+                timing(draft)
+            } else {
+                if change?.once != nil && !on {
+                    Text(change?.kind == "script" ? "If the time has passed, set a new date before turning this on." : "If the time has passed, turning this on skips the run. Edit to set a new date.")
+                        .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
                 }
+                actions
+            }
+            if expanded {
+                Text(details).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                    .systemCopyText(details)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var actions: some View {
+        let buttons = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.md))
+            : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.lg))
+        return buttons {
+            if !details.isEmpty {
+                Button(expanded ? "Hide" : "Details") { expanded.toggle() }
+                    .accessibilityLabel((expanded ? "Hide details for " : "Details for ") + title)
+            }
+            if let change {
+                let identifier = change.kind == "script" ? "watch-script-" + change.id : change.rowID
+                Button("Edit") {
+                    editor.resetError()
+                    minutes = change.everyMinutes.map { String($0) } ?? ""
+                    draft = change
+                }
+                .accessibilityLabel("Edit " + title)
+                .accessibilityIdentifier(identifier + ".edit")
+                if let askDelete {
+                    Button("Delete…", action: askDelete)
+                        .foregroundStyle(PanelsTheme.error)
+                        .accessibilityIdentifier(identifier + ".delete")
+                }
+            } else if let askDelete {
+                Button("Delete…", action: askDelete).foregroundStyle(PanelsTheme.error)
+            }
+        }.buttonStyle(.borderless).disabled(editor.isSaving)
+    }
+
     @ViewBuilder private func timing(_ value: ScheduleChange) -> some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+            if let once = value.once {
+                DatePicker("Date", selection: picker(once), displayedComponents: .date)
+                    .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
+            }
             if let times = value.times {
                 ForEach(times.indices, id: \.self) { index in
-                    DatePicker(zone ?? "Local time", selection: time(at: index, value: times[index]), displayedComponents: .hourAndMinute)
+                    DatePicker(zone ?? "Local time", selection: picker(times[index], timeIndex: index), displayedComponents: .hourAndMinute)
                         .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
                 }
             } else {
@@ -150,13 +174,15 @@ private struct ScheduleRow: View {
     }
 
     // Use a fixed clock for the picker so travel and daylight saving cannot shift a stored time.
-    private func time(at index: Int, value: String) -> Binding<Date> {
+    private func picker(_ value: String, timeIndex: Int? = nil) -> Binding<Date> {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.timeZone = TimeZone(secondsFromGMT: 0)
-        format.dateFormat = "HH:mm"
-        return Binding(get: { format.date(from: value) ?? Date(timeIntervalSince1970: 0) },
-                       set: { draft?.times?[index] = format.string(from: $0) })
+        format.dateFormat = timeIndex == nil ? "yyyy-MM-dd" : "HH:mm"
+        return Binding(get: { format.date(from: value) ?? Date(timeIntervalSince1970: 0) }, set: {
+            if let timeIndex { draft?.times?[timeIndex] = format.string(from: $0) }
+            else { draft?.once = format.string(from: $0) }
+        })
     }
 
     private func save(_ change: ScheduleChange) {
@@ -182,10 +208,8 @@ private struct ScriptRow: View {
     var body: some View {
         if asking && !script.on { confirmation }
         else {
-            let change = ScheduleChange(kind: "script", id: script.id, times: script.timing?.times,
-                                        everyMinutes: script.timing == nil ? script.everySeconds / 60 : nil)
-            ScheduleRow(title: script.name, tag: "Script", description: [script.line(), script.usageLine].compactMap { $0 }.joined(separator: "\n"),
-                        problem: script.problem(), on: script.on, change: script.completedAt == nil ? change : nil,
+            ScheduleRow(title: script.name, tag: "Script", description: script.line(), details: script.details(),
+                        problem: script.broken == nil ? nil : "Broken", on: script.on, change: script.change,
                         zone: script.timing?.zone, editor: editor, askDelete: script.on ? nil : { asking = true })
         }
     }

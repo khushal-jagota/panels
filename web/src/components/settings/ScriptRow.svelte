@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { WatchSummary } from "../../../../server/watches/contracts";
-  import { describe, describe_fault, describe_usage } from "../../../../server/watches/logic/display";
+  import { describe, describe_fault } from "../../../../server/watches/logic/display";
+  import { scriptSummary, scriptUsage } from "../../lib/settings/automation";
   import { errorMessage } from "../../lib/ui";
   import { mutateJsonAndWaitForScreen } from "../../lib/mutate";
   import Button from "../Button.svelte";
@@ -36,9 +37,11 @@
   {#snippet ask()}<Button variant="ghost" class="script-delete" onclick={() => { asking = true; }}>Delete…</Button>{/snippet}
   <ScheduleRow kind="script" id={script.id} label={script.name} tag="Script" on={script.on}
     done={script.completed_at != null} extra={script.on ? undefined : ask}
+    once={script.timing && "once" in script.timing.repeat ? script.timing.repeat.once : undefined}
     times={script.timing?.times} zone={script.timing?.zone} minutes={script.every_seconds / 60}
-    description={[script.ticket && script.ticket.title + ".", describe(script, now, zone), describe_usage(script)].filter(Boolean).join(" ")}
-    problem={describe_fault(script, now, zone)} />
+    description={scriptSummary(script, now, zone)}
+    details={[script.ticket && script.ticket.title + ".", describe(script, now, zone), describe_fault(script, now, zone), scriptUsage(script.usage)].filter(Boolean).join(" ")}
+    problem={script.broken ? "Broken" : null} />
 {/if}
 
 <style>

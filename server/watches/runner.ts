@@ -34,7 +34,7 @@ export class WatchRunner implements SlotParticipant {
   constructor(context: OwnedAreaContext) {
     this.context = context;
     this.looks = new Looks({
-      database: context.database,
+      services: context,
       runner: new ScriptRunner(),
       connections: context.connections,
       small_agent: context.small_agent,

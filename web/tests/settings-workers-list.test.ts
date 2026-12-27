@@ -2,6 +2,7 @@ import { render } from "svelte/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { WorkerTypeManifest, WorkerTypesResponse } from "../src/lib/lifecycle";
 import type { WorkersResponse } from "../src/lib/types";
+import { scriptUsage } from "../src/lib/settings/automation";
 import ScheduleSettings from "../src/components/settings/ScheduleSettings.svelte";
 import WorkerSettings from "../src/components/settings/WorkerSettings.svelte";
 
@@ -87,8 +88,9 @@ it("shows schedule results, the empty list and a read error with retry", () => {
   }] }]);
   expect(rows).toContain("Garden");
   expect(rows).toContain("Water beds");
-  expect(rows).toContain("Next: ");
-  expect(rows).toContain("Failed. Machine unavailable.");
+  expect(rows).toContain("Daily at 08:00, UTC");
+  expect(rows).toContain("Failed");
+  expect(rows).toContain('aria-label="Details for Water beds"');
   const manager = { manager_id: "garden", manager: "Garden" };
   const timing = { zone: "Europe/London", times: ["08:00", "18:00"], repeat: { daily: true } };
   const script = {
@@ -96,26 +98,36 @@ it("shows schedule results, the empty list and a read error with retry", () => {
     last_at: 10, last_good_at: 10, news: "woke", news_at: 10, broken: null, waits_until: null
   };
   const combined = page([{ ...manager,
-    schedules: [{ id: "n", kind: "wake", name: "Water beds", paused: true, timing, last_at: 0, result: "sent", next_at: null }],
+    schedules: [
+      { id: "n", kind: "wake", name: "Water beds", paused: true, timing, last_at: 0, result: "sent", next_at: null },
+      { id: "w", kind: "ticket", name: "Count seeds", paused: false, timing, last_at: 10, result: "created", next_at: 30 },
+      { id: "p", kind: "wake", name: "Plant roses", paused: true, timing: { zone: "UTC", times: ["10:00"], repeat: { once: "2020-05-01" } }, last_at: null, next_at: null }
+    ],
     charts: [{ id: "c", name: "Water beds", zone: "UTC", local_time: "07:00", revision: 3, on: true, last_at: 10, result: "No reading", failed: true }]
   }], null, [{ ...manager, scripts: [
     { ...script, id: "s", usage: { calls: 1, models: ["Haiku"], account: "Home Sample account", cost_usd: 0.001 } },
     { ...script, id: "done", name: "Finished", completed_at: 10, usage: { calls: 0, models: [], cost_usd: null } },
-    { ...script, id: "failed", timing, broken: { since: 10, reason: "Timed out.", told_at: null }, usage: { calls: 1, models: ["Haiku"], account: "Home Sample account", cost_usd: null } }
+    { ...script, id: "failed", timing: { zone: "UTC", times: ["11:00"], repeat: { once: "2020-05-01" } }, broken: { since: 10, reason: "Timed out.", told_at: null }, usage: { calls: 1, models: ["Haiku"], account: "Home Sample account", cost_usd: null } }
   ] }]);
-  for (const id of ["script:s", "wake:n", "chart:c"]) expect(combined).toContain(`data-settings-row="${id}"`);
-  expect(combined).toContain("Note sent · 0¢");
+  for (const id of ["script:s", "wake:n", "ticket:w", "chart:c"]) expect(combined).toContain(`data-settings-row="${id}"`);
+  expect(combined).toContain("Note sent");
+  expect(combined).toContain("Worker created");
+  expect(combined).toContain("2020-05-01 at 10:00, UTC");
+  expect(combined).toContain('aria-label="Edit Plant roses"');
+  expect(combined).toContain("turning this on skips the run");
   expect(combined).toContain("Daily at 07:00, UTC");
   expect(combined).toContain("No reading");
   expect(combined).toContain("Woke the Manager");
-  expect(combined).toContain("1 call · Haiku · Home Sample account · ~0.1¢");
-  expect(combined).toContain("Timed out.");
-  expect(combined).toContain("Daily at 08:00 and 18:00, Europe/London");
-  expect(combined).toContain("Price unknown");
-  expect(combined).toContain("No model call · 0¢");
+  expect(combined).toContain("~0.1¢");
+  expect(combined).toContain("Broken");
+  expect(combined).toContain("set a new date before turning this on");
+  expect(combined).toContain("Daily at 08:00 and 18:00, London");
+  expect(combined).not.toMatch(/·|0¢|Price unknown|model call|1 call|Haiku|Home Sample account/);
+  expect(scriptUsage({ calls: 1, models: ["Haiku"], account: "Home Sample account", cost_usd: 0.001 })).toBe("1 call, Haiku, Home Sample account.");
+  expect(scriptUsage({ calls: 0, models: [], cost_usd: 0 })).toBe("No model call.");
   expect(combined).toContain("Done.");
   expect(combined).not.toContain('aria-label="Edit Finished"');
-  expect(combined.match(/role="switch"/g)).toHaveLength(4);
+  expect(combined.match(/role="switch"/g)).toHaveLength(6);
   expect(page([])).toContain("No schedules are set up.");
   const failed = page(undefined, new Error("Cannot read schedules"));
   expect(failed).toContain("Cannot read schedules");

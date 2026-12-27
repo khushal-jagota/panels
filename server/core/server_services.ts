@@ -507,6 +507,7 @@ export class ServerServices {
   create_background(context: TestCompositionContext, environments: EnvironmentRuntime | undefined) {
     const { options } = this;
     const ownedContext: OwnedAreaContext = {
+      readers: this.readers,
       database: context.database,
       saved_keys: context.saved_keys,
       config: context.config,

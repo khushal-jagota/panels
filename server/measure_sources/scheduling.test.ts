@@ -1,7 +1,7 @@
 import { SourceScheduleParticipant } from './scheduling.ts';
 import { control } from '../schedules/control.ts';
 import { run_due } from '../schedules/clock.ts';
-import { settings, save, schedule } from '../schedules/data.ts';
+import { settings, save, schedule, stop } from '../schedules/data.ts';
 import { CHIEF } from '../core/contracts.ts';
 import { expect, test, vi } from 'vitest';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
@@ -13,7 +13,7 @@ import { TestClock } from '../core/clock.ts';
 import type { OwnedAreaContext } from '../core/authority/register.ts';
 import type { RunAdmission, RunResult, SourceRuntime } from './contracts.ts';
 import { failure } from './contracts.ts';
-import { create_source, set_schedule, submit_script } from './actions.ts';
+import { create_source, set_schedule, submit_script, delete_source } from './actions.ts';
 import { request_run, claim_run } from './run_actions.ts';
 import { read_run } from './data.ts';
 import { SourceDispatcher } from './dispatcher.ts';
@@ -83,7 +83,27 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
         ),
       );
     };
+    edit(CHIEF, { on: false });
+    edit(OWNER, { times: ['09:10'] });
+    expect(chart()).toMatchObject({ on: false, local_time: '09:10' });
+    edit(CHIEF, { on: true });
     edit(OWNER, { on: false });
+    expect(() =>
+      database.write((tx) => delete_source(tx, source.id, { principal: CHIEF })),
+    ).toThrow('Only the User');
+    expect(() =>
+      database.write((tx) =>
+        create_source(
+          tx,
+          {
+            name: 'Daily',
+            scope: { project_id: 'project_other', account: 'daily' },
+            responsible: CHIEF,
+          },
+          { ...actor, principal: CHIEF },
+        ),
+      ),
+    ).toThrow('Only the User');
     edit(CHIEF, { times: ['08:30'] });
     expect(chart()).toMatchObject({ on: false, local_time: '08:30' });
     expect(() => edit(CHIEF, { on: true })).toThrow('Only the User');
@@ -109,6 +129,10 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
     );
     const key = { kind: 'wake', id: wake.id };
     database.write((tx) => control(tx, OWNER, { ...key, on: false }, actor.now));
+    expect(() => database.write((tx) => stop(tx, CHIEF, 'daily'))).toThrow('Only the User');
+    expect(() => database.write((tx) => save(tx, CHIEF, 'Daily', {}, actor.now, false))).toThrow(
+      'Only the User',
+    );
     database.write((tx) => control(tx, CHIEF, { ...key, times: ['09:06'] }, actor.now));
     database.write((tx) => run_due(tx, wake.id!, actor.now + 600));
     expect(database.read(settings)[0]!.schedules[0]).toMatchObject({
@@ -126,6 +150,36 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
       last_at: null,
     });
     expect(chart().local_time).toBe('08:30');
+
+    const once = database.write((tx) =>
+      save(
+        tx,
+        CHIEF,
+        'once',
+        { once: '2026-10-27', zone: 'Europe/Berlin', times: ['09:10'], note: 'Check harvest' },
+        actor.now,
+        false,
+      ),
+    );
+    const onceKey = { id: once.id, kind: 'wake' };
+    database.write((tx) => control(tx, OWNER, { ...onceKey, on: false }, actor.now));
+    const tomorrow = actor.now + 86400;
+    database.write((tx) =>
+      control(tx, OWNER, { ...onceKey, times: ['09:30'], once: '2026-10-28' }, tomorrow),
+    );
+    expect(database.read((sql) => schedule(sql, CHIEF, 'once'))).toMatchObject({
+      paused_by: 'owner',
+      next_at: tomorrow + 1800,
+      last_at: null,
+    });
+    database.write((tx) => control(tx, OWNER, { ...onceKey, on: true }, tomorrow + 3600));
+    expect(database.read((sql) => schedule(sql, CHIEF, 'once'))).toMatchObject({
+      paused_by: null,
+      next_at: null,
+      last_at: tomorrow + 1800,
+      result: 'skipped',
+    });
+    database.write((tx) => stop(tx, CHIEF, 'once'));
 
     // A Manager names its own zone. A gap advances the time, a fold uses only its first instant.
     const rule = { zone: 'Europe/London', times: ['01:30'], repeat: { daily: true as const } };

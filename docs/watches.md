@@ -12,9 +12,9 @@ panels schedule test Idle
 panels schedule on Idle
 ```
 
-Every five minutes, `idle_agents({ minutes: 60 })` reads waits of at least an hour. Each read checks the author’s current access. A Manager sees its own Workers. The Boss sees Managers and Workers. The check skips active work, the backlog and User reviews. It needs no Connection. The script asks Haiku about up to five changed waits, reports stuck or unclear waits with evidence, and remembers the keys. A reply or missed deadline changes the key. Unchanged waits need no model call. A timer can miss brief changes between checks.
+Every five minutes, `idle_agents({ minutes: 60 })` reads waits of at least an hour. Each read checks the author’s current access. A Manager sees its own Workers. The Boss sees Managers and Workers. The check skips active work, the backlog and User reviews. It needs no Connection. The script asks Haiku about up to five changed waits, reports stuck or unclear waits with evidence, and remembers the keys. A reply or missed deadline changes the key. An invalid model answer flags that wait for review. The script still checks the other waits. Unchanged waits need no model call. A timer can miss brief changes between checks.
 
-For a clock time use `--daily --at 09:00 --zone Europe/London` in place of `--every 5`. The same script can run on selected weekdays or once. A failed one-time check retries after five minutes. A successful one-time check ends. A repeating check can call `finish()` to stop with the final finding. The guide shows this for a release run.
+For a clock time use `--daily --at 09:00 --zone Europe/London` in place of `--every 5`. The same script can run on selected weekdays or once. A failed one-time check tries up to three times, five minutes apart. It then stops and tells its agent. A signed-out account stops it at once. Set a new date before turning it back on. A successful one-time check ends. A repeating check can call `finish()` to stop with the final finding. The guide shows this for a release run.
 
 ## Who owns a script
 
@@ -22,7 +22,7 @@ A script belongs to the Manager, The Boss or the Worker that saved it, and a not
 
 A script of a Manager rests while that Manager is settled or archived. A script of a Worker rests while its Ticket is in the backlog, done or archived with its Manager. It goes on while the Manager of the Ticket is settled, as the work of the Worker does. A script goes when its Manager or Ticket is deleted.
 
-The User can turn each script off and on. If the User turned it off, only the User can turn it on again. If its agent turned it off, both can. A new save of a script that exists keeps it off. Capitals and spaces do not make another name. The agent can delete its script at any time, and the User can delete a script that is off. The script and its memory are gone then, and a look that still runs has no effect. An agent must not save a script again that the User turned off, with the same name or another one. The guide tells it so, and no check in the code stops it.
+A pause of the User stays until the User ends it. The User can delete a script that is off. A time change keeps the switch as it was. A new save keeps the memory. Capitals and spaces do not make another script name.
 
 ## A script is not in a sandbox
 
@@ -40,12 +40,12 @@ A changed text needs a new test. The old text runs until then. The approval of t
 
 ## One look
 
-The script gets its memory, reads, can ask a small agent, and returns its new memory. One write saves the memory, note, Worker and optional stop together. If a read or model call fails, even if the script catches the error, it keeps the previous memory. Use stable keys in memory to skip repeat findings. A look can take two minutes, so a script does a fixed part in each look and keeps the rest in its memory.
+The script gets its memory, reads, can ask a small agent, and returns its new memory. One write saves the memory, note, Worker and optional stop together. An unhandled error keeps the previous memory. A script can catch an ordinary error, report the gap and save its progress. A failed helper prevents a final stop with `finish()`. Use stable keys in memory to skip repeat findings. A look can take two minutes, so a script does a fixed part in each look and keeps the rest in its memory.
 
 - **The last Ticket is still open.** The script starts no second Ticket. The same news goes to its agent at once as a note that names the open Ticket.
 - **The home was away.** Each script looks one time after the return. No script runs on another machine.
 - **The service asks for a pause.** All scripts on that account wait as long as it says. This is no fault.
-- **The script is broken.** If an account is signed out, the agent hears it at once, also when the script catches the fault, because the memory would skip news. For each other fault it hears it after the third failed look in a row. It hears it one time until the script works again. Settings shows the last fault from the first failed look.
+- **The script is broken.** If an account is signed out, the agent hears it at once, also when the script catches the fault, because the memory would skip news. If the next check is at least an hour away, the first failure sends a notice. Otherwise three failures in a row send one notice. A good look, a successful test or turning the script back on clears the fault and resets the count. Settings shows the last fault from the first failed look.
 - **The home itself has a fault.** The look counts as failed, with words that do not blame the script. The next look waits for its time, also when nothing of this one can be saved.
 - **The script changed, stopped or was deleted during the look.** The result does not count.
 

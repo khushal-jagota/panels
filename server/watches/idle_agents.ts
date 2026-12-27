@@ -49,22 +49,46 @@ WHERE idle_since<=@before AND coalesce(a.reviewer,'')!='owner'
       OR (f.kind='request' AND f.status IN ('pending','answering'))))
 ORDER BY idle_since,a.kind,a.id`;
 
-// Use the searchable text only. In Manager conversations only the User's prompts are searchable.
-function messages(sql: ReadSql, agent: Candidate) {
-  if (!agent.conversation_id) return [];
-  return sql
-    .all<{ sequence: number; at: number; kind: string; sender: string | null; text: string }>(
-      `SELECT d.sequence,d.created_at AS at,d.kind,d.sender_kind AS sender,substr(c.body,1,500) AS text
-     FROM conversation_search_documents d
-     JOIN conversation_search_content c ON c.id=d.id
-     JOIN conversation_events e ON e.conversation_id=d.conversation_id AND e.sequence=d.sequence
-     WHERE d.conversation_id=? AND (d.kind IN ('agent_message','message_to_owner') OR
-       (d.kind='prompt' AND (d.sender_kind='owner' OR (?='ticket' AND d.sender_kind IN ('chief','manager','ticket')))
-        AND coalesce(json_extract(e.payload,'$.system_generated'),0)=0))
-     ORDER BY d.sequence DESC LIMIT 5`,
-      [agent.conversation_id, agent.kind],
-    )
-    .reverse();
+interface Need {
+  kind: string;
+  created_at: number;
+  not_before: number | null;
+}
+
+interface Message {
+  sequence: number;
+  at: number;
+  kind: string;
+  sender: string | null;
+  text: string;
+}
+
+// Limit each indexed search to five rows before reading message text.
+function evidence_for(sql: ReadSql, agents: Candidate[]) {
+  if (!agents.length) return [];
+  const keys = agents.map(({ kind, id, conversation_id }) => ({ kind, id, conversation_id }));
+  // Only the User's prompts are visible in a Manager conversation.
+  return sql.all<{ needs: string; messages: string }>(
+    `SELECT
+       (SELECT json_group_array(json_object('kind',kind,'created_at',created_at,'not_before',not_before))
+        FROM (SELECT kind,created_at,not_before FROM needs
+          WHERE recipient_kind=a.value->>'kind' AND recipient_id=a.value->>'id' AND state='open'
+          ORDER BY created_at DESC,need_key LIMIT 5)) AS needs,
+       (SELECT json_group_array(json_object('sequence',d.sequence,'at',d.created_at,'kind',d.kind,
+            'sender',d.sender_kind,'text',substr(c.body,1,500)) ORDER BY d.sequence)
+        FROM (SELECT d.* FROM conversation_search_documents d
+          WHERE d.conversation_id=a.value->>'conversation_id' AND (
+            d.kind IN ('agent_message','message_to_owner') OR
+            (d.kind='prompt' AND (d.sender_kind='owner' OR
+              (a.value->>'kind'='ticket' AND d.sender_kind IN ('chief','manager','ticket')))
+              AND EXISTS (SELECT 1 FROM conversation_events e
+                WHERE e.conversation_id=d.conversation_id AND e.sequence=d.sequence
+                AND coalesce(json_extract(e.payload,'$.system_generated'),0)=0)))
+          ORDER BY d.sequence DESC LIMIT 5) d
+        JOIN conversation_search_content c ON c.id=d.id) AS messages
+     FROM json_each(?) a ORDER BY a.key`,
+    [JSON.stringify(keys)],
+  );
 }
 
 // Ticket deadlines accept both calendar dates and ISO week dates.
@@ -78,6 +102,13 @@ function deadline_passed(deadline: string | null, now: number) {
   const day = Number(date[7] ?? 1);
   january4.setUTCDate(4 - ((january4.getUTCDay() + 6) % 7) + weeks * 7 + day);
   return now >= january4.getTime() / 1000;
+}
+
+export function read_idle_agents(
+  sql: ReadSql,
+  { actor, minutes, now }: { actor: Principal; minutes: number; now: number },
+) {
+  return idle_agents(sql, actor, minutes, now);
 }
 
 export function idle_agents(sql: ReadSql, actor: Principal, minutes: number, now: number) {
@@ -98,21 +129,21 @@ export function idle_agents(sql: ReadSql, actor: Principal, minutes: number, now
     sql,
     candidates.flatMap((a) => (a.conversation_id ? [a.conversation_id] : [])),
   );
-  return candidates.flatMap((agent) => {
+  const idle = candidates.filter((agent) => {
     const active = agent.conversation_id && attention.get(agent.conversation_id);
-    if (
-      active &&
-      (activity_holds_work(active.activity) || active.awaiting_answer || active.review_ask)
-    )
-      return [];
-    const needs = sql
-      .all<{ kind: string; created_at: number; not_before: number | null }>(
-        `SELECT kind,created_at,not_before FROM needs WHERE recipient_kind=? AND recipient_id=?
-        AND state='open' ORDER BY created_at DESC,need_key LIMIT 5`,
-        [agent.kind, agent.id],
-      )
-      .map((need) => ({ ...need, due: need.not_before === null || need.not_before <= now }));
-    const recent = messages(sql, agent);
+    return (
+      !active ||
+      (!activity_holds_work(active.activity) && !active.awaiting_answer && !active.review_ask)
+    );
+  });
+  const details = evidence_for(sql, idle);
+  return idle.map((agent, index) => {
+    const detail = details[index]!;
+    const needs = (JSON.parse(detail.needs) as Need[]).map((need) => ({
+      ...need,
+      due: need.not_before === null || need.not_before <= now,
+    }));
+    const recent = JSON.parse(detail.messages) as Message[];
     const overdue = deadline_passed(agent.deadline, now);
     const facts = {
       kind: agent.kind,
@@ -140,6 +171,6 @@ export function idle_agents(sql: ReadSql, actor: Principal, minutes: number, now
       .filter(Boolean)
       .join(' ')
       .slice(0, 500);
-    return [{ ...facts, key, evidence }];
+    return { ...facts, key, evidence };
   });
 }

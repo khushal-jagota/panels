@@ -33,11 +33,13 @@ If the result is not what you meant, tell the agent that set the schedule. It ca
 
 ## See your schedules
 
-Open **Settings**, then **Schedules**. Under each Manager or The Boss you see notes, Worker starts, scripts and chart updates. Each shows when it runs and how the last run went.
+Open **Settings**, then **Schedules**. Under each Manager or The Boss you see notes, Worker starts, scripts and chart updates. Each shows when it runs and how the last run went. Open **Details** for more information, such as why a check failed.
 
 Use the switch to pause future runs. The last result stays visible. Only you can turn it back on. **Edit** changes the time in the saved time zone or the minutes between checks. A time change leaves the switch as it was.
 
-For a different job or different days, tell the Manager or The Boss that set it. Edit chart sources in Measures.
+For a one-time reminder or Worker start, **Edit** also changes the date. If the time passed while the switch was off, set a new date and time before you turn it on. Otherwise, the run is skipped.
+
+For a different job or different weekdays, tell the Manager or The Boss that set it. Edit chart sources in Measures.
 
 ## Let it go on without you
 
@@ -58,4 +60,4 @@ Run your agents [[Does my computer have to stay on?|in the cloud]], and each sch
 - **Time zone.** Each schedule follows the clock of one time zone, also when the clocks change for summer. Say yours if you travel.
 - **Every month.** Ask for a weekly note, and let the Manager check the date. A schedule itself repeats by day or by weekday, and not by month.
 - **A failed run.** The Manager or The Boss that set the schedule gets a notice with the reason. Settings shows the reason too.
-- **One-time schedules.** After a successful reminder or Worker start, the schedule leaves the list. A script that finishes shows **Done**. A failed one-time check tries again after five minutes.
+- **One-time schedules.** After a successful reminder or Worker start, the schedule leaves the list. A script that finishes shows **Done**. After three failed attempts, a one-time check stops. Its agent gets a notice. To try again, use **Edit** to set a new date and time, then turn the switch on.

@@ -1,6 +1,6 @@
 /** One look: runs the script and does what its helpers ask. It changes nothing in the home. */
-import type { ReadAccess } from '../core/database/contracts.ts';
-import { idle_agents } from './idle_agents.ts';
+import type { OwnedAreaContext } from '../core/authority/register.ts';
+import { read_answer } from '../database_readers/index.ts';
 import { is_record } from '../core/records.ts';
 import { PlannerError, type RequestContext } from '../core/contracts.ts';
 import { SIGNED_OUT } from '../connections/contracts.ts';
@@ -37,7 +37,7 @@ function pause_seconds(retry_after: string | undefined, now: number): number {
   );
 }
 export class Looks {
-  private readonly database: Pick<ReadAccess, 'read'>;
+  private readonly services: Pick<OwnedAreaContext, 'database' | 'readers'>;
   private readonly runner: ScriptRunner;
   private readonly connections: WatchConnections | undefined;
   private readonly small_agent: AskSmallAgent | undefined;
@@ -45,13 +45,13 @@ export class Looks {
   /** All scripts on an account wait when its service asks for a pause. */
   private readonly pauses = new Map<string, number>();
   constructor(parts: {
-    database: Pick<ReadAccess, 'read'>;
+    services: Pick<OwnedAreaContext, 'database' | 'readers'>;
     runner: ScriptRunner;
     connections: WatchConnections | undefined;
     small_agent: AskSmallAgent | undefined;
     now: () => number;
   }) {
-    this.database = parts.database;
+    this.services = parts.services;
     this.runner = parts.runner;
     this.connections = parts.connections;
     this.small_agent = parts.small_agent;
@@ -69,12 +69,14 @@ export class Looks {
     const reads: WatchReads = {};
     // These end the look, also when the script catches them. Its memory would skip news.
     let ended: Look | null = null;
+    // Scripts can recover from ordinary helper errors. A final stop requires a clean look.
+    let first_refusal: Look | null = null;
     const refuse = (code: WatchFaultCode, message: string, http_status: number | null = null) => {
       const fault = script_fault(code, {
         response_body: message.slice(0, FAULT_CHARACTERS),
         http_status,
       });
-      ended ??= { state: 'failed', fault: look_fault(fault), reads };
+      first_refusal ??= { state: 'failed', fault: look_fault(fault), reads };
       return { fault };
     };
     const end = (
@@ -151,16 +153,18 @@ export class Looks {
         return refused(error);
       }
     };
-    const idle = ({ minutes }: Record<string, unknown>): ScriptAnswer => {
+    const idle = async ({ minutes }: Record<string, unknown>): Promise<ScriptAnswer> => {
       if (typeof minutes !== 'number' || !Number.isSafeInteger(minutes) || minutes < 1)
         return refuse('invalid_use', 'Give idle_agents() a positive whole number of minutes.');
       try {
-        return {
-          value: this.database.read((sql) =>
-            idle_agents(sql, caller.principal, minutes, this.now()),
-          ),
-          counted: true,
-        };
+        const body = await read_answer(
+          this.services,
+          'idle_agents',
+          { actor: caller.principal, minutes, now: this.now() },
+          'long',
+          stopped.signal,
+        );
+        return { value: JSON.parse(body.toString()), counted: true };
       } catch (error) {
         return refused(error);
       }
@@ -217,6 +221,7 @@ export class Looks {
       };
       const result: Look =
         ended ??
+        (!outcome.fault && (outcome.value as GoodLook).finished ? first_refusal : null) ??
         (outcome.fault
           ? { state: 'failed', fault: look_fault(outcome.fault), reads }
           : { state: 'good', good: outcome.value as GoodLook, reads });

@@ -58,7 +58,8 @@ function home() {
     ) {
       if (call.model !== 'unpriced') host.report_cost?.(0.001);
       asked.push(call);
-      if (call.message.includes('Can the wait end?')) return 'stuck';
+      if (call.message.includes('Can the wait end?'))
+        return call.message.includes('Odd answer') ? 'Maybe later' : 'stuck';
       return call.message.includes('broken') ? 'Yes.' : 'no';
     },
   } as unknown as AnyAgentDriver;
@@ -283,6 +284,52 @@ test('a script wakes its Manager one time for the same news, and a test does not
   });
   await c.run(START + 86400);
   expect(c.notes()).toHaveLength(1);
+
+  const retry = home();
+  const once = retry.database.write((tx) =>
+    watches.save(
+      tx,
+      retry.manager,
+      'once',
+      {
+        text: `export default async ({ask_agent,read}) => {
+      await ask_agent({model:'small',reasoning:'low',text:'Notice',question:'Has it arrived?'});
+      await read('mail','list');
+    }`,
+        timing: { once: '2026-10-14', times: ['12:01'], zone: 'UTC' },
+      },
+      START,
+    ),
+  );
+  expect(await retry.try_it('once')).toMatchObject({ state: 'passed' });
+  retry.turn(true, retry.manager, 'once');
+  retry.asked.length = 0;
+  retry.service.answer = async () => ({
+    state: 'failed',
+    code: 'down',
+    status: 500,
+    headers: {},
+    message: 'Unavailable',
+  });
+  for (const seconds of [60, 360, 660, 960, 86400]) await retry.run(START + seconds);
+  expect(retry.asked).toHaveLength(3);
+  expect(retry.notes()).toMatchObject([{ summary: expect.stringContaining('stopped') }]);
+  expect(retry.show('once')).toMatchObject({
+    on: false,
+    completed_at: null,
+    broken: { since: START + 60 },
+  });
+  retry.database.write((tx) =>
+    control(
+      tx,
+      OWNER_CALLER,
+      { kind: 'script', id: once.id, times: ['13:00'], once: '2026-10-16' },
+      retry.clock.nowUnix(),
+    ),
+  );
+  expect(retry.show('once').on).toBe(false);
+  retry.turn(true, retry.manager, 'once');
+  expect(retry.show('once')).toMatchObject({ on: true, broken: null });
 });
 
 // Risk: news waits in silence while the last Ticket is open.
@@ -380,6 +427,62 @@ test('a broken script tells its agent one time until it works again', async () =
   };
   await look(1);
   expect(h.show().broken!.reason).toContain('Regular Staff itself failed here.');
+
+  const repaired = home();
+  await repaired.start('export default async ({read})=>{await read("mail","list")}');
+  const fail_at = (at: number) =>
+    repaired.database.write((tx) => {
+      const row = watches.due_scripts(tx, at)[0]!;
+      watches.finish_failed_look(tx, row, { code: 'service_failed', message: 'No answer.' }, at);
+    });
+  const fail_three = () => {
+    for (let i = 0; i < 3; i++) {
+      repaired.clock.set(new Date((repaired.clock.nowUnix() + 60) * 1000).toISOString());
+      fail_at(repaired.clock.nowUnix());
+    }
+  };
+  fail_three();
+  expect(repaired.notes()).toHaveLength(1);
+  repaired.save('export default async ({read})=>{await read("mail","check")}');
+  expect((await repaired.try_it()).state).toBe('passed');
+  expect(repaired.show().broken).toBeNull();
+  fail_three();
+  expect(repaired.notes()).toHaveLength(2);
+  repaired.turn(false);
+  repaired.turn(true);
+  expect(repaired.show().broken).toBeNull();
+  fail_three();
+  expect(repaired.notes()).toHaveLength(3);
+
+  const recovered = home();
+  await recovered.start(`export default async ({read,memory,wake})=>{
+    try { await read('mail','list') } catch { await wake('Using saved mail') }
+    return {checked:(memory.checked??0)+1}
+  }`);
+  recovered.service.answer = refuse('missing', 404);
+  await recovered.run();
+  expect(recovered.show()).toMatchObject({ broken: null, memory: '{"checked":1}' });
+  expect(recovered.notes()).toHaveLength(1);
+
+  for (const repeat of [{ daily: true }, { weekly: ['thursday'] }]) {
+    const now = repaired.clock.nowUnix();
+    repaired.turn(false);
+    repaired.database.write((tx) =>
+      watches.save(
+        tx,
+        repaired.manager,
+        'news',
+        { timing: { ...repeat, times: ['12:00'], zone: 'UTC' } },
+        now,
+      ),
+    );
+    repaired.turn(true);
+    const before = repaired.notes().length;
+    fail_at(START + 86400);
+    expect(repaired.notes()).toHaveLength(before + 1);
+    fail_at(START + 8 * 86400);
+    expect(repaired.notes()).toHaveLength(before + 1);
+  }
 
   // Risk: a look that cannot be saved starts again at each poll and reads the service without end.
   const refuse_write = (on: string) =>
@@ -490,14 +593,15 @@ test('a script runs only while the User and the state of its owner allow it', as
   const names = () => h.database.read((sql) => sql.all('SELECT name FROM watch_scripts'));
   expect(names()).toEqual([{ name: 'news' }]);
 
-  // Its agent can delete a script that the User turned off. A Delete during a look leaves nothing.
+  // A pause of the User stays until the User ends it.
   const remove = (actor: Principal, named: string) =>
     h.database.write((tx) => {
       watches.remove(tx, actor, named);
     });
   await h.start(script, 'second');
   h.turn(false, OWNER_CALLER, 'second');
-  remove(h.manager, 'second');
+  expect(() => remove(h.manager, 'second')).toThrow('Only the User');
+  remove(OWNER_CALLER, h.show('second').id);
   h.database.write((tx) => {
     set_manager_settled(tx, h.manager.id, {
       settled: false,
@@ -568,17 +672,20 @@ test('a script runs only while the User and the state of its owner allow it', as
     would: { memory: expect.stringContaining(changed.key) },
   });
   // The guide itself can run. A trial has no effect, and the same wait costs no second call.
+  const odd = create(h.database, { manager_id: h.manager.id, title: 'Odd answer' });
   const before_sweep = h.notes().length;
   await h.start(IDLE_SWEEP, 'idle');
   expect(h.notes()).toHaveLength(before_sweep);
   await h.run();
   expect(h.notes()).toHaveLength(before_sweep + 1);
   expect(h.notes().at(-1)?.summary).toContain('The photos arrived.');
-  expect(h.show('idle').usage?.calls).toBe(1);
+  expect(h.notes().at(-1)?.summary).toContain('Odd answer: judgment failed');
+  expect(h.show('idle').usage?.calls).toBe(2);
   await h.run(h.clock.nowUnix() + 60);
   expect(h.show('idle').usage?.calls).toBe(0);
   expect(h.notes()).toHaveLength(before_sweep + 1);
   h.turn(false, h.manager, 'idle');
+  h.database.write((tx) => tx.run('UPDATE tickets SET is_backlogged=1 WHERE id=?', [odd.id]));
   const worker_actor: Principal = { kind: 'ticket', id: wait.id };
   const sweep_script = h.save(read_idle, 'sweep', worker_actor);
   expect(await h.try_it('sweep', worker_actor)).toMatchObject({

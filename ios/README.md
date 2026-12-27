@@ -577,9 +577,11 @@ Update actions run once and never enter the message outbox.
 
 Schedules groups notes, Workers, scripts and chart collections by Manager. It reads
 `/api/schedules` and `/api/watches`. Each row keeps its last result when paused. Script rows
-show model use and the estimated cost of the last check when available. Edit changes the
-time in the saved time zone or the interval between checks. Edit and the switch send separate
-changes to `/api/schedules/edit/control`. Chart changes include the displayed revision.
+show a positive estimated cost when known. Details shows the model, account and calls.
+Edit changes the time in the saved time zone, the date of a one-time run, or the interval
+between checks. A time edit leaves the switch alone.
+Script switches use `/api/watches/:script/switch` so they work on older homes too.
+Other changes use `/api/schedules/edit/control`. Chart changes include the displayed revision.
 
 Machines shows each machine of the home with its work, its update and a refused connection.
 The "…" of a machine offers Edit, Move the server here, Move everything and Move the Boss

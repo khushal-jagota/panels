@@ -1,3 +1,4 @@
+import { schedule_name_key } from '../schedules/logic/names.ts';
 import { is_record } from '../core/records.ts';
 import { occurrences, timing } from '../schedules/logic/timing.ts';
 import type { Timing } from '../schedules/contracts.ts';
@@ -10,7 +11,12 @@ import { FROM_OUTSIDE, write_watch_notice } from '../needs/data.ts';
 import { CHIEF_ID } from '../managers/supervisors.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import { write_create_ticket } from '../tickets/routes.ts';
-import { SCRIPT_TEXT_BYTES, SHORTEST_TIMER_SECONDS } from './configuration.ts';
+import {
+  ONCE_ATTEMPTS,
+  ONCE_RETRY_SECONDS,
+  SCRIPT_TEXT_BYTES,
+  SHORTEST_TIMER_SECONDS,
+} from './configuration.ts';
 import type {
   GoodLook,
   LastTicket,
@@ -113,17 +119,12 @@ function summary(row: NamedRow): WatchSummary {
   };
 }
 /** Names that a person reads as the same one: capitals, spaces and invisible marks do not count. */
-const same_name = (name: string) =>
-  name
-    .normalize('NFKC')
-    .replace(/[\s\p{Cf}]/gu, '')
-    .toLowerCase();
 /** An agent names its own script by name. A person has the ID from the list. */
 function find(sql: ReadSql, actor: Principal, named: string): NamedRow | undefined {
   if (actor.kind === 'owner') return sql.get<NamedRow>(NAMED + ' WHERE s.id=?', [named]);
   return sql
     .all<NamedRow>(NAMED + ' WHERE s.actor_kind=? AND s.actor_id=?', [actor.kind, actor.id])
-    .find(({ name }) => same_name(name) === same_name(named));
+    .find(({ name }) => schedule_name_key(name) === schedule_name_key(named));
 }
 function require_row(sql: ReadSql, actor: Principal, named: string): NamedRow {
   const row = find(sql, actor, named);
@@ -235,7 +236,14 @@ export function control_script(
     );
   if ('times' in body) {
     if (!row.timing) fail('This script runs at intervals.');
-    change_timer(tx, row, { timing: { times: body.times } }, now);
+    const prior: Timing = JSON.parse(row.timing!);
+    if ('once' in body && !('once' in prior.repeat)) fail('Only a one-time check has a date.');
+    change_timer(
+      tx,
+      row,
+      { timing: { times: body.times, ...('once' in body ? { once: body.once } : {}) } },
+      now,
+    );
   } else change_timer(tx, row, body, now);
 }
 
@@ -339,7 +347,7 @@ export function switch_script(
     if (row.tested_text === null)
       fail('Test this script first. Only a script with a good test can go on the timer.');
     tx.run(
-      'UPDATE watch_scripts SET enabled=1,off_by=NULL,off_at=NULL,next_at=?,completed_at=NULL,timer_revision=timer_revision+1,waits_until=NULL WHERE id=?',
+      'UPDATE watch_scripts SET enabled=1,off_by=NULL,off_at=NULL,next_at=?,completed_at=NULL,timer_revision=timer_revision+1,failures=0,failed_since=NULL,fault=NULL,told_at=NULL,waits_until=NULL WHERE id=?',
       [row.timing ? next_time(JSON.parse(row.timing), now) : now, row.id],
     );
   } else if (!on && (row.enabled || (by_owner && row.off_by !== 'owner')))
@@ -351,6 +359,8 @@ export function switch_script(
 }
 export function remove(tx: TransactionSql, actor: Principal, named: string): { name: string } {
   const row = require_row(tx, actor, named);
+  if (row.off_by === 'owner' && actor.kind !== 'owner')
+    throw new PlannerError('agent_forbidden', 'Only the User can end this pause.');
   tx.run('DELETE FROM watch_scripts WHERE id=?', [row.id]);
   return { name: row.name };
 }
@@ -466,11 +476,10 @@ export function finish_test(
   if (!row) return;
   tx.run('UPDATE watch_scripts SET test=? WHERE id=?', [JSON.stringify(test), id]);
   if (test.state !== 'passed') return;
-  tx.run('UPDATE watch_scripts SET tested_text=?,reads=? WHERE id=?', [
-    text,
-    JSON.stringify(test.reads),
-    id,
-  ]);
+  tx.run(
+    'UPDATE watch_scripts SET tested_text=?,reads=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL WHERE id=?',
+    [text, JSON.stringify(test.reads), id],
+  );
 }
 /** Null if the script changed, stopped or went away during the look. Its result does not count. */
 function still_runs(tx: TransactionSql, looked: WatchRow): WatchRow | null {
@@ -484,7 +493,7 @@ function still_runs(tx: TransactionSql, looked: WatchRow): WatchRow | null {
 /** The next look keeps its rhythm. After a long absence there is one look, not many. */
 function next_look(row: WatchRow, now: number): number {
   // A failed one-time check still needs another attempt.
-  if (row.timing) return occurrences(JSON.parse(row.timing), now).next ?? now + 300;
+  if (row.timing) return occurrences(JSON.parse(row.timing), now).next ?? now + ONCE_RETRY_SECONDS;
   const planned = (row.next_at ?? now) + row.every_seconds;
   return planned > now ? planned : now + row.every_seconds;
 }
@@ -531,23 +540,31 @@ export function finish_failed_look(
   const row = still_runs(tx, looked);
   if (!row) return;
   const failures = row.failures + 1;
-  const tells = tells_agent(fault, failures, row.told_at !== null);
+  const next = next_look(row, now);
+  const once = row.timing !== null && 'once' in (JSON.parse(row.timing) as Timing).repeat;
+  const stopped = once && (failures >= ONCE_ATTEMPTS || fault.code === 'signed_out');
+  const tells = tells_agent(fault, failures, row.told_at !== null, stopped || next - now >= 3600);
   if (tells)
     write_watch_notice(
       tx,
       row.id,
       owner_of(row),
       [
-        `Your script “${row.name}” is broken. Its memory is safe, and it will try again. You hear this one time until it works again.`,
+        stopped
+          ? `Your one-time check “${row.name}” stopped. Its memory is safe. Set a new date to try again.`
+          : `Your script “${row.name}” is broken. Its memory is safe, and it will try again. You hear this one time until it works again.`,
         ...(fault.next_step ? [fault.next_step] : []),
         `${FROM_OUTSIDE}\n\n${sentence(fault.message)}`,
       ].join('\n'),
       now,
     );
   tx.run(
-    'UPDATE watch_scripts SET next_at=?,last_at=?,last_usage=?,failures=?,failed_since=?,fault=?,told_at=?,waits_until=NULL WHERE id=?',
+    'UPDATE watch_scripts SET enabled=?,off_by=?,off_at=?,next_at=?,last_at=?,last_usage=?,failures=?,failed_since=?,fault=?,told_at=?,waits_until=NULL WHERE id=?',
     [
-      next_look(row, now),
+      stopped ? 0 : 1,
+      stopped ? 'agent' : null,
+      stopped ? now : null,
+      stopped ? null : next,
       now,
       usage ? JSON.stringify(usage) : null,
       failures,

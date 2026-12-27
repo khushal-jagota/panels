@@ -4,9 +4,11 @@ import { read_attachment_hints } from '../conversation/views/attachment_hints.ts
 import type { ReadAccess, ReadSql } from '../core/database/contracts.ts';
 import { read_ticket_list } from '../tickets/list_read.ts';
 import { read_manager_workspace } from '../managers/views.ts';
+import { read_idle_agents } from '../watches/idle_agents.ts';
 import { read_versions } from '../resource_versions/read.ts';
 
 const reads = {
+  idle_agents: read_idle_agents,
   attachment_hints: read_attachment_hints,
   ticket_list: read_ticket_list,
   resource_versions: read_versions,

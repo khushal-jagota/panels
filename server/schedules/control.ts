@@ -19,6 +19,7 @@ export function control(
     typeof id !== 'string' ||
     changes.length !== 1 ||
     ('on' in body && typeof on !== 'boolean') ||
+    ('once' in body && (!('times' in body) || kind === 'chart')) ||
     ('times' in body && !Array.isArray(body.times))
   )
     throw new PlannerError('validation', 'Choose a schedule and one change to its time or switch.');
@@ -32,11 +33,13 @@ export function control(
   )
     throw new PlannerError('not_found', 'Schedule not found.');
   if ('times' in body) {
+    if ('once' in body && !('once' in details(row).timing.repeat))
+      throw new PlannerError('validation', 'Only a one-time schedule has a date.');
     save(
       tx,
       { kind: row.actor_kind, id: row.actor_id },
       row.name,
-      { times: body.times },
+      { times: body.times, ...('once' in body ? { once: body.once } : {}) },
       now,
       true,
     );
@@ -54,9 +57,14 @@ export function control(
   } else if (row.paused_by) {
     if (row.paused_by === 'owner' && actor.kind !== 'owner')
       throw new PlannerError('agent_forbidden', 'Only the User can resume this schedule.');
-    const next = occurrences(details(row).timing, now).next;
-    if (next === null)
-      throw new PlannerError('validation', 'Choose a future time before resuming.');
+    const { next, latest } = occurrences(details(row).timing, now);
+    if (next === null) {
+      tx.run(
+        "UPDATE manager_schedules SET paused_by=NULL,next_at=NULL,last_at=?,result='skipped',reason=? WHERE id=?",
+        [latest, 'The scheduled time passed during the pause.', id],
+      );
+      return;
+    }
     tx.run('UPDATE manager_schedules SET paused_by=NULL,next_at=? WHERE id=?', [next, id]);
   }
 }
