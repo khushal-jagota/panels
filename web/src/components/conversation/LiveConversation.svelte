@@ -39,6 +39,7 @@
   import {copyViewReaderAnchor} from "../../lib/conversation/view/copyAnchor";
   import {pageCover,returningConversationAnchor,sayConversationPlace} from "../../lib/pageSwipe/pagePlace.svelte";
   import {rowForBody} from "../../lib/conversation/view/presentation";
+  import { endsOnly } from "../../lib/sendAnswers";
   import { fateSentence, sendBodyFor, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import { dropUploads, editableUploadsFromRecorded, RESEND_RECORDED_MESSAGE, uploadsFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
   import { chatAnswersOwner, type ChatAnswersOwner } from "../../lib/chatPages/chatPage";
@@ -852,7 +853,7 @@
       message: { content, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
       runsNow, selection: runSelection, conversationId: conversationTarget
     });
-    const request = { ...body, ...(sendContext?.answersPage && { answers_page: sendContext.answersPage }) };
+    const request = { ...body, ...(sendContext?.answersPage && { answers_page: sendContext.answersPage, ...endsOnly(sendContext.answersPage.sequence) }) };
     // A send behind one still in the destination's line waits its turn, so the order holds.
     const waits = fromComposer || target.lineIsBusy;
     const refusal = await target.submit({
@@ -1005,7 +1006,7 @@
         : "The backend did not take that answer. Cancelling the turn always works.";
       if (fate !== "refused") {
         answeredPermissionAsk = askId;
-        answeredOnItsPage(pressedIn);
+        answeredOnItsPage(askId);
       }
       void refreshView();
     } catch (error) {
@@ -1035,7 +1036,7 @@
         : "The backend did not take those answers. Try again or stop the turn.";
       if (fate !== "refused") {
         answeredUserInput = requestId;
-        answeredOnItsPage(pressedIn);
+        answeredOnItsPage(requestId);
       }
       void refreshView();
       return fate !== "refused";
@@ -1068,7 +1069,7 @@
         : "The backend did not take that decline. Try again or stop the turn.";
       if (fate !== "refused") {
         answeredUserInput = requestId;
-        answeredOnItsPage(pressedIn);
+        answeredOnItsPage(requestId);
       }
       void refreshView();
       return fate !== "refused";

@@ -53,6 +53,7 @@ import { text_of } from '../../worker_types/versions.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { keep_stage_designs } from '../../worker_types/stage_designs.ts';
 import { LONG_TEXT } from '../logic/proposal_parts/content.ts';
+import { has_unknown_parts, without_part_marks } from '../logic/proposal_parts/plain_text.ts';
 import { keep_worker_card } from './worker_cards.ts';
 import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
@@ -215,22 +216,22 @@ type Stored = Record<string, unknown> & {
   ceiling: string;
   has_live_blocker: number;
 };
-export function _ticket_row(sql: ReadSql, id: string): Stored {
-  const row = sql.get<Stored>(
-    `SELECT ${TICKET_STORED_COLUMNS.map((c) => 't.' + c).join(',')},
+const TICKET_ROWS = `SELECT ${TICKET_STORED_COLUMNS.map((c) => 't.' + c).join(',')},
        p.name AS project_name, m.title AS manager_title, m.archived_at AS manager_archived_at,
        EXISTS(SELECT 1 FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id
               WHERE ticket_blocks.blocked_ticket_id=t.id AND blocker.stage != 'done') AS has_live_blocker
      FROM tickets t LEFT JOIN ${ORDINARY_MANAGERS} m ON m.id=t.manager_id
-     LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?`,
-    [id],
-  );
+     LEFT JOIN projects p ON p.id=t.project_id`;
+export function _ticket_row(sql: ReadSql, id: string): Stored {
+  const row = sql.get<Stored>(`${TICKET_ROWS} WHERE t.id=?`, [id]);
   if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
   return row;
 }
 export function read_ticket(sql: ReadSql, id: string): Ticket {
-  const r = _ticket_row(sql, id),
-    workflow = workflow_from_row(r);
+  return ticket_from_row(sql, _ticket_row(sql, id));
+}
+function ticket_from_row(sql: ReadSql, r: Stored): Ticket {
+  const workflow = workflow_from_row(r);
   position(workflow, r.stage, r.ceiling, true);
   const values = codec.values_from_json(
     r.field_values,
@@ -291,13 +292,15 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     proposal_id: Number(r.proposal_id),
   };
 }
-export function load_ticket_for_write(sql: ReadSql, id: string, startup_audit = false): Ticket {
+export function load_ticket_for_write(sql: ReadSql, id: string): Ticket {
   const reason = sql.get<{
     integrity_error_reason: string | null;
   }>('SELECT integrity_error_reason FROM tickets WHERE id=?', [id]);
-  if (!startup_audit && reason?.integrity_error_reason)
+  if (reason?.integrity_error_reason)
     throw new StoredTicketIntegrityError(id, reason.integrity_error_reason);
-  const t = read_ticket(sql, id);
+  return checked_ticket(sql, read_ticket(sql, id), false);
+}
+function checked_ticket(sql: ReadSql, t: Ticket, startup_audit: boolean): Ticket {
   position(t.workflow, t.stage, t.ceiling, startup_audit);
   // An old, ineligible Reviewer must remain visible for repair. Check eligibility on assignment.
   for (const p of Object.values(t.stage_reviewers)) if (p) holder(sql, p);
@@ -811,10 +814,13 @@ export function file_current_proposal(
     );
   if (!command_stage) step_attempts.all_notes_read(tx, id);
   const stage = t.workflow.stages.find((one) => one.id === t.stage)!;
-  const designed = keep_worker_card(tx, stage, {
-    card: o.card,
-    text: o.files?.get(LONG_TEXT)?.text() ?? o.body,
-  });
+  const designed_text = o.files?.get(LONG_TEXT)?.text() ?? o.body;
+  const designed = keep_worker_card(tx, stage, { card: o.card, text: designed_text });
+  if (!command_stage && has_unknown_parts(shape_of(designed.stage), designed_text))
+    throw new PlannerError(
+      'validation',
+      'Not filed. The text has === lines, but no card came with it, and this Stage has no parts. File it again with --card FILE, or as one text without === lines.',
+    );
   if (designed.stage !== stage) {
     const stages = t.workflow.stages.map((one) => (one === stage ? designed.stage : one));
     t = { ...t, workflow: { ...t.workflow, stages } };
@@ -1332,10 +1338,13 @@ export function edit_ticket(
     let d = t;
     for (const change of edited) {
       const { field, parts } = change;
+      const stored = t.field_values[field];
+      const is_as_shown =
+        stored !== undefined && e.replaced_field_values?.[field] === without_part_marks(id, stored);
       const decision = decisions.decide_edit_settled_field(d, {
         field,
         new_body: edit_filed_text(tx, t, change, e, o),
-        replaced_body: parts ? t.field_values[field] : e.replaced_field_values?.[field],
+        replaced_body: parts || is_as_shown ? stored : e.replaced_field_values?.[field],
         worker_type_definition: t.workflow,
       });
       d = { ...d, field_values: decision.field_values, field_approvals: decision.field_approvals };
@@ -1983,11 +1992,12 @@ export function follow_manager_archive(
 }
 /** Tickets of another holder that still name this Manager as a Reviewer, in old data. */
 export function tickets_reviewed_from_outside(sql: ReadSql, manager_id: string): string[] {
-  // The stored text of a damaged Ticket may not parse, so this looks for the quoted ID.
+  // The stored text of a damaged Ticket may not parse, so this looks for the quoted ID. The index
+  // holds every column that this reads. Without the name, SQLite reads each Ticket with its long texts.
   const named = JSON.stringify(manager_id);
   return sql
     .all<{ id: string }>(
-      'SELECT id FROM tickets WHERE manager_id IS NOT ? AND (instr(stage_reviewers,?) OR instr(ceiling_holder,?)) ORDER BY id',
+      'SELECT id FROM tickets INDEXED BY idx_tickets_reviewers WHERE manager_id IS NOT ? AND (instr(stage_reviewers,?) OR instr(ceiling_holder,?)) ORDER BY id',
       [manager_id, named, named],
     )
     .map((row) => row.id);
@@ -2072,13 +2082,19 @@ export function changed_integrity_errors(
   sql: ReadSql,
 ): { ticket_id: string; reason: string | null }[] {
   const changed: { ticket_id: string; reason: string | null }[] = [];
-  for (const row of sql.all<{ id: string; integrity_error_reason: string | null }>(
-    'SELECT id,integrity_error_reason FROM tickets ORDER BY id',
-  )) {
+  const recorded = new Map(
+    sql
+      .all<{ id: string; integrity_error_reason: string | null }>(
+        'SELECT id,integrity_error_reason FROM tickets',
+      )
+      .map((row) => [row.id, row.integrity_error_reason]),
+  );
+  // One read of every row. A read for each Ticket took most of the time of this check.
+  for (const row of sql.all<Stored>(`${TICKET_ROWS} ORDER BY t.id`)) {
     let reason: string | null = null;
     try {
       // The backend is a launch choice, not structure: a launch refuses one this build lacks.
-      load_ticket_for_write(sql, row.id, true);
+      checked_ticket(sql, ticket_from_row(sql, row), true);
     } catch (error) {
       reason =
         error instanceof PlannerError
@@ -2089,7 +2105,7 @@ export function changed_integrity_errors(
               ? 'TypeError: invalid stored Ticket member type'
               : 'ValueError: invalid stored Ticket member value';
     }
-    if (row.integrity_error_reason !== reason) changed.push({ ticket_id: row.id, reason });
+    if (recorded.get(row.id) !== reason) changed.push({ ticket_id: row.id, reason });
   }
   return changed;
 }

@@ -122,18 +122,13 @@ export async function publish_github_release(options: GitHubPublicationOptions):
       ...(await checked_zip(name, part.artifact_id)),
     };
   }
-  for (const name of [
-    'build.zip',
-    'mac-home-build.zip',
-    ...(checks.includes('machine-compatibility')
-      ? ['machine-compatibility-linux.zip', 'machine-compatibility-darwin.zip']
-      : []),
-  ]) {
-    const path = join(root, 'inputs', name);
-    const sha256 = await sha256_file(path);
-    if (!artifacts.some((item) => item.digest === `sha256:${sha256}`))
-      throw new Error('Permanent build evidence differs from checked Actions artifact');
-    await upload(name, await openAsBlob(path, { type: 'application/zip' }), sha256);
+  const reports = ['build', 'mac-home-build'];
+  if (checks.includes('machine-compatibility'))
+    reports.push('machine-compatibility-linux', 'machine-compatibility-darwin');
+  for (const name of reports) {
+    const artifact_name = name === 'build' ? 'panels-publication-build' : 'panels-' + name;
+    const original = artifacts.find((item) => item.name === artifact_name);
+    await checked_zip(name + '.zip', id(original?.id));
   }
   await upload(
     'publication-audit.json',

@@ -7,7 +7,21 @@ struct TicketPresentation {
     var live: NavigationTicket? = nil
     var currentStage: TicketWorkerType.Stage? { manifest.stages.first { $0.id == ticket.stage } }
     var currentField: String? { currentStage?.gatingField }
-    var display: ViewTicketValue.StageDisplay? { live?.stage == ticket.stage ? live?.stageDisplay : nil }
+
+    func currentMark(health: ExecutorHealth?) -> TicketRowMark? {
+        if let live, live.stage == ticket.stage {
+            if live.isBacklogged { return .backlogged }
+            if live.blocked { return .blocked }
+            return TicketRowMark.visible(for: live.summary, health: health)
+        }
+        if ticket.isBacklogged { return .backlogged }
+        if ticket.blocked { return .blocked }
+        if ticket.ticketStatus == "errored" { return .errored }
+        if ticket.pendingProposal != nil {
+            return ticket.currentReviewer.kind == "owner" ? .review : .agentReview
+        }
+        return nil
+    }
 
     func isComplete(_ field: String) -> Bool {
         guard let current = manifest.stages.firstIndex(where: { $0.id == ticket.stage }),

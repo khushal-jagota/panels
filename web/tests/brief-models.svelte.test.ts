@@ -172,6 +172,8 @@ it("shows the names and then their levels in an open picker, with one warning af
     void refreshScreen();
     await settles(() => expect(calls).toEqual(["revisions", "models t_1"]));
   };
+  await arrives(card({ available_models: [], readiness: readiness("unknown", "Loading models…") }));
+  await settles(() => expect(foot()).toBe("Loading models…"));
   await arrives(card({ model_read: "levels_missing", reasoning_effort_options: ["high"], available_models: withLevels }));
   await settles(() => expect(foot()).toBe("Opencode could not read every model."));
   expect(find("[data-conversation-picker-reasoning]")).not.toBeNull();

@@ -26,6 +26,7 @@ import { shipped_programs, shipped_gbrain_version } from './brain/programs.ts';
 import { free_ram } from './brain/ram.ts';
 import { MemoryFolder } from './folder.ts';
 import { Learning } from './learning/learning.ts';
+import { with_free_addresses } from './learning/taken_back.ts';
 import { MacSources } from './mac/home.ts';
 import { Memory } from './memory.ts';
 import { PINNED } from './release_files.ts';
@@ -75,7 +76,7 @@ export function create_memory(context: MemoryContext): Memory {
     return { ...found, available_models };
   };
   const folder = new MemoryFolder(config.db_path);
-  const programs = shipped_programs(folder);
+  const programs = shipped_programs(folder, context.announce);
   const brain = new Brain({
     folder,
     gbrain_version: shipped_gbrain_version(),
@@ -98,7 +99,7 @@ export function create_memory(context: MemoryContext): Memory {
       // The learning can also change its own pages.
       tools: {
         commands: () => brain.commands(),
-        use: (name, input) => brain.use_for_learning(name, input),
+        use: with_free_addresses((name, input) => brain.use_for_learning(name, input)),
         skills_folder: programs?.skills ?? null,
       },
     }),

@@ -32,6 +32,18 @@ function keep(scope: string, pages: Pages): void {
     else localStorage.removeItem(PREFIX + scope);
   } catch { /* The answers stay in this tab. */ }
 }
+/** The pages of each scope in the order of the screen. They load in any order. */
+const places = new SvelteMap<string, string[]>();
+export function placeAnswers(scope: string, page: string): void {
+  const before = places.get(scope) ?? [];
+  if (!before.includes(page)) places.set(scope, [...before, page]);
+}
+function inPlace(scope: string, pages: Pages): PageAnswers[] {
+  const order = places.get(scope) ?? [];
+  const at = (key: string) => { const place = order.indexOf(key.replace(/#\d+$/, "")); return place < 0 ? order.length : place; };
+  const part = (key: string) => Number(/#(\d+)$/.exec(key)?.[1] ?? 0);
+  return Object.entries(pages).sort(([a], [b]) => at(a) - at(b) || (at(a) < order.length ? part(a) - part(b) : 0)).map(([, page]) => page);
+}
 export function forgetAnswers(scope: string): void {
   shown.delete(scope);
   try { localStorage.removeItem(PREFIX + scope); } catch { /* Nothing was kept. */ }
@@ -49,7 +61,7 @@ export function moveAnswers(from: string, to: string, page: string): void {
 /** What goes to the agent from one proposal, or from one page of it. */
 export function answersIn(scope: string, page?: string): { text: string; going: GoingAnswers[]; count: number; changed: boolean; waits: boolean; sent?: string } {
   const all = pagesOf(scope);
-  const pages = page === undefined ? Object.values(all) : all[page] ? [all[page]] : [];
+  const pages = page === undefined ? inPlace(scope, all) : all[page] ? [all[page]] : [];
   const going = pages.map(goingAnswers).filter(({ answers }) => answers.length);
   return { text: answersText(pages), going, count: going.reduce((sum, { answers }) => sum + answers.length, 0), changed: pages.some(answersChanged), waits: waiting.has(scope), sent: pages[0]?.sent };
 }

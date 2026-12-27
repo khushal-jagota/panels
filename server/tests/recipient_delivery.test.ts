@@ -24,7 +24,8 @@ import { initialize_notifications } from '../notifications/data.ts';
 import { NotificationLoop } from '../notifications/runtime.ts';
 import { owner_send_outcome, run_owner_send } from '../message_delivery/owner_sends.ts';
 import { delivery_fate_json } from '../conversation/http.ts';
-import { read_conversation_state } from '../conversation/reads.ts';
+import { MessageToOwnerEventPayload } from '../conversation/events.ts';
+import { read_conversation_state, read_unread_messages } from '../conversation/reads.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
 import { buildClock, type Clock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
@@ -940,6 +941,7 @@ function owner_sender(
     id: string,
     options: {
       owner_read_through_sequence?: number;
+      owner_finished_sequences?: number[];
       reconciles_sequence?: number;
       device_id?: string;
       after_admission?: () => void;
@@ -951,8 +953,9 @@ function owner_sender(
       OWNER,
       target,
       {
-        conversation_id: null,
+        conversation_id: options.owner_finished_sequences ? 'core' : null,
         owner_read_through_sequence: options.owner_read_through_sequence ?? null,
+        owner_finished_sequences: options.owner_finished_sequences,
         backend_key: null,
         model: null,
         reasoning_effort: null,
@@ -1352,6 +1355,33 @@ test('owner read-through applies when an accepted reply lands or is refused late
     await loop.poll_once();
     expect(sent.filter((push) => push.intent.title === 'Reply not delivered')).toEqual([]);
     expect(has_push()).toBeUndefined();
+    // Risk: the screen that sent a reply is gone when the home takes it, and the answered message
+    // waits again. The older message still waits, also after the reply lands.
+    const [older, newer] = f.store
+      .append_events(
+        'core',
+        ['Older', 'Newer'].map(
+          (text) =>
+            new MessageToOwnerEventPayload({
+              content: text_message_content(text),
+              sender_label: 'The Boss',
+              sender: target,
+              recipient: OWNER,
+              sender_message_id: text,
+            }),
+        ),
+      )
+      .map(({ sequence }) => sequence);
+    const waits = () =>
+      f.database
+        .read((sql) => read_unread_messages(sql, { conversation_id: 'core' }))!
+        .messages.map(({ sequence }) => sequence);
+    expect(waits()).toEqual([older, newer]);
+    await owner_send('to the newer', {
+      owner_read_through_sequence: 0,
+      owner_finished_sequences: [newer!],
+    });
+    expect(waits()).toEqual([older]);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }

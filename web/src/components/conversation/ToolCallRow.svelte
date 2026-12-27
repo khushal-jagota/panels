@@ -97,6 +97,7 @@
   previewLiteral={presentation.summaryIsLiteral}
   previewTitle={presentation.summaryInFull ?? presentation.summary ?? undefined}
   ended={presentation.ended}
+  failed={presentation.outcome === "failed"}
   {open}
   {nested}
   onToggle={toggle}

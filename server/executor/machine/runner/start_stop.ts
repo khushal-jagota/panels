@@ -390,7 +390,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       const arrival_folder =
         ticket_id !== null
           ? ticket_folder(this.options.paths.ticket_folders, ticket_id)
-          : entry.owner.kind === 'conversation' || entry.owner.kind === 'reviewer'
+          : ['conversation', 'reviewer', 'subagent'].includes(entry.owner.kind)
             ? null
             : prepared.localized_start.workspace_folder;
       const child = await this.options.workspace_lock.run(async () => {
@@ -628,12 +628,13 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     if (entry.retiring || entry.preparation?.signal.aborted)
       throw new MachineChildAdmissionRefused('source child identity is retiring');
   }
-  begin_retirement(reference: ChildReference): void {
+  begin_retirement(reference: ChildReference, ends_work = false): void {
     const entry = this.entries.get(reference.child_id);
     if (entry && same_reference(entry.reference, reference)) {
       entry.retiring = true;
       entry.preparation?.abort();
       entry.child?.pending_agent_turn?.cancelled.abort();
+      if (ends_work) entry.child?.native.end_work?.();
     }
   }
   stop_child(reference: ChildReference, invoking: () => void): Promise<void> {

@@ -55,7 +55,7 @@ export interface WorkingAgent {
   background_tasks: WorkingTask[];
   conversation_id: string;
   /** A `reviewer` has the ID and the title of the Ticket that it reviews. */
-  kind: 'chief' | 'manager' | 'ticket' | 'reviewer' | null;
+  kind: 'chief' | 'manager' | 'ticket' | 'reviewer' | 'subagent' | null;
   id: string | null;
   title: string | null;
   activity: ConversationActivity | null;

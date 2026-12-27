@@ -54,6 +54,7 @@ export function acp_runtime(
     return create_acp_child_factory(
       {
         ...flavor,
+        allow_default: source.allow_default,
         requires_sign_in: (error) => {
           const own = flavor.requires_sign_in?.(error) ?? null;
           return own !== null && source.home_sign_in && host.home_sign_in

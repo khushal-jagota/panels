@@ -2,14 +2,15 @@ name: TypeScript server foundation
 on:
   workflow_call:
   schedule:
-    - cron: '17 */4 * * *'
+    - cron: '17 0 * * *'
   workflow_dispatch:
 concurrency:
-  # Each push gets its own group, so that a later merge never cancels its run.
+  # The calling workflow already queues staging pushes.
   group: typescript-server-suite-${{ github.workflow }}-${{ github.event.pull_request.number || ((github.event_name == 'push' || github.ref == 'refs/heads/main') && github.run_id) || github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
+  actions: read
 jobs:
   server:
     runs-on: ubuntu-24.04
@@ -22,8 +23,9 @@ jobs:
         with:
           ref: ${{ github.event_name == 'schedule' && 'staging' || github.sha }}
           fetch-depth: 0
+      # The required merged-tree check covers limits and types on staging requests.
       - name: Check approval for test limits
-        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        if: github.event_name == 'pull_request' && github.base_ref != 'main' && github.base_ref != 'staging'
         env:
           PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -36,16 +38,25 @@ jobs:
           cache-dependency-path: |
             server/package-lock.json
             web/package-lock.json
+      - name: Match the tested merge and tools
+        id: proof
+        if: github.event_name == 'push' || github.base_ref == 'staging'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/suite-proof.mjs server
       - name: Install media fixture dependency
+        if: steps.proof.outputs.reuse != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-      - run: scripts/dev npm --prefix server ci
+      - name: Install server dependencies
+        if: steps.proof.outputs.reuse != 'true'
+        run: scripts/dev npm --prefix server ci
       - name: Count server tests before the suite
         if: github.event_name == 'pull_request' && github.base_ref != 'main'
         run: node scripts/check-test-inventory.mjs --list server
       - name: Check new native-style violations
-        if: matrix.node == '22'
+        if: steps.proof.outputs.reuse != 'true' && matrix.node == '22'
         env:
           STYLE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -54,25 +65,46 @@ jobs:
           fi
           node server/tools/native_style.ts "$STYLE_BASE"
       - name: Check driver names stay in their packages
-        if: matrix.node == '22'
+        if: steps.proof.outputs.reuse != 'true' && matrix.node == '22'
         run: node server/tools/check_driver_names.ts
       - name: Check formatting
-        if: matrix.node == '22'
+        if: steps.proof.outputs.reuse != 'true' && matrix.node == '22'
         run: scripts/dev npm --prefix server run format:check
       - name: Check types
+        if: steps.proof.outputs.reuse != 'true' && (github.event_name != 'pull_request' || github.base_ref != 'staging')
         run: |
           node server/node_modules/typescript/bin/tsc --noEmit -p server/tsconfig.json
       - name: Check the machine wire against main
+        if: steps.proof.outputs.reuse != 'true'
         run: node server/environments/release/machine_wire_against_main.ts
       - name: Check the generated schema seed
+        if: steps.proof.outputs.reuse != 'true'
         run: node server/core/database/tools/generate_seed.ts --check
+      - name: Include new releases on staging and scheduled runs
+        if: github.event_name == 'push' || github.event_name == 'schedule'
+        run: git rev-parse origin/main > server/environments/updates/installer/testing/release_history.txt
       - name: Check foundation behavior
+        if: steps.proof.outputs.reuse != 'true'
+        env:
+          SCOPE: ${{ steps.proof.outputs.scope }}
         run: |
           cd server
-          node node_modules/vitest/vitest.mjs run --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/server-vitest.json"
+          cases=()
+          case "$SCOPE" in
+            imports) cases=(tests/owner_send_repeat.test.ts environments/release/testing/check_home_imports.test.ts) ;;
+            upgrades) cases=(tests/owner_send_repeat.test.ts environments/release/testing/check_home_imports.test.ts environments/updates/installer/schema_steps.test.ts) ;;
+          esac
+          node node_modules/vitest/vitest.mjs run "${cases[@]}" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/server-vitest.json"
       - name: Check server test ceiling
         if: github.event_name == 'pull_request'
         run: node scripts/check-test-inventory.mjs --vitest server "$RUNNER_TEMP/server-vitest.json"
+      - name: Record the passing suite
+        if: steps.proof.outputs.name != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.proof.outputs.name }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/server-proof.txt
+          retention-days: 2
       - name: Prepare the disposable native home service manager
         if: matrix.node == '22' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |

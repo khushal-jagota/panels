@@ -1,7 +1,7 @@
 ---
 description: One job, written down, with what you asked and what was decided.
 ---
-A Ticket is one job, written down, with one [[Workers|Worker]] to do it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a Worker. Open a Worker, and you see its Ticket and your chat with the agent.
+A Ticket holds one job, so that you do not have to hold it in your head: what you asked for, what was made and what was decided. One [[Workers|Worker]] does it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a Worker. Open a Worker, and you see its Ticket and your chat with the agent.
 
 ## Why a chat is not enough
 
@@ -17,18 +17,18 @@ You do not fill in a form. You say what you want to [[The Boss]] or to a [[Manag
 
 This example uses the Coding package. You write to the Manager of your app:
 
-> Show on each invoice when it was last changed. People ask us if they have the newest one. Do not change the printed invoice. Show me the plan, and the finished change before you merge it.
+> Show on each invoice when it was last changed. People ask us if they have the newest one. Do not change the printed invoice. Show me What Changes, and the Implementation before you merge it.
 
 The Ticket then goes through four stages. You asked to see two of them.
 
 | Stage | What the Ticket now keeps | Comes to you? |
 | --- | --- | --- |
 | **Brief** | What you want, why, and what must stay as it is. The Manager writes it from your words. | No |
-| **What Changes** | The plan: where the date will show, and what will not change. | Yes |
+| **What Changes** | What will be different: where the date will show, and what stays as it is. | Yes |
 | **Implementation** | The finished change, how it was checked, and what was not checked. | Yes |
 | **Consequences** | What happened to the change: it is merged into your code. | No |
 
-Suppose that the first plan puts the date in the list of invoices, and you wanted it on the invoice itself. You send it back with a note that says so. The Worker does the stage again, and you approve the new plan. The Ticket now holds the plan that you agreed to.
+Suppose that the first What Changes puts the date in the list of invoices, and you wanted it on the invoice itself. You send it back with a note that says so. The Worker does the stage again, and you approve the new one. The Ticket now holds what you agreed to.
 
 After Consequences, the Ticket is Done. A week later, somebody asks why the printed invoice has no date. You open the Worker and read its Brief. The answer is there: you asked for the printed invoice to stay as it was.
 

@@ -101,6 +101,8 @@ export function updateCoverView({
   if (pause === "move") return null;
   const words = updateWords(status);
   const attempt = status?.attempt;
+  if (attempt?.state === "preparing" && status?.writes_admitted === true &&
+    connection === "connected" && !pause && !behind) return null;
   const knownFailure = attempt?.state === "failed" &&
     (status?.state === "failed" || session.observedAttempt === attempt.attempt_id);
   if (status && !starting && knownFailure && session.continued !== attempt.attempt_id) {

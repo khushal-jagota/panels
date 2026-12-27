@@ -56,6 +56,8 @@ export interface CommandSignInRecipe {
   readonly keeps_running?: boolean;
   /** A dedicated login command with no separate identity reader reports success by exit code. */
   readonly confirms_on_exit?: boolean;
+  /** Without identity status, require a fresh usable model of the provider just signed in. */
+  readonly confirm_model_prefix?: string;
 }
 export type SignInPaste =
   | { readonly kind: 'code'; readonly browser_can_finish?: boolean }

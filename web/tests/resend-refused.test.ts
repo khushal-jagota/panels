@@ -40,7 +40,7 @@ vi.mock("../src/components/conversation/ConversationPane.svelte", async () => {
   const message = (await import("../src/components/conversation/UserMessage.svelte")).default as unknown as ServerComponent;
   return { default: ((renderer, props) => {
     drawn.pane = props;
-    message(renderer, { lens: "full", row: drawn.row, conversationId: null, ownSenderLabel: "owner" });
+    message(renderer, { row: drawn.row, conversationId: null, ownSenderLabel: "owner" });
   }) satisfies ServerComponent };
 });
 
@@ -68,7 +68,7 @@ const refused: PromptRow = {
   senderMessageId: "m1", reason: "backend_did_not_start", sentence: "the backend did not start"
 };
 const drawWith = (row: PromptRow, context: ResendRecordedMessage | null) => render(UserMessage, {
-  props: { lens: "full", row, conversationId: "c1", ownSenderLabel: "owner" },
+  props: { row, conversationId: "c1", ownSenderLabel: "owner" },
   context: context ? new Map<symbol, unknown>([[RESEND_RECORDED_MESSAGE, context]]) : undefined
 }).body;
 
@@ -139,13 +139,13 @@ describe("sending again a message that was not delivered", () => {
     // The browser's own copy, before the recorded row replaces it.
     const fate = fateOfOwnerSend({ message_id: "m1", conversation_id: "c1", outcome: "refused", refusal_reason: "backend_did_not_start", refusal_code: null, reason: "gone", conversation_removed: false, saved_session_missing: true })!;
     const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c1", content: withFiles, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1, fate };
-    const drawLocal = (message: SentMessage) => render(UserMessage, { props: { lens: "full", local: message, conversationId: "c1", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
+    const drawLocal = (message: SentMessage) => render(UserMessage, { props: { local: message, conversationId: "c1", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
     expect(drawLocal(local)).not.toContain("data-conversation-held-send-again");
     expect(drawLocal({ ...local, fate: { kind: "refused", reason: "gone" } })).toContain("data-conversation-held-send-again");
     // An attachment that the agent cannot read: no Try again, and Edit still brings the message back.
     const unreadable = fateOfOwnerSend({ message_id: "m1", conversation_id: "c1", outcome: "refused", refusal_reason: "attachment_not_supported", refusal_code: null, reason: null, conversation_removed: false })!;
     expect(render(UserMessage, {
-      props: { lens: "full", local: { ...local, fate: unreadable }, conversationId: "c1", ownSenderLabel: "owner", onSendAgain: () => undefined },
+      props: { local: { ...local, fate: unreadable }, conversationId: "c1", ownSenderLabel: "owner", onSendAgain: () => undefined },
       context: new Map<symbol, unknown>([[RESEND_RECORDED_MESSAGE, { available: () => true, resend: async () => true, editLocal: async () => true }]])
     }).body).not.toContain("data-conversation-held-send-again");
     expect(drawn.tryAgain).toBeNull();
@@ -213,7 +213,7 @@ describe("sending again a message that was not delivered", () => {
     }).body;
     drawn.tryAgain!();
     await vi.waitFor(() => expect(answerAgain).toHaveBeenCalledOnce());
-    expect(answerAgain.mock.calls[0]![0]).toMatchObject({ reconciles_sequence: 7, answers_page: drawnFate.page });
+    expect(answerAgain.mock.calls[0]![0]).toMatchObject({ reconciles_sequence: 7, answers_page: drawnFate.page, owner_read_through_sequence: 0, owner_finished_sequences: [5] });
     drawnFate.page = undefined;
   });
 });

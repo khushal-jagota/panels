@@ -237,7 +237,10 @@ test('machines share usage by account and keep failures with the account they ch
     add_first_accounts(tx, 0);
     const { account_id } = add_account(tx, { program: claude, name: 'Work', now: 1 });
     const program = { backend_key: claude, installed: true } as BackendCard;
-    const runtime = { driver_of: () => null } as unknown as BackendHttpRuntime;
+    const runtime = {
+      driver_of: () => null,
+      machine_catalog: () => null,
+    } as unknown as BackendHttpRuntime;
     const work = () => picker_cards(runtime, tx, HOME_MACHINE_ID, [program])[0]!.accounts?.[1];
     expect(work()).toMatchObject({ name: 'Work', readiness: { selectable: false } });
     expect(work()!.readiness.reason).toMatch(/^Update Regular Staff on .+ first\.$/);

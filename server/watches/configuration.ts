@@ -7,6 +7,8 @@ export const NOTE_CHARACTERS = 4000;
 export const FAULT_CHARACTERS = 500;
 /** A fault that the agent cannot fix by itself is often gone at the next look. */
 export const LOOKS_BEFORE_NOTICE = 3;
+export const ONCE_ATTEMPTS = 3;
+export const ONCE_RETRY_SECONDS = 300;
 /** A service that asks for a pause without a time gets this one. */
 export const PAUSE_SECONDS = 60;
 export const LONGEST_PAUSE_SECONDS = 24 * 60 * 60;

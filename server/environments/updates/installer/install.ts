@@ -1,5 +1,9 @@
 import { existsSync, lstatSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { holdDatabaseSnapshot } from '../../../core/database/index.ts';
 import { join } from 'node:path';
+import { is_staged_copy, stage_database_copy } from '../../backup/capture.ts';
+import { stage_matches } from '../../backup/stopped_check.ts';
+import { require_snapshot_space, SnapshotSpaceShortage } from './snapshot_space.ts';
 import { is_object } from '../codec.ts';
 import { release_update_marker, with_installer_lock } from '../../write_admission.ts';
 import { forget_served_folder_moves } from './folder_moves.ts';
@@ -62,6 +66,8 @@ function problem(error: unknown): string {
   const detail = error_detail(error);
   return `${detail.name}: ${detail.message}`;
 }
+const incomplete_snapshot = 'The rollback copy could not be completed';
+
 async function roll_back(
   request: InstallerRequest,
   effects: InstallerEffects,
@@ -141,11 +147,11 @@ async function roll_back(
     auxiliary_detail = `Its auxiliary jobs did not restart: ${problem(error)}`;
   }
   if (auxiliary_detail) record.record('auxiliary_restart_failed', undefined, auxiliary_detail);
-  record.record(
-    'failed',
-    'failed',
-    `${reason}, so Regular Staff went back to ${data_restored ? 'the previous version and its data' : 'the previous version'}.${auxiliary_detail ? ' ' + auxiliary_detail : ''}`,
-  );
+  const detail =
+    unchanged && reason === incomplete_snapshot
+      ? `${reason}. The previous version restarted. Nothing changed. Press Update again.`
+      : `${reason}, so Regular Staff went back to ${data_restored ? 'the previous version and its data' : 'the previous version'}.`;
+  record.record('failed', 'failed', auxiliary_detail ? detail + ' ' + auxiliary_detail : detail);
   release_update_marker(request.data_directory, request.attempt_id);
   return 1;
 }
@@ -170,6 +176,30 @@ export async function install(
   }
   return owned.result;
 }
+async function prepare_snapshot(request: InstallerRequest, staged: unknown) {
+  const { database, backup_directory } = request;
+  let copy = typeof staged === 'string' ? staged : undefined;
+  if (copy && !(await is_staged_copy(copy, backup_directory)))
+    throw new Error('Unexpected staged snapshot path');
+  // Overlap the home's reader and keep the WAL alive through the last server close.
+  const reader = holdDatabaseSnapshot(database);
+  const current = (path: string) => stage_matches(database, join(path, 'database.sqlite'));
+  try {
+    if (!copy || !(await current(copy))) {
+      if (copy && existsSync(copy)) rmtree(copy);
+      await require_snapshot_space(database, backup_directory);
+      copy = await stage_database_copy(database, backup_directory);
+      if (!(await current(copy))) throw new Error('The replacement snapshot changed');
+    }
+    await require_snapshot_space(database, backup_directory, { staged: true });
+    return { reader, copy };
+  } catch (error) {
+    reader.close();
+    if (copy && existsSync(copy)) rmtree(copy, true);
+    throw error;
+  }
+}
+
 async function install_locked(
   request: InstallerRequest,
   effects: InstallerEffects,
@@ -234,26 +264,54 @@ async function install_locked(
     return 1;
   }
 
-  const staged_copy =
-    typeof attempt.staged_snapshot === 'string' ? attempt.staged_snapshot : undefined;
-  try {
-    signal.throwIfAborted();
-    await effects.service('stop');
-    signal.throwIfAborted();
-    record.record('service_stopped');
-    signal.throwIfAborted();
-    const capture = await effects.capture();
-    signal.throwIfAborted();
-    if (capture.kind === 'unavailable')
-      io.stderr(`Interruption capture unavailable: ${capture.detail}\n`);
-    signal.throwIfAborted();
-    record.record('interruptions_captured');
-    if (attempt.snapshot_required === true) {
-      await effects.snapshot(from_sha, lifetime_lock_fd, staged_copy);
+  let snapshot: Awaited<ReturnType<typeof prepare_snapshot>> | undefined;
+  if (attempt.snapshot_required === true) {
+    try {
+      snapshot = await prepare_snapshot(request, attempt.staged_snapshot);
+    } catch (error) {
       signal.throwIfAborted();
-      attempt.backup = record.read().backup;
-      if (typeof attempt.backup !== 'string')
-        throw new InstallFailed('The database snapshot was not recorded');
+      io.stderr('Update snapshot preparation failed: ' + problem(error) + '\n');
+      record.record(
+        'failed',
+        'failed',
+        error instanceof SnapshotSpaceShortage
+          ? error.message
+          : 'The rollback copy could not be prepared. Nothing changed. Check free disk space and press Update again.',
+      );
+      release_update_marker(request.data_directory, request.attempt_id);
+      return 1;
+    }
+  }
+  try {
+    try {
+      signal.throwIfAborted();
+      await effects.service('stop');
+      signal.throwIfAborted();
+      snapshot?.reader.release();
+      record.record('service_stopped');
+      signal.throwIfAborted();
+      const capture = await effects.capture();
+      signal.throwIfAborted();
+      if (capture.kind === 'unavailable')
+        io.stderr(`Interruption capture unavailable: ${capture.detail}\n`);
+      signal.throwIfAborted();
+      record.record('interruptions_captured');
+      if (snapshot) {
+        try {
+          await effects.snapshot(from_sha, lifetime_lock_fd, snapshot.copy);
+        } catch (error) {
+          if (existsSync(snapshot.copy)) rmtree(snapshot.copy, true);
+          if (error instanceof InstallFailed) throw error;
+          io.stderr('Update snapshot failed: ' + problem(error) + '\n');
+          throw new InstallFailed(incomplete_snapshot);
+        }
+        signal.throwIfAborted();
+        attempt.backup = record.read().backup;
+        if (typeof attempt.backup !== 'string')
+          throw new InstallFailed('The database snapshot was not recorded');
+      }
+    } finally {
+      snapshot?.reader.close();
     }
     const target = release_path(request.current_root, to_sha);
     if (existsSync(target)) rmtree(target);
@@ -306,15 +364,11 @@ async function install_locked(
     )
       rmtree(path, true);
   }
-  if (staged_copy !== undefined && typeof attempt.backup === 'string')
-    await verify_caught_up_snapshot(effects, record, attempt.backup, from_sha, signal);
+  if (attempt.snapshot_required === true && typeof attempt.backup === 'string')
+    await retain_snapshot(effects, record, attempt.backup, from_sha, signal);
   return 0;
 }
-/**
- * The home already serves again, so this late snapshot check cannot undo the update; its child
- * records the result.
- */
-async function verify_caught_up_snapshot(
+async function retain_snapshot(
   effects: InstallerEffects,
   record: InstallationRecord,
   snapshot: string,
@@ -325,9 +379,7 @@ async function verify_caught_up_snapshot(
     await effects.verify_snapshot(snapshot, from_sha);
   } catch (error) {
     signal.throwIfAborted();
-    console.error(
-      `The update snapshot's late check or retention did not finish: ${problem(error)}`,
-    );
+    console.error(`Update snapshot retention did not finish: ${problem(error)}`);
     record.record('snapshot_late_work_failed');
   }
 }

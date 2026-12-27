@@ -4,7 +4,7 @@
   import { untrack } from "svelte";
   import { askForSignIn } from "../../lib/conversation/signInRequest";
   import { modelDisplayName } from "../../lib/conversation/composer";
-  import { chosenModel, modelIdOf, saveMemory, searchKeyFailure, searchService, setupState, SETUP_STEPS, signedOutAgents,
+  import { chosenModel, downloadWords, modelIdOf, saveMemory, searchKeyFailure, searchService, setupState, SETUP_STEPS, signedOutAgents,
     type MemoryChoices, type MemoryView, type ModelUse, type SearchKey, type SearchServiceId, type SetupStep } from "../../lib/memory/memory";
   import { learnsFrom, WHAT_IT_LEARNS } from "../../lib/memory/sources";
   import { queries } from "../../lib/queryCatalogue";
@@ -151,7 +151,9 @@
       </OfficeStep>
     {:else}
       {@const starting = saving || setup === "starting"}
-      <OfficeStep name="on" title="Turn it on." lead="Nothing is read before this." wide>
+      {@const download = downloadWords(view)}
+      {@const downloads = view.programs_download?.downloaded_bytes != null}
+      <OfficeStep name="on" title="Turn it on." lead={`Nothing is read before this.${download && !downloads ? ` ${download}` : ""}`} wide>
         <div class="memory-card">
           {#each [
             ["Learns", view.choices?.only_my_taste ? "Only your taste" : "Your taste and your work", "learn"],
@@ -162,7 +164,7 @@
             <SettingsRow {label} {description}>{#snippet control()}<Button variant="ghost" disabled={starting} aria-label={`Change ${label}`} onclick={() => change(to)}>Change</Button>{/snippet}</SettingsRow>
           {/each}
         </div>
-        {#snippet buttons()}<Button variant="primary" disabled={starting} onclick={turnOn}>{#if setup === "starting"}<span class="spin" aria-hidden="true"></span>Turning on{:else}Turn on{/if}</Button>{@render failure()}{/snippet}
+        {#snippet buttons()}<Button variant="primary" disabled={starting} onclick={turnOn}>{#if setup === "starting"}<span class="spin" aria-hidden="true"></span>{downloads ? download : "Turning on"}{:else}Turn on{/if}</Button>{@render failure()}{/snippet}
       </OfficeStep>
     {/if}
   </MemoryRoom>

@@ -20,6 +20,7 @@ import { observe_shutdown } from '../conversation/shutdown.ts';
 import { safe_component } from '../executor/files.ts';
 import {
   EXECUTOR_CAPABILITY_ENV,
+  EXECUTOR_PROCESS_ENV,
   EXECUTOR_CHILD_ID_ENV,
   EXECUTOR_ROOT_ENV,
 } from '../executor/machine/configuration.ts';
@@ -710,6 +711,7 @@ export class MachineCommandRuns {
     environment[EXECUTOR_ROOT_ENV] = this.options.executor_root;
     environment[EXECUTOR_CHILD_ID_ENV] = run.run_id;
     environment[EXECUTOR_CAPABILITY_ENV] = run.capability;
+    environment[EXECUTOR_PROCESS_ENV] = String(process.pid);
     environment[RECORD_ROOT_ENV] = this.options.supervision_root;
     environment[COMMAND_CONTEXT_ENVIRONMENT] = context_file;
     return environment;

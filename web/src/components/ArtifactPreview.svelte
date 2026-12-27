@@ -26,7 +26,7 @@
   import FileDocument from "./FileDocument.svelte";
   import type { FramePage } from "../lib/framePage";
   import type { SendOwner } from "../lib/conversation/ownerSend";
-  import { fileOwner } from "../lib/sendAnswers";
+  import { fileOwner, type AnsweredMessage } from "../lib/sendAnswers";
   import { watchFileAnswers } from "../lib/htmlAnswersKept.svelte";
   import AnswersBar from "./AnswersBar.svelte";
 
@@ -40,6 +40,7 @@
     onClose,
     bar,
     answersTo,
+    answersMessage,
     revealed = true,
     onReveal
   }: {
@@ -54,6 +55,8 @@
     /** Where the answers in a page go: with a proposal, named by its scope, or to an agent. Without
      *  one they go to the agent that owns the file. Empty while the proposal still loads. */
     answersTo?: string | SendOwner | null;
+    /** The message that opened the file. Its answers end it. */
+    answersMessage?: AnsweredMessage;
     revealed?: boolean;
     /** The file is ready or, for an HTML page, asked for, or the viewer has waited long enough: bring it on screen. */
     onReveal?: () => void;
@@ -307,7 +310,7 @@
     </div>
   </div>
   {#if answersPage && answersGo && typeof answersGo !== "string"}
-    {#key answersPage}<AnswersBar scope={answersScope} page={answersPage} owner={answersGo} />{/key}
+    {#key answersPage}<AnswersBar scope={answersScope} page={answersPage} owner={answersGo} message={answersMessage} />{/key}
   {/if}
   {#if bar}
     <div class="ticket-artifact-footer" data-artifact-bar>

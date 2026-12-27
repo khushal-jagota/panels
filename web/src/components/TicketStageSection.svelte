@@ -14,6 +14,7 @@
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { proposalContentIdentity } from "../lib/review/proposalState";
+  import RailMark from "./RailMark.svelte";
   import TicketMark from "./TicketMark.svelte";
   import PageIcon from "./pageKit/PageIcon.svelte";
   import { railMark } from "../lib/railMark";
@@ -29,7 +30,7 @@
 
   let {
     name, value, ticketId, draft, ticketStage, approval, note, lifecycle = null, stageState = "upcoming", archived = false,
-    live, reviewer, afterFail, proposalCard, work, reviews = [], onOpenReview, onSaveValue, onSaveParts
+    live, reviewer, afterFail, proposalCard, work, reviews = [], onOpenReview, onSaveValue, onSaveParts, partDraft
   }: {
     name: string;
     value?: string;
@@ -55,6 +56,7 @@
     onSaveValue?: (raw: string, replaced: string) => Promise<unknown>;
     /** The same for a result with parts, whose text has a line for each part. */
     onSaveParts?: (raw: string, replaced: string) => Promise<unknown>;
+    partDraft?: ComponentProps<typeof TicketFieldBody>["partDraft"];
   } = $props();
 
   const proposal = $derived(proposalCard?.proposal);
@@ -95,7 +97,7 @@
           {:else if live?.is_backlogged}
             <span role="img" aria-label={BACKLOGGED} title={BACKLOGGED}><PageIcon name="box" /></span>
           {:else if live?.blocked || live?.group==="blocked"}
-            <span class="blocked" role="img" aria-label="Blocked" title="Blocked"></span>
+            <RailMark kind="blocked" name="Blocked" />
           {:else if live && railMark(live)}
             <TicketMark ticket={live} />
           {:else if sentBack}
@@ -141,7 +143,7 @@
               <p class="page-meta missing" data-files-without-copy>No copy was kept of {missing.join(", ")}. A link to it can open a newer file, or none.</p>
             {/if}
             <TicketFieldBody {ticketId} {name} {value} {draft} emptyText="Not written yet."
-              approvalLabel={passed && !sentBack && !failed ? approvalLabel : null} editable={passed && !sentBack && !failed} onSave={onSaveValue} onSaveParts={onSaveParts} />
+              approvalLabel={passed && !sentBack && !failed ? approvalLabel : null} editable={passed && !sentBack && !failed} onSave={onSaveValue} {onSaveParts} {partDraft} />
           </div>
         {/if}
         {#if reviews.length}
@@ -168,7 +170,6 @@
   .step-body:has(> .detail) .proposal-prose:global([inert]) { display:none; }
   .undecided { height:var(--section-pad); }
   .step { flex:1; min-width:0; }
-  .blocked { width:var(--space-2); height:var(--space-2); border-radius:var(--radius-pill); background:var(--accent-error); }
   .current .page-name { font-weight:var(--cv-weight-label); color:var(--cv-narration-ink); }
   .step .page-meta { flex-shrink:0; max-width:50%; text-align:right; }
   .reviews { display:flex; flex-wrap:wrap; gap:var(--space-1); padding:0 var(--list-pad) var(--section-pad) calc(var(--list-inset) - var(--space-2)); }

@@ -5,16 +5,19 @@ struct ScheduleGroup: Decodable, Sendable, Identifiable {
     let manager: String
     let managerId: String
     let schedules: [SavedSchedule]
+    var charts: [ChartSchedule]?
 }
 
-struct SavedSchedule: Decodable, Sendable, Identifiable {
+struct SavedSchedule: Decodable, Sendable {
     struct Timing: Decodable, Sendable {
-        enum Repeat: Sendable, Equatable { case once, daily, weekly([String]) }
+        enum Repeat: Sendable, Equatable { case once(String), daily, weekly([String]) }
         let zone: String
         let times: [String]
         let `repeat`: Repeat
     }
-    var id: String { name }
+    let id: String?
+    var rowID: String { id ?? name }
+    let paused: Bool?
     let name: String
     let kind: String
     let timing: Timing
@@ -29,7 +32,8 @@ extension SavedSchedule.Timing.Repeat: Decodable {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Key.self)
         if let days = try values.decodeIfPresent([String].self, forKey: .weekly) { self = .weekly(days) }
-        else { self = values.contains(.once) ? .once : .daily }
+        else if let date = try values.decodeIfPresent(String.self, forKey: .once) { self = .once(date) }
+        else { self = .daily }
     }
 }
 
@@ -38,41 +42,79 @@ extension SavedSchedule {
     var failed: Bool { result == "failed" }
 
     var line: String {
-        let place = timing.zone.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? timing.zone
-        return [kind == "wake" ? "Manager wake" : "Task", cadence, place].joined(separator: ", ")
-    }
-    var next: String { nextAt.map { "Next on " + when($0, day: "EEE, MMM d") } ?? "No further runs" }
-    var last: String? {
-        lastAt.map { [when($0, day: "MMM d"), outcome].filter { !$0.isEmpty }.joined(separator: ". ") }
+        switch result {
+        case "created": timing.line + ". Worker created"
+        case "sent": timing.line + ". Note sent"
+        case "skipped": timing.line + ". Skipped"
+        case "failed": timing.line
+        default: timing.line + ". No runs yet"
+        }
     }
 
-    private var cadence: String {
-        let days: String
-        switch timing.repeat {
-        case .once: return "Once"
-        case .daily: days = "Daily"
-        case .weekly(let names): days = Self.list(names.map { $0.prefix(1).uppercased() + $0.dropFirst() + "s" })
-        }
-        return days + " at " + Self.list(timing.times)
+    var details: String {
+        let next = paused == true ? "Off" : nextAt.map { "Next on " + Self.when($0, zone: timing.zone, day: "EEE, MMM d") } ?? "No further runs"
+        let last = lastAt.map { "Last run on " + Self.when($0, zone: timing.zone, day: "MMM d") + "." }
+        return [next + ".", last, reason].compactMap { $0 }.joined(separator: " ")
     }
-    private var outcome: String {
-        switch result {
-        case "created": "Task created"
-        case "sent": "Note sent"
-        case "skipped": "Skipped. " + (reason ?? "")
-        case "failed": "Failed. " + (reason ?? "")
-        default: ""
-        }
+
+    var change: ScheduleChange? {
+        guard let id, paused == true || nextAt != nil else { return nil }
+        return ScheduleChange(kind: kind, id: id, times: timing.times, once: timing.once)
     }
-    private func when(_ at: Double, day: String) -> String {
+
+    static func place(_ zone: String) -> String {
+        zone.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? zone
+    }
+
+    static func when(_ at: Double, zone: String, day: String) -> String {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
-        format.timeZone = TimeZone(identifier: timing.zone)
+        format.timeZone = TimeZone(identifier: zone)
         format.dateFormat = day + "' at 'HH:mm"
         return format.string(from: Date(timeIntervalSince1970: at))
     }
     static func list(_ names: [String]) -> String {
         names.count < 2 ? names.first ?? "" : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+    }
+}
+
+extension SavedSchedule.Timing {
+    var once: String? {
+        if case .once(let date) = self.repeat { return date }
+        return nil
+    }
+    var line: String { cadence + ", " + SavedSchedule.place(zone) }
+
+    var cadence: String {
+        let days: String
+        switch self.repeat {
+        case .once(let date): days = date
+        case .daily: days = "Daily"
+        case .weekly(let names): days = SavedSchedule.list(names.map { $0.prefix(1).uppercased() + $0.dropFirst() + "s" })
+        }
+        return days + " at " + SavedSchedule.list(times)
+    }
+}
+
+struct ChartSchedule: Decodable, Sendable, Identifiable {
+    let id: String
+    let name: String
+    let localTime: String
+    let zone: String
+    let on: Bool
+    let revision: Int
+    let lastAt: Double?
+    let result: String?
+    let failed: Bool
+    let ticketTitle: String?
+
+    var line: String {
+        let timing = "Daily at " + localTime + ", " + SavedSchedule.place(zone)
+        return failed ? timing : timing + ". " + (result ?? "No reading yet")
+    }
+    var details: String {
+        let last = lastAt.map { "Last update on " + SavedSchedule.when($0, zone: zone, day: "MMM d") }
+        return [ticketTitle, last].compactMap { $0 }.joined(separator: ". ")
     }
 }
 
@@ -99,6 +141,22 @@ struct WatchList: Decodable, Sendable {
     let reads: [Reads]
 }
 
+// Older homes omit timing. A null timing means the home can edit the interval.
+enum ScriptTiming: Decodable, Sendable {
+    case unsupported, interval, scheduled(SavedSchedule.Timing)
+
+    init(from decoder: Decoder) throws {
+        self = .scheduled(try SavedSchedule.Timing(from: decoder))
+    }
+}
+
+extension KeyedDecodingContainer {
+    func decode(_ type: ScriptTiming.Type, forKey key: Key) throws -> ScriptTiming {
+        guard contains(key) else { return .unsupported }
+        return try decodeIfPresent(type, forKey: key) ?? .interval
+    }
+}
+
 struct WatchScript: Decodable, Sendable, Identifiable {
     struct TicketName: Decodable, Sendable { let title: String }
     struct Broken: Decodable, Sendable {
@@ -110,6 +168,26 @@ struct WatchScript: Decodable, Sendable, Identifiable {
     let name: String
     let owner: String
     let ticket: TicketName?
+    struct Usage: Decodable, Sendable {
+        let calls: Int
+        let models: [String]
+        let costUsd: Double?
+        var account: String?
+        var price: String? {
+            guard let costUsd, costUsd > 0 else { return nil }
+            let cents = costUsd * 100
+            if cents < 0.001 { return "<0.001¢" }
+            return "~" + cents.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(0...3))) + "¢"
+        }
+        var line: String {
+            guard calls > 0 else { return "No model call." }
+            return ([calls == 1 ? "1 call" : "\(calls) calls"] + models + [account ?? "Home account"]).joined(separator: ", ") + (costUsd == nil ? ". Price unknown." : ".")
+        }
+    }
+    let lastAt: Double?
+    let completedAt: Double?
+    let timing: ScriptTiming
+    let usage: Usage?
     let everySeconds: Int
     let services: [String]
     let on: Bool
@@ -124,37 +202,66 @@ struct WatchScript: Decodable, Sendable, Identifiable {
 
 /// The words of `server/watches/logic/display.ts`, in the time zone of this iPhone.
 extension WatchScript {
+    var schedule: SavedSchedule.Timing? {
+        if case .scheduled(let value) = timing { return value }
+        return nil
+    }
+
+    var change: ScheduleChange? {
+        guard completedAt == nil else { return nil }
+        var change = ScheduleChange(kind: "script", id: id, times: schedule?.times, once: schedule?.once)
+        if case .interval = timing { change.everyMinutes = everySeconds / 60 }
+        return change
+    }
+
     func line(now: Date = .now, zone: TimeZone = .current) -> String {
+        var parts = [(schedule?.line ?? Self.capitalized(cadence)) + "."]
+        if completedAt != nil { parts.append("Done.") }
+        if broken != nil { parts.append("Broken") }
+        else if on, let waitsUntil, waitsUntil > now.timeIntervalSince1970 {
+            parts.append("Waiting until " + Self.moment(waitsUntil, now: now, zone: zone) + ".")
+        } else if lastGoodAt == nil { parts.append("No checks yet.") }
+        else if newsAt != lastGoodAt { parts.append("Nothing new.") }
+        else if news == "ticket" { parts.append("Started a Worker.") }
+        else { parts.append((news == "held" ? "Told " : "Woke ") + agent + ".") }
+        if let price = usage?.price { parts.append(price) }
+        return parts.joined(separator: " ")
+    }
+
+    func details(now: Date = .now, zone: TimeZone = .current) -> String {
         func moment(_ at: Double) -> String { Self.moment(at, now: now, zone: zone) }
         let first = (services + [cadence]).joined(separator: ", ")
         var parts: [String] = []
         if let ticket { parts.append(ticket.title + ".") }
         parts.append(Self.capitalized(first) + ".")
-        guard on else {
+        if completedAt != nil { parts.append("Done.") }
+        else if !on {
             if let offAt, let offBy { parts.append("Off since \(moment(offAt)), by \(offBy == "owner" ? "you" : agent).") }
             else { parts.append("Not on yet.") }
-            return parts.joined(separator: " ")
         }
-        if let waitsUntil, waitsUntil > now.timeIntervalSince1970 {
+        if on, let waitsUntil, waitsUntil > now.timeIntervalSince1970 {
             parts.append("Waits until \(moment(waitsUntil)), because the service asked for it.")
         }
         if broken != nil { parts.append(lastGoodAt.map { "Last good look \(moment($0))." } ?? "No good look yet.") }
         else if let lastGoodAt {
             if newsAt != lastGoodAt { parts.append("Last look \(moment(lastGoodAt)), nothing new.") }
-        } else { parts.append("First look comes soon.") }
+        } else if on { parts.append("First look comes soon.") }
         if let newsAt {
             let time = moment(newsAt)
             let at = time.contains(" at ") ? time : "at " + time
             switch news {
-            case "ticket": parts.append("Started a task \(at).")
-            case "held": parts.append("Told \(agent) \(at), because the last task is still open.")
+            case "ticket": parts.append("Started a Worker \(at).")
+            case "held": parts.append("Told \(agent) \(at), because the last Worker is still open.")
             default: parts.append("Woke \(agent) \(at).")
             }
         }
+        if let problem = problem(now: now, zone: zone) { parts.append(problem) }
+        if let usage { parts.append(usage.line) }
         return parts.joined(separator: " ")
     }
-    func problem(now: Date = .now, zone: TimeZone = .current) -> String? {
-        guard on, let broken else { return nil }
+
+    private func problem(now: Date = .now, zone: TimeZone = .current) -> String? {
+        guard let broken else { return nil }
         let fault = "Broken since \(Self.moment(broken.since, now: now, zone: zone)). \(broken.reason)"
         guard let toldAt = broken.toldAt else { return fault }
         let time = Self.moment(toldAt, now: now, zone: zone).replacingOccurrences(of: " at ", with: ", ")
@@ -171,6 +278,7 @@ extension WatchScript {
         }
     }
     private var cadence: String {
+        if let schedule { return schedule.cadence + ", " + schedule.zone }
         let minutes = (everySeconds + 30) / 60
         for (size, name) in [(1440, "day"), (60, "hour")] where minutes % size == 0 {
             return minutes == size ? "every \(name)" : "every \(minutes / size) \(name)s"
@@ -197,9 +305,10 @@ struct AutomationGroup: Identifiable {
     let managerId: String
     var scripts: [WatchScript] = []
     var schedules: [SavedSchedule] = []
+    var charts: [ChartSchedule] = []
 
     static func all(_ schedules: [ScheduleGroup], _ watches: [WatchList.Group]) -> [Self] {
-        var groups = schedules.map { Self(manager: $0.manager, managerId: $0.managerId, schedules: $0.schedules) }
+        var groups = schedules.map { Self(manager: $0.manager, managerId: $0.managerId, schedules: $0.schedules, charts: $0.charts ?? []) }
         for watch in watches {
             if let index = groups.firstIndex(where: { $0.managerId == watch.managerId }) { groups[index].scripts = watch.scripts }
             else { groups.append(Self(manager: watch.manager, managerId: watch.managerId, scripts: watch.scripts)) }
@@ -212,6 +321,20 @@ enum WatchResources {
     static let all = ResourceRegistration<WatchList>(key: "/api/watches", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
 }
 
+struct ScheduleChange: Encodable, Sendable {
+    let kind: String
+    let id: String
+    var revision: Int?
+    var on: Bool?
+    var times: [String]?
+    var once: String?
+    var everyMinutes: Int?
+    enum CodingKeys: String, CodingKey { case kind, id, revision, on, times, once, everyMinutes = "every_minutes" }
+
+    var canEditTime: Bool { times != nil || everyMinutes != nil }
+    var rowID: String { kind + ":" + id }
+}
+
 extension APIClient {
     func deleteWatch(_ id: String) async throws {
         var request = try self.request(try url("/api/watches").appending(component: id))
@@ -221,54 +344,59 @@ extension APIClient {
         try Self.validate(response, data: data)
     }
 
-    func switchWatch(_ id: String, on: Bool) async throws {
-        struct Body: Encodable { let on: Bool }
-        var request = try self.request(try url("/api/watches").appending(component: id).appending(component: "switch"))
+    func scheduleWrite(_ change: ScheduleChange) throws -> (url: URL, body: Data) {
+        // Older homes already accept the script switch.
+        if change.kind == "script", let on = change.on {
+            let path = try url("/api/watches").appending(component: change.id).appending(component: "switch")
+            return (path, try JSONEncoder().encode(["on": on]))
+        }
+        return (try url("/api/schedules/edit/control"), try JSONEncoder().encode(change))
+    }
+
+    func changeSchedule(_ change: ScheduleChange) async throws {
+        let write = try scheduleWrite(change)
+        var request = try self.request(write.url)
         request.httpMethod = "POST"
         request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Body(on: on))
+        request.httpBody = write.body
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
     }
 }
 
-@MainActor @Observable final class WatchSwitchEditor {
-    private struct Change {
-        let id: String
-        let on: Bool
-    }
-    private var saving: Change?
-    private var failed: Change?
+@MainActor @Observable final class ScheduleEditor {
+    private var saving: ScheduleChange?
+    private var failed: ScheduleChange?
     private(set) var error: String?
     var isSaving: Bool { saving != nil }
 
-    func save(_ id: String, on: Bool, using client: APIClient, resources: ResourceOwner) async {
-        guard saving == nil else { return }
-        let change = Change(id: id, on: on)
+    @discardableResult
+    func save(_ change: ScheduleChange, using client: APIClient, resources: ResourceOwner) async -> Bool {
+        guard saving == nil else { return false }
         saving = change
-        error = nil
-        failed = nil
+        resetError()
         let generation = resources.admissionGeneration
         defer { saving = nil }
         do {
-            try await client.switchWatch(id, on: on)
-            guard generation == resources.admissionGeneration else { return }
-            await resources.handle(WatchResources.all).refreshNow()
+            try await client.changeSchedule(change)
         } catch {
-            guard generation == resources.admissionGeneration else { return }
+            guard generation == resources.admissionGeneration else { return false }
             self.error = ServerActionFailure.message(error)
             failed = change
         }
+        guard generation == resources.admissionGeneration else { return false }
+        if change.kind == "script" { await resources.handle(WatchResources.all).refreshNow() }
+        else { await resources.handle(ScheduleResources.all).refreshNow() }
+        return error == nil && generation == resources.admissionGeneration
     }
 
     func retry(using client: APIClient, resources: ResourceOwner) async {
         guard let failed else { return }
-        await save(failed.id, on: failed.on, using: client, resources: resources)
+        await save(failed, using: client, resources: resources)
     }
 
-    /// The switch keeps its new place while the save runs.
-    func isOn(_ script: WatchScript) -> Bool { saving.flatMap { $0.id == script.id ? $0.on : nil } ?? script.on }
-    func failure(_ id: String) -> String? { failed?.id == id ? error : nil }
+    func isOn(_ rowID: String, saved: Bool) -> Bool { saving.flatMap { $0.rowID == rowID ? $0.on : nil } ?? saved }
+    func failure(_ rowID: String) -> String? { failed?.rowID == rowID ? error : nil }
     func resetError() { error = nil; failed = nil }
 }

@@ -6,13 +6,15 @@ installer runs it (server/environments/updates/installer/commands.ts):
   4. the LIVE release's snapshot_main.ts with the staged copy (catch-up)
   5. the CANDIDATE's schema_step_main.ts with 'backup', timed per statement (schema_timed.mjs)
   6. start the candidate home (launch_copy.sh) and wait for ready health
-  7. the LIVE release's snapshot_verify_main.ts (late check and retention): the release that took
-     the snapshot also checks it
+  7. the LIVE release's snapshot_verify_main.ts (retention and any legacy late check)
   8. mark the attempt 'done', as a finished update does, so an open page can see the new release
 Downtime is stop start to ready health. Wall-clock times line up with old_page_watch.mjs.
 Usage: LIVE_SHA=<sha> CANDIDATE_SHA=<sha> [UNIT_PREFIX=...] python3 -I update_from_live.py \
   REHEARSAL_ROOT LIVE_APP CANDIDATE_APP PORT SCRIPTS_DIR EVIDENCE_DIR"""
 import datetime, json, os, subprocess, sys, time, urllib.request
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 root, live_app, cand_app, port, scripts, evidence = sys.argv[1:7]
 assert port != "8767"
 LIVE, CAND = os.environ["LIVE_SHA"], os.environ["CANDIDATE_SHA"]
@@ -52,15 +54,24 @@ steps, wall = {}, {}
 subprocess.run(["python3", "-I", f"{scripts}/prepare_attempt.py", data, ATTEMPT, LIVE, CAND, f"{root}/release.json"], check=True, env=env, capture_output=True)
 update_record(deadline_at=(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=15)).isoformat())
 wall["record_written"] = time.time()
-steps["stage"] = timed([live_node, f"{live_upd}/snapshot_stage_main.ts", db, backups])
-staged = steps["stage"]["stdout"].strip()
-update_record(staged_snapshot=staged, snapshot_seconds={"staged_copy": steps["stage"]["seconds"]})
-time.sleep(15)
-wall["stop_start"] = time.time()
-steps["stop"] = json.loads(subprocess.run(["python3", "-I", f"{scripts}/stop_copy.py", root, port, f"{evidence}/stop-live-home.json"],
-                                          capture_output=True, text=True, check=True).stdout)
-wall["stopped"] = time.time()
-steps["catch_up"] = timed([live_node, f"{live_upd}/snapshot_main.ts", db, backups, LIVE, data, ATTEMPT, staged])
+# Hold the WAL until the snapshot child finishes, just as the installer does.
+with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as reader:
+    reader.execute("BEGIN")
+    reader.execute("SELECT count(*) FROM sqlite_schema").fetchone()
+    steps["stage"] = timed([live_node, f"{live_upd}/snapshot_stage_main.ts", db, backups])
+    if steps["stage"]["exit"]:
+        raise RuntimeError(steps["stage"]["stderr"])
+    staged = steps["stage"]["stdout"].strip()
+    update_record(staged_snapshot=staged, snapshot_seconds={"staged_copy": steps["stage"]["seconds"]})
+    time.sleep(15)
+    wall["stop_start"] = time.time()
+    steps["stop"] = json.loads(subprocess.run(["python3", "-I", f"{scripts}/stop_copy.py", root, port, f"{evidence}/stop-live-home.json"],
+                                              capture_output=True, text=True, check=True).stdout)
+    wall["stopped"] = time.time()
+    reader.commit()
+    steps["catch_up"] = timed([live_node, f"{live_upd}/snapshot_main.ts", db, backups, LIVE, data, ATTEMPT, staged])
+if steps["catch_up"]["exit"]:
+    raise RuntimeError(steps["catch_up"]["stderr"])
 wall["catch_up_done"] = time.time()
 schema_events = f"{evidence}/schema-events.json"
 steps["schema"] = timed([cand_node, f"{scripts}/schema_timed.mjs", cand_app, db, "backup", schema_events])

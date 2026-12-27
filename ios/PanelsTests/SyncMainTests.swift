@@ -8,6 +8,7 @@ final class SyncMainTests: XCTestCase {
         XCTAssertEqual(ticket.locale, "macos")
         XCTAssertNil(ticket.workerType)
         XCTAssertEqual(WorkerGroup.classify(ticket), .blocked)
+        XCTAssertEqual(TicketRowMark.visible(for: ticket, health: nil), .blocked)
     }
 
 }

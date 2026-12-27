@@ -216,6 +216,8 @@ const captioned = (item: MediaItem, alt: string): MediaItem => alt.trim() ? { ..
 export function textPictures(text: string): LiftedText<MediaItem> {
   return liftPictures(text, { item: (address, alt) => pictureAt(address, alt, () => undefined), unnamed: nameOf });
 }
+/** Whether `textPictures` takes a picture with this address out of the words. */
+export const isTextPicture = (address: string): boolean => pictureAt(address, "", () => undefined) !== null;
 function pictureAt(address: string, alt: string, links: Links): MediaItem | null {
   if (staysInText(address)) return null;
   const part = linkedPart(address, alt, true, links);
