@@ -4,7 +4,7 @@
  * is pressed, and none of them holds every kind. A new kind of row must get its line here. */
 import { mount, tick, unmount } from "svelte";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ProjectedMessage from "../src/components/conversation/view/ProjectedMessage.svelte";
 import ProjectedRow from "../src/components/conversation/view/ProjectedRow.svelte";
 import type { ConversationViewRow, ViewRowBody, ViewRowKind } from "../src/lib/conversation/view/contracts";
@@ -65,7 +65,10 @@ const CASES: Record<ViewRowKind, Record<string, Case> | typeof none> = {
   agent_turn_started: { started: { body: { kind: "agent_turn_started", reason: "A sample task ended." }, says: "Turn started", card: "A sample task ended." } },
   model_changed: { changed: { body: { kind: "model_changed", model: "sample-primary", reasoning_effort: null }, says: "Model changed", card: "Sample Primary" } },
   context_compacted: { compacted: { body: { kind: "context_compacted" }, says: "Context compacted", card: "summary" } },
-  safety_check_refused: { refused: { body: { kind: "safety_check_refused", tool_call_id: "t", tool_name: "Bash", reason: "It deletes sample files." }, says: "Safety check blocked", card: "It deletes sample files." } },
+  safety_check_refused: {
+    refused: { body: { kind: "safety_check_refused", tool_call_id: "t", tool_name: "Bash", reason: "It deletes sample files." }, says: "Safety check blocked", card: "It deletes sample files." },
+    "without a reason": { body: { kind: "safety_check_refused", tool_call_id: "t", tool_name: "Read", reason: null }, says: "Safety check blocked", card: "Read" },
+  },
   command_reply: { reply: { body: { kind: "command_reply", reply_text: "Sample usage: 12%" }, says: "Command", card: "Sample usage: 12%" } },
   system_notice: { notice: { body: { kind: "system_notice", notice_text: "The sample model is busy." }, says: "Model", card: "The sample model is busy." } },
   ticket_created: { created: { body: { kind: "ticket_created", ticket_id: "t_1", title: "Draw the sample report" }, says: "Task created", card: "Draw the sample report" } },
@@ -133,8 +136,8 @@ async function opensAndCloses(redraw: () => Promise<void>, { says, card }: Pick<
   expect(lines()[0]!.getAttribute("aria-expanded")).toBe("false");
 }
 
-for (const lens of ["focus", "team", "full"] as const) describe(lens, () => {
-  it("draws each kind that is not a message as one closed line that opens into its card", async () => {
+it("draws each kind that is not a message as one closed line that opens into its card, in each view", async () => {
+  for (const lens of ["focus", "team", "full"] as const)
     for (const [kind, cases] of Object.entries(CASES) as [ViewRowKind, Record<string, Case> | null][])
       for (const [name, each] of Object.entries(cases ?? {})) {
         const redraw = () => draw(lens, `${kind}:${name}`, each.body as ViewRowBody, kind);
@@ -143,9 +146,8 @@ for (const lens of ["focus", "team", "full"] as const) describe(lens, () => {
           await redraw();
           expect(lines()).toEqual([]);
           expect(document.body.textContent).toContain(content[0]!.text);
-        } catch (problem) { throw new Error(`${kind}, ${name}`, { cause: problem }); }
+        } catch (problem) { throw new Error(`${lens}, ${kind}, ${name}`, { cause: problem }); }
       }
-  });
 });
 
 it("folds what an agent wrote during its work, and never its reply", async () => {
@@ -153,4 +155,26 @@ it("folds what an agent wrote during its work, and never its reply", async () =>
   await opensAndCloses(() => draw("full", "note", body, "agent_message"), { says: "Working note", card: content[0]!.text });
   await draw("full", "reply", body, "agent_message", "reply");
   expect(lines()).toEqual([]);
+});
+
+it("a request that waits is marked while closed, and closes itself when it is answered", async () => {
+  const requests: [ViewRowKind, string, object][] = [
+    ["credential_request", "waiting", { state: "rejected" }],
+    ["connection_card", "sign-in", { state: "declined", words: { ...words, settled: "Not connected" } }],
+    ["connection_card", "action", { state: "declined", words: { ...words, settled: "Not allowed" } }],
+    ["permission_ask", "waiting", { state: "answered", answered_option_label: "Deny" }],
+  ];
+  for (const [kind, name, answer] of requests) {
+    const body = CASES[kind]![name]!.body as ViewRowBody;
+    const marked = () => document.querySelector(".cv-item")!.classList.contains("is-waiting");
+    const key = `answer:${kind}:${name}`;
+    await draw("team", key, body, kind);
+    expect(marked()).toBe(true);
+    lines()[0]!.click();
+    await tick();
+    expect(lines()[0]!.getAttribute("aria-expanded")).toBe("true");
+    await draw("team", key, { ...body, ...answer } as ViewRowBody, kind);
+    expect(marked()).toBe(false);
+    expect(lines()[0]!.getAttribute("aria-expanded")).toBe("false");
+  }
 });

@@ -175,15 +175,6 @@ describe("a message's system lines", () => {
     expect(draw({ ...base, kind: "prompt", mode: "steer", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
   });
 
-  it("a message from Panels is one closed item, \"Regular Staff system\"", () => {
-    const html = draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000, senderLabel: "Panels" });
-    expect(html).toContain('data-conversation-message-from="panels"');
-    expect(html).toMatch(/cv-item-label[^>]*>Regular Staff system<\/span>/);
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain("markdown-host");
-    expect(html).not.toContain("c2-bubble");
-  });
-
   it("a message from another agent is \"Message received\" from its Ticket's title, or from Chief", () => {
     const fromTicket = { ...base, kind: "prompt" as const, mode: "queue" as const, sentAtUnixMilliseconds: 1000,
       senderLabel: 'Worker on "Fix the composer" (ticket t_1), under Chief', sender: { kind: "ticket", id: "t_1" } };

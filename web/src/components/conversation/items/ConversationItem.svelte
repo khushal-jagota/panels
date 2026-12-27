@@ -63,7 +63,8 @@
   let copied = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const line = openedLine(() => part);
+  // The question and its answer are two lines to the memory, so an answered line starts closed.
+  const line = openedLine(() => status === "waiting" ? `${part}?` : part);
   const open = $derived(heldOpen ?? line.open);
   let drawn = $state(untrack(() => open));
   $effect.pre(() => {
