@@ -971,6 +971,54 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           data.message_id,
         ),
       );
+    case 'subagent start': {
+      const account_id =
+        v.account == null
+          ? null
+          : await account_id_for(
+              inv,
+              v.backend,
+              v.account,
+              (await send(inv, 'GET', '/api/subagents')).machine_id,
+            );
+      data = await send(inv, 'POST', '/api/subagents', {
+        json_body: {
+          program: v.backend,
+          model: v.model ?? null,
+          reasoning_effort: v.reasoning_effort ?? null,
+          account_id,
+          title: v.title,
+          task: await read_text(inv, { inline: 'message', label: 'task' }),
+        },
+      });
+      return emit(
+        data,
+        as_json,
+        `${data.name} works now as ${data.subagent_id}. You get its report as a message, so you can go on or end your turn.`,
+      );
+    }
+    case 'subagent message':
+      data = await send(inv, 'POST', `/api/subagents/${quote(v.subagent_id)}/message`, {
+        json_body: { text: await read_text(inv, { inline: 'message', label: 'message' }) },
+      });
+      return emit(data, as_json, 'Your message is on its way. You get its report as a message.');
+    case 'subagent stop':
+      data = await send(inv, 'POST', `/api/subagents/${quote(v.subagent_id)}/stop`);
+      return emit(data, as_json, `${data.subagent_id} stopped. A new message lets it go on.`);
+    case 'subagent list':
+      data = await send(inv, 'GET', '/api/subagents');
+      return emit(
+        data,
+        as_json,
+        data.subagents.length
+          ? data.subagents
+              .map(
+                (one: Body) =>
+                  `${one.subagent_id} · ${scalar(one.name)} · ${one.works ? 'works' : 'does not work now'}`,
+              )
+              .join('\n')
+          : 'You have no sub-agent of Regular Staff.',
+      );
     case 'wait-for-checks':
       data = await send(inv, 'POST', '/api/github/check-waits', { json_body: { url: v.url } });
       return emit(
@@ -1050,7 +1098,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
                         ? 'Manager'
                         : agent.kind === 'reviewer'
                           ? 'Reviewer'
-                          : 'unknown',
+                          : agent.kind === 'subagent'
+                            ? 'Sub-agent'
+                            : 'unknown',
                     agent.title ?? agent.id ?? 'unknown',
                   ]),
               agent.machine_name ?? agent.machine_id ?? 'unknown',

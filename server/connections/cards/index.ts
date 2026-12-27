@@ -6,6 +6,7 @@ import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { RequestCardOperations } from '../../request_cards/service.ts';
 import type { RequestCardRuntime } from '../../request_cards/service.ts';
 import type { ConnectionCard, ConnectionCardRowBody } from '../../shared/conversationView.ts';
+import { asking_subagent } from '../../agent_identity/subagents.ts';
 import { NO_ANSWER_MESSAGE } from '../contracts.ts';
 import {
   connection_cards,
@@ -48,11 +49,13 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
     { ctx, conversation, account_id, card }: NewCard,
     state: ConnectionCardRowBody['state'],
   ): EventMutation<string> {
+    const subagent = asking_subagent(tx, ctx);
     const body: ConnectionCardRowBody = {
       kind: 'connection_card',
       card_id: randomUUID(),
       card,
-      words: card_words({ card, state }),
+      ...(subagent && { subagent }),
+      words: card_words({ card, state, ...(subagent && { subagent }) }),
       state,
       delivery: null,
     };
@@ -71,8 +74,10 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
     wanted: NewCard,
     is_same: (card: ConnectionCard) => boolean,
   ): EventMutation<string> {
-    const waiting = pending_cards(tx, wanted.conversation).find((other) =>
-      is_same(connection_cards.tables.decode(JSON.parse(other.body)).card),
+    const waiting = pending_cards(tx, wanted.conversation).find(
+      (other) =>
+        other.requester_id === wanted.ctx.principal.id &&
+        is_same(connection_cards.tables.decode(JSON.parse(other.body)).card),
     );
     if (waiting) return { value: waiting.card_id, payloads: [] };
     return this.create(tx, wanted, 'pending');
@@ -98,6 +103,26 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
         body: connection_cards.tables.decode(JSON.parse(body)),
       }))
       .filter((waiting): waiting is WaitingCard<Type> => waiting.body.card.type === type);
+  }
+  /** Every question of the program of this sub-agent, with and without an answer. */
+  subagent_asks(
+    sql: ReadSql,
+    conversation_id: string,
+    subagent_id: string,
+  ): WaitingCard<'subagent_ask'>[] {
+    return sql
+      .all<{ body: string }>(
+        `SELECT body FROM connection_cards WHERE conversation_id=?
+          AND json_extract(body,'$.card.type')='subagent_ask'
+          AND json_extract(body,'$.subagent.subagent_id')=? ORDER BY created_at,card_id`,
+        [conversation_id, subagent_id],
+      )
+      .map(({ body }) => ({
+        conversation_id,
+        body: connection_cards.tables.decode(
+          JSON.parse(body),
+        ) as WaitingCard<'subagent_ask'>['body'],
+      }));
   }
   /** Changes or ends a card that no person answered. The agent hears nothing. */
   async correct(
@@ -136,7 +161,11 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
   result(ctx: RequestContext, card_id: string): unknown {
     return this.runtime.database.read((sql) => {
       const row = connection_cards.row(sql, card_id);
-      if (ctx.principal.kind !== 'owner' && row.conversation_id !== ctx.conversationId)
+      const asked =
+        ctx.principal.kind === 'subagent'
+          ? row.requester_id === ctx.principal.id
+          : row.conversation_id === ctx.conversationId;
+      if (ctx.principal.kind !== 'owner' && !asked)
         throw new PlannerError(
           'agent_forbidden',
           'Only the agent that asked can read this result.',
@@ -185,7 +214,8 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
   async close_after_restore(restored_at: number): Promise<void> {
     await this.close(
       (card, created_at) =>
-        !['sign_in', 'cloud_setup', 'command'].includes(card.type) && created_at <= restored_at,
+        !['sign_in', 'cloud_setup', 'command', 'subagent_ask'].includes(card.type) &&
+        created_at <= restored_at,
       'Regular Staff went back to a backup, so this request ended. It can have happened after the backup. Look at the service before you ask again.',
       (body) => (body.state = 'canceled'),
     );
@@ -213,5 +243,7 @@ function card_title(card: ConnectionCard): string {
       return `Cloud computers for “${card.ticket_title}”`;
     case 'command':
       return `Approval of “${card.name}”`;
+    case 'subagent_ask':
+      return card.title;
   }
 }

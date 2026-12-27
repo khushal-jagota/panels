@@ -1,3 +1,4 @@
+import { subagent_key } from '../agent_identity/subagents.ts';
 import { SourceDispatcher } from '../measure_sources/dispatcher.ts';
 import { create_source, submit_script } from '../measure_sources/actions.ts';
 import { read_run_detail, read_source } from '../measure_sources/data.ts';
@@ -213,6 +214,48 @@ test('an action reaches the service only as the permissions of its account say',
   expect(connector.calls).toEqual(['list_notes', 'add_note']);
   expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('invented.add_note');
   expect(JSON.stringify(sent.mock.calls)).not.toContain(KEY);
+
+  // A sub-agent asks in the chat of its agent. One answer never counts for both.
+  const asking = 'connections-conversation';
+  const subagent_id = 'subagent_00000001';
+  const sub_conversation = 'connections-subagent';
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: sub_conversation,
+      account_id: null,
+      model: 'model',
+      workspace_folder: '/workspace',
+    }),
+  );
+  f.database.write((tx) =>
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
+      subagent_key(asking, subagent_id),
+      sub_conversation,
+    ]),
+  );
+  const own = await run('add_note');
+  const of_subagent = await operations.run(
+    {
+      principal: { kind: 'subagent', id: `${asking}/${subagent_id}` },
+      conversationId: sub_conversation,
+    },
+    { account, tool: 'add_note', input: { text: 'x' } },
+  );
+  const sub_card = (of_subagent as { card_id: string }).card_id;
+  expect(sub_card).not.toBe(own.card_id);
+  expect((await card(sub_card)).words.line).toMatch(/^The sub-agent “.*” asks\./);
+  expect(
+    f.database.read((sql) =>
+      sql.get('SELECT conversation_id FROM connection_cards WHERE card_id=?', [sub_card]),
+    ),
+  ).toEqual({ conversation_id: asking });
+  await answer(sub_card, 'once');
+  await operations.cards.settled();
+  expect((await card(own.card_id)).state).toBe('pending');
+  expect(sent.mock.calls.at(-1)![0]).toBe(sub_conversation);
+  await answer(own.card_id, 'decline');
+  await operations.cards.settled();
+  connector.calls.pop();
 
   // A fault after the action began ends the card, and nobody says that the action failed.
   connector.breaks = 'add_note';

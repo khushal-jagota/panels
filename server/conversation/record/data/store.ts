@@ -1,3 +1,4 @@
+import { is_subagent_id } from '../../../agent_identity/subagents.ts';
 import { TURN_STARTS } from '../../../shared/conversation.ts';
 import { ORDINARY_MANAGERS } from '../../../managers/supervisors.ts';
 import { append_facts, fact_progress } from './facts.ts';
@@ -1220,7 +1221,10 @@ export class ConversationStore
       [conversation_id],
     );
     const taken = rows.filter(
-      (row) => options.task_ids == null || options.task_ids.includes(row.task_id),
+      (row) =>
+        // A sub-agent of Regular Staff does not end with the process of the agent that asked for it.
+        !is_subagent_id(row.task_id) &&
+        (options.task_ids == null || options.task_ids.includes(row.task_id)),
     );
     for (const row of taken) {
       tx.run('DELETE FROM conversation_background_tasks WHERE conversation_id=? AND task_id=?', [

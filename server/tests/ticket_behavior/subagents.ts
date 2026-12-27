@@ -1,0 +1,162 @@
+import { expect, vi } from 'vitest';
+import { subagents } from '../../agent_identity/subagents.ts';
+import {
+  AgentMessageCompleted,
+  BackendPermissionAsk,
+  PermissionAskRaised,
+} from '../../conversation/backends/contracts.ts';
+import { text_message_content } from '../../conversation/message_content.ts';
+import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
+import { type Actor, type World } from './driver.ts';
+
+const ok = async (answer: ReturnType<Actor['request']>, status = 200) => {
+  const response = await answer;
+  expect(response.status, JSON.stringify(response.body)).toBe(status);
+  return response.body;
+};
+const cards = (world: World): ConnectionCardRowBody[] =>
+  world
+    .services()
+    .database.read((sql) =>
+      sql
+        .all<{ body: string }>('SELECT body FROM connection_cards ORDER BY created_at,rowid')
+        .map(({ body }) => JSON.parse(body) as ConnectionCardRowBody),
+    );
+const soon = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 8_000 });
+
+/** Runs inside a case of `stage_flow.test.ts`. */
+export async function check_subagents(world: World): Promise<void> {
+  const ticket = await world.create({ ceiling: 'needs_implementation' });
+  await world.settle();
+  const worker = world.worker(ticket);
+  // A restart replaces the services.
+  const core = () => world.services().conversationSystem!;
+  const all = () => world.services().database.read((sql) => subagents(sql));
+  const start = async (title: string, program = 'codex') => {
+    const { subagent_id } = await ok(
+      worker.request('POST', '/subagents', { program, title, task: `Task of ${title}` }),
+      201,
+    );
+    const { conversation_id } = all().find((one) => one.subagent_id === subagent_id)!;
+    await soon(async () => expect(await core().is_running(conversation_id)).toBe(true));
+    return { subagent_id, conversation_id, agent: world.agent(conversation_id) };
+  };
+  const works = async () =>
+    (await ok(worker.request('GET', '/subagents'))).subagents
+      .filter(({ works }: { works: boolean }) => works)
+      .map(({ subagent_id }: { subagent_id: string }) => subagent_id);
+  const report = async (conversation_id: string, text: string) => {
+    const child = world.child(conversation_id);
+    await child.emit(new AgentMessageCompleted({ content: text_message_content(text) }));
+    await child.finish();
+  };
+  const heard = async (...texts: string[]) =>
+    await soon(() => {
+      const to_worker = world.deliveries.filter(({ to }) => to === `ticket:${ticket}`).at(-1)!;
+      for (const text of texts) expect(to_worker.text).toContain(text);
+    });
+
+  // Two at once, each with its own identity. They speak for nobody and start nobody.
+  const one = await start('First look');
+  const two = await start('Second look');
+  expect(await works()).toEqual([one.subagent_id, two.subagent_id]);
+  for (const { agent } of [one, two])
+    for (const [route, body] of [
+      ['/subagents', { program: 'codex', title: 'x', task: 'x' }],
+      [`/subagents/${one.subagent_id}/stop`, {}],
+      [`/tickets/${ticket}/propose`, { body: 'x' }],
+      ['/messages/send', { target: { kind: 'owner', id: 'owner' }, message: 'x' }],
+    ] as const)
+      expect((await agent.request('POST', route, body)).body.error?.code, route).toBe(
+        'agent_forbidden',
+      );
+
+  // The report wakes the agent that asked, and a message lets the sub-agent go on.
+  await report(one.conversation_id, 'All is well.');
+  await heard('“', 'First look', one.subagent_id, 'All is well.');
+  await soon(async () => expect(await works()).toEqual([two.subagent_id]));
+  await ok(worker.request('POST', `/subagents/${one.subagent_id}/message`, { text: 'Once more.' }));
+  await soon(async () => expect(await core().is_running(one.conversation_id)).toBe(true));
+  await report(one.conversation_id, 'Still well.');
+  await heard('Still well.');
+
+  // A question names the sub-agent in the chat of the agent that asked.
+  const child = world.child(two.conversation_id);
+  await child.emit(
+    new PermissionAskRaised({
+      ask: new BackendPermissionAsk({
+        ask_id: 'ask-1',
+        title: 'Run a command',
+        detail: 'npm test',
+        options: [
+          { option_id: 'yes', label: 'Yes', option_kind: 'allow_once' },
+          { option_id: 'no', label: 'No', option_kind: 'reject_once' },
+        ],
+      } as never),
+    }),
+  );
+  const card = await soon(() => {
+    const [card] = cards(world);
+    expect(card).toBeDefined();
+    return card!;
+  });
+  expect(card.words).toMatchObject({ title: 'Run a command', detail: 'npm test' });
+  expect(card.words.line).toMatch(/^The sub-agent “.*Second look” asks\./);
+  await ok(
+    world.owner.request('POST', `/connections/cards/${card.card_id}/answer`, { answer: 'once' }),
+  );
+  await soon(async () =>
+    expect((await child.inspect()).calls).toContainEqual(
+      expect.objectContaining({
+        command: 'answer_permission_ask',
+        arguments: expect.objectContaining({ ask_id: 'ask-1', option_id: 'yes' }),
+      }),
+    ),
+  );
+
+  // Three at a time.
+  await start('Third');
+  await start('Fourth');
+  expect(
+    (await worker.request('POST', '/subagents', { program: 'codex', title: 'x', task: 'x' }))
+      .status,
+  ).toBe(400);
+
+  // A stop of the agent that asked ends them all, and so does the end of its Ticket.
+  const running = async () =>
+    (await Promise.all(all().map((s) => core().is_running(s.conversation_id)))).filter(Boolean);
+  const asker = all()[0]!.asking_conversation_id;
+  await core().interrupt(asker);
+  await soon(async () => expect(await running()).toEqual([]));
+  expect(await works()).toEqual([]);
+
+  // The access of agents changes during the work. This program takes a change only at its start, so
+  // the sub-agent stops, and its agent can let it go on under the new access.
+  world.fix_access_at_start();
+  const fifth = await start('Fifth');
+  await ok(world.owner.request('PUT', '/agent-access', { programs: { codex: 'approve_for_me' } }));
+  await heard('Fifth', 'the access of agents changed');
+  await soon(async () => expect(await running()).toEqual([]));
+  // A program that cannot ask is not a way around the questions of the agent that asked.
+  expect(
+    (
+      await worker.request('POST', '/subagents', {
+        program: 'pi_coding_agent',
+        title: 'x',
+        task: 'x',
+      })
+    ).body.error.message,
+  ).toContain('You ask the User first');
+  await ok(worker.request('POST', `/subagents/${fifth.subagent_id}/message`, { text: 'Go on.' }));
+  await soon(async () => expect(await running()).toHaveLength(1));
+
+  // A restart of the home loses it here, and the agent that asked hears of it.
+  await world.restart();
+  await heard('Fifth', 'was lost');
+  expect(await works()).toEqual([]);
+
+  // The end of the Ticket ends its sub-agents, and their identity goes.
+  await ok(world.owner.delete(ticket));
+  await soon(() => expect(all()).toEqual([]));
+  expect(await core().is_running(fifth.conversation_id)).toBe(false);
+}

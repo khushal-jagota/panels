@@ -6,7 +6,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import { NotTaken } from '../../core/http/not_taken.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
-import { origin_conversation } from '../../request_cards/origin.ts';
+import { chat_of_cards, origin_conversation } from '../../request_cards/origin.ts';
 import type {
   CloudAccount,
   ConnectAttempt,
@@ -179,8 +179,9 @@ export class Accounts {
     const origin = ctx.conversationId;
     if (origin === null) throw invalid('Only an agent in its conversation can ask for a sign-in.');
     const known = this.runtime.service(service);
-    return await cards.record(origin, (tx): EventMutation<SignInAsked> => {
-      const conversation = origin_conversation(tx, ctx);
+    const chat = this.runtime.database.read((sql) => chat_of_cards(sql, origin));
+    return await cards.record(chat, (tx): EventMutation<SignInAsked> => {
+      const conversation = chat_of_cards(tx, origin_conversation(tx, ctx));
       const accounts = data
         .list_accounts(tx)
         .filter(

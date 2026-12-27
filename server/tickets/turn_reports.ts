@@ -26,7 +26,7 @@
  * The record knows turns, not Tickets: the server injects this function when it composes the
  * record, so conversation code never imports Ticket code.
  */
-import type { TransactionSql } from '../core/database/contracts.ts';
+import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { LifecycleFact, LifecycleTransition } from '../conversation/record/lifecycle.ts';
 import { model_notice_is_held } from '../conversation/record/data/model_notice.ts';
 import { sign_in_failure } from '../conversation/record/data/sign_in_failure.ts';
@@ -93,7 +93,7 @@ export function continues_on_newer_model(tx: TransactionSql, conversation_id: st
   );
 }
 
-export function last_turn_error(tx: TransactionSql, conversation_id: string): string {
+export function last_turn_error(tx: ReadSql, conversation_id: string): string {
   const row = tx.get<{ summary: string | null }>(
     "SELECT json_extract(payload,'$.error_summary') AS summary FROM conversation_events WHERE conversation_id=? AND kind='turn_ended' ORDER BY sequence DESC LIMIT 1",
     [conversation_id],

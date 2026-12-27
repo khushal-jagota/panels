@@ -884,6 +884,45 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       ],
     );
   }
+  group(
+    'subagent',
+    'Start a sub-agent of any program for a part of your work, next to the sub-agents of your own program.',
+    'everyone',
+  );
+  const subagentId = () => argument('subagent_id', '<SUBAGENT_ID>', text);
+  command(
+    'subagent start',
+    'Start a sub-agent in your folder. It sees only the task, not your chat, and its report comes to you as a message. It has your rights at most, and it cannot speak for you. You can have three at a time. Give each one its own files, so that they do not write over each other.',
+    [
+      option('backend', '--backend <BACKEND>', text, {
+        required: true,
+        description: 'The program. panels machine models lists them.',
+      }),
+      option('model', '--model <MODEL>', text, {
+        description: 'Default: the default model of the program.',
+      }),
+      option('reasoning_effort', '--reasoning-effort <TEXT>', text),
+      option('account', '--account <NAME>', text, {
+        description: 'The account of the program. Default: its default account.',
+      }),
+      option('title', '--title <TEXT>', text, {
+        required: true,
+        description: 'What it does, in a few words. The User sees it in the chat.',
+      }),
+      ...text_input(),
+      json_output(),
+    ],
+  );
+  command(
+    'subagent message',
+    'Write to your sub-agent during its work, or give it more to do after its report. It remembers its work.',
+    [subagentId(), ...text_input(), json_output()],
+  );
+  command('subagent stop', 'Stop your sub-agent. What it changed stays.', [
+    subagentId(),
+    json_output(),
+  ]);
+  command('subagent list', 'List your sub-agents and whether each one works now.', [json_output()]);
   group('watch', 'Look at connected services on a timer with a small script.', 'everyone');
   const watchName = () => argument('name', '<NAME>', text);
   command('watch guide', 'Read how to write a script, with an example.', [json_output()]);

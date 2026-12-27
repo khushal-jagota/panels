@@ -1,3 +1,4 @@
+import { take_current_access } from './runtime/access.ts';
 import { restore_cancellation } from './runtime/cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
 import {
@@ -93,6 +94,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   readonly native_waiters = new Set<() => void>();
   readonly native_settlements = new Set<Promise<void>>();
   idle_janitor: IdleChildJanitor | null = null;
+  /** Ends the sub-agents of an agent that a person or Regular Staff stops. Subagents sets it. */
+  end_subagents: (conversation_id: string, how: 'kill' | 'leave') => Promise<void> = async () => {};
   readonly agent_notices: AgentNotices;
   background_tasks_left_by_previous_process: ReadonlyMap<string, readonly string[]>;
   constructor(options: ConversationCoreOptions) {
@@ -545,7 +548,10 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     turn_number?: number,
   ): Promise<void> {
     const state = this.conversation_state(conversation_id);
-    if (state) await own_settlement(state, controls.interrupt(this, state, origin, turn_number));
+    if (!state) return;
+    // A computer that is away can hold the end of a sub-agent, and Stop must not wait for it.
+    void this.end_subagents(conversation_id, 'kill');
+    await own_settlement(state, controls.interrupt(this, state, origin, turn_number));
   }
   async kill(
     conversation_id: string,
@@ -554,7 +560,10 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     const state = this.conversation_state(conversation_id);
     if (state) {
       this.deferred_start_conversations.delete(conversation_id);
-      await own_settlement(state, controls.kill(this, state, origin));
+      await Promise.all([
+        own_settlement(state, controls.kill(this, state, origin)),
+        this.end_subagents(conversation_id, 'kill'),
+      ]);
     }
   }
   async kill_for_agent_reset(
@@ -570,7 +579,10 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
         state.recovered_failed_child,
     );
     this.deferred_start_conversations.delete(conversation_id);
-    await own_settlement(state, controls.kill(this, state, origin));
+    await Promise.all([
+      own_settlement(state, controls.kill(this, state, origin)),
+      this.end_subagents(conversation_id, 'kill'),
+    ]);
     state.recovered_failed_child = false;
     return recovering;
   }
@@ -586,11 +598,16 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
       return;
     }
     this.deferred_start_conversations.delete(conversation_id);
-    await own_settlement(state, controls.kill(this, state, origin, { ticket_id, finish }));
+    await Promise.all([
+      own_settlement(state, controls.kill(this, state, origin, { ticket_id, finish })),
+      this.end_subagents(conversation_id, 'kill'),
+    ]);
   }
   async force_stop(conversation_id: string, origin: CancellationOrigin): Promise<boolean> {
     const state = this.conversation_state(conversation_id);
-    return state === null || own_settlement(state, controls.force_stop(this, state, origin));
+    if (state === null) return true;
+    void this.end_subagents(conversation_id, 'kill');
+    return await own_settlement(state, controls.force_stop(this, state, origin));
   }
   async leave_removed_machine(
     conversation_id: string,
@@ -599,7 +616,10 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     const state = this.conversation_state(conversation_id);
     if (state === null) return;
     this.deferred_start_conversations.delete(conversation_id);
-    await own_settlement(state, controls.leave_removed_machine(this, state, for_good));
+    await Promise.all([
+      own_settlement(state, controls.leave_removed_machine(this, state, for_good)),
+      this.end_subagents(conversation_id, 'leave'),
+    ]);
   }
   end_move(conversation_id: string, { moved }: { moved: boolean }): void {
     const state = this.conversation_state(conversation_id);
@@ -731,6 +751,12 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   /** The access of a program or Dangerous mode changed: answer, or give back, the asks that wait. */
   apply_program_access(seconds?: number): Promise<Readonly<Record<string, number>>> {
     return answers.apply_program_access(this, seconds);
+  }
+  /** False: this agent still works with an access that it must not have now. */
+  async takes_current_access(conversation_id: string): Promise<boolean> {
+    const state = this.conversation_state(conversation_id);
+    const child = state?.child ?? null;
+    return state === null || child === null || (await take_current_access(this, state, child));
   }
   async release_dangerous_mode_ask(conversation_id: string, ask_id: string): Promise<void> {
     const state = this.conversation_state(conversation_id);

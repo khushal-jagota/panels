@@ -50,7 +50,9 @@ export function first_waiting(sql: ReadSql, conversation_id: string): WaitingAsk
   }));
   // The agent goes on while one of these waits, so a later question must not stay behind it.
   const goes_last = (ask: WaitingAsk) =>
-    Number('card' in ask && ['cloud_setup', 'command'].includes(ask.card.card.type));
+    Number(
+      'card' in ask && ['cloud_setup', 'command', 'subagent_ask'].includes(ask.card.card.type),
+    );
   const asks: WaitingAsk[] = [...requests, ...cards];
   return asks.sort((a, b) => goes_last(a) - goes_last(b) || a.created_at - b.created_at)[0] ?? null;
 }
@@ -60,7 +62,7 @@ export function has_connection_permission_ask(sql: ReadSql, conversation_id: str
     sql.get(
       `SELECT 1 FROM connection_cards WHERE conversation_id=?
         AND json_extract(body,'$.state')='pending'
-        AND json_extract(body,'$.card.type') IN ('action','script','command')`,
+        AND json_extract(body,'$.card.type') IN ('action','script','command','subagent_ask')`,
       [conversation_id],
     ) !== undefined
   );
