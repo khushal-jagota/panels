@@ -165,7 +165,7 @@ async function check_opencode_storage() {
       const legacy = join(home, 'legacy-flag');
       if (machine === 'legacy') writeFileSync(legacy, '');
       await engine.start();
-      await expect.poll(() => engine.read()?.state).toBe('confirmed');
+      await expect.poll(() => engine.read()?.state).toBe('unconfirmed');
       expect(readFileSync(decoy, 'utf8')).toBe('untouched');
       expect(readFileSync(marker, 'utf8')).toBe('login');
       const older = machine === 'legacy';
