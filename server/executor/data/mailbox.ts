@@ -163,6 +163,15 @@ function insert(
   link_message_command(tx, command.command_id, operation(command));
   return decode_json(body, 'MailboxCommand');
 }
+/** The machine wrote the skills of a start to its disk, and nothing reads their text from an answered start. */
+const FORGET_SKILL_TEXT =
+  ",command_json=json_replace(command_json,'$.child_command.arguments.canonical_skill_snapshot.sources',json('[]'))";
+function without_skill_text(command: WireValue<'ChildCommand'>): WireValue<'ChildCommand'> {
+  const start = command.arguments;
+  if (start.kind !== 'start') return command;
+  const canonical_skill_snapshot = { ...start.canonical_skill_snapshot, sources: [] };
+  return { ...command, arguments: { ...start, canonical_skill_snapshot } };
+}
 export function insert_child_command(
   tx: TransactionSql,
   command: WireValue<'ChildCommand'>,
@@ -175,7 +184,11 @@ export function insert_child_command(
     require_incarnation_owner(tx, command.arguments.source.executor_incarnation, machine_id);
   const existing = read_command_row(tx, command.command_id);
   if (existing !== null) {
-    if (!equivalent(existing.command.child_command, command))
+    const kept = existing.command.child_command;
+    if (
+      !equivalent(kept, command) &&
+      !(existing.state === 'finished' && equivalent(kept, without_skill_text(command)))
+    )
       throw new ExecutorValidationError('command identity reused with different content');
     return existing.command;
   }
@@ -1316,9 +1329,6 @@ function result_refusal(
     ? 'malformed_result'
     : null;
 }
-/** The machine wrote the skills of a start to its disk, and nothing reads their text from an answered start. */
-const FORGET_SKILL_TEXT =
-  ",command_json=json_replace(command_json,'$.child_command.arguments.canonical_skill_snapshot.sources',json('[]'))";
 /** Caller already admitted the reporting identity. Row checks do not replace ingress authority. */
 export function record(
   tx: TransactionSql,

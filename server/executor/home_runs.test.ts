@@ -253,6 +253,15 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
         command_id,
         arguments: { ...sent, canonical_skill_snapshot: { ...skills, sources: [] } },
       });
+      // The same start is still the same after its answer, and another one still is not.
+      expect(await runs.put({ ...start, command_id })).toBe(true);
+      await expect(
+        runs.put({
+          ...start,
+          command_id,
+          arguments: { ...sent, vendor_session_cursor: 'other' },
+        } as typeof start),
+      ).rejects.toThrow('command identity reused with different content');
     }
   } finally {
     const stop = { deadline: performance.now() / 1000 + 2 };
