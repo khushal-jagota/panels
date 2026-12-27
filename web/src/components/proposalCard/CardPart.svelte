@@ -3,7 +3,7 @@
   import type { DrawnPart, ImageValue } from "../../lib/proposalCard/layout";
   import type { PartPath } from "../../lib/proposalCard/partEdit";
   import { cardContext, editMarks } from "./context";
-  import FullScreenButton from "./FullScreenButton.svelte";
+  import OpenPageButton from "./OpenPageButton.svelte";
   import PartValue from "./PartValue.svelte";
 
   let { drawn, within = "", path = [drawn.part.id] }: { drawn: DrawnPart; within?: string; path?: PartPath } = $props();
@@ -21,7 +21,7 @@
       {#if count > 1}<em>{count}</em>{/if}
       {#if optional}<em>Optional</em>{/if}
       {#if html && !card.still && !card.editing}
-        <FullScreenButton name={drawn.part.label} onclick={() => value?.openFull()} />
+        <OpenPageButton name={drawn.part.label} onclick={(event) => value?.openPage(event)} />
       {/if}
     </div>
   {/if}

@@ -123,7 +123,9 @@ test('shows each machine as it lands, and names every machine that the totals le
     ['included', false],
     ['reading', true],
   ]);
-  expect(notices()[1]).toBe('Mac is not in these totals yet. Its usage is still being read.');
+  expect(notices()[1]).toBe(
+    'Mac is not in these totals yet. Its usage is still being read. A first read can take several minutes.',
+  );
 
   // Refresh reads the home again. The slow machine is not asked twice.
   const slow = answers.get('mac');

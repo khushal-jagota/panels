@@ -1,0 +1,32 @@
+name: Check Linux desktop packages
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '26' }
+      - name: Build both packages without publishing
+        run: |
+          sudo sed -i '/^XDG_CONFIG_HOME=/d; /^XDG_RUNTIME_DIR=/d' /etc/environment
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends imagemagick rpm desktop-file-utils
+          npm ci --prefix web
+          npm ci --prefix desktop
+          nice -n 15 npm --prefix web run build
+          nice -n 15 node desktop/scripts/build_linux.mjs 0.0.1 "$RUNNER_TEMP/packages"
+      - name: Compare the installed files
+        run: |
+          cd "$RUNNER_TEMP/packages"
+          dpkg-deb -x ./*.deb deb
+          mkdir rpm
+          (cd rpm && rpm2cpio ../*.rpm | cpio -id)
+          diff -qr deb/opt rpm/opt
+          diff -qr deb/usr rpm/usr
+          desktop-file-validate deb/usr/share/applications/*.desktop
+          dpkg-deb -f ./*.deb Depends | grep -w git
+          rpm -qpR ./*.rpm | grep -x git
+          rpm -qp --provides ./*.rpm | awk '/^lib.*[.]so/ { print; exit 1 }'

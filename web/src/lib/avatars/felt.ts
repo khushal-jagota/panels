@@ -78,9 +78,9 @@ function sampleTokens(): void {
 const tint = (index: number, step: number) => shades!.subarray(4 * (index + AVATAR_COLOURS.length * step), 4 * (index + AVATAR_COLOURS.length * step) + 3);
 
 /** `packed` is the same pixels as `image`, one number for each as in the artwork. */
-let work: { scratch: HTMLCanvasElement; brush: CanvasRenderingContext2D; image: ImageData; packed: Uint32Array } | null = null;
+let work: { image: ImageData; packed: Uint32Array } | null = null;
 function workspace() {
-  if (!work) { const scratch = slab(EDGE), brush = scratch.getContext("2d")!, image = brush.createImageData(EDGE, EDGE); work = { scratch, brush, image, packed: new Uint32Array(image.data.buffer) }; }
+  if (!work) { const image = new ImageData(EDGE, EDGE); work = { image, packed: new Uint32Array(image.data.buffer) }; }
   return work;
 }
 const layers = new Map<number, HTMLCanvasElement>(), large = new Map<number, HTMLCanvasElement>(), dyes = new Map<number, Uint32Array>();
@@ -146,7 +146,7 @@ function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTML
   const key = kind * colourDyes * 3 + dyeKey, cache = full ? large : layers, limit = full ? 3 : 40;
   const cached = cache.get(key);
   if (cached) { cache.delete(key); cache.set(key, cached); return cached; }
-  const { scratch, brush, image, packed } = workspace();
+  const { image, packed } = workspace();
   const raw = tiles.get(kind)!, plain = blackAndWhite ? blackAndWhiteDye(mini, plainKey) : dye(col, mini, markStep, plainKey), table = tone ? toneTable(plain, tone, dyeKey) : plain, toned = tone && toner(tone);
   for (let i = 0; i < AREA; i++) {
     const own = raw[i];
@@ -158,7 +158,12 @@ function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTML
   const n = full ? EDGE : mini ? 84 : 144;
   const upper = slab(n), ctx = upper.getContext("2d")!;
   if (full) ctx.putImageData(image, 0, 0);
-  else { brush.putImageData(image, 0, 0); ctx.imageSmoothingQuality = "high"; ctx.drawImage(scratch, 0, 0, n, n); }
+  else {
+    // Safari can copy a canvas late, after the next character is on it, so no two characters share one.
+    const scratch = slab(EDGE);
+    scratch.getContext("2d")!.putImageData(image, 0, 0);
+    ctx.imageSmoothingQuality = "high"; ctx.drawImage(scratch, 0, 0, n, n);
+  }
   if (cache.size >= limit) cache.delete(cache.keys().next().value!);
   cache.set(key, upper);
   return upper;

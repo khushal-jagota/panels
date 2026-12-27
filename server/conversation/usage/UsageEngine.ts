@@ -96,6 +96,7 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
   private readonly cacheLock = new FifoLock();
   private scanCacheLoaded = false;
   private readonly inflightScans = new Map<string, Promise<UsageSummary>>();
+  private readonly fileReads = new Map<string, Promise<readonly UsageRecord[]>>();
   private readonly parsers = new Map<string, Promise<TranscriptParser>>();
   private readonly operations = new Set<Promise<unknown>>();
 
@@ -264,7 +265,23 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     return loaded;
   }
 
+  /** Scans of two windows walk the same files. The second takes what the first just read. */
   async readFileRecords(
+    ...file: Parameters<UsageEngine['readFileRecordsAlone']>
+  ): Promise<readonly UsageRecord[]> {
+    const [filePath] = file;
+    for (let running; (running = this.fileReads.get(filePath)) !== undefined;)
+      await Promise.allSettled([running]);
+    const read = this.readFileRecordsAlone(...file);
+    this.fileReads.set(filePath, read);
+    try {
+      return await read;
+    } finally {
+      this.fileReads.delete(filePath);
+    }
+  }
+
+  private async readFileRecordsAlone(
     filePath: string,
     size: number,
     mtimeMs: number,

@@ -122,7 +122,7 @@ export function desktopUpdateRun({
     return limit > Date.now() ? limit : Date.now() + UPDATE_WAIT_MS;
   }
 
-  async function reachableStatus(api: DesktopUpdateServer, step: ConfirmedUpdate['step'], target: Target, signal: AbortSignal): Promise<DesktopServerStatus> {
+  async function reachableStatus(api: DesktopUpdateServer, step: ConfirmedUpdate['step'], target: Target, signal: AbortSignal, once: boolean): Promise<DesktopServerStatus> {
     const deadline = Date.parse(target.deadline ?? '');
     const timeout = contactLimit(step, target);
     for (;;) {
@@ -133,7 +133,7 @@ export function desktopUpdateRun({
         serverAnswers = true;
         return current;
       } catch (error) {
-        if (!(error instanceof UpdateConnectionError) || Date.now() >= timeout) throw error;
+        if (!(error instanceof UpdateConnectionError) || once || Date.now() >= timeout) throw error;
         serverAnswers = false;
         if (view.phase === 'running' || view.phase === 'late')
           show({ ...view, phase: Date.now() >= deadline ? 'late' : view.phase, serverAnswers });
@@ -175,11 +175,13 @@ export function desktopUpdateRun({
   }
 
   async function followServer(record: ConfirmedUpdate, target: Target, api: DesktopUpdateServer,
-    retry: Retry, signal: AbortSignal): Promise<boolean> {
+    retry: Retry, pressed: boolean, signal: AbortSignal): Promise<boolean> {
     let stepTimeout = Date.now() + UPDATE_WAIT_MS;
     let triedOverlap = false;
+    // Try again without a receipt: the home may never have received the request.
+    let askAgain = pressed && !target.receipt;
     for (;;) {
-      const current = await reachableStatus(api, record.step, target, signal);
+      const current = await reachableStatus(api, record.step, target, signal, askAgain);
       signal.throwIfAborted();
       status = current;
       if (current.app_sha !== target.from && current.app_sha !== target.to) {
@@ -199,9 +201,18 @@ export function desktopUpdateRun({
           return false;
         }
         retry = null;
+        askAgain = false;
         await requestAttempt(record, target, () => api.retry(prior, signal), signal);
         continue;
       }
+      if (missingReceipt && current.app_sha === target.from && (prior?.attempt_id ?? null) === target.priorAttempt) {
+        if (!askAgain) throw new Error('The update request did not reach Regular Staff.');
+        if (current.available?.app_sha !== target.to) throw new Error('This update is no longer available. Check for updates again.');
+        askAgain = false;
+        await requestAttempt(record, target, () => api.install(current, signal), signal);
+        continue;
+      }
+      askAgain = false;
       const receipt = accept(record, target, prior);
       if (missingReceipt && Date.parse(receipt.deadline_at ?? '') <= Date.now()) {
         finish(record);
@@ -287,7 +298,7 @@ export function desktopUpdateRun({
           const offer = status!;
           await requestAttempt(record, target, () => api.install(offer, signal), signal);
         }
-        if (!await followServer(record, target, api, retry, signal)) return;
+        if (!await followServer(record, target, api, retry, action === 'retry', signal)) return;
         signal.throwIfAborted();
       }
       if (record.failure) return;

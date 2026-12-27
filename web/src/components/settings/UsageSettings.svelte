@@ -50,10 +50,9 @@
   /** The totals on screen are from before the newest answer. */
   const holdsOld = $derived(shown !== null && shown !== recorded.data);
   const homeFailure = $derived(holdsOld ? home?.reason ?? null : null);
-  // Beside totals, the notices tell what those totals hold. With no totals yet, only the machines
-  // that failed are named.
+  // The notices tell what the totals hold, and which machines are still being read before any do.
   const machineNotices = $derived((shown?.machines ?? machines).flatMap(machine =>
-    machine.notice === null || (shown === null && machine.state === "reading") ? []
+    machine.notice === null ? []
       : [{ ...machine, notice: holdsOld && machine.state === "reading" ? `${machine.name} is not in these totals.` : machine.notice }]));
   let asking = $state(false);
   let openProblem = $state.raw<unknown>(null);

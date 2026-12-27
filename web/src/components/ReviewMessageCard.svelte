@@ -20,6 +20,7 @@
   import SkeletonRegion from './SkeletonRegion.svelte';
   import ErrorLine from './ErrorLine.svelte';
   import ReviewEndedLine from './ReviewEndedLine.svelte';
+  import { answeredFromHere } from '../lib/sendAnswers';
   import type { EndedPart } from '../lib/review/endedPart';
 
   let { item, late=false, sharesDraft, earlierWaits, onResolved, onBusy, onShown, kept=false, decisionActions, embedded=false, replyOnly=false, ended }: {
@@ -60,6 +61,9 @@
   let cardLoaded = $state(false);
   let loaded = $derived(replyOnly || cardLoaded);
   let message = $state.raw<OwnerMessage | null>(null);
+  /** It stays true when the ledger lets the sent answers go. */
+  let answeredHere = $state(false);
+  $effect(() => { if (ended && answeredFromHere(owner, { conversationId, sequence })) answeredHere = true; });
   /** The server no longer waits for it. */
   let finishedBefore = $state(false);
   let error = $state<unknown>(null);
@@ -150,7 +154,7 @@
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady}
           sendDisabled={!composer.ready}
           sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(earlierWaits ? 0 : sequence, [sequence])} onError={problem => composer.error = problem}/></div>
-        {#if ended}<ReviewEndedLine words="You read this on another device." {ended} />{:else}
+        {#if ended}<ReviewEndedLine words={answeredHere ? "You answered this." : "You read this on another device."} {ended} />{:else}
         <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || voiceActive} onclick={markRead}>Mark read</Button></div>{/if}
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
       </div>

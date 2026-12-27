@@ -626,6 +626,7 @@ test('Focus times overlapping background tasks through cancellation on their own
     const status = read_status(sql, 'c', 'focus', live, { running: false });
     expect(status.activity).toBe('background');
     expect(status.rest.background_work).toMatchObject({ key: 'turn:e1', duration_seconds: null });
+    expect(status.waiting_for_checks).toBe(false);
   });
 
   const next: typeof first = [

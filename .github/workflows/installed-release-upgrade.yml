@@ -42,7 +42,13 @@ jobs:
           node-version: '22'
       - name: Keep Node 22 for older Linux machine packages
         if: inputs.system == 'linux'
-        run: echo "PREVIOUS_LINUX_NODE=$(command -v node)" >> "$GITHUB_ENV"
+        run: |
+          # The previous installer accepts only a system copy. Older ones search PATH.
+          previous_node=$(readlink -f "$(command -v node)")
+          if [ "$previous_node" != /usr/local/bin/node ]; then
+            sudo ln -sfn "$previous_node" /usr/local/bin/node
+          fi
+          echo "PREVIOUS_LINUX_NODE=$previous_node" >> "$GITHUB_ENV"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '26'

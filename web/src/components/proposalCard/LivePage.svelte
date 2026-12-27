@@ -2,10 +2,11 @@
   /** HTML that stands in the text of a proposal or on a page of the page kit, as wide as its place. */
   import type { AnswerFields, AnswerPress } from "../../lib/htmlAnswers";
   import "./card.css";
-  import FullScreenButton from "./FullScreenButton.svelte";
+  import type { Snippet } from "svelte";
+  import OpenPageButton from "./OpenPageButton.svelte";
   import SealedFrame from "./SealedFrame.svelte";
 
-  let { address = "", html, read, isClosed, id = address, name, onPage = false, answered = null }: {
+  let { address = "", html, read, isClosed, id = address, name, onPage = false, answered = null, file, bar }: {
     address?: string;
     /** HTML that is here already, such as in a chat message. */
     html?: string;
@@ -19,6 +20,10 @@
     onPage?: boolean;
     /** What was sent from the page, which then takes no other answer. */
     answered?: AnswerFields | null;
+    /** The file of HTML that comes from a read. */
+    file?: string;
+    /** What stands under the page while the viewer shows it. */
+    bar?: Snippet;
   } = $props();
   let frame = $state<SealedFrame>();
   export const pressedAnswer = (): AnswerPress | null => frame?.pressedAnswer() ?? null;
@@ -26,8 +31,8 @@
 
 <div class="sp-card live-page" class:on-page={onPage} data-live-page={id}>
   <section class="sp-part" data-kind="html">
-    <div class="sp-label"><span>{name}</span><FullScreenButton name={name || "HTML"} onclick={() => frame?.openFull()} /></div>
-    <SealedFrame bind:this={frame} {id} {address} {html} {read} {isClosed} answers={answered} title={name} part inText scrolls={onPage} />
+    <div class="sp-label"><span>{name}</span><OpenPageButton name={name || "HTML"} onclick={(event) => frame?.openPage(event)} /></div>
+    <SealedFrame bind:this={frame} {id} {address} {html} {read} {isClosed} answers={answered} title={name} {file} {bar} part inText scrolls={onPage} />
   </section>
 </div>
 

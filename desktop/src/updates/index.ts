@@ -25,6 +25,8 @@ export function startShellUpdates(
   let issue: Error | null = null;
   let checking: Promise<void> | undefined;
   let installing = false;
+  /** The version that macOS already holds for the next quit. */
+  let staged: string | null = null;
   let quittingForInstall = false;
   let quitRequested = false;
   let quitWithoutInstall = false;
@@ -117,12 +119,19 @@ export function startShellUpdates(
     if (stopped || quittingForInstall || (busy() && !confirmedRun)) return false;
     if (installing) throw new Error('The Mac app is already ready to restart.');
     installing = true;
+    let waitForNoWindow = false;
+    // A background install never closes a window. A quit and a restart that the person chose do.
+    const windowOpened = (): boolean => {
+      waitForNoWindow = !relaunch && !quitRequested && BrowserWindow.getAllWindows().length > 0;
+      return waitForNoWindow;
+    };
     lifecycle.downloadPending();
     try {
       const candidate = await latestVerified(requiredBridge);
       if (!candidate || stopped || quitWithoutInstall || (confirmedRun && !runActive())) return false;
       if (requireMachineResume && !candidate.resumesMachines) return false;
       if (setupRunning()) throw new Error(SETUP_RUNNING);
+      if (windowOpened()) return false;
       beforeInstall?.(candidate.version);
       console.info(`Desktop update: native install requested for ${candidate.version}`);
       const report = reporter();
@@ -130,8 +139,14 @@ export function startShellUpdates(
       clearTimeout(quitLimit);
       handingOver = true;
       try {
-        await prepareNativeInstall(candidate);
-        console.info(`Desktop update: macOS staged ${candidate.version}`);
+        // Another handoff first deletes the copy that macOS holds, so use that copy again.
+        if (staged !== candidate.version) {
+          staged = null;
+          await prepareNativeInstall(candidate);
+          staged = candidate.version;
+          console.info(`Desktop update: macOS staged ${candidate.version}`);
+        }
+        if (windowOpened()) return false;
         quittingForInstall = true;
         if (relaunch) autoUpdater.quitAndInstall();
         else app.quit();
@@ -144,6 +159,7 @@ export function startShellUpdates(
       installing = false;
       handingOver = false;
       if (quitRequested && !quittingForInstall) closeWithoutInstall();
+      else if (waitForNoWindow) lifecycle.downloaded();
     }
   }
 

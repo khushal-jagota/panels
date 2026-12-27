@@ -78,8 +78,8 @@ esac
 const SETTINGS = {
   time_zone: 'UTC',
   models: {
-    small: { name: 'small', program: null },
-    middle: { name: 'middle', program: null },
+    small: { name: 'small' },
+    middle: { name: 'middle' },
     small_model_takes_facts: true,
   },
   search: null,
@@ -175,7 +175,7 @@ function home() {
 test('a program that ends starts again, and the memory works without a model', async () => {
   const { brain: make, folder, starts_slowly } = home();
   const brain = await make('1');
-  const silent = { ...SETTINGS.models, middle: { name: 'silent', program: null } };
+  const silent = { ...SETTINGS.models, middle: { name: 'silent' } };
   const logged = vi.spyOn(console, 'error').mockImplementationOnce(() => {});
   await expect(brain.run({ ...SETTINGS, models: silent, asks_models: true })).rejects.toMatchObject(
     { size: 'middle' },

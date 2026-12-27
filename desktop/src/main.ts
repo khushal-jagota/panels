@@ -56,7 +56,7 @@ import { holdNotificationStream, onDeviceRemoved } from './notifications';
 import { eraseThisMac, homeRemovedThisMac } from './device_removal';
 import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersServer, serverAddress, serverScope } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
-import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady, type EarlyWindow } from './window_activation';
+import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady, withOpeningPage, type EarlyWindow } from './window_activation';
 import { neverHadAddress, noteFirstStart } from './first_start';
 import { claimLinuxDataFolder } from './single_instance';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
@@ -316,6 +316,7 @@ function openWindow(url: string, resume?: () => void): BrowserWindow {
 async function openScreensWindow(screen: () => string, reconnect = false): Promise<BrowserWindow | null> {
   if (modal || changingServer()) return mainWindow;
   if (updateRun.current()) return openWindow(DESKTOP_UPDATE_URL);
+  if (!mainWindow) return reopenWindow(screen, reconnect);
   const asked = screen();
   const page = await openingPage(screen);
   if (page === ADDRESS_PAGE_URL) return openWindow(ADDRESS_PAGE_URL);
@@ -331,6 +332,34 @@ async function openScreensWindow(screen: () => string, reconnect = false): Promi
     void window.loadURL(recoveryUrl ?? (page === asked ? screen() : page));
     return window;
   } finally { preparingScreens--; }
+}
+
+async function reopenWindow(screen: () => string, reconnect: boolean): Promise<BrowserWindow | null> {
+  // A background update counts the windows, so make this one before the home answers.
+  const window = mainWindow = createWindow();
+  let opened = false;
+  try {
+    const asked = screen();
+    const page = await withOpeningPage(earlyWindow, async () => {
+      const page = await openingPage(screen);
+      if (page === ADDRESS_PAGE_URL) return page;
+      preparingScreens++;
+      try { await (reconnect ? screens.connect() : screens.prepare()); }
+      finally { preparingScreens--; }
+      return page === asked ? screen() : page;
+    });
+    if (page === null || !earlyWindow.waiting() || modal || changingServer()) return null;
+    opened = true;
+    return openWindow(page);
+  } catch (error) {
+    if (!earlyWindow.waiting()) throw error;
+    opened = true;
+    await sayStartFailed(error);
+    return null;
+  } finally {
+    // An empty hidden window would keep the Dock from opening one and hold back a background update.
+    if (!opened && !window.isDestroyed() && window.webContents.getURL() === '') window.destroy();
+  }
 }
 
 /** Show setup in place of the screens. An open page holds drafts and waiting messages in
@@ -1022,12 +1051,19 @@ function savePagePicturesToDownloads(): void {
   });
 }
 
+// A Mac shows this page only after a wait, so it says so at once.
+const openingUrl = linux ? OPENING_URL : `${OPENING_URL}?slow`;
 const earlyWindow: EarlyWindow = {
-  open: () => { openWindow(OPENING_URL); },
-  waiting: () => mainWindow !== null && ['', OPENING_URL].includes(mainWindow.webContents.getURL()),
+  open: () => {
+    if (!mainWindow || earlyWindow.waiting()) openWindow(openingUrl);
+    followActivation?.();
+  },
+  waiting: () => mainWindow !== null && ['', openingUrl].includes(mainWindow.webContents.getURL()),
 };
+/** Lets the Dock and a second start open a closed window. Set until that starts. */
+let followActivation: (() => void) | null = null;
 
-/** A start that stops on Linux has no other sign. The person tries again or quits. */
+/** A start that stops has no other sign, and the opening page can be open. The person tries again or quits. */
 async function sayStartFailed(error: unknown): Promise<void> {
   console.error('Desktop start:', error);
   if (mainWindow) openWindow(`${OPENING_URL}?stopped`);
@@ -1103,18 +1139,20 @@ const started = app.whenReady().then(async () => {
   answerBridgeCalls();
   Menu.setApplicationMenu(applicationMenu());
   // Dock activation and a direct second launch share the closed-window route.
-  const followActivation = () => handleWindowActivation(app, () => mainWindow, () => {
-    if (serverSetup.view().phase !== 'idle') openWindow(ADDRESS_PAGE_URL);
-    else void openScreensWindow(lastScreenUrl);
-  });
-  // The Linux window is open from here, so a second start can already bring it forward.
-  if (linux) followActivation();
+  // It starts with the first window. On macOS the start itself is an activation.
+  followActivation = () => {
+    followActivation = null;
+    handleWindowActivation(app, () => mainWindow, () => {
+      if (serverSetup.view().phase !== 'idle') openWindow(ADDRESS_PAGE_URL);
+      else void openScreensWindow(lastScreenUrl);
+    });
+  };
   await openFirstWindow(updateRun, openWindow, async () => {
     await compareServer(serverChangeHost);
     const first = await openingPage(reopenedUpdated ? () => withUpdatedMark(lastScreenUrl()) : lastScreenUrl);
     await screens.connect();
     return first;
-  }, linux ? earlyWindow : undefined);
+  }, earlyWindow);
   startingFirstWindow = false;
   void removeSetupLeftovers().then(() => {
     // Without an address, the window shows setup.
@@ -1128,9 +1166,9 @@ const started = app.whenReady().then(async () => {
   screenInterval.unref();
   onDeviceRemoved(() => void eraseIfRemoved());
   holdNotificationStream(openRoute);
-  if (!linux) followActivation();
+  followActivation?.();
 });
-if (linux) started.catch(sayStartFailed);
+started.catch(sayStartFailed);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

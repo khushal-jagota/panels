@@ -544,7 +544,9 @@ struct AppShell: View {
         guard let review = store.review else { return count }
         let pending = ReviewSavedWork.pendingDecisionTickets(in: review.items,
             decisions: savedReviewWork.decisions(LocalStore.server(store.baseURL)))
-        return review.reviewBadge(count: count, pendingDecisionTickets: pending) + reviewSession.cards.count(where: \.isReturned)
+        let returned = Set(reviewSession.cards.filter(\.isReturned).map(\.historyKey))
+        let counted = Set(review.items.filter { !$0.isProposal || !pending.contains($0.ticketId) }.map(\.historyKey))
+        return review.reviewBadge(count: count, pendingDecisionTickets: pending) + returned.subtracting(counted).count
     }
 
     // MARK: Sidebar

@@ -5,8 +5,6 @@ import SwiftUI
 struct ReviewReturnedCard: View {
     let item: ReviewItem
     let isActive: Bool
-    let motion: ReviewCardMotion
-    let onSkip: (CGFloat?) -> Void
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
     /// Kept while the card leaves, after its decision left the outbox.
     @State private var returned: ReturnedDecision?
@@ -20,9 +18,9 @@ struct ReviewReturnedCard: View {
     @State private var whyOpen = false
     @Environment(AppStore.self) private var store
 
-    init(item: ReviewItem, isActive: Bool, returned: ReturnedDecision?, motion: ReviewCardMotion,
-         onSkip: @escaping (CGFloat?) -> Void, onResolve: @escaping (_ afterExit: (() -> Void)?) -> Void) {
-        self.item = item; self.isActive = isActive; self.motion = motion; self.onSkip = onSkip; self.onResolve = onResolve
+    init(item: ReviewItem, isActive: Bool, returned: ReturnedDecision?,
+         onResolve: @escaping (_ afterExit: (() -> Void)?) -> Void) {
+        self.item = item; self.isActive = isActive; self.onResolve = onResolve
         _returned = State(initialValue: returned)
     }
 
@@ -36,8 +34,7 @@ struct ReviewReturnedCard: View {
     private var locked: Bool { capturing || finished || composer.preparingPhoto }
 
     var body: some View {
-        ReviewCardFrame(title: ticket?.title ?? item.title, recap: ticket?.recap, recapTarget: item.recapTarget, motion: motion,
-                        locked: locked, onSkip: onSkip) {
+        ReviewCardFrame {
             VStack(alignment: .leading, spacing: 14) {
                 if let failureNote {
                     Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
@@ -59,8 +56,6 @@ struct ReviewReturnedCard: View {
                         .disabled(finished)
                 }
                 ReviewButtonRow {
-                    Button("Skip") { Haptics.play(.tap); onSkip(nil) }
-                        .buttonStyle(ReviewButtonStyle()).accessibilityIdentifier("review.skip")
                     Button("Dismiss") { Haptics.play(.press); finish() }
                         .buttonStyle(ReviewButtonStyle()).accessibilityIdentifier("review.dismiss")
                 }

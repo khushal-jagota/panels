@@ -102,7 +102,9 @@ private struct SealedAttachment: View {
     @State private var answersPage: String?
     @State private var missesPage = false
     @State private var linkToOpen: URL?
-    private var answersGo: AnswersGo? { AnswersGo(dock, session: reviewSession, server: LocalStore.server(store.baseURL)) }
+    private var answersGo: AnswersGo? {
+        AnswersGo(dock, file: .attachment(ConversationFileLink(url, baseURL: store.baseURL, label: name)), session: reviewSession, store: store)
+    }
 
     var body: some View {
         VStack(spacing: 0) {

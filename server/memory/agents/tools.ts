@@ -92,7 +92,8 @@ export async function answer_tools(tools: MemoryTools, request: ToolRequest): Pr
     return { jsonrpc: '2.0', id, error: { code: -32601, message: 'There is no such method' } };
   let answer: MemoryCommandAnswer;
   try {
-    answer = await use_tool(tools, params?.name ?? '', params?.arguments ?? {});
+    const input = JSON.stringify(params?.arguments ?? {}).replaceAll('@\u2060', '@');
+    answer = await use_tool(tools, params?.name ?? '', JSON.parse(input));
   } catch (error) {
     const words = error instanceof Error ? error.message : String(error);
     answer = { is_error: true, text: words, notices: [] };

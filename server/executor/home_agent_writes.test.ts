@@ -44,6 +44,7 @@ import { MachineInbox } from './home_inbox.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
+import { filed_card } from '../tickets/data/filed_texts.ts';
 import { AgentWrites, agent_request_context, agent_response_json } from './home_agent_writes.ts';
 import { MAX_ENVELOPE_BYTES } from './configuration.ts';
 import type { FileStaging } from './home_files.ts';
@@ -1040,6 +1041,22 @@ test('a queued Ticket creation and proposal each record once in the chat that as
       /\nEnd your turn\. The message with this note then starts the next one\.$/,
     );
     expect((await file(4, { read_note: Number(proposal_id) })).disposition).toBe('accepted');
+
+    // Risk: the home keeps the text of a card that a Worker designed, and drops the card.
+    const structure = [
+      { id: 'words', kind: 'text', label: 'Words', guidance: 'One.' },
+      { id: 'page', kind: 'html', label: 'Page', guidance: 'One.' },
+    ];
+    const designed = await file(5, {
+      body: '=== words\nPress play.\n=== page\n<p>Sounds</p>',
+      card: { structure, design: { layout: ['page', 'words'] } },
+    });
+    expect(designed.disposition).toBe('accepted');
+    const { card } = w.database.read((sql) => {
+      const now_waiting = read_ticket(sql, ticket_id);
+      return filed_card(sql, now_waiting, now_waiting.pending_proposal!.field)!;
+    });
+    expect(card).toMatchObject({ structure, values: { words: 'Press play.' } });
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }

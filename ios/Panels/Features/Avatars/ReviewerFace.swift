@@ -86,7 +86,7 @@ enum StageHeaderFit {
         let words = [ReviewWords.waiting(Principal(kind: "owner", id: "owner")), ReviewWords.waiting(Principal(kind: "manager", id: "")), ReviewWords.waiting(Principal(kind: "chief", id: "chief")), reviewWords]
         let wordsWidth = words.compactMap { $0 }.map { ceil(($0 as NSString).size(withAttributes: [.font: keyFont]).width) }.max() ?? 0
 
-        let leftWidth: CGFloat = 24 + (hasMark ? 29 : 10) + labelWidth
+        let leftWidth: CGFloat = 24 + (hasMark ? 34 : 10) + labelWidth
         let rightWidth: CGFloat = 24 + wordsWidth + faceGap + buttonFaceSize
         return leftWidth + 8 + rightWidth
     }

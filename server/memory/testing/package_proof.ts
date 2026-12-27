@@ -33,7 +33,7 @@ process.env.PLAN_APP_ROOT = app;
 const at = (path: string) => import(join(app, 'server', path));
 const { memory_backup } = await at('memory/backup.ts');
 const { stage_database_copy, create_database_backup } = await at('environments/backup/capture.ts');
-const { createDatabase } = await at('core/database/index.ts');
+const { createDatabase, holdDatabaseSnapshot } = await at('core/database/index.ts');
 const { AGENT_COMMANDS, REFUSED_COMMANDS } = await at('memory/commands.ts');
 const { GBrainClient } = await at('memory/brain/client.ts');
 const { issue_launch_token } = await at('agent_identity/data.ts');
@@ -274,7 +274,6 @@ const night_with = async (program: string) => {
   process.env.PLAN_CLAUDE_EXECUTABLE = program;
   const driver = BUILT_IN_DRIVERS.find((one: any) => one.driver_kind === 'claude');
   let has_models = true;
-  let gbrain_starts_claude = true;
   const snapshot = () => ({
     backend_key: 'claude',
     installed: true,
@@ -293,16 +292,7 @@ const night_with = async (program: string) => {
       backend_ids: ['claude'],
       machine_catalog: () => null,
       backend_snapshots: { retained: snapshot },
-      driver_of: () =>
-        gbrain_starts_claude
-          ? driver
-          : {
-              ...driver,
-              manifest: {
-                ...driver.manifest,
-                memory: { ...driver.manifest.memory, one_question_arguments: undefined },
-              },
-            },
+      driver_of: () => driver,
     },
     child_processes: new ChildProcesses(),
     one_shot_children,
@@ -389,7 +379,6 @@ const night_with = async (program: string) => {
     await until(async () => (await from()).length > 0, 120);
     const tokens = await memory.front.tokens();
     note('The token count', (tokens?.day ?? 0) > 0, tokens);
-    gbrain_starts_claude = false;
     await memory.front.change({ ...choices, only_my_taste: true });
     await memory.settled();
     await memory.front.use_for_learning('put_page', page(308));
@@ -652,12 +641,19 @@ note(
 note('Save after the sudden stop', await until(() => save(m, 20), 20));
 // An update that prepares its snapshot, stops the home after one more save, and fails.
 const backups = join(m.root, 'data/backups');
-const prepared = await stage_database_copy(database_of(m), backups);
-const saved_last = await save(m, 22);
-await stop(m);
-const snapshot = await create_database_backup(database_of(m), backups, 'f'.repeat(40), {
-  staged_copy: prepared,
-});
+const reader = holdDatabaseSnapshot(database_of(m));
+let snapshot, saved_last;
+try {
+  const prepared = await stage_database_copy(database_of(m), backups);
+  saved_last = await save(m, 22);
+  await stop(m);
+  reader.release();
+  snapshot = await create_database_backup(database_of(m), backups, 'f'.repeat(40), {
+    staged_copy: prepared,
+  });
+} finally {
+  reader.close();
+}
 execFileSync(
   join(app, 'node/bin/node'),
   [join(app, 'server/environments/updates/restore_main.ts'), snapshot, database_of(m)],

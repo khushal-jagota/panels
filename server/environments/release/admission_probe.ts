@@ -25,6 +25,7 @@ verify_static_runtime_imports(root, ${JSON.stringify([
   'server/main.ts',
   'server/cli/main.ts',
   'server/installation/database_main.ts',
+  'server/installation/create_home_database.ts',
   ...NODE_RUNTIME_FILES.filter((name) => name.endsWith('.ts')),
 ])});
 const state = realpathSync(process.cwd());

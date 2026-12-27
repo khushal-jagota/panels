@@ -908,6 +908,15 @@ struct ConversationTailWaits {
         projectedRevision = revision
         projectionBuildCount += 1
     }
+    /// Keep the status until the matching request line is part of this transcript.
+    func showsWaitingRequest(in rows: [ConversationRow]) -> Bool {
+        guard let status = lastKnownStatus, status.activity == .waitingForYou,
+              let request = status.waitingRequest,
+              let body = rows.first(where: { $0.item?.key == request.rowKey })?.body,
+              body.state == "live", body.answerFate == nil else { return false }
+        return isCurrentRequest(body, rowKey: request.rowKey)
+    }
+
     func isCurrentRequest(_ body: ConversationBody, rowKey: String) -> Bool {
         let permission = body.kind == "permission_ask"
         return pendingRequests.contains {

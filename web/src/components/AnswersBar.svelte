@@ -3,15 +3,17 @@
   import type { SendOwner } from "../lib/conversation/ownerSend";
   import { answersIn, answersSent } from "../lib/htmlAnswersKept.svelte";
   import { READ_AGAIN, SeenAnswers } from "../lib/seenAnswers";
-  import { sendAnswers } from "../lib/sendAnswers";
+  import { sendAnswers, type AnsweredMessage } from "../lib/sendAnswers";
   import AnswersTile from "./AnswersTile.svelte";
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
 
-  let { scope, page, owner, isSent = false, send: sendHere }: {
+  let { scope, page, owner, message, isSent = false, send: sendHere }: {
     scope: string;
     page: string;
     owner: SendOwner;
+    /** The message that the answers end. */
+    message?: AnsweredMessage;
     /** The page has its one answer. */
     isSent?: boolean;
     send?: (text: string) => Promise<string | null>;
@@ -27,7 +29,7 @@
     const { text } = answers;
     if (seen.take(event) !== text) { error = READ_AGAIN.message; return; }
     sending = true;
-    error = sendHere ? await sendHere(text) : await sendAnswers(owner, text);
+    error = sendHere ? await sendHere(text) : await sendAnswers(owner, text, message);
     if (!error) answersSent(scope, page, text);
     sending = false;
   }

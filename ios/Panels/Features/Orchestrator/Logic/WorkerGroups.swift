@@ -40,6 +40,21 @@ enum WorkerGroup: String, CaseIterable, Identifiable {
         case .done: "Done"
         }
     }
+    var mark: TicketRowMark? {
+        switch self {
+        case .approval: .review
+        case .answer: .answer
+        case .yours: .paired
+        case .errored: .errored
+        case .agentApproval: .agentReview
+        case .agent: .working
+        case .empty: nil
+        case .blocked: .blocked
+        case .backlogged: .backlogged
+        case .done: .done
+        }
+    }
+
     // The original titles remain part of the automation identifiers.
     var identifierTitle: String {
         switch self {
@@ -81,6 +96,9 @@ enum TicketRowMark: String {
     case working = "Working"
     case runningCommand = "Running command"
     case settingUp = "Setting up"
+    case blocked = "Blocked"
+    case backlogged = "For later"
+    case done = "Done"
 
     static let runningCommandState = "running_command"
 
@@ -96,19 +114,19 @@ enum TicketRowMark: String {
 
     static func visible(for ticket: some GroupedWorker, health: ExecutorHealth?, decided: Bool = false, stageDisplay: ViewTicketValue.StageDisplay? = nil) -> Self? {
         if ticket.conversationSignal?.messageForOwner == true { return .message }
-        if ticket.awaitingApproval && !decided { return .review }
-        switch ticket.group {
-        case "awaiting_answer":
-            return (stageDisplay ?? ticket.stageDisplay)?.label == UserAttentionLabel.permissionFromServer ? .permission : .answer
-        case "assigned": return .paired
-        case "errored": return .errored
+        if ticket.awaitingApproval && !decided { return WorkerGroup.approval.mark }
+        let group = WorkerGroup.classify(ticket)
+        switch group {
+        case .answer:
+            return (stageDisplay ?? ticket.stageDisplay)?.label == UserAttentionLabel.permissionFromServer ? .permission : group.mark
+        case .yours, .errored, .blocked: return group.mark
         default: break
         }
-        let done = WorkerGroup.classify(ticket) == .done
+        let done = group == .done
         let working = !done && ticket.conversationSignal?.working == true
-        if ticket.awaitingAgentApproval && !working { return .agentReview }
+        if ticket.awaitingAgentApproval && !working { return WorkerGroup.agentApproval.mark }
         guard !done, !TicketMachine.activityUnknown(ticket.locale, health: health) else { return nil }
-        if working { return .working }
+        if working { return WorkerGroup.agent.mark }
         switch ticket.agentState {
         case runningCommandState: return .runningCommand
         case "setting_up": return .settingUp

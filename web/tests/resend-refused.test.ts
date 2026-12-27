@@ -213,7 +213,7 @@ describe("sending again a message that was not delivered", () => {
     }).body;
     drawn.tryAgain!();
     await vi.waitFor(() => expect(answerAgain).toHaveBeenCalledOnce());
-    expect(answerAgain.mock.calls[0]![0]).toMatchObject({ reconciles_sequence: 7, answers_page: drawnFate.page });
+    expect(answerAgain.mock.calls[0]![0]).toMatchObject({ reconciles_sequence: 7, answers_page: drawnFate.page, owner_read_through_sequence: 0, owner_finished_sequences: [5] });
     drawnFate.page = undefined;
   });
 });

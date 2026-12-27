@@ -25,7 +25,7 @@ import {
 } from '../tickets/proposal_files.ts';
 import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
 import { ticket_detail, ticket_json } from '../tickets/views.ts';
-import { field_revision } from '../tickets/workspace/views.ts';
+import { field_revision, workspace_field, workspace_ticket } from '../tickets/workspace/views.ts';
 import { read_stage_example } from '../proposal_editor/example.ts';
 import { keep_stage_designs, remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import {
@@ -588,6 +588,29 @@ async function a_worker_designs_the_card_of_one_proposal(
   expect(card_of(reviewed, 1)).toBeUndefined();
   expect(read(database, reviewed).pending_proposal!.body).toBe('Just words.');
   expect(card_of(reviewed)!.values).toMatchObject({ pick: 'Oslo' });
+
+  // A text in parts without its card is refused. One that is already stored shows without marks.
+  const lost = ticket();
+  expect(() => file(lost, body)).toThrow('no card came with it');
+  file(lost, 'Words.\n=== pick\nOslo');
+  const marked = `${body}\n=== page\n@artifacts/map.html\n\`\`\`\n=== code\n\`\`\``;
+  database.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET pending_proposal=json_set(pending_proposal,'$.body',?),field_values=json_set(field_values,'$.brief',?) WHERE id=?",
+      [marked, marked, lost],
+    ),
+  );
+  const shown = `### Pick\n\nOslo\n### Flats\n\n**Rent**\n\n900\n### Page\n\n[Open the file](/files/tickets/${lost}/artifacts/map.html)\n\`\`\`\n=== code\n\`\`\``;
+  database.read((sql) => {
+    for (const seen of [ticket_detail(sql, lost, now, OWNER), workspace_ticket(sql, lost, OWNER)])
+      expect(seen).toMatchObject({ pending_proposal: { body: shown } });
+    expect(workspace_field(sql, lost, 'brief', OWNER).value).toBe(shown);
+  });
+  edit(database, read(database, lost), {
+    field_values: { brief: 'New' },
+    replaced_field_values: { brief: shown },
+  });
+  expect(read(database, lost).field_values.brief).toBe('New');
 
   for (const own of [ticket(undefined, structure), ticket({ layout: ['pick'] }, structure)])
     expect(() => file(own, body, { design: { html } })).toThrow('author');

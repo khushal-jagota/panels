@@ -18,6 +18,7 @@ What you can do now, with the newest first.
 
 - **It learns what you like.** What you liked in one piece of work reaches the next Worker. See [[Self-improving staff]].
 - **It notices when something happens.** A small script watches your mail or your shop, uses no tokens to look, and starts the work. See [[Scripts that watch for you]].
+- **Pause a schedule with a switch.** Each one has its own in Settings, and **Edit** changes the time. See [[Schedules]].
 - **Another agent can check the work.** Let Codex review what Claude made. See [[Reviewers]].
 - **A failed test gets repaired.** The Worker repairs it, and the test runs again. See [[Tests that run and get repaired]].
 - **One Worker can change several repositories.** See [[One job across several repositories]].

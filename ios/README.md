@@ -498,8 +498,10 @@ one Ticket mark per row. An unread message takes priority over your approval,
 your answer, With you, and Stuck, in that order. The gray agent approval icon
 yields to active work. Working, Running command and Setting up share a
 synchronized spinner.
-VoiceOver reads the visible mark by its web name. Active groups start open; For later
-and Done start folded. Chief loads its own paginated workers and retains loaded
+The sidebar, group headings, rows and current stage share the same marks and colors.
+The With staff heading keeps the ring still. Blocked has a red dot. Empty has no mark.
+For later has a box and Done has a check. VoiceOver reads each state once.
+Needs your review, Needs your answer and With you start open. The other groups start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
 The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
@@ -1308,9 +1310,7 @@ A different server or a new installed build has a separate compatibility state.
 Connection failures do not set this state.
 
 The app reads each ticket’s saved workflow for its fields, stages, and approval
-choices. Review cards come from the server's Review queue (`GET /api/review/queue`). The phone splits each
-entry into one card per purpose, its proposal, each unread run and its ask, each
-with its own identity and timestamp.
+choices. Review cards come from the server's Review queue (`GET /api/review/queue`). Each entry is one page. The page shows its title and optional recap above a separate card for every message, proposal and request. See [Review on iPhone](Review.md).
 
 The `Native iOS` workflow runs the existing Swift host suites and an unsigned iOS
 Simulator build on macOS. It runs when a push to `main` changes `ios/` files, and on manual runs, because GitHub-hosted Mac machines are scarce. A signed device check remains necessary for TestFlight,

@@ -34,7 +34,7 @@ struct TicketStepRow: View {
         VStack(alignment: .leading, spacing: 0) {
             StageHeader(label: field.label, current: current, row: .init(id: field.id, expanded: expanded) {
                 withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { disclosure = !expanded }
-            }, reviewWords: reviewWords) { mark } reviewer: { showsFace in
+            }, reviewWords: reviewWords) { mark.frame(width: 14) } reviewer: { showsFace in
                 if let stage = presentation.manifest.stages.first(where: { $0.gatingField == field.id })?.id,
                    let reviewer = ticket.stageReviewers?[stage] {
                     ReviewerKey(ticket: ticket, stage: stage, open: reviewerEdit != nil, showsFace: showsFace && passedWords == nil,
@@ -50,9 +50,9 @@ struct TicketStepRow: View {
                     // A completed step says it in its row.
                     if let approval = ticket.fieldApprovals[field.id], passedWords == nil || reviewWords == nil {
                         Text(ReviewWords.passed(approval, label: ticket.approvalLabels?[field.id]))
-                            .foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 20)
+                            .foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 24)
                     }
-                    if sentBack { SentBackNote(ticket: ticket, field: field.id).padding(.leading, 20) }
+                    if sentBack { SentBackNote(ticket: ticket, field: field.id).padding(.leading, 24) }
                     if let proposal {
                         VStack(alignment: .leading, spacing: 12) {
                             ProposalContent(card: proposal.card, text: proposal.body, pages: proposal.pages, bleed: 12)
@@ -60,7 +60,7 @@ struct TicketStepRow: View {
                             CommandRunLine(proposal: proposal, ticketID: ticket.id)
                         }
                             .modifier(ProseLinkNavigation(dock: .ticketProposal(ticketID: ticket.id, source: proposal)))
-                            .padding(.leading, 20)
+                            .padding(.leading, 24)
                         if proposal.isBrief { WorkerSetupLine(ticket: ticket, refresh: refresh) }
                         if ticket.managerArchivedAt == nil {
                             TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
@@ -68,13 +68,13 @@ struct TicketStepRow: View {
                         }
                     } else if current {
                         if presentation.runsCommand {
-                            Text("Running command").foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 20)
+                            Text("Running command").foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 24)
                                 .accessibilityIdentifier("ticket-running-command")
                         }
                         WorkerSetupLine(ticket: ticket, refresh: refresh)
                         CommandApprovalStep(ticket: ticket)
                     } else {
-                        StageResult(ticket: ticket, field: field, editable: complete && !sentBack && !failed, refresh: refresh).padding(.leading, 20)
+                        StageResult(ticket: ticket, field: field, editable: complete && !sentBack && !failed, refresh: refresh).padding(.leading, 24)
                     }
                 }
                 .padding(.horizontal, 12).padding(.bottom, 14)
@@ -107,21 +107,26 @@ struct TicketStepRow: View {
     }
 
     @ViewBuilder private var mark: some View {
-        let state = sentBack ? "sent-back" : failed ? "errored" : complete ? "completed" : current && decision.pending ? "current-decided" : current ? presentation.display?.mark ??
-            (proposal == nil ? "current-waiting" : "current-awaiting-approval") : "upcoming"
-        Group {
-            switch state {
-            case "completed": Circle().fill(PanelsTheme.Web.success).accessibilityLabel("Complete")
-            case "sent-back": Image(systemName: "arrow.uturn.backward").font(.system(size: 9, weight: .semibold))
+        if current, !decision.pending, let mark = presentation.currentMark(health: store.executorHealth(presentation.live?.machineId)) {
+            TicketActivityMark(mark: mark)
+                .accessibilityElement(children: .ignore).accessibilityLabel(mark.spokenLabel)
+        } else if sentBack {
+            Image(systemName: "arrow.uturn.backward").font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(PanelsTheme.Web.tertiary).accessibilityLabel("Sent back")
-            case "errored": Circle().fill(PanelsTheme.Web.error).accessibilityLabel(failed ? "Failed" : WorkerGroup.errored.title)
-            case "current-running": RingSpinner(size: .compact, color: PanelsTheme.Web.accent).accessibilityLabel("Working")
-            case "current-awaiting-approval": Circle().fill(PanelsTheme.Web.accent).accessibilityLabel("Needs review")
-            case "current-decided": Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).accessibilityLabel("Current stage")
-            case "upcoming": Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).opacity(0.56).accessibilityLabel("Upcoming")
-            default: Circle().strokeBorder(PanelsTheme.Web.accent, lineWidth: 2).accessibilityLabel("Current stage")
-            }
-        }.frame(width: 9, height: 9)
+        } else {
+            Group {
+                if failed {
+                    Circle().fill(PanelsTheme.Web.error).accessibilityLabel("Failed")
+                } else if complete {
+                    Circle().fill(PanelsTheme.Web.success).accessibilityLabel("Complete")
+                } else if current {
+                    Circle().strokeBorder(decision.pending ? PanelsTheme.Web.tertiary : PanelsTheme.Web.accent, lineWidth: 2)
+                        .accessibilityLabel("Current stage")
+                } else {
+                    Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).opacity(0.56).accessibilityLabel("Upcoming")
+                }
+            }.frame(width: 9, height: 9)
+        }
     }
 }
 
