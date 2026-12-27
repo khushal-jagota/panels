@@ -120,7 +120,7 @@ struct ConversationNavigation: ViewModifier {
             .onChange(of: chatOpen, initial: true) { _, open in if open { chatAt = frame?.openChatAt } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if pageVisible {
-                    AfterSidebarClose {
+                    AfterSidebarClose(room: surfaceHeight) {
                         ConversationSurface(owner: owner, conversationID: conversationID, isPage: false,
                                             active: !(conversationModels?.openPages.contains(owner) ?? false),
                                             open: {

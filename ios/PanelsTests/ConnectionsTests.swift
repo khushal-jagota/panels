@@ -321,7 +321,7 @@ final class ConnectionsTests: XCTestCase {
         let card = #"{"kind":"connection_card","card_id":"cc1","state":"pending","words":{"title":"Needs a new thing","line":"Later","detail":null,"settled":null},"delivery":null,"card":{"type":"not_yet_made","reason":{"deep":1}}}"#
         let ask = try APIClient.decoder().decode(ViewPendingAsk.self, from: Data(#"{"kind":"connection_card","card":\#(card)}"#.utf8))
         XCTAssertEqual(ask.unknownCard?.words?.title, "Needs a new thing")
-        XCTAssertEqual(ask.unknownCard?.text, "Needs a new thing\nLater")
+        XCTAssertEqual(ask.unknownCard?.shownText, "Needs a new thing\nLater")
         XCTAssertNil(ask.state)
         XCTAssertEqual(ask.unknownCard?.isConnectionAsk, false)
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
