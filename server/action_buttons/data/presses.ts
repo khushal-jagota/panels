@@ -7,7 +7,7 @@ export function saved_answer(sql: ReadSql, press_id: string): PressAnswer | null
   ]);
   return row ? (JSON.parse(row.answer) as PressAnswer) : null;
 }
-/** Call it in the transaction that does the work, so that a press is saved only with its work. */
+/** Save the first press with its work. Save a joined press only after that work succeeds. */
 export function save_answer(tx: TransactionSql, press_id: string, answer: PressAnswer): void {
   tx.run('INSERT INTO button_presses(press_id,answer) VALUES(?,?)', [
     press_id,
