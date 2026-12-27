@@ -3,7 +3,8 @@ import { both, slab } from "./draw";
 /** What the film needs from the hidden copy of the pages. */
 export type Reel = { count: number; seconds: (page: number) => number; paint: (page: number, at: number, onto: HTMLCanvasElement) => void };
 const WIDE = 1080, HIGH = 1920, RATE = 30, SLIDE = .45, MOST_HELD = 60, NO_ANSWER_MS = 150, STOPPED_MS = 20_000;
-const FORM = { codec: "avc1.640028", width: WIDE, height: HIGH, bitrate: 5_000_000, framerate: RATE } as const;
+// In its other mode, the encoder of Safari on a Mac takes pictures and gives none back.
+const FORM = { latencyMode: "realtime", codec: "avc1.640028", width: WIDE, height: HIGH, bitrate: 5_000_000, framerate: RATE } as const;
 export const canFilm = async () => typeof VideoEncoder !== "undefined" && (await VideoEncoder.isConfigSupported(FORM).catch(() => ({ supported: false }))).supported === true;
 
 /** Makes an MP4 of all pages, one picture after the other. It runs in this browser and sends nothing. */
@@ -17,7 +18,7 @@ export async function film(reel: Reel, shown: HTMLCanvasElement, progress: (part
   encoder.configure({ ...FORM, avc: { format: "avc" } });
   // A timer waits a full second when the tab is hidden. A message does not.
   const line = new MessageChannel(), rest = () => new Promise<void>((done) => { line.port1.onmessage = () => done(); line.port2.postMessage(0); });
-  // Safari holds some pictures and gives none back until it gets more. So the number that may wait grows when the encoder is silent.
+  // An encoder can hold some pictures until it gets more. So the number that may wait grows when it is silent.
   let may_wait = 6, given = 0, heard = performance.now();
   const silent = () => { if (parts.length > given) { given = parts.length; heard = performance.now(); } return performance.now() - heard; };
   async function room() {
@@ -41,7 +42,7 @@ export async function film(reel: Reel, shown: HTMLCanvasElement, progress: (part
       const frame = new VideoFrame(shown, { timestamp: Math.round(n * 1e6 / RATE), duration: Math.round(1e6 / RATE) }); encoder.encode(frame, { keyFrame: n % (RATE * 2) === 0 }); frame.close();
       if (n % 6 === 0) progress(n / all); await room();
     }
-    await finish(); if (broken) throw broken; if (!setup) throw new Error("The browser gave no setup for the video"); return mp4(parts, setup);
+    await finish(); if (broken) throw broken; if (!setup) throw new Error("The browser gave no setup for the video"); if (parts.length < all * .99) throw new Error(`The encoder left out ${all - parts.length} pictures`); return mp4(parts, setup);
   } finally { if (encoder.state !== "closed") encoder.close(); line.port1.close(); }
 }
 
