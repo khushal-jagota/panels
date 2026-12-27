@@ -3,6 +3,7 @@ import { count_rows, timed_task } from '../slow_tasks.ts';
 import { assert_test_database_path } from '../test_paths.ts';
 import BetterSqlite3 from 'better-sqlite3';
 import { closeSync, existsSync, mkdirSync, openSync, statSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type {
   CommitStep,
@@ -429,20 +430,94 @@ export function createDatabase(
   }).database;
 }
 
+function copyOnline(source: BetterSqlite3.Database, destination: string) {
+  // better-sqlite3 clamps negative progress to zero, so request one large step.
+  return source.backup(assert_test_database_path(destination), { progress: () => 0x7fffffff });
+}
+
+/** A reader prevents recycling frames with commits newer than its snapshot. */
+export function holdDatabaseSnapshot(path: string) {
+  const connection = new BetterSqlite3(assert_test_database_path(path), {
+    readonly: true,
+    fileMustExist: true,
+    timeout: BUSY_TIMEOUT_MS,
+  });
+  try {
+    connection.exec('BEGIN');
+    connection.prepare('SELECT count(*) FROM sqlite_schema').get();
+    return {
+      backup: (destination: string) => copyOnline(connection, destination),
+      release: () => {
+        connection.exec('COMMIT');
+      },
+      close: () => {
+        connection.close();
+      },
+    };
+  } catch (error) {
+    connection.close();
+    throw error;
+  }
+}
+
+/** A FULL checkpoint leaves the WAL available for the copy, unlike TRUNCATE. */
+export async function replayStoppedDatabaseWal(path: string, image: string): Promise<boolean> {
+  path = assert_test_database_path(path);
+  image = assert_test_database_path(image);
+  const source = new BetterSqlite3(path, { fileMustExist: true, timeout: BUSY_TIMEOUT_MS });
+  try {
+    const version = () => source.pragma('data_version', { simple: true });
+    const before = version();
+    const [end] = source.pragma('wal_checkpoint(FULL)') as CheckpointResult[];
+    if (!end || end.busy || end.log < 0 || end.log !== end.checkpointed) return false;
+    source.exec('BEGIN IMMEDIATE');
+    if (version() !== before) throw new Error('Another connection wrote during the checkpoint');
+    if (end.log > 0) {
+      await fs.copyFile(path + '-wal', image + '-wal', fs.constants.COPYFILE_EXCL);
+      const copy = new BetterSqlite3(image, { fileMustExist: true, timeout: BUSY_TIMEOUT_MS });
+      try {
+        // Recovery can silently stop at a short frame or an invalid checksum.
+        const [applied] = copy.pragma('wal_checkpoint(FULL)') as CheckpointResult[];
+        if (!applied || applied.busy || applied.log !== end.log || applied.checkpointed !== end.log)
+          return false;
+      } finally {
+        copy.close();
+      }
+    }
+    // Online backup changes the change counter and schema cookie on page one.
+    const page = Buffer.alloc(Number(source.pragma('page_size', { simple: true })));
+    const main = await fs.open(path, 'r');
+    try {
+      if ((await main.read(page, 0, page.length, 0)).bytesRead !== page.length)
+        throw new Error('Short database header');
+      const staged = await fs.open(image, 'r+');
+      try {
+        if ((await staged.write(page, 0, page.length, 0)).bytesWritten !== page.length)
+          throw new Error('Short snapshot header write');
+        if ((await staged.stat()).size !== (await main.stat()).size) return false;
+        await staged.sync();
+      } finally {
+        await staged.close();
+      }
+    } finally {
+      await main.close();
+    }
+    return true;
+  } finally {
+    source.close();
+  }
+}
+
 /** A private native connection owns the source until the online image copy settles. */
 export async function onlineBackup(sourcePath: string, destinationPath: string): Promise<void> {
   sourcePath = assert_test_database_path(sourcePath);
-  destinationPath = assert_test_database_path(destinationPath);
   const source = new BetterSqlite3(sourcePath, {
     readonly: true,
     fileMustExist: true,
     timeout: BUSY_TIMEOUT_MS,
   });
   try {
-    // A source write between bounded steps restarts SQLite's online copy. Transfer
-    // the largest positive SQLite int in one read step instead of yielding per 100 pages.
-    // better-sqlite3 clamps negative callback results to zero, so -1 cannot request all.
-    await source.backup(destinationPath, { progress: () => 0x7fffffff });
+    await copyOnline(source, destinationPath);
   } finally {
     source.close();
   }
@@ -797,8 +872,7 @@ export function applySchemaSteps(
         } finally {
           active = false;
         }
-        // The update's snapshot checked the whole file just before, in the same stopped
-        // window, so each check reads only what this step touched.
+        // These checks cover changes made by this step.
         const touched = footprint.touched();
         integrity_scope = [...new Set([...touched.tables, 'alembic_version'])];
         const violations = scopedForeignKeyViolations(connection, touched);

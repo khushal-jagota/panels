@@ -15,17 +15,19 @@ export async function require_snapshot_space(
   {
     read_space = read_real_space,
     reserve_for_install = false,
+    staged = false,
     beside = [],
   }: {
     read_space?: ReadSpace;
     reserve_for_install?: boolean;
+    staged?: boolean;
     beside?: readonly string[];
   } = {},
 ): Promise<void> {
   await mkdir(destination, { recursive: true });
   await lstat(database);
   const paths = [
-    database,
+    ...(staged ? [] : [database]),
     database + '-wal',
     join(dirname(database), 'skills'),
     join(dirname(database), 'worker-settings'),

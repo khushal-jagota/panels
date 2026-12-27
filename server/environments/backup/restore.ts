@@ -1,3 +1,4 @@
+import { fsync_path } from '../../core/fsync.ts';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -114,7 +115,7 @@ export async function restore_database_snapshot(
   const managed = checked.managed;
   snapshot = await resolved_path(snapshot);
   const image = join(snapshot, 'database.sqlite');
-  verifyDatabaseIntegrity(image);
+  if (!options.failed_update) verifyDatabaseIntegrity(image);
   await fs.mkdir(dirname(destination), { recursive: true });
   const temporary = sibling(destination, 'tmp');
   const sidecars: { original: string; old: string }[] = [];
@@ -123,7 +124,7 @@ export async function restore_database_snapshot(
     await fs.chmod(temporary, (await fs.stat(image)).mode | 0o600);
     const times = await fs.stat(image);
     await fs.utimes(temporary, times.atime, times.mtime);
-    verifyDatabaseIntegrity(temporary);
+    if (!options.failed_update) verifyDatabaseIntegrity(temporary);
     if ((await snapshot_version(snapshot, managed != null)) !== checked.version)
       throw new Error('snapshot changed during restore');
     if (options.prepare_copy) {
@@ -134,6 +135,7 @@ export async function restore_database_snapshot(
         throw new Error('the restored copy is not complete');
       verifyDatabaseIntegrity(temporary);
     }
+    if (options.failed_update) await fsync_path(temporary);
     // The step above can close the last connection to the database, which removes these files.
     for (const suffix of ['-wal', '-shm']) {
       const original = destination + suffix;
@@ -149,6 +151,7 @@ export async function restore_database_snapshot(
       unmark();
       throw error;
     }
+    if (options.failed_update) await fsync_path(dirname(destination));
     for (const { old } of sidecars) await fs.rm(old, { force: true });
   } finally {
     for (const path of [temporary, temporary + '-wal', temporary + '-shm'])

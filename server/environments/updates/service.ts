@@ -6,6 +6,8 @@ import {
   require_snapshot_space,
   SnapshotSpaceShortage,
 } from './installer/snapshot_space.ts';
+import { holdDatabaseSnapshot } from '../../core/database/index.ts';
+import { stage_matches } from '../backup/stopped_check.ts';
 import { is_staged_copy, remove_staged_copies } from '../backup/capture.ts';
 import { with_installer_lock } from '../write_admission.ts';
 import { selected_release } from './installer/selection.ts';
@@ -168,6 +170,7 @@ export class UpdateService {
   private running = false;
   private incarnation = 0;
   private prefetching: Promise<void> | null = null;
+  private snapshot_reader?: ReturnType<typeof holdDatabaseSnapshot>;
   private snapshot: Promise<string | null> = Promise.resolve(null);
   private advancing: Promise<void> | null = null;
   private readonly work = new Set<Promise<void>>();
@@ -417,7 +420,7 @@ export class UpdateService {
         return installer.stage_snapshot(database, backup_directory);
       })
       .catch((error: unknown) => {
-        // The press still requires a successful copy and a full check of the stopped database.
+        // The press still requires a usable copy.
         console.warn('Could not prepare an advance update snapshot', error);
         return null;
       });
@@ -480,6 +483,10 @@ export class UpdateService {
     const agents = this.options.runtime.conversation()?.update_interrupted_work(machine_ids) ?? [];
     return { stops_agents: agents.length > 0, agents, machine_ids };
   }
+  private release_snapshot_reader(): void {
+    this.snapshot_reader?.close();
+    this.snapshot_reader = undefined;
+  }
   private release_update_pause(): void {
     const admission = this.options.write_admission;
     const generation = admission?.reopen('update') ?? null;
@@ -515,7 +522,7 @@ export class UpdateService {
     this.options.runtime.assert_database_owned();
     const now = this.record_now();
     const machines = this.options.machine_updates.machine_states(release);
-    // Writes can reopen before the installer finishes the late snapshot check.
+    // Writes can reopen before the installer finishes snapshot retention.
     // Keep its journal intact, even if this release needs no snapshot.
     const admission = this.options.write_admission;
     if (pending && admission?.path && admission.installer_active(pending.attempt_id))
@@ -614,6 +621,7 @@ export class UpdateService {
     this.incarnation++;
     if (this.observer !== null) clearInterval(this.observer);
     this.observer = null;
+    this.release_snapshot_reader();
     this.prepare_snapshot(null);
     this.shutdown_settlement = Promise.allSettled([...this.work]).then(() => {});
     this.prefetching = this.advancing = null;
@@ -725,11 +733,12 @@ export class UpdateService {
         staged_snapshot = await prepared;
       } else this.prepare_snapshot(null);
       if (!this.active(incarnation) || !this.owns_attempt(attempt_id, 'preparing')) return;
+      if (snapshot_required) this.snapshot_reader = holdDatabaseSnapshot(this.options.database);
       if (
         staged_snapshot &&
         (this.ready?.archive_sha256 !== attempt.release.archive_sha256 ||
           !(await is_staged_copy(staged_snapshot, this.options.backup_directory)) ||
-          !lstatSync(join(staged_snapshot, 'database.sqlite'), { throwIfNoEntry: false })?.isFile())
+          !(await stage_matches(this.options.database, join(staged_snapshot, 'database.sqlite'))))
       ) {
         await rm(staged_snapshot, { recursive: true, force: true });
         staged_snapshot = null;
@@ -772,7 +781,7 @@ export class UpdateService {
           this.fail(
             attempt_id,
             states('preparing'),
-            'The database snapshot failed its check before Regular Staff stopped, so nothing changed. The server log has the details.',
+            'The rollback copy could not be prepared. Nothing changed. Check free disk space and press Update again.',
             error,
           );
           return;
@@ -849,6 +858,7 @@ export class UpdateService {
         );
       else fail_before_start();
     } finally {
+      if (!this.owns_attempt(attempt_id, 'installing')) this.release_snapshot_reader();
       if (staged_snapshot !== null) {
         const copy = staged_snapshot;
         await Promise.resolve()
@@ -866,6 +876,7 @@ export class UpdateService {
   private report_failure(): void {
     try {
       const attempt = this.attempts.read();
+      if (attempt?.state === 'failed') this.release_snapshot_reader();
       if (attempt?.state !== 'failed' || attempt.steps.failure_reported !== undefined) return;
       this.attempts.change(attempt.attempt_id, states('failed'), (current) => ({
         ...current,

@@ -53,11 +53,7 @@ import { BACKUP_ALARM_INTENT, raise_backup_integrity_alarm } from '../../backup/
 import type { NotificationIntent } from '../../../notifications/contracts.ts';
 import { resolve } from '../logic/experience.ts';
 import type { UpdateAttempt } from '../contracts.ts';
-import {
-  create_installer_effects,
-  InstallFailed,
-  SNAPSHOT_INTEGRITY_FAILURE_REASON,
-} from './commands.ts';
+import { create_installer_effects, InstallFailed } from './commands.ts';
 import { SERVICE_COMMAND_TIMEOUT_SECONDS } from './configuration.ts';
 import { install } from './install.ts';
 import { correct_service_files, restore_service_files } from './service_files.ts';
@@ -69,6 +65,7 @@ import { move_served_folder } from './folder_moves.ts';
 import { pin_existing, release_path } from './selection.ts';
 import type { InstallerEffects, InstallerRequest } from './contracts.ts';
 
+const SNAPSHOT_INTEGRITY_FAILURE_REASON = 'The previous release rejected its snapshot';
 const FROM = 'a'.repeat(40),
   TO = 'b'.repeat(40);
 
@@ -190,10 +187,11 @@ it('steps run after the swap and before start', async () => {
   }
 });
 
-it('a staged copy is caught up in the window and checked again after health', async () => {
-  // The late check must not delay the start or turn a healthy update into a failure.
+it('a staged copy is caught up in the window and retention runs after health', async () => {
+  // Retention must not delay the start or turn a healthy update into a failure.
   const { root, request } = installation('panels-schema-step-staged-', null);
-  const staged = join(request.backup_directory, '.backup-staged-scripted');
+  createDatabaseFromSeed(request.database, BASELINE_SEED, () => {}).close();
+  const staged = await stage_database_copy(request.database, request.backup_directory);
   const raw = JSON.parse(readFileSync(join(root, 'data/update-attempt.json'), 'utf8'));
   writeFileSync(
     join(root, 'data/update-attempt.json'),
@@ -216,7 +214,7 @@ it('a staged copy is caught up in the window and checked again after health', as
         },
         async verify_snapshot(snapshot, deployed_revision) {
           events.push(['verify_snapshot', snapshot, deployed_revision, record(root).state]);
-          throw new Error('the late check child did not finish');
+          throw new Error('the retention child did not finish');
         },
         async schema_steps() {
           events.push('schema_steps');
@@ -304,42 +302,67 @@ it('a failed snapshot leaves the app unchanged and starts it again', async () =>
   // The service is already stopped when the snapshot runs. A failure there must not
   // leave Panels down, swap the app, or restore anything.
   const { root, request, attempt } = installation('panels-snapshot-failure-', null);
-  attempt(null, true);
-  const events: unknown[] = [];
   try {
-    const code = await install(
-      request,
-      {
-        async service(action) {
-          events.push(action);
+    createDatabaseFromSeed(request.database, BASELINE_SEED, () => {}).close();
+    for (const gap of [false, true]) {
+      attempt(null, true);
+      let staged: string | undefined;
+      if (gap) {
+        new WriteAdmission(join(root, 'data/update-barrier.json')).freeze(request.attempt_id);
+        staged = await stage_database_copy(request.database, request.backup_directory);
+        writeFileSync(
+          join(root, 'data/update-attempt.json'),
+          JSON.stringify({ ...record(root), staged_snapshot: staged }),
+        );
+      }
+      const original = gap ? readFileSync(request.database) : undefined;
+      const events: unknown[] = [];
+      const code = await install(
+        request,
+        {
+          async service(action) {
+            events.push(action);
+            if (staged && action === 'stop') rmSync(join(staged, 'stage.json'));
+          },
+          async capture() {
+            return { kind: 'returned', returncode: 0 };
+          },
+          async snapshot(revision, _descriptor, staged_copy) {
+            if (gap) {
+              assert.equal(staged_copy, staged);
+              await create_database_backup(request.database, request.backup_directory, revision, {
+                staged_copy,
+              });
+              assert.fail('an incomplete copy was published');
+            }
+            throw new InstallFailed('scripted snapshot failure');
+          },
+          async schema_steps() {
+            assert.fail('no step runs without its snapshot');
+          },
+          async verify_snapshot() {
+            throw new Error('this attempt staged no copy');
+          },
+          async restore() {
+            assert.fail('nothing changed, so nothing is restored');
+          },
+          async healthy(sha) {
+            events.push(['healthy', sha]);
+            return true;
+          },
         },
-        async capture() {
-          return { kind: 'returned', returncode: 0 };
-        },
-        async snapshot() {
-          throw new Error('scripted snapshot failure');
-        },
-        async schema_steps() {
-          assert.fail('no step runs without its snapshot');
-        },
-        async verify_snapshot() {
-          throw new Error('this attempt staged no copy');
-        },
-        async restore() {
-          assert.fail('nothing changed, so nothing is restored');
-        },
-        async healthy(sha) {
-          events.push(['healthy', sha]);
-          return true;
-        },
-      },
-      { stderr() {} },
-      new AbortController().signal,
-    );
-    assert.equal(code, 1);
-    assert.deepEqual(events, ['stop', 'start', ['healthy', FROM]]);
-    assert.equal(installed_sha(root), FROM);
-    assert.match(record(root).detail, /scripted snapshot failure/);
+        { stderr() {} },
+        new AbortController().signal,
+      );
+      assert.equal(code, 1);
+      assert.deepEqual(events, ['stop', 'start', ['healthy', FROM]]);
+      assert.equal(installed_sha(root), FROM);
+      if (gap) {
+        assert.match(record(root).detail, /Nothing changed.*Press Update again/);
+        assert.deepEqual(readFileSync(request.database), original);
+        assert.deepEqual(readdirSync(request.backup_directory), []);
+      } else assert.match(record(root).detail, /scripted snapshot failure/);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -686,7 +709,7 @@ it(
 );
 
 it(
-  'the installer snapshot children restore a backup, catch up a staged copy, and report integrity failures',
+  'the installer snapshot children restore a backup, catch up a staged copy, and skip database health checks',
   () =>
     with_installer_children(async ({ root, request, lock, effects }) => {
       // The real snapshot_main.ts child, after the stop: a wrong argument or record write
@@ -695,7 +718,11 @@ it(
         fileURLToPath(new URL('../snapshot_main.ts', import.meta.url)),
         join(root, 'app/server/environments/updates/snapshot_main.ts'),
       );
-      await effects.snapshot(FROM, lock);
+      await effects.snapshot(
+        FROM,
+        lock,
+        await stage_database_copy(request.database, request.backup_directory),
+      );
       const taken = record(root);
       assert.equal(typeof taken.steps.backup, 'string');
       assert.equal(dirname(taken.backup), request.backup_directory);
@@ -704,7 +731,7 @@ it(
       });
 
       // The staged route through the same children: rows written after the online copy reach
-      // the snapshot, which equals the stopped file byte for byte and passes the late check.
+      // the snapshot, which equals the stopped file byte for byte.
       const staged = await stage_database_copy(request.database, request.backup_directory);
       const writer = new BetterSqlite3(request.database);
       writer.exec('CREATE TABLE after_staging (id INTEGER PRIMARY KEY, body BLOB)');
@@ -722,7 +749,7 @@ it(
       const caught_up = record(root).backup as string;
       const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
       assert.equal(bytes(join(caught_up, 'database.sqlite')), bytes(request.database));
-      assert.equal(record(root).snapshot_sha256, bytes(request.database));
+      assert.equal(record(root).snapshot_sha256, undefined);
       assert.equal(existsSync(staged), false);
       const release = join(root, '.release-' + FROM, 'server/environments/updates');
       mkdirSync(release, { recursive: true });
@@ -731,34 +758,28 @@ it(
         join(release, 'snapshot_verify_main.ts'),
       );
       await effects.verify_snapshot(caught_up, FROM);
-      assert.equal(typeof record(root).steps.snapshot_verified, 'string');
-      // Retention, deferred from the window, keeps both verified snapshots.
-      assert.equal(
-        readdirSync(request.backup_directory).filter((name) => name.startsWith('snapshot-')).length,
-        2,
-      );
+      assert.equal(existsSync(taken.backup), false);
+      assert.equal(existsSync(caught_up), true);
       // The record shows the cost of each part, for the real window of later updates.
       const seconds = record(root).snapshot_seconds;
-      for (const part of ['stopped_copy', 'catch_up', 'late_check', 'retention'])
+      for (const part of ['catch_up', 'retention'])
         assert.equal(typeof seconds[part], 'number', part);
 
-      // A damaged database: the child alarms, exits with its own code, and the installer
-      // names the integrity failure. A test home has no push transport, which must not matter.
+      assert.equal(seconds.late_check, undefined);
       damage_with_push_device(request.database);
-      await assert.rejects(
-        effects.snapshot(FROM, lock),
-        (error: unknown) =>
-          error instanceof InstallFailed && error.message === SNAPSHOT_INTEGRITY_FAILURE_REASON,
+      await effects.snapshot(
+        FROM,
+        lock,
+        await stage_database_copy(request.database, request.backup_directory),
       );
+      assert.notEqual(record(root).backup, caught_up);
     }),
   // Its child processes each start Node and copy a database, which takes seconds on a busy runner.
   30_000,
 );
 
-// Gap: a damaged database once failed the update snapshot with nothing but a journal line.
-// Real capture and alarm on SQLite, a recorded push device, and a Chief that cannot be
-// reached because the server is stopped. Scripted service effects.
-it('a snapshot that fails its integrity check alerts the owner, names it on the card, and rolls back without the Chief', async () => {
+// The previous release can still reject its own snapshot and raise the backup alarm.
+it('a legacy snapshot failure alerts the owner and rolls back without the Chief', async () => {
   const { root, request, attempt } = installation('panels-snapshot-integrity-', null);
   attempt(null, true);
   try {

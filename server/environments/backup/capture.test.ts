@@ -3,7 +3,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -11,24 +10,24 @@ import {
   statSync,
   symlinkSync,
   writeFileSync,
-  writeSync,
-  closeSync,
+  truncateSync,
 } from 'node:fs';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { afterEach, expect, test, vi } from 'vitest';
-import {
-  create_database_backup,
-  stage_database_copy,
-  UpdateSnapshotCheckFailure,
-  verify_update_snapshot,
-} from './capture.ts';
+import { create_database_backup, stage_database_copy } from './capture.ts';
+import { holdDatabaseSnapshot } from '../../core/database/index.ts';
 import { ConnectorClient } from '../../connections/connector/client.ts';
 import { ConnectorProcess } from '../../connections/connector/process.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
-import { apply_retention, check_snapshot, verified_snapshots } from './evidence.ts';
+import {
+  retain_update_snapshot,
+  apply_retention,
+  check_snapshot,
+  verified_snapshots,
+} from './evidence.ts';
 import { restore_database_snapshot } from './restore.ts';
 
 const roots: string[] = [];
@@ -56,18 +55,66 @@ const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).
 test('a staged copy shrinks to the stopped database, and logins and the memory come back', async () => {
   // A VACUUM or a freed tail after the staged check leaves a shorter file to match.
   const { database, backups } = home();
+  // A checkpoint cannot discard a write made between staging and the last server close.
+  const writer = new BetterSqlite3(database, { timeout: 0 });
+  writer.exec("UPDATE rows SET tag='initial' WHERE id=1");
+  const homeReader = holdDatabaseSnapshot(database);
+  const online = await stage_database_copy(database, backups);
+  writer.exec("UPDATE rows SET tag='last' WHERE id=1");
+  expect(writer.pragma('wal_checkpoint(TRUNCATE)', { simple: true })).toBe(1);
+  const installer = holdDatabaseSnapshot(database);
+  homeReader.close();
+  writer.close();
+  installer.release();
+  expect(statSync(database + '-wal').size).toBeGreaterThan(0);
+  const copied = vi.spyOn(fs, 'copyFile');
+  try {
+    const caught = await create_database_backup(database, backups, 'f'.repeat(40), {
+      staged_copy: online,
+    });
+    expect(copied.mock.calls.some(([path]) => path === database + '-wal')).toBe(true);
+    expect(bytes(join(caught, 'database.sqlite'))).toBe(bytes(database));
+  } finally {
+    copied.mockRestore();
+    installer.close();
+  }
+  // SQLite accepts a valid prefix of a torn WAL. It must include the last commit.
+  const active = new BetterSqlite3(database);
+  const incomplete = await stage_database_copy(database, backups);
+  active.exec("UPDATE rows SET tag='latest' WHERE id=2");
+  const originalCopy = fs.copyFile;
+  const shorten = vi.spyOn(fs, 'copyFile').mockImplementation(async (from, to, mode) => {
+    await originalCopy(from, to, mode);
+    if (from === database + '-wal') truncateSync(to, statSync(to).size - 128);
+  });
+  try {
+    await expect(
+      create_database_backup(database, backups, 'f'.repeat(40), {
+        staged_copy: incomplete,
+      }),
+    ).rejects.toThrow('account for all');
+    expect(existsSync(incomplete)).toBe(false);
+    expect(active.prepare('SELECT tag FROM rows WHERE id=2').pluck().get()).toBe('latest');
+  } finally {
+    shorten.mockRestore();
+    active.close();
+  }
   const folder = dirname(database);
   mkdirSync(join(folder, 'memory/copy'), { recursive: true });
   writeFileSync(join(folder, 'memory/copy/database.dump'), 'saved');
   writeFileSync(join(folder, 'memory/state.json'), JSON.stringify({ database_password: 'secret' }));
-  const staged = await stage_database_copy(database, backups);
   const db = new BetterSqlite3(database);
+  const hold = holdDatabaseSnapshot(database);
+  const staged = await stage_database_copy(database, backups);
+  const previousSize = statSync(join(staged, 'database.sqlite')).size;
   db.exec('DELETE FROM rows WHERE id > 200; VACUUM');
   db.close();
-  expect(statSync(database).size).toBeLessThan(statSync(join(staged, 'database.sqlite')).size);
+  hold.release();
   const snapshot = await create_database_backup(database, backups, 'f'.repeat(40), {
     staged_copy: staged,
   });
+  hold.close();
+  expect(statSync(database).size).toBeLessThan(previousSize);
   expect(bytes(join(snapshot, 'database.sqlite'))).toBe(bytes(database));
   expect(await check_snapshot(snapshot)).toBeDefined();
   expect(readdirSync(join(snapshot, 'files/memory'))).toEqual(['database.dump']);
@@ -190,60 +237,28 @@ test('a staged copy shrinks to the stopped database, and logins and the memory c
   expect(count()).toBe(0);
 }, 30_000);
 
-test('a damaged image fails the late check and leaves retention and restore', async () => {
+test('a changed update image cannot be restored or displace verified backups', async () => {
   const { database, backups } = home();
   const older = await create_database_backup(database, backups, 'f'.repeat(40));
   const snapshot = await create_database_backup(database, backups, 'f'.repeat(40), {
     staged_copy: await stage_database_copy(database, backups),
   });
   const image = join(snapshot, 'database.sqlite');
-  const page = 4096,
-    last = statSync(image).size / page - 1;
-  const handle = openSync(image, 'r+');
-  writeSync(handle, Buffer.alloc(page, 0xa5), 0, page, last * page);
-  closeSync(handle);
+  truncateSync(image, statSync(image).size - 4096);
   const metadata = JSON.parse(readFileSync(join(snapshot, 'metadata.json'), 'utf8'));
-  writeFileSync(
-    join(snapshot, 'metadata.json'),
-    JSON.stringify({ ...metadata, sha256: bytes(image) }),
-  );
-  const timed: string[] = [],
-    alarms: unknown[] = [];
+  expect(metadata.sha256).toBeUndefined();
+  expect(metadata.verified).toBeUndefined();
+  expect(await check_snapshot(snapshot)).toBeUndefined();
   await expect(
-    verify_update_snapshot(snapshot, backups, {
-      database,
-      expected_sha256: metadata.sha256,
-      timed: (part) => timed.push(part),
-      integrity_alarm: async (...args) => {
-        alarms.push(args);
-      },
-    }),
-  ).rejects.toBeInstanceOf(UpdateSnapshotCheckFailure);
-  expect(timed).toEqual(['late_check']);
-  expect(alarms).toEqual([[database, basename(older)]]);
-  expect(JSON.parse(readFileSync(join(snapshot, 'metadata.json'), 'utf8')).verified).toBe(false);
+    restore_database_snapshot(snapshot, database, { live_stopped: true, failed_update: true }),
+  ).rejects.toThrow('not verified');
+  await expect(retain_update_snapshot(backups, snapshot)).rejects.toThrow('changed');
   expect((await verified_snapshots(backups)).map((item) => item.path)).toEqual([older]);
-
-  const check = () =>
-    verify_update_snapshot(snapshot, backups, {
-      database,
-      expected_sha256: '0'.repeat(64),
-      integrity_alarm: async (...args) => {
-        alarms.push(args);
-      },
-    });
-  writeFileSync(join(snapshot, 'metadata.json'), Buffer.from([255]));
-  await expect(check()).rejects.toBeInstanceOf(UpdateSnapshotCheckFailure);
-  expect(alarms.at(-1)).toEqual([database, basename(older)]);
-  const hidden = join(backups, 'outside-inventory');
-  renameSync(older, hidden);
-  await expect(check()).rejects.toBeInstanceOf(UpdateSnapshotCheckFailure);
-  expect(alarms.at(-1)).toEqual([database, null]);
-  renameSync(hidden, older);
+  writeFileSync(join(snapshot, 'metadata.json'), '{}');
+  expect(await check_snapshot(snapshot)).toBeUndefined();
   rmSync(snapshot, { recursive: true });
   symlinkSync(older, snapshot);
-  await expect(check()).rejects.toBeInstanceOf(UpdateSnapshotCheckFailure);
-  expect(alarms.at(-1)).toEqual([database, basename(older)]);
+  expect(await check_snapshot(snapshot)).toBeUndefined();
   expect(await check_snapshot(older)).toBeDefined();
 
   rmSync(snapshot);
@@ -262,13 +277,13 @@ test('a damaged image fails the late check and leaves retention and restore', as
   const newest = await create_database_backup(database, backups, 'f'.repeat(40), {
     staged_copy: await stage_database_copy(database, backups),
   });
-  const inventory = await verified_snapshots(backups);
+  const inventory = [(await check_snapshot(newest))!, ...(await verified_snapshots(backups))];
   writeFileSync(join(newest, 'database.sqlite'), 'changed after verification');
   await expect(apply_retention(backups, inventory)).rejects.toThrow('backup changed');
   expect(await kept()).toEqual([fifth, fourth, second]);
 });
 
-test('a damaged source alarms before migration and still fails the independent nightly check', async () => {
+test('only the nightly backup checks database integrity and alarms', async () => {
   const { database, backups } = home();
   const db = new BetterSqlite3(database);
   const staged = await stage_database_copy(database, backups);
@@ -277,18 +292,17 @@ test('a damaged source alarms before migration and still fails the independent n
   db.prepare(
     "UPDATE sqlite_schema SET sql = 'CREATE INDEX rows_tag ON rows(body)' WHERE name = 'rows_tag'",
   ).run();
-  db.close();
   const alarms: string[] = [];
-  await expect(
-    create_database_backup(database, backups, 'f'.repeat(40), {
-      staged_copy: staged,
-      integrity_alarm: async (source) => {
-        alarms.push(source);
-      },
-    }),
-  ).rejects.toThrow(/integrity check failed/);
-  expect(alarms.splice(0)).toEqual([database]);
-  expect(readdirSync(backups)).toEqual([]);
+  const snapshot = await create_database_backup(database, backups, 'f'.repeat(40), {
+    staged_copy: staged,
+    integrity_alarm: async (source) => {
+      alarms.push(source);
+    },
+  });
+  db.close();
+  expect(alarms).toEqual([]);
+  expect(bytes(join(snapshot, 'database.sqlite'))).toBe(bytes(database));
+  await restore_database_snapshot(snapshot, database, { live_stopped: true, failed_update: true });
   await expect(
     create_database_backup(database, backups, 'f'.repeat(40), {
       integrity_alarm: async (source) => {
@@ -297,5 +311,5 @@ test('a damaged source alarms before migration and still fails the independent n
     }),
   ).rejects.toThrow(/integrity check failed/);
   expect(alarms).toEqual([database]);
-  expect(readdirSync(backups)).toEqual([]);
+  expect(readdirSync(backups)).toEqual([basename(snapshot)]);
 });

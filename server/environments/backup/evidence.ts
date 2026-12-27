@@ -7,6 +7,7 @@ export { expand_path, resolved_path } from '../paths.ts';
 import { sha256_file, relative_manifest, manifests_equal } from '../server_state/checksums.ts';
 export { sha256_file, relative_manifest } from '../server_state/checksums.ts';
 export const RETENTION_COUNT = 3;
+export const UPDATE_FORMAT = 'panels-update-v1';
 export const SNAPSHOT_FORMAT = 'panels-backup-v2';
 export function missing(error: unknown): boolean {
   return (
@@ -137,7 +138,7 @@ export interface CheckedSnapshot {
 
 export async function check_snapshot(
   candidate: string,
-  expected_sha256?: string,
+  kind?: 'verified' | 'update',
 ): Promise<CheckedSnapshot | undefined> {
   const metadataPath = join(candidate, 'metadata.json');
   const databasePath = join(candidate, 'database.sqlite');
@@ -152,13 +153,10 @@ export async function check_snapshot(
     return;
   const before = await file_version(metadataPath);
   const metadata = await read_metadata(metadataPath);
-  if (
-    !object(metadata) ||
-    metadata.format !== SNAPSHOT_FORMAT ||
-    metadata.verified !== true ||
-    (expected_sha256 !== undefined && metadata.sha256 !== expected_sha256)
-  )
-    return;
+  if (!object(metadata)) return;
+  const update = metadata.format === UPDATE_FORMAT;
+  if (kind && update !== (kind === 'update')) return;
+  if (!update && (metadata.format !== SNAPSHOT_FORMAT || metadata.verified !== true)) return;
   const managed = metadata.managed_files;
   if (managed != null) {
     const files = join(candidate, 'files');
@@ -167,7 +165,9 @@ export async function check_snapshot(
   const version = await snapshot_version(candidate, managed != null);
   if (
     before !== (await file_version(metadataPath)) ||
-    metadata.sha256 !== (await sha256_file(databasePath)) ||
+    (update
+      ? metadata.database_bytes !== (await stat(databasePath)).size
+      : metadata.sha256 !== (await sha256_file(databasePath))) ||
     (managed != null && !(await managed_files_valid(join(candidate, 'files'), managed)))
   )
     return;
@@ -182,22 +182,36 @@ export async function check_snapshot(
 function compare_strings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
-export async function verified_snapshots(
+export function verified_snapshots(
   backupDirectory: string,
-  { current, exclude }: { current?: CheckedSnapshot; exclude?: string } = {},
+  { current }: { current?: CheckedSnapshot } = {},
+) {
+  return inventory(backupDirectory, 'verified', current);
+}
+
+export async function retain_update_snapshot(root: string, snapshot: string) {
+  const updates = await inventory(root, 'update');
+  if (updates[0]?.path !== snapshot) throw new Error('The latest update snapshot changed');
+  await apply_retention(root, updates, undefined, undefined, 1);
+}
+
+async function inventory(
+  backupDirectory: string,
+  kind: 'verified' | 'update',
+  current?: CheckedSnapshot,
 ): Promise<CheckedSnapshot[]> {
   const configured = expand_path(backupDirectory);
   if ((await is_symlink(configured)) || !(await is_directory(configured))) return [];
   const root = await resolved_path(configured);
   const snapshots: CheckedSnapshot[] = [];
   for (const name of await readdir(configured)) {
-    if (!name.startsWith('snapshot-') || name === exclude) continue;
+    if (!name.startsWith('snapshot-')) continue;
     const path = join(configured, name);
     if ((await is_symlink(path)) || (await resolved_path(dirname(path))) !== root) continue;
     const checked =
       current && basename(current.path) === name
         ? { ...current, path }
-        : await check_snapshot(path);
+        : await check_snapshot(path, kind);
     if (checked) snapshots.push(checked);
   }
   return snapshots.sort(
@@ -207,8 +221,8 @@ export async function verified_snapshots(
   );
 }
 
-export function retention_targets(snapshots: readonly CheckedSnapshot[]) {
-  return snapshots.slice(RETENTION_COUNT).reverse();
+export function retention_targets(snapshots: readonly CheckedSnapshot[], keep = RETENTION_COUNT) {
+  return snapshots.slice(keep).reverse();
 }
 
 export async function apply_retention(
@@ -216,8 +230,9 @@ export async function apply_retention(
   snapshots: readonly CheckedSnapshot[],
   signal?: AbortSignal,
   admit_path?: (path: string) => string,
+  keep = RETENTION_COUNT,
 ) {
-  const targets = retention_targets(snapshots);
+  const targets = retention_targets(snapshots, keep);
   if (!targets.length) return;
   signal?.throwIfAborted();
   const canonical = await resolved_path(admit_path?.(root) ?? root);
@@ -234,7 +249,7 @@ export async function apply_retention(
     return path;
   }
   for (const target of targets) {
-    for (const kept of snapshots.slice(0, RETENTION_COUNT)) await unchanged(kept);
+    for (const kept of snapshots.slice(0, keep)) await unchanged(kept);
     const path = await unchanged(target);
     signal?.throwIfAborted();
     await rm(path, { recursive: true });

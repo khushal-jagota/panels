@@ -1,3 +1,4 @@
+import { stage_database_copy } from '../environments/backup/capture.ts';
 /** Real core admission and native shutdown are absent from the in-memory update proofs. */
 import { afterEach, expect, test, vi } from 'vitest';
 import {
@@ -373,9 +374,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
             "Error: EACCES: permission denied, open 'panels.db'\n" +
             '    at async stage_database_copy (capture.ts:115:21)\nNode.js v22.23.5',
         );
-      const staged = join(backup_directory, '.backup-staged-scripted');
-      mkdirSync(staged, { recursive: true });
-      writeFileSync(join(staged, 'database.sqlite'), 'provisional');
+      const staged = await stage_database_copy(_database, backup_directory);
       staged_copies.push(staged);
       return staged;
     },
@@ -478,7 +477,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     expect(resumed_delivery.fate).toBe('accepted');
     await owned.delivered('native work after failed update');
     await owned.registry.child(resumed_delivery.conversation_id).finish();
-    // A staged copy that fails its check refuses the update while the home still serves.
+    // A failed staging operation refuses the update while the home still serves.
     // Distinct gap: nothing proved that a release command's output stays out of the card.
     const logged = vi.spyOn(console, 'error');
     const refused_attempt = attempt().attempt_id;
@@ -492,7 +491,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
       }),
     );
     expect(attempt().detail).toBe(
-      'The database snapshot failed its check before Regular Staff stopped, so nothing changed. The server log has the details.',
+      'The rollback copy could not be prepared. Nothing changed. Check free disk space and press Update again.',
     );
     expect(logged.mock.calls.flat().map(String).join('\n')).toContain(
       'at async stage_database_copy',
