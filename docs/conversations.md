@@ -78,7 +78,11 @@ Grok Build uses the unified CLI over ACP. Its Cursor aliases share one choice. R
 
 Hermes Agent uses a new backend key, `hermes_agent`. Old `hermes` transcripts remain readable. Old choices and defaults still refuse to launch until someone explicitly selects a new backend. Restart a Ticket on Hermes Agent to start a new conversation.
 
-The picker lists the models that Hermes reports on the execution machine. Hermes uses its own reasoning defaults and asks for permissions through Regular Staff. An unanswered Stop leaves queued messages on hold, even if Hermes can reload the session.
+The picker lists the models that Hermes reports on the execution machine. For any agent, a slow first read shows “Loading models…” until the machine answers or the read fails. Refresh joins a read in progress. A valid saved list stays available during the read and after a failure.
+
+Hermes starts a private helper to list models. If Hermes cannot stop it, a new model read waits for that helper to exit. This can happen on a Mac with Hermes before 1.1.1. Regular Staff checks the process number and start time. A chat and a sign-in can still start.
+
+Hermes uses its own reasoning defaults and asks for permissions through Regular Staff. An unanswered Stop leaves queued messages on hold, even if Hermes can reload the session.
 
 An added account uses the Python packages and programs of the first Hermes in `~/.hermes` through links (`server/drivers/hermes_agent/installed_parts.ts`). Without these links, each account needs about 520 MB more, and its first start takes 25 to 50 seconds. Hermes then installs no optional package for an added account by itself. Install such a package with the first Hermes. An added account starts with the setting `auth.adopt_external_logins: false`, so Hermes does not take the login of Claude Code or Codex. "Sign out" ends the Nous login on the machine. API keys and other logins stay. On the first account, it also deletes the Nous login that Hermes shares between its profiles, and a Hermes process that already runs can hold the login until it ends.
 

@@ -126,9 +126,9 @@ final class SystemScreenTests: XCTestCase {
 
     // Risk: an agent that cannot be picked disappears, loses its saved model, or can still be written.
     func testTheHomesReadinessDecidesWhatCanBePicked() throws {
-        func card(_ key: String, installed: Bool = true, reason: String? = nil, models: String, stale: Bool = false, warning: String? = nil, read: String? = nil) -> String {
+        func card(_ key: String, installed: Bool = true, reason: String? = nil, models: String, stale: Bool = false, warning: String? = nil, read: String? = nil, loading: Bool = false) -> String {
             let quoted = { (text: String?) in text.map { "\"\($0)\"" } ?? "null" }
-            return #"{"backend_key":"\#(key)","installed":\#(installed),"identity":{"status":"unauthenticated"},"reasoning_effort_options":[],"model_read":\#(quoted(read)),"available_models":[\#(models)],"readiness":{"selectable":\#(reason == nil),"reason":\#(quoted(reason)),"login":{"state":"unknown","last_good_at":null,"stale":false,"reason":null},"models":{"last_good_at":"2026-12-20T09:05:00.000Z","stale":\#(stale),"reason":\#(quoted(warning))}}}"#
+            return #"{"backend_key":"\#(key)","installed":\#(installed),"identity":{"status":"unauthenticated"},"reasoning_effort_options":[],"model_read":\#(quoted(read)),"available_models":[\#(models)],"readiness":{"selectable":\#(reason == nil),"reason":\#(quoted(reason)),"login":{"state":"unknown","last_good_at":null,"stale":false,"reason":null},"models":{"loading":\#(loading),"last_good_at":"2026-12-20T09:05:00.000Z","stale":\#(stale),"reason":\#(quoted(warning))}}}"#
         }
         func list(_ cards: [String], saved: String? = nil) throws -> [TicketBackend] {
             try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(#"{"backends":[\#(cards.joined(separator: ","))]}"#.utf8)).pickerChoices(saved: saved)
@@ -139,6 +139,10 @@ final class SystemScreenTests: XCTestCase {
                    card("kilo", installed: false, reason: "Kilo is not installed.", models: "")]
         XCTAssertEqual(try list(all).map(\.id), ["claude", "codex", "gemini", "open"])
         XCTAssertEqual(try list(all, saved: "kilo").map(\.id), ["claude", "codex", "gemini", "open", "kilo"], "The saved agent always shows")
+        let waiting = card("open", installed: false, reason: "Loading models…", models: "", loading: true)
+        let loading = try XCTUnwrap(list([waiting]).first)
+        XCTAssertFalse(loading.selectable)
+        XCTAssertEqual(loading.readiness?.reason, "Loading models…")
         let cards = try list(all, saved: "codex")
 
         let saved = ModelChoice(backend: "codex", model: "gpt-9", effort: "high")

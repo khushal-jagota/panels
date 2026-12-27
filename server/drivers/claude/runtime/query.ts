@@ -125,6 +125,7 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
   private disconnect_task: Promise<void> | null = null;
   private connecting: Promise<void> | null = null;
   private stop_options: StopOptions | undefined;
+  private ends_work = false;
   private revocation: Promise<void> | null = null;
   private stderr: ObservedStderr | null = null;
   private cleanup_started = false;
@@ -688,6 +689,9 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
       if (this.access_change === id) this.access_change = null;
     }
   }
+  end_work(): void {
+    this.ends_work = true;
+  }
   disconnect(options?: StopOptions): Promise<void> {
     if (this.disconnect_task === null) {
       this.stop_options = options ?? { deadline: monotonic_seconds() + STOP_SECONDS };
@@ -734,6 +738,9 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
     const owned = this.owned_process;
     if (owned !== null) {
       if (!owned.child.stdin.writableEnded) owned.child.stdin.end();
+      // A turn or a background command keeps Claude alive after its input ends. The SDK sends this
+      // only after two seconds, so work that nobody ended can still finish.
+      if (this.ends_work) owned.signal('SIGTERM');
       const exited = await observe_promise(
         owned.exited,
         Math.max(

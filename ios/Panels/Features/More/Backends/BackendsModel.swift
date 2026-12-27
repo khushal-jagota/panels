@@ -60,6 +60,12 @@ struct BackendCardRequests: Sendable {
                     show(try await requests.cards(machineID, refresh), on: machineID, refreshed: refresh)
                     if !readAgain { followQueued() }
                 }
+                while !readAgain, !Task.isCancelled, own?.contains(where: { card in
+                    card.readiness?.models.loading == true || card.accounts?.contains { $0.readiness?.models.loading == true } == true
+                }) == true {
+                    await requests.pause(.seconds(1))
+                    if !readAgain && !Task.isCancelled { show(try await requests.cards(machineID, false), on: machineID, refreshed: false) }
+                }
                 checkError = nil
             } catch {
                 let slow = (error as? URLError)?.code == .timedOut

@@ -68,6 +68,7 @@ struct BackendUpdate: Decodable, Sendable, Equatable {
 
 enum BackendWords {
     static func status(_ card: BackendCard?, checksForUpdates: Bool, refreshing: Bool, checkFailed: Bool, now: Date = .now) -> String {
+        if card?.readiness?.models.loading == true { return "Loading models…" }
         var parts = [card?.machineAgentName.map { $0 + " " + (card?.version ?? "Installed") }
             ?? card?.version ?? (card?.installed == false ? "Not installed" : "Unknown")]
         if refreshing { parts.append("Checking…") }
@@ -164,7 +165,7 @@ extension TicketBackendCatalog {
     /// several accounts gives one card for each of them. A Worker type has no account of its own.
     func pickerChoices(saved: String? = nil, byAccount: Bool = true) -> [TicketBackend] {
         let programs = backends.filter { card in
-            card.readiness != nil ? card.installed || card.id == saved.map(PickerRow.program)
+            card.readiness != nil ? card.installed || card.readiness?.models.loading == true || card.id == saved.map(PickerRow.program)
                 : card.installed
                     && card.identity?.status != "unauthenticated"
                     && card.availableModels.contains(where: \.enabled)

@@ -6,7 +6,7 @@ const TAU = 2 * PI;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, l = 0, h = 1) => max(l, min(h, v));
 
-export type AvatarRole = "mini" | "peek" | "head" | "settled" | "still" | "hero" | "choice" | "eyes";
+export type AvatarRole = "mini" | "peek" | "head" | "settled" | "still" | "hero" | "choice" | "eyes" | "sticker";
 export interface AvatarPose { x: number; y: number; gx: number; gy: number; progress: number; hit: number; blink: number; spin: number; }
 export const restingPose = (): AvatarPose => ({ x: 0, y: 0, gx: 0, gy: 0, progress: 1, hit: 0, blink: 0, spin: 0 });
 export interface FeltLook { character: number; eyes: number; colour: number; blackAndWhite?: boolean; tone?: FeltTone; markStep?: "rest" | "lit"; }
@@ -167,37 +167,19 @@ function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTML
 export function canvasPixels(px: number): number {
   return px > 80 ? EDGE : Math.ceil(px * min(3, max(2, globalThis.devicePixelRatio ?? 2)));
 }
-const railOffsets = new Map<string, number>();
-function railOffset(ctx: CanvasRenderingContext2D, px: number, look: FeltLook) {
-  const size = ctx.canvas.width, key = `${look.character}:${size}`;
-  const cached = railOffsets.get(key);
-  if (cached !== undefined) return cached;
-  ctx.save();
-  ctx.translate(size / 2, size / 2);
-  ctx.scale(size / 100, size / 100);
-  felt(ctx, px, "mini", look, restingPose(), false);
-  ctx.restore();
-  const data = ctx.getImageData(0, 0, size, size).data;
-  let left = size;
-  for (let i = 3; i < data.length; i += 4) {
-    if (data[i] > 40) left = min(left, (i >> 2) % size);
-  }
-  const offset = Math.round(4 * size / px) - left;
-  railOffsets.set(key, offset);
-  ctx.clearRect(0, 0, size, size);
-  return offset;
-}
+/** A character that tilts goes a little past its box. The canvas of a moving one is this much larger than the box. */
+export const TILT_ROOM = 1.08;
+export const movingCanvasPixels = (px: number) => Math.round(canvasPixels(px) * TILT_ROOM);
 
-export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, look: FeltLook, pose: AvatarPose = restingPose()): boolean {
+export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, look: FeltLook, pose: AvatarPose = restingPose(), room = 1): boolean {
   if (!feltReady(look.character)) return false;
   sampleTokens();
   const ctx = el.getContext("2d")!, size = el.width;
   ctx.clearRect(0, 0, size, size);
   // The cream eyes and the drawn details keep their colour in the canvas.
   el.style.filter = look.blackAndWhite ? "grayscale(1)" : "";
-  const offset = role === "mini" ? railOffset(ctx, px, look) : 0;
-  ctx.save(); ctx.translate(size / 2 + offset, size / 2);
-  const scale = size / 100 * (1 - .024 * pose.hit);
+  ctx.save(); ctx.translate(size / 2, size / 2);
+  const scale = size / (100 * room) * (1 - .024 * pose.hit);
   ctx.scale(scale, scale);
   if (pose.progress < 1) { const t = 1 - pose.progress; ctx.translate(0, t * 2); ctx.rotate(-.05 * t); }
   ctx.lineJoin = "round"; ctx.lineCap = "round";
@@ -213,6 +195,32 @@ const SOCKET = [
   [56, 235, 236], [40, 230, 257], [66, 254, 256], [55, 260, 264], [53, 362, 255], [67, 236, 257],
   [77.824, 188.5116279, 256], [58, 187.0232558, 257.4883721],
 ];
+/** Heads have one size and one middle line. Hats, ears and rays do not count.
+ *  The numbers are hundredths of the picture, and the places are from its centre. `face` is the middle of a face whose eyes stand beside it. */
+const FIT: Record<AvatarCharacter, [scale: number, eyeLine: number, face?: number]> = {
+  wizard: [1.037, -1],
+  toadstool: [.916, 20],
+  racer: [.846, 0],
+  diver: [.962, -3],
+  ghost: [.931, -2.5],
+  officer: [1.091, -2],
+  painter: [1.064, -2.5],
+  headphones: [.974, -2.5],
+  press: [1.091, -2.5],
+  jester: [1.01, -2.5],
+  director: [1.082, -1.5],
+  terminal: [.843, -8.5],
+  daisy: [.916, -2, -1.7],
+  orbit: [.938, -1.5],
+  flare: [.916, -1.5],
+  kettle: [1.026, -4],
+  centurion: [.98, -1],
+  wings: [1.026, -4],
+  owl: [.857, -4.5],
+  sage: [.974, -7],
+};
+/** Shoulders end here, in the same unit, so that all characters stand on one ground. */
+const GROUND = 44;
 /** The cream of the character that is being drawn. */
 let cream = CREAM;
 type Pen = CanvasRenderingContext2D;
@@ -242,16 +250,23 @@ function felt(p: Pen, px: number, role: AvatarRole, look: FeltLook, a: AvatarPos
   const cx = (middle / 512 - .5) * 100;
   const cy = ((level + (kind >= 9 && kind <= 10 ? 19 : kind === 11 ? 19 : kind === 18 ? 0 : kind >= 15 ? 2 : 0)) / (kind === 11 ? 530 : kind >= 6 && kind < 9 ? 493 : 512) - .5) * 100;
   const studio = kind >= 6 && kind < 12 || kind === 18 || kind === 21;
-  const base = swatch ? 1 : kind === 23 ? .87 : kind === 20 ? .972 : kind === 14 ? .83 : studio || kind >= 24 ? .902 : tiny ? .943 : .916;
   if (swatch) {
     p.beginPath(); p.roundRect(-45, -31, 90, 62, 11); p.clip();
     const mag = object ? 1.54 : 1.98;
     p.scale(mag, mag); p.translate(-cx, -cy);
   } else {
     if (kind === 23) p.translate(0, (hit * 2.1 - .85 * Math.sin(gx * 3.14)) * (tiny ? .25 : 1));
-    p.translate(x * (tiny ? .35 : 1.35), y * (tiny ? .35 : 1.02) + hit * (tiny ? .25 : .74) - (studio ? 1.12 : 0));
+    p.translate(x * (tiny ? .35 : 1.35), y * (tiny ? .35 : 1.02) + hit * (tiny ? .25 : .74));
     p.rotate((x * (kind === 13 ? .21 : kind === 16 ? .235 : studio ? .074 : .093) + hit * (object ? -.084 : .035)) * (tiny ? .34 : 1));
-    p.scale(base, base);
+    if (role === "sticker") {
+      // Stickers are sold in this size, so they do not follow FIT.
+      const scale = kind === 23 ? .87 : kind === 20 ? .972 : kind === ORBIT ? .83 : studio || kind >= 24 ? .902 : .916;
+      p.translate(0, studio ? -1.12 : 0); p.scale(scale, scale);
+    } else {
+      const [scale, eyeLine, face = cx] = FIT[AVATAR_CHARACTERS[look.character]];
+      p.beginPath(); p.rect(-100, -100, 200, 100 + GROUND); p.clip();
+      p.translate(-face * scale, eyeLine - cy * scale); p.scale(scale, scale);
+    }
   }
   const angle = gx * .59 + hit * .72, orbX = 40.5 * cos(angle) - 16 * sin(angle), orbY = -32 + 24 * sin(angle);
   const satellite = () => { p.save(); p.translate(orbX - 31.3, orbY + 32.5); p.drawImage(orbit!, -50, -50, 100, 100); p.restore(); };

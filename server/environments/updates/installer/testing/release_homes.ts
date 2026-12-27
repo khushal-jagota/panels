@@ -11,7 +11,11 @@ import { PYTHON_BASELINE_SEED } from '../../../../core/database/schema_steps/bas
 import { SCHEMA_STEPS } from '../../../../core/database/schema_steps/contracts.ts';
 import { seed_home_machine_row } from '../../../bootstrap.ts';
 import { export_goal_files, remove_goal_files } from '../../retired_goal_files.ts';
-import { old_saved_keys, prepare_assertions } from './upgrade_assertions.ts';
+import {
+  old_saved_keys,
+  prepare_assertions,
+  require_upgrade_assertions,
+} from './upgrade_assertions.ts';
 import { SavedKeys } from '../../../../connections/keys/index.ts';
 import { saved_keys_at } from '../../../../testing/saved_keys.ts';
 import { SEED_PATH } from '../../../release/migrations.ts';
@@ -19,17 +23,27 @@ import { SEED_PATH } from '../../../release/migrations.ts';
 export function release_seeds(): ApplicationSchemaSeed[] {
   const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
-  const commits = git(
-    'log',
-    '--first-parent',
-    '--format=%H',
-    'origin/main',
-    '--',
-    ':/' + SEED_PATH,
-  );
-  assert(commits, 'The installer check needs the release history of origin/main');
+  // The release check adds the candidate to a temporary copy of the pinned history.
+  const [released, candidate] = readFileSync(
+    new URL('./release_history.txt', import.meta.url),
+    'utf8',
+  )
+    .trim()
+    .split('\n');
+  assert.match(released, /^[a-f0-9]{40}$/);
+  const commits = git('log', '--first-parent', '--format=%H', released, '--', ':/' + SEED_PATH);
+  assert(commits, 'The installer check needs the pinned release history');
+  const history = commits.split('\n');
+  if (candidate) {
+    assert.match(candidate, /^[a-f0-9]{40}$/);
+    // Keep checking every step since the last publication even when the candidate adds a step.
+    require_upgrade_assertions(
+      JSON.parse(git('show', history[0] + ':' + SEED_PATH)).alembicRevision,
+    );
+    history.unshift(candidate);
+  }
   const seeds = new Map<string, ApplicationSchemaSeed>();
-  for (const commit of commits.split('\n')) {
+  for (const commit of history) {
     const seed: ApplicationSchemaSeed = JSON.parse(git('show', commit + ':' + SEED_PATH));
     if (!seeds.has(seed.alembicRevision)) seeds.set(seed.alembicRevision, seed);
   }
