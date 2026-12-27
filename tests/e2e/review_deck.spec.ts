@@ -594,6 +594,8 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   const open = async () => {
     await reviewFront(page).locator('a[href*="proof.md"]').first().click();
     await expect(file.locator('[data-send-back]')).toBeVisible();
+    // The fade has no animation yet while the browser takes its picture of the page.
+    await page.waitForFunction(() => !document.querySelector('[data-artifact-waiting]') && !document.documentElement.hasAttribute('data-artifact-viewer-fade'));
     await settleAnimations(page);
   };
   await open();

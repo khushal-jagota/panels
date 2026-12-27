@@ -328,7 +328,10 @@ test('a home with an Apple key sends each alert, card and alarm byte for byte as
     } finally {
       await alarms.close();
     }
-    recorded.warnings = warnings.mock.calls.map((call) => call.map(String).join(' '));
+    // A slow computer adds lines about slow database work.
+    recorded.warnings = warnings.mock.calls
+      .map((call) => call.map(String).join(' '))
+      .filter((line) => !line.startsWith('slow_task '));
     expect(request).not.toHaveBeenCalled();
     await expect(JSON.stringify(recorded, null, 2) + '\n').toMatchFileSnapshot(
       './testing/direct_requests.json',
