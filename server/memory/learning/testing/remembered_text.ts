@@ -5,6 +5,8 @@ export const hidden = [
   'http://localhost:1455/callback?code=abcdefghijklmnop&state=madeup',
   'sk-abcdEFGH1234ijklMNOP5678',
   'MUSEUM_KEY=aaabbbcccdddeeefff',
+  'https://example.test/device?user_code=FROG-PLUM',
+  'user willow pass Petal34West',
   'pw: bluebird852',
   'pass = Rainfall!Z',
   'my password’s River92gate',
@@ -38,6 +40,10 @@ export const hidden = [
 ];
 export const visible = [
   'const token = await get_token(user)',
+  'https://example.test/reset-password looks broken',
+  'https://example.test/sign-in',
+  'ssh://git@code.example.test/example-tools/repo.git',
+  'https://writer@site.example.test/journal2026',
   'token: string',
   'password = input.value',
   'password: use a long one',

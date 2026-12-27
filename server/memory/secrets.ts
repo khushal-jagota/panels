@@ -72,20 +72,20 @@ function assignment_text(
   return prefix + REMOVED + suffix;
 }
 function clean_url(url: string): string {
-  const path = url.split(/[?#]/, 1)[0]!;
-  const last = path.replace(/\/$/, '').split('/').at(-1)!;
+  const path = url.split(/[?#]/, 1)[0]!.replace(/\/$/, '');
+  const last = path.split('/').at(-1)!;
   const sign_in =
-    /\/(?:magic[-_]?link|sign[-_]?in|login|callback|oauth2?|auth|reset[-_]?password|verify(?:[-_]?email)?|email[-_]?verification)(?:\/|$)/i.test(
+    /\/(?:magic[-_]?link|sign[-_]?in|login|callback|oauth2?|auth|reset[-_]?password|verify(?:[-_]?email)?|email[-_]?verification)(?:\/|$)/i.exec(
       path,
     );
   if (
-    /[?&#](?:token(?:_hash)?|access_token|refresh_token|id_token|magic_token|auth_token|login_token|session_token|oobCode|otp|signature|x-amz-signature)=[^&#]+/i.test(
+    /[?&#](?:token(?:_hash)?|access_token|refresh_token|id_token|magic_token|auth_token|login_token|session_token|user_code|oobCode|otp|signature|x-amz-signature)=[^&#]+/i.test(
       url,
     ) ||
     /[?&#](?:code|state|key)=[^&#]{12,}/i.test(url) ||
     (sign_in &&
       (/[?&#](?:code|key|ticket|secret|hash)=[^&#]+/i.test(url) ||
-        (last.length >= 12 && password(last)) ||
+        (sign_in[0].endsWith('/') && last.length >= 12 && password(last)) ||
         /\/(?:magic[-_]?link|verify[-_]?email)\/[\w-]{8,}/i.test(path)))
   )
     return REMOVED + (url.match(/[.,;!?)\]]+$/)?.[0] ?? '');
@@ -102,7 +102,7 @@ export function clean_text(text: string): string {
     .replace(/\b(Bearer|Authorization:[ \t]*Basic)([ \t]+)[\w+./~=-]{8,}/gi, '$1$2' + REMOVED)
     .replace(/\b(sk-[\w-]{20,}|tskey-[\w-]{12,}|\d{5,16}:A[\w-]{34})/g, REMOVED)
     .replace(
-      /(\b[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,}(?:[ \t]*[:|,;/–—-][ \t]*|[ \t]+))([^\s,;]+)/gi,
+      /(\buser[ \t]+\S+[ \t]+pass[ \t]+|(?<![\w.+/@-])[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,}(?:[ \t]*[:|,;/–—-][ \t]*|[ \t]+))([^\s,;]+)/gi,
       (all, prefix, value) => (password(value) ? prefix + REMOVED : all),
     )
     .replace(assignment, assignment_text);
