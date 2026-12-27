@@ -99,7 +99,7 @@ const ajv = new Ajv2020({
   useDefaults: true,
   removeAdditional: false,
   discriminator: true,
-  // Ajv compiles the whole JSON Schema dialect to check a schema. protocol_values.test.ts checks this one.
+  // Ajv compiles the whole JSON Schema dialect to check a schema. testing/wire_schema.ts checks this one.
   validateSchema: false,
 });
 ajv.addKeyword({

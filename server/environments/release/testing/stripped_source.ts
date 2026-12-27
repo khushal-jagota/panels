@@ -3,16 +3,17 @@ import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { expect, test } from 'vitest';
-import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
-import { LINUX_EXECUTOR } from './contracts.ts';
-import { write_app_entrypoints } from './entrypoints.ts';
+import { expect } from 'vitest';
+import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
+import { LINUX_EXECUTOR } from '../contracts.ts';
+import { write_app_entrypoints } from '../entrypoints.ts';
 
 const run = promisify(execFile);
-const server = join(import.meta.dirname, '../..');
+const server = join(import.meta.dirname, '../../..');
 const pack = 'server/cli/stripped_source.json';
 
-test('a released command runs from the stripped source and answers as the source does', async () => {
+/** A released command runs from the stripped source and answers as the source does. */
+export async function a_released_command_answers_as_its_source() {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'panels stripped-')));
   try {
     await cp(server, join(root, 'server'), {
@@ -76,4 +77,4 @@ test('a released command runs from the stripped source and answers as the source
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 60_000);
+}

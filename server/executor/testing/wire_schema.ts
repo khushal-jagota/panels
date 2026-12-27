@@ -1,15 +1,15 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { expect, test } from 'vitest';
-import { decode_value } from './protocol_values.ts';
-import { WIRE_SCHEMA } from './wire.generated.ts';
+import { expect } from 'vitest';
+import { decode_value } from '../protocol_values.ts';
+import { WIRE_SCHEMA } from '../wire.generated.ts';
 
-// protocol_values.ts does not check the schema itself, because that takes 100 ms at each start.
-test('the wire schema is a valid JSON Schema', () => {
+// ../protocol_values.ts does not check the schema itself, because that takes 100 ms at each start.
+export function the_wire_schema_is_valid() {
   const ajv = new Ajv2020({ strict: false, validateFormats: false });
   expect(ajv.validateSchema({ $defs: WIRE_SCHEMA.$defs }), ajv.errorsText()).toBe(true);
-});
+}
 
-test('a value that breaks the wire schema is refused with its reason', () => {
+export function a_broken_wire_value_is_refused_with_its_reason() {
   const request = {
     request_id: 'sample',
     operation: 'read',
@@ -28,4 +28,4 @@ test('a value that breaks the wire schema is refused with its reason', () => {
   expect(() => decode_value({ ...request, capability: undefined }, 'IpcRequest')).toThrow(
     "Invalid IpcRequest: data must have required property 'capability'",
   );
-});
+}
