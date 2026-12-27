@@ -1,7 +1,8 @@
 // @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { cardRows, type CardValues, type ProposalPart } from "../src/lib/proposalCard/layout";
+import { cardRows, type CardValues, type ProposalCard, type ProposalPart } from "../src/lib/proposalCard/layout";
+import { shownAt, withPart, type PartPath } from "../src/lib/proposalCard/partEdit";
 import { fillDesign } from "../src/lib/proposalCard/design";
 import { frameLink, pressedAction } from "../src/lib/proposalCard/frame";
 import { drop } from "../src/lib/settings/proposalEdits";
@@ -15,10 +16,22 @@ const structure = [
 ];
 const values: CardValues = { call: "Hold", tests: "98", late: "1200", names: [{ name: "<b>A</b>", note: "{{call}}" }, { name: "B" }] };
 
+const finishedParts = [
+  part("call", "choice", { options: ["Ship", "Hold"] }), part("why", "text"), part("cost", "number", { unit: "$" }),
+  part("rows", "table", { columns: ["Name", "Note"] }), part("page", "html"),
+  part("flats", "items", { parts: [part("name", "text"), part("rent", "number", { optional: true })] })
+];
+const editable_text = "=== call\nHold\n=== why\nOne day\n=== cost\n1250\n=== rows\n| Name | Note |\n|---|---|\n| A | x \\| y |\n| B |  |\n" +
+  "=== flats\n--- name\nOslo\n--- rent\n9\n=== flats\n--- name\nRome";
+const finishedValues: CardValues = { call: "Hold", why: "One day", cost: "1250", rows: [["A", "x | y"], ["B", ""]], page: { address: "/files/tickets/t_1/filed/a/page.html" },
+  flats: [{ name: "Oslo", rent: "9" }, { name: "Rome" }] };
+
+const finished: ProposalCard = { structure: finishedParts, design: null, values: finishedValues, edited_at: null };
+
 // Risk: a value of an agent becomes HTML or a mark of the design, and an empty part shows. The
 // server checks the names in a design, and nothing else proves how it is filled.
 describe("a card", () => {
-  it("fills a design with text only, draws every filled part once, opens only the links that it may, and starts from Text alone", () => {
+  it("fills a design with text only, draws every filled part once, opens only the links that it may, starts from Text alone, and takes an edit of one part", () => {
     const design = `{{#risk}}Risk {{risk}}{{/risk}}{{^risk}}No risk{{/risk}} {{late}} {{tests}} <part name="call"></part><part name="risk"></part>` +
       `{{#names}}[{{number}} {{name}}{{#note}}: {{note}}{{/note}}]{{/names}}`;
     const pieces = { picture: (address: string) => address, part: (drawn: ProposalPart) => `(${drawn.id})` };
@@ -72,5 +85,14 @@ describe("a card", () => {
     expect(parts.replace(/url\("[^"]*"\)/g, "").match(/#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(/gi)).toBeNull();
     const used = [...parts.matchAll(/var\(--([\w-]+)/g)].map(([, name]) => name!).filter((name) => name !== "at");
     expect([...Object.values(names), ...used.map((name) => names[name] ?? `--${name}`)].filter((token) => !tokens.includes(`  ${token}:`))).toEqual([]);
+
+    // Risk: an edit of one part changes another one, or a cell with a line loses its column.
+    const edited = (path: PartPath, value: string) => withPart(finished, editable_text, path, value);
+    expect(edited(["why"], "Two\n\ndays")).toBe(editable_text.replace("One day", "Two\n\ndays"));
+    expect(edited(["rows", 0, 0], "A | C")).toBe(editable_text.replace("| A |", "| A \\| C |"));
+    expect(edited(["rows", 1, 1], "z")).toBe(editable_text.replace("| B |  |", "| B | z |"));
+    expect(edited(["flats", 1, "name"], "Paris")).toBe(editable_text.replace("Rome", "Paris"));
+    expect(edited(["flats", 0, "rent"], "")).toBe(editable_text.replace("rent\n9", "rent\n"));
+    expect([["cost"], ["rows", 0, 1], ["flats", 1, "name"], ["flats", 2, "name"]].map((path) => shownAt(finished, path))).toEqual(["$1,250", "x | y", "Rome", ""]);
   });
 });
