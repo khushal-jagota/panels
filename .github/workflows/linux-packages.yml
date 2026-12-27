@@ -29,3 +29,4 @@ jobs:
           desktop-file-validate deb/usr/share/applications/*.desktop
           dpkg-deb -f ./*.deb Depends | grep -w git
           rpm -qpR ./*.rpm | grep -x git
+          rpm -qp --provides ./*.rpm | awk '/^lib.*[.]so/ { print; exit 1 }'

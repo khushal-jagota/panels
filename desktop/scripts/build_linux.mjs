@@ -12,6 +12,7 @@ if (!/^\d+\.\d+\.\d+$/.test(version ?? '') || !destination)
   throw new Error('Usage: node scripts/build_linux.mjs VERSION OUTPUT');
 const output = resolve(destination);
 process.chdir(resolve(import.meta.dirname, '..'));
+const homepage = 'https://regularstaff.com';
 const name = INSTALLED_NAMES.linux_app.newest;
 const title = INSTALLED_NAMES.linux_app_title.newest;
 const launcher = INSTALLED_NAMES.linux_app_launcher.newest;
@@ -67,12 +68,16 @@ function rpm() {
   // Keep the Electron binaries identical in both packages.
   writeFileSync(spec, `%global __os_install_post %{nil}
 %global _build_id_links none
+# Electron loads these libraries from its own directory.
+%global __provides_exclude_from ^${folder}/.*$
+%global __requires_exclude ^lib(EGL|GLESv2|ffmpeg|vk_swiftshader|vulkan)[.]so([.]1)?[(]
 Name: ${name}
 Version: ${version}
 Release: 1
 Summary: ${title}
 License: Proprietary
-Requires: git
+URL: ${homepage}
+Requires: git, xdg-utils, libnotify
 %description
 ${title}
 %install
@@ -92,8 +97,9 @@ function deb() {
   file('DEBIAN/control', `Package: ${name}
 Version: ${version}-1
 Architecture: amd64
-Maintainer: ${title} <noreply@github.com>
-Depends: git, libc6 (>= 2.39), libgtk-3-0t64, libnss3, libasound2t64, libgbm1, libxss1, libxtst6, libx11-xcb1
+Maintainer: ${title} <noreply@regularstaff.com>
+Homepage: ${homepage}
+Depends: git, xdg-utils, libnotify4, libc6 (>= 2.39), libgtk-3-0t64, libnss3, libasound2t64, libgbm1, libxss1, libxtst6, libx11-xcb1
 Description: ${title}
 `);
   // Ubuntu restricts unprivileged user namespaces. Allow only the packaged executable.

@@ -15,11 +15,13 @@ node desktop/scripts/build_linux.mjs 0.0.1 desktop/dist/linux
 
 The command takes the app version and output directory. It makes one Electron app with the web screens and puts the same files in an unsigned DEB and RPM. The manual **Check Linux desktop packages** job compares their contents and checks the menu file and Git dependencies. It publishes nothing. Keep Linux builds and desktop checks parallel to and independent of Mac and home releases.
 
-The system installs the starter under `/opt/regular-staff`. The menu runs its `start` script. Both packages require the distribution’s Git. The DEB supplies an AppArmor profile for the executable so Chromium can create user namespaces on Ubuntu. Keep the sandbox on. Package installation and removal leave account services, home data and the optional account protection alone. The Linux app cannot set up a local home yet. These packages have no Linux app updater.
+The system installs the starter under `/opt/regular-staff`. The menu runs its `start` script. Both packages require Git, xdg-utils for browser links and libnotify for notifications. The RPM keeps Electron’s libraries private. The DEB supplies an AppArmor profile for the executable so Chromium can create user namespaces on Ubuntu. Keep the sandbox on. Package installation and removal leave account services, home data and the optional account protection alone. The Linux app cannot set up a local home yet. These packages have no Linux app updater.
 
 **For every new Fedora version**, double click the unsigned RPM in Downloads on a fresh Workstation desktop. Complete installation in Software, authenticate, find the helmet in the app menu and open the window. Save pictures. If Fedora refuses, report the exact prompt to the Manager immediately. A terminal install cannot prove this path.
 
 Repeat the desktop check on supported Ubuntu, Debian and Mint versions. Check the renderer’s user namespace, no-new-privileges bit and seccomp filter. On Ubuntu check that the AppArmor profile loads and disappears on removal. Start without Git, upgrade over a previous package, remove with an isolated home running, and reinstall. Verify Git is present and the same home process still answers.
+
+For step 11, check whether adding AppStream metadata replaces the generic installer icon and “Unknown publisher” with the helmet and publisher name. The installed menu already shows the helmet.
 
 ## What it is made of
 
