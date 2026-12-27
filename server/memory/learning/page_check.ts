@@ -183,6 +183,67 @@ const available = (slug: string) =>
 const fail = (text: string) => ({ is_error: true, text, notices: [] });
 const reply = (value: unknown) => ({ is_error: false, text: JSON.stringify(value), notices: [] });
 
+/** A back-link appends a short reference to an existing page. */
+export function link_tools(
+  pages: LearnedPages,
+  missing: readonly string[],
+  use: MemoryTools['use'],
+): MemoryTools['use'] {
+  const targets = new Map<string, Set<string>>();
+  for (const line of missing) {
+    const [slug, target] = line.split(' <- ');
+    if (!slug || !target || !available(slug) || links(slug)) continue;
+    if (!targets.has(slug)) targets.set(slug, new Set());
+    targets.get(slug)!.add(target);
+  }
+  return async (name, input) => {
+    if (
+      !is_record(input) ||
+      typeof input.slug !== 'string' ||
+      (input.source_id && input.source_id !== 'default')
+    )
+      return fail('Choose a listed page.');
+    const { slug } = input;
+    const allowed = targets.get(slug);
+    if (!allowed || (name !== 'get_page' && name !== 'put_page'))
+      return fail('Use get_page and put_page on the listed pages.');
+    const page = await pages.current(slug);
+    if (!page || page.from_outside || page.trust_tier === 'external_untrusted')
+      return fail('This page is not available.');
+    if (name === 'get_page') return reply({ slug, content: page.content, revision: page.revision });
+    if (page.revision !== input.expected_revision)
+      return fail('revision_conflict: read the page again.');
+    const before = page.content.trimEnd();
+    if (
+      !before.includes(TIMELINE) ||
+      typeof input.content !== 'string' ||
+      !input.content.startsWith(before + '\n') ||
+      clean_text(input.content) !== input.content
+    )
+      return fail('Append the reference below the timeline.');
+    const added = input.content.slice(before.length).trim().split('\n');
+    for (const line of added) {
+      const refs = [...line.matchAll(/\[\[([^\]\s]+)\]\]|\[[^\[\]]+\]\(([^)\s]+)\)/g)];
+      if (
+        !/^[-*] /.test(line) ||
+        refs.length !== 1 ||
+        !allowed.has(refs[0]![1] ?? refs[0]![2]!) ||
+        !is_link_line(line) ||
+        SPEAKS_FOR_THE_USER.test(line) ||
+        /[<>]/.test(line)
+      )
+        return fail('Add only a short link to the requested page.');
+    }
+    return use('put_page', {
+      slug,
+      expected_revision: page.revision,
+      request_id: randomUUID(),
+      content: input.content,
+      content_origin: 'inferred',
+    });
+  };
+}
+
 const addresses = (page: string) => [
   ...new Set(
     (page.match(/https?:\/\/[^\s<>"'\x60\])]+/gi) ?? []).map((url) =>

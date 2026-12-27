@@ -43,6 +43,7 @@ export interface AgentWork {
   /** The agent then has the tools in `tools.ts`: the commands of GBrain and its skills. */
   readonly uses_memory: boolean;
   readonly use?: MemoryTools['use'];
+  readonly commands?: readonly string[];
   readonly signal: AbortSignal;
 }
 interface FoundModel {
@@ -170,7 +171,7 @@ export class MemoryAgents {
     const question = { model: found.model_id, text: work.text, folder, signal: work.signal };
     if (!work.uses_memory) return ask_agent(host, found.option.backend_key, question);
     const answers = await this.#open();
-    const session = answers.session(work.use ?? this.#options.tools.use);
+    const session = answers.session(work.use ?? this.#options.tools.use, work.commands);
     try {
       return await ask_agent(host, found.option.backend_key, {
         ...question,

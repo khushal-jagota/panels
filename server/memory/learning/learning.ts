@@ -35,7 +35,7 @@ import {
   type_folder,
 } from './instructions.ts';
 import { edit_page, note_page, original_parts, reading_questions, text_parts } from './note.ts';
-import { PageCheck, filing_tools } from './page_check.ts';
+import { PageCheck, filing_tools, link_tools } from './page_check.ts';
 import { LearnedPages } from './pages.ts';
 import { LearningQueue, type QueuedWork } from './queue.ts';
 import {
@@ -124,11 +124,13 @@ export class Learning {
     this.#check();
   }
   view(): LearningView {
-    return this.#queue.view(this.#now);
+    return this.#options.memory.enabled
+      ? this.#queue.view(this.#now)
+      : { waiting: 0, set_aside: 0, first_removal: null };
   }
   /** Words that could not be filed. Only the User gets them. */
   not_used(): readonly LessonNotUsed[] {
-    return this.#queue.not_used();
+    return this.#options.memory.enabled ? this.#queue.not_used() : [];
   }
 
   get #now(): number {
@@ -164,15 +166,34 @@ export class Learning {
       const { ready } = this.#options.memory;
       if (this.#closed || ready === null || this.#now < this.#wait_until) return;
       this.#find_work(ready);
-      const work = this.#queue.next(this.#now);
-      if (!work.length) return;
-      await Promise.all(work.map((one) => question_group.run(one, () => this.#try(one, ready))));
-      if (
-        work.some((one) => one.state === 'file' && one.kind !== 'remove') &&
-        !this.#closed &&
-        this.#options.memory.ready
-      )
-        await this.#repair_links();
+      const active = new Map<string, Promise<void>>();
+      let filed = false;
+      try {
+        do {
+          const next = this.#queue.next(this.#now);
+          if (!next.length && !active.size) return;
+          for (const work of next) {
+            if (active.has(work.subject_id)) continue;
+            if (work.kind !== 'ticket' && active.size) break;
+            if (work.state === 'file' && work.kind !== 'remove') filed = true;
+            const task = question_group.run(work, () => this.#try(work, ready));
+            active.set(
+              work.subject_id,
+              task.finally(() => active.delete(work.subject_id)),
+            );
+            if (active.size === 4) break;
+          }
+          await Promise.race(active.values());
+        } while (
+          active.size &&
+          !this.#closed &&
+          this.#now >= this.#wait_until &&
+          this.#options.memory.ready
+        );
+      } finally {
+        await Promise.allSettled(active.values());
+      }
+      if (filed && !this.#closed && this.#options.memory.ready) await this.#repair_links();
       this.#options.announce();
     }
   }
@@ -504,7 +525,15 @@ export class Learning {
     if (!missing.length) return;
     for (const line of missing) this.#tried_links.add(line);
     await this.#check_of_pages.run({ kind: 'links' }, () =>
-      memory.run_agent({ size: 'middle', text: link_instruction(missing), uses_memory: true }),
+      memory.run_agent({
+        size: 'middle',
+        text: link_instruction(missing),
+        uses_memory: true,
+        commands: ['get_page', 'put_page'],
+        use: link_tools(this.#pages, missing, (name, input) =>
+          memory.use_for_learning(name, input),
+        ),
+      }),
     );
     await memory.check_links();
   }

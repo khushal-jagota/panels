@@ -320,6 +320,9 @@ export class MemoryService {
 
   // For the learning, the only part of Panels that works in the memory by itself.
 
+  get enabled(): boolean {
+    return this.#choices?.enabled === true;
+  }
   /** What the person chose, while GBrain and the two models can work. Null otherwise. */
   get ready(): (Pick<MemoryChoices, 'only_my_taste' | 'time_zone'> & { on_since: number }) | null {
     const choices = this.#choices;

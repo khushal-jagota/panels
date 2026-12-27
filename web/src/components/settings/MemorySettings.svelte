@@ -146,7 +146,7 @@
             value={String(choices.days_between_nights)} onchange={value => void chooseInterval(value)} />{/snippet}
         </SettingsRow>
         <SettingsSwitchRow label="Suggest claims" description="After each night it lists who believes what, and how sure they are. A claim counts only after you accept it in Review. Uses more tokens." rowId="memory:claims" checked={choices.suggests_claims} save={suggests_claims => save({ suggests_claims })} />
-        <LessonsNotUsed />
+        {#if choices.enabled}<LessonsNotUsed />{/if}
       </SettingsSection>
       <SettingsSection title="Tokens">
         {#snippet action()}<SegmentedControl name="Token period" options={[...PERIODS]} bind:value={period.value} />{/snippet}
