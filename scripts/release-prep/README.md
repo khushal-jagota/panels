@@ -2,23 +2,18 @@
 
 ## Choose checks for the release pull request
 
-Review the risks of every pull request since the last release.
-Put one plain line in the description of the pull request into `main`.
-Give the reasons on separate lines.
+Compare the last published source commit with the exact candidate. The command includes both ends of a rename.
 
-```text
-Release checks: linux-upgrade, mac-upgrade, server-suite
-The installer changes stored data on both platforms.
+```sh
+python3 server/environments/release/testing/release_risks.py LAST_RELEASE PIN
 ```
 
-Choose only the checks that address those risks.
+The draft gives one `Release checks:` line and four questions. It names the first changed file behind each suggestion. Read the changes, correct the line and reasons, then paste them into the description of the pull request to `main`. A path can miss a change in behavior or suggest a check for an unrelated edit.
 
-- For changes to installs, updates, packages or stored data, select `linux-upgrade` or `mac-upgrade` for each affected platform.
-- For a new home and second machine on both platforms, select `first-install`.
-- For a clean Apple Silicon join and launcher transition, select `mac-join`.
-- For a rehearsal of the signature change on a disposable Mac package, select `mac-signature`.
-- For older machines on both platforms, select `machine-compatibility`.
-- For the full server or web suite, select `server-suite` or `web-suite` respectively.
+- For an install, update, package or stored data change, keep `linux-upgrade` or `mac-upgrade` for each affected system.
+- For fresh setup and a second machine, use `first-install`. Use `mac-join` for a clean Apple Silicon join or launcher transition and `mac-signature` for a change to the Mac runtime package or signing.
+- For older machine messages, recovery or the minimum version, use `machine-compatibility` on both systems.
+- For changed shared inputs or missing proof on the candidate, include the affected `server-suite` or `web-suite`. If an existing pass covers the same inputs, remove the repeat.
 
 If no extra check applies, use `Release checks: none`.
 A missing, repeated or unknown choice blocks qualification. An edit to the description starts a new run.

@@ -6,10 +6,24 @@ from unittest.mock import patch
 import zipfile
 
 import check_promotion
+from release_risks import draft
 
 
 class PromotionTest(unittest.TestCase):
     def test_explicit_choices_only(self):
+        for path, expected in [
+            ("docs/deployment.md", []),
+            ("server/installation/home.test.ts", []),
+            ("server/core/database/schema_steps/add.ts", ["linux-upgrade", "mac-upgrade", "server-suite"]),
+            ("server/environments/updates/darwin/install.ts", ["mac-upgrade"]),
+            ("server/execution_configuration.ts", ["machine-compatibility"]),
+            ("server/executor/machine/packaging/launcher_main.ts",
+             ["first-install", "mac-join", "mac-signature", "mac-upgrade"]),
+            ("web/vite.config.ts", ["web-suite"]),
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(check_promotion.selection(draft([path, path])), expected)
+
         self.assertEqual(check_promotion.selection("Release checks: none"), [])
         self.assertEqual(check_promotion.selection(
             "Update paths changed.\r\nRelease checks: mac-upgrade, linux-upgrade\r\n"),
