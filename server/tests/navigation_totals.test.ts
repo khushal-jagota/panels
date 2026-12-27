@@ -155,7 +155,32 @@ test('an event leaves the totals alone and an association change still recounts 
   expect(child()).toEqual({ project_id: 'project_other', visible: 0 });
   database.write((tx) => apply(tx, 'delete', unlinked.id, { principal: OWNER, now }));
   expect(counts()).toEqual([1, 1, 0]);
-<<<<<<< HEAD
+  // A Ticket keeps its own workflow, so a saved Worker type must not read every Ticket again.
+  const mark = '{"left":"alone"}';
+  const stored = () =>
+    database.read(
+      (sql) =>
+        sql.get<{ value: string }>(
+          "SELECT value FROM navigation_records WHERE kind='ticket' AND id=?",
+          [ticket.id],
+        )!.value,
+    );
+  const before = stored();
+  const store = (value: string) =>
+    database.write((tx) =>
+      tx.run("UPDATE navigation_records SET value=? WHERE kind='ticket' AND id=?", [
+        value,
+        ticket.id,
+      ]),
+    );
+  store(mark);
+  database.write((tx) =>
+    tx.run(
+      "UPDATE worker_types SET definition_json=json_set(definition_json,'$.label','New') WHERE worker_type='coding'",
+    ),
+  );
+  expect(stored()).toBe(mark);
+  store(before);
   // Each change must leave every saved list as a full sort of its members leaves it.
   const listed = Array.from({ length: 12 }, () => create(database, { manager_id: parent }));
   const orders = () =>
@@ -217,33 +242,5 @@ test('an event leaves the totals alone and an association change still recounts 
     const { sorted, saved } = orders();
     expect(saved).toEqual(sorted);
   }
-=======
-  // A Ticket keeps its own workflow, so a saved Worker type must not read every Ticket again.
-  const mark = '{"left":"alone"}';
-  const stored = () =>
-    database.read(
-      (sql) =>
-        sql.get<{ value: string }>(
-          "SELECT value FROM navigation_records WHERE kind='ticket' AND id=?",
-          [ticket.id],
-        )!.value,
-    );
-  const before = stored();
-  const store = (value: string) =>
-    database.write((tx) =>
-      tx.run("UPDATE navigation_records SET value=? WHERE kind='ticket' AND id=?", [
-        value,
-        ticket.id,
-      ]),
-    );
-  store(mark);
-  database.write((tx) =>
-    tx.run(
-      "UPDATE worker_types SET definition_json=json_set(definition_json,'$.label','New') WHERE worker_type='coding'",
-    ),
-  );
-  expect(stored()).toBe(mark);
-  store(before);
->>>>>>> origin/staging
   navigation.close();
 });
