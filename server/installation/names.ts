@@ -32,6 +32,10 @@ export const INSTALLED_NAMES = {
   mac_joined_machine_job: { newest: 'com.panels.executor.typescript', earlier: [] },
   /** The bundle identifier of the desktop app. Login Items shows the name of this app. */
   mac_app_identifier: { newest: 'com.khushaljagota.panels.desktop', earlier: [] },
+  /** The package, executable, icon, desktop entry and AppArmor profile share this name. */
+  linux_app: { newest: 'regular-staff', earlier: [] },
+  linux_app_title: { newest: 'Regular Staff', earlier: [] },
+  linux_app_launcher: { newest: 'start', earlier: [] },
   /** Below `XDG_DATA_HOME`, or `.local/share`. */
   linux_joined_machine_folder: { newest: 'panels/executor-typescript', earlier: [] },
   linux_joined_machine_service: { newest: 'panels-executor-typescript.service', earlier: [] },
