@@ -50,10 +50,9 @@
   /** The totals on screen are from before the newest answer. */
   const holdsOld = $derived(shown !== null && shown !== recorded.data);
   const homeFailure = $derived(holdsOld ? home?.reason ?? null : null);
-  // Beside totals, the notices tell what those totals hold. With no totals yet, only the machines
-  // that failed are named.
+  // The notices tell what the totals hold, and which machines are still being read before any do.
   const machineNotices = $derived((shown?.machines ?? machines).flatMap(machine =>
-    machine.notice === null || (shown === null && machine.state === "reading") ? []
+    machine.notice === null ? []
       : [{ ...machine, notice: holdsOld && machine.state === "reading" ? `${machine.name} is not in these totals.` : machine.notice }]));
   let asking = $state(false);
   let openProblem = $state.raw<unknown>(null);
@@ -146,7 +145,7 @@
         {:else}<p class="error" role="alert">{machine.notice}</p>{/if}
       {/each}
       <SettingsRead error={unavailable} hasData={drivers !== undefined && (summary !== null || (!asking && machines.length > 0 && !machines.some(machine => machine.state === "reading")))}
-        onRetry={openWindow} loadingText="Reading the usage of each machine. A first read can take several minutes." failure="Usage unavailable">
+        onRetry={openWindow} loadingText="Scanning provider transcripts…" failure="Usage unavailable">
         {#if summary && drivers !== undefined}<RecordedUsage {summary} input={shown?.window ?? windowSelection} providers={selectedProviders} metric={tab} {drivers} {memoryTokens} />{/if}
       </SettingsRead>
     {/if}
