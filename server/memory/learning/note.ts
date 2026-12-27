@@ -14,7 +14,7 @@ import {
 } from './contracts.ts';
 import { local_time } from '../night.ts';
 import { cut, framed_question, json_answer } from './json_question.ts';
-import { NAMES } from './answered.ts';
+import { NAMES, written_after } from './answered.ts';
 import { exact_words } from './exact_words.ts';
 import { heading, list, paragraph, quotation, render_page, type PagePart } from './page_parts.ts';
 
@@ -22,6 +22,7 @@ const PART_CHARACTERS = 100_000;
 /** The words of agents explain the User's words, so a long text of theirs is cut. */
 const AGENT_TEXT = 1500;
 const MAX_SLOWED = 5;
+const LINK = /https?:\/\//i;
 const USERS_WORDS = heading(2, 'What the User said');
 /** GBrain makes no facts from a note, because nothing checks them against the words of the User. */
 const NOTE_FIELDS = { type: 'source', facts_backstop: 'off' } as const;
@@ -183,7 +184,7 @@ const CAUSES: Readonly<Record<string, string>> = {
 };
 /**
  * GBrain takes facts only from the part above the line, so the words of agents stand below it. Only
- * what the User answers stands above it, with the name of who wrote it.
+ * what the User answers, and the text after a link of theirs, stand above it, with who wrote it.
  */
 export function note_page(
   work: Work,
@@ -208,6 +209,9 @@ export function note_page(
       heading(3, `${index + 1}. ${where.filter(Boolean).join(', ')}`),
       ...(one.answers ? [paragraph(one.answers.text)] : []),
       ...with_marks(said_pieces[index]!),
+      ...(one.next && LINK.test(own_words_of(said_pieces[index]!))
+        ? [paragraph(written_after(one.next))]
+        : []),
     ];
   });
   const page = render_page(

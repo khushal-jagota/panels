@@ -5,13 +5,13 @@ No. Each [[Workers|Worker]] gets its own copy of your code from [[Projects and c
 
 ## When the changes meet
 
-The two changes meet when they are merged into your code. If both changed the same lines, the second Worker to merge solves the conflict and checks again before it merges. You can also ask the Manager to try the result when both are in.
+The two changes meet when they are merged into your code. If both changed the same lines, the second Worker to merge solves the conflict and checks again before it merges. You can also ask The Boss to try the result when both are in.
 
 ## What to do
 
 If the two jobs share nothing, give out both now.
 
-Only your code is copied, so a database or an account is the same one for both Workers. If the jobs share something, such as one test database or the same screen, tell the [[Managers|Manager]] to let one wait:
+Only your code is copied, so a database or an account is the same one for both Workers. If the jobs share something, such as one test database or the same screen, tell [[The Boss]] to let one wait:
 
 > Add the export button after the new settings page is finished. Both change the same screen.
 

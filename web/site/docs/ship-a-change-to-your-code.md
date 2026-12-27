@@ -1,7 +1,7 @@
 ---
 description: Take one change from a sentence to merged code, with two decisions from you.
 ---
-Say what you want in a few sentences, and get back a finished change. It comes to you twice, when your word does the most: once as a plan, and once as the result. In this guide you take one real change from a sentence to merged code.
+Say what you want in a few sentences, and get back a finished change. It comes to you twice, when your word does the most: once as What Changes, which says what will be different, and once as the Implementation, the finished change. In this guide you take one real change from a sentence to merged code.
 
 Choose a change that you can describe in a few sentences and check yourself. As an example, we add a button that copies the link of a page.
 
@@ -17,15 +17,15 @@ You need three things. If you chose the first two in the setup, you have them al
 
 Open the Manager and write what you want in your own words. Say what must be true at the end, why you want it, and what must stay as it is.
 
-> Add a button that copies the link of a page. People ask us how to share a page, and they do not find the link. It must work on a phone. Do not change the menu. Show me the plan, and show me the finished change before you merge it.
+> Add a button that copies the link of a page. People ask us how to share a page, and they do not find the link. It must work on a phone. Do not change the menu. Show me What Changes, and show me the Implementation before you merge it.
 
 You did not say how to build it. The [[Workers|Worker]] reads the code and can find a better way than the one that you had in mind. If something is not clear, the Manager asks you.
 
 The last sentence says what you want to see, and the Manager brings you those two. It starts a Coder, the type of Worker that builds one change.
 
-## 2. Read the plan
+## 2. Read What Changes
 
-The first card in [[Review]] is the plan. The stage is called What Changes. The Worker looked at your code and says what it will build.
+The first card in [[Review]] is the stage What Changes. The Worker looked at your code, and says in a few plain sentences what will be different when it is done. For something that people see, it can show you a picture or a page. It is not a list of technical steps.
 
 Ask yourself two things. Is this what I meant? Is there something in it that I did not ask for?
 

@@ -8,7 +8,13 @@ import { loadConfig } from '../core/config.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
 import { routes } from '../managers/routes.ts';
-import { create_manager, update_manager, set_manager_settled } from '../managers/data.ts';
+import {
+  archive_manager_rows,
+  create_manager,
+  restore_manager,
+  set_manager_settled,
+  update_manager,
+} from '../managers/data.ts';
 import { order_manager, read_manager_order } from '../managers/order.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
@@ -129,18 +135,30 @@ test('one committed Manager order survives reopen and owns the navigation window
     expect(window()).toEqual([a, c, b, d]);
     database.write((tx) => set_manager_settled(tx, c, { settled: true, principal: OWNER, clock }));
     expect(window()).toEqual([a, b, d]);
-    database.write((tx) => set_manager_settled(tx, c, { settled: false, principal: OWNER, clock }));
-    expect(window()).toEqual([a, c, b, d]);
+    const reopen = (id: string) =>
+      database.write((tx) =>
+        set_manager_settled(tx, id, { settled: false, principal: OWNER, clock }),
+      );
+    reopen(c);
+    expect(window()).toEqual([a, b, d, c]);
+    // A Manager that is already in the sidebar keeps its place.
+    reopen(a);
+    rename('A again');
+    expect(window()).toEqual([a, b, d, c]);
+    database.write((tx) => archive_manager_rows(tx, a, { principal: OWNER, now }));
+    expect(window()).toEqual([b, d, c]);
+    database.write((tx) => restore_manager(tx, a, { principal: OWNER, now }));
+    expect(window()).toEqual([b, d, c, a]);
     database.write((tx) => tx.run('DELETE FROM managers WHERE id=?', [b]));
-    expect(window()).toEqual([a, c, d]);
+    expect(window()).toEqual([d, c, a]);
     const next = create('E');
-    expect(window()).toEqual([a, c, d, next]);
+    expect(window()).toEqual([d, c, a, next]);
     const reopened = createDatabase(fixture_path(database));
     try {
       expect(reopened.read((sql) => read_manager_order(sql).map((row) => row.id))).toEqual([
-        a,
-        c,
         d,
+        c,
+        a,
         next,
       ]);
     } finally {
@@ -160,7 +178,7 @@ test('one committed Manager order survives reopen and owns the navigation window
         payload,
       });
       expect(response.statusCode).toBeGreaterThanOrEqual(400);
-      expect(all()).toEqual([a, c, d, next]);
+      expect(all()).toEqual([d, c, a, next]);
     }
     const missing = await app.inject({
       method: 'PATCH',
@@ -174,7 +192,7 @@ test('one committed Manager order survives reopen and owns the navigation window
           order_manager(tx, c, { before: a }, { principal, conversationId: null }),
         ),
       ).toThrow(expect.objectContaining({ code: 'agent_forbidden' }));
-    expect(all()).toEqual([a, c, d, next]);
+    expect(all()).toEqual([d, c, a, next]);
   } finally {
     await app.close();
     navigation.close();

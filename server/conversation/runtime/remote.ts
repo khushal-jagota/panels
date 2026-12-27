@@ -1,4 +1,5 @@
 import { moves_with_its_recipient } from '../../message_delivery/data/moved_messages.ts';
+import { conversations_with_unproven_stops } from '../cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
 import {
   begin_cancellation,
@@ -8,6 +9,7 @@ import {
 } from './cancellations.ts';
 import { reconcile_recipient_native_result } from '../../message_delivery/recovery.ts';
 import {
+  conversations_with_unsettled_messages,
   drop_note,
   message_has_outcome,
   message_is_settled,
@@ -359,8 +361,21 @@ export function initialize_retained_runs(
     host.start_admission.restore_open_starts(sql),
   );
   const adopted = new Set<string>();
+  // A closed run with nothing left to do is restored when its conversation is next used. An update
+  // counts the work of the restored conversations, so one with work left is restored now.
+  const with_work_left = new Set([
+    ...host.options.store.start_admission_database.read((sql) => [
+      ...conversations_with_unsettled_messages(sql),
+      ...conversations_with_unproven_stops(sql),
+    ]),
+    ...host.options.store.conversation_ids_with_live_background_tasks(),
+  ]);
   for (const record of host.options.store.read_conversation_records(
-    retained.map((run) => run.reference.conversation_id),
+    retained
+      .filter(
+        (run) => !run.retirement_confirmed || with_work_left.has(run.reference.conversation_id),
+      )
+      .map((run) => run.reference.conversation_id),
   )) {
     const state = host.new_state(record),
       run = open.get(record.conversation_id);
