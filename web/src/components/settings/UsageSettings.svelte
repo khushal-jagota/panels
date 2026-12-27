@@ -146,7 +146,7 @@
         {:else}<p class="error" role="alert">{machine.notice}</p>{/if}
       {/each}
       <SettingsRead error={unavailable} hasData={drivers !== undefined && (summary !== null || (!asking && machines.length > 0 && !machines.some(machine => machine.state === "reading")))}
-        onRetry={openWindow} loadingText="Scanning provider transcripts…" failure="Usage unavailable">
+        onRetry={openWindow} loadingText="Reading the usage of each machine. A first read can take several minutes." failure="Usage unavailable">
         {#if summary && drivers !== undefined}<RecordedUsage {summary} input={shown?.window ?? windowSelection} providers={selectedProviders} metric={tab} {drivers} {memoryTokens} />{/if}
       </SettingsRead>
     {/if}

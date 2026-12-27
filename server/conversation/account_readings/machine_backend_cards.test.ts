@@ -851,6 +851,50 @@ test('backend relay admits only the statuses its provider control protocol defin
   await expect(action()).rejects.toMatchObject({ statusCode: 422 });
 });
 
+// Risk: a first read of large transcripts outlasts one wait, and its late answer is thrown away.
+test('a usage read that outlasts one wait still answers, until its machine disconnects', async () => {
+  let present = true;
+  let waits = 0;
+  let answer_at = 3;
+  const relay = new HomeBackendControlRelay(
+    {
+      async put_backend_request() {
+        return {
+          command_sequence: 1,
+          command_id: 'usage',
+          created_at_vps_ms: 1,
+          child_command: null,
+          model_list_request: null,
+        };
+      },
+      async wait_result() {
+        if (++waits < answer_at) return null;
+        return {
+          command_id: 'usage',
+          child_outcome: null,
+          model_list: null,
+          backend_result: { scanDurationMs: 243_000 },
+        };
+      },
+      async withdraw_waiting() {
+        return false;
+      },
+    },
+    {
+      is_present: () => present,
+      supports_backend_controls: () => true,
+      takes_accounts: () => false,
+    },
+  );
+  const read = () => relay.request({ backend_key: '', operation: 'read_usage_summary' });
+  await expect(read()).resolves.toEqual({ scanDurationMs: 243_000 });
+  waits = 0;
+  answer_at = Infinity;
+  const lost = read();
+  present = false;
+  await expect(lost).rejects.toMatchObject({ statusCode: 504 });
+});
+
 // Gap: sign-in/allowance relay tests do not prove that an update reaches the machine's
 // account command, retains the established result, or preserves its command deadline without an aggregate cutoff.
 // This uses the existing relay boundary and a recording environment, with no browser or host.
@@ -1700,7 +1744,6 @@ test('a joined machine answers its recorded usage through the backend relay into
   });
   const machine_scan = vi.fn(async () => summary('mac-1') as never);
   let admitted: BackendRequest | undefined;
-  let wait_seconds: number | null | undefined;
   const relay = new HomeBackendControlRelay(
     {
       async put_backend_request(request) {
@@ -1715,7 +1758,6 @@ test('a joined machine answers its recorded usage through the backend relay into
         };
       },
       async wait_result(_id, seconds) {
-        wait_seconds = seconds;
         return {
           command_id: 'usage',
           child_outcome: null,
@@ -1811,8 +1853,6 @@ test('a joined machine answers its recorded usage through the backend relay into
         .body.summary.sources.map((source: any) => source.fingerprint.hostId)
         .sort(),
     ).toEqual(['mac-1', 'vps-1']);
-    // A first scan builds the machine's cache, so it waits longer than other controls.
-    expect(wait_seconds).toBe(110);
     expect(machine_scan).toHaveBeenCalledWith({
       sinceDay: '2026-11-20',
       untilDay: '2026-11-26',

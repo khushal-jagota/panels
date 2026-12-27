@@ -384,6 +384,28 @@ test('different scan keys share cache loading and serialize mutations with persi
   }
 });
 
+// Risk: two periods opened together each read every transcript, which doubles the longest read.
+test('two windows that scan together read each file once', async () => {
+  const paths = fixture();
+  const service = new UsageService(paths.state, [directory('claude', paths.transcripts)], {
+    now: () => now,
+    ratesFetcher: () => rates,
+  });
+  const actual = await vi.importActual<
+    typeof import('../conversation/usage/usageTranscriptReader.ts')
+  >('../conversation/usage/usageTranscriptReader.ts');
+  let reads = 0;
+  hooks.parse = async (path) => {
+    reads++;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return actual.readTranscriptRecords(path, claudeParser);
+  };
+  const month = { ...window, sinceDay: '2026-07-03' as UsageSummaryInput['sinceDay'] };
+  const summaries = await Promise.all([service.readSummary(window), service.readSummary(month)]);
+  expect(summaries.map(({ buckets }) => buckets[0]?.totals.outputTokens)).toEqual([5, 5]);
+  expect(reads).toBe(1);
+});
+
 test('the service bounds an injected fetcher and releases retained work after timeout', async () => {
   const paths = fixture();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
