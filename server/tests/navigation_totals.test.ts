@@ -190,11 +190,21 @@ test('an event leaves the totals alone and an association change still recounts 
   const random = (below: number) => (state = (state * 48271) % 2147483647) % below;
   for (let step = 0; step < 60; step++) {
     const target = listed[random(listed.length)]!;
-    const change = random(4);
+    const change = random(5);
     if (change === 0) edit(database, target, { title: `River ${random(9)}` }, OWNER, now + step);
     else if (change === 1) edit(database, target, { recap: `Recap ${step}` }, OWNER, now + step);
     else if (change === 2) edit(database, target, { manager_id: null }, OWNER, now + step);
-    else edit(database, target, { manager_id: parent }, OWNER, now + step);
+    else if (change === 3) edit(database, target, { manager_id: parent }, OWNER, now + step);
+    else
+      database.write((tx) => {
+        for (const { id } of listed.slice(random(6), 6 + random(6)))
+          apply(tx, 'edit', id, {
+            edit: { title: `Stone ${random(9)}`, manager_id: random(3) ? parent : null },
+            title_max_chars: 200,
+            principal: OWNER,
+            now: now + step,
+          });
+      });
     const { sorted, saved } = orders();
     expect(saved).toEqual(sorted);
   }
