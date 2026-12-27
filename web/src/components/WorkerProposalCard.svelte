@@ -297,7 +297,7 @@
 
 {#snippet decisionPart()}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
-  {#if answers.count && !made}<div class="answers-go" data-answers-go><p role="status">{answers.count === 1 ? "This answer goes" : `These ${answers.count} answers go`} with your decision:</p><AnswersText text={answers.text} /></div>{/if}
+  {#if answers.count && !made}<div class="answers-go" data-answers-go><p role="status">Goes with your decision</p><AnswersText going={answers.going} /></div>{/if}
   {#if sending && !made}<DraftSending {sending} />{#if !goesOut && !ended}<p class="after-send" data-after-send>{afterSend(lifecycle, stage, plan, sending.held)}</p>{/if}{/if}
   <div class="revision" hidden={!!made || goesOut} style:visibility={noteStays ? undefined : "hidden"} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
