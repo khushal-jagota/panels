@@ -24,7 +24,7 @@ export const SCENES: Record<string, Scene> = {
   cover: {
     ends: 4.6, class: "over",
     draw(p, room, { t, life }, look, { all, month }) {
-      const { w, h, foot, wide } = room, open = goes(t, 1.15, .85), art = wide ? { x: w * .3, w: w * .68 } : { x: 0, w }, size = min(art.w * (wide ? .5 : .56), (foot - room.art.y) * (wide ? .72 : .66), 460), places = all.slice(0, 7);
+      const { w, h, foot, wide } = room, open = goes(t, 1.15, .85), high = (foot - room.art.y) * (wide ? .72 : .66), words = room.at(".x"), low = wide && foot - words.y - words.h < min(w * .34, high, 460) * .87, art = !wide ? { x: 0, w } : low ? { x: w * .43, w: w * .56 } : { x: w * .3, w: w * .68 }, size = min(art.w * (wide ? .5 : .56), high, 460), places = all.slice(0, 7);
       if (open > 0) {
         p.save(); p.beginPath(); p.rect(0, 0, w, foot); p.clip();
         const order = places.map((_, i) => i).sort((a, b) => abs(b - (places.length - 1) / 2) - abs(a - (places.length - 1) / 2) || a - b).reverse();
