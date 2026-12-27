@@ -79,7 +79,9 @@ The archive digest detects damage after a write. If something wrote into the ins
 
 ## The desktop app
 
-The macOS desktop app has its own workflow, separate from the home's publication. On a push to staging or `main`, or a manual run, a GitHub-hosted Mac builds it, signs it with the Developer ID of the Blue Door Labs team and the hardened runtime, and sends it to Apple for notarization. Then it staples Apple's ticket to the app and checks the result with Apple's own tools, so that a Mac opens the download with no warning. For each branch, one run works at a time and only the newest one waits, so a newer push replaces a run that has not started. The signing certificate and the notarization key are repository secrets, set once ([steps](../ops/desktop/signing.md)). The run keeps the signed zip as the `panels-desktop-mac` artifact for 30 days. The CI run number sets its version, `0.0.<run>`.
+The macOS desktop app has its own workflow, separate from the home's publication. On a push to `main` that changes the app, its screens or the server, or on a manual run, a GitHub-hosted Mac builds it, signs it with the Developer ID of the Blue Door Labs team and the hardened runtime, and sends it to Apple for notarization. Then it staples Apple's ticket to the app and checks the result with Apple's own tools, so that a Mac opens the download with no warning. For each branch, one run works at a time and only the newest one waits, so a newer push replaces a run that has not started. The signing certificate and the notarization key are repository secrets, set once ([steps](../ops/desktop/signing.md)). The run keeps the signed zip as the `panels-desktop-mac` artifact for 30 days. The CI run number sets its version, `0.0.<run>`.
+
+`desktop-staging.yml` calls the same build for staging: once each night, and on a push to staging that changes `desktop/` or one of the two workflow files. It builds the newest staging commit, or nothing if that commit already has a good build. GitHub reads the nightly schedule from `main`. The Linux checks of the app run in the same build, and on each pull request that touches the app, its screens or the server. The publication on `main` builds and checks its own app and never uses a staging build. If a night fails, GitHub emails only the account that last edited the schedule, and the next night tries again.
 
 ## The private route
 
@@ -87,7 +89,7 @@ Publication never changes Tailscale Serve. If the private route is lost, run the
 
 ## Code
 
-- `.github/workflows/publish-typescript-release.yml`: publication. `desktop.yml`: the desktop app, with its Apple secrets in [signing](../ops/desktop/signing.md).
+- `.github/workflows/publish-typescript-release.yml`: publication. `desktop.yml`: the desktop app, with its Apple secrets in [signing](../ops/desktop/signing.md). `desktop-staging.yml`: its nightly staging build.
 - `server/environments/release/`: building, sealing and admission.
 - `server/environments/updates/`: discovery, the press, the attempt record and the card ([update API](../server/environments/updates/README.md)). Its `installer/`, `machine/` and `darwin/` folders hold the installer, external machine updates and Mac home updates.
 - `web/src/lib/updates/`, `ios/Panels/Features/More/Updates/`, `desktop/server_update_page/`: the clients.

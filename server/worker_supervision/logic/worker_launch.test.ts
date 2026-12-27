@@ -35,4 +35,13 @@ test('each conversation of staff names its own scratch folder', () => {
       ]),
     ),
   ).toBe('conv_1');
+  expect(
+    scratch_owner(
+      start([
+        ['PLAN_ACTOR', 'subagent'],
+        ['PLAN_TICKET_ID', 't_1'],
+        ['PLAN_SUBAGENT_ID', 'subagent_1'],
+      ]),
+    ),
+  ).toBe('subagent_1');
 });

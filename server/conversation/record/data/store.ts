@@ -1,3 +1,4 @@
+import { is_subagent_id } from '../../../agent_identity/subagents.ts';
 import { TURN_STARTS } from '../../../shared/conversation.ts';
 import { ORDINARY_MANAGERS } from '../../../managers/supervisors.ts';
 import { append_facts, fact_progress } from './facts.ts';
@@ -169,6 +170,9 @@ function worker_step_ticket(
     )?.id ?? null
   );
 }
+
+// SQLite prefers the primary key for `kind IN (...) ORDER BY sequence`, and then reads every event of
+// the conversation. Such a statement names the index conversation_event_kind.
 
 // Each kind can use its own last-event index lookup, even after a long turn.
 const TURN_START_SQL =
@@ -402,7 +406,7 @@ export class ConversationStorePrimitives {
   last_refusal(conversation_id: string): PromptDeliveryRefusedEventPayload | null {
     const last = this.database.read((sql) =>
       sql.get<EventRow>(
-        `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? ` +
+        `SELECT ${EVENT_COLUMNS} FROM conversation_events INDEXED BY conversation_event_kind WHERE conversation_id=? ` +
           "AND kind IN ('prompt','prompt_delivery_refused') ORDER BY sequence DESC LIMIT 1",
         [conversation_id],
       ),
@@ -923,7 +927,8 @@ export class ConversationStore
     return this.database.read((sql) => {
       const rows = sql.all<{ sender_message_id: string | null }>(
         "SELECT json_extract(payload,'$.sender_message_id') AS sender_message_id " +
-          "FROM conversation_events WHERE conversation_id=? AND kind IN ('prompt','prompt_delivery_uncertain') " +
+          'FROM conversation_events INDEXED BY conversation_event_kind ' +
+          "WHERE conversation_id=? AND kind IN ('prompt','prompt_delivery_uncertain') " +
           'AND sequence>COALESCE((SELECT MAX(sequence) FROM conversation_events ' +
           "WHERE conversation_id=? AND kind='turn_ended'),0) ORDER BY sequence",
         [conversation_id, conversation_id],
@@ -1193,7 +1198,7 @@ export class ConversationStore
         `SELECT json_extract(payload,'$.run_id') AS run_id,
           json_extract(payload,'$.task_status') AS task_status,
           json_extract(payload,'$.task_description') AS task_description
-         FROM conversation_events WHERE conversation_id=?
+         FROM conversation_events INDEXED BY conversation_event_kind WHERE conversation_id=?
          AND kind IN ('background_task_started','background_task_ended')
          AND json_extract(payload,'$.task_id')=? ORDER BY sequence DESC LIMIT 1`,
         [conversation_id, task_id],
@@ -1220,7 +1225,10 @@ export class ConversationStore
       [conversation_id],
     );
     const taken = rows.filter(
-      (row) => options.task_ids == null || options.task_ids.includes(row.task_id),
+      (row) =>
+        // A sub-agent of Regular Staff does not end with the process of the agent that asked for it.
+        !is_subagent_id(row.task_id) &&
+        (options.task_ids == null || options.task_ids.includes(row.task_id)),
     );
     for (const row of taken) {
       tx.run('DELETE FROM conversation_background_tasks WHERE conversation_id=? AND task_id=?', [
@@ -1340,7 +1348,7 @@ export class ConversationStore
   ): readonly StoredConversationEvent[] {
     return tx
       .all<EventRow>(
-        `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? ` +
+        `SELECT ${EVENT_COLUMNS} FROM conversation_events INDEXED BY conversation_event_kind WHERE conversation_id=? ` +
           "AND kind IN ('permission_answered','user_input_answered','answer_applied') " +
           "AND json_extract(payload,'$.answer_id')=? ORDER BY sequence",
         [conversation_id, answer_id],
