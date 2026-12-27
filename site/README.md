@@ -68,6 +68,10 @@ rm "$TMPDIR/deploy/site/README.md"
 npx wrangler pages deploy "$TMPDIR/deploy/site" --project-name regularstaff --branch main
 ```
 
+Upload `_headers` only together with the pages of the same build. It allows the inline scripts of exactly those pages.
+With the `_headers` of another build, the browser blocks the scripts of the landing page or the packages page. If an
+upload mixes files of two builds, make the script hashes in `_headers` again from the pages in that upload.
+
 Wrangler needs a sign-in with the `pages:write` scope, for example
 `wrangler login --device --scopes account:read user:read pages:write zone:read`.
 
