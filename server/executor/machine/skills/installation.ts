@@ -332,10 +332,10 @@ export async function install_native_skill_snapshot(
         directory: {
           assert_current,
           list: () =>
-            read_directory_names(held_target).map((name) => {
+            read_directory_names(held_target).flatMap((name) => {
               const target = read(name);
-              if (target === undefined) invalid(`native skills entry changed: ${name}`);
-              return { name, target };
+              // The agent program writes its own files here too, through temporary ones.
+              return target === undefined ? [] : [{ name, target }];
             }),
           read,
           is_current: (name) =>

@@ -173,10 +173,7 @@ export function create_machine_catalog(options: {
               return JSON.stringify([path, probes.modified_time_ms?.(path)]);
             },
             child_processes: options.child_processes,
-            // The person can have started the process of the first account.
-            before_sign_out: async () => {
-              if (key !== instance_id) await driver.executor.stop_leftover?.(host);
-            },
+            before_sign_out: async () => driver.executor.stop_leftover?.(host),
             read_login,
           });
     return {
