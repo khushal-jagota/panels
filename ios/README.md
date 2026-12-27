@@ -235,6 +235,7 @@ The [Ticket page](Panels/Features/Ticket/README.md) and [Review](Review.md) shar
 A proposal stays read-only. Only a completed stage offers Edit.
 Both screens accept a file alone for Send back. They use the same draft and protected Outbox operations.
 Files from a proposal keep its decision controls.
+In a chat, `ConversationFiledProposal` shows a filed proposal under its line, with the same card and decisions. The thread keeps the decision state and the approval sheet, because a row that leaves the screen loses its cell.
 
 Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
 The Reviewer key says whose review it is, in the web's words: "Your review", "Manager review", "The Boss’s review" or "No review". `ReviewWords` holds them. The face follows the words. Choices in sheets show it before the name: You, Manager or The Boss. Faces show when the line has room, and hide at accessibility text sizes. "No review" has no face on the key and a short dash in lists.

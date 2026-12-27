@@ -965,7 +965,7 @@ struct ConversationTailWaits {
             guard let body else {
                 return item.body?.reference == nil ? nil : ConversationRow(id: item.id, text: "Read message", own: false, note: nil, item: item)
             }
-            guard !body.text.isEmpty || body.content?.contains(where: { $0.piece != "text" }) == true else { return nil }
+            guard !body.shownText.isEmpty || body.content?.contains(where: { $0.piece != "text" }) == true else { return nil }
             let local = outgoing.first { $0.id == item.senderMessageId }
             let note: String?
             var undelivered: Undelivered?
@@ -993,7 +993,7 @@ struct ConversationTailWaits {
             case "ticket_created": presentation = .ticket
             default: presentation = .system
             }
-            return ConversationRow(id: rowID(item.id), text: body.text, own: body.isOwnerPrompt, note: note,
+            return ConversationRow(id: rowID(item.id), text: body.shownText, own: body.isOwnerPrompt, note: note,
                 senderLabel: body.isPrompt && !body.isOwnerPrompt ? body.senderLabel : nil,
                 messageID: undelivered == nil ? nil : local?.id, undelivered: undelivered, saved: local?.saved, item: item, body: body,
                 pieces: body.content ?? [], presentation: presentation,
@@ -1012,7 +1012,7 @@ struct ConversationTailWaits {
             if let at = local.firstIndex(where: { $0.id == message.senderMessageId }) { return localRow(local.remove(at: at)) }
             guard message.body.isShownWaiting(in: lens), !received.contains(message.senderMessageId),
                   settledMessageIDs[message.senderMessageId] == nil else { return nil }
-            return ConversationRow(id: message.senderMessageId, text: message.body.text, own: message.body.isOwnerPrompt, note: nil,
+            return ConversationRow(id: message.senderMessageId, text: message.body.shownText, own: message.body.isOwnerPrompt, note: nil,
                 senderLabel: message.body.isOwnerPrompt ? nil : message.body.senderLabel,
                 item: ConversationItem(kind: "row", key: message.senderMessageId, senderMessageId: message.senderMessageId, turnKey: nil,
                     sourceSequence: nil, body: .init(kind: "inline", value: message.body, reference: nil), rowKind: message.body.kind),
