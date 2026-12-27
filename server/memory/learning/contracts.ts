@@ -68,35 +68,17 @@ export interface Work {
   readonly troubles: readonly string[];
 }
 
-export const REMARK_KINDS = ['liked', 'disliked', 'problems'] as const;
-export interface Remark {
-  /** Copied from a message of the User, letter by letter. */
-  readonly words: string;
-  readonly cause: string;
-}
-/** What the small model read in one piece of work. */
-export interface Reading {
-  readonly note: Readonly<Record<(typeof REMARK_KINDS)[number], readonly Remark[]>>;
-  readonly slowed: readonly string[];
-}
 /** `person` is the User. `unsure` never counts as their words. */
 export type Writer = 'person' | 'other' | 'unsure';
 /** What the User wrote in one message, without the parts from somebody else and the uncertain ones. */
 export interface OwnWords {
   readonly text: string;
-  /** The same words, with a line of Panels at each place where a part was left out. */
-  readonly with_gaps?: string;
   /** When the User sent it, in seconds. */
   readonly at: number;
   /** What the message answers, in words of Panels. Empty when it answers nothing. */
   readonly answers: string;
   /** Only the text that it answers. */
   readonly answered: string | null;
-}
-/** Own words from the database, with the work that they were said in. */
-export interface KeptWords extends OwnWords {
-  /** The title of the Ticket and its Project, or the name of the Manager. Null when nobody knows it. */
-  readonly said_in: string | null;
 }
 /** Exact words of one message, with who wrote them. */
 export interface Piece {

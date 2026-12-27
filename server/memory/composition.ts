@@ -33,9 +33,8 @@ export interface MemoryContext {
   readonly one_shot_children: OwnedOneShotChildren;
   announce(): void;
 }
-export function create_memory(context: MemoryContext): Memory {
-  const { backends, config, database, executor, one_shot_children } = context;
-  const server_url = `http://127.0.0.1:${config.port}`;
+export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4): Memory {
+  const { backends, config, database, executor } = context;
   const { machine, snapshot } = home_agents(context);
   const folder = new MemoryFolder(config.db_path);
   const programs = shipped_programs(folder, context.announce);
@@ -52,19 +51,22 @@ export function create_memory(context: MemoryContext): Memory {
   const front = new MemoryService({
     folder,
     brain,
-    agents: new MemoryAgents({
-      backend_ids: backends.backend_ids,
-      driver_of: (key) => backends.driver_of(key),
-      snapshot,
-      machine,
-      question_folder: join(folder.root, 'empty'),
-      // The learning can also change its own pages.
-      tools: {
-        commands: () => brain.commands(),
-        use: with_free_addresses((name, input) => brain.use_for_learning(name, input)),
-        skills_folder: programs?.skills ?? null,
+    agents: new MemoryAgents(
+      {
+        backend_ids: backends.backend_ids,
+        driver_of: (key) => backends.driver_of(key),
+        snapshot,
+        machine,
+        question_folder: join(folder.root, 'empty'),
+        // The learning can also change its own pages.
+        tools: {
+          commands: () => brain.commands(),
+          use: with_free_addresses((name, input) => brain.use_for_learning(name, input)),
+          skills_folder: programs?.skills ?? null,
+        },
       },
-    }),
+      question_limit,
+    ),
     agent_tokens: new AgentTokens(database),
     search: new MemorySearch({ refused_changed: context.announce }),
     mac: new MacSources({
@@ -92,8 +94,6 @@ export function create_memory(context: MemoryContext): Memory {
   const learning = new Learning({
     database,
     db_path: config.db_path,
-    server_url,
-    one_shot_children,
     memory: front,
     now,
     announce: context.announce,

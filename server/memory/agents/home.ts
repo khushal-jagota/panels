@@ -28,7 +28,7 @@ export interface HomeAgents {
   snapshot(key: BackendInstanceId): Promise<BackendSnapshot | null>;
 }
 export function home_agents(context: HomeAgentsContext): HomeAgents {
-  const { backends, config, database, one_shot_children } = context;
+  const { backends, database, one_shot_children } = context;
   let adapters: Promise<MachineAdapterHost> | undefined;
   return {
     machine: () =>
@@ -37,7 +37,7 @@ export function home_agents(context: HomeAgentsContext): HomeAgents {
           drivers,
           executor_root: executor_paths().root,
           // An agent that answers here gets no Panels identity, so it uses no command.
-          panels_server_url: `http://127.0.0.1:${config.port}`,
+          panels_server_url: '',
           executable_path: (name) => backend_executable_path(name, process.env),
           child_processes: context.child_processes,
           one_shot_children,

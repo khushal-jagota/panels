@@ -8,7 +8,14 @@ import { TAKEN_BACK } from './taken_back.ts';
 const LIST_SIZE = 100;
 /** The weekly join keeps a copy of each page that went into another one here, with its old type. */
 export const IS_JOINED = '/_merged/';
-const GUIDING_FOLDERS = ['lessons/', 'taste/', 'guidance/', 'worker-types/'];
+const GUIDING_FOLDERS = [
+  'lessons/',
+  'taste/',
+  'how-we-work/',
+  'in-projects/',
+  'guidance/',
+  'worker-types/',
+];
 const READS_AT_ONCE = 8;
 const PENDING_ASKS = 10;
 const PENDING_WAIT_MS = 2000;
@@ -16,7 +23,7 @@ export interface LearnedPage {
   readonly slug: string;
   readonly content: string;
 }
-export type PageType = 'lesson' | 'taste';
+export type PageType = 'lesson' | 'taste' | 'way-of-working';
 
 /** GBrain puts this around each page that an agent wrote, also when Panels itself reads it. */
 const FENCE =
@@ -35,10 +42,7 @@ export class LearnedPages {
     return JSON.parse(text);
   }
   /** Null when the page is not there. */
-  async #read(
-    slug: string,
-    include_deleted = false,
-  ): Promise<{ content: string; revision: string } | null> {
+  async current(slug: string, include_deleted = false) {
     const { is_error, text } = await this.#memory.use_for_learning('get_page', {
       slug,
       source_id: SOURCE,
@@ -49,8 +53,33 @@ export class LearnedPages {
       if (text.includes('page_not_found')) return null;
       throw new Error(`GBrain refused get_page: ${text.slice(0, 1000)}`);
     }
-    const page = JSON.parse(text) as { content: string; revision: string };
+    const page = JSON.parse(text) as {
+      content: string;
+      revision: string;
+      from_outside?: unknown;
+      trust_tier?: string;
+    };
     return { ...page, content: page.content.replace(FENCE, '$2') };
+  }
+  async filed_before(note: string): Promise<boolean> {
+    let cursor: string | undefined;
+    do {
+      const rows = await this.#ask('get_backlinks', {
+        slug: note,
+        source_id: SOURCE,
+        ...(cursor ? { cursor } : {}),
+      });
+      if (!Array.isArray(rows)) throw new Error('Missing links to the note');
+      for (const row of rows) {
+        const slug = is_record(row) ? row.from_slug : null;
+        if (typeof slug === 'string' && GUIDING_FOLDERS.some((prefix) => slug.startsWith(prefix)))
+          return true;
+      }
+      const last = rows.at(-1);
+      cursor =
+        is_record(last) && typeof last.next_cursor === 'string' ? last.next_cursor : undefined;
+    } while (cursor);
+    return false;
   }
   /** The newest first, without the copies that the weekly join keeps. */
   async list(type: PageType, folder: string, changed_after?: number): Promise<string[]> {
@@ -84,7 +113,7 @@ export class LearnedPages {
   async read(slugs: readonly string[]): Promise<LearnedPage[]> {
     const pages: LearnedPage[] = [];
     for (const slug of slugs) {
-      const page = await this.#read(slug);
+      const page = await this.current(slug);
       if (page) pages.push({ slug, content: page.content });
     }
     return pages;
@@ -106,12 +135,12 @@ export class LearnedPages {
    * its address: see `taken_back.ts`.
    */
   async remove(slug: string): Promise<void> {
-    if ((await this.#read(slug)) === null) return;
+    if ((await this.current(slug)) === null) return;
     // GBrain removes the remarks of a page only when a save asks for it.
     await this.write(slug, TAKEN_BACK, { drop_timeline: true }).catch((problem: unknown) => {
       console.error(`The page ${slug} goes away, but its address is not free`, problem);
     });
-    const present = await this.#read(slug);
+    const present = await this.current(slug);
     if (present === null) return;
     await this.#ask('delete_page', {
       slug,
@@ -121,7 +150,7 @@ export class LearnedPages {
   }
   /** GBrain keeps a deleted page for some days, and until then it refuses a new one in its place. */
   async bring_back(slug: string, content: string): Promise<void> {
-    const deleted = (await this.#read(slug)) === null && (await this.#read(slug, true));
+    const deleted = (await this.current(slug)) === null && (await this.current(slug, true));
     if (deleted)
       await this.#ask('restore_page', {
         slug,
@@ -135,7 +164,7 @@ export class LearnedPages {
     content: string,
     more: { readonly drop_timeline?: true } = {},
   ): Promise<void> {
-    const present = await this.#read(slug);
+    const present = await this.current(slug);
     if (present?.content === content) return;
     const page = {
       slug,
@@ -154,6 +183,18 @@ export class LearnedPages {
     await this.#ask('put_page', page);
   }
   /** Raw data stays out of the search. */
+  /** A reopened item can have earlier proposal files and extra conversation parts. */
+  async clear_original(slug: string): Promise<void> {
+    const rows = await this.#ask('get_raw_data', { slug });
+    if (!Array.isArray(rows)) throw new Error('Missing original data list');
+    for (const row of rows)
+      if (
+        is_record(row) &&
+        typeof row.source === 'string' &&
+        /^(conversation|proposal)-/.test(row.source)
+      )
+        await this.keep_original(slug, row.source, {});
+  }
   async keep_original(slug: string, source: string, data: Record<string, unknown>): Promise<void> {
     await this.#ask('put_raw_data', { slug, source, data });
   }
