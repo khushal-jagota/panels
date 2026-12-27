@@ -49,15 +49,22 @@ export function askWaitingSince(
     ? conversation.latest_ask_at
     : Number.MAX_SAFE_INTEGER;
 }
+/** The first ask starts the wait of a page. The one that an older app shows can be a later one. */
+function firstAskWaitingSince(...ask: Parameters<typeof askWaitingSince>): number | null {
+  const shown = askWaitingSince(...ask);
+  if (shown === null) return null;
+  const [first] = record(ask[0], ['conversation', ask[3]!])?.waiting_asks ?? [];
+  return Math.min(shown, first?.created_at ?? shown);
+}
 function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
   if (kind === 'ticket') {
     const message = ticketReviewMessage(sql, id, value);
     const waiting = message ? [message.waiting_since] : [];
     if (eligibleForOwnerReview(value, parentManagerSettled(sql, value)))
       waiting.push(Number(value.proposal_created_at));
-    const ask = askWaitingSince(sql, kind, value, value.conversation_id);
+    const ask = firstAskWaitingSince(sql, kind, value, value.conversation_id);
     if (ask !== null) waiting.push(ask);
-    return waiting.length ? [Math.min(...waiting)] : [];
+    return waiting;
   }
   if (kind !== 'address' || value.owner_kind === 'ticket') return [];
   const conversationId = String(value.conversation_id);
@@ -73,7 +80,7 @@ function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
   const times: number[] = [];
   const messageTime = messageWaitingSince(conversation);
   if (messageTime !== null) times.push(messageTime);
-  const ask = askWaitingSince(sql, value.owner_kind, owner, conversationId);
+  const ask = firstAskWaitingSince(sql, value.owner_kind, owner, conversationId);
   if (ask !== null) times.push(ask);
   return times;
 }
@@ -101,7 +108,7 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Fr
     project_id: value.project_id ?? null,
     working: Number(!!knowledge?.current?.signal.working),
     out_claim: Number(!!value.worker_step_claim_out),
-    review: times.length,
+    review: Number(times.length > 0),
     reviewRank: times.length ? Math.min(...times) : null,
     unread: Number(
       kind === 'address' &&
@@ -474,12 +481,11 @@ export function updateProjection(
         sections.add(row.section_key);
         reorder(row, true);
       }
-    for (const [name, field] of [
-      ['out_claims', 'out_claim'],
-      ['settled', 'settled'],
-      ['review', 'review'],
+    for (const [name, difference] of [
+      ['out_claims', (fresh?.out_claim ?? 0) - (old?.out_claim ?? 0)],
+      ['settled', (fresh?.settled ?? 0) - (old?.settled ?? 0)],
+      ['review', opensPage(tx, fresh) - opensPage(tx, old)],
     ] as const) {
-      const difference = (fresh?.[field] ?? 0) - (old?.[field] ?? 0);
       globalDelta(tx, name, difference);
       globalsChanged ||= difference !== 0;
     }
@@ -571,6 +577,18 @@ export function updateProjection(
     continuity.revision,
     ORDERING_GENERATION,
   ]);
+}
+/** 1 if this row alone gives its person a page in Review. A Manager can have a second one, for an
+ *  older conversation. */
+function opensPage(sql: ReadSql, row: ProjectionMetadata | null): number {
+  if (!row?.review) return 0;
+  if (row.kind === 'ticket') return 1;
+  return Number(
+    !sql.get(
+      "SELECT 1 FROM navigation_view_index WHERE owner_kind=? AND owner_id=? AND kind='address' AND id!=? AND review>0",
+      [row.owner_kind, row.owner_id, row.id],
+    ),
+  );
 }
 export function rebuildProjection(tx: TransactionSql): void {
   if (

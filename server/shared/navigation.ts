@@ -191,8 +191,26 @@ export type PendingAsk =
     }
   | { kind: 'connection_card'; card: ConnectionCardRowBody };
 
+/** One thing that a conversation asks the User. */
+export interface WaitingAsk {
+  /** It stays the same while the ask waits. */
+  identity: string;
+  created_at: number;
+  kind: PendingAsk['kind'];
+  /** The ID of the request or the card. */
+  request_id: string;
+  /** Null when it is too large for the record. The conversation then has it. */
+  body: PendingAsk | null;
+  /** The other conversations that wait for the same sign-in. */
+  also_waiting: string[];
+}
+
 export interface ConversationValue {
   first_unread_owner_message_at: number | null;
+  /** Each message that the User did not finish, oldest first. */
+  waiting_messages?: Array<{ sequence: number; created_at: number }>;
+  /** Everything that Review shows as an ask of this conversation, oldest first. */
+  waiting_asks?: WaitingAsk[];
   latest_ask_at?: number | null;
   latest_owner_message_sequence?: number | null;
   pending_ask?: PendingAsk | null;

@@ -41,6 +41,47 @@ export interface ReviewQueueAsk {
   skip_mark: ReviewSkipMarks;
 }
 
+interface ReviewQueueCardState {
+  /** It stays the same while the thing waits. */
+  identity: string;
+  waiting_since: number;
+  skipped: boolean;
+  skip_mark: ReviewSkipMarks;
+}
+
+/** One thing that waits for the User. Every kind of thing is one of these. */
+export type ReviewQueueCard = ReviewQueueCardState &
+  (
+    | {
+        kind: 'message';
+        conversation_id: string;
+        address_id: string;
+        sequence: number;
+      }
+    | {
+        kind: 'proposal';
+        ticket_id: string;
+        field: string;
+        proposal_field: string;
+        proposal_id: number;
+      }
+    | {
+        kind: 'ask';
+        conversation_id: string;
+        address_id: string | null;
+        ask_kind: PendingAsk['kind'];
+        request_id: string;
+        /** Null when it is too large for the queue. The conversation then has it. */
+        pending_ask: PendingAsk | null;
+        /** The names of the others who wait for the same sign-in. */
+        also_waiting: string[];
+      }
+  );
+
+/**
+ * What waits in one Ticket or one conversation. `cards` holds all of it, oldest first. The other
+ * fields that name a part are for the installed iPhone app, which shows one part of each kind.
+ */
 export interface ReviewQueueTicketEntry {
   kind: 'ticket';
   id: string;
@@ -53,6 +94,7 @@ export interface ReviewQueueTicketEntry {
   place: number | null;
   skipped: boolean;
   skip_mark: ReviewSkipMarks;
+  cards: ReviewQueueCard[];
   proposal: ReviewQueueProposal | null;
   messages: ReviewQueueMessage[];
   ask: ReviewQueueAsk | null;
@@ -71,6 +113,7 @@ export interface ReviewQueueConversationEntry {
   place: number | null;
   skipped: boolean;
   skip_mark: ReviewSkipMarks;
+  cards: ReviewQueueCard[];
   message: ReviewQueueMessage | null;
   ask: ReviewQueueAsk | null;
 }
@@ -78,6 +121,7 @@ export interface ReviewQueueConversationEntry {
 export type ReviewQueueEntry = ReviewQueueTicketEntry | ReviewQueueConversationEntry;
 
 export interface ReviewQueueCounts {
+  /** One for each person. */
   new_entries: number;
   skipped_entries: number;
   new_cards: number;

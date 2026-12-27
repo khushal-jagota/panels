@@ -1,31 +1,54 @@
 import type {
-  ReviewQueueAsk,
+  ReviewQueueCard,
+  ReviewQueueConversationEntry,
   ReviewQueueEntry,
-  ReviewQueueMessage,
   ReviewQueueTicketEntry,
 } from '../views/review_queue_contracts.ts';
 
-type Card = { place: number | null } & (
-  | { kind: 'ticket'; part: ReviewQueueTicketEntry }
-  | { kind: 'message'; part: ReviewQueueMessage }
-  | { kind: 'ask'; part: ReviewQueueAsk }
-);
+interface PageOf<Entry> {
+  id: string;
+  title: string;
+  /** A Manager can have an entry for an older conversation too. */
+  entries: [Entry, ...Entry[]];
+  /** Oldest first. */
+  cards: ReviewQueueCard[];
+  place: number | null;
+  waiting_since: number;
+  /** One new card brings the whole page back, so that the reason stays above the button. */
+  skipped: boolean;
+}
+/** Everything that waits from one person. */
+export type ReviewQueuePage =
+  | ({ kind: 'ticket' } & PageOf<ReviewQueueTicketEntry>)
+  | ({ kind: 'manager' | 'chief' } & PageOf<ReviewQueueConversationEntry>);
 
 const last = Number.MAX_SAFE_INTEGER;
 
-export function orderedReviewCards(entries: readonly ReviewQueueEntry[]): Card[] {
-  const cards: Card[] = [];
+const owner = (entry: ReviewQueueEntry) =>
+  entry.kind === 'ticket'
+    ? { kind: 'ticket', id: entry.id }
+    : { kind: entry.owner_kind, id: entry.owner_id };
+
+export function review_pages(entries: readonly ReviewQueueEntry[]): ReviewQueuePage[] {
+  const owners = new Map<string, ReviewQueueEntry[]>();
   for (const entry of entries) {
-    const { place } = entry;
-    if (entry.kind === 'ticket') {
-      cards.push({ kind: 'ticket', place, part: entry });
-    } else {
-      if (entry.message) cards.push({ kind: 'message', place, part: entry.message });
-      if (entry.ask) cards.push({ kind: 'ask', place, part: entry.ask });
-    }
+    const key = JSON.stringify(Object.values(owner(entry)));
+    owners.set(key, [...(owners.get(key) ?? []), entry]);
   }
-  // Stable sort preserves navigation order for ties, then message before ask within a conversation.
-  return cards.sort(
-    (a, b) => (a.place ?? last) - (b.place ?? last) || a.part.waiting_since - b.part.waiting_since,
+  const pages = [...owners.values()].map((held) => ({
+    ...owner(held[0]!),
+    title: held[0]!.title,
+    entries: held,
+    // A stable sort, so a message stays above an ask of the same second.
+    cards: held.flatMap(({ cards }) => cards).sort((a, b) => a.waiting_since - b.waiting_since),
+    place: held.reduce<number | null>(
+      (first, { place }) => (place === null ? first : Math.min(first ?? last, place)),
+      null,
+    ),
+    waiting_since: Math.min(...held.map(({ waiting_since }) => waiting_since)),
+    skipped: held.every(({ skipped }) => skipped),
+  })) as ReviewQueuePage[];
+  return pages.sort(
+    (a, b) => (a.place ?? last) - (b.place ?? last) || a.waiting_since - b.waiting_since,
   );
 }
