@@ -53,13 +53,8 @@ struct ReviewMessageCard: View {
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL)), initial: true) { _, _ in
             pages.readSent(server: LocalStore.server(store.baseURL), conversationID: item.conversationId, store: .shared)
         }
-        // Read again as the card is shown and as a message comes in. A reply can only cover the run that was
-        // on screen when the owner tapped Send.
-        .task(id: "\(isActive):\(store.connectionSession):\(live.latestOwnerMessageSequence ?? 0)") {
-            guard isActive, ended == nil || !decision.loaded else { return }
-            await decision.load(item: live, api: store.client, shownAt: .now)
-            guard !Task.isCancelled, decision.error == nil else { return }
-            if let through = decision.acceptedReplyThrough {
+        .onChange(of: isActive && decision.loaded && decision.error == nil ? decision.acceptedReplyThrough : nil, initial: true) { _, through in
+            if let through {
                 actions.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() }
             }
         }
@@ -67,8 +62,7 @@ struct ReviewMessageCard: View {
 }
 
 extension AppStore {
-    /// The view's current facts for a message card. The card reads its run again when
-    /// shown, keeping the read-ahead run on screen meanwhile.
+    /// The page refreshes each conversation once and keeps the saved text on screen.
     func reviewMessageFacts(_ item: ReviewItem) -> ReviewItem {
         var current = review?.items.first { $0.id == item.id } ?? item
         current.ownerReadThroughSequence = max(current.ownerReadThroughSequence, item.ownerReadThroughSequence)

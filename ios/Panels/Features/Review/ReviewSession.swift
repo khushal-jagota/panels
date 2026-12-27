@@ -290,9 +290,16 @@ struct ReviewQueue: Equatable, Sendable {
         }
     }
 
+    // Only an action here ends the page. A skip on another device cannot move it.
+    mutating func advancePastSkippedCards() {
+        guard pass == .new, !page.isEmpty, page.allSatisfy(isSkipped) else { return }
+        for card in page { dismiss(card) }
+    }
+
     mutating func finishExit(_ item: ReviewItem) {
         guard leaving?.id == item.id else { return }
         dismiss(item)
+        advancePastSkippedCards()
         leaving = nil
     }
 
@@ -556,6 +563,7 @@ private extension ReviewItem {
         keepWords(notice)
         if notice.newVersion != nil { queue.openNewVersion(item) }
         else { queue.dismiss(item) }
+        queue.advancePastSkippedCards()
         reconcile()
     }
 
@@ -584,12 +592,13 @@ private extension ReviewItem {
     }
 
     private func readReason(api: APIClient) {
+        let reads = ReviewMessageReads()
         reasons = reasons.filter { queue.notices[$0.key] != nil }
         for notice in queue.notices.values where notice.ending == .gone {
             let item = notice.item
             guard reasons[item.id] == nil, readingReasons.insert(item.id).inserted else { continue }
             Task {
-                let text = await api.howEnded(item)
+                let text = await api.howEnded(item, reads: reads)
                 readingReasons.remove(item.id)
                 if queue.notices[item.id] != nil { reasons[item.id] = text ?? ReviewNotice.notWaiting }
             }
@@ -690,13 +699,20 @@ private extension ReviewItem {
 }
 
 @MainActor final class ReviewMessageDecisions {
-    private let reads = ReviewMessageReads()
     private var decisions: [String: ReviewMessageDecision] = [:]
     func decision(for item: ReviewItem, savedWork: ReviewSavedWork) -> ReviewMessageDecision {
         if let existing = decisions[item.id] { return existing }
-        let decision = ReviewMessageDecision(reads: reads, refreshSavedWork: savedWork.refresh)
+        let decision = ReviewMessageDecision(refreshSavedWork: savedWork.refresh)
         decisions[item.id] = decision
         return decision
+    }
+    func load(_ items: [ReviewItem], savedWork: ReviewSavedWork, api: APIClient, shownAt: ContinuousClock.Instant? = nil) async {
+        let reads = ReviewMessageReads()
+        for item in items {
+            guard !Task.isCancelled else { return }
+            let decision = decision(for: item, savedWork: savedWork)
+            await decision.load(item: item, api: api, shownAt: shownAt, reads: reads)
+        }
     }
     func loaded(_ id: String) -> ReviewMessageDecision? { decisions[id] }
     func refreshAttempts() { for decision in decisions.values { decision.refreshAttempt() } }

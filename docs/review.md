@@ -131,7 +131,7 @@ The server keeps the places in `review_places` and sends the queue in this order
 
 ## What the iPhone app gets
 
-The iPhone reads the heading and ordered `cards` of each entry. It ignores unknown card kinds. Each message and request has its own identity. The phone finishes an individual message with `finished_sequences` and a zero `through_sequence`. It can send a read point with a reply to the oldest message. For a later message, it saves the individual read when the server accepts the reply.
+The iPhone reads the heading and ordered `cards` of each entry. It ignores unknown card kinds. Each message and request has its own identity. The phone finishes an individual message with `finished_sequences` and a zero `through_sequence`. Every reply carries `owner_finished_sequences`. If an older message waits, `owner_read_through_sequence` is zero. The home finishes the message when it accepts the reply.
 
 The server still sends the old fields (`proposal`, `messages`, `message` and `ask`) for installed builds that split pages. The Lock Screen keeps those counts.
 

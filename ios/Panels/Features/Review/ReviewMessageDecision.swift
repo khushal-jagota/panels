@@ -34,11 +34,11 @@ extension APIClient {
     }
 
     /// What happened to a card that the queue dropped. Nil when the home did not answer.
-    func howEnded(_ item: ReviewItem) async -> String? {
+    func howEnded(_ item: ReviewItem, reads: ReviewMessageReads) async -> String? {
         do {
             if item.isProposal { return try await ticket(item.ticketId).howEnded(item) }
             guard item.isMessage, let id = item.conversationId, let latest = item.latestOwnerMessageSequence else { return ReviewNotice.notWaiting }
-            return try await reviewMessages(id).ownerReadThroughSequence >= latest ? "You read this on another device." : ReviewNotice.notWaiting
+            return try await reads.read(id, api: self).ownerReadThroughSequence >= latest ? "You read this on another device." : ReviewNotice.notWaiting
         } catch let error as APIError where error.meansTicketDeleted { return "This task was deleted." }
         catch { return nil }
     }
@@ -77,16 +77,16 @@ extension APIClient {
     }
 }
 
-/// All cards in one conversation read the same list. Share only an in-flight read.
+/// One refresh owns this batch. Keep the result until every card has read it,
+/// even when the response arrives before the next card starts.
 @MainActor final class ReviewMessageReads {
-    private var pending: [URL: Task<ReviewUnreadRun, Error>] = [:]
+    private var runs: [URL: Task<ReviewUnreadRun, Error>] = [:]
 
     fileprivate func read(_ id: String, api: APIClient) async throws -> ReviewUnreadRun {
         let key = try api.url("/api/conversation/conversations/\(id)/unread-messages")
-        if let task = pending[key] { return try await task.value }
+        if let task = runs[key] { return try await task.value }
         let task = Task { try await api.reviewMessages(id) }
-        pending[key] = task
-        defer { pending[key] = nil }
+        runs[key] = task
         return try await task.value
     }
 }
@@ -95,10 +95,8 @@ extension APIClient {
     let composer: ComposerDraft
     @ObservationIgnored private let savedWork: ((String) -> [PendingWork])?
     @ObservationIgnored private let refreshSavedWork: (String) -> Void
-    private let reads: ReviewMessageReads
-    init(composer: ComposerDraft = ComposerDraft(), reads: ReviewMessageReads = ReviewMessageReads(), savedWork: ((String) -> [PendingWork])? = nil,
+    init(composer: ComposerDraft = ComposerDraft(), savedWork: ((String) -> [PendingWork])? = nil,
          refreshSavedWork: @escaping (String) -> Void = { _ in }) {
-        self.reads = reads
         self.composer = composer
         self.savedWork = savedWork
         self.refreshSavedWork = refreshSavedWork
@@ -232,7 +230,8 @@ extension APIClient {
     /// A run read before the card came on screen reads again, because messages can join it after
     /// a read-ahead. Mark read waits for the new read, and a reply uses the presentation that was
     /// on screen at the tap.
-    func load(item: ReviewItem, api: APIClient, shownAt: ContinuousClock.Instant? = nil) async {
+    func load(item: ReviewItem, api: APIClient, shownAt: ContinuousClock.Instant? = nil,
+              reads: ReviewMessageReads = ReviewMessageReads()) async {
         if shownAt != nil, openedThrough == nil { openedThrough = max(through, item.latestOwnerMessageSequence ?? 0) }
         await settled()
         guard !Task.isCancelled else { return }
@@ -341,9 +340,9 @@ extension APIClient {
             }
             let messageID = UUID().uuidString
             var message = ConversationSend(conversationId: id, content: content,
-                senderMessageId: messageID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: item.hasOlderMessage ? nil : through)
+                senderMessageId: messageID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: item.hasOlderMessage ? 0 : through)
             message.mode = "steer"
-            let work = PendingWork(id: messageID, created: .now, kind: .message, owner: owner, message: message, finishedSequence: item.hasOlderMessage ? item.messageSequence : nil)
+            let work = PendingWork(id: messageID, created: .now, kind: .message, owner: owner, message: message, finishedSequence: item.messageSequence)
             do {
                 try Outbox.shared.enqueue(work, api: api)
                 didSaveReply(messageID, revision: revision, server: server, through: through, onSave: onSave)

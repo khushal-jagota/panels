@@ -231,11 +231,14 @@ struct ReviewView: View {
     private func readAhead() async {
         let api = store.client, resources = store.resources
         var loads: [@MainActor @Sendable () async -> Void] = []
-        for item in session.upcoming(Self.readAhead) {
+        let upcoming = session.upcoming(Self.readAhead)
+        let open = Set(session.page.map(\.id))
+        let messages = upcoming.filter { $0.isMessage && !open.contains($0.id) }
+        if !messages.isEmpty {
+            loads.append { await session.messageDecisions.load(messages, savedWork: savedWork, api: api) }
+        }
+        for item in upcoming where !item.isMessage {
             switch item.reviewItemType {
-            case "message":
-                let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
-                if !decision.isCurrent(for: item) { loads.append { await decision.load(item: item, api: api) } }
             case "ask":
                 let decision = session.askDecisions.decision(for: item)
                 let viewFreshAt = store.viewFreshAt
@@ -299,6 +302,13 @@ private struct ReviewPageScreen<Bar: View>: View {
                     .environment(\.reviewEnded, session.ended(item) { _ in session.close(item) })
                     .id(item.id)
             }
+        }
+        .task(id: "\(isActive):\(store.connectionSession):\(session.page.filter(\.isMessage).map(\.id))") {
+            guard isActive else { return }
+            let messages = session.page.filter {
+                $0.isMessage && (session.queue.notices[$0.id] == nil || session.messageDecisions.loaded($0.id)?.loaded != true)
+            }.map { store.reviewMessageFacts($0) }
+            await session.messageDecisions.load(messages, savedWork: savedWork, api: store.client, shownAt: .now)
         }
         .onChange(of: isActive ? session.page.map(\.id) : [], initial: true) { _, ids in
             session.present(ids)

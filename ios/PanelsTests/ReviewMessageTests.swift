@@ -385,29 +385,39 @@ import XCTest
         last.hasOlderMessage = true
         last.cardIdentity = "message:c:66"
         last.latestOwnerMessageSequence = 66
-        let older = ReviewMessageDecision(), newer = ReviewMessageDecision()
-        await older.load(item: first, api: api)
+        let decisions = ReviewMessageDecisions()
+        await decisions.load([first, last], savedWork: ReviewSavedWork(), api: api, shownAt: .now)
+        XCTAssertEqual(stub.unreadReads, 1)
+        let older = try XCTUnwrap(decisions.loaded(first.id))
         older.composer.draft = "Keep"
         older.composer.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt")]
-        await newer.load(item: last, api: api)
-        XCTAssertEqual(newer.messages.map(\.sequence), [66])
-        XCTAssertTrue(newer.composer.attachments.isEmpty)
-        XCTAssertEqual(newer.composer.draft, "")
-        newer.present(through: 66)
-        newer.composer.draft = "Send"
         let held = ReviewRequestGate("reply")
         stub.hold(send: held)
         defer { held.release.signal() }
-        let sent = await newer.send()?.value
-        XCTAssertEqual(sent, true)
+        do {
+            let newer = try XCTUnwrap(decisions.loaded(last.id))
+            XCTAssertEqual(newer.messages.map(\.sequence), [66])
+            XCTAssertTrue(newer.composer.attachments.isEmpty)
+            XCTAssertEqual(newer.composer.draft, "")
+            newer.present(through: 66)
+            newer.composer.draft = "Send"
+            let sent = await newer.send()?.value
+            XCTAssertEqual(sent, true)
+        }
+        // Review is gone before the home accepts the reply.
+        decisions.drop(last.id)
         await fulfillment(of: [held.started], timeout: 3)
         let server = LocalStore.server(api.baseURL)
         XCTAssertEqual(Outbox.shared.entries(server).map(\.kind), [.message])
         held.release.signal()
         let deadline = ContinuousClock.now + .seconds(4)
-        while stub.bodies.count < 2, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertNil(stub.bodies.first?["owner_read_through_sequence"])
-        XCTAssertEqual(stub.bodies.last?["finished_sequences"] as? [Int], [66])
+        while Outbox.shared.reviewSummaries(server).first?.state != "sent", ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(Outbox.shared.reviewSummaries(server).map(\.state), ["sent"])
+        XCTAssertEqual(stub.bodies.count, 1)
+        XCTAssertEqual(stub.bodies.first?["owner_read_through_sequence"] as? Int, 0)
+        XCTAssertEqual(stub.bodies.first?["owner_finished_sequences"] as? [Int], [66])
         XCTAssertEqual(ReviewSavedWork.cards([first, last], decisions: Outbox.shared.reviewSummaries(server)), [first])
         let reopened = ReviewMessageDecision()
         await reopened.load(item: first, api: api)

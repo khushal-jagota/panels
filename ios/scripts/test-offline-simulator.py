@@ -2178,7 +2178,8 @@ def main() -> int:
                         state["refused"] = True
                         value = {"conversation_id": "stub", "fate": "refused"}
                     else:
-                        state["read_through"] = body["owner_read_through_sequence"]
+                        state["read_through"] = max(state["read_through"], body["owner_read_through_sequence"])
+                        state["finished_sequences"].extend(body.get("owner_finished_sequences", []))
                         state["messages"].append(body)
                         value = {"conversation_id": "stub", "fate": "queued"}
                 elif path.endswith("/send"):

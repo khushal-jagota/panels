@@ -324,6 +324,11 @@ struct StubUploads {
         let neutral = ["Permission request", "Question"]
         let waiting = ["Needs your permission", "Needs your answer"]
         XCTAssertEqual(try labels(json), waiting)
+        XCTAssertTrue(model.showsWaitingRequest(in: model.rows))
+        XCTAssertFalse(model.showsWaitingRequest(in: Array(model.rows.prefix(1))), "Keep the status until the newest request appears")
+        let permissionOnly = json.replacingOccurrences(of: #""pending_user_input":{"kind":"user_input","request_id":"q1","row_key":"q","source_sequence":2}"#, with: #""pending_user_input":null"#)
+        XCTAssertEqual(try labels(permissionOnly), ["Needs your permission", "Question"])
+        XCTAssertTrue(model.showsWaitingRequest(in: model.rows), "The permission line already gives the status")
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "p1", with: "p2")), ["Permission request", "Needs your answer"])
         XCTAssertEqual(try labels(json), waiting)
         let stale = json.replacingOccurrences(of: "current", with: "stale")

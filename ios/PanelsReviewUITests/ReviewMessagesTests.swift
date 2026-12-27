@@ -52,6 +52,7 @@ final class ReviewMessagesTests: XCTestCase {
         let replies = writes.filter { $0["owner_read_through_sequence"] != nil }
         XCTAssertEqual(replies.count, 1)
         XCTAssertEqual(replies.first?["owner_read_through_sequence"] as? Int, 2)
+        XCTAssertEqual(replies.first?["owner_finished_sequences"] as? [Int], [2])
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Review after one Send tap while refresh is held"
         shot.lifetime = .keepAlways

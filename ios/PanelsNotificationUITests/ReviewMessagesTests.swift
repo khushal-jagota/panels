@@ -178,6 +178,7 @@ final class ReviewMessagesTests: XCTestCase {
         let writes = try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
         let sends = writes.filter { $0["sender_message_id"] != nil }
         XCTAssertEqual(sends.count, 2)
+        XCTAssertEqual(sends.compactMap { $0["owner_finished_sequences"] as? [Int] }, [[2], [2]])
         XCTAssertEqual((sends.last?["content"] as? [[String: Any]])?.first?["text"] as? String, "Reply kept after refusal corrected")
     }
 

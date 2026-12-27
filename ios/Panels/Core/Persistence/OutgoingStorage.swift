@@ -67,7 +67,7 @@ import SwiftData
         askID = work.askAnswer?.request.id
         answersPage = work.message?.answersPage?.key
         finishedSequence = work.finishedSequence
-        ownerReadThroughSequence = through ?? (work.finishedSequence == nil ? nil : 0)
+        ownerReadThroughSequence = through
         kind = work.kind.rawValue
         state = work.state.rawValue
         note = work.note
@@ -749,12 +749,6 @@ final class OutgoingStore {
             guard let row = try metadata(server, id) else { throw StoreError.missingWork }
             if restoreRejectedMessageDraft, let work = try work(server: server, id: id) {
                 try restoreMessageDraft(work, server: server, restoredAt: row.completed ?? now)
-            }
-            if state == .sent, row.kind == "message", !deliveryUncertain, let sequence = row.finishedSequence,
-               let conversation = row.conversationID, row.state != "sent" {
-                // Save the read in the same transaction as acceptance so a restart cannot lose it.
-                try insert(PendingWork(id: UUID().uuidString, created: now, kind: .markRead,
-                    readConversationID: conversation, readThroughSequence: 0, finishedSequence: sequence), server: server)
             }
             if state == .sent, row.kind == "markRead", row.finishedSequence == nil, let readID = row.conversationID {
                 let through = row.ownerReadThroughSequence ?? 0

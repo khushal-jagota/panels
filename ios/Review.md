@@ -14,7 +14,7 @@ The server sends `GET /api/review/queue` to every client. `ResourceOwner` saves 
 
 A card that ends elsewhere stays in place with its controls off. A notice says why. Close removes that card, and Next card leaves the last one. A new proposal appears below the previous one. When the User leaves the old version, the new version can take its note and files. Other unsent words and files from an ended card go to the message box of that person.
 
-An action here finishes only its own card. The other cards stay in order. The last action opens the next page or the summary. Backlog, Delete and Archive remove the whole page.
+An action here finishes only its own card. The other cards stay in order. In Review new, finishing the last new card opens the next page or the summary. Earlier skipped cards stay in Review skipped. Backlog, Delete and Archive remove the whole page.
 
 These also hold a card that the queue no longer has:
 
@@ -240,7 +240,7 @@ the audio and offers Retry. Explicit discard removes it.
 
 The cards of a conversation share the read of `GET /api/conversation/conversations/{id}/unread-messages`. Each card selects its own sequence. Its reply, photos and retry stay with that sequence through Skip and relaunch. The text stays on screen if another device reads it. Without a saved message the phone can still mark that one sequence read offline.
 
-Mark read saves `finished_sequences` with `through_sequence` zero. These records stay separate from chat read points. A reply to the oldest message can include its read point. A reply to a newer message carries no read point. When the server accepts that reply, the same local transaction saves the individual read for delivery. A refusal leaves the message unread.
+Mark read saves `finished_sequences` with `through_sequence` zero. These records stay separate from chat read points. Each reply names its message in `owner_finished_sequences`. If an older message waits, `owner_read_through_sequence` is zero. The home finishes the exact message when it accepts the reply, even if the User left the page. A refusal leaves the message unread.
 
 A lost connection or response resends the reply with the same
 identity, and the server drops the repeat. A refused reply returns to its card with

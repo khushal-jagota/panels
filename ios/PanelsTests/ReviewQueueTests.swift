@@ -179,6 +179,22 @@ final class ReviewQueueTests: XCTestCase {
 
     /// Risk: server-marked skips, unsent skips, summary counts, and the two passes disagree.
     func testSkipSummaryStatesAndPasses() {
+        var mixed = ReviewQueue()
+        var prior = ticketMessage
+        prior.serverSkipped = true
+        let pages = [prior, proposal, chiefMessage]
+        mixed.startPass(.new, in: pages)
+        reconcile(&mixed, pages)
+        XCTAssertEqual(mixed.page, [prior, proposal])
+        mixed.resolve(proposal)
+        mixed.finishExit(proposal)
+        reconcile(&mixed, pages)
+        XCTAssertEqual(mixed.page, [chiefMessage], "The last new card is done")
+        mixed.startPass(.skipped, in: [prior, chiefMessage])
+        reconcile(&mixed, [prior, chiefMessage])
+        XCTAssertEqual(mixed.page, [prior])
+
+
         var queue = ReviewQueue()
         let all = [proposal, ticketMessage, chiefMessage]
         queue.startPass(.new, in: all); reconcile(&queue, all)

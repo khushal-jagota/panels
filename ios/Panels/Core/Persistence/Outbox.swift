@@ -759,6 +759,8 @@ import os
                     answersPage: message.answersPage)
             }
             try await store.writeOutgoing(server: server) { [refusedSequence] in try $0.beginAttempt(server: server, id: work.id, refusedSequence: refusedSequence) }
+            // The home finishes this one message at acceptance, even after Review closes.
+            message.ownerFinishedSequences = work.finishedSequence.map { [$0] }
             message.notificationName = work.notificationName
             let result = try await api.sendConversation(owner, message: message)
             // A refused first message leaves no conversation behind, so later messages keep
