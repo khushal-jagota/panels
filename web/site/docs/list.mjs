@@ -30,7 +30,7 @@ export const GROUPS = [
         "Regular Staff and Manus", "Regular Staff and Lindy", "Regular Staff and Grok Bot", "Regular Staff and Paperclip",
       ],
       "Regular Staff and coding apps": [
-        "Regular Staff and Claude desktop", "Regular Staff and ChatGPT with Codex", "Regular Staff and Conductor", "Regular Staff and T3 Code",
+        "Regular Staff and Claude desktop", "Regular Staff and ChatGPT with Codex", "Regular Staff and Conductor", "Regular Staff and Capy", "Regular Staff and T3 Code",
         "Regular Staff and Orca", "Regular Staff and Herdr", "Regular Staff and Warp", "Regular Staff and Paradev",
       ],
     },
@@ -124,6 +124,7 @@ export const SEARCH_TITLES = {
   "Regular Staff and Paperclip": "Paperclip alternative: Regular Staff vs Paperclip",
   "Regular Staff and Claude desktop": "Claude desktop alternative: Regular Staff vs Claude desktop",
   "Regular Staff and ChatGPT with Codex": "Codex app alternative: Regular Staff vs ChatGPT with Codex",
+  "Regular Staff and Capy": "Capy alternative: Regular Staff vs Capy",
   "Regular Staff and Conductor": "Conductor alternative: Regular Staff vs Conductor",
   "Regular Staff and T3 Code": "T3 Code alternative: Regular Staff vs T3 Code",
   "Regular Staff and Orca": "Orca alternative: Regular Staff vs Orca",

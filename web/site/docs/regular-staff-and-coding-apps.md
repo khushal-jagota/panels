@@ -56,6 +56,7 @@ Start on your Mac. Add a server in the cloud, and the app sets it up for you. [[
 | [[Regular Staff and Claude desktop\|Claude desktop]] | You want to work with Claude yourself, in chat and in code. |
 | [[Regular Staff and ChatGPT with Codex\|ChatGPT with Codex]] | You want to steer Codex yourself, next to your other chats. |
 | [[Regular Staff and Conductor\|Conductor]] | You want to read each change yourself, line by line. |
+| [[Regular Staff and Capy\|Capy]] | Your engineering team wants to share its agents. |
 | [[Regular Staff and T3 Code\|T3 Code]] | You like to steer each agent yourself. |
 | [[Regular Staff and Orca\|Orca]] | You want to edit the code yourself, beside the agent. |
 | [[Regular Staff and Herdr\|Herdr]] | You live in the terminal. |
