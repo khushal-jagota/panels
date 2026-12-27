@@ -143,7 +143,7 @@
     <ConnectionRequest {body} settled={words.settled} />
     {@render outcome()}
   {:else if inReview}
-    <section class="review-ask" data-review-ask="permission">
+    <section class="review-ask page-card-inset" data-review-ask="permission">
       <h2>Permission</h2>
       <p class="lead">{words.title}</p>
       {#if words.line}<p class="line">{words.line}</p>{/if}
@@ -168,10 +168,12 @@
   .decline :global(.cv-ask-label) { color:var(--cv-failure-ink); }
   [data-connection-ask] :global(.cv-ask-body) { padding-bottom:20px; }
   /* The card that ReviewAskCard.svelte draws for the ask of an agent program. */
-  .review-ask { padding:var(--page-card-pad); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); background:var(--page-card-fill); box-shadow:var(--page-card-lift); }
+  .review-ask { border-radius:var(--page-card-radius); background:var(--page-card-fill); box-shadow:var(--page-card-lift); }
   .review-ask h2 { margin:0; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   .lead { margin:var(--space-2) 0 0; color:var(--tone-primary); font-size:var(--type-body); line-height:var(--leading-body); overflow-wrap:anywhere; }
   .line { margin:var(--space-1) 0 0; color:var(--tone-secondary); font-size:var(--type-small); }
   .request { margin-top:var(--space-3); }
+  /* Open, it has a box, and the box keeps to the edge of the card. Closed, its icon does. */
+  .request :global(.card-row.open) { margin-inline:0; }
   .actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-5); }
 </style>

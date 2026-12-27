@@ -139,7 +139,7 @@
 {/if}
 <div bind:this={root} hidden={pending} data-review-card data-review-item-type="message" data-artifact-origin={partId} data-conversation-id={conversationId} data-message-identity={partId} data-review-leaving={leaving} data-review-loaded={loaded}>
     {#if loaded}
-      <div class="review-message-card" class:review-message-card--reply-only={replyOnly}>
+      <div class="review-message-card" class:page-card-inset={!replyOnly} class:review-message-card--reply-only={replyOnly}>
         {#if !replyOnly}{#if late}<h2 data-review-new-message>New message</h2>{/if}
           {#if message}<div class="review-message-run" data-review-message-sequence={sequence}><MessagePieces content={messageContentOf(message)} {conversationId} pages={{ sequence, places: message.pages ?? [], answered: place => message?.answered_pages?.includes(place) ?? false }}/></div>{/if}
         {/if}
@@ -161,12 +161,14 @@
   .review-card-utilities{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--space-2);min-width:0}
   .review-card-utilities :global(.review-ticket-decision-line){flex-wrap:wrap;justify-content:flex-end}
   .review-read-row:has(:global(.review-card-main)) .review-card-utilities{margin-right:calc(var(--space-4) - var(--space-2))}
-  .review-message-card{padding:var(--space-5);background:var(--surface-2);box-shadow:var(--page-card-lift);border-radius:var(--radius-lg)}
-  .review-message-card--reply-only{padding:0;background:none;box-shadow:none;border-radius:0}
+  .review-message-card{background:var(--surface-2);box-shadow:var(--page-card-lift);border-radius:var(--radius-lg)}
+  .review-message-card--reply-only{background:none;box-shadow:none;border-radius:0}
   .review-message-card--reply-only :global(.review-reply){margin-top:0}
   h2{margin:0 0 var(--space-2);color:var(--tone-secondary);font-size:var(--type-small);font-weight:var(--weight-small);line-height:18px;letter-spacing:0}
   .review-message-run{font-family:var(--font-ui);font-size:var(--type-md);line-height:1.68}
   .review-message-run :global(.message-parts){gap:var(--space-2)}
   .review-read-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-2);margin-top:var(--space-3)}
+  /* These buttons show no box, so their words end at the edge. */
+  .page-card-inset > .review-read-row:last-child{margin-right:calc(-1 * var(--button-pad-x));margin-bottom:calc(-1 * var(--button-pad-x))}
   .review-read-row :global(.review-card-main.button){height:auto;min-height:37px;line-height:1.6}
 </style>
