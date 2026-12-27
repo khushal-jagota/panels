@@ -27,6 +27,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [The setup of a new home](home-setup.md): how a home knows that it is new, and the step "Choose your agents".
 - [Design](design.md): visual principles and the shared page kit.
 - [Live screens](live-updates.md): why an open screen moves after a write.
+- [Your month, wrapped](wrapped.md): the page that looks back at a month, and how it stays true.
 - [Self-improving staff](memory.md): the memory that learns how the owner judges work.
 - [Usage](usage.md): allowance, spend and backend setup.
 - [Notifications](notifications.md): which events can reach a phone.

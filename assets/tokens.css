@@ -16,6 +16,24 @@
   src: url("/assets/fonts/InterVariable-Italic.woff2") format("woff2");
 }
 
+/* The two faces of Your month, wrapped, self-hosted (OFL; see THIRD_PARTY_NOTICES.md). A browser
+   loads them only when a page of a month opens. */
+@font-face {
+  font-family: "WrappedSerif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/AbrilFatface-Regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "WrappedSans";
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("/assets/fonts/Figtree-Variable.ttf") format("truetype");
+}
+
 /* JetBrains Mono, self-hosted (OFL; see THIRD_PARTY_NOTICES.md): the conversation's one code
  * face, so code reads the same on a Mac and on Linux (where ui-monospace falls to DejaVu). */
 @font-face {
