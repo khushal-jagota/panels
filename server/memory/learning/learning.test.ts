@@ -49,7 +49,7 @@ let close: () => Promise<void> = async () => {};
 afterEach(() => close());
 /** The learning with its real queue and records. The pages are a map, and each test plays the models. */
 /** The answer of the second reader, to both of its questions, for a page that can stand. */
-const WISH = { said: 'wish', page_says: 'rule', wider: false };
+const WISH = { said: 'wish', page_says: 'rule' };
 const STANDS = {
   part: WISH,
   later_work: 'It writes calm alerts.',
@@ -622,7 +622,6 @@ test('a lesson changes only with words of the User, and any other change goes ba
     [says({ said: 'question' }), 'meaning'],
     [says({ said: 'once' }), 'meaning'],
     [says({ said: 'guess' }), 'meaning'],
-    [says({ wider: true }), 'meaning'],
     [says({ user: 'Shout always.' }), 'meaning'],
     [says({ user: '' }), 'meaning'],
     [{ ...STANDS, later_work: ' ' }, 'meaning'],

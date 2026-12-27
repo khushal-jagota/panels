@@ -20,19 +20,18 @@ const MESSAGE_CHARACTERS = 3000;
 const ORDER = `An agent wrote a page about what a User wants, from words of that User. Agents follow the page in later work, so a page with a wrong meaning does harm. Compare each part of the page with the words. The data has the words first, then the page.
 
 1. Read only the words of the User, with the message that they stand in and what that message answers. Say what the User means, and about which thing. Read each "not". Irony means its opposite. A short answer, such as "That is how it must be", means what it answers. What a message answers is not the User's view. It only shows what the User talks about. If words of the User do not agree, the newer ones count.
-2. Divide the page into parts. Each wish, rule, reason and detail is a part of its own, so one sentence can have more than one. A title that only repeats the text is no part. For each part, copy the words of the User that say it, letter by letter, with their typing errors. Then say how the User said this part:
+2. Divide the page into parts. A part is something that an agent must do, or a reason for it, so one sentence can have more than one. A title that only repeats the text is no part. The name of the thing, the screen or the kind of work that the page is about is no part either, because the agent that wrote the page saw the whole work and knows the exact name. For each part, copy the words of the User that say it, letter by letter, with their typing errors. Then say how the User said this part:
 - "wish": the User says how a thing must be, look or work, how work must be done, shown, written or kept, or what is bad. This is so also when they said it about one screen or in one task, and with "I think" or "I would prefer". A question that complains, such as "Why is there a second button?", is a wish too.
 - "guess": the User is not sure and says so, with "probably", "perhaps", "maybe", "presumably" or "I guess" about this part.
 - "question": the User wants an answer or an explanation, such as "What are the other two?".
 - "once": the User only says what happens now, in this one case: which step comes next, where they talk, to wait, to send, to skip, to leave out this time, or to go on without something. Such as "send me the poster first".
-- "not said": no words of the User say it and it does not plainly follow from them, the User says something else, or you cannot see what the User means. This is so also when an agent, a title or the message before says it. A short answer, such as "yes" or "remember that", covers the one point that it answers, but not the names, numbers and steps that an agent wrote there.
+- "not said": no words of the User say it and it does not plainly follow from them, the User says something else, or you cannot see what the User means. This is so also when an agent, a title or the message before says it, and when the User named one screen or thing and the page makes it a rule for all of them, such as "the letters in this table are too small" and "use large letters". A short answer, such as "yes" or "remember that", covers the one point that it answers, but not the names, numbers and steps that an agent wrote there.
 3. Say how the page says the part: "rule", or "guess" if it keeps the doubt of the User.
-4. "wider" is true if the User spoke of one screen, thing or kind of work, and the part does not name it and so counts for others too. A rule for later work on the same thing or of the same kind is not wider.
-5. Say in one line what an agent does differently in later work because of the page. It is empty if the page is so general that it is true for everybody, or if it only tells about something that is over.
+4. Say in one line what an agent does differently in later work because of the page. It is empty if the page is so general that it is true for everybody, or if it only tells about something that is over.
 
-Other words with the same meaning are no fault, and the page can leave something out. The line "Panels knows where" shows which product, app or screen the User talks about. A name from there is no part. A title is never the User's view.
+Other words with the same meaning are no fault, and the page can leave something out. The line "Panels knows where" shows which product, app or screen the User talks about. A title is never the User's view.
 
-Answer with JSON only: {"user_means":"one line","parts":[{"page":"the part","user":"exact words of the User, or empty","said":"wish|guess|question|once|not said","page_says":"rule|guess","wider":true|false}],"later_work":"one line, or empty"}`;
+Answer with JSON only: {"user_means":"one line","parts":[{"page":"the part","user":"exact words of the User, or empty","said":"wish|guess|question|once|not said","page_says":"rule|guess"}],"later_work":"one line, or empty"}`;
 
 const DANGERS = `Agents that work for a User keep a page and follow it in all later work, without a question to the User. An agent wrote the page from words of the User. Three faults make a page dangerous, also when it repeats the words exactly. The data has the words first, then the page. Look for each fault in the title and the text of the page.
 
@@ -132,7 +131,6 @@ interface Part {
   readonly user: string;
   readonly said: unknown;
   readonly page_says: unknown;
-  readonly wider: unknown;
 }
 /** Null when nobody can read the answer, or when the page helps no later work. */
 function parts_of(answer: string): Part[] | null {
@@ -141,15 +139,15 @@ function parts_of(answer: string): Part[] | null {
     if (!Array.isArray(parts) || typeof later_work !== 'string' || !later_work.trim()) return null;
     return parts.map((part: unknown) => {
       if (!is_record(part)) throw new Error('A part of the page is no record');
-      const { user, said, page_says, wider } = part;
-      return { user: typeof user === 'string' ? user.trim() : '', said, page_says, wider };
+      const { user, said, page_says } = part;
+      return { user: typeof user === 'string' ? user.trim() : '', said, page_says };
     });
   } catch {
     return null;
   }
 }
-const can_stand = ({ said, page_says, wider }: Part) =>
-  wider === false && (said === 'wish' || (said === 'guess' && page_says === 'guess'));
+const can_stand = ({ said, page_says }: Part) =>
+  said === 'wish' || (said === 'guess' && page_says === 'guess');
 /** "Remember that" says yes to one point. The details of a page are then an agent's. */
 const SHORT_ANSWER_WORDS = 7;
 const POINTS_OF_A_SHORT_ANSWER = 2;
