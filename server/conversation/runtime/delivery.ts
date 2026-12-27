@@ -25,6 +25,7 @@ import {
   BackendSpawnFailed,
   DeliveryCancelled,
   MachineProcessReplaced,
+  MachineTakesNoManagers,
   NeedsRebind,
   PromptAttachmentUnsupported,
   PromptWriteRefused,
@@ -417,7 +418,12 @@ export async function deliver_prompt(
   try {
     child = await prepare_child();
   } catch (error) {
-    if (state.interrupted_session || hold_on_load_failure(error)) throw error;
+    if (
+      state.interrupted_session ||
+      error instanceof MachineTakesNoManagers ||
+      hold_on_load_failure(error)
+    )
+      throw error;
     if (!(error instanceof BackendSpawnFailed || error instanceof SessionLoadFailed)) throw error;
     if (recovery_turn_number === undefined) return refusal_or_throw(state, error);
     // A definite failure to prepare the child still settles eligible recovery attempts.
@@ -652,7 +658,12 @@ export async function deliver_prompt(
       return await write(child);
     } catch (next) {
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
-      if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
+      if (
+        next instanceof PromptWriteFailed ||
+        next instanceof MachineTakesNoManagers ||
+        hold_on_load_failure(next)
+      )
+        throw next;
       // A refused ensure_child built no replacement, or already quarantined and discarded it. The
       // exception is a remote child whose start failed: it stays assigned in state.child.
       if (
@@ -1041,6 +1052,9 @@ async function deliver_and_record(
         state.child_is_quarantined = true;
         return return_to_queue(host, state, reservation, batch, []);
       });
+    // The update began after the send looked at the machine.
+    if (error instanceof MachineTakesNoManagers)
+      return state.lock.run(() => return_to_queue(host, state, reservation, batch, []));
     const attempted = reservation.prompt_write_attempted ? reservation.messages : batch;
     // Python records ordinary post-write errors as possible emission, while
     // business cancellation keeps its existing path.

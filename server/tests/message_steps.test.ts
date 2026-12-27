@@ -17,10 +17,11 @@ import {
 } from './message_machine.ts';
 import { crashed_copy, create, fixture_path, now, read } from './ticket_fixture.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
-import { PromptDeliveryRefused } from '../conversation/contracts.ts';
+import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { machine_lease_request, seed_machine_lease } from '../machines/fixture.ts';
+import { conversation_machine_waiting_reason } from '../machines/conversation_machine.ts';
 import type { WorkMoveSource } from '../work_moves/contracts.ts';
 import { resume_moves_with_messages, run_operation } from '../work_moves/operations.ts';
 import { move_work, type WorkMoveServices } from '../work_moves/service.ts';
@@ -1504,3 +1505,77 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
         expect(continued, row).toBe(!restart && stop === 'none');
       });
 }, 60_000);
+
+/** The conversation belongs to a Manager from the next start of the home. */
+function give_to_manager(b: Bench): void {
+  b.database.write((tx) => {
+    tx.run(
+      "INSERT INTO managers(id,project_id,title,manager_backend,manager_model,manager_reasoning_effort,settled,sidebar_position,created_at,updated_at) VALUES('m_one','project_vylo','One','codex','sample-primary','high',0,0,1,1)",
+    );
+    tx.run("UPDATE agents SET agent_key='manager_m_one' WHERE conversation_id='core'");
+    tx.run('UPDATE conversations SET identity_environment_variables=? WHERE conversation_id=?', [
+      JSON.stringify([
+        ['PLAN_ACTOR', 'manager'],
+        ['PLAN_MANAGER_ID', 'm_one'],
+      ]),
+      'core',
+    ]);
+  });
+}
+// Risk: a machine is connected but takes no Manager yet, and a message is refused for good. The
+// other cases use The Boss, whose commands wait in the mailbox.
+test('messages to a Manager wait in order while its machine finishes an update', async () => {
+  await bench(async (b) => {
+    give_to_manager(b);
+    b.machine.finishes_update = true;
+    b.machine.replace();
+    await b.restart('stop');
+    const send = (id: string, mode: 'queue' | 'send_now' | 'steer', owner = false) =>
+      b.home.core.send('core', text_message_content(id), {
+        sender_label: owner ? 'You' : 'Regular Staff',
+        sender_message_id: id,
+        mode,
+        ...(owner ? { sender: OWNER } : {}),
+      });
+    const fates: unknown[] = [];
+    fates.push(await b.home.notice('notice', 'notice'));
+    fates.push(await send('wake', 'queue'));
+    fates.push(await send('user now', 'send_now', true));
+    fates.push(await send('user steer', 'steer', true));
+    const all = ['notice', 'wake', 'user now', 'user steer'];
+    expect([b.home.chat(), await b.home.waiting()]).toEqual([[], all]);
+    for (const fate of fates) expect(fate).toBeInstanceOf(PromptDeliveryQueued);
+    expect(
+      b.database.read((sql) => conversation_machine_waiting_reason(sql, 'core', Date.now())),
+    ).toMatch(/^Waiting for /);
+    // A new home and one more report from the machine change nothing.
+    await b.restart('crash');
+    await b.home.lease();
+    await quiet();
+    expect([b.home.chat(), await b.home.waiting()]).toEqual([[], all]);
+
+    b.machine.finishes_update = false;
+    await b.home.lease();
+    await b.settle();
+    expect(b.machine.received.join('\n').match(/notice|wake|user now|user steer/g)).toEqual(all);
+    expect(b.home.chat().filter((row) => !row.startsWith('turn'))).toEqual(
+      all.map((id) => `${id} delivered`),
+    );
+  });
+});
+test('a message waits when the update starts between the check and the start of the agent', async () => {
+  await bench(async (b) => {
+    give_to_manager(b);
+    b.machine.finishes_update = true;
+    b.machine.replace();
+    await b.restart('stop');
+    vi.spyOn(b.home.core, 'execution_refusal').mockReturnValueOnce(null);
+    await b.home.notice('one', 'one');
+    await b.home.notice('two', 'two');
+    expect([b.home.chat(), await b.home.waiting()]).toEqual([[], ['one', 'two']]);
+    b.machine.finishes_update = false;
+    await b.home.lease();
+    await b.settle();
+    expect(b.machine.received.join('\n').match(/one|two/g)).toEqual(['one', 'two']);
+  });
+});
