@@ -81,7 +81,12 @@ function learning_with(
 
   let went_back_to: number | null = null;
   const page = (slug: string) => pages.get(slug);
+  let enabled = true;
+  const missing_links: string[] = [];
   const memory = {
+    get enabled() {
+      return enabled;
+    },
     get ready() {
       return { only_my_taste: false, time_zone: 'UTC', on_since: START - DAY };
     },
@@ -198,7 +203,7 @@ function learning_with(
       return { text, input_tokens: 1, output_tokens: 1 };
     },
 
-    check_links: async () => [],
+    check_links: async () => missing_links,
   } as unknown as MemoryService;
   const make = () =>
     new Learning({
@@ -217,6 +222,10 @@ function learning_with(
   learning.start();
   return {
     database,
+    missing_links,
+    set_enabled: (choice: boolean) => {
+      enabled = choice;
+    },
     pages,
     deleted,
     originals,
@@ -736,6 +745,40 @@ test('a filing retries only unfinished points and checks every quotation', async
   expect(held.pages.get(slug)).toContain('New summary.');
   await close();
 
+  const target = 'taste/flowers';
+  const note_slug = 'sources/notes/garden';
+  const source = lesson('Blue flowers.', remark(note_slug, 'Keep blue.'));
+  const linked = source + '- Referenced in [[taste/colors]]\n';
+  const results: boolean[] = [];
+  const repair = learning_with(async ({ text, use }) => {
+    if (!use) return { things: [point('Keep blue.')] };
+    if (!text.startsWith('Links are missing')) return 'DONE';
+    const command = async (name: string, slug: string, content?: string) => {
+      const result = await use(name, { slug, content, expected_revision: 'r' });
+      results.push(result.is_error);
+    };
+    await command('get_page', target);
+    await command('put_page', note_slug, linked);
+    await command('delete_page', target);
+    await command('put_page', target, linked.replace('Keep blue.', 'Keep red.'));
+    await command('put_page', target, linked.replace('taste/colors', 'taste/sizes'));
+    await command('put_page', target, linked);
+    return 'DONE';
+  });
+  repair.pages.set(target, source);
+  repair.pages.set(note_slug, 'Garden');
+  repair.missing_links.push(target + ' <- taste/colors', note_slug + ' <- taste/colors');
+  add_invented_ticket(repair.database, ticket({ talk: [{ by: 'user', text: 'Keep blue.' }] }));
+  await repair.work_after();
+  expect(repair.asked.find((one) => one.text.startsWith('Links are missing'))?.commands).toEqual([
+    'get_page',
+    'put_page',
+  ]);
+  expect(results).toEqual([false, true, true, true, true, false]);
+  expect(repair.pages.get(note_slug)).toBe('Garden');
+  expect(repair.pages.get(target)).toBe(linked);
+  await close();
+
   const product = learning_with(async ({ use, text }) => {
     if (!use)
       return {
@@ -1062,6 +1105,51 @@ test('private readings finish before authorship and hold only the unfinished ite
   expect(calls).toBe(5);
   expect(malformed.state(held)).toMatchObject({ state: 'set_aside' });
   expect(malformed.not_used()).toMatchObject([{ text: expect.stringContaining(held), said: [] }]);
+  const saved_view = malformed.learning.view();
+  expect(saved_view.set_aside).toBeGreaterThan(0);
+  malformed.set_enabled(false);
+  expect(malformed.not_used()).toEqual([]);
+  expect(malformed.learning.view()).toEqual({ waiting: 0, set_aside: 0, first_removal: null });
+  malformed.set_enabled(true);
+  expect(malformed.learning.view()).toEqual(saved_view);
+  await close();
+
+  const pause = Promise.withResolvers<void>();
+  const release_one = Promise.withResolvers<void>();
+  let active = 0,
+    peak = 0;
+  const parallel = learning_with(async ({ text }) => {
+    peak = Math.max(peak, ++active);
+    if (text.includes('Garden one')) await release_one.promise;
+    else if (!text.includes('Garden four')) await pause.promise;
+    active--;
+    return READING;
+  });
+  const ids = ['zero', 'one', 'two', 'three', 'four'].map((name, index) =>
+    add_invented_ticket(
+      parallel.database,
+      ticket({
+        title: 'Garden ' + name,
+        done_at: START - 3600 + index,
+        talk: [{ by: 'user', text: 'Garden ' + name }],
+      }),
+    ),
+  );
+  try {
+    await parallel.work_after();
+    expect(active).toBe(4);
+    expect(parallel.state(ids[4]!)).toMatchObject({ state: 'read' });
+    release_one.resolve();
+    await parallel.work_after();
+    expect(parallel.state(ids[0]!)).toMatchObject({ state: 'read' });
+    expect(parallel.state(ids[4]!)).toMatchObject({ state: 'done' });
+    expect(peak).toBeLessThanOrEqual(4);
+  } finally {
+    pause.resolve();
+    release_one.resolve();
+  }
+  await parallel.work_after();
+  expect(parallel.state(ids[0]!)).toMatchObject({ state: 'done' });
 });
 
 test('each text stays in its own part of a note', async () => {

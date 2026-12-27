@@ -72,7 +72,7 @@ function agents(
       question_folder,
       tools: {
         commands: async () =>
-          ['search', 'new_command'].map((name) => ({
+          ['search', 'new_command', 'put_page'].map((name) => ({
             name,
             description: 'Finds',
             input_schema: {},
@@ -196,7 +196,13 @@ test('an agent that works in the memory has only the commands and the skills', a
     expect((await memory.options()).map(({ backend_key }) => backend_key)).toEqual(['first']);
     const running = memory.run(
       { small: null, middle: { backend_key: key('first'), model_id: null } },
-      { size: 'middle', text: 'File it.', uses_memory: true, signal: AbortSignal.timeout(5000) },
+      {
+        size: 'middle',
+        text: 'File it.',
+        uses_memory: true,
+        commands: ['search'],
+        signal: AbortSignal.timeout(5000),
+      },
     );
     await started.promise;
     const workers = Array.from({ length: 8 }, (_, id) => ({
@@ -243,7 +249,7 @@ test('an agent that works in the memory has only the commands and the skills', a
     for (const path of ['../secret', 'skills/../../secret', join(folder, 'secret')])
       expect(await call('read_skill', { path })).toMatchObject({ isError: true });
     expect(await call('list_commands', {})).toEqual(ok('search: Finds'));
-    for (const name of ['new_command', 'submit_job'])
+    for (const name of ['new_command', 'submit_job', 'put_page'])
       expect(await call('use_command', { name })).toMatchObject({ isError: true });
     expect(await call('list_commands', {}, 'false')).toBe(403);
 

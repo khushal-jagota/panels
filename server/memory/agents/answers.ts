@@ -32,9 +32,16 @@ export class MemoryAnswers {
   readonly #ask: (question: Omit<AgentQuestion, 'folder'>) => Promise<AgentAnswer>;
   readonly #tools: MemoryTools;
   readonly #sessions = new Map<string, MemoryTools>();
-  session(use: MemoryTools['use']) {
+  session(use: MemoryTools['use'], allowed?: readonly string[]) {
     const pass = randomUUID();
-    this.#sessions.set(pass, { ...this.#tools, use });
+    this.#sessions.set(pass, {
+      ...this.#tools,
+      use,
+      commands: async () => {
+        const all = await this.#tools.commands();
+        return allowed ? all.filter(({ name }) => allowed.includes(name)) : all;
+      },
+    });
     return { pass, close: () => this.#sessions.delete(pass) };
   }
   readonly #stopping = new AbortController();
