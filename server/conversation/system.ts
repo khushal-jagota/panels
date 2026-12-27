@@ -787,6 +787,12 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   agent_program_runs(conversation_id: string): Promise<boolean> {
     return queries.agent_program_runs(this, conversation_id);
   }
+  running_conversations(): string[] {
+    return queries.running_conversations(this);
+  }
+  conversations_with_a_program(): string[] {
+    return queries.conversations_with_a_program(this);
+  }
   any_turn_runs(): boolean {
     return queries.any_turn_runs(this);
   }

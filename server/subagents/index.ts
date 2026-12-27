@@ -10,7 +10,11 @@ import {
   SUBAGENT_ID_ENV,
   subagent_key,
   subagent_name,
+  subagent_of,
+  subagent_of_key,
+  asking_conversations,
   subagents,
+  subagents_in,
 } from '../agent_identity/subagents.ts';
 import type { Subagent } from '../agent_identity/subagents.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
@@ -39,6 +43,7 @@ import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { read_dangerous_mode } from '../dangerous_mode/data.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
+import { conversations_with_queues } from '../message_delivery/data/messages.ts';
 import { sender_conversation_link_key } from '../message_delivery/service.ts';
 import {
   conversation_link_lock,
@@ -57,6 +62,7 @@ export const MAXIMUM_WORKING = 3;
 const MAXIMUM_TITLE_CHARACTERS = 80;
 /** The home changes often, and most changes are not about a sub-agent. */
 const LOOK_AGAIN_MS = 500;
+const LISTED = 10;
 const DECIDE_YOURSELF =
   'Nobody answers a question here. Decide yourself, and name your choice in your report.';
 
@@ -79,13 +85,16 @@ export interface SubagentsRuntime {
   readonly core: SqliteProcessConversationSystem;
   readonly cards: Pick<
     ConnectionOperations['cards'],
-    'record' | 'create' | 'correct' | 'cancel_those_of' | 'subagent_asks'
+    'record' | 'create' | 'correct' | 'cancel_those_of_subagents' | 'subagent_asks'
   >;
 }
 interface Asker {
   readonly principal: Principal;
   readonly conversation_id: string;
 }
+/** As the cards name it. */
+const requester_id = ({ asking_conversation_id, subagent_id }: Subagent): string =>
+  subagent_of_key(subagent_key(asking_conversation_id, subagent_id)).id;
 const refused = (message: string) => new PlannerError('validation', message);
 
 export class Subagents {
@@ -206,18 +215,33 @@ export class Subagents {
   list(ctx: RequestContext): {
     machine_id: string | null;
     subagents: { subagent_id: string; name: string; works: boolean }[];
+    older_left_out: number;
   } {
     const { conversation_id } = this.asker(ctx);
     return this.runtime.database.read((sql) => ({
       machine_id: conversation_machine_id(sql, conversation_id),
-      subagents: subagents(sql, conversation_id).map((subagent) => ({
-        subagent_id: subagent.subagent_id,
-        name: subagent_name(sql, subagent),
-        works: data.works(sql, subagent),
-      })),
+      ...this.newest(sql, conversation_id),
     }));
   }
 
+  /** Those that work and the last ones that started. */
+  private newest(sql: ReadSql, conversation_id: string) {
+    const all = subagents(sql, conversation_id);
+    const working = new Set(
+      data.working(sql, conversation_id).map(({ subagent_id }) => subagent_id),
+    );
+    const shown = all.filter(
+      ({ subagent_id }, at) => working.has(subagent_id) || at >= all.length - LISTED,
+    );
+    return {
+      subagents: shown.map((subagent) => ({
+        subagent_id: subagent.subagent_id,
+        name: subagent_name(sql, subagent),
+        works: working.has(subagent.subagent_id),
+      })),
+      older_left_out: all.length - shown.length,
+    };
+  }
   private asker({ principal, conversationId }: RequestContext): Asker {
     if (!['ticket', 'manager', 'chief'].includes(principal.kind) || conversationId === null)
       throw new PlannerError(
@@ -227,15 +251,14 @@ export class Subagents {
     return { principal, conversation_id: conversationId };
   }
   private own(asker: Asker, subagent_id: string): Subagent {
-    const own = this.runtime.database
-      .read((sql) => subagents(sql, asker.conversation_id))
-      .find((subagent) => subagent.subagent_id === subagent_id);
+    const own = this.runtime.database.read((sql) =>
+      subagent_of(sql, asker.conversation_id, subagent_id),
+    );
     if (!own) throw new PlannerError('not_found', `You have no sub-agent ${subagent_id}.`);
     return own;
   }
   private require_a_free_place(sql: ReadSql, { conversation_id }: Asker): void {
-    const working = subagents(sql, conversation_id).filter((one) => data.works(sql, one));
-    if (working.length >= MAXIMUM_WORKING)
+    if (data.working(sql, conversation_id).length >= MAXIMUM_WORKING)
       throw refused(
         `${MAXIMUM_WORKING} sub-agents work for you now, and that is the limit. Wait for a report, or stop one.`,
       );
@@ -342,6 +365,8 @@ export class Subagents {
   ): Promise<void> {
     if (!this.runtime.database.read((sql) => data.works(sql, subagent))) return;
     await this.tell(subagent, identity, words);
+    // After its row ends, no look comes back to its questions.
+    await this.cancel_its_questions(subagent);
     await this.finish(subagent, ending);
   }
   private async tell(subagent: Subagent, identity: string, words: string): Promise<void> {
@@ -382,26 +407,34 @@ export class Subagents {
     }
   }
   /** A late answer would start it again. */
-  private async cancel_its_cards({
-    conversation_id,
-    asking_conversation_id,
-  }: Subagent): Promise<void> {
-    const { database, cards } = this.runtime;
-    const principal = database.read((sql) => canonical_principal(sql, conversation_id));
-    if (principal) await cards.cancel_those_of(principal, asking_conversation_id);
+  private async cancel_its_cards(subagent: Subagent): Promise<void> {
+    await this.runtime.cards.cancel_those_of_subagents(
+      subagent.asking_conversation_id,
+      requester_id(subagent),
+    );
   }
   private async end_all(conversation_id: string, how: 'kill' | 'leave'): Promise<void> {
-    const working = this.runtime.database.read((sql) => subagents(sql, conversation_id));
+    const { core, database, cards } = this.runtime;
+    const all = database.read((sql) => subagents(sql, conversation_id));
+    if (!all.length) return;
     this.stops.set(conversation_id, (this.stops.get(conversation_id) ?? 0) + 1);
+    // One without a row, a program and a message has nothing to end.
+    const can_work = new Set([
+      ...core.conversations_with_a_program(),
+      ...database.read((sql) => [
+        ...data.working(sql, conversation_id).map((subagent) => subagent.conversation_id),
+        ...conversations_with_queues(sql),
+      ]),
+    ]);
+    const to_end = how === 'leave' ? all : all.filter((one) => can_work.has(one.conversation_id));
+    const failed = (id: string) => (error: unknown) => {
+      if (!core.shutting_down) console.error('a sub-agent did not stop', id, error);
+    };
     await this.track(
-      Promise.all(
-        working.map((subagent) =>
-          this.end(subagent, how).catch((error: unknown) => {
-            if (!this.runtime.core.shutting_down)
-              console.error('a sub-agent did not stop', subagent.subagent_id, error);
-          }),
-        ),
-      ),
+      Promise.all([
+        ...to_end.map((subagent) => this.end(subagent, how).catch(failed(subagent.subagent_id))),
+        cards.cancel_those_of_subagents(conversation_id).catch(failed(conversation_id)),
+      ]),
     );
   }
 
@@ -451,7 +484,7 @@ export class Subagents {
     // The report of one waits for its asker, so it does not hold up the others.
     await Promise.all(
       this.runtime.database
-        .read((sql) => subagents(sql))
+        .read((sql) => this.to_look_at(sql))
         .map((subagent) =>
           this.settle_one(subagent).catch((error: unknown) => {
             if (!this.runtime.core.shutting_down)
@@ -460,13 +493,23 @@ export class Subagents {
         ),
     );
   }
+  /** A home keeps the sub-agents of its Managers for months, so a look leaves out those at rest. */
+  private to_look_at(sql: ReadSql): Subagent[] {
+    const found = [
+      ...data.working(sql),
+      ...subagents_in(sql, this.runtime.core.running_conversations()),
+      ...asking_conversations(sql)
+        .filter((id) => data.state_of_asker(sql, canonical_principal(sql, id)) === 'gone')
+        .flatMap((id) => subagents(sql, id)),
+    ];
+    return [...new Map(found.map((subagent) => [subagent.subagent_id, subagent])).values()];
+  }
   private async settle_one(subagent: Subagent): Promise<void> {
     const { core, database } = this.runtime;
     const { asking_conversation_id, conversation_id } = subagent;
     const { asker, ...now } = database.read((sql) => ({
       asker: data.state_of_asker(sql, canonical_principal(sql, asking_conversation_id)),
       works: data.works(sql, subagent),
-      name: subagent_name(sql, subagent),
     }));
     let { works } = now;
     const is_ending = this.ending.has(subagent.subagent_id);
@@ -478,7 +521,10 @@ export class Subagents {
     const is_running = await core.is_running(conversation_id);
     // The answer to a card can come after the report, and then it works again.
     if (is_running && !works && !is_ending) {
-      await this.begin(subagent, now.name);
+      await this.begin(
+        subagent,
+        database.read((sql) => subagent_name(sql, subagent)),
+      );
       works = true;
     }
     if (is_running && !(await this.keeps_to_the_limits(subagent))) {
@@ -551,7 +597,7 @@ export class Subagents {
 
   private async settle_questions(subagent: Subagent): Promise<void> {
     const { core, database, cards } = this.runtime;
-    const { asking_conversation_id, conversation_id, subagent_id } = subagent;
+    const { asking_conversation_id, conversation_id } = subagent;
     const { open, asked, dangerous } = database.read((sql) => ({
       open: (
         published_attention(sql, [conversation_id]).get(conversation_id)?.open_questions ?? []
@@ -559,7 +605,7 @@ export class Subagents {
         sequence: question.sequence,
         ask: read_question(sql, conversation_id, question),
       })),
-      asked: cards.subagent_asks(sql, asking_conversation_id, subagent_id),
+      asked: cards.subagent_asks(sql, asking_conversation_id, requester_id(subagent)),
       dangerous: read_dangerous_mode(sql).enabled,
     }));
     for (const { body } of asked)
@@ -594,6 +640,15 @@ export class Subagents {
           );
       }
     }
+  }
+  private async cancel_its_questions(subagent: Subagent): Promise<void> {
+    const { database, cards } = this.runtime;
+    const asked = database.read((sql) =>
+      cards.subagent_asks(sql, subagent.asking_conversation_id, requester_id(subagent)),
+    );
+    for (const { body } of asked)
+      if (body.state === 'pending')
+        await cards.correct(body.card_id, () => ({ state: 'canceled' }));
   }
   private async ask_in_the_chat(
     { asking_conversation_id, conversation_id }: Subagent,

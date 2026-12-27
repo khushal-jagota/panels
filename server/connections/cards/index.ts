@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
-import type { Principal, RequestContext } from '../../core/contracts.ts';
+import type { RequestContext } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { RequestCardOperations } from '../../request_cards/service.ts';
 import type { RequestCardRuntime } from '../../request_cards/service.ts';
@@ -111,14 +111,14 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
   subagent_asks(
     sql: ReadSql,
     conversation_id: string,
-    subagent_id: string,
+    requester_id: string,
   ): WaitingCard<'subagent_ask'>[] {
     return sql
       .all<{ body: string }>(
         `SELECT body FROM connection_cards WHERE conversation_id=?
-          AND json_extract(body,'$.card.type')='subagent_ask'
-          AND json_extract(body,'$.subagent.subagent_id')=? ORDER BY created_at,card_id`,
-        [conversation_id, subagent_id],
+          AND requester_kind='subagent' AND requester_id=?
+          AND json_extract(body,'$.card.type')='subagent_ask' ORDER BY created_at,card_id`,
+        [conversation_id, requester_id],
       )
       .map(({ body }) => ({
         conversation_id,
@@ -139,11 +139,17 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
       return { value: null, payloads: [connection_cards.update(tx, body, this.runtime.now())] };
     });
   }
-  /** Ends every card of one agent that still waits. The agent hears nothing. */
-  async cancel_those_of({ kind, id }: Principal, conversation_id: string): Promise<void> {
+  /** Ends the cards of one sub-agent, or of all, that still wait. The sub-agents hear nothing. */
+  async cancel_those_of_subagents(
+    conversation_id: string,
+    one: string | null = null,
+  ): Promise<void> {
     const waiting = this.runtime.database
       .read((sql) => pending_cards(sql, conversation_id))
-      .filter(({ requester_kind, requester_id }) => requester_kind === kind && requester_id === id);
+      .filter(
+        ({ requester_kind, requester_id }) =>
+          requester_kind === 'subagent' && (one === null || requester_id === one),
+      );
     await Promise.all(
       waiting.map(({ card_id }) => this.correct(card_id, () => ({ state: 'canceled' }))),
     );

@@ -12,7 +12,7 @@ A Worker, a Manager or The Boss runs `panels subagent start` with a program, a t
 - **Its memory stays.** `panels subagent message` reaches it during its work. After a report the same command lets it go on. A program that takes no message during a turn gets it after the turn.
 - **A background task in the chat of the agent that asked.** So the web and the iPhone show it as they show every sub-agent, with its model before the title.
 
-An agent can have three at work at the same time.
+An agent can have three at work at the same time. `panels subagent list` shows those and the last ten that started, and it says how many older ones it leaves out.
 
 ## What it can do
 
@@ -32,6 +32,10 @@ It ends its work with a report. A failure or a loss in a restart also reaches th
 The answer to a card can come after the report. Then the sub-agent works again, its row comes back, and it reports again.
 
 `panels subagent stop` ends one, and its open cards end with it. A stop, a reset or a restart of the agent that asked ends all of them, and so does backlog. When the Ticket is done or deleted, or the Manager is deleted, they also lose their identity. Their conversations stay as a record.
+
+## Its cost for the home
+
+A Manager keeps its old sub-agents, so there can be hundreds. After a change in the home, Regular Staff looks only at those with a live row or a running turn, and at those whose agent is gone. The others are at rest. A late answer to a card starts a turn, so the sub-agent is looked at again.
 
 ## Code
 

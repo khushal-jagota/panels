@@ -1,5 +1,5 @@
 import { expect, vi } from 'vitest';
-import { subagents } from '../../agent_identity/subagents.ts';
+import { subagent_key, subagents } from '../../agent_identity/subagents.ts';
 import {
   AgentMessageCompleted,
   BackendPermissionAsk,
@@ -87,6 +87,9 @@ export async function check_subagents(
   await heard('Done after the answer.');
 
   // A question names the sub-agent in the chat of the agent that asked.
+  // Risk: a home with hundreds of old sub-agents freezes, because each look goes through them all.
+  await soon(async () => expect(await works()).toEqual([two.subagent_id]));
+  const looks = vi.spyOn(core(), 'is_running');
   const child = world.child(two.conversation_id);
   await child.emit(
     new PermissionAskRaised({
@@ -106,6 +109,10 @@ export async function check_subagents(
     expect(card).toBeDefined();
     return card!;
   });
+  const looked_at = looks.mock.calls.map(([conversation_id]) => conversation_id);
+  looks.mockRestore();
+  expect(looked_at).toContain(two.conversation_id);
+  expect(looked_at).not.toContain(one.conversation_id);
   expect(card.words).toMatchObject({ title: 'Run a command', detail: 'npm test' });
   expect(card.words.line).toMatch(/^The sub-agent “.*Second look” asks\./);
   await ok(
@@ -170,6 +177,18 @@ export async function check_subagents(
   await world.restart();
   await heard('Fifth', 'was lost');
   expect(await works()).toEqual([]);
+
+  // The list stays short.
+  world.services().database.write((tx) => {
+    for (let old = 0; old < 12; old++)
+      tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
+        subagent_key(asker, `subagent_${String(old).padStart(8, '0')}`),
+        `conv_old_${old}`,
+      ]);
+  });
+  const listed = await ok(worker.request('GET', '/subagents'));
+  expect(listed.subagents).toHaveLength(10);
+  expect(listed.older_left_out).toBe(all().length - 10);
 
   // The end of the Ticket ends its sub-agents, and their identity goes.
   await ok(world.owner.delete(ticket));

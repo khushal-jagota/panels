@@ -1016,6 +1016,11 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
                 (one: Body) =>
                   `${one.subagent_id} · ${scalar(one.name)} · ${one.works ? 'works' : 'does not work now'}`,
               )
+              .concat(
+                data.older_left_out
+                  ? `${data.older_left_out} older ones are left out. You can still use the ID of each one.`
+                  : [],
+              )
               .join('\n')
           : 'You have no sub-agent of Regular Staff.',
       );

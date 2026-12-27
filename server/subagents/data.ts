@@ -1,3 +1,4 @@
+import { subagent_of } from '../agent_identity/subagents.ts';
 import type { Subagent } from '../agent_identity/subagents.ts';
 import { message_content_text } from '../conversation/message_content.ts';
 import { conversation_event_payload_from_canonical_json } from '../conversation/record/codec.ts';
@@ -11,6 +12,16 @@ export const works = (sql: ReadSql, { asking_conversation_id, subagent_id }: Sub
     asking_conversation_id,
     subagent_id,
   ]) !== undefined;
+/** Those that work, in the whole home or for one conversation. */
+export function working(sql: ReadSql, asking_conversation_id: string | null = null): Subagent[] {
+  return sql
+    .all<{ conversation_id: string; task_id: string }>(
+      `SELECT conversation_id,task_id FROM conversation_background_tasks
+        WHERE task_id GLOB 'subagent_*' AND conversation_id=coalesce(?,conversation_id)`,
+      [asking_conversation_id],
+    )
+    .flatMap(({ conversation_id, task_id }) => subagent_of(sql, conversation_id, task_id) ?? []);
+}
 export function last_run(
   sql: ReadSql,
   { asking_conversation_id, subagent_id }: Subagent,

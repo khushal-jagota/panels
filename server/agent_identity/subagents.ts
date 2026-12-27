@@ -47,6 +47,34 @@ export function subagents(sql: ReadSql, asking_conversation_id?: string): Subage
     )
     .map(from_row);
 }
+export function subagent_of(
+  sql: ReadSql,
+  asking_conversation_id: string,
+  subagent_id: string,
+): Subagent | null {
+  const row = sql.get<Row>(
+    'SELECT agent_key,conversation_id FROM agents WHERE agent_key=? AND conversation_id IS NOT NULL',
+    [subagent_key(asking_conversation_id, subagent_id)],
+  );
+  return row ? from_row(row) : null;
+}
+export function subagents_in(sql: ReadSql, conversation_ids: readonly string[]): Subagent[] {
+  return sql
+    .all<Row>(
+      `SELECT agent_key,conversation_id FROM agents
+        WHERE conversation_id IN (SELECT value FROM json_each(?)) AND agent_key GLOB '${SUBAGENT_KEY_PREFIX}*'`,
+      [JSON.stringify(conversation_ids)],
+    )
+    .map(from_row);
+}
+/** The conversations that ever asked and whose sub-agents still have their identity. */
+export const asking_conversations = (sql: ReadSql): string[] =>
+  sql
+    .all<{ asking: string }>(
+      `SELECT DISTINCT substr(agent_key,?,instr(agent_key,'/')-?) AS asking FROM agents WHERE agent_key GLOB '${SUBAGENT_KEY_PREFIX}*'`,
+      [SUBAGENT_KEY_PREFIX.length + 1, SUBAGENT_KEY_PREFIX.length + 1],
+    )
+    .map(({ asking }) => asking);
 /** The sub-agent that has this conversation, or null for every other conversation. */
 export function subagent_in(sql: ReadSql, conversation_id: string): Subagent | null {
   const row = sql.get<Row>(
