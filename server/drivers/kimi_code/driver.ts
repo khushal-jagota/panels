@@ -51,6 +51,7 @@ export const kimi_code_driver: AgentDriver<null> = {
     },
     sign_in: {
       kind: 'command',
+      confirms_on_exit: true,
       arguments: ['login'],
       link: /https:\/\/www\.kimi\.(?:ai|com)\/code\/authorize_device\S*/,
       code: /enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/i,

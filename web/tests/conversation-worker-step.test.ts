@@ -58,7 +58,7 @@ describe("a Worker step opener", () => {
     const html = drawRefused();
     expect(html).toContain("Approved Plan");
     expect(html).toContain("by The Boss");
-    expect(html).toMatch(/Not delivered\. The task did not start/);
+    expect(html).toMatch(/Not delivered<\/span>[^]*The task did not start/);
     expect(html).not.toContain(">backend_did_not_start");
     expect(html).not.toContain("This turn failed");
     expect(html).not.toContain("Try again");

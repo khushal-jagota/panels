@@ -174,7 +174,12 @@ export function claim_run(
       source.enabled && source.local_time !== null
         ? latest_due_slot(source.local_time, new Date(now * 1000))
         : null;
-    const label = slot === null ? null : source_slot(slot);
+    const from = sql.get<{ schedule_from: number | null }>(
+      'SELECT schedule_from FROM measure_sources WHERE id=?',
+      [run.source_id],
+    )!.schedule_from;
+    const label =
+      slot === null || (from !== null && slot.getTime() / 1000 <= from) ? null : source_slot(slot);
     if (label === null || run.schedule_date !== label[0] || run.schedule_time !== label[1]) {
       fail(sql, run, failure('interrupted'), { now, status: 'interrupted', notify: false });
       return null;

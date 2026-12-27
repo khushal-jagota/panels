@@ -457,6 +457,7 @@ export async function force_stop(
     if (child !== null && state.retirement_task === null) {
       // The process ends in the middle of its turn. That is no failure of the turn.
       if (state.running_turn) state.running_turn.ending_is_the_cores = true;
+      child.end_work?.();
       const cancellation = begin_cleanup_cancellation(host, state, child, origin);
       void schedule_child_retirement(host, state, child, false, cancellation);
     }

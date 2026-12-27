@@ -143,7 +143,11 @@ export class MachineRetirement implements MachineRetirementContract {
     if (owner && owner.command.command_id !== command.command_id)
       return outcome(command, 'refused', { reason: 'child_stop_in_progress' });
     this.dependencies.state.begin_retirement(reference.child_id);
-    this.dependencies.native_children.begin_retirement(reference);
+    const { arguments: stop } = command;
+    this.dependencies.native_children.begin_retirement(
+      reference,
+      stop.kind === 'stop' && stop.ends_work === true,
+    );
     for (const record of records)
       if (record.command.operation !== 'stop') work.withdraw(record.command.command_id);
     const previous = this.joined_failures.find((failure) =>

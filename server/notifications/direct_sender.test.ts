@@ -328,7 +328,10 @@ test('a home with an Apple key sends each alert, card and alarm byte for byte as
     } finally {
       await alarms.close();
     }
-    recorded.warnings = warnings.mock.calls.map((call) => call.map(String).join(' '));
+    // A slow disk adds a line about each slow commit.
+    recorded.warnings = warnings.mock.calls
+      .map((call) => call.map(String).join(' '))
+      .filter((line) => !line.startsWith('slow_task {"kind":"db.commit",'));
     expect(request).not.toHaveBeenCalled();
     await expect(JSON.stringify(recorded, null, 2) + '\n').toMatchFileSnapshot(
       './testing/direct_requests.json',

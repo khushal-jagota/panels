@@ -668,7 +668,7 @@ export type Steer = {
   sender_content?: MessageContent | null;
   sender_label: string;
 };
-export type StopRun = { kind?: 'stop' };
+export type StopRun = { ends_work?: boolean; kind?: 'stop' };
 export type SystemNoticeReported = { notice_text: string };
 export type TicketCheckout = { name: string; unpushed_files: number };
 export type TicketCodeRequest = {

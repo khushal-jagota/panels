@@ -100,15 +100,15 @@
   .chat-thread .markdown .markdown-code-copy { transition: none; }
 }
 
-::highlight(panels-code-comment) { color: var(--code-syntax-comment); }
-::highlight(panels-code-keyword) { color: var(--code-syntax-keyword); }
-::highlight(panels-code-string) { color: var(--code-syntax-string); }
-::highlight(panels-code-number) { color: var(--code-syntax-number); }
-::highlight(panels-code-literal) { color: var(--code-syntax-literal); }
-::highlight(panels-code-function) { color: var(--code-syntax-function); }
-::highlight(panels-code-type) { color: var(--code-syntax-type); }
-::highlight(panels-code-inserted) { color: var(--code-syntax-inserted); }
-::highlight(panels-code-deleted) { color: var(--code-syntax-deleted); }
+:where(pre > code)::highlight(panels-code-comment) { color: var(--code-syntax-comment); }
+:where(pre > code)::highlight(panels-code-keyword) { color: var(--code-syntax-keyword); }
+:where(pre > code)::highlight(panels-code-string) { color: var(--code-syntax-string); }
+:where(pre > code)::highlight(panels-code-number) { color: var(--code-syntax-number); }
+:where(pre > code)::highlight(panels-code-literal) { color: var(--code-syntax-literal); }
+:where(pre > code)::highlight(panels-code-function) { color: var(--code-syntax-function); }
+:where(pre > code)::highlight(panels-code-type) { color: var(--code-syntax-type); }
+:where(pre > code)::highlight(panels-code-inserted) { color: var(--code-syntax-inserted); }
+:where(pre > code)::highlight(panels-code-deleted) { color: var(--code-syntax-deleted); }
 
 @media (forced-colors: active) {
   .chat-thread .markdown .markdown-code { border: 1px solid CanvasText; }

@@ -864,6 +864,7 @@ struct StubUploads {
         // A search that exits 1 with no output found nothing; one that said why failed.
         XCTAssertEqual(said(try call("bash -lc 'rg -n \"rate|limit\" server/share'", "execute", "/w", "", "failed"))[2], "No matches")
         XCTAssertEqual(said(try call("rg x missing/", "execute", "/w", "rg: missing/: No such file or directory", "failed"))[2], "Failed")
+        XCTAssertFalse(ConversationToolPresentation.line(try call("rg x", "execute", "/w", "", "failed")).failed)
         XCTAssertEqual(said(try call("go test ./...", "execute", "/w", nil, "running"))[0], "Running")
         XCTAssertTrue(ConversationToolPresentation.line(try call("Task", "think", #"{"description":"Find the flaky test"}"#, "ok")).subagent)
 
@@ -985,9 +986,9 @@ struct StubUploads {
         let staff = ConversationItemPresentation.messageReceived(body, name: "The Boss")
         XCTAssertEqual(staff.label, "Message")
         XCTAssertEqual(staff.preview, "from The Boss")
-        XCTAssertNil(staff.ended)
+        XCTAssertEqual(staff.ended, "Not confirmed")
         let accepted = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt"}"#.utf8))
-        XCTAssertEqual(staff, ConversationItemPresentation.messageReceived(accepted, name: "The Boss"))
+        XCTAssertEqual(ConversationItemPresentation.messageReceived(accepted, name: "The Boss").label, "Message received")
         body.workerStep = .init(decisions: [], brief: "Start", briefAttachments: [])
         let step = ConversationRow(id: "step", text: "Start", own: false, note: nil, body: body)
         XCTAssertNil(step.drawnNote)

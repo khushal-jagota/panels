@@ -1,13 +1,14 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
-  import { automationGroups } from "../../lib/settings/automation";
-  import { cadence, outcome, when } from "../../../../server/schedules/logic/display";
+  import { automationGroups, scheduleTime } from "../../lib/settings/automation";
+  import { outcome, when } from "../../../../server/schedules/logic/display";
   import { describe_reads } from "../../../../server/watches/logic/display";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
+  import ScheduleRow from "./ScheduleRow.svelte";
   import ScriptRow from "./ScriptRow.svelte";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
@@ -29,23 +30,30 @@
         {#each group.scripts as script (script.id)}
           <ScriptRow {script} {zone} />
         {/each}
-        {#each group.schedules as row (row.name)}
+        {#each group.schedules as row (row.id ?? row.name)}
           {@const zone = row.timing.zone}
-          {@const place = zone.split("/").at(-1)?.replaceAll("_", " ")}
-          {@const last = row.last_at === null ? null : when(row.last_at, zone, "date") + ", " + outcome(row)}
-          <SettingsRow
-            label={row.name}
-            description={`${row.kind === "wake" ? "Manager wake" : "Task"}, ${cadence(row.timing)}, ${place}`}
-            value={{
-              text: row.next_at === null ? "No further runs" : "Next: " + when(row.next_at, zone),
-              detail: last,
-              failed: row.result === "failed",
-            }}
-          />
+          {@const once = "once" in row.timing.repeat ? row.timing.repeat.once : undefined}
+          {@const next = row.paused ? "Off" : row.next_at === null ? "No further runs" : "Next on " + when(row.next_at, zone)}
+          {@const last = row.last_at === null ? null : "Last run on " + when(row.last_at, zone, "date")}
+          {@const failed = row.result === "failed"}
+          {@const result = row.result === "skipped" ? "Skipped" : outcome(row)}
+          <ScheduleRow kind={row.kind} id={row.id} label={row.name} tag={row.kind === "wake" ? "Reminder" : "Worker"}
+            on={!row.paused} done={!row.paused && row.next_at === null} {zone} times={row.timing.times} {once}
+            description={scheduleTime(row.timing) + (failed ? "" : ". " + (result || "No runs yet"))}
+            details={[next + ".", last && last + ".", row.reason].filter(Boolean).join(" ")}
+            problem={failed ? "Failed" : null} />
+        {/each}
+        {#each group.charts ?? [] as chart (chart.id)}
+          {@const last = chart.last_at === null ? null : "Last update on " + when(chart.last_at, chart.zone, "date")}
+          <ScheduleRow kind="chart" id={chart.id} revision={chart.revision} label={chart.name} tag="Chart" on={chart.on}
+            zone={chart.zone} times={[chart.local_time]}
+            description={scheduleTime({ zone: chart.zone, times: [chart.local_time], repeat: { daily: true } }) + (chart.failed ? "" : ". " + (chart.result ?? "No reading yet"))}
+            details={[chart.ticket_title, last].filter(Boolean).join(". ")}
+            problem={chart.failed ? chart.result : null} />
         {/each}
       </SettingsSection>
     {:else}
-      <SettingsSection first><p class="settings-none">No tasks, Manager wakes or scripts are set up.</p></SettingsSection>
+      <SettingsSection first><p class="settings-none">No schedules are set up.</p></SettingsSection>
     {/each}
     {#if watches.data?.reads.length}
       <SettingsSection title="Reads by scripts">

@@ -8,7 +8,7 @@ import { current_conversation } from '../request_cards/origin.ts';
 import { ScriptRunner } from '../script_runner/index.ts';
 import { discover_ticket_model } from '../tickets/routes.ts';
 import { CONCURRENT_LOOKS, POLL_MILLISECONDS } from './configuration.ts';
-import type { GoodLook, Look, WatchFault, WatchTest } from './contracts.ts';
+import type { GoodLook, Look, WatchFault, WatchTest, WatchUsage } from './contracts.ts';
 import * as data from './data.ts';
 import type { WatchRow } from './data.ts';
 import { OUR_FAULT, sentence } from './logic/faults.ts';
@@ -34,6 +34,7 @@ export class WatchRunner implements SlotParticipant {
   constructor(context: OwnedAreaContext) {
     this.context = context;
     this.looks = new Looks({
+      services: context,
       runner: new ScriptRunner(),
       connections: context.connections,
       small_agent: context.small_agent,
@@ -103,7 +104,13 @@ export class WatchRunner implements SlotParticipant {
     how: { text: string; memory: string; with_cards: boolean },
   ): Promise<Look> {
     const refused = this.write((tx, now) => data.approval_fault(tx, row, how.text, now));
-    if (refused) return { state: 'failed', reads: {}, fault: refused };
+    if (refused)
+      return {
+        state: 'failed',
+        reads: {},
+        fault: refused,
+        usage: { calls: 0, models: [], cost_usd: 0 },
+      };
     const principal = data.owner_of(row);
     const { last, conversationId } = this.context.database.read((sql) => ({
       last: data.last_ticket(sql, row),
@@ -130,7 +137,12 @@ export class WatchRunner implements SlotParticipant {
       const ticket = await discover_ticket_model(this.context.database, look.good.ticket);
       return { ...look, good: { ...look.good, ticket } };
     } catch (error) {
-      return { state: 'failed', reads: look.reads, fault: this.not_saved(row, error) };
+      return {
+        state: 'failed',
+        reads: look.reads,
+        usage: look.usage,
+        fault: this.not_saved(row, error),
+      };
     }
   }
   private not_saved(row: WatchRow, error: unknown): WatchFault {
@@ -142,33 +154,34 @@ export class WatchRunner implements SlotParticipant {
   }
   /** Each end of a look moves its next time, or the script would read the service again at once. */
   private async look_on_timer(row: WatchRow, run_id: string): Promise<void> {
+    let usage: WatchUsage | undefined;
     try {
-      await this.look_and_save(row, run_id);
+      const accounts = Object.keys(JSON.parse(row.reads) as object);
+      const paused = this.looks.paused_until(accounts);
+      if (paused !== null) return this.write((tx) => data.wait_for_service(tx, row, paused));
+      const look = await this.look(row, run_id, {
+        text: row.tested_text!,
+        memory: row.memory,
+        with_cards: false,
+      });
+      usage = look.usage;
+      if (look.state === 'interrupted') return;
+      if (look.state === 'paused')
+        return this.write((tx) => data.wait_for_service(tx, row, look.until, look.usage));
+      if (look.state === 'failed')
+        return this.write((tx, now) =>
+          data.finish_failed_look(tx, row, look.fault, now, look.usage),
+        );
+      this.write((tx, now) => data.finish_good_look(tx, row, look, now));
     } catch (error) {
       const fault = this.not_saved(row, error);
       try {
-        this.write((tx, now) => data.finish_failed_look(tx, row, fault, now));
+        this.write((tx, now) => data.finish_failed_look(tx, row, fault, now, usage));
       } catch (again) {
         this.write((tx, now) => data.skip_look(tx, row, now));
         throw again;
       }
     }
-  }
-  private async look_and_save(row: WatchRow, run_id: string): Promise<void> {
-    const accounts = Object.keys(JSON.parse(row.reads) as object);
-    const paused = this.looks.paused_until(accounts);
-    if (paused !== null) return this.write((tx) => data.wait_for_service(tx, row, paused));
-    const look = await this.look(row, run_id, {
-      text: row.tested_text!,
-      memory: row.memory,
-      with_cards: false,
-    });
-    if (look.state === 'interrupted') return;
-    if (look.state === 'paused')
-      return this.write((tx) => data.wait_for_service(tx, row, look.until));
-    if (look.state === 'failed')
-      return this.write((tx, now) => data.finish_failed_look(tx, row, look.fault, now));
-    this.write((tx, now) => data.finish_good_look(tx, row, look, now));
   }
   private async test(asked: WatchRow, run_id: string): Promise<void> {
     const { id, memory } = JSON.parse(asked.test!) as Extract<WatchTest, { state: 'waiting' }>;
@@ -187,13 +200,14 @@ export class WatchRunner implements SlotParticipant {
       if (!this.stopped) this.write(data.restart_tests);
       return;
     }
-    const { reads } = look;
+    const { reads, usage } = look;
     const failed = (fault: WatchFault): WatchTest => ({
       state: 'failed',
       id,
       at: this.context.clock.nowUnix(),
       fault,
       reads,
+      usage,
     });
     let test: WatchTest;
     if (look.state === 'paused')
@@ -207,9 +221,11 @@ export class WatchRunner implements SlotParticipant {
           at: this.context.clock.nowUnix(),
           would: {
             ...this.rehearse(row, look.good),
+            finished: look.good.finished,
             memory: look.good.memory ?? memory ?? row.memory,
           },
           reads,
+          usage,
         };
       } catch (error) {
         test = failed(this.not_saved(row, error));

@@ -1,135 +1,89 @@
 import SwiftUI
 import UIKit
 
-extension View {
-    func conversationNote() -> some View {
-        padding(.leading, 24).padding(.bottom, 8)
-    }
-}
-
 struct ConversationItemRow<Details: View>: View {
     let line: ConversationItemLine
-    var focusBubble = false
     var turning = true
     var nested = false
-    var opens = true
     @Binding var open: Bool
     var copyText: (() -> String)? = nil
-    var link: AppRoute? = nil
-    var note: String? = nil
     @ViewBuilder var details: () -> Details
     @State private var drawn = false
     @State private var copied = false
-    @State private var bubbleWidth: CGFloat?
     @ScaledMetric(relativeTo: .footnote) private var rowHeight = PanelsTheme.Item.rowHeight
     @ScaledMetric(relativeTo: .footnote) private var nestedHeight = PanelsTheme.Item.nestedRowHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.openRoute) private var openRoute
-    @Environment(\.screenTextEntry) private var textEntry
-
-    private var isOpen: Bool { opens && open }
 
     var body: some View {
-        let compact = focusBubble && !isOpen
         let radius = nested ? PanelsTheme.Item.innerRadius : PanelsTheme.Item.radius
         let fill = nested ? PanelsTheme.Item.control : PanelsTheme.Item.well
         VStack(alignment: .leading, spacing: 0) {
             row
-            if let note, !note.isEmpty { Text(note).font(ConversationTypography.body).conversationNote() }
-            if opens && (drawn || open) {
+            if drawn || open {
                 details()
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(height: isOpen ? nil : 0, alignment: .top)
+                    .frame(height: open ? nil : 0, alignment: .top)
                     .clipped()
-                    .opacity(isOpen ? 1 : 0)
-                    .accessibilityHidden(!isOpen)
+                    .opacity(open ? 1 : 0)
+                    .accessibilityHidden(!open)
             }
         }
         .padding(.horizontal, nested ? 0 : 8)
-        .background(alignment: .leading) {
-            RoundedRectangle(cornerRadius: compact ? PanelsTheme.Focus.radius : radius,
-                             style: compact ? .circular : .continuous)
-                .fill(focusBubble ? PanelsTheme.Focus.bubble : isOpen ? fill : .clear)
-                // Shrink only the surface. The output keeps its line breaks until it disappears.
-                .frame(width: compact ? bubbleWidth : nil)
-                .focusBubbleShadow(focusBubble)
-                .padding(.horizontal, compact ? 8 : 0)
-        }
+        .background(open ? fill : .clear, in: RoundedRectangle(cornerRadius: radius))
         .overlay(alignment: .topTrailing) {
-            if !opens || isOpen, let copyText { copyButton(copyText) }
+            if open, let copyText { copyButton(copyText) }
         }
         .padding(.horizontal, nested ? 0 : -8)
-        .padding(.bottom, isOpen && !nested ? 4 : 0)
-        .transaction(value: isOpen) { transaction in
+        .padding(.bottom, open && !nested ? 4 : 0)
+        .transaction(value: open) { transaction in
             transaction.animation = reduceMotion ? nil : PanelsTiming.move.animation
-            if !isOpen, drawn {
+            if !open, drawn {
                 transaction.addAnimationCompletion(criteria: .removed) {
                     if !open { drawn = false }
                 }
             }
         }
+        .onChange(of: line.status) { previous, status in
+            if previous == .waiting && status != .waiting { open = false }
+        }
         .onChange(of: open) { _, value in if value { drawn = true } }
     }
 
-    @ViewBuilder private var row: some View {
-        if let link {
-            // A link leaving the thread must not stop following, or Back returns short of the
-            // newest line.
-            Button {
-                if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(link) } } else { openRoute(link) }
-            } label: { sentence }.buttonStyle(ConversationItemPressStyle(holds: false))
-                .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isLink)
-        } else if opens {
-            Button {
-                drawn = true
-                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { open.toggle() }
-            } label: { sentence }
-            .buttonStyle(ConversationItemPressStyle())
-            .accessibilityElement(children: .ignore).accessibilityLabel(spoken)
-            .accessibilityValue(open ? "Expanded" : "Collapsed")
-            .accessibilityHint(open ? "Closes the details" : "Opens the details")
-        } else {
-            sentence.accessibilityElement(children: .ignore).accessibilityLabel(spoken)
-        }
+    private var row: some View {
+        Button {
+            drawn = true
+            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { open.toggle() }
+        } label: { sentence(stacked: dynamicTypeSize.isAccessibilitySize) }
+        .buttonStyle(ConversationItemPressStyle())
+        .accessibilityElement(children: .ignore).accessibilityLabel(spoken)
+        .accessibilityValue(open ? "Expanded" : "Collapsed")
+        .accessibilityHint(open ? "Closes the details" : "Opens the details")
     }
 
     private var spoken: String {
         [line.status == .running ? "Running" : nil, line.displayLabel, line.displayPreview, line.ended].compactMap { $0 }.joined(separator: ", ")
     }
 
-    @ViewBuilder private var sentence: some View {
-        if focusBubble {
-            FocusItemBubble(line: line, turning: turning)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bubbleWidth = $0 }
-        } else { standardSentence }
-    }
-
-    @ViewBuilder private var standardSentence: some View {
-        if line.wraps, !dynamicTypeSize.isAccessibilitySize {
-            ViewThatFits(in: .horizontal) { sentence(stacked: false); sentence(stacked: true) }
-        } else { sentence(stacked: dynamicTypeSize.isAccessibilitySize) }
-    }
-
     private func sentence(stacked: Bool) -> some View {
         HStack(alignment: stacked ? .top : .center, spacing: 8) {
             Group {
                 switch line.status {
-                case .done: ConversationItemIcon(mark: line.mark).foregroundStyle(PanelsTheme.Item.quiet)
-                case .running: ConversationItemRing(turning: turning)
+                case .done: ConversationItemIcon(mark: line.mark).foregroundStyle(line.failed ? PanelsTheme.Item.failure : PanelsTheme.Item.quiet)
+                case .running: ConversationItemRing(turning: turning, color: line.failed ? PanelsTheme.Item.failure : PanelsTheme.Item.ringHead)
                 case .waiting: ConversationItemRing(turning: turning, color: PanelsTheme.Item.accent)
                 }
             }
             .padding(.top, !stacked ? 0 : dynamicTypeSize.isAccessibilitySize ? 12 : 5)
             let label = Text(line.displayLabel)
-                .foregroundStyle(line.status == .waiting ? PanelsTheme.Item.accent : PanelsTheme.Item.label)
+                .foregroundStyle(line.failed && line.ended == nil ? PanelsTheme.Item.failure : line.status == .waiting ? PanelsTheme.Item.accent : PanelsTheme.Item.label)
             let preview = line.displayPreview.flatMap { $0.isEmpty ? nil : $0 }.map {
                 Text($0).modifier(PreviewFont(literal: line.previewLiteral)).foregroundStyle(PanelsTheme.Item.system)
             }
             let ended = line.ended.map {
                 Text($0).panelsScaledFont(size: PanelsTheme.Item.captionSize, relativeTo: .footnote)
-                    .monospacedDigit().foregroundStyle(PanelsTheme.Item.system)
+                    .monospacedDigit().foregroundStyle(line.failed ? PanelsTheme.Item.failure : PanelsTheme.Item.system)
             }
             if stacked {
                 VStack(alignment: .leading, spacing: 2) {
@@ -142,14 +96,13 @@ struct ConversationItemRow<Details: View>: View {
                 label
                     .lineLimit(1)
                     .layoutPriority(line.preview == nil ? 0 : 1)
-                    .fixedSize(horizontal: line.preview != nil, vertical: false)
                 if let preview { preview.lineLimit(1).truncationMode(.tail) }
-                if let ended { ended.lineLimit(1).fixedSize() }
+                if let ended { ended.lineLimit(1).layoutPriority(2) }
             }
             Spacer(minLength: 0)
         }
         .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote)
-        .padding(.trailing, (!opens || isOpen) && copyText != nil ? 32 : 0)
+        .padding(.trailing, open && copyText != nil ? 32 : 0)
         .frame(minHeight: nested ? nestedHeight : rowHeight)
         .contentShape(Rectangle().inset(by: nested ? -8 : -6))
     }
@@ -177,9 +130,28 @@ struct ConversationItemRow<Details: View>: View {
     }
 }
 
-extension ConversationItemRow where Details == EmptyView {
-    init(line: ConversationItemLine, focusBubble: Bool = false, turning: Bool = true, nested: Bool = false, copyText: (() -> String)? = nil, link: AppRoute? = nil) {
-        self.init(line: line, focusBubble: focusBubble, turning: turning, nested: nested, opens: false, open: .constant(false), copyText: copyText, link: link) { EmptyView() }
+extension ConversationItemRow where Details == ConversationItemWords<PanelsSelectableTextWrapper> {
+    init(line: ConversationItemLine, open: Binding<Bool>) {
+        self.init(line: line, open: open) { ConversationItemWords(line.words) }
+    }
+}
+
+struct ConversationItemLink: View {
+    let title: String
+    let route: AppRoute
+    @Environment(\.openRoute) private var openRoute
+    @Environment(\.screenTextEntry) private var textEntry
+
+    var body: some View {
+        Button {
+            if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(route) } }
+            else { openRoute(route) }
+        } label: {
+            Text(title).multilineTextAlignment(.leading).padding(.leading, 24).frame(minHeight: 44)
+        }
+        .buttonStyle(ConversationItemPressStyle(holds: false))
+        .foregroundStyle(PanelsTheme.Item.action)
+        .accessibilityAddTraits(.isLink)
     }
 }
 

@@ -17,6 +17,7 @@ export function backendStatus(
   snapshot: BackendSnapshot | undefined,
   check: { checksForUpdates: boolean; refreshing: boolean; refreshError: string | null }
 ): string {
+  if (snapshot?.readiness.models.loading) return "Loading models…";
   const parts = [snapshot?.machine_agent_name
     ? `${snapshot.machine_agent_name} ${snapshot.version ?? "Installed"}`
     : snapshot?.version ?? (snapshot?.installed === false ? "Not installed" : "Unknown")];

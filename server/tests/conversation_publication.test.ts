@@ -146,6 +146,7 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     open_questions: [{ kind: 'permission', request_id: 'ask', sequence: 1, asked_at: 5 }],
     last_turn_failed: false,
     review_ask: { kind: 'question' },
+    review_sign_ins: [],
     waiting_sign_ins: [],
     unread_urgent_message: null,
   });
@@ -184,6 +185,7 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     open_questions: [],
     last_turn_failed: true,
     review_ask: null,
+    review_sign_ins: [],
     waiting_sign_ins: [],
     unread_urgent_message: null,
   });
@@ -199,6 +201,7 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     open_questions: [],
     last_turn_failed: false,
     review_ask: null,
+    review_sign_ins: [],
     waiting_sign_ins: [],
     unread_urgent_message: null,
   });
@@ -232,6 +235,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
     open_questions: [],
     last_turn_failed: false,
     review_ask: { kind: 'question' },
+    review_sign_ins: [],
     waiting_sign_ins: [],
     unread_urgent_message: null,
   });

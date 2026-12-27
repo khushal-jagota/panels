@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,6 +62,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     .mockResolvedValue(null);
   const admission = new WriteAdmission(join(root, 'barrier'));
   const emit = vi.fn();
+  const prepare = vi.fn(() => []);
   const stage = vi.fn().mockResolvedValue(root);
   const first_snapshot = join(root, '.backup-staged-first');
   const stage_snapshot = vi.fn(async () => {
@@ -79,6 +81,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
             get: (sql: string) =>
               sql.includes('is_home=1') ? { machine_id: HOME_MACHINE_ID } : undefined,
           }),
+        write: () => {},
       } as unknown as Database,
       conversation: () =>
         ({
@@ -99,7 +102,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     installer: {
       node_schema_steps_pending: () => false,
       stage_snapshot,
-      prepare: () => [],
+      prepare,
       launch: async () => {},
     },
     machine_updates: {
@@ -328,7 +331,91 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     await check;
     expect(existsSync(files)).toBe(true);
     expect(attempts.read()).toMatchObject({ attempt_id: second.attempt_id, state: 'preparing' });
+
+    // Risk: the old app stops although the memory has no programs for the new one, a press holds
+    // back messages for a whole download, or choices that nobody can read count as "off".
+    attempts.change(second.attempt_id, new Set(['preparing']), (current) => ({
+      ...current,
+      state: 'failed',
+    }));
+    admission.reopen('update');
+    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
+    const whole = Buffer.from('programs');
+    let answers = Promise.withResolvers<Response>();
+    const fetch = vi.fn(() => answers.promise);
+    vi.stubGlobal('fetch', fetch);
+    mkdirSync(join(files, 'server/memory'), { recursive: true });
+    const system = `${process.platform}-${process.arch}`;
+    const sha256 = createHash('sha256').update(whole).digest('hex');
+    const programs = {
+      address: 'https://files.test',
+      files: { [system]: { name: 'programs', sha256, bytes: whole.length } },
+    };
+    writeFileSync(
+      join(files, 'server/memory/release.json'),
+      JSON.stringify({ programs, gbrain: { version: 'new' } }),
+    );
+    mkdirSync(join(root, 'memory'));
+    const choose = (choices: string) => writeFileSync(join(root, 'memory/choices.json'), choices);
+    const refuses = (words: string | RegExp) => {
+      expect(() => service.retry(second.attempt_id, browser)).toThrow(words);
+      expect(admission.writes_admitted).toBe(true);
+      expect(attempts.read()).toMatchObject({ attempt_id: second.attempt_id, state: 'failed' });
+    };
+    /** The next answers of the public address, and the end of this download. */
+    const answer_with = async (settle: (one: typeof answers) => void) => {
+      settle(answers);
+      const { work } = service as unknown as { work: Set<Promise<void>> };
+      await Promise.all(work);
+      answers = Promise.withResolvers();
+    };
+    choose('{');
+    refuses('nothing changed');
+    choose('{"enabled":true}');
+    available.mockResolvedValue(pressed_release);
+    await service.prefetch();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    refuses(/still downloading.*changed. Update again/);
+    refuses('still downloading');
+    await answer_with((one) => one.reject(new TypeError('fetch failed')));
+    for (const wait of [60, 120, 240]) {
+      fetch.mockClear();
+      now += wait - 1;
+      await service.prefetch();
+      expect(fetch).not.toHaveBeenCalled();
+      now += 1;
+      await service.prefetch();
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await answer_with((one) => one.reject(new TypeError('fetch failed')));
+    }
+    // A press does not wait for the next try. After a damaged file only a press tries again.
+    refuses('The last try failed');
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await answer_with((one) => one.resolve(new Response('Programs')));
+    now += 24 * 60 * 60;
+    await service.prefetch();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    refuses(/damaged.*downloads it again/);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    await answer_with((one) => one.resolve(new Response(whole)));
+    await service.prefetch();
+    const { incarnation, launch_installer } = service as unknown as {
+      incarnation: number;
+      launch_installer(incarnation: number): Promise<void>;
+    };
+    const third = service.retry(second.attempt_id, browser);
+    writeFileSync(join(root, 'memory/packed-programs', `${sha256}.tar.zst`), 'Programs');
+    await launch_installer.call(service, incarnation);
+    expect(attempts.read()).toMatchObject({
+      attempt_id: third.attempt_id,
+      state: 'failed',
+      detail: expect.stringMatching(/^The programs that the memory needs.*nothing changed/),
+    });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(prepare).not.toHaveBeenCalled();
   } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     await service.stop({ deadline: performance.now() + 30_000 });
     rmSync(root, { recursive: true, force: true });
   }

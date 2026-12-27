@@ -85,6 +85,7 @@ export interface AcpFlavor {
    * must not hold the secret. Once it is sent, a failed start has fixed words of ours only.
    */
   sign_in?(initialized: InitializeResponse): Promise<AuthenticateRequest | null>;
+  allow_default?(model: string, environment: Readonly<NodeJS.ProcessEnv>): boolean;
   /**
    * The signed-out text when this agent error means the agent needs a sign-in, else null. A
    * start that fails this way does not start; a prompt that fails this way fails its turn with

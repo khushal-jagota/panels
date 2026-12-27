@@ -68,7 +68,7 @@ export interface SignInEngineHost {
   readonly child_processes: OwnedChildProcesses;
   /** Gets all that the sign-in command printed, if it failed by itself. */
   command_failed?(output: string): void;
-  read_login(signal: AbortSignal): Promise<SignInReading>;
+  read_login(signal: AbortSignal, model_prefix?: string): Promise<SignInReading>;
   before_sign_out?(): Promise<void>;
   readonly platform?: NodeJS.Platform;
   now?(): Date;
@@ -852,9 +852,11 @@ export class SignInEngine implements DriverSignInController {
     // Only a completed attempt can supersede an earlier logout. Do not feed that
     // old refusal back into the check for this attempt.
     this.command_result = undefined;
+    const recipe = this.host.manifest.sign_in;
+    const prefix = recipe?.kind === 'command' ? recipe.confirm_model_prefix : undefined;
     let reading: SignInReading;
     try {
-      reading = await this.host.read_login(this.within(this.bounds.exchange_seconds));
+      reading = await this.host.read_login(this.within(this.bounds.exchange_seconds), prefix);
     } catch {
       this.record_command('unknown');
       return this.settle(
@@ -863,8 +865,10 @@ export class SignInEngine implements DriverSignInController {
         `${this.host.label} reported a sign-in, but Regular Staff could not read its status to confirm it.`,
       );
     }
-    if (reading.status === 'authenticated')
+    if (reading.status === 'authenticated') {
+      if (prefix) this.record_command('authenticated');
       return this.settle(session, 'confirmed', 'Signed in.', reading.account_label);
+    }
     this.record_command(reading.status);
     return this.settle(
       session,

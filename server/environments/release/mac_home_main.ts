@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { with_publication_entry } from './publication_entry.ts';
+import { require_public_programs } from '../../memory/release_files.ts';
 import { build_mac_home } from './mac_home_build.ts';
 import { prove_mac_home } from './mac_home_proof.ts';
 
@@ -17,6 +18,7 @@ export function mac_home_main(args: string[]): Promise<0 | 1> {
       if (typeof value !== 'string' || !value) throw new Error(`Required option: --${name}`);
       return value;
     };
+    await require_public_programs(execution.signal);
     const result = await build_mac_home(
       {
         source_root: text('source'),

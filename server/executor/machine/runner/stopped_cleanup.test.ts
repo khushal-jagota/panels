@@ -74,6 +74,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
   };
   let agent: OwnedProcess | undefined;
   let hangs = false;
+  const ends_work = vi.fn();
   let start_fails = false,
     kill_fails = false;
   let check_waits: (() => void) | undefined;
@@ -124,6 +125,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
           await agent!.exited;
           throw new PromptWriteFailed('the agent ended');
         },
+        end_work: ends_work,
         async stop() {
           if (kill_fails) throw new Error('EPERM');
           await agent?.stop({ grace_seconds: 0.2 });
@@ -517,7 +519,13 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     const call = run(prompt('call', 'hangs'));
     await vi.waitFor(() => expect(hangs).toBe(true), 10_000);
     expect(alive()).toBe(true);
-    const stopped_child = await run(stop('stop-hanging', start('hangs', 't_waits')));
+    // Only this stop says that somebody ended the work, and the agent hears it.
+    expect(ends_work).not.toHaveBeenCalled();
+    const stopped_child = await run({
+      ...stop('stop-hanging', start('hangs', 't_waits')),
+      arguments: { kind: 'stop', ends_work: true },
+    });
+    expect(ends_work).toHaveBeenCalled();
     expect(alive()).toBe(false);
     expect(agent!.child.signalCode).toBe('SIGKILL');
     expect(stopped_child).toMatchObject({ disposition: 'succeeded' });

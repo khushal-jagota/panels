@@ -68,7 +68,7 @@ async function proveBlackAndWhite(server: ServerHandle, newContext: () => Promis
   await open();
   await choice.focus();
   await page.keyboard.press('Space');
-  for (const selector of [card(calm), head, '.avatar-editor-hero']) await inGrey(selector);
+  for (const selector of [card(calm), head, '.avatar-editor-hero canvas[data-felt]']) await inGrey(selector);
   await inColour(card(bright));
   expect(await editor.locator('.avatar-editor-pick canvas').evaluateAll((tiles) => tiles.every((tile) => getComputedStyle(tile).filter === 'grayscale(1)'))).toBe(true);
   await page.keyboard.press('Escape');
@@ -142,21 +142,41 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     const head = card.locator('a.item-head');
     await expect(head).toHaveAttribute('href', `#/workspace/manager/${item.id}`);
     const panel = page.locator('[data-rail-hover-panel]');
-    const avatarOpacity = () => card.locator('.item-title canvas[data-felt]').evaluate((avatar) => getComputedStyle(avatar).opacity);
-    const avatar = card.locator('.item-title canvas[data-felt]');
-    // The transparent margin varies by character. Check the paint as well as the box.
-    if (name === 'desktop') await expect.poll(() => avatar.evaluate((canvas: HTMLCanvasElement) => {
-      const header = canvas.closest('.identity')!.getBoundingClientRect();
-      const box = canvas.getBoundingClientRect();
-      const title = canvas.nextElementSibling!.getBoundingClientRect();
-      const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
-      let left = canvas.width;
-      for (let i = 3; i < pixels.length; i += 4) {
-        if (pixels[i] > 40) left = Math.min(left, Math.floor(i / 4) % canvas.width);
-      }
-      return [header.height, box.width, box.left - header.left, left * box.width / canvas.width, title.left - header.left];
-    })).toEqual([48, 38, 12, 4 * 38 / 52, 60]);
+    const portrait = card.locator('.item-title .rail-avatar');
+    const avatarOpacity = () => portrait.evaluate((node) => getComputedStyle(node).opacity);
+    const avatar = portrait.locator('canvas[data-felt]');
     if (name === 'desktop') {
+      // The canvas extends past the portrait to let the character tilt. Measure the ink in row coordinates.
+      await expect(async () => {
+        const { layout, ink } = await avatar.evaluate((canvas: HTMLCanvasElement) => {
+          const header = canvas.closest('.identity')!;
+          const row = header.getBoundingClientRect();
+          const box = canvas.closest('.rail-avatar')!.getBoundingClientRect();
+          const title = header.querySelector('.item-name')!.getBoundingClientRect();
+          const surface = canvas.getBoundingClientRect();
+          const { width, height } = canvas;
+          const pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
+          let left = width, right = 0, top = height, bottom = 0;
+          for (let i = 0; i < width * height; i++) {
+            if (pixels[4 * i + 3] <= 40) continue;
+            const x = i % width, y = Math.floor(i / width);
+            left = Math.min(left, x);
+            right = Math.max(right, x + 1);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y + 1);
+          }
+          const across = (x: number) => surface.left - row.left + x * surface.width / width;
+          const down = (y: number) => surface.top - row.top + y * surface.height / height;
+          return {
+            layout: [row.height, box.width, box.left - row.left, title.left - row.left],
+            ink: [across(left), down(top), across(right), down(bottom)],
+          };
+        });
+        expect(layout).toEqual([48, 38, 12, 60]);
+        // The first Manager is the wizard. Allow one CSS pixel for antialiasing.
+        const edges = [13, 5, 48, 41];
+        ink.forEach((value, i) => expect(Math.abs(value - edges[i]), `painted edges ${ink}`).toBeLessThanOrEqual(1));
+      }).toPass({ timeout: WAIT_MS });
       const unread = await newContext({ viewport });
       await unread.route((url) => decodeURIComponent(url.href).includes('/api/avatars'), (route) => route.abort());
       const uncoloured = await openPage(unread, server, `#/workspace/item/${item.id}`, '[data-manager-view]');

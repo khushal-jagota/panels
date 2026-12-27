@@ -1,4 +1,6 @@
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { control } from './control.ts';
+import { read_answer } from '../database_readers/index.ts';
+import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
@@ -6,12 +8,18 @@ import { discover_ticket_model } from '../tickets/routes.ts';
 import { reuses_saved_model, ticket_input } from './tickets.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
 import { details } from './rows.ts';
-import { list_schedules, save, schedule, settings, stop } from './data.ts';
+import { save, schedule, stop } from './data.ts';
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
-  function actor(request: FastifyRequest) {
+  function schedule_actor(request: FastifyRequest) {
     const who = services.identity(request).principal;
+    if (who.kind === 'reviewer' || who.kind === 'subagent')
+      throw new PlannerError('agent_forbidden', 'Reviewers and sub-agents have no schedules.');
+    return who;
+  }
+  function actor(request: FastifyRequest) {
+    const who = schedule_actor(request);
     if (who.kind !== 'manager' && who.kind !== 'chief')
       throw new PlannerError(
         'agent_forbidden',
@@ -19,12 +27,28 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       );
     return who;
   }
-  app.get('/schedules', async (request) => {
-    const who = services.identity(request).principal;
-    if (who.kind === 'owner') return database.read(settings);
-    const caller = actor(request);
-    return database.read((sql) => list_schedules(sql, caller));
+  async function list(request: FastifyRequest, reply: FastifyReply, charts_only: boolean) {
+    const actor = schedule_actor(request);
+    const gone = new AbortController();
+    reply.raw.once('close', () => gone.abort());
+    const body = await read_answer(
+      services,
+      'schedules',
+      { actor, charts_only },
+      'long',
+      gone.signal,
+    );
+    return reply.type('application/json; charset=utf-8').send(body);
+  }
+  app.get('/schedules/list/charts', (request, reply) => list(request, reply, true));
+  app.post('/schedules/edit/control', async (request, reply) => {
+    const who = schedule_actor(request);
+    const body = request.body;
+    if (!dictionaryBody(body, reply)) return;
+    database.write((tx) => control(tx, who, body, clock.nowUnix()));
+    return { ok: true };
   });
+  app.get('/schedules', (request, reply) => list(request, reply, false));
   type Item = { Params: { name: string } };
   const path = '/schedules/:name';
   app.get<Item>(path, async (request) => {

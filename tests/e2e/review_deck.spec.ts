@@ -514,7 +514,12 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await expect(message.locator('[data-review-mark-read]')).toBeEnabled();
   await proposeAsWorker(server, form, '<form data-answers><button name="Layout" value="Tabs">Tabs</button> <button name="Layout" value="Cards">Cards</button></form>');
   await front.frameLocator('iframe.sp-frame').getByRole('button', { name: 'Cards' }).click();
-  await expect(front.locator('[data-answers-go]')).toHaveText(/Goes with your decision\s*Layout\s*Cards/);
+  const answers = front.locator('.chat-attachments [data-answers-tile]');
+  await expect(answers).toHaveText(/Layout\s*Cards/);
+  await answers.click();
+  await expect(page.locator('[data-media-viewer] [data-answers-sheet]')).toHaveText(/Layout\s*Cards/);
+  await page.keyboard.press('Escape');
+  await expect(answers).toBeFocused();
   await expect(message).toBeVisible();
   expect((await accept.boundingBox())!.y).toBeGreaterThan((await message.boundingBox())!.y);
   await captureSuccess(page, 'late-parts-5-form.png');
@@ -589,6 +594,8 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   const open = async () => {
     await reviewFront(page).locator('a[href*="proof.md"]').first().click();
     await expect(file.locator('[data-send-back]')).toBeVisible();
+    // The file waits for its content before it fades in, and nothing moves while it waits.
+    await page.waitForFunction(() => !document.querySelector('[data-artifact-waiting]') && !document.documentElement.hasAttribute('data-artifact-viewer-fade'));
     await settleAnimations(page);
   };
   await open();

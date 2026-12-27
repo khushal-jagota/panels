@@ -16,7 +16,7 @@ import type { ReadSql } from '../../core/database/contracts.ts';
 import { catalog as copilot } from '../copilot/runtime.ts';
 import { catalog as opencode } from '../opencode/catalog.ts';
 import { read_model_list, type ModelListRecipe } from './model_list.ts';
-import { is_sign_in_error } from './sign_in_error.ts';
+import { is_login_refusal, is_sign_in_error } from './sign_in_error.ts';
 
 const options = (model: string, models: string[], levels: string[]): SessionConfigOption[] => [
   {
@@ -106,6 +106,12 @@ async function failures_keep_the_other_models() {
     models: [{ model_id: 'now' }, { model_id: 'auto' }],
   });
 
+  const choice = await read({ offer_default: () => false }, {});
+  expect(choice.result).toMatchObject({ default_model_id: null, models: [{ model_id: 'now' }] });
+  for (const reason of ['503 Service Unavailable', '429 Too Many Requests', 'connection lost']) {
+    expect(is_login_refusal(new RequestError(-32000, reason))).toBe(false);
+    expect(is_login_refusal(new RequestError(-32000, '401 Unauthorized: ' + reason))).toBe(true);
+  }
   // An agent without the per-model check gets no extra request.
   expect((await read({}, { other: 'hangs' })).levels).toEqual({ now: ['low'], other: null });
   expect(is_sign_in_error(new RequestError(-32000, 'Authentication required'))).toBe(true);

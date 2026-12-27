@@ -2,6 +2,8 @@ import { lstat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { OWNERSHIP_FILE } from '../ticket_workspaces/contracts.ts';
 
+export const OPENCODE_SETTINGS = ['opencode.json', 'opencode.jsonc'] as const;
+
 /**
  * The settings of agent programs in the folder where they start. An agent that asks first needs a
  * yes to change one, also of another program, because a review can start another program there.
@@ -34,8 +36,7 @@ export const PROGRAM_SETTINGS: readonly string[] = [
   '.vscode',
   'kilo.json',
   'kilo.jsonc',
-  'opencode.json',
-  'opencode.jsonc',
+  ...OPENCODE_SETTINGS,
 ];
 
 /** What an agent that asks first reads and does not write in its folder. */

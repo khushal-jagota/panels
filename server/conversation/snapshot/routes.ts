@@ -41,7 +41,7 @@ import {
 } from '../../drivers/core/sign_in.ts';
 import { snapshot_json, sign_in_json } from './presentation.ts';
 import type { CardFacts } from './presentation.ts';
-import { BACKEND_READ_ANSWER_LIMIT_SECONDS } from './configuration.ts';
+import { BACKEND_READ_ANSWER_LIMIT_SECONDS, MODEL_LIST_WAIT_SECONDS } from './configuration.ts';
 /** A page makes a random UUID for each install that a person asks for. */
 const INSTALL_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 function card_facts(runtime: BackendHttpRuntime, key: string, home = true): CardFacts {
@@ -92,6 +92,7 @@ async function reread_added_accounts(
   machine_id: string,
   backend_ids: readonly BackendInstanceId[],
   then: (snapshot: BackendSnapshot, account_id: string) => Promise<unknown> = async () => {},
+  after_change = false,
 ): Promise<void> {
   const source = runtime.machine_catalog(machine_id);
   if (runtime.machine_backends === undefined || source === null) return;
@@ -105,7 +106,7 @@ async function reread_added_accounts(
   await Promise.all(
     added.map(async ({ backend_key, account_id }) => {
       try {
-        const options = { refresh: true, after_change: true, account_id };
+        const options = { refresh: true, account_id, after_change };
         await then(await source.snapshot(backend_key, options), account_id);
       } catch (error) {
         if (!is_shutdown_business_cancellation(error))
@@ -132,18 +133,21 @@ async function cards_in_time(
   time: { readonly ended: AbortSignal; readonly signal: AbortSignal },
   advisory = false,
 ): Promise<BackendSnapshot[]> {
+  // Only the HTTP observer leaves. The relay owns the machine request until it settles.
+  const wait =
+    'reading' in source ? AbortSignal.timeout(MODEL_LIST_WAIT_SECONDS * 1000) : time.ended;
+  const signal = AbortSignal.any([time.signal, wait]);
   return Promise.all(
     runtime.backend_ids.map(async (key) => {
       try {
         return await source.snapshot(key, {
           refresh,
-          after_change: refresh,
           account_id: key,
           ...(advisory ? { discover_update_advisory: true } : {}),
-          signal: time.signal,
+          signal,
         });
       } catch (error) {
-        if (!time.ended.aborted) throw error;
+        if (!time.ended.aborted && !wait.aborted) throw error;
         return (
           source.retained(key, key) ??
           empty_machine_snapshot(key, 'The machine did not answer in time.')
@@ -480,7 +484,8 @@ async function refresh_changed_provider(
       ...(request.operation === 'sign_out' ? { signed_out: true } : {}),
       signal,
     });
-    if (program_changed) void reread_added_accounts(runtime, machine_id, [backend_key]);
+    if (program_changed)
+      void reread_added_accounts(runtime, machine_id, [backend_key], undefined, true);
   }
 }
 

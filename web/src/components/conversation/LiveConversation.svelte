@@ -1005,7 +1005,7 @@
         : "The backend did not take that answer. Cancelling the turn always works.";
       if (fate !== "refused") {
         answeredPermissionAsk = askId;
-        answeredOnItsPage(pressedIn);
+        answeredOnItsPage(askId);
       }
       void refreshView();
     } catch (error) {
@@ -1035,7 +1035,7 @@
         : "The backend did not take those answers. Try again or stop the turn.";
       if (fate !== "refused") {
         answeredUserInput = requestId;
-        answeredOnItsPage(pressedIn);
+        answeredOnItsPage(requestId);
       }
       void refreshView();
       return fate !== "refused";
@@ -1068,7 +1068,7 @@
         : "The backend did not take that decline. Try again or stop the turn.";
       if (fate !== "refused") {
         answeredUserInput = requestId;
-        answeredOnItsPage(pressedIn);
+        answeredOnItsPage(requestId);
       }
       void refreshView();
       return fate !== "refused";
