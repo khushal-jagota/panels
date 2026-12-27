@@ -481,7 +481,7 @@ describe('shared runtime counts and proposal identity',()=>{
       const empty={...view,publication:{...view.publication,records:[]}};
       expect(navigationWorkingAgentCount(empty)).toBe(0);
       // Identity is stricter than same-field membership; a newer body cannot wear an older stamp.
-      const item={review_item_type:'proposal' as const,ticket_id:'earliest',field:'implementation',title:'Earliest',waiting_since:1,proposal_field:'plan',proposal_id:1};
+      const item={review_item_type:'proposal' as const,id:'proposal',ticket_id:'earliest',field:'implementation',title:'Earliest',waiting_since:1,proposal_field:'plan',proposal_id:1};
       const detail={id:'earliest',pending_proposal:{field:'plan',created_at:1,proposal_id:2,body:'replacement',proposed_by:'agent'}};
       expect(reviewProposalDetailMatches(item,detail)).toBe(false);
     } finally {adapter.destroy();}

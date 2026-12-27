@@ -73,7 +73,7 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   const form = page.locator(`${FRONT} [data-review-ask="credential"] [data-credential-request="${requestId}"]`);
   await expect(badge).toHaveText('2');
   await expect(form).toHaveAttribute('data-credential-state', 'pending');
-  await expect(form).toContainText('From Suggestions box');
+  await expect(form).not.toContainText('Suggestions box');
   await captureSuccess(page, 'review-key-request-manager-card.png');
 
   // Neither change can shift Skip or expose the next Ticket's actions on the Manager card.

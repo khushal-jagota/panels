@@ -44,6 +44,7 @@ export interface AgentDriver<Config> {
       readonly children: OwnedOneShotChildren;
       readonly environment: DriverHost['environment'];
       readonly signal: AbortSignal;
+      readonly report_cost?: (cost_usd: number) => void;
     },
   ): Promise<string>;
 }

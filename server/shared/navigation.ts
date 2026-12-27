@@ -191,8 +191,26 @@ export type PendingAsk =
     }
   | { kind: 'connection_card'; card: ConnectionCardRowBody };
 
+/** One thing that a conversation asks the User. */
+export interface WaitingAsk {
+  /** It stays the same while the ask waits. */
+  identity: string;
+  created_at: number;
+  kind: PendingAsk['kind'];
+  /** The ID of the request or the card. */
+  request_id: string;
+  /** Null when it is too large for the record. The conversation then has it. */
+  body: PendingAsk | null;
+  /** The other conversations that wait for the same sign-in. */
+  also_waiting: string[];
+}
+
 export interface ConversationValue {
   first_unread_owner_message_at: number | null;
+  /** Each message that the User did not finish, oldest first. */
+  waiting_messages?: Array<{ sequence: number; created_at: number }>;
+  /** Everything that Review shows as an ask of this conversation, oldest first. */
+  waiting_asks?: WaitingAsk[];
   latest_ask_at?: number | null;
   latest_owner_message_sequence?: number | null;
   pending_ask?: PendingAsk | null;
@@ -592,70 +610,56 @@ export interface ViewRescope extends Omit<ViewPatch, 'event'> {
 
 export type ViewFrame = ViewSnapshot | ViewPatch | ViewRescope | ViewCheckpoint | ViewReset;
 
-export interface ReviewProposalItem {
-  review_item_type: 'proposal';
-  ticket_id: string;
-  field: string;
+interface ReviewPartItem {
+  /** It stays the same while the thing waits. */
+  id: string;
   title: string;
   waiting_since: number;
 }
 
-export interface NavigationReviewProposalItem {
+interface ReviewConversationPartItem extends ReviewPartItem {
+  conversation_id: string;
+  owner_kind: 'ticket' | 'manager' | 'chief';
+  owner_id: string;
+}
+
+export interface NavigationReviewProposalItem extends ReviewPartItem {
   review_item_type: 'proposal';
   ticket_id: string;
   field: string;
-  title: string;
-  waiting_since: number;
   proposal_field: string;
   proposal_id: number;
 }
 
-export interface ReviewMessageItem {
-  owner_read_through_sequence: number;
+export interface ReviewMessageItem extends ReviewConversationPartItem {
   review_item_type: 'message';
-  conversation_id: string;
-  address_id: string;
-  owner_kind: 'ticket' | 'manager' | 'chief';
-  owner_id: string;
-  title: string;
-  waiting_since: number;
-  latest_sequence?: number | null;
-  recap: string;
+  sequence: number;
+  /** The newest message that waits in the conversation. */
+  latest_sequence: number;
 }
 
-export interface ReviewTicketItem {
-  review_item_type: 'ticket';
-  ticket_id: string;
-  title: string;
-  waiting_since: number;
-  proposal: ReviewProposalItem | null;
-  messages: Array<ReviewMessageItem>;
-}
-
-export interface ReviewAskItem {
-  request_identity: string;
+export interface ReviewAskItem extends ReviewConversationPartItem {
   review_item_type: 'ask';
-  conversation_id: string;
-  address_id: string | null;
+  ask_kind: PendingAsk['kind'];
+  request_id: string;
+  pending_ask: PendingAsk | null;
+  /** The names of the others who wait for the same sign-in. */
+  also_waiting: string[];
+}
+
+export type ReviewPart = ReviewMessageItem | NavigationReviewProposalItem | ReviewAskItem;
+
+/** Everything that waits from one person, oldest first. */
+export interface NavigationReviewPageItem {
+  review_item_type: 'page';
   owner_kind: 'ticket' | 'manager' | 'chief';
   owner_id: string;
+  conversation_id: string | null;
   title: string;
   waiting_since: number;
   recap: string;
-  pending_ask: PendingAsk | null;
+  parts: ReviewPart[];
 }
-
-export interface NavigationReviewTicketItem {
-  review_item_type: 'ticket';
-  ticket_id: string;
-  title: string;
-  waiting_since: number;
-  proposal: NavigationReviewProposalItem | null;
-  messages: Array<ReviewMessageItem>;
-  ask: ReviewAskItem | null;
-}
-
-export type ReviewItem = ReviewTicketItem | ReviewMessageItem;
 
 /** All claims of the memory that wait for the User. */
 export interface NavigationReviewClaimsItem {
@@ -665,5 +669,4 @@ export interface NavigationReviewClaimsItem {
   newest: number;
 }
 
-export type NavigationReviewItem =
-  NavigationReviewTicketItem | ReviewMessageItem | ReviewAskItem | NavigationReviewClaimsItem;
+export type NavigationReviewItem = NavigationReviewPageItem | NavigationReviewClaimsItem;

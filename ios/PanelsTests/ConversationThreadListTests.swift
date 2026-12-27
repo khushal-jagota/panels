@@ -819,16 +819,27 @@ import XCTest
                 try await settle(view)
             }
             try await scroll(to: .row(row.id, 100))
+            XCTAssertFalse(openedRows.isOpen(row).wrappedValue, "\(id) starts closed")
             let before = height()
             openedRows.isOpen(row).wrappedValue.toggle()
             try await settle(view, frames: 30)
             let changed = height()
-            XCTAssertGreaterThan(abs(changed - before), 40, "\(id) opens or closes")
+            XCTAssertGreaterThan(changed - before, 40, "\(id) opens")
             try await scroll(to: .row(model.rows[0].id, 0))
             XCTAssertFalse(layout.visibleIDs().contains(row.id))
             try await scroll(to: .row(row.id, 100))
             XCTAssertTrue(layout.visibleIDs().contains(row.id))
             XCTAssertEqual(height(), changed, accuracy: 0.5, "\(id) comes back as the reader left it")
+            if id == "key" {
+                try await scroll(to: .row(model.rows[0].id, 0))
+                model.items.append(try Self.message("next", "New reply"))
+                XCTAssertTrue(openedRows.isOpen(row).wrappedValue)
+                let answered = try Self.item(["kind": "row", "key": id, "body": ["kind": "inline", "value":
+                    ["kind": "credential_request", "request_id": "1", "name": "PIER_KEY", "provider": "Pier", "state": "rejected"]]])
+                model.items = model.items.map { $0.key == id ? answered : $0 }
+                let result = try XCTUnwrap(model.rows.first { $0.id == row.id })
+                XCTAssertFalse(openedRows.isOpen(result).wrappedValue, "An answer off screen closes the request")
+            }
         }
     }
 

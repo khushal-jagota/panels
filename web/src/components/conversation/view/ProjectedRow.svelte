@@ -7,13 +7,14 @@
   import { parseDeferredViewBody } from '../../../lib/markdown/workerClient';
   import type { ConversationViewRow, ViewRowBody, ViewBodyReference } from '../../../lib/conversation/view/contracts';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
-  import { rowForBody } from '../../../lib/conversation/view/presentation';
+  import { isWorkingNote, rowForBody } from '../../../lib/conversation/view/presentation';
   import ConversationTranscript from '../ConversationTranscript.svelte';
   import ConnectionCard from '../../connections/ConnectionCard.svelte';
   import KeyRequestCard from "../../connections/KeyRequestCard.svelte";
   import ToolCallRow from '../ToolCallRow.svelte';
-  import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
-  import SystemLine from '../SystemLine.svelte';
+  import TurnEndingItem from '../TurnEndingItem.svelte';
+  import ConversationItem from '../items/ConversationItem.svelte';
+  import { placeInTranscript } from '../../../lib/conversation/openedRows';
   import { turnEndingStatus, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
   import type { BackendModel } from '../../../lib/conversation/wire';
   import type { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -31,6 +32,7 @@
       onEmptyEnding: (reference: ViewBodyReference) => void;
       nested?: boolean;
   } = $props();
+  placeInTranscript(() => ({ conversationId: reader.id, rowKey: item.key }));
   setContext(messageMedia, () => item?.linked_media);
   setContext<MessagePagesOf>(messagePages, () => item.row_kind !== 'agent_message' ? null : {
       sequence: item.source_sequence, places: item.pages ?? [],
@@ -42,14 +44,7 @@
   const presentationAttempt = $derived(reader.restorationAnchor?.key === item.key ? reader.restorationAttempt : 0);
   const body = $derived(item.body.kind === 'inline' ? item.body.value : deferred?.reference.body_id === item.body.reference.body_id && deferred.reference.version === item.body.reference.version ? deferred.body : null);
   const row = $derived(body === null ? null : rowForBody(item, body));
-  const narration = $derived.by(() => {
-      if (item.row_kind !== 'agent_message' || item.turn_key === null) return null;
-      for (const page of reader.pages)
-          for (const each of page.items)
-              if (each.kind === 'turn' && each.key === item.turn_key)
-                  return !each.settled || each.latest_message_key !== item.key;
-      return null;
-  });
+  const workingNote = $derived(row?.kind === 'agent_message' && !row.toOwner && isWorkingNote(reader, item));
   const commandName = $derived.by(() => {
       if (item.row_kind !== 'command_reply') return null;
       let found: { at: number; name: string } | null = null;
@@ -113,17 +108,17 @@
 {#if row?.kind==='tool_call'}
   <div data-conversation-work-entries>{#if error}<p role="status">{error}</p>{/if}<ToolCallRow {activityUncertain} row={{...row,progress}} conversationId={reader.id} {openRows} {wholeDetails} {nested}/></div>
 {:else if row !== null && endingStatus !== null}
-  <TranscriptStatusRow focus={reader.lens === "focus"} status={endingStatus} role={endingStatus.tone === 'error' ? 'alert' : 'status'} data-conversation-row={row.kind} data-conversation-turn-ending={row.kind === 'turn_ended' ? row.ending : undefined}/>
+  <TurnEndingItem status={endingStatus} data-conversation-row={row.kind} data-conversation-turn-ending={row.kind === 'turn_ended' ? row.ending : undefined}/>
 {:else if row?.kind==='credential_request'}
   <KeyRequestCard request={row.request}/>
 {:else if row?.kind==='connection_card'}
   <ConnectionCard card={row.card}/>
 {:else if row!==null}
   {#key presentationAttempt}
-  <ConversationTranscript {activityUncertain} {destinationName} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} {commandName} {taskGone} {taskDetails} {nested} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
+  <ConversationTranscript {activityUncertain} {destinationName} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {workingNote} {commandName} {taskGone} {taskDetails} {nested} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
   {/key}
 {:else}
-  {#if error}<SystemLine mark="info" role="status">{error}</SystemLine>{:else}<div aria-busy="true" role="status"></div>{/if}
+  {#if error}<ConversationItem icon="info" failed label={error}/>{:else}<div aria-busy="true" role="status"></div>{/if}
 {/if}
 
 </SkeletonRegion>

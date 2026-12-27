@@ -45,9 +45,8 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
       linkSentence: [...root.querySelectorAll('p')].find((p) => p.textContent?.includes('open the design'))?.textContent?.trim(),
       lineHeight: getComputedStyle(root.querySelector('.markdown-block p')!).lineHeight,
       shortCellWraps: getComputedStyle(root.querySelector('td.cv-cell-short')!).whiteSpace !== 'nowrap',
-      narration: root.querySelector('.markdown-block')!.closest('.chat-a')!.classList.contains('chat-a--narration'),
     }));
-    expect(drawn).toEqual({ linkSentence: 'I recommend the one under the recap: open the design.', lineHeight: '22px', shortCellWraps: false, narration: false });
+    expect(drawn).toEqual({ linkSentence: 'I recommend the one under the recap: open the design.', lineHeight: '22px', shortCellWraps: false });
 
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });

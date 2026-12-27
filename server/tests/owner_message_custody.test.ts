@@ -125,6 +125,17 @@ test('owner custody records and publishes once while native and conversation-lin
         { sequence: 3, text: 'Second' },
       ],
     });
+    // A newer message that the User finished first stays finished, and the older one still waits.
+    const unread = () => {
+      const { owner_read_through_sequence: mark, messages } = f.database.read((sql) =>
+        read_unread_messages(sql, { conversation_id: 'core' }),
+      )!;
+      return [mark, ...messages.map(({ sequence }) => sequence)];
+    };
+    f.store.advance_owner_read_through_sequence('core', 0, [3, 4, 900]);
+    expect(unread()).toEqual([1, 2]);
+    f.store.advance_owner_read_through_sequence('core', 2);
+    expect(unread()).toEqual([3]);
     // Review on the iPhone locks a page that was answered on another device.
     const [asked] = f.store.append_events('core', [
       new MessageToOwnerEventPayload({

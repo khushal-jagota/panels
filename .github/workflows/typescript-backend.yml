@@ -7,7 +7,7 @@ on:
   push:
     branches: [staging]
   schedule:
-    - cron: '17 */4 * * *'
+    - cron: '37 0 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -17,19 +17,20 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   server-suite:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     uses: ./.github/workflows/typescript-backend-server.yml
 
-  web-suite:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+  web-tests:
+    if: github.event_name != 'workflow_dispatch'
     uses: ./.github/workflows/development-tools.yml
 
   browser:
     name: Browser gates (${{ matrix.backend }}, Node 22)
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || github.base_ref == 'staging'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -41,10 +42,23 @@ jobs:
         with:
           ref: ${{ github.event_name == 'schedule' && 'staging' || github.sha }}
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - name: Match the tested merge and tools
+        id: proof
+        if: github.event_name == 'push' || github.base_ref == 'staging'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/suite-proof.mjs browser
+      - name: List the Chromium tests for this change
+        if: steps.proof.outputs.reuse != 'true'
+        run: |
+          echo '### Chromium tests' >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.chromium.cases | keys[] | "    " + .' scripts/test-inventory.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Set up and run isolated browser gates
+        if: steps.proof.outputs.reuse != 'true'
         env:
           BROWSER_BACKEND: ${{ matrix.backend }}
         shell: bash
@@ -86,9 +100,37 @@ jobs:
           node_modules/.bin/playwright test
           BROWSER
       - name: Preserve browser evidence
-        if: always()
+        if: always() && steps.proof.outputs.reuse != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: browser-evidence-${{ matrix.backend }}-node-22
           path: ${{ runner.temp }}/browser-evidence-${{ matrix.backend }}
           if-no-files-found: warn
+
+      - name: Record the passing suite
+        if: steps.proof.outputs.name != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.proof.outputs.name }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-proof.txt
+          retention-days: 2
+
+  web-suite:
+    # Preserve the required check name and run even when a dependency fails or skips.
+    name: web-suite / development tools (ubuntu-24.04)
+    if: always() && github.event_name == 'pull_request'
+    needs: [web-tests, browser]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Require both web and browser tests
+        env:
+          WEB: ${{ needs.web-tests.result }}
+          BROWSER: ${{ needs.browser.result }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          echo "Web tests $WEB, browser tests $BROWSER"
+          test "$WEB" = success
+          if [[ "$BASE" == staging ]]; then
+            test "$BROWSER" = success
+          fi

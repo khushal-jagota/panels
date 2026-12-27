@@ -12,7 +12,7 @@
     task: string;
     agent: string;
     settled?: string | null;
-    requester?: string | null;
+    inChat?: boolean;
     delivery?: RequestDelivery | null;
     readOnly?: boolean;
     busy?: boolean;

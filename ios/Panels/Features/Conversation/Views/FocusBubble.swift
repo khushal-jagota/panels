@@ -113,30 +113,6 @@ extension View {
     }
 }
 
-struct FocusItemBubble: View {
-    let line: ConversationItemLine
-    var turning = true
-
-    var body: some View {
-        FocusWidth(fraction: PanelsTheme.Focus.itemWidth) {
-            HStack(spacing: 8) {
-                if line.status == .running { ConversationItemRing(turning: turning) }
-                else { ConversationItemIcon(mark: line.mark, size: 16) }
-                Text(line.displayLabel).layoutPriority(1)
-                if let name = line.displayPreview {
-                    Text(name).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system).lineLimit(1)
-                }
-                if let ended = line.ended {
-                    Text(ended).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system).fixedSize()
-                }
-            }
-            .font(ConversationTypography.body).foregroundStyle(PanelsTheme.strong)
-            .padding(.vertical, 9).padding(.leading, 12).padding(.trailing, 14)
-            .contentShape(Rectangle())
-        }
-    }
-}
-
 private struct FocusBottomAnchor: GeometryEffect {
     var height: CGFloat
     let enabled: Bool

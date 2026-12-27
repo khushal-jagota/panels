@@ -359,6 +359,11 @@ test('a repeated first message reaches each owner once and the repeat is answere
     const folder = `/files/tickets/${ticket.id}/artifacts`;
     const question =
       '<title>Pick</title>\n<form data-answers><button name="Size">Small</button></form>';
+    const conversation = `/conversation/conversations/${conversation_id}`;
+    const rows = async (build?: number) =>
+      (await call('GET', `${conversation}/view?lens=full`, undefined, build)).body.page.items;
+    // The test server starts the conversation reader on the first read, before the timed wait for new pages.
+    expect((await rows()).some((item: { pages?: number[] }) => item.pages)).toBe(false);
     await registry.child(conversation_id).emit(
       new AgentMessageCompleted({
         content: text_message_content(
@@ -367,9 +372,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
       }),
     );
     await registry.child(conversation_id).flush_events();
-    const conversation = `/conversation/conversations/${conversation_id}`;
-    const rows = async (build?: number) =>
-      (await call('GET', `${conversation}/view?lens=full`, undefined, build)).body.page.items;
     const message = await vi.waitFor(async () => {
       const row = (await rows()).find((item: { pages?: number[] }) => item.pages);
       expect(row?.pages).toEqual([0, 1]);

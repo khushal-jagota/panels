@@ -4,7 +4,7 @@
   import SettingsSwitch from "./SettingsSwitch.svelte";
   import { createOptimisticSwitch, toggleOptimistically } from "../../lib/settings/optimisticSwitch";
 
-  let { label, tag, description, lead, problem = null, rowId, actions, checked, save, switchLabel = label, failureText = "Could not save. Regular Staff did not change this setting.", danger = false }: {
+  let { label, tag, description, lead, problem = null, rowId, actions, after, checked, disabled = false, save, switchLabel = label, failureText = "Could not save. Regular Staff did not change this setting.", danger = false }: {
     label: string;
     tag?: string;
     danger?: boolean;
@@ -14,6 +14,8 @@
     problem?: string | null;
     rowId?: string;
     actions?: Snippet;
+    after?: Snippet;
+    disabled?: boolean;
     checked: boolean;
     save: (next: boolean) => Promise<unknown>;
     switchLabel?: string;
@@ -33,6 +35,6 @@
   }
 </script>
 
-<SettingsRow {label} {tag} {description} {lead} {rowId} {actions} {danger} error={switchState.error ?? problem}>
-  {#snippet control()}<SettingsSwitch checked={switchState.shown} label={switchLabel} onchange={next => void toggle(next)} />{/snippet}
+<SettingsRow {label} {tag} {description} {lead} {rowId} {actions} {after} {danger} error={switchState.error ?? problem}>
+  {#snippet control()}<SettingsSwitch {disabled} checked={switchState.shown} label={switchLabel} onchange={next => void toggle(next)} />{/snippet}
 </SettingsRow>

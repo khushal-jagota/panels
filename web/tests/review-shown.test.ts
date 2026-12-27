@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { finishRun, runShown, withNews, type PagePart, type ReviewPage } from "../src/lib/review/arrivals";
+import { earlierWaits, finishParts, withNews, type PagePart, type ReviewPage } from "../src/lib/review/arrivals";
+import type { ReviewPart } from "../src/lib/navigation/contracts";
 import type { WebReviewCard } from "../src/lib/review/queue";
 import { shownAsk } from "../src/lib/review/asks";
 import { chooseShown, reconcileShown, type ReviewShown } from "../src/lib/review/shown";
@@ -25,96 +26,86 @@ it("keeps the card on screen and its parts in place when the queue changes, and 
 
 });
 
-const conversation = (id: string) => ({ conversation_id: id, address_id: "t", owner_kind: "ticket" as const, owner_id: "t", title: "T", waiting_since: 1, recap: "" });
-/** A card with the given question, version of the proposal, and newest message by conversation. */
-function card(parts: { ask?: string; version?: number; messages?: Record<string, number>; read?: number }): WebReviewCard {
-  return { key: "ticket:t", manager_id: null, skipped: false, skipTarget: { kind: "ticket", id: "t", marks: { proposal: null, messages: {}, asks: {} } }, item: {
-    review_item_type: "ticket", ticket_id: "t", title: "T", waiting_since: 1,
-    ask: parts.ask ? { review_item_type: "ask", ...conversation("a"), pending_ask: null, request_identity: parts.ask } : null,
-    proposal: parts.version ? { review_item_type: "proposal", ticket_id: "t", field: "f", title: "T", waiting_since: parts.version, proposal_field: "f", proposal_id: parts.version } : null,
-    messages: Object.entries(parts.messages ?? {}).map(([id, latest_sequence]) => ({ review_item_type: "message", ...conversation(id), latest_sequence, owner_read_through_sequence: parts.read ?? 0 })),
+const owner = { owner_kind: "ticket" as const, owner_id: "t" };
+/** "v2" is version 2 of the proposal, "?3" is question 3, and "b4" is message 4 of conversation b. */
+function part(name: string): ReviewPart {
+  const kind = name[0]!, number = Number(name.slice(1));
+  const each = { id: name, title: "T", waiting_since: 1 };
+  if (kind === "v") return { review_item_type: "proposal", ...each, ticket_id: "t", field: "f", proposal_field: "f", proposal_id: number };
+  if (kind === "?") return { review_item_type: "ask", ...each, ...owner, conversation_id: "a", ask_kind: "user_input", request_id: name, pending_ask: null, also_waiting: [] };
+  return { review_item_type: "message", ...each, ...owner, conversation_id: kind, sequence: number, latest_sequence: number };
+}
+/** The page of one person with these parts, in the order of the queue. */
+function card(parts: string[]): WebReviewCard {
+  return { key: "ticket:t", manager_id: null, skipped: false, skippedParts: new Set(), skipTarget: { kind: "ticket", id: "t", marks: {} }, item: {
+    review_item_type: "page", ...owner, conversation_id: null, title: "T", waiting_since: 1, recap: "", parts: parts.map(part),
   } };
 }
-const name = ({ ask, proposal, message, ended }: PagePart) =>
-  (ask ? `ask ${ask.request_identity}` : proposal ? `v${proposal.proposal_id}` : `${message!.item.conversation_id}>${message!.after}`) + (ended ? " ended" : "");
+const name = ({ id, ended }: PagePart) => id + (ended ? " ended" : "");
 
 // Risk: the page that the owner reads moves or goes, because something changed in the background.
 it("lets the queue only add parts or mark them as ended, and the owner take them away one by one", () => {
   const acted = new Set<string>();
   let page: ReviewPage | null = null;
-  const news = (next: Parameters<typeof card>[0] | null | undefined) => {
-    page = withNews(page, next ? card(next) : next, (part) => acted.has(name({ ...part, ended: false })), () => true);
+  const news = (next: string[] | null | undefined) => {
+    page = withNews(page, next ? card(next) : next, ({ id }) => acted.has(id), () => true);
     return page?.groups.map((group) => group.map(name)) ?? null;
   };
-  // The queue names a question first, then the proposal, then the messages.
-  expect(news({ version: 1, messages: { b: 1 } })).toEqual([["v1", "b>0"]]);
-  expect(news({ ask: "1", version: 1, messages: { c: 1, b: 1 } })).toEqual([["v1", "b>0"], ["ask 1", "c>0"]]);
+  // What came in later stands below, also when the queue names it first.
+  expect(news(["v1", "b1"])).toEqual([["v1", "b1"]]);
+  expect(news(["?1", "v1", "c1", "b1"])).toEqual([["v1", "b1"], ["?1", "c1"]]);
+  expect(page!.groups.flat().map(({ late }) => late)).toEqual([false, false, true, true]);
   const reread: ReviewPage = page!;
   expect(withNews(reread, reread.card, () => false, () => true), "the same news changes nothing").toBe(reread);
-  // Filed again, read elsewhere, and answered elsewhere.
-  expect(news({ ask: "2", version: 2, messages: { c: 1 } })).toEqual([["v1 ended", "b>0 ended"], ["ask 1 ended", "c>0"], ["ask 2", "v2"]]);
+  // Filed again, read elsewhere, and answered elsewhere. A second question does not hide behind the first.
+  expect(news(["v2", "c1", "?2", "?3"])).toEqual([["v1 ended", "b1 ended"], ["?1 ended", "c1"], ["v2", "?2", "?3"]]);
   // A queue that cannot say changes nothing, and a card that left the queue keeps all that it showed.
-  expect(news(undefined)).toEqual([["v1 ended", "b>0 ended"], ["ask 1 ended", "c>0"], ["ask 2", "v2"]]);
-  expect(news(null)!.flat()).toEqual(["v1 ended", "b>0 ended", "ask 1 ended", "c>0 ended", "ask 2 ended", "v2 ended"]);
+  expect(news(undefined)).toEqual([["v1 ended", "b1 ended"], ["?1 ended", "c1"], ["v2", "?2", "?3"]]);
+  expect(news(null)!.flat()).toEqual(["v1 ended", "b1 ended", "?1 ended", "c1 ended", "v2 ended", "?2 ended", "?3 ended"]);
   // A Reviewer who gives it back.
-  expect(news({ version: 2 })!.flat()).toContain("v2");
+  expect(news(["v2"])!.flat()).toContain("v2");
   acted.add("v1");
-  expect(news({ version: 2 })![0], "the owner leaves the old version").toEqual(["b>0 ended"]);
+  expect(news(["v2"])![0], "the owner leaves the old version").toEqual(["b1 ended"]);
   // The owner's own decision is the last act that the card waits for.
   acted.add("v2");
   expect(news(null)).toBeNull();
   expect(news(null)).toBeNull();
 
   page = null;
-  news({ version: 3, ask: "3" });
+  news(["v3", "?3"]);
   acted.add("v3");
-  expect(news({ version: 3, ask: "3" })!.flat(), "the queue still holds the decided part").toEqual(["ask 3", "v3"]);
-  expect(news({ ask: "3" })).toEqual([["ask 3"]]);
+  expect(news(["?3", "v3"])!.flat(), "the queue still holds the decided part").toEqual(["v3", "?3"]);
+  expect(news(["?3"])).toEqual([["?3"]]);
 
   // A proposal that ended before its text loaded has nothing to read and no button, so it goes by itself.
   const loaded = new Set<string>();
-  const unread = (before: ReviewPage | null, next: Parameters<typeof card>[0] | null) =>
-    withNews(before, next && card(next), () => false, ({ proposal }) => !proposal || loaded.has(`v${proposal.proposal_id}`));
+  const unread = (before: ReviewPage | null, next: string[] | null) =>
+    withNews(before, next && card(next), () => false, ({ id, proposal }) => !proposal || loaded.has(id));
   const names = (at: ReviewPage | null) => at?.groups.flat().map(name) ?? null;
-  const alone = unread(null, { version: 1 });
+  const alone = unread(null, ["v1"]);
   expect(names(alone), "it still waits, so it can still load").toEqual(["v1"]);
   expect(unread(alone, null)).toBeNull();
-  expect(names(unread(alone, { version: 2 }))).toEqual(["v2"]);
+  expect(names(unread(alone, ["v2"]))).toEqual(["v2"]);
   // The message beside it can hold a reply, so it stays with its own button.
-  expect(names(unread(unread(null, { version: 1, messages: { a: 1 } }), null))).toEqual(["a>0 ended"]);
+  expect(names(unread(unread(null, ["v1", "a1"]), null))).toEqual(["a1 ended"]);
   loaded.add("v1");
   expect(names(unread(alone, null)), "what the owner can read stays").toEqual(["v1 ended"]);
 
-  // The server keeps one read mark for each conversation. Mark read on the new message must not
-  // clear the older question above it.
+  // Risk: the owner finishes a newer message first. The older one must still wait, and the newer
+  // one must not come back from a queue that was read before the act.
   page = null;
-  const latest = (sequence: number, read = 0) => (page = withNews(page, card({ messages: { a: sequence }, read }), () => false, () => true))?.groups.flat().map(name);
-  const seen = (after: number, through: number) => { page = runShown(page!, "a", after, through, through); };
-  const finish = (after: number) => {
-    const done = finishRun(page!, "a", after);
-    page = done.page;
-    return done.readThrough;
-  };
-  latest(5);
-  // The first read already holds a message that came in before it.
-  latest(6);
-  seen(0, 6);
-  expect(latest(6)).toEqual(["a>0"]);
-  latest(8);
-  seen(6, 8);
-  // This one came in while the read was on its way.
-  expect(latest(9)).toEqual(["a>0", "a>6", "a>8"]);
-  seen(8, 9);
-  expect(page!.runs.a!.map(({ late }) => late)).toEqual([false, true, true]);
-
-  expect(finish(6)).toBeNull();
-  expect(latest(9)).toEqual(["a>0", "a>8"]);
-  expect(finish(0)).toBe(8);
-  // Read on another device, the message stays, and does not hold back the mark of a newer one.
-  expect(latest(12, 9)).toEqual(["a>8 ended", "a>9"]);
-  seen(9, 12);
-  expect(finish(9)).toBe(12);
-  expect(latest(12, 9), "nothing waits after the owner's act").toBeUndefined();
+  news(["a5", "a6"]);
+  news(["a5", "a6", "a8"]);
+  const message = (id: string) => page!.groups.flat().find((each) => each.id === id)!.message!;
+  expect(["a5", "a6", "a8"].map((id) => earlierWaits(page!, message(id)))).toEqual([false, true, true]);
+  expect(page!.sharesDraft, "one box holds the draft of the conversation").toEqual({ a: "a5" });
+  page = finishParts(page!, ["a6"]);
+  expect(news(["a5", "a6", "a8"])).toEqual([["a5"], ["a8"]]);
+  page = finishParts(page!, ["a5"]);
+  expect(news(["a8"])).toEqual([["a8"]]);
+  expect(earlierWaits(page!, message("a8"))).toBe(false);
+  page = finishParts(page!, ["a8"]);
+  expect(news(["a8"]), "nothing waits after the owner's act").toBeNull();
 });
 
 it("never leaves the end screen for a queue change, and walks to a later window without it or the card just finished", () => {
@@ -133,15 +124,16 @@ it("never leaves the end screen for a queue change, and walks to a later window 
   expect(shown).toEqual({ kind: "card", key: "Z" });
 });
 
-// Distinct risk: a conversation can wait on a permission and a question at once. The card drew the
-// permission although the queue, its count and its skip named the newer question.
-it("draws the ask that the queue names, and the other one when that ask is gone", () => {
-  const permission = { ask_id: "p", title: "Run?", detail: null, options: [] };
-  const question = { request_id: "q", questions: [] };
-  const both = { pending_permission_ask: permission, pending_user_input: question };
-  const named = (pending_ask: Parameters<typeof shownAsk>[0]["pending_ask"]) => ({ pending_ask });
-  const newerQuestion = named({ kind: "user_input", ...question });
-  expect(shownAsk(newerQuestion, both)).toEqual({ permission: null, userInput: question });
-  expect(shownAsk(named({ kind: "permission", ...permission }), both)).toEqual({ permission, userInput: null });
-  expect(shownAsk(newerQuestion, { ...both, pending_user_input: null })).toEqual({ permission, userInput: null });
+// Distinct risk: a conversation can wait on several questions at once. Each has its own card, and a
+// card that drew another one would send the answer to the wrong question.
+it("draws the question of its own card, and says when the agent no longer waits for it", () => {
+  const permission = { kind: "permission" as const, ask_id: "p", title: "Run?", detail: null, options: [] };
+  const question = { kind: "user_input" as const, request_id: "q", questions: [] };
+  const view = { open_questions: [permission, question], is_running: true };
+  const card = { ask_kind: "user_input" as const, request_id: "q", pending_ask: question };
+  // The queue leaves out a question that is too large, and the conversation has it.
+  expect(shownAsk({ ...card, pending_ask: null }, view)).toEqual({ permission: null, userInput: question, open: true });
+  expect(shownAsk({ ask_kind: "permission", request_id: "p", pending_ask: null }, view)).toEqual({ permission, userInput: null, open: true });
+  expect(shownAsk(card, null)).toEqual({ permission: null, userInput: question, open: false });
+  expect(shownAsk(card, { ...view, open_questions: [permission] })).toEqual({ permission: null, userInput: question, open: false });
 });

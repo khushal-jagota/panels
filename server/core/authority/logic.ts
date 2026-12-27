@@ -113,6 +113,7 @@ export function commandTarget(
   if (family === 'subagents') return null;
   // An agent sets this wait in its own name. The address takes no other agent.
   if (route === '/api/github/check-waits') return null;
+  if (route === '/api/schedules/edit/control' && actor.kind === 'ticket') return owned(actor);
   if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
   // The route takes only the scripts of the caller itself.
   if (family === 'watches' && (actor.kind === 'manager' || actor.kind === 'ticket'))

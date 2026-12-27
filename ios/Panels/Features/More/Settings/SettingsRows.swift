@@ -121,7 +121,7 @@ struct SettingsHeading: View {
 /// The description stays laid out underneath the failure, so the row keeps its height and no row
 /// below it moves. At accessibility text sizes the row grows instead, so the failure is never cut.
 private struct SettingsSwitchDetail: View {
-    let description: String
+    let description: AttributedString
     let failure: String?
     let retryIdentifier: String
     let retry: () async -> Void
@@ -186,6 +186,7 @@ struct SettingsSwitchRow: View {
     /// What kind of thing the row is, in quiet words after the title.
     var tag: String?
     let description: String
+    var styledDescription: AttributedString?
     /// What is wrong now, under the description.
     var problem: String?
     var titleColor = PanelsTheme.text
@@ -201,7 +202,7 @@ struct SettingsSwitchRow: View {
         Toggle(isOn: Binding(get: { isOn }, set: { save($0) })) {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                 SettingsRowTitle(title: title, tag: tag, color: titleColor)
-                SettingsSwitchDetail(description: description, failure: failure, retryIdentifier: identifier + ".retry", retry: retry)
+                SettingsSwitchDetail(description: styledDescription ?? AttributedString(description), failure: failure, retryIdentifier: identifier + ".retry", retry: retry)
                 if let problem { Text(problem).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
             }
         }

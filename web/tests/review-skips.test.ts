@@ -9,8 +9,10 @@ import {
   type SkipList,
 } from '../src/lib/review/skips';
 import {
-  messageAnsweredLocally,
+  itemKey,
+  messageFinished,
   projectWebReviewQueue,
+  skipOfShown,
   skipShownByQueue,
   type ReviewOutbox,
 } from '../src/lib/review/queue';
@@ -416,18 +418,11 @@ describe('unsent review skip buffer', () => {
 });
 
 describe('projectWebReviewQueue', () => {
-  // Risk: a local read/reply mask with a null server sequence previously treated `null` as
-  // covered and hid newer unread messages until a reload.
-  it('never hides a message with null latest_sequence behind a local read mask', () => {
-    expect(messageAnsweredLocally({ conversation_id: 'c1', latest_sequence: null }, { c1: { through: 10 } })).toBe(
-      false,
-    );
-    expect(messageAnsweredLocally({ conversation_id: 'c1', latest_sequence: 10 }, { c1: { through: 10 } })).toBe(
-      true,
-    );
-    expect(messageAnsweredLocally({ conversation_id: 'c1', latest_sequence: 11 }, { c1: { through: 10 } })).toBe(
-      false,
-    );
+  // Risk: a local mark on a newer message hides an older one that the owner did not finish.
+  it('hides only the messages that a local mark names or passes', () => {
+    const held = { through: 3, finished: [6] };
+    expect([3, 4, 6, 7].map((sequence) => messageFinished(sequence, held))).toEqual([true, false, true, false]);
+    expect(messageFinished(1, undefined)).toBe(false);
   });
 
   // Risk: server-owned queue responses drive skipped flags, counts, and immediate drops when
@@ -458,81 +453,33 @@ describe('projectWebReviewQueue', () => {
       messages: { c1: 5 },
     });
     const messageMark = emptyMarks({ messages: { c2: 8 } });
+    const card = { waiting_since: 100, skipped: false };
+    const messageCard = (conversation_id: string, sequence: number, skipped = false) => ({
+      ...card, kind: 'message' as const, identity: `message:${conversation_id}:${sequence}`, conversation_id, address_id: 'addr',
+      sequence, skipped, skip_mark: emptyMarks({ messages: { [conversation_id]: sequence } }),
+    });
+    const proposalCard = {
+      ...card, kind: 'proposal' as const, identity: proposalIdentity, ticket_id: 't1', field: 'brief', proposal_field: 'brief',
+      proposal_id: 1, skip_mark: emptyMarks({ proposal: { identity: proposalIdentity, order: [100, 1] as [number, number] } }),
+    };
+    const entry = { recap: '', waiting_since: 100, place: null };
+    // The parts that only the installed iPhone app reads.
+    const forPhone = { proposal: null, messages: [], ask: null };
+    const ticket = {
+      ...entry, ...forPhone, kind: 'ticket' as const, id: 't1', title: 'Ticket 1', stage: 'needs_brief', project_id: 'project_a',
+      manager_id: null, skipped: false, skip_mark: ticketMark, cards: [proposalCard, messageCard('c1', 5)],
+    };
+    const manager = {
+      ...entry, kind: 'conversation' as const, id: 'c2', address_id: 'addr-2', owner_kind: 'manager' as const, owner_id: 'm1',
+      project_id: 'project_b', title: 'Manager 1', message: null, ask: null, skipped: true, skip_mark: messageMark,
+      cards: [messageCard('c2', 8, true)],
+    };
     const response: Extract<ReviewQueueResponse, { available: true }> = {
       available: true,
       installation_id: 'started-1',
       scope: 'server-1',
       claims: null,
-      entries: [
-        {
-          kind: 'ticket',
-          id: 't1',
-          title: 'Ticket 1',
-          stage: 'needs_brief',
-          project_id: 'project_a',
-          manager_id: null,
-          waiting_since: 100,
-          place: null,
-          skipped: false,
-          skip_mark: ticketMark,
-          proposal: {
-            ticket_id: 't1',
-            field: 'brief',
-            title: 'Ticket 1',
-            waiting_since: 100,
-            proposal_field: 'brief',
-            proposal_id: 1,
-            identity: proposalIdentity,
-            skipped: false,
-            skip_mark: emptyMarks({ proposal: { identity: proposalIdentity, order: [100, 1] } }),
-          },
-          messages: [
-            {
-              conversation_id: 'c1',
-              address_id: 'addr-1',
-              address_current: true,
-              owner_kind: 'ticket',
-              owner_id: 't1',
-              title: 'Ticket 1',
-              waiting_since: 110,
-              latest_sequence: 5,
-              owner_read_through_sequence: 0,
-              recap: 'Recap',
-              skipped: false,
-              skip_mark: emptyMarks({ messages: { c1: 5 } }),
-            },
-          ],
-          ask: null,
-        },
-        {
-          kind: 'conversation',
-          id: 'c2',
-          address_id: 'addr-2',
-          owner_kind: 'manager',
-          owner_id: 'm1',
-          project_id: 'project_b',
-          title: 'Manager 1',
-          waiting_since: 200,
-          place: null,
-          skipped: true,
-          skip_mark: messageMark,
-          message: {
-            conversation_id: 'c2',
-            address_id: 'addr-2',
-            address_current: true,
-            owner_kind: 'manager',
-            owner_id: 'm1',
-            title: 'Manager 1',
-            waiting_since: 200,
-            latest_sequence: 8,
-            owner_read_through_sequence: 0,
-            recap: '',
-            skipped: true,
-            skip_mark: messageMark,
-          },
-          ask: null,
-        },
-      ],
+      entries: [ticket, manager],
       counts: { new_entries: 1, skipped_entries: 1, new_cards: 2, skipped_cards: 1 },
     };
 
@@ -541,14 +488,15 @@ describe('projectWebReviewQueue', () => {
     expect(initial.summary).toEqual({ new: 1, skipped: 1 });
     expect(initial.cards.map((card) => [card.key, card.skipped, card.manager_id])).toEqual([
       ['ticket:t1', false, null],
-      ['message:c2', true, 'm1'],
+      ['manager:m1', true, 'm1'],
     ]);
-    const placed = { ...response, entries: [response.entries[0], { ...response.entries[1], place: 0 }] };
-    expect(projectWebReviewQueue(placed, emptyOutbox()).cards.map((card) => card.key)).toEqual(['message:c2', 'ticket:t1']);
+    // The server puts a page that The Boss moved first, and the web keeps the order of the server.
+    const placed = { ...response, entries: [{ ...manager, place: 0 }, ticket] };
+    expect(projectWebReviewQueue(placed, emptyOutbox()).cards.map((card) => card.key)).toEqual(['manager:m1', 'ticket:t1']);
     // Risk: the claims of the night stand before a proposal, or the count leaves them out.
     const claims = { claims: 7, newest: 9, waiting_since: 1, skipped: false };
     const withClaims = projectWebReviewQueue({ ...placed, claims }, emptyOutbox());
-    expect(withClaims.cards.map((card) => card.key)).toEqual(['message:c2', 'ticket:t1', 'claims']);
+    expect(withClaims.cards.map((card) => card.key)).toEqual(['manager:m1', 'ticket:t1', 'claims']);
     expect(withClaims.summary).toEqual({ new: 2, skipped: 1 });
 
     const wholeSkip = skipEntry('t1', 1, ticketMark);
@@ -557,47 +505,46 @@ describe('projectWebReviewQueue', () => {
     expect(withPendingSkip.summary).toEqual({ new: 0, skipped: 2 });
     expect(withPendingSkip.cards[0].skipped).toBe(true);
     expect(skipShownByQueue(response, wholeSkip, 1)).toBe(false);
-    const ticket = response.entries[0];
-    if (ticket.kind !== 'ticket' || !ticket.proposal) throw new Error('Expected a proposal');
-    const message = ticket.messages[0];
-    const skippedMessage = { ...message, skipped: true };
-    const caughtUp = {
-      ...ticket,
-      skipped: true,
-      proposal: { ...ticket.proposal, skipped: true },
-      messages: [skippedMessage],
-    };
+    const skippedMessage = messageCard('c1', 5, true);
+    const caughtUp = { ...ticket, skipped: true, cards: [{ ...proposalCard, skipped: true }, skippedMessage] };
     expect(skipShownByQueue({ ...response, entries: [caughtUp] }, wholeSkip, 1)).toBe(true);
-    expect(skipShownByQueue({ ...response, entries: [response.entries[1]] }, wholeSkip, 1)).toBe(true);
+    expect(skipShownByQueue({ ...response, entries: [manager] }, wholeSkip, 1)).toBe(true);
     // Risk: The Boss moves the card back to new before this page reads the skip, and the accepted
     // skip then hides the card until a reload.
     expect(skipShownByQueue({ ...response, readStartedAt: 5 }, wholeSkip, 5)).toBe(false);
     expect(skipShownByQueue({ ...response, readStartedAt: 6 }, wholeSkip, 5)).toBe(true);
 
-    const mixed = { ...ticket, messages: [skippedMessage] };
+    const mixed = { ...ticket, cards: [proposalCard, skippedMessage] };
     const beforeRefresh = { ...response, entries: [mixed] };
+    // Without it, Review stays on a page where only a skipped part is left, and says Refresh.
+    expect([...projectWebReviewQueue(beforeRefresh, emptyOutbox()).cards[0].skippedParts]).toEqual(['message:c1:5']);
     const decisions = new Set([decisionIdentity('t1', 1)]);
     expect(projectWebReviewQueue(beforeRefresh, emptyOutbox()).summary).toEqual({ new: 1, skipped: 0 });
     const decided = projectWebReviewQueue(beforeRefresh, emptyOutbox({ decisions }));
     expect(decided.summary).toEqual({ new: 0, skipped: 1 });
     expect(decided.cards[0]).toMatchObject({
-      key: 'ticket:t1', skipped: true, item: { proposal: null, messages: [{ latest_sequence: 5 }] },
+      key: 'ticket:t1', skipped: true, item: { parts: [{ id: 'message:c1:5' }] },
     });
-    const refreshed = { ...mixed, proposal: null, skipped: true, skip_mark: message.skip_mark };
+    const refreshed = { ...mixed, cards: [skippedMessage], skipped: true, skip_mark: skippedMessage.skip_mark };
     expect(projectWebReviewQueue({ ...response, entries: [refreshed] }, emptyOutbox()).summary)
       .toEqual(decided.summary);
 
-    const messageSkip = skipEntry('t1', 1, message.skip_mark);
+    const messageSkip = skipEntry('t1', 1, skippedMessage.skip_mark);
     const pending = emptyOutbox({ decisions, skips: { [skipKey(messageSkip)]: messageSkip } });
     expect(skipShownByQueue(response, messageSkip, 1)).toBe(false);
     expect(skipShownByQueue(beforeRefresh, messageSkip, 1)).toBe(true);
     expect(projectWebReviewQueue({ ...response, entries: [ticket] }, pending).summary).toEqual(decided.summary);
 
-    const newerMessage = { ...message, latest_sequence: 6, skip_mark: emptyMarks({ messages: { c1: 6 } }) };
-    const newer = { ...ticket, messages: [newerMessage], skip_mark: { ...ticketMark, messages: { c1: 6 } } };
+    const newer = { ...ticket, cards: [proposalCard, messageCard('c1', 5), messageCard('c1', 6)], skip_mark: { ...ticketMark, messages: { c1: 6 } } };
     const newerQueue = { ...response, entries: [newer] };
     expect(projectWebReviewQueue(newerQueue, pendingWhole).summary).toEqual({ new: 1, skipped: 0 });
     expect(projectWebReviewQueue(newerQueue, pending).summary).toEqual({ new: 1, skipped: 0 });
+
+    // Risk: a skip covers a card that came in while the owner looked, and that the page did not show yet.
+    const [shown] = projectWebReviewQueue(newerQueue, emptyOutbox()).cards;
+    expect(shown.item.review_item_type === 'page' && shown.item.parts.map(({ id }) => id)).toEqual([proposalIdentity, 'message:c1:5', 'message:c1:6']);
+    expect(itemKey(shown.item)).toBe(shown.key);
+    expect(skipOfShown(shown.skipTarget!, (part) => part !== 'message:c1:6')).toEqual({ kind: 'ticket', id: 't1', marks: ticketMark });
 
     const locallyHandled = projectWebReviewQueue(
       response,
@@ -606,7 +553,7 @@ describe('projectWebReviewQueue', () => {
         reads: { c1: { through: 5 } },
       }),
     );
-    expect(locallyHandled.cards.map((card) => card.key)).toEqual(['message:c2']);
+    expect(locallyHandled.cards.map((card) => card.key)).toEqual(['manager:m1']);
     expect(locallyHandled.summary).toEqual({ new: 0, skipped: 1 });
   });
 });

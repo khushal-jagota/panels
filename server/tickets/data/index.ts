@@ -1985,11 +1985,12 @@ export function follow_manager_archive(
 }
 /** Tickets of another holder that still name this Manager as a Reviewer, in old data. */
 export function tickets_reviewed_from_outside(sql: ReadSql, manager_id: string): string[] {
-  // The stored text of a damaged Ticket may not parse, so this looks for the quoted ID.
+  // The stored text of a damaged Ticket may not parse, so this looks for the quoted ID. The index
+  // holds every column that this reads. Without the name, SQLite reads each Ticket with its long texts.
   const named = JSON.stringify(manager_id);
   return sql
     .all<{ id: string }>(
-      'SELECT id FROM tickets WHERE manager_id IS NOT ? AND (instr(stage_reviewers,?) OR instr(ceiling_holder,?)) ORDER BY id',
+      'SELECT id FROM tickets INDEXED BY idx_tickets_reviewers WHERE manager_id IS NOT ? AND (instr(stage_reviewers,?) OR instr(ceiling_holder,?)) ORDER BY id',
       [manager_id, named, named],
     )
     .map((row) => row.id);

@@ -365,21 +365,46 @@ final class FeltPainter: @unchecked Sendable {
         [77.824, 188.5116279, 256], [58, 187.0232558, 257.4883721],
     ]
 
+    // Match the web portraits in AvatarCatalog.characters order, in hundredths of the picture.
+    private static let fit: [(scale: Double, eyeLine: Double, face: Double?)] = [
+        (1.037, -1, nil),    // wizard
+        (0.916, 20, nil),    // toadstool
+        (0.846, 0, nil),     // racer
+        (0.962, -3, nil),    // diver
+        (0.931, -2.5, nil),  // ghost
+        (1.091, -2, nil),    // officer
+        (1.064, -2.5, nil),  // painter
+        (0.974, -2.5, nil),  // headphones
+        (1.091, -2.5, nil),  // press
+        (1.010, -2.5, nil),  // jester
+        (1.082, -1.5, nil),  // director
+        (0.843, -8.5, nil),  // terminal
+        (0.916, -2, -1.7),   // daisy
+        (0.938, -1.5, nil),  // orbit
+        (0.916, -1.5, nil),  // flare
+        (1.026, -4, nil),    // kettle
+        (0.980, -1, nil),    // centurion
+        (1.026, -4, nil),    // wings
+        (0.857, -4.5, nil),  // owl
+        (0.974, -7, nil),    // sage
+    ]
+    private static let ground: CGFloat = 44
+
     private func felt(_ p: CGContext, role: Role, kind: Int, look: Look, upper: CGImage, moon: CGImage?, tiny: Bool) {
         let socket = Self.sockets[kind], (space, level, middle) = (socket[0], socket[1], socket[2])
         let object = kind >= 12 && kind != 18 && kind != 21 && kind != 25, swatch = role == .eyes
         let cx = (middle / 512 - 0.5) * 100
         let lift: Double = kind >= 9 && kind <= 11 ? 19 : kind == 18 ? 0 : kind >= 15 ? 2 : 0
         let cy = ((level + lift) / (kind == 11 ? 530 : kind >= 6 && kind < 9 ? 493 : 512) - 0.5) * 100
-        let studio = kind >= 6 && kind < 12 || kind == 18 || kind == 21
-        let base: Double = swatch ? 1 : kind == 23 ? 0.87 : kind == 20 ? 0.972 : kind == 14 ? 0.83 : studio || kind >= 24 ? 0.902 : tiny ? 0.943 : 0.916
         if swatch {
             p.addPath(Self.roundRect(-45, -31, 90, 62, 11)); p.clip()
             let mag = object ? 1.54 : 1.98
             p.scaleBy(x: mag, y: mag); p.translateBy(x: -cx, y: -cy)
         } else {
-            p.translateBy(x: 0, y: studio ? -1.12 : 0)
-            p.scaleBy(x: base, y: base)
+            let fit = Self.fit[look.character]
+            p.clip(to: CGRect(x: -100, y: -100, width: 200, height: 100 + Self.ground))
+            p.translateBy(x: -(fit.face ?? cx) * fit.scale, y: fit.eyeLine - cy * fit.scale)
+            p.scaleBy(x: fit.scale, y: fit.scale)
         }
         Self.draw(p, upper, in: CGRect(x: -50, y: -50, width: 100, height: 100))
         if let moon {

@@ -35,9 +35,10 @@ import type { AnyAgentDriver } from '../core/driver.ts';
 import { home_sign_in_environment, with_home_sign_in } from '../core/home_sign_in.ts';
 
 type Host = Pick<ExecutorDriverHost, 'environment' | 'child_processes' | 'home_sign_in'>;
-type LeftoverHost = Pick<ExecutorDriverHost, 'executable' | 'child_processes'>;
+type LeftoverHost = Pick<ExecutorDriverHost, 'executable' | 'child_processes' | 'environment'>;
 export interface AcpCatalog extends Partial<ModelListRecipe> {
   driver: AnyAgentDriver;
+  allow_default?(model: string, environment: Readonly<NodeJS.ProcessEnv>): boolean;
   readonly launch_args:
     readonly string[] | ((environment: Host['environment']) => readonly string[]);
   environment(
@@ -242,7 +243,11 @@ async function probe(
     const { no_models = `${catalog.driver.client.label} offered no models.` } = catalog;
     return await read_model_list(
       session.configOptions ?? [],
-      { ...catalog, no_models },
+      {
+        ...catalog,
+        no_models,
+        offer_default: (model) => catalog.allow_default?.(model, environment!) ?? true,
+      },
       {
         choose: (configId, value, limit) =>
           connection.request(
