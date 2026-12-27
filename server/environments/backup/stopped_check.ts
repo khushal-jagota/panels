@@ -1,9 +1,9 @@
+import { walHasUncheckpointedFrames } from '../../core/database/index.ts';
 import fs from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { is_symlink, missing, file_version } from './evidence.ts';
 
 export async function database_mark(source: string) {
-  const file = await fs.stat(source, { bigint: true });
   const wal = await fs.open(source + '-wal', 'r').catch((error: unknown) => {
     if (!missing(error)) throw error;
   });
@@ -18,6 +18,8 @@ export async function database_mark(source: string) {
       await wal.close();
     }
   }
+  // Read the salt first so a reset between the two reads cannot pair an old version with a new log.
+  const file = await fs.stat(source, { bigint: true });
   return {
     identity: String(file.dev) + ':' + file.ino,
     version: String(file.ctimeNs) + ':' + file.size,
@@ -25,7 +27,11 @@ export async function database_mark(source: string) {
   };
 }
 
-export async function stage_matches(source: string, image: string): Promise<boolean> {
+export async function stage_matches(
+  source: string,
+  image: string,
+  beforeCheckpoint?: Awaited<ReturnType<typeof database_mark>>,
+): Promise<boolean> {
   const path = join(dirname(image), 'stage.json');
   if (await is_symlink(path)) return false;
   const info = await fs.lstat(image).catch((error: unknown) => {
@@ -44,6 +50,12 @@ export async function stage_matches(source: string, image: string): Promise<bool
   if (typeof mark?.version !== 'string' || mark.image !== (await file_version(image))) return false;
   const { identity, version, salt } = await database_mark(source);
   if (mark.identity !== identity) return false;
-  // SQLite can restart a fully checkpointed WAL under a reader of the unchanged main file.
-  return mark.version === version || (salt !== undefined && mark.salt === salt);
+  if (beforeCheckpoint) {
+    // Our FULL checkpoint can change the main file, but cannot change its identity or reset the log.
+    if (identity !== beforeCheckpoint.identity || salt !== beforeCheckpoint.salt) return false;
+  }
+  if (mark.version === (beforeCheckpoint?.version ?? version)) return true;
+  if (salt === undefined || mark.salt !== salt) return false;
+  // A reader of a fully checkpointed database cannot pin this generation through shutdown.
+  return beforeCheckpoint !== undefined || walHasUncheckpointedFrames(source);
 }

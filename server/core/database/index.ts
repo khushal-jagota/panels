@@ -460,8 +460,26 @@ export function holdDatabaseSnapshot(path: string) {
   }
 }
 
+export function walHasUncheckpointedFrames(path: string): boolean {
+  const reader = new BetterSqlite3(assert_test_database_path(path), {
+    readonly: true,
+    fileMustExist: true,
+    timeout: BUSY_TIMEOUT_MS,
+  });
+  try {
+    const [status] = reader.pragma('wal_checkpoint(NOOP)') as CheckpointResult[];
+    return !!status && !status.busy && status.log > status.checkpointed;
+  } finally {
+    reader.close();
+  }
+}
+
 /** A FULL checkpoint leaves the WAL available for the copy, unlike TRUNCATE. */
-export async function replayStoppedDatabaseWal(path: string, image: string): Promise<boolean> {
+export async function replayStoppedDatabaseWal(
+  path: string,
+  image: string,
+  stageMatches: () => Promise<boolean>,
+): Promise<boolean> {
   path = assert_test_database_path(path);
   image = assert_test_database_path(image);
   const source = new BetterSqlite3(path, { fileMustExist: true, timeout: BUSY_TIMEOUT_MS });
@@ -472,6 +490,7 @@ export async function replayStoppedDatabaseWal(path: string, image: string): Pro
     if (!end || end.busy || end.log < 0 || end.log !== end.checkpointed) return false;
     source.exec('BEGIN IMMEDIATE');
     if (version() !== before) throw new Error('Another connection wrote during the checkpoint');
+    if (!(await stageMatches())) return false;
     if (end.log > 0) {
       await fs.copyFile(path + '-wal', image + '-wal', fs.constants.COPYFILE_EXCL);
       const copy = new BetterSqlite3(image, { fileMustExist: true, timeout: BUSY_TIMEOUT_MS });

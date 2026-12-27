@@ -27,6 +27,7 @@ import {
   SNAPSHOT_FORMAT,
   UPDATE_FORMAT,
   apply_retention,
+  prune_failed_updates,
   file_version,
   snapshot_version,
   verified_snapshots,
@@ -173,7 +174,8 @@ export async function is_staged_copy(path: string, backupDirectory: string): Pro
 }
 
 async function catch_up_staged_image(source: string, image: string) {
-  if (!(await stage_matches(source, image)) || !(await replayStoppedDatabaseWal(source, image)))
+  const before = await database_mark(source);
+  if (!(await replayStoppedDatabaseWal(source, image, () => stage_matches(source, image, before))))
     throw new Error('The staged copy could not account for all stopped database writes');
   await fs.rm(join(dirname(image), 'stage.json'), { force: true });
 }
@@ -270,6 +272,7 @@ export async function create_database_backup(
     if (version !== undefined) {
       const current = { path: snapshot, created: metadata.created_at, managed, version };
       await apply_retention(root, await verified_snapshots(root, { current }));
+      await prune_failed_updates(root, dirname(source));
     }
     return snapshot;
   } catch (error) {

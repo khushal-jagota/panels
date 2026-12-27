@@ -1,3 +1,4 @@
+import { read_update_files } from '../updates/recovery.ts';
 import { is_record as object } from '../../core/records.ts';
 import { createHash } from 'node:crypto';
 import { lstat, stat, readFile, readdir, rm } from 'node:fs/promises';
@@ -192,6 +193,16 @@ export function verified_snapshots(
 export async function retain_update_snapshot(root: string, snapshot: string) {
   const updates = await inventory(root, 'update');
   if (updates[0]?.path !== snapshot) throw new Error('The latest update snapshot changed');
+  await apply_retention(root, updates, undefined, undefined, 1);
+}
+
+export async function prune_failed_updates(root: string, dataDirectory: string) {
+  const updates = await inventory(root, 'update');
+  if (updates.length < 2) return;
+  // Check after listing so a later installer can only publish a copy outside this inventory.
+  const { marker, record } = read_update_files(dataDirectory);
+  if (marker !== null || record === 'unreadable') return;
+  if (record && record.state !== 'done' && record.state !== 'failed') return;
   await apply_retention(root, updates, undefined, undefined, 1);
 }
 

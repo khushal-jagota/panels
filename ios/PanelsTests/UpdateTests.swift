@@ -138,6 +138,9 @@ import XCTest
         var copying: [String: Any] = ["state": "updating", "writes_admitted": true,
                                       "attempt": ["attempt_id": "copying", "state": "preparing"]]
         XCTAssertNil(actions.cover(try status(copying), connected: true))
+        let card = try XCTUnwrap(status(copying).sidebarCard(busy: false))
+        XCTAssertEqual(card.kind, .version)
+        XCTAssertEqual(card.phase, .running("Updating…"))
         XCTAssertEqual(actions.cover(try status(copying), connected: false)?.phase, .updating)
         copying["writes_admitted"] = false
         XCTAssertEqual(actions.cover(try status(copying), connected: true)?.phase, .updating)

@@ -18,6 +18,7 @@ import { basename, dirname, join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { afterEach, expect, test, vi } from 'vitest';
 import { create_database_backup, stage_database_copy } from './capture.ts';
+import { stage_matches } from './stopped_check.ts';
 import { holdDatabaseSnapshot } from '../../core/database/index.ts';
 import { ConnectorClient } from '../../connections/connector/client.ts';
 import { ConnectorProcess } from '../../connections/connector/process.ts';
@@ -77,6 +78,42 @@ test('a staged copy shrinks to the stopped database, and logins and the memory c
   } finally {
     copied.mockRestore();
     installer.close();
+  }
+  // The next commit can recycle a fully checkpointed WAL even under a reader of the main file.
+  const late = new BetterSqlite3(database);
+  late.exec("UPDATE rows SET tag='offered' WHERE id=1");
+  const stale = await stage_database_copy(database, backups);
+  late.exec("UPDATE rows SET tag='committed' WHERE id=2");
+  late.pragma('wal_checkpoint(FULL)');
+  const reader = holdDatabaseSnapshot(database);
+  expect(await stage_matches(database, join(stale, 'database.sqlite'))).toBe(false);
+  reader.release();
+  const open = fs.open;
+  const opening = vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
+    const file = await open(path, flags, mode);
+    if (path === database + '-wal') {
+      opening.mockRestore();
+      const close = file.close.bind(file);
+      file.close = async () => {
+        await close();
+        late.exec("UPDATE rows SET tag='restarted' WHERE id=1");
+      };
+    }
+    return file;
+  });
+  try {
+    await expect(
+      create_database_backup(database, backups, 'f'.repeat(40), { staged_copy: stale }),
+    ).rejects.toThrow('account for all');
+    expect(existsSync(stale)).toBe(false);
+    expect(late.prepare('SELECT tag FROM rows ORDER BY id LIMIT 2').pluck().all()).toEqual([
+      'restarted',
+      'committed',
+    ]);
+  } finally {
+    opening.mockRestore();
+    reader.close();
+    late.close();
   }
   // SQLite accepts a valid prefix of a torn WAL. It must include the last commit.
   const active = new BetterSqlite3(database);
@@ -281,6 +318,31 @@ test('a changed update image cannot be restored or displace verified backups', a
   writeFileSync(join(newest, 'database.sqlite'), 'changed after verification');
   await expect(apply_retention(backups, inventory)).rejects.toThrow('backup changed');
   expect(await kept()).toEqual([fifth, fourth, second]);
+
+  // Nightly cleanup must leave even an older rollback copy until recovery ends.
+  const update = async () =>
+    create_database_backup(database, backups, 'f'.repeat(40), {
+      staged_copy: await stage_database_copy(database, backups),
+    });
+  const pending = await update();
+  const latest = await update();
+  const attempt = join(dirname(database), 'update-attempt.json');
+  const barrier = join(dirname(database), 'update-barrier.json');
+  writeFileSync(attempt, JSON.stringify({ state: 'installing', backup: pending }));
+  await capture();
+  expect(existsSync(pending)).toBe(true);
+  writeFileSync(barrier, 'pending');
+  writeFileSync(
+    attempt,
+    JSON.stringify({ state: 'failed', backup: pending, steps: { rollback_failed: true } }),
+  );
+  await capture();
+  expect(existsSync(pending)).toBe(true);
+  rmSync(barrier);
+  writeFileSync(attempt, JSON.stringify({ state: 'failed', backup: pending }));
+  await capture();
+  expect(existsSync(pending)).toBe(false);
+  expect(existsSync(latest)).toBe(true);
 });
 
 test('only the nightly backup checks database integrity and alarms', async () => {
