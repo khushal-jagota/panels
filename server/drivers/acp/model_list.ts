@@ -49,6 +49,7 @@ export type CheckModels = (
 export interface ModelListRecipe {
   /** The fixed warning for an agent that names no model. */
   readonly no_models: string;
+  offer_default?(model: string): boolean;
   /** The fixed warning for an agent that refused to open a model it named. */
   readonly refusal?: string;
   model_name?(id: string, name: string): string;
@@ -132,7 +133,7 @@ function checked_answer(
     reasoning_effort_options: [
       ...new Set([...checks.levels.values()].flatMap((levels) => levels ?? [])),
     ],
-    default_model_id: names.current,
+    default_model_id: recipe.offer_default?.(names.current) === false ? null : names.current,
     default_reasoning_effort: select_option(initial, 'thought_level')?.currentValue ?? null,
     diagnoses: refusal === null ? [] : [refusal],
     complete: model_read === undefined,
