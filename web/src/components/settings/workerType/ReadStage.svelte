@@ -57,4 +57,6 @@
   .paper { --card-bleed:var(--page-card-pad); padding:var(--page-card-pad); border-radius:var(--page-card-radius); background:var(--page-card-fill); overflow-wrap:anywhere; }
   pre { margin:0; color:var(--tone-secondary); white-space:pre-wrap; overflow-wrap:anywhere; font:var(--type-code)/1.6 var(--font-mono); }
   @media (max-width:720px) { h3 { margin-left:var(--stage-label-indent, var(--page-card-pad)); } }
+  /* No file viewer stands around a sample. */
+  .paper :global(.sp-open) { display:none; }
 </style>

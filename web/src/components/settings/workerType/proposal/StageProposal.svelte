@@ -292,4 +292,6 @@
   :global(.part-hand > svg) { display:block; width:58px; height:32px; margin:-6px; }
   :global(body[data-part-drag]), :global(body[data-part-drag] *) { cursor:grabbing !important; -webkit-user-select:none; user-select:none; }
   @media (max-width: 720px) { .part > h3 { margin-left:var(--page-card-pad); } }
+  /* No file viewer stands around a sample. */
+  .paper :global(.sp-open) { display:none; }
 </style>

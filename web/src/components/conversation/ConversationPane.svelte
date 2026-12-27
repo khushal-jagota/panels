@@ -794,6 +794,8 @@
   .conversation-reader { display:flex; flex-direction:column; flex:1; min-height:0; position:relative; }
   .conversation-transcript-placeholder { position:absolute; inset:0; display:flex; pointer-events:none; }
   .conversation-reader[hidden] { display:none; }
+  /* The file viewer shows a page of the conversation, and nothing shows in a place that is not drawn. */
+  .conversation-reader[hidden]:has(:global([data-in-viewer])) { display:flex; position:absolute; width:100%; height:0; visibility:hidden; }
   .conversation-transcript-region { display:flex; flex:1; min-height:0; min-width:0; }
   /* While an ask is open (a question, a permission or a key request), a transcript shorter than
      the room above the card sits at the foot of that room, its last item a bottom pad over the card; the empty
@@ -810,7 +812,7 @@
   :global(.conversation-layer [data-conversation-pane]) { gap: 0; }
   /* Rest keeps the same child viewport mounted, but gives its head and thread no display. */
   :global([data-conversation-pane][data-conversation-state="rest"] .chat-head),
-  :global([data-conversation-pane][data-conversation-state="rest"] .chat-thread-shell) {
+  :global([data-conversation-pane][data-conversation-state="rest"] .chat-thread-shell:not(:has([data-in-viewer]))) {
     display: none;
   }
 
