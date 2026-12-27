@@ -215,7 +215,7 @@ The package holds only the address, the size and the checksum of one packed file
 
 At each start of the memory, `brain/programs.ts` looks for `data/memory/programs/<GBrain version>-<start of the checksum>`. If that folder is missing, it takes the packed file from `data/memory/packed-programs`, or downloads it to there first, and unpacks it. At 20 Mbit/s the download takes about 46 seconds.
 
-- **The checksum in the package decides.** It is compared before anything is unpacked, for a download and for a file that was here already. A file that differs is deleted. The memory stays off, the page says why, and nothing is downloaded again before a person presses "Try again".
+- **The checksum in the package decides.** It is compared before anything is unpacked, for a download and for a file that was here already. A file that differs is deleted. The memory stays off, the page says why, and the running home downloads nothing again before a person presses "Try again". If the memory was on already, a restart of the home tries once.
 - If the line goes away, the download continues from the last byte. After 5 minutes without data it stops. A home where the memory was on already tries again after 1, 2, 4, 8, 16 and 32 minutes, and then each hour. "Try again" and a restart try at once. A first turn-on that fails goes off.
 - If a person turns the memory off, the download stops.
 - **An update with another GBrain gets the new file before the old app stops,** when the update is prepared, and again at the press if it is not here. Without it the update stops and nothing changes. `memory/backup.ts` is the door for this.
