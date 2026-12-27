@@ -3014,6 +3014,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
   box-shadow: var(--page-card-lift);
   padding: var(--page-card-pad);
 }
+/* The space between the edge of a card and what stands in it. */
+.page-card-inset {
+  border: var(--border-hairline) solid var(--page-card-edge);
+  padding: var(--page-card-pad);
+}
 
 .review-screen { padding-top: var(--page-top); }
 .manager-page .manager-column { padding-top: var(--page-top); }
