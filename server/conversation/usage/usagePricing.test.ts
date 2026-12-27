@@ -22,7 +22,7 @@ const rates = parseRateTable({
   },
 });
 
-test('prompt categories select the long-context rates only above 272000 tokens', () => {
+test('prompt categories select the long-context rates only above each listed step', () => {
   const boundary = {
     ...EMPTY_TOTALS,
     uncachedInputTokens: 271_980,
@@ -34,14 +34,28 @@ test('prompt categories select the long-context rates only above 272000 tokens',
   const above = { ...boundary, cacheCreationTokens: 11 };
   expect(priceUsage(rates, 'test-model', above, null).costUsd).toBe(1_087_998);
   expect(cacheSavingsUsd(rates, 'test-model', above)).toBe(38);
-  const partial = parseRateTable({
+  const listed = parseRateTable({
     model: {
       input_cost_per_token: 1,
       output_cost_per_token: 2,
-      input_cost_per_token_above_272k_tokens: 4,
+      cache_creation_input_token_cost_above_1hr: 7,
+      input_cost_per_token_above_200k_tokens: 5,
+      input_cost_per_token_above_100k_tokens: 4,
+      cache_creation_input_token_cost_above_1hr_above_100k_tokens: 9,
     },
   });
-  expect(priceUsage(partial, 'model', above, null).costUsd).toBe(1_087_945);
+  const cost = (uncachedInputTokens: number) =>
+    priceUsage(
+      listed,
+      'model',
+      { ...EMPTY_TOTALS, uncachedInputTokens, cachedInputTokens: 10, cacheCreationTokens: 10 },
+      null,
+      undefined,
+      10,
+    ).costUsd;
+  expect(cost(99_980)).toBe(100_060);
+  expect(cost(99_981)).toBe(400_024);
+  expect(cost(199_981)).toBe(1_000_005);
 });
 
 test('one-hour cache writes split existing totals and retain provider and override precedence', () => {
