@@ -1,7 +1,7 @@
 ---
 description: The path of one job, from your message to Done, and the moments when it comes to you.
 ---
-Each job moves in steps, and comes to you at the ones that matter to you. The rest goes on without you, so your attention goes where you are needed.
+Each job moves in steps, and comes to you at the ones that matter to you. The rest goes on without you, checked by another agent if you like. That is why many jobs can move at the same time, and you still have a clear head.
 
 ## The path of a job
 

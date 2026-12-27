@@ -5,7 +5,7 @@ Open the changed app and use it yourself, on your computer or your phone, before
 
 ## Ask for a link
 
-Say you have a web shop, and paying takes too many steps. Tell your [[Managers|Manager]]:
+Say you have a web shop, and paying takes too many steps. Tell [[The Boss]]:
 
 > Put the whole checkout on one page. When it is ready, give me a link, so that I can try it before it goes in. Put a few test products in the shop.
 
@@ -48,4 +48,4 @@ If you always want to try what your customers will see, say it one time:
 
 > For every change that customers can see, give me a link to try it before I approve.
 
-Your Manager writes it down and tells each new Worker. For the faults that a computer can find, let your tests run first: see [[Tests that run and get repaired]].
+The Boss writes it down and tells each new Worker. For the faults that a computer can find, let your tests run first: see [[Tests that run and get repaired]].

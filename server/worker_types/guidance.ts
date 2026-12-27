@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { frontmatter_bounds } from '../skills/logic.ts';
+import { frontmatter_bounds } from '../skills/frontmatter.ts';
 import {
   has_worker_parts,
   is_one_text,

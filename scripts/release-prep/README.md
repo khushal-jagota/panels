@@ -24,6 +24,12 @@ If no extra check applies, use `Release checks: none`.
 A missing, repeated or unknown choice blocks qualification. An edit to the description starts a new run.
 For a manual rehearsal, enter the same list or `none` in the workflow input.
 
+## Retry an interrupted release check
+
+For a confirmed runner or checkout interruption on the current release pull request, use **Re-run failed jobs** in the original run. For a single interrupted job, use `gh run rerun RUN_ID --job JOB_ID` with its numeric job ID. GitHub keeps successful outputs and runs dependents again. Check the original cause before a retry. Investigate test failures.
+
+If a package has expired, retry its build so every dependent check gets the new package. A different head, merge tree or check selection needs fresh qualification. Never retry publication to fix first-install files.
+
 ## Withdraw a release
 
 A first install reads `newest.json`, or the file of one commit, from the permanent release `installation-files`. It does not see a pre-release mark on the release itself. Withdraw a release in this order:

@@ -1,20 +1,20 @@
 ---
-description: A Manager that runs your agents, in the cloud and on your Mac, with steps that you can approve from the first job.
+description: One agent that runs all the others, in the cloud and on your Mac, with steps that you can approve from the first job.
 ---
-Regular Staff gives you a Manager that hands out the work, checks it and brings you what needs you. Capy has an agent like this too, called a Captain. In Regular Staff, each job also has set steps from its start, and you choose who approves each one: you, the Manager, another agent or nobody.
+With Regular Staff, you run many agents at once and see only what needs you. The Boss hands out the work, checks it and brings you the few things that are yours to decide. Capy has an agent like this too, called a Captain. In Regular Staff, each job also has set steps from its start, and you choose who approves each one: you, the Manager, another agent or nobody.
 
 ## What Capy is known for, your staff does too
 
 | In Capy | In Regular Staff |
 | --- | --- |
-| [Captains](https://docs.capy.ai/captains) run other agents | [[Managers]] find the work, give it to [[Workers]] and check what comes back. |
+| [Captains](https://docs.capy.ai/captains) run other agents | [[The Boss]] finds the work, gives it to [[Workers]] and checks what comes back. Add [[Managers]] for parts that you want apart. |
 | A [cloud machine](https://docs.capy.ai/machines) for each thread | Say "run this in the cloud", and the task gets [[Cloud computers\|a computer of its own]]. |
 | A [preview](https://docs.capy.ai/machines#previews) of the app | Ask for a link, and [[See the change running\|use the changed app]] on your computer or phone before you approve it. |
 | [Failed checks](https://docs.capy.ai/pull-requests) and conflicts repaired | A Worker stays with its change until [[Failed checks on GitHub get repaired\|the checks on GitHub pass]]. |
 | An agent that [reviews](https://docs.capy.ai/review) the code | An agent that did not do the work can be the [[Reviewers\|Reviewer]] of any step, also of the plan. |
 | [Cloud phones](https://docs.capy.ai/cloud-phones) to test an app | An agent [[Test your iPhone or Android app\|taps through your app]] on a simulated iPhone or Android phone, and repairs what it finds. |
 | [Automations](https://docs.capy.ai/automations) that start work | Work starts [[Schedules\|at a set time]], or when [[Scripts that watch for you\|a script sees that something happened]]. |
-| Rules that a Captain keeps | Your Manager writes down what you tell it, and [[Self-improving staff]] can pass it on to every new Worker. |
+| Rules that a Captain keeps | The Boss writes down what you tell it, and [[Self-improving staff]] can pass it on to every new Worker. |
 
 ## A certificate for your students
 

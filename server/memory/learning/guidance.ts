@@ -2,6 +2,7 @@
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { SavedStageVersion, StageGuidanceText } from '../../shared/workflow.ts';
 import type { StageDefinition, WorkerTypeDefinition } from '../../worker_types/contracts.ts';
+import { clean_record } from '../secrets.ts';
 import { find_definition } from '../../worker_types/store.ts';
 import {
   MAX_LEARNED_QUESTIONS,
@@ -13,7 +14,13 @@ import type { MemoryService } from '../service.ts';
 import { json_answer } from './json_question.ts';
 import { list, markdown, paragraph, render_page } from './page_parts.ts';
 import { remarks_and_summary, type OwnWordsOf } from './page_check.ts';
-import { MODEL_FOLDER, guided_stages, stage_folder, type_folder } from './instructions.ts';
+import {
+  LINKS_FOLDER,
+  MODEL_FOLDER,
+  guided_stages,
+  stage_folder,
+  type_folder,
+} from './instructions.ts';
 import {
   field_number,
   last_said_version,
@@ -124,14 +131,19 @@ export class GuidanceWriter {
     const { database, pages, now, database_parent, own_words } = this.#context;
     const found = this.#find(worker_type, stage_id);
     if (found === null) return true;
-    const { definition, stage } = found;
-    const learning = database.read((sql) => read_worker_type_learning(sql, worker_type));
-    const { guidance_locked, locked_questions, versions } = learning.stages[stage_id]!;
+    const { definition, stage } = clean_record(found);
+    const raw = database.read((sql) => read_worker_type_learning(sql, worker_type)).stages[
+      stage_id
+    ]!;
+    const { guidance_locked, locked_questions, versions } = clean_record(raw);
     const lessons = await pages.read(
       await pages.list('lesson', `lessons/${type_folder(worker_type)}/${stage_folder(stage_id)}/`),
     );
     if (!lessons.length) return true;
-    const taste = await pages.read((await pages.list('taste', 'taste/')).slice(0, MAX_TASTE_PAGES));
+    const taste_pages = (await pages.list('taste', 'taste/')).filter(
+      (slug) => !slug.startsWith(LINKS_FOLDER),
+    );
+    const taste = await pages.read(taste_pages.slice(0, MAX_TASTE_PAGES));
     const edits = edits_of_the_user(versions);
     const present = [...sentences(stage.learned ?? ''), ...(stage.review_questions ?? [])];
     const kept = edits.wrote.filter((line) => present.includes(line));
@@ -215,7 +227,7 @@ ${WHOSE_WORDS}`,
         problem: written.problem,
         ...(in_use || written.hard_facts === undefined ? {} : { hard_facts: written.hard_facts }),
       },
-      { stage, guidance_locked, locked_questions },
+      { stage: found.stage, guidance_locked, locked_questions: raw.locked_questions },
       { now: now(), database_parent },
       against_the_user.length > 0,
     );
@@ -227,7 +239,7 @@ ${WHOSE_WORDS}`,
   /** Which model and effort fit, only from what the User said about it. */
   async rewrite_advice(worker_type: string): Promise<void> {
     const { database, pages, own_words } = this.#context;
-    const definition = database.read((sql) => find_definition(sql, worker_type));
+    const definition = clean_record(database.read((sql) => find_definition(sql, worker_type)));
     if (definition === null) return;
     const lessons = await pages.read(
       await pages.list('lesson', `lessons/${type_folder(worker_type)}/${MODEL_FOLDER}/`),
