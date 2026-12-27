@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import ConversationTranscript from "../src/components/conversation/ConversationTranscript.svelte";
+import { transcriptWithOpenLine } from "./support/openedLine";
 import { rowForBody } from "../src/lib/conversation/view/presentation";
 
 describe("command reply", () => {
@@ -12,7 +13,7 @@ describe("command reply", () => {
         reply_text: "Goal: ship the fix\nactive · 0 tokens",
       },
     );
-    const html = render(ConversationTranscript, {
+    const html = render(transcriptWithOpenLine(), {
       props: {
         lens: "focus",
         conversationId: "c",
@@ -116,5 +117,5 @@ it("draws safety refusals as Safety check blocked rows, with any reason closed",
   } }).body;
   expect(html.match(/>Safety check blocked<\/span>/g)).toHaveLength(2);
   expect(html).not.toContain("Blocked by classifier");
-  expect(html.match(/aria-expanded="false"/g)).toHaveLength(1);
+  expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
 });

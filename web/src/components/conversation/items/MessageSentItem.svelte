@@ -1,11 +1,9 @@
 <script lang="ts">
-  import type { ConversationLens } from "../../../lib/conversation/lens";
   import AgentMessageItem from "./AgentMessageItem.svelte";
   import { messageNotDelivered, refusalSentence, type TranscriptRow } from "../../../lib/conversation/transcript";
   import type { PromptDeliveryRefusalReason } from "../../../lib/conversation/wire";
 
-  let { lens, row, conversationId }: {
-    lens: ConversationLens;
+  let { row, conversationId }: {
     row: Extract<TranscriptRow, { kind: "message_to_agent" }>;
     conversationId: string;
   } = $props();
@@ -18,5 +16,5 @@
   });
 </script>
 
-<AgentMessageItem {lens} direction="sent" principal={row.recipient} content={row.content} {conversationId} {failure}
+<AgentMessageItem direction="sent" principal={row.recipient} content={row.content} {conversationId} {failure}
   data-conversation-row="message_to_agent" />

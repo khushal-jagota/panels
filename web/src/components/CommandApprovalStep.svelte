@@ -9,7 +9,7 @@
 </script>
 
 {#if asked.data?.card}
-  <div class="step-card" data-command-approval-step><ConnectionCard card={asked.data.card} /></div>
+  <div class="step-card" data-command-approval-step><ConnectionCard onPage card={asked.data.card} /></div>
 {/if}
 
 <style>

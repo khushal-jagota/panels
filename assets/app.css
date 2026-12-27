@@ -3446,23 +3446,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   font-weight: var(--cv-weight-body);
   color: var(--cv-t2);
 }
-/* The agent's working narration steps back a tone, so what it said to the person stands as the
- * turn's voice: placement and tone, not a rule. In Full it keeps the body's leading. Words still
- * arriving are not narration: they arrive in the look of the message they become, so nothing
- * changes when they land. */
-.chat-a--narration,
-.chat-a--narration .markdown {
-  font-size: var(--cv-type-ui);
-  line-height: var(--cv-leading-narration-compact);
-  color: var(--cv-narration-compact-ink);
-}
-[data-conversation-lens="full"] .chat-a--narration,
-[data-conversation-lens="full"] .chat-a--narration .markdown {
-  text-wrap: pretty;
-  line-height: var(--cv-leading-prose);
-  color: var(--cv-narration-ink);
-}
-
 .chat-thread .markdown :is(p, ul, ol, blockquote) {
   margin: 0 0 var(--cv-gap-paragraph);
 }
@@ -3478,9 +3461,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-t1);
   font-weight: var(--cv-weight-title);
 }
-.chat-a:not(.chat-a--narration) .markdown :is(strong, b) { color: var(--cv-ink); }
-.chat-a--narration .markdown :is(strong, b) { color: var(--cv-t2); }
-[data-conversation-lens="full"] .chat-a--narration .markdown :is(strong, b) { color: var(--cv-quiet-ink); }
+.chat-a .markdown :is(strong, b) { color: var(--cv-ink); }
 
 .chat-thread .markdown :is(h1, h2, h3, h4, h5, h6) {
   margin: var(--cv-gap-heading-above) 0 var(--cv-gap-heading-below);
@@ -3535,14 +3516,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
  * item's text edge, so the code's first letter stands on that edge. */
 .chat-thread .markdown :not(pre) > code.cv-code-before-punctuation { padding-inline-end: 1px; }
 .chat-thread .markdown li > code.cv-code-leads { margin-inline-start: calc(-1 * var(--cv-s1)); }
-.chat-thread .chat-a--narration .markdown :not(pre) > code { color: var(--cv-narration-compact-ink); }
-[data-conversation-lens="full"] .chat-thread .chat-a--narration .markdown :not(pre) > code {
-  line-height: inherit;
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--cv-narration-code-ink);
-}
 
 .chat-thread .markdown table {
   font-size: var(--cv-type-prose);

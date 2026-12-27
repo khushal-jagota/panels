@@ -1,18 +1,17 @@
 <script lang="ts">
   import MessageMenu, { type MessageMenuAction } from './items/MessageMenu.svelte';
 
-  let { outcome = "Not delivered", reason, detail = null, primary = null, menuActions, busy = false, align = "end" }: {
+  let { outcome = "Not delivered", reason, detail = null, primary = null, menuActions, busy = false }: {
     outcome?: string;
     reason: string;
     detail?: string | null;
     primary?: { label: string; busyLabel: string; title: string; run: () => void; attributes?: Record<`data-${string}`, string | undefined> } | null;
     menuActions: readonly MessageMenuAction[];
     busy?: boolean;
-    align?: "start" | "end";
   } = $props();
 </script>
 
-<div class="c2-undelivered" class:c2-undelivered--start={align === "start"} role="alert" data-conversation-message-status="error">
+<div class="c2-undelivered" role="alert" data-conversation-message-status="error">
   <span class="c2-undelivered-dot" aria-hidden="true"></span>
   <span class="c2-undelivered-reason" data-conversation-status-next title={detail ?? undefined}>{outcome}.{" "}{reason.charAt(0).toUpperCase() + reason.slice(1)}</span>
   {#if primary}
@@ -34,7 +33,6 @@
     font-weight: var(--cv-weight-body);
     line-height: var(--cv-leading-meta);
   }
-  .c2-undelivered--start { justify-content: flex-start; }
   .c2-undelivered-dot { flex: none; width: 6px; height: 6px; margin-right: -2px; border-radius: 50%; background: var(--cv-failure-ink); }
   .c2-undelivered-reason { min-width: 0; overflow-wrap: anywhere; }
   .c2-undelivered-act {

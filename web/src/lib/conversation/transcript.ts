@@ -279,7 +279,7 @@ export function workerStepRefusal(reason: PromptDeliveryRefusalReason, detail?: 
 }
 
 export const PROMPT_DISCARDED_SENTENCE = "discarded without being delivered";
-export const AUTOMATIC_COMPACTION_NOT_CONFIRMED_SENTENCE = "context was not compacted";
+export const AUTOMATIC_COMPACTION_NOT_CONFIRMED_SENTENCE = "Context was not compacted";
 
 export type TranscriptStatus = {
   tone: "error" | "warning" | "stopped" | "neutral";

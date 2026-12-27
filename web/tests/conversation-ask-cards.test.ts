@@ -39,7 +39,7 @@ describe("the question for a command", () => {
     words: { title: "Let Regular Staff run the command “Checks”", line: "If the command changes, it asks again.", detail: "It runs with full access.", settled: null, about: null, recipients: null }
   } as const;
   it("shows the whole text with its hidden characters, and two answers", () => {
-    const { body } = render(withQueries, { props: { card: { ...card, card: { ...card.card, secret_names: [] } } } });
+    const { body } = render(withQueries, { props: { onPage: true, card: { ...card, card: { ...card.card, secret_names: [] } } } });
     const order = [card.words.title, card.words.line, "npm test[U+202E] &amp;&amp; ls", card.words.detail, "Allow this command", ">No<"].map(text => body.indexOf(text));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -125,7 +125,7 @@ describe("the permission ask in the thread", () => {
     detail: command, options: ask.options, state: "answered" as const, deadReason: null, answeredOptionLabel: "Deny"
   };
 
-  it("waits as one still accent row, then records what the chosen option granted, by its kind", () => {
+  it("waits as one closed accent line, then records what the chosen option granted, by its kind", () => {
     const said = (answeredOptionLabel: string, options: typeof ask.options = ask.options) =>
       render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, options, answeredOptionLabel } } }).body;
     expect(said("Allow once")).toContain(">Permission allowed once<");
@@ -137,7 +137,8 @@ describe("the permission ask in the thread", () => {
     expect(live).toMatch(/data-conversation-row="permission_ask"[^>]*data-conversation-ask-state="live"/);
     expect(live).toContain("is-waiting");
     expect(live).toContain(">Needs your permission<");
-    expect(live).not.toContain("<button");
+    expect(live).toContain('aria-expanded="false"');
+    expect(live).not.toContain(command);
     const answered = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, answerFate: "saved" } } }).body;
     expect(answered).toContain(">Not delivered yet<");
     expect(answered).not.toContain("Answer saved at home");
@@ -236,7 +237,7 @@ describe("the credential request", () => {
   });
 
   it("has a title saying what the key is for, labelled fields, a worded help toggle, and Save held until there is a key", () => {
-    const { body } = render(KeyRequestCard, { props: { request } });
+    const { body } = render(KeyRequestCard, { props: { request, requester: "From a Worker" } });
     expect(body).toContain("Key from Sentry");
     expect(body).toContain(request.use);
     expect(body.indexOf(request.use)).toBeLessThan(body.indexOf("<form"));
@@ -251,6 +252,7 @@ describe("the credential request", () => {
   it("asks a fields request for each named value, with a file picker for a file field", () => {
     const { body } = render(KeyRequestCard, {
       props: {
+        requester: "From a Worker",
         request: {
           ...request,
           provider: "App Store Connect",
@@ -268,7 +270,7 @@ describe("the credential request", () => {
 
   it("keeps a settled request one still row, without the ask label or the form", () => {
     const { body } = render(KeyRequestCard, {
-      props: { request: { ...request, state: "rejected" } }
+      props: { requester: "From a Worker", request: { ...request, state: "rejected" } }
     });
     expect(body).not.toContain(">Needs a key<");
     expect(body).not.toContain("<input");
