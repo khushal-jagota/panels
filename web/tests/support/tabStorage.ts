@@ -7,6 +7,12 @@ export function refuseWrites(): () => void {
   readOnly = true;
   return () => { readOnly = false; };
 }
+let filesRefused = false;
+/** A temporary WebKit session aborts a write that holds a File or Blob. */
+export function refuseFiles(): () => void {
+  filesRefused = true;
+  return () => { filesRefused = false; };
+}
 /** The browser closes every open database, as it can at any time. */
 export function closeDatabases(): void { closings++; }
 
@@ -37,7 +43,7 @@ export function tabStorage(keepWindow = false): Map<string, string> {
         if (mode === "readwrite" && readOnly) throw new Error("Write refused");
         if (opened !== closings) throw new Error("The database connection is closing.");
         let requests = 0;
-        const complete = () => { if (!requests) transaction.oncomplete?.(); };
+        const complete = () => { if (transaction.error) transaction.onabort?.(); else if (!requests) transaction.oncomplete?.(); };
         const answered = (result: unknown) => {
           const answer: any = {result};
           requests++;
@@ -46,7 +52,12 @@ export function tabStorage(keepWindow = false): Map<string, string> {
         };
         const transaction: any = {objectStore: () => ({
           add(value: any, key: string) {rows.set(key, structuredClone(value)); return answered(key);},
-          put(value: any, key = value.key) {rows.set(key, structuredClone(value)); return answered(key);},
+          put(value: any, key = value.key) {
+            if (filesRefused && value?.attachment?.file instanceof Blob) {
+              transaction.error = new Error("File refused");
+              return {};
+            }
+            rows.set(key, structuredClone(value)); return answered(key);},
           get(key: any) {return answered(structuredClone(rows.get(typeof key === "string" ? key : match(key)[0]!)));},
           getAll(key?: any) {return answered(match(key).map(id => structuredClone(rows.get(id))));},
           getAllKeys(key?: any) {return answered(match(key));},

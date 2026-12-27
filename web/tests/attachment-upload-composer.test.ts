@@ -1,4 +1,4 @@
-import { closeDatabases, refuseDatabase, tabStorage } from "./support/tabStorage";
+import { closeDatabases, refuseDatabase, refuseFiles, tabStorage } from "./support/tabStorage";
 import { queuedMessageLabel } from "../src/lib/conversation/heldPrompts";
 import { recordedContent } from "../src/lib/conversation/sentMessages/parts";
 import { describe, expect, it, vi } from "vitest";
@@ -374,6 +374,44 @@ it("restores File bytes after screen replacement and resumes only proven refused
 
 // An update replaces the page, so a file whose only bytes are here must be saved first. A saved
 // file, a finished upload or a removed file has nothing left to lose.
+it("shows restored photos in message and note boxes, also when the browser cannot store files", async () => {
+  vi.resetModules();
+  tabStorage();
+  const allow = refuseFiles();
+  try {
+    const adapter: AttachmentUploadAdapter = { reserve: vi.fn(), transfer: vi.fn(), status: vi.fn(), copy: vi.fn(), cancel: vi.fn() };
+    const boxes = ["owner:chief", "proposal:t_video:note"];
+    const before = await import("../src/lib/conversation/attachmentUploads/uploads");
+    const transfers = new before.AttachmentTransfers(adapter, () => undefined);
+    for (const [index, box] of boxes.entries())
+      before.publishAttachmentDraft(box, [transfers.create(new File([`photo ${index}`], "photo.jpg", { type: "image/jpeg" }), 1, destination),
+        // Edit makes a server copy of a sent photo. It has no file in this browser.
+        { id: 2, fileKey: `copy ${index}`, fileName: "sent.jpg", byteCount: 5, mediaType: "image/jpeg", destination,
+          uploadId: `copy-${index}`, phase: "ready", receivedBytes: 5, previewUrl: "/sent/photo" }]);
+    await (await import("../src/lib/outbox/files")).flushFiles();
+    await (await import("../src/lib/outbox/drafts")).flushDrafts();
+    transfers.dispose();
+    window.dispatchEvent(new Event("pagehide"));
+
+    vi.resetModules();
+    const files = await import("../src/lib/outbox/files");
+    const { openDraft } = await import("../src/lib/outbox/drafts");
+    const { openAttachmentDraft } = await import("../src/lib/conversation/attachmentUploads/uploads");
+    // A note box opens before the saved files are read.
+    openAttachmentDraft(boxes[1]!);
+    await files.restoreFiles([]);
+    await openDraft(boxes[0]!);
+    for (const [index, box] of boxes.entries()) {
+      const [photo, copy] = openAttachmentDraft(box);
+      expect(copy!.previewUrl).toBe("/sent/photo");
+      expect(await (await fetch(photo!.previewUrl!)).text()).toBe(`photo ${index}`);
+      expect(photo!.file).toMatchObject({ name: "photo.jpg", type: "image/jpeg" });
+      const inAnotherTab = { ...photo!, file: undefined };
+      await files.recoverUpload(inAnotherTab);
+      expect(inAnotherTab.file).toBeInstanceOf(File);
+    }
+  } finally { allow(); }
+});
 it("holds an update only while a file still needs a save that fails", async () => {
   vi.resetModules();
   const { AttachmentTransfers } = await import("../src/lib/conversation/attachmentUploads/uploads");
