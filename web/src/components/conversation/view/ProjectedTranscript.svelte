@@ -277,8 +277,9 @@
       if (item.kind !== 'turn' && item.kind !== 'work_group') return { destroy: () => { } };
       const scope: ViewHistoryScope = { kind: item.kind === 'turn' ? 'turn' : 'work_group', key: item.key };
       const ask = (): void => {
-          if (reader.lens === 'full' || ['loading','placing','error'].includes(reader.entryPhase)) return;
-          const opened = reader.isExpanded(scope) || (item.kind === 'work_group' && item.turn_key !== null && reader.isExpanded({ kind: 'turn', key: item.turn_key }));
+          const openRun = item.kind === 'work_group' && openRuns.has(item.key);
+          if (reader.lens === 'full' && !openRun || ['loading','placing','error'].includes(reader.entryPhase)) return;
+          const opened = openRun || reader.isExpanded(scope) || (item.kind === 'work_group' && item.turn_key !== null && reader.isExpanded({ kind: 'turn', key: item.turn_key }));
           if (!opened) return;
           if (reader.pages.some(page => page.scope.kind === scope.kind && page.scope.key === scope.key)) return;
           void reader.expand(scope, true);
