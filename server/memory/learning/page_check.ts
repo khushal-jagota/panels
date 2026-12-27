@@ -6,7 +6,7 @@ import { clean_text } from '../secrets.ts';
 import { randomUUID } from 'node:crypto';
 import { with_free_addresses } from './taken_back.ts';
 import type { OwnWords } from './contracts.ts';
-import { are_words_of, place_of, plain } from './exact_words.ts';
+import { are_words_of, exact_words, place_of, plain } from './exact_words.ts';
 import { one_line, TIMELINE } from './page_parts.ts';
 import { above_timeline, IS_JOINED, type LearnedPages } from './pages.ts';
 
@@ -183,24 +183,91 @@ const available = (slug: string) =>
 const fail = (text: string) => ({ is_error: true, text, notices: [] });
 const reply = (value: unknown) => ({ is_error: false, text: JSON.stringify(value), notices: [] });
 
+const addresses = (page: string) => [
+  ...new Set(
+    (page.match(/https?:\/\/[^\s<>"'\x60\])]+/gi) ?? []).map((url) =>
+      url.replace(/[.,;:!?]+$/, ''),
+    ),
+  ),
+];
+function proved_links(content: string, own_words: OwnWordsOf) {
+  return content.split('\n').flatMap((line) => {
+    const item = read_remark(line);
+    if (!item) return [];
+    const exact = exact_words(
+      own_words(item.note).map((one) => one.text),
+      item.words,
+    );
+    return exact ? [exact] : [];
+  });
+}
+async function add_links(
+  pages: LearnedPages,
+  use: MemoryTools['use'],
+  slug: string,
+  old: string,
+  content: string,
+  lines: string[],
+  note: string,
+) {
+  const known = new Set(addresses(old));
+  const links = addresses(content);
+  if (!links.length) return fail('A link needs its address.');
+  let current = old;
+  for (const address of links) {
+    const matched = lines.filter((line) => addresses(line).includes(address));
+    const remarks = matched.length ? matched : links.length === 1 ? lines : [];
+    if (!remarks.length) return fail('Each link needs its remark.');
+    for (const line of remarks) {
+      const parts = /^- \*\*(\d{4}-\d\d-\d\d)\*\* \| .+? — (.+)$/.exec(line);
+      if (!parts) return fail('Use a dated remark.');
+      const [, date, summary] = parts;
+      const source = '[[' + note + ']] (' + address + ')';
+      const entry = '- **' + date + '** | ' + source + ' — ' + summary;
+      if (current.split('\n').includes(entry)) continue;
+      const result = await use('add_timeline_entry', {
+        slug,
+        date,
+        source,
+        summary,
+        request_id: randomUUID(),
+        ...(!known.has(address) ? { detail: one_line(above_timeline(content)) } : {}),
+      });
+      const saved = await pages.current(slug);
+      if (result.is_error || !saved?.content.split('\n').includes(entry))
+        return fail('Read the link page again.');
+      current = saved.content;
+      known.add(address);
+    }
+  }
+  return reply({ slug, revision: (await pages.current(slug))?.revision });
+}
+
 /** Searches only supply pointers. Open a page separately to check its origin. */
 async function read_for_filing(
   use: MemoryTools['use'],
   name: string,
   input: Record<string, unknown>,
   note: string,
+  own_words: OwnWordsOf,
 ) {
   if (name === 'get_page') {
     const { slug } = input;
-    if (typeof slug !== 'string' || (slug !== note && (!available(slug) || links(slug))))
+    if (typeof slug !== 'string' || (slug !== note && !available(slug)))
       return fail('This page is not available.');
     const answer = await use(name, { slug, source_id: 'default', include_content: true });
     if (answer.is_error) return fail('page_not_found');
     const page = JSON.parse(answer.text);
     if (page.slug !== slug || page.source_id !== 'default')
       return fail('This page is not available.');
+    if (links(slug))
+      return reply({
+        revision: page.revision,
+        addresses: addresses(page.content),
+        quotations: proved_links(page.content, own_words),
+      });
     if (page.from_outside || page.trust_tier === 'external_untrusted')
-      return reply({ slug, revision: page.revision });
+      return fail('This page is not available.');
     return reply({ slug, title: page.title, revision: page.revision, content: page.content });
   }
   if (!['list_pages', 'search', 'search_exact', 'find_pages'].includes(name))
@@ -215,9 +282,7 @@ async function read_for_filing(
       row.source_id === 'default' &&
       typeof row.slug === 'string' &&
       available(row.slug) &&
-      !links(row.slug) &&
-      !row.from_outside &&
-      row.trust_tier !== 'external_untrusted'
+      (links(row.slug) || (!row.from_outside && row.trust_tier !== 'external_untrusted'))
         ? [{ slug: row.slug }]
         : [],
     ),
@@ -237,7 +302,21 @@ export function filing_tools(
   const save = with_free_addresses(use);
   const command: MemoryTools['use'] = async (name, input) => {
     if (!is_record(input)) return fail('A command needs its arguments.');
-    if (name !== 'put_page') return read_for_filing(use, name, input, note);
+    if (name !== 'put_page') {
+      const result = await read_for_filing(use, name, input, note, own_words);
+      if (
+        name === 'get_page' &&
+        result.is_error &&
+        result.text === 'This page is not available.' &&
+        typeof input.slug === 'string' &&
+        available(input.slug) &&
+        !links(input.slug)
+      ) {
+        refused.add(input.slug);
+        held.set(input.slug, { words: own_words(note).map((one) => one.text), saved: false });
+      }
+      return result;
+    }
     if (typeof input.content !== 'string' || typeof input.slug !== 'string')
       return fail('Use put_page with the complete page.');
     const { slug } = input;
@@ -250,22 +329,20 @@ export function filing_tools(
     refused.add(slug);
     const content = clean_text(input.content);
     const old = await pages.current(slug);
+    const lines = remarks_of(content);
+    const existing = remarks_of(old?.content);
+    if (!links(slug) && (old?.from_outside || old?.trust_tier === 'external_untrusted')) {
+      held.set(slug, { words: own_words(note).map((one) => one.text), saved: false });
+      return fail('This page is not available.');
+    }
     if ((old?.revision ?? null) !== (input.expected_revision ?? null))
       return fail(
         'revision_conflict: read get_page with include_content and use its revision as expected_revision.',
       );
-    const outside =
-      old && !links(slug) && (old.from_outside || old.trust_tier === 'external_untrusted');
     if (!links(slug) && /^trust_tier:\s*['"]?external_untrusted/m.test(content))
       return fail('This page contains material from outside.');
-    const lines = remarks_of(content);
-    const existing = remarks_of(old?.content);
-    // A revision alone gives the filer no text. It can replace a summary only when
-    // it independently supplies every previous remark and proves them all below.
-    const append_only =
-      outside && (!existing.length || existing.some((line) => !lines.includes(line)));
     const problems = wrong_changes(
-      new Map(old && !append_only ? [[slug, old.content]] : []),
+      new Map(old && !links(slug) ? [[slug, old.content]] : []),
       new Map([[slug, content]]),
       { kind: 'filing', note },
       own_words(note).map((one) => one.text),
@@ -285,19 +362,25 @@ export function filing_tools(
       })
     )
       return fail('Each remark must quote the User in its own note.');
-    const result = append_only
-      ? null
-      : await save(name, {
-          slug,
-          content,
-          source_id: 'default',
-          request_id: input.request_id ?? randomUUID(),
-          ...(old ? { expected_revision: old.revision } : {}),
-          content_origin: links(slug) ? 'tool_output' : 'inferred',
-          refuse_lowering: true,
-        });
-    if (!result || result.is_error) {
-      if (old && !links(slug) && (!result || result.text.includes('trust_lowering_refused'))) {
+    if (links(slug) && old) {
+      const appended = await add_links(pages, use, slug, old.content, content, lines, note);
+      if (!appended.is_error) {
+        filed.add(slug);
+        refused.delete(slug);
+      }
+      return appended;
+    }
+    const result = await save(name, {
+      slug,
+      content,
+      source_id: 'default',
+      request_id: input.request_id ?? randomUUID(),
+      ...(old ? { expected_revision: old.revision } : {}),
+      content_origin: links(slug) ? 'tool_output' : 'inferred',
+      refuse_lowering: true,
+    });
+    if (result.is_error) {
+      if (old && !links(slug) && result.text.includes('trust_lowering_refused')) {
         const additions = lines.filter((line) => !existing.includes(line));
         const status = {
           words: lines.flatMap((line) => {
@@ -325,7 +408,7 @@ export function filing_tools(
         return fail('The remarks are saved. The summary still needs an update.');
       }
       return fail(
-        result?.text.includes('revision_conflict')
+        result.text.includes('revision_conflict')
           ? 'revision_conflict: read the page again.'
           : 'The page was not saved.',
       );

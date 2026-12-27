@@ -41,7 +41,6 @@ import type { MemorySearch } from './search/search.ts';
 import { days_after, first_night, is_time_zone, local_time, night_is_due } from './night.ts';
 import { problem_words } from './problem_words.ts';
 
-const AGENT_LIMIT_SECONDS = 1800;
 const CHECK_SECONDS = 60;
 const LONGEST_DOWNLOAD_WAIT_SECONDS = 60 * 60;
 const READ_SECONDS = 15 * 60;
@@ -343,10 +342,7 @@ export class MemoryService {
   }
   async run_agent(work: Omit<AgentWork, 'signal'>): Promise<AgentAnswer> {
     const { agents, agent_tokens } = this.#options;
-    const signal = AbortSignal.any([
-      this.#working.signal,
-      AbortSignal.timeout(AGENT_LIMIT_SECONDS * 1000),
-    ]);
+    const signal = this.#working.signal;
     const answer = await agents.run(model_choices(this.#choices!), { ...work, signal });
     agent_tokens.add(answer.input_tokens + answer.output_tokens, this.#now);
     return answer;

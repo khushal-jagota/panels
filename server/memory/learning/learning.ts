@@ -5,7 +5,7 @@ import { AgentAnswerRefused } from '../../drivers/core/question.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import { is_record } from '../../core/records.ts';
-import { cleaned } from './private.ts';
+import { cleaned, removed_places } from './private.ts';
 import { extract } from './extract.ts';
 import { json_answer } from './json_question.ts';
 import { clean_record } from '../secrets.ts';
@@ -304,14 +304,14 @@ export class Learning {
     });
     if (source === null) return this.#queue.done(work, this.#now);
     const ask = this.#ask.bind(this);
-    const { found, files } = await cleaned(
-      clean_record({
-        found: source,
-        files: source.proposals.map((p) => read_proposal_files(this.#options, source.id, p)),
-      }),
-      source.title,
-      ask,
-    );
+    const original = clean_record({
+      found: source,
+      files: source.proposals.map((p) => read_proposal_files(this.#options, source.id, p)),
+    });
+    const { found, files } = await cleaned(original, original.found.title, ask);
+    const count = ({ found, files }: typeof original) =>
+      removed_places({ ...found, said: undefined, files });
+    const restricted = count({ found, files }) - count(original) >= 20;
     // A Ticket that opened again has one note. New words of the User change it.
     const { read_until, note } =
       kind === 'ticket' ? this.#queue.ticket_before(work) : { read_until: null, note: null };
@@ -337,10 +337,25 @@ export class Learning {
     if (!is_new) return this.#queue.done(work, this.#now, note ?? undefined);
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    const { points, remarks } = await extract(found, pieces, time_zone, ask);
-    const { page, own_words } = note_page(found, remarks, pieces, time_zone);
+    const { points, remarks } = await extract(found, pieces, time_zone, ask, restricted);
+    const { page, own_words } = note_page(found, remarks, pieces, time_zone, restricted);
     await this.#pages.write(slug, page);
-    await this.#keep_original(slug, found, files);
+    if (restricted) {
+      if (note) await this.#pages.clear_original(slug);
+      await this.#keep_original(
+        slug,
+        {
+          ...found,
+          proposals: [],
+          lines: own_words.map(({ at, text }) => ({
+            at,
+            by: 'user',
+            text: text.replaceAll(' \u0000 ', ' […] '),
+          })),
+        },
+        [],
+      );
+    } else await this.#keep_original(slug, found, files);
     this.#queue.file(work, this.#now, slug, own_words, points);
   }
   async #keep_original(

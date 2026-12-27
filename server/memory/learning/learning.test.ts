@@ -33,6 +33,7 @@ import type { AgentWork } from '../agents/agents.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import { TAKEN_BACK } from './taken_back.ts';
+import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
 import {
   add_invented_day,
@@ -595,7 +596,17 @@ test('a filing retries only unfinished points and checks every quotation', async
         await put(slug, 'Keep blue.');
         await put('taste/links/alerts', 'Keep blue.');
         refusals.push((await use('get_page', { slug: 'agents/other' })).is_error);
-        refusals.push((await use('get_page', { slug: 'taste/links/alerts' })).is_error);
+        const link = 'taste/links/alerts';
+        const listed = JSON.parse((await use('get_page', { slug: link })).text);
+        expect(listed).toEqual({ revision: 'r', addresses: [], quotations: ['Keep blue.'] });
+        for (const words of ['Keep blue.', 'Use lists.']) {
+          const result = await use('put_page', {
+            slug: link,
+            expected_revision: 'r',
+            content: lesson('https://example.test/cloud A cloud.', remark(note, words)),
+          });
+          expect(result.is_error).toBe(false);
+        }
         things.push({ thing: 1, did: 'made', pages: [slug] });
       }
       if (!retry) {
@@ -629,7 +640,7 @@ test('a filing retries only unfinished points and checks every quotation', async
     ticket({ talk: [{ by: 'user', text: 'Keep blue. Use lists.' }] }),
   );
   await work_after();
-  expect(refusals).toEqual(Array(12).fill(true));
+  expect(refusals).toEqual(Array(11).fill(true));
   expect(origins.get(slug)).toBe('inferred');
   expect(origins.get('taste/links/alerts')).toBe('tool_output');
   expect(pages.get(slug)).toContain('Keep blue.');
@@ -675,7 +686,8 @@ test('a filing retries only unfinished points and checks every quotation', async
   await held.work_after(60);
   expect(held.state(waiting)).toEqual({ state: 'file', attempts: 2 });
   expect(held.pages.get(slug)).toContain('Keep this summary.');
-  expect(held.pages.get(slug)?.match(/Keep blue\./g)).toHaveLength(1);
+  expect(held.pages.get(slug)).not.toContain('Keep blue.');
+  expect(held.not_used()[0]?.text).toContain('could not file');
   expect(held.pages.get(slug)).toContain('Use white.');
   held.origins.delete(slug);
   held.pages.set(slug, prior);
@@ -687,6 +699,10 @@ test('a filing retries only unfinished points and checks every quotation', async
 
 // Risk: a private value survives in a raw copy or a slow reading stops other work.
 test('private readings finish before authorship and hold only the unfinished item', async () => {
+  const image = 'data:image/png;base64,' + 'AbC1'.repeat(8000);
+  expect(proposal_text('<img src="' + image + '">')).toBe(
+    '<img src="data:image/png;base64,[a picture or a font]">',
+  );
   const started: string[] = [];
   const details = Array.from({ length: 20 }, (_, i) => 'detail' + (100 + i));
   const { database, pages, originals, asked, state, work_after } = learning_with(
@@ -716,6 +732,42 @@ test('private readings finish before authorship and hold only the unfinished ite
   expect(state(other)).toEqual({ state: 'done', attempts: 0 });
   expect(JSON.stringify([...pages, ...originals, ...asked])).not.toContain('ankle ached');
   expect([...pages.values()][0]).toContain('Keep the labels.');
+  await close();
+
+  const limited = learning_with(
+    ({ use }) =>
+      use
+        ? 'DONE'
+        : {
+            things: [
+              { ...point('Keep the photos.'), wants: 'User felt ill.', context: 'User felt ill.' },
+            ],
+          },
+    () => 'person',
+    ({ size, text }) => {
+      if (size === 'middle') return { private: [1] };
+      const words = ['User felt ill.', 'sore wrist'].find((one) => text.includes(one));
+      return { private: words ? [{ about: 'body', words }] : [] };
+    },
+  );
+  const id = add_invented_ticket(
+    limited.database,
+    ticket({
+      talk: [
+        { by: 'agent', text: 'Other text.' },
+        { by: 'user', text: 'sore wrist. '.repeat(20) + 'Keep the photos.' },
+      ],
+      proposals: { what_changes: 'A proposed heading.' },
+    }),
+  );
+  await limited.work_after();
+  expect(limited.state(id)).toMatchObject({ state: 'done' });
+  const stored = JSON.stringify([...limited.pages, ...limited.originals]);
+  expect(stored).toContain('Keep the photos.');
+  expect(stored).not.toMatch(/sore wrist|Other text|A proposed heading|User felt ill/);
+  const filing = limited.asked.find((one) => one.use)!.text;
+  expect(filing).toContain('Keep the photos.');
+  expect(filing).not.toMatch(/Other text|User felt ill/);
 });
 
 test('each text stays in its own part of a note', async () => {

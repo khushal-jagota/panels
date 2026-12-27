@@ -149,6 +149,8 @@ test('an agent that works in the memory has only the commands and the skills', a
   writeFileSync(join(folder, 'skills/ingest.md'), 'How to file.');
   writeFileSync(join(folder, 'secret'), 'A secret.');
   let given: AgentQuestion['tools'];
+  let active = 0,
+    peak = 0;
   const started = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   const { memory } = agents(folder, {
@@ -156,9 +158,11 @@ test('an agent that works in the memory has only the commands and the skills', a
       models: ['large-1'],
       answers: true,
       asked_with: async (tools) => {
-        given = tools;
+        peak = Math.max(peak, ++active);
+        if (tools) given = tools;
         started.resolve();
         await finish.promise;
+        active--;
       },
     },
     second: { models: ['large-1'], keeps_its_tools: true },
@@ -170,6 +174,12 @@ test('an agent that works in the memory has only the commands and the skills', a
       { size: 'middle', text: 'File it.', uses_memory: true, signal: AbortSignal.timeout(5000) },
     );
     await started.promise;
+    const batch = Array.from({ length: 20 }, () =>
+      memory.run(
+        { small: null, middle: { backend_key: key('first'), model_id: null } },
+        { size: 'middle', text: 'Read.', uses_memory: false, signal: AbortSignal.timeout(5000) },
+      ),
+    );
     const call = async (name: string, input: object, pass = given!.pass) => {
       const response = await fetch(given!.address, {
         method: 'POST',
@@ -208,7 +218,8 @@ test('an agent that works in the memory has only the commands and the skills', a
     expect(answer.toString()).toContain(' 500 ');
     expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
     finish.resolve();
-    await running;
+    await Promise.all([running, ...batch]);
+    expect(peak).toBe(4);
     expect(await call('list_commands', {})).toBe(403);
   } finally {
     await memory.stop();

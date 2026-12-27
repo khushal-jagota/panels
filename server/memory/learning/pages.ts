@@ -163,6 +163,18 @@ export class LearnedPages {
     await this.#ask('put_page', page);
   }
   /** Raw data stays out of the search. */
+  /** A reopened item can have earlier proposal files and extra conversation parts. */
+  async clear_original(slug: string): Promise<void> {
+    const rows = await this.#ask('get_raw_data', { slug });
+    if (!Array.isArray(rows)) throw new Error('Missing original data list');
+    for (const row of rows)
+      if (
+        is_record(row) &&
+        typeof row.source === 'string' &&
+        /^(conversation|proposal)-/.test(row.source)
+      )
+        await this.keep_original(slug, row.source, {});
+  }
   async keep_original(slug: string, source: string, data: Record<string, unknown>): Promise<void> {
     await this.#ask('put_raw_data', { slug, source, data });
   }

@@ -73,11 +73,23 @@ async function find_private(
   const parts: string[] = [''];
   const seen = new Set<string>();
   for (const text of texts)
-    for (let from = 0; from < text.length; from += PRIVATE_PART) {
-      const one = text.slice(from, from + PRIVATE_PART);
+    for (let from = 0; from < text.length;) {
+      const limit = from + PRIVATE_PART - 6;
+      let end = Math.min(limit, text.length);
+      if (end < text.length) {
+        const line = text.lastIndexOf('\n', end - 1);
+        const sentence = Math.max(
+          ...['. ', '! ', '? '].map((mark) => text.lastIndexOf(mark, end - 1)),
+        );
+        const boundary = line >= end - 2000 ? line : sentence;
+        if (boundary > from) end = boundary + 1;
+        else if (/[\uD800-\uDBFF]/.test(text[end - 1]!)) end--;
+      }
+      const one = text.slice(from, end);
+      from = end;
       if (seen.has(one)) continue;
       seen.add(one);
-      if (parts.at(-1)!.length + one.length > PRIVATE_PART && parts.at(-1)) parts.push('');
+      if (parts.at(-1)!.length + one.length + 6 > PRIVATE_PART && parts.at(-1)) parts.push('');
       parts[parts.length - 1] += `### ${one}\n\n`;
     }
   const all: PrivateWords[] = [];
@@ -144,4 +156,9 @@ export async function cleaned<T>(value: T, title: string, ask: Ask): Promise<T> 
     title = without_private(title, more);
   }
   throw new Error('The private reading did not finish');
+}
+
+/** Count cuts in the original records, not in the extra copies of messages and replies. */
+export function removed_places(value: unknown): number {
+  return JSON.stringify(value).split(LEFT_OUT).length - 1;
 }

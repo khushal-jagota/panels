@@ -9,6 +9,12 @@ import { linked_files } from '../../tickets/logic/proposal_parts/linked_files.ts
 import { read_filed_file } from '../../tickets/proposal_files.ts';
 import type { WorkProposal } from './contracts.ts';
 
+export const proposal_text = (text: string) =>
+  text.replace(
+    /(data:[\w.+/-]+(?:;[\w=.-]+)*;base64,)[A-Za-z0-9+/=%\s]+/gi,
+    '$1[a picture or a font]',
+  );
+
 const TEXTS = new Set(['.html', '.md', '.txt', '.svg']);
 export function read_proposal_files(
   context: { database: Database; db_path: string },
@@ -21,7 +27,10 @@ export function read_proposal_files(
     const kind = extname(path).toLowerCase();
     try {
       if (TEXTS.has(kind)) {
-        texts.push({ path: clean_text(path), text: clean_text(read().toString('utf8')) });
+        texts.push({
+          path: clean_text(path),
+          text: clean_text(proposal_text(read().toString('utf8'))),
+        });
       }
     } catch {
       // The file is gone. An old Ticket has only its text.

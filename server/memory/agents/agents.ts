@@ -22,6 +22,8 @@ import type { MemoryTools } from './tools.ts';
 
 /** An agent can need some time to start. */
 const CHECK_LIMIT_SECONDS = 120;
+const MAX_QUESTIONS = 4;
+const AGENT_LIMIT_SECONDS = 1800;
 
 export interface MemoryAgentsOptions {
   readonly backend_ids: readonly BackendInstanceId[];
@@ -149,8 +151,32 @@ export class MemoryAgents {
     const { address, key } = await this.#open();
     return { address, key };
   }
+  #active = 0;
+  readonly #waiting: Array<() => void> = [];
+  /** One pool for all parts of all Workers, including questions from GBrain. */
+  async #limited(signal: AbortSignal, start: () => Promise<AgentAnswer>): Promise<AgentAnswer> {
+    signal.throwIfAborted();
+    if (this.#active < MAX_QUESTIONS) this.#active++;
+    else await new Promise<void>((resolve) => this.#waiting.push(resolve));
+    try {
+      signal.throwIfAborted();
+      return await start();
+    } finally {
+      const next = this.#waiting.shift();
+      if (next) next();
+      else this.#active--;
+    }
+  }
+  run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
+    return this.#limited(work.signal, () =>
+      this.#run(choices, {
+        ...work,
+        signal: AbortSignal.any([work.signal, AbortSignal.timeout(AGENT_LIMIT_SECONDS * 1000)]),
+      }),
+    );
+  }
   /** Starts one agent, waits for its last words and ends it. */
-  async run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
+  async #run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
     const newest = work.size === 'small' ? 'newest_small_model' : 'newest_middle_model';
     const found = await this.#find(choices[work.size], newest);
     if (!found?.model_id) throw new AgentAnswerRefused('failed', 'The model is not there');
@@ -251,10 +277,12 @@ export class MemoryAgents {
       model_id: question.model,
     };
     mkdirSync(folder, { recursive: true });
-    return ask_agent(await this.#options.machine(), backend_key, {
-      ...question,
-      model: model_id,
-      folder,
-    });
+    return this.#limited(question.signal, async () =>
+      ask_agent(await this.#options.machine(), backend_key, {
+        ...question,
+        model: model_id,
+        folder,
+      }),
+    );
   }
 }

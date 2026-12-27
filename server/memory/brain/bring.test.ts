@@ -41,7 +41,7 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
     ],
   ]);
 
-  const rows = Array.from({ length: 11 }, (_, n) => ({
+  const rows = Array.from({ length: 43 }, (_, n) => ({
     slug: 'in-projects/garden-app/plant-' + n,
     title: n === 10 ? 'Frost alerts' : 'Plant ' + n,
   }));
@@ -63,7 +63,7 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
   };
   for (const moment of ['start', 'after_compaction'] as const) {
     const result = await bring_pages(read, { ...project, moment }, true);
-    expect(result?.pages).toBe(8);
+    expect(result?.pages).toBe(40);
     expect(result?.text).toContain('Project lessons\n- Frost alerts');
     expect(result?.text).toContain('3 more.');
     expect(result?.text).toContain('Opened in-projects/garden-app/plant-10');

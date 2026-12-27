@@ -10,7 +10,7 @@ interface Page {
   readonly synopsis?: string;
 }
 
-const PROJECT_TITLES = 8;
+const PROJECT_TITLES = 40;
 const OPEN_PAGES = 2;
 const terms = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
 async function project_pages(ask: Ask, talk: Talk): Promise<BroughtPages | null> {
@@ -37,6 +37,13 @@ async function project_pages(ask: Ask, talk: Talk): Promise<BroughtPages | null>
   }
   if (!matches.length) return null;
   const shown = matches.sort((a, b) => b.score - a.score).slice(0, PROJECT_TITLES);
+  let words = 500;
+  for (const [i, row] of shown.entries()) {
+    const limit = Math.floor(words / (shown.length - i));
+    const title = row.title.split(/\s+/).slice(0, limit);
+    words -= title.length;
+    row.title = title.join(' ');
+  }
   const opened = await Promise.all(
     shown.slice(0, OPEN_PAGES).map(async ({ slug, title }) => {
       const page = await answer<{ compiled_truth?: string }>(ask, 'get_page', {
