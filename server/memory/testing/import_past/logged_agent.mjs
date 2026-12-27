@@ -12,6 +12,8 @@ const {
   IMPORT_LOG: log,
   IMPORT_ANSWERS: answers,
   IMPORT_PIECE: piece,
+  // Another model and its effort for the second reader alone, such as "claude-opus-5-6 medium".
+  IMPORT_READER: reader,
   ...env
 } = process.env;
 const args = process.argv.slice(2);
@@ -19,7 +21,7 @@ let text = '';
 for await (const part of process.stdin) text += part;
 
 const is_codex = agent === 'codex';
-const model = args[args.indexOf(is_codex ? '-m' : '--model') + 1];
+const model_at = args.indexOf(is_codex ? '-m' : '--model') + 1;
 const STARTS = {
   'You read work that is finished': 'reading',
   'A person wrote the messages below': 'writers',
@@ -34,6 +36,16 @@ const kind =
   (args.some((one) => one === '--mcp-config' || one.startsWith('mcp_servers.memory='))
     ? 'filing'
     : 'other');
+if (reader && kind === 'second_reader') {
+  const [other_model, effort] = reader.split(' ');
+  args[model_at] = other_model;
+  args.splice(
+    model_at + 1,
+    0,
+    ...(is_codex ? ['-c', `model_reasoning_effort="${effort}"`] : ['--effort', effort]),
+  );
+}
+const model = args[model_at];
 const began = Date.now();
 const lines_of = (out) =>
   out.split('\n').flatMap((line) => {
