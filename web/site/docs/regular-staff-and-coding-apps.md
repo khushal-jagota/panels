@@ -25,6 +25,20 @@ Meanwhile, three other Workers did three other things. You saw one page and wrot
 - **More than code.** The same staff answers your users, writes the news of the release and plans the launch.
 - **You are never far away.** Open any Worker, see each step and [[Talk to an agent|write to it while it works]].
 
+## Everything around the code
+
+| You want | What your staff does |
+| --- | --- |
+| Agents that run other agents | A [[Managers\|Manager]] hands out the work, checks it and brings you what needs you. |
+| Many changes at once | [[Run many Workers at once\|Ten Workers]], each on its own copy of your code. |
+| Work in the cloud | [[Cloud computers\|A cloud computer]] for one task, or a server for the whole staff. |
+| To try a change before you say yes | The changed app opens in your browser, also on your phone. |
+| Checks that pass | A Worker [[Tests that run and get repaired\|repairs what fails]], also when it fails later on GitHub. |
+| A second pair of eyes | [[Reviewers\|Another agent]] reads the change and sends it back if it is not right. |
+| Pull requests | The Worker opens the pull request, and you find it on the Worker's page. |
+| Work that starts by itself | [[Schedules]] for a time, and [[Scripts that watch for you\|a watch]] for something that happens. |
+| Agents that know your project | A Manager [[Self-improving staff\|writes down]] how you like it, and uses it in the next job. |
+
 ## An app that keeps your head clear
 
 What needs you comes one card at a time in [[Review]], with the design, the plan or the result in front of you. The rest stays quiet. That is why you can add an agent without one more chat to follow. [[How Regular Staff reduces cognitive load]] shows how it looks.
