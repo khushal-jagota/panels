@@ -21,6 +21,7 @@ import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { check_sign_in_faults } from '../connections/testing/sign_in_faults.ts';
+import { check_shared_sign_in } from '../connections/testing/shared_sign_in.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
@@ -35,6 +36,7 @@ import { HomeGitHub } from '../github/compose.ts';
 import { GIT_TOOLS, MATCHED_TOOLS } from '../github/logic/tools.ts';
 import { check_named_is_sent } from '../github/testing/plain_requests.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
+import { setup_steps } from '../connections/setup_steps.ts';
 import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
 import {
   ConversationRoleMaterials,
@@ -1068,7 +1070,42 @@ test('a watch script asks once, with the account that it uses', async () => {
   expect(shown()).toEqual([1, 0]);
 });
 
+// Risk: a person copies an address that the page of the service refuses, and is stuck there.
+function setup_addresses_are_taken(): void {
+  const PATH = '/connections/oauth/callback';
+  const gmail = { service: 'gmail', name: 'Gmail', google: true };
+  for (const origin of [
+    'https://home.example.com',
+    'http://localhost:8020',
+    'http://127.0.0.1:8020',
+  ]) {
+    const { steps, setup_problem } = setup_steps(gmail, origin + PATH);
+    expect(setup_problem).toBeNull();
+    expect(steps.flatMap(({ copy }) => copy ?? [])).toEqual([origin + PATH]);
+    expect(steps.filter(({ fields }) => fields)).toHaveLength(1);
+    const page = new URL(steps[0]!.page!.address);
+    expect(new URL(page.searchParams.get('continue')!).searchParams.get('clientType')).toBe('web');
+  }
+  for (const origin of [
+    'http://home.example.com',
+    'https://100.64.0.1',
+    'http://100.64.0.1:8020',
+    'https://[fd7a::1]',
+  ]) {
+    const { steps, setup_problem } = setup_steps(gmail, origin + PATH);
+    expect(steps).toEqual([]);
+    expect(setup_problem).toContain('https address');
+  }
+  const copied = (service: string) =>
+    setup_steps(
+      { service, name: service, google: false },
+      'https://home.example.com:8443' + PATH,
+    ).steps.map(({ copy }) => copy);
+  expect(copied('spotify')).toEqual(['https://home.example.com:8443' + PATH]);
+  expect(copied('strava')).toEqual(['home.example.com']);
+}
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
+  setup_addresses_are_taken();
   const { ticket_id, f, operations, connector, runtime, config, sent, call, agent, connect, card } =
     await home();
   const { account_id: account, service: name } = (await connect()).json();
@@ -1213,6 +1250,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   await check_sign_in_faults();
+  await check_shared_sign_in();
   check_what_travels();
   await check_machine_without_home();
   // Risk: the connector changes a login after a move of the home copied it, or never works again.

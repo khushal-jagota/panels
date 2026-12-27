@@ -47,11 +47,11 @@ Regular Staff cannot check these:
 
 The home runs `gh` to get a short code, and the connect sheet shows it. The home follows the sign-in itself, so the person can close the app. A key works too. The home asks for a login without an end, because it cannot renew one. If GitHub gives a login that ends, the sign-in stops and says so. A code that ran out says so, and the person gets a new one. If `gh` is missing, the home [installs it](conversations.md#install-an-agent). A machine installs it at its first GitHub request.
 
-A connection is one login. A sign-in at the home counts on every machine, and a disconnect stops the access on every machine at once. A transfer that already runs can finish.
+A connection is one login. A sign-in at the home counts on every machine. A disconnect stops the access at once on every machine that has contact with the home. A machine without contact keeps its [copy](connections.md#while-the-home-is-away) until the next contact, for seven days at most. A transfer that already runs can finish.
 
-After a disconnect, the home asks GitHub to end the login from the short code. GitHub can then also end the `gh` logins in the person's own terminals, because they belong to the same program, "GitHub CLI". GitHub does not document this. The question before the disconnect says it. If GitHub does not confirm the end, Settings says so and links to the page where the person can remove "GitHub CLI", which can have the same effect. A key is the person's own, so the home does not end it.
+After a disconnect, the home asks GitHub to end the login from the short code. Then a copy on a machine without contact stops too. GitHub can then also end the `gh` logins in the person's own terminals, because they belong to the same program, "GitHub CLI". GitHub does not document this. The question before the disconnect says it. If GitHub does not confirm the end, Settings says so and links to the page where the person can remove "GitHub CLI", which can have the same effect. A key is the person's own, so the home does not end it, and a machine without contact can use its copy of the key until the next contact.
 
-A new sign-in to the same account sends no such request for the old login, because that can end the new one too. The old login leaves the home, but it can stay valid at GitHub.
+A new sign-in to the same account sends no such request for the old login, because that can end the new one too. The old login leaves the home, but it can stay valid at GitHub. The same is true when the User changes from the short code to a key.
 
 ## Work that waits
 

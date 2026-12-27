@@ -3,12 +3,14 @@
   import { untrack } from "svelte";
   import type { CodePullRequest, TicketCodeRepository } from "../../../server/shared/ticketCode.ts";
   import { mutateJson } from "../lib/mutate";
+  import { kept } from "../lib/keptPage.svelte";
   import { queries } from "../lib/queryCatalogue";
   import { errorMessage } from "../lib/ui";
   import Button from "./Button.svelte";
   import PageCardRow from "./pageKit/PageCardRow.svelte";
 
   let { ticketId, ticketReadAt }: { ticketId: string; ticketReadAt: number } = $props();
+  const open = kept("code:open", false);
   const code = createQuery(() => queries.ticketCode(ticketId));
   // The Ticket is read again when it changes, and its code is part of it. The page hands the time over:
   // a second reader of the same query here makes Svelte 5.56.4 lose an update, and the page stops drawing.
@@ -55,7 +57,7 @@
 </script>
 
 {#if repositories.length || addable.length}
-  <PageCardRow icon="code" name="Code" {meta} data-code-band>
+  <PageCardRow icon="code" name="Code" bind:open={open.value} {meta} data-code-band>
     <div class="code">
       {#each repositories as repository (repository.folder ?? `/${repository.name}`)}
         {@const text = note(repository)}
