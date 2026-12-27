@@ -1253,7 +1253,7 @@
   });
 </script>
 
-<div class="chat-thread-shell">
+<div class="chat-thread-shell" data-at-top={atTheTop ? "true" : "false"} data-more-below={newestLineBelowTheView || newerHistory ? "true" : "false"}>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="chat-thread"
@@ -1282,8 +1282,6 @@
       else if (["ArrowDown", "PageDown", "End"].includes(event.key)) beginNavigation('down');
       else if (event.key === " ") beginNavigation(event.shiftKey ? 'up' : 'down');
     }}
-    data-at-top={atTheTop ? "true" : "false"}
-    data-more-below={newestLineBelowTheView || newerHistory ? "true" : "false"}
   >
     <div class="chat-thread-content" data-conversation-content bind:this={contentElement}>
     {#if emptyState && rows.length === 0 && outgoingMessages.length === 0}
@@ -1319,20 +1317,21 @@
     .chat-thread[data-initial-rows] { scrollbar-color: transparent transparent; }
   }
   /* Fade just the edges over the canvas. A full-thread mask recomposites the
-     whole transcript on every frame of a 12px spinner. */
+     whole transcript on every frame of a 12px spinner, and a :has() here
+     restyles the thread for every streamed word. */
   .chat-thread-shell::before, .chat-thread-shell::after {
     position: absolute;
     inset-inline: calc(-1 * var(--cv-s3)) calc(-1 * var(--thread-end));
     z-index: 1;
     pointer-events: none;
   }
-  .chat-thread-shell:has(> .chat-thread[data-at-top="false"])::before {
+  .chat-thread-shell[data-at-top="false"]::before {
     content: "";
     top: 0;
     height: clamp(0px, 40% - 24px, 40px);
     background: linear-gradient(to bottom, var(--cv-canvas), color-mix(in srgb, var(--cv-canvas) 65%, transparent) 40%, transparent);
   }
-  .chat-thread-shell:has(> .chat-thread[data-more-below="true"])::after {
+  .chat-thread-shell[data-more-below="true"]::after {
     content: "";
     bottom: 0;
     height: 16px;
