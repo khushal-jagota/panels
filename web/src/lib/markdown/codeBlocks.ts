@@ -151,10 +151,14 @@ function highlightCode(code: HTMLElement, language: string | null): CodeHighligh
     let highlight = registry.get(name);
     if (!highlight) { highlight = new Highlight(); registry.set(name, highlight); }
     pruneDetached(highlight);
-    highlight.add(range);
     added.push({ highlight, range, from, to });
   }
-  const place = () => { for (const { range, from, to } of added) { range.setStart(...from); range.setEnd(...to); } };
+  const place = () => {
+    for (const { highlight, range, from, to } of added) {
+      range.setStart(...from); range.setEnd(...to);
+      highlight.add(range);
+    }
+  };
   place();
   return { place, stop: () => { for (const { highlight, range } of added) highlight.delete(range); } };
 }
