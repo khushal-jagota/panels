@@ -16,9 +16,11 @@ The publisher also checks the committed [iOS review](ios-compatibility.md). GitH
 
 ## What a release is
 
-The archives and a manifest hold the server, the built screens, the Node runtime and the machine code for each system. Installation runs no package installer and no source build. The build also writes the source of the `panels` command without its types to `server/cli/stripped_source.json`, so that Node does not strip it at each start. They also hold the programs of [the memory](memory.md#how-a-release-gets-the-programs).
+The archives and a manifest hold the server, the built screens, the Node runtime and the machine code for each system. Installation runs no package installer and no source build. They also hold the programs of [the memory](memory.md#how-a-release-gets-the-programs).
 
 All four packages (the home and the machine code, for Linux and the Mac) get their files from one step, `export_app` in `server/environments/release/build.ts`. It exports the whole commit, removes the iPhone app and the tests (`unused_in_packages`), installs the server dependencies and builds the web app. After that, each system only adds its own native files, start files and signed launcher. No list of folders decides what a Mac gets.
+
+The build of the home and of the Linux machine code also bundles the `panels` command into one file, `server/cli/bundled_command.mjs`, so that a short command starts fast. `bin/panels` starts it only if its digest matches. If the file is missing, damaged or from another build, the command runs from its source. `serve`, `restart`, `stalls`, `environment` and `executor` always run from the source.
 
 The host supplies the system libraries in the release's runtime contract, media tools such as `ffprobe`, and credentials. Credentials, data and logs stay outside the release, so replacing the app does not replace them. A home without `ffprobe` still takes pictures and videos, without their size, and the message box says how to install it. Conversations use owner-maintained agent CLIs that an app update does not change ([Conversations](conversations.md)).
 

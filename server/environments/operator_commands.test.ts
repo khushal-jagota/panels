@@ -1,4 +1,4 @@
-import { a_released_command_answers_as_its_source } from './release/testing/stripped_source.ts';
+import { a_released_command_answers_as_its_source } from './release/testing/bundled_command.ts';
 import { LINUX_HOME } from './release/contracts.ts';
 import {
   mkdir,
@@ -316,10 +316,6 @@ test('installed launcher runs nightly backup and applied maintenance on private 
     await copyFile(
       fileURLToPath(module_url('./release/launcher_main.ts')),
       join(app, 'server/environments/release/launcher_main.ts'),
-    );
-    await copyFile(
-      fileURLToPath(module_url('../cli/stripped_source.cjs')),
-      join(app, 'server/cli/stripped_source.cjs'),
     );
     const revision = 'a'.repeat(40);
     await write_app_entrypoints(
