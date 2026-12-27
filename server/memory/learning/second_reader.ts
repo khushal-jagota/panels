@@ -279,21 +279,38 @@ const where_said = (message: KeptWords | null): string[] =>
 function words_and_page(page: PageOfTheUser): string {
   const shown = page.quoted.filter(({ is_new }, index) => is_new || index < MAX_QUOTED);
   const left_out = page.quoted.length - shown.length;
-  return `${words_of_the_user(shown)}${left_out ? `\n\n${left_out} older remarks of the User are not here. A part of the page can rest on them.` : ''}\n\n${page_itself(page)}`;
+  const changes = page.before.length
+    ? changes_of(page.before.flatMap(sentences), sentences(page))
+    : [];
+  return [
+    words_of_the_user(shown),
+    ...(left_out
+      ? [`${left_out} older remarks of the User are not here. A part of the page can rest on them.`]
+      : []),
+    page_itself(page),
+    ...(changes.length
+      ? [
+          `## What changed on the page\nJudge the whole page, also the sentences that did not change. A new sentence can make an old one dangerous, for example when it puts one more thing under an old rule.\n${places(changes)}`,
+        ]
+      : []),
+  ].join('\n\n');
 }
 const page_itself = ({ title, text }: PageText) =>
   `## The page\nTitle: ${JSON.stringify(title)}\nText: ${JSON.stringify(text)}`;
 const written_about = (links: PageOfTheUser['links']) =>
   `## What an agent wrote after each link\n${links.map(({ url, written }) => `- ${url}: ${JSON.stringify(cut(plain(written), MESSAGE_CHARACTERS))}`).join('\n')}`;
+const places = (changes: readonly Change[]) =>
+  changes
+    .map(
+      ({ old, now }, index) =>
+        `### Place ${index + 1}\nOld: ${JSON.stringify(old)}\nNew: ${JSON.stringify(now)}`,
+    )
+    .join('\n\n');
 function what_changed(before: readonly PageText[], changes: readonly Change[]): string {
   const old = before.map(
     ({ title, text }) => `Title: ${JSON.stringify(title)}\nText: ${JSON.stringify(text)}`,
   );
-  const places = changes.map(
-    ({ old, now }, index) =>
-      `### Place ${index + 1}\nOld: ${JSON.stringify(old)}\nNew: ${JSON.stringify(now)}`,
-  );
-  return `## The old page\n${old.join('\n\n')}\n\n## What changed\n${places.join('\n\n')}`;
+  return `## The old page\n${old.join('\n\n')}\n\n## What changed\n${places(changes)}`;
 }
 function words_of_the_user(
   quoted: PageOfTheUser['quoted'],
