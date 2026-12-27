@@ -226,6 +226,24 @@ final class NavigationViewTests: XCTestCase {
 
     }
 
+    func testCurrentMarkIgnoresLiveReviewForAnotherStage() throws {
+#if SWIFT_PACKAGE
+        let url = Bundle.module.url(forResource: "ticket-full", withExtension: "json", subdirectory: "Fixtures")
+#else
+        let url = Bundle(for: Self.self).url(forResource: "ticket-full", withExtension: "json")
+#endif
+        let detail = try APIClient.decoder().decode(TicketDetail.self, from: Data(contentsOf: XCTUnwrap(url)))
+        let workflow = TicketWorkerType(workerType: nil, label: "Draft", stages: [], fields: [])
+        func mark(_ stage: String) throws -> TicketRowMark? {
+            let live = sourceTicket(["stage": stage, "group": "status_awaiting_approval", "ticket_status": "awaiting_approval",
+                                     "awaiting_agent_approval": true, "awaiting_approval": false], id: detail.id)
+            let row = try XCTUnwrap(NavigationPresentation(try snapshot([live]).content.records).tickets.first)
+            return TicketPresentation(ticket: detail, manifest: workflow, live: row).currentMark(health: nil)
+        }
+        XCTAssertEqual(try mark(detail.stage), .agentReview)
+        XCTAssertEqual(try mark("needs_brief"), .review)
+    }
+
     func testTicketLocaleSurvivesDecodeAndMappingBeforeRuntimeMark() throws {
         let records = try snapshot([ticket(), conversation("a-conversation")]).content.records
         guard case .ticket(_, let decoded) = records[0] else { return XCTFail("Expected Ticket") }

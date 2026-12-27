@@ -498,8 +498,10 @@ one Ticket mark per row. An unread message takes priority over your approval,
 your answer, With you, and Stuck, in that order. The gray agent approval icon
 yields to active work. Working, Running command and Setting up share a
 synchronized spinner.
-VoiceOver reads the visible mark by its web name. Active groups start open; For later
-and Done start folded. Chief loads its own paginated workers and retains loaded
+The sidebar, group headings, rows and current stage share the same marks and colors.
+The With staff heading keeps the ring still. Blocked has a red dot. Empty has no mark.
+For later has a box and Done has a check. VoiceOver reads each state once.
+Needs your review, Needs your answer and With you start open. The other groups start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
 The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
