@@ -328,11 +328,11 @@
       </section>
     {:else if credentialRequest}
       <div class="ask-credential" inert={!!ended} data-review-card data-review-ask="credential" data-review-key-request>
-        <KeyRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} onanswer={onAnswered} />
+        <KeyRequestCard inReview request={credentialRequest} onanswer={onAnswered} />
       </div>
     {:else if connectionCard}
       <div class="ask-credential" inert={!!ended} data-review-card>
-        <ConnectionCard card={connectionCard} requester={`From ${linkLabels(item.title)}`} alsoWaiting={item.also_waiting.map(linkLabels)} onanswer={onAnswered} />
+        <ConnectionCard inReview card={connectionCard} alsoWaiting={item.also_waiting.map(linkLabels)} onanswer={onAnswered} />
       </div>
     {:else if error}
       <ErrorLine {error} />

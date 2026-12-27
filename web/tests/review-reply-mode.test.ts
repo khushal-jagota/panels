@@ -17,8 +17,8 @@ it('posts a review reply as a steer that never waits on the running turn', async
   });
   composer.ready = true;
   composer.text = 'Use Postgres, please.';
-  await composer.send(3);
+  await composer.send(3, [3]);
   await vi.waitFor(() => expect(posted).toHaveLength(1));
-  expect(posted[0]).toMatchObject({ mode: 'steer', owner_read_through_sequence: 3 });
+  expect(posted[0]).toMatchObject({ mode: 'steer', owner_read_through_sequence: 3, owner_finished_sequences: [3] });
   expect(composer.replies[0]?.queueWhilePending).toBe(false);
 });

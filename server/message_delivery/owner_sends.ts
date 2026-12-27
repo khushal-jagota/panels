@@ -5,6 +5,7 @@ import {
   save_page_answers,
   type AnsweredPage,
 } from '../conversation/message_pages/data.ts';
+import { finish_owner_messages } from '../conversation/record/data/read_mark.ts';
 import { answer_at_acceptance } from './acceptance.ts';
 import { own_recipient_delivery } from './lifetime.ts';
 import { OwnerSendRefusalReason, type OwnerSendOutcome } from './contracts.ts';
@@ -126,7 +127,7 @@ export function run_owner_send(
   send: SendOperation,
   client: ClientIdentity | null = null,
 ): Promise<Delivery> {
-  const { sender_message_id: message_id, answers_page } = body;
+  const { sender_message_id: message_id, answers_page, owner_finished_sequences } = body;
   if (answers_page && body.conversation_id === null)
     throw new HttpError(422, 'an answer to a page needs its conversation');
   if (!ownerReceipt(principal) || message_id === null) return send(body, null);
@@ -183,6 +184,12 @@ export function run_owner_send(
         in_admission: (tx, conversation_id) => {
           save_request(tx, conversation_id, message_id, digest);
           if (answers_page) save_page_answers(tx, body.conversation_id!, answers_page, message_id);
+          // The screen that sent the reply can be gone when the home takes it.
+          if (owner_finished_sequences && body.conversation_id !== null)
+            finish_owner_messages(tx, body.conversation_id, {
+              through: 0,
+              sequences: owner_finished_sequences,
+            });
           if (body.reconciles_sequence !== null)
             stop_push_of_resent_reply(tx, {
               conversation_id,
