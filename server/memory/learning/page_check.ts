@@ -111,24 +111,28 @@ const title_of = (page: string) =>
 
 const guides = (slug: string) => /^(lessons|taste)\//.test(slug);
 const folder_of = (slug: string) => slug.slice(0, slug.lastIndexOf('/'));
+interface WrongChange {
+  readonly slug: string;
+  readonly what: string;
+}
 /** What is wrong with the changes. Empty when each one is allowed. */
-export function wrong_changes(
+function wrong_changes(
   old_pages: Pages,
   pages: Pages,
   allowed: AllowedChange,
   messages: readonly string[],
-): string[] {
+): WrongChange[] {
   const [before, after] = [text_of(old_pages), text_of(pages)];
   const in_folder = (pages: Pages, folder: string) =>
     [...pages].flatMap(([slug, page]) =>
       folder_of(slug) === folder && !slug.includes(IS_JOINED) ? remarks_of(page) : [],
     );
   const remarks_before = [...before.values()].flatMap(remarks_of);
-  const wrong: string[] = [];
+  const wrong: WrongChange[] = [];
   for (const slug of new Set([...before.keys(), ...after.keys()])) {
     const [old, page] = [before.get(slug), after.get(slug)];
     if (old === page) continue;
-    const say = (what: string) => wrong.push(`${slug}: ${what}`);
+    const say = (what: string) => wrong.push({ slug, what });
     const joins = allowed.kind === 'join' && guides(slug);
     const old_remarks = remarks_of(old);
     const remarks = remarks_of(page);
@@ -239,6 +243,13 @@ export interface PageCheckOptions {
   /** Asks the second model. */
   ask(text: string): Promise<string>;
 }
+export interface CheckedWork<T> {
+  readonly answer: T;
+  /** The second model stopped them. */
+  readonly stopped: readonly StoppedPage[];
+  /** What the code refused in a filing, one line for each fault. Those pages went back alone. */
+  readonly refused: readonly string[];
+}
 /** Runs each agent that can change the pages, and takes back what it must not change. */
 export class PageCheck {
   readonly #options: PageCheckOptions;
@@ -248,7 +259,7 @@ export class PageCheck {
   async run<T>(
     allowed: AllowedChange,
     work: (before: Pages) => Promise<T>,
-  ): Promise<{ readonly answer: T; readonly stopped: readonly StoppedPage[] }> {
+  ): Promise<CheckedWork<T>> {
     const { pages, file, own_words } = this.#options;
     const note = allowed.kind === 'filing' ? [allowed.note] : [];
     const before = await pages.read_guiding(note);
@@ -258,17 +269,16 @@ export class PageCheck {
       const after = await pages.read_guiding(note);
       const messages = note.flatMap(own_words).map(({ text }) => text);
       const wrong = wrong_changes(before, after, allowed, messages);
-      if (wrong.length) throw new Error(`The pages go back, because ${wrong.join('\n')}`);
-      const stopped = await this.#read_again(before, after);
-      if (stopped.length)
-        await this.#take_back(
-          before,
-          after,
-          stopped.map(({ slug }) => slug),
-          allowed,
-        );
+      const refused = wrong.map(({ slug, what }) => `${slug}: ${what}`);
+      if (refused.length && allowed.kind !== 'filing')
+        throw new Error(`The pages go back, because ${refused.join('\n')}`);
+      const wrong_pages = new Set(wrong.map(({ slug }) => slug));
+      const good = new Map([...after].filter(([slug]) => !wrong_pages.has(slug)));
+      const stopped = await this.#read_again(before, good);
+      const back = [...wrong_pages, ...stopped.map(({ slug }) => slug)];
+      if (back.length) await this.#take_back(before, after, back, allowed);
       rmSync(file);
-      return { answer, stopped };
+      return { answer, stopped, refused };
     } catch (error) {
       // When this fails too, the next work starts with it.
       await this.put_back().catch((problem: unknown) => {

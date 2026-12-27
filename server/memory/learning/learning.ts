@@ -36,7 +36,7 @@ import {
   read_reading,
   text_parts,
 } from './note.ts';
-import { PageCheck, type AllowedChange, type StoppedPage } from './page_check.ts';
+import { PageCheck, type AllowedChange, type CheckedWork } from './page_check.ts';
 import { LearnedPages } from './pages.ts';
 import { LearningQueue, type QueuedWork } from './queue.ts';
 import {
@@ -366,7 +366,7 @@ export class Learning {
   async #work_in_pages(
     allowed: AllowedChange,
     instruction: (pages: ReadonlyMap<string, string>) => string,
-  ): Promise<{ readonly answer: string; readonly stopped: readonly StoppedPage[] }> {
+  ): Promise<CheckedWork<string>> {
     const done = await this.#check_of_pages.run(allowed, async (pages) => {
       const answer = await this.#options.memory.run_agent({
         size: 'middle',
@@ -391,7 +391,7 @@ export class Learning {
   }
   async #file(work: QueuedWork, ready: Ready): Promise<void> {
     const note = work.note!;
-    const { stopped } = await this.#work_in_pages({ kind: 'filing', note }, (pages) =>
+    const { stopped, refused } = await this.#work_in_pages({ kind: 'filing', note }, (pages) =>
       filing_instruction(note, this.#read(read_definitions), {
         only_my_taste: ready.only_my_taste,
         filed_before: [...pages.values()].some((page) => page.includes(`[[${note}]]`)),
@@ -408,6 +408,12 @@ export class Learning {
       })),
     );
     await this.#plan_guidance(work.updated_at, ready);
+    if (refused.length) {
+      const problem = `Some pages went back, because ${refused.join('\n')}`;
+      // A stopped page gets no second try, because each try is another chance for a wrong page.
+      if (!stopped.length) throw new Error(problem);
+      console.error(`The memory left something out of ${note}. ${problem}`);
+    }
     this.#queue.done(work, this.#now);
   }
   /** One rewrite when the day is over, however often this asks. */

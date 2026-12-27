@@ -6,7 +6,8 @@
 
 /**
  * For the agents of the memory itself: those that the skills of their work name. They get no raw
- * data, because a pasted text of somebody else has no mark there.
+ * data, because a pasted text of somebody else has no mark there. They bring no deleted page back,
+ * because a person can have taken it away.
  */
 export const MEMORY_AGENT_COMMANDS = [
   ...['search', 'query', 'search_exact', 'find_pages', 'list_pages', 'resolve_slugs', 'whois'],
@@ -14,13 +15,14 @@ export const MEMORY_AGENT_COMMANDS = [
   ...['get_links', 'get_backlinks', 'entity', 'entity_timeline', 'find_conflicts', 'recall'],
   ...['put_page', 'edit_page', 'append_page', 'put_raw_data', 'get_write_request'],
   ...['add_link', 'add_tag', 'add_timeline_entry', 'remember', 'takes_add', 'takes_update'],
-  ...['delete_page', 'restore_page', 'revert_version'],
+  ...['delete_page', 'revert_version'],
 ];
 /** For every agent. */
 export const AGENT_COMMANDS: readonly string[] = [
   ...MEMORY_AGENT_COMMANDS,
   ...[
     'get_raw_data',
+    'restore_page',
     'synthesize',
     'capture',
     'fetch',
