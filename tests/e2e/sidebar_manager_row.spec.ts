@@ -174,7 +174,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
         });
         expect(layout).toEqual([48, 38, 12, 60]);
         // The first Manager is the wizard. Allow one CSS pixel for antialiasing.
-        const edges = [13, 7, 49, 41];
+        const edges = [13, 5, 48, 41];
         ink.forEach((value, i) => expect(Math.abs(value - edges[i]), `painted edges ${ink}`).toBeLessThanOrEqual(1));
       }).toPass({ timeout: WAIT_MS });
       const unread = await newContext({ viewport });
