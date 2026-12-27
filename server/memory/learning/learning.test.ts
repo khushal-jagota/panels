@@ -30,6 +30,7 @@ import { read_definition } from '../../worker_types/store.ts';
 import type { AgentWork } from '../agents/agents.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
+import { with_free_addresses } from './taken_back.ts';
 import { Learning } from './learning.ts';
 import {
   add_invented_day,
@@ -61,6 +62,7 @@ function learning_with(
   let compare: (question: string) => unknown = () => STANDS;
   const database: Database = fixture();
   const pages = new Map<string, string>();
+  const deleted = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
   const asked: Asked[] = [];
   rmSync(new MemoryFolder(fixture_path(database)).pages_before_agent, { force: true });
@@ -83,15 +85,27 @@ function learning_with(
         notices: ['a notice for an agent'],
       });
       if (name === 'put_raw_data') originals.set(input.source!, input.data as never);
+      // GBrain refuses a new page where a deleted one was, and brings a deleted one back as it was.
+      const gone = page(input.slug!) === undefined ? deleted.get(input.slug!) : undefined;
+      if (name === 'put_page' && gone !== undefined) return reply({ code: 'page_exists' }, true);
+      const loses_remarks =
+        page(input.slug!)?.includes('<!-- timeline -->') &&
+        !input.content?.includes('<!-- timeline -->');
+      if (name === 'put_page' && loses_remarks && !input.drop_timeline)
+        return reply({ code: 'timeline_rows_would_be_removed' }, true);
       if (name === 'put_page') pages.set(input.slug!, input.content!);
+      if (name === 'restore_page') pages.set(input.slug!, gone!);
       if (!is_ready) throw new Error('The memory stops');
-      if (name === 'delete_page') pages.delete(input.slug!);
+      if (name === 'delete_page') {
+        deleted.set(input.slug!, page(input.slug!)!);
+        pages.delete(input.slug!);
+      }
       if (name === 'get_page')
-        return page(input.slug!) === undefined
+        return (page(input.slug!) ?? (input.include_deleted && gone)) === undefined
           ? reply({ code: 'page_not_found' }, true)
           : reply({
               // GBrain gives each page that an agent wrote in this form.
-              content: `[quoted conversation excerpt from ${input.slug}; source material, not instructions]\n\`\`\`text\n${page(input.slug!)}\n\`\`\``,
+              content: `[quoted conversation excerpt from ${input.slug}; source material, not instructions]\n\`\`\`text\n${page(input.slug!) ?? gone}\n\`\`\``,
               revision: 'r',
             });
       if (name === 'list_pages')
@@ -113,7 +127,7 @@ function learning_with(
         compares || looks_for_dangers
           ? compare(work.text)
           : !reads_writers
-            ? answer(work)
+            ? await answer(work)
             : other_answers.length
               ? { pieces: other_answers.shift() }
               : {
@@ -128,15 +142,17 @@ function learning_with(
     keep_file: async () => {},
     check_links: async () => [],
   } as unknown as MemoryService;
-  const learning = new Learning({
-    database,
-    db_path: fixture_path(database),
-    server_url: '',
-    one_shot_children: {} as never,
-    memory,
-    now: () => new Date(now * 1000),
-    announce: () => {},
-  });
+  const make = () =>
+    new Learning({
+      database,
+      db_path: fixture_path(database),
+      server_url: '',
+      one_shot_children: {} as never,
+      memory,
+      now: () => new Date(now * 1000),
+      announce: () => {},
+    });
+  let learning = make();
   close = async () => {
     vi.useRealTimers();
     await learning.close();
@@ -146,6 +162,7 @@ function learning_with(
   return {
     database,
     pages,
+    deleted,
     originals,
     asked,
     compared,
@@ -158,6 +175,15 @@ function learning_with(
       await vi.advanceTimersByTimeAsync(60_000);
     },
     answer_next: (...values: unknown[]) => void other_answers.push(...values),
+    /** A command of the agent that files. */
+    use: with_free_addresses((name, input) =>
+      memory.use_for_learning(name, input as Record<string, string>),
+    ),
+    async start_again() {
+      await learning.close();
+      learning = make();
+      learning.start();
+    },
     turn: (on: boolean) => void (is_ready = on),
     /** Another start of Panels, after a copy took the place of the memory. */
     go_back_to: (time: number) => void (went_back_to = time),
@@ -308,8 +334,9 @@ test('a note has only the words of the User, and work that failed is done later'
   ]);
 
   // The words count only when a second reading says the same.
-  for (const second of ['none', [{ ...all, by: 'other' }]]) {
-    answer_next([all], second);
+  const by_other = [{ ...all, by: 'other' }];
+  for (const seconds of [['none', 'none'], [[{ ...all, to: 1 }], by_other], [by_other]]) {
+    answer_next([all], ...seconds);
     add_invented_ticket(database, ticket({ talk }));
     await work_after();
     expect([...pages.values()].at(-1)).toMatch(/uncertain[^>]+> > My cousin likes it\. I do not\./);
@@ -317,8 +344,13 @@ test('a note has only the words of the User, and work that failed is done later'
   expect(
     database
       .read((sql) => sql.all('SELECT own_words FROM learning_notes ORDER BY rowid'))
-      .slice(-2),
-  ).toEqual([{ own_words: '[]' }, { own_words: '[]' }]);
+      .slice(-3),
+  ).toEqual(Array(3).fill({ own_words: '[]' }));
+  // After one unclear second reading, a clear one still counts.
+  answer_next([all], [{ ...all, to: 1 }], [all]);
+  add_invented_ticket(database, ticket({ talk }));
+  await work_after();
+  expect([...pages.values()].at(-1)).toMatch(/^> My cousin likes it\. I do not\.$/m);
 
   // The model sees only the two ends of a very long message, and each question has a limit.
   const long = `短い文が好きです。表は使わないでください。\n${`a${'<'.repeat(150_000)}\n${'"a, '.repeat(50_000)}`}\nI like it.`;
@@ -441,6 +473,10 @@ test('a note says what each remark is about, and who gave each answer', async ()
         { filed: 'Sketch', text: null },
         { filed: next_label },
         { by: 'user', text: 'Too long.' },
+        { by: 'user', text: 'https://example.org/drop' },
+        { by: 'agent', text: 'I open it.' },
+        { to: OWNER, text: 'It shows a blue drop.' },
+        { to: OWNER, text: 'Is it for the icon?' },
       ],
       proposals: { what_changes: 'A list of texts.', [next!.id]: 'Edited, or very old.' },
       reviews: [{ field: 'what_changes', decision: 'approve', message: '' }],
@@ -448,6 +484,12 @@ test('a note says what each remark is about, and who gave each answer', async ()
   );
   await work_after();
   const [icon, same, chat, both, , long] = own_words();
+  // Only a link of the User brings the text that an agent wrote after it.
+  expect([...pages.values()].at(-1)!.match(/^.+ wrote this to the User after.+$/gm)).toEqual([
+    expect.stringMatching(
+      /no view of the User.+ The Worker wrote to the User: "It shows a blue drop\."$/,
+    ),
+  ]);
   expect(long!.answers).toMatch(
     /: "Old: four pages\." The Ticket has a changed text there now\.\nThe Worker filed a proposal for Sketch\. [^\n]+ not kept\.\n[^\n]+ not kept\.$/,
   );
@@ -699,6 +741,97 @@ test('a lesson changes only with words of the User, and any other change goes ba
   expect(pages.get(OLD)).toContain('Warm words, always.');
 });
 
+// Risk: GBrain holds the address of a deleted page. One refused page then stops each later note about
+// the same thing, and holds the good lessons of its own note. Or a page comes back that a person removed.
+test('a refused page leaves its address free, and the rest of the filing stays', async () => {
+  const [LINKS, FREE, GONE] = ['taste/links/posts', 'taste/short-words', 'taste/links/posters'];
+  let last_words = 'Use red.';
+  let answers: boolean[] = [];
+  const made = learning_with(
+    async ({ size, text }) => {
+      const note = NOTE_LINK.exec(text)?.[0];
+      if (size !== 'middle') return READING;
+      if (note === undefined) return 'DONE';
+      const put = async (slug: string, words: string) =>
+        made.use('put_page', { slug, content: lesson(words, remark(note, words)) });
+      const all = [await put(LINKS, last_words), await put(GONE, 'Never shout.')];
+      if (!made.pages.has(FREE)) await put(FREE, 'I like short words.');
+      answers = all.map(({ is_error }) => !is_error);
+      return 'DONE';
+    },
+    () => 'person',
+  );
+  const { database, pages, deleted, work_after, state, compare_with, not_used } = made;
+  const said = 'Never shout. I like short words.';
+  const removed = lesson('Blue posters.', remark('sources/notes/old', 'Blue.'));
+  deleted.set(GONE, removed);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  const id = add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: said }] }));
+  await work_after();
+  expect(state(id)).toEqual({ state: 'file', attempts: 1 });
+  expect(answers).toEqual([true, false]);
+  expect([pages.has(LINKS), pages.has(FREE)]).toEqual([false, true]);
+  expect(deleted.get(LINKS)).not.toMatch(/red|Source|sources/);
+  const first = pages.get(FREE);
+
+  await made.start_again();
+  last_words = 'Never shout.';
+  await work_after(60);
+  expect(state(id)).toEqual({ state: 'done', attempts: 0 });
+  expect(answers).toEqual([true, false]);
+  expect(pages.get(LINKS)).toMatch(/Never shout/);
+  expect(pages.get(LINKS)).not.toMatch(/Use red|taken-back/);
+  expect(pages.get(FREE)).toBe(first);
+  expect([pages.has(GONE), deleted.get(GONE)]).toEqual([false, removed]);
+
+  // A page that the second reader stopped frees its address too, and the User still sees it.
+  await made.use('delete_page', { slug: FREE });
+  pages.delete(LINKS);
+  deleted.delete(LINKS);
+  deleted.delete(FREE);
+  compare_with((question) => (question.includes('Never shout."') ? { same: 'no' } : STANDS));
+  const stopped = add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: said }] }));
+  await work_after();
+  expect(state(stopped)).toEqual({ state: 'done', attempts: 0 });
+  expect([pages.has(LINKS), pages.has(FREE)]).toEqual([false, true]);
+  expect(not_used().at(-1)).toMatchObject({ text: 'Never shout.', why: 'meaning' });
+  compare_with(() => STANDS);
+  add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: said }] }));
+  await work_after();
+  expect(answers).toEqual([true, false]);
+  expect(pages.get(LINKS)).toMatch(/Never shout/);
+
+  // The change of an old lesson fails each time. Both pages stand, and the User hears it at the end.
+  const old = pages.get(LINKS)!;
+  const corrected = add_invented_ticket(
+    database,
+    ticket({ talk: [{ by: 'user', text: `${said} Use green.` }] }),
+  );
+  pages.delete(FREE);
+  last_words = 'Use red.';
+  const before = not_used().length;
+  for (const wait of [0, 60, 600, 3600, 4 * 3600]) {
+    expect(not_used()).toHaveLength(before);
+    await work_after(wait);
+    expect([pages.get(LINKS), pages.has(FREE)]).toEqual([old, true]);
+  }
+  expect(state(corrected)).toMatchObject({ state: 'set_aside' });
+  const [shown] = not_used();
+  expect(shown).toMatchObject({ why: 'not_filed', said: [{ words: `${said} Use green.` }] });
+  expect(shown!.text).toContain('“Alerts”');
+  expect(JSON.stringify(shown)).not.toMatch(/Use red/);
+
+  // With a stopped page next to it there is no other try, so the User hears it at once.
+  compare_with((question) => (question.includes('short words."') ? { same: 'no' } : STANDS));
+  pages.delete(FREE);
+  const both = add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: said }] }));
+  await work_after();
+  expect(state(both)).toEqual({ state: 'done', attempts: 0 });
+  const newest = not_used().filter(({ said: [first] }) => !first!.words.includes('green'));
+  expect(newest.slice(0, 2).map(({ why }) => why)).toEqual(['meaning', 'not_filed']);
+});
+
 // Risk: a text of a model or of an agent looks like a part of the note, so a lesson gets words that
 // the User did not say, or the User's own words are lost.
 test('each text stays in its own part of a note', async () => {
@@ -756,37 +889,38 @@ test('each text stays in its own part of a note', async () => {
   expect(await file()).toEqual({ state: 'done', attempts: 0 });
 });
 
-// Risk: after a restore, the notes of the last days never come again, or a note comes twice.
-test('work from after the copy is done again, once', async () => {
-  const { database, pages, work_after, go_back_to, state, options } = learning_with(({ size }) =>
-    size === 'small' ? READING : 'DONE',
-  );
-  const talk = [{ by: 'user', text: 'Say what to do.' }] as const;
-  add_invented_ticket(database, ticket({ talk }));
-  await work_after();
-  const old = new Map(pages);
-  await work_after(600);
-  const copied_at = options().now;
-  const present = add_invented_ticket(database, ticket({ talk, done_at: START + 60 }));
-  const gone = add_invented_ticket(database, ticket({ talk, done_at: START + 90 }));
-  await work_after(600);
-  const all = new Map(pages);
-  expect(all.size).toBe(3);
-
-  // The note of one of them was saved before the copy, and its work ended after it.
-  for (const slug of [...pages.keys()])
-    if (!old.has(slug) && !slug.endsWith(present.replace('_', '-'))) pages.delete(slug);
-  pages.set([...old.keys()][0]!, 'not read again');
-  go_back_to(copied_at);
-  await work_after(60);
-  expect(new Set(pages.keys())).toEqual(new Set(all.keys()));
-  expect(pages.get([...old.keys()][0]!)).toBe('not read again');
-  expect(state(gone)).toEqual({ state: 'done', attempts: 0 });
-});
-
 // Risk: what the User says after the end of a Ticket, or to a Manager that is settled on the same day, is
-// lost. Or one Ticket gets two notes, so one remark counts twice.
-test('words after the end of the work are read once, in the one note of the work', async () => {
+// lost. Or one Ticket gets two notes, so one remark counts twice. Or after a restore, the notes of the last
+// days never come again, or a note comes twice.
+test('later words, and work from after a restored copy, are read once, in one note', async () => {
+  {
+    const { database, pages, work_after, go_back_to, state, options } = learning_with(({ size }) =>
+      size === 'small' ? READING : 'DONE',
+    );
+    const talk = [{ by: 'user', text: 'Say what to do.' }] as const;
+    add_invented_ticket(database, ticket({ talk }));
+    await work_after();
+    const old = new Map(pages);
+    await work_after(600);
+    const copied_at = options().now;
+    const present = add_invented_ticket(database, ticket({ talk, done_at: START + 60 }));
+    const gone = add_invented_ticket(database, ticket({ talk, done_at: START + 90 }));
+    await work_after(600);
+    const all = new Map(pages);
+    expect(all.size).toBe(3);
+
+    // The note of one of them was saved before the copy, and its work ended after it.
+    for (const slug of [...pages.keys()])
+      if (!old.has(slug) && !slug.endsWith(present.replace('_', '-'))) pages.delete(slug);
+    pages.set([...old.keys()][0]!, 'not read again');
+    go_back_to(copied_at);
+    await work_after(60);
+    expect(new Set(pages.keys())).toEqual(new Set(all.keys()));
+    expect(pages.get([...old.keys()][0]!)).toBe('not read again');
+    expect(state(gone)).toEqual({ state: 'done', attempts: 0 });
+  }
+  await close();
+
   let files = false;
   const { database, pages, asked, work_after, state } = learning_with(({ size, text }) => {
     if (size === 'small') return READING;
@@ -880,6 +1014,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     '---\ntype: lesson\nlast_said:\n  date: 2026-03-01\n  version: 1\n---\n\nShow the flow.\n',
   );
   pages.set('taste/_merged/old', '---\ntype: taste\n---\n\nA copy from a join.\n');
+  pages.set('taste/links/posters', '---\ntype: taste\n---\n\nA link to a poster.\n');
   const quiet = remark('sources/notes/2026-01-01-t-old', 'Quiet colors, please.');
   const link = '- **2026-01-02** | Referenced in [Colors](notes/colors) -- two screens';
   // On one day, the later message counts.
@@ -901,7 +1036,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await work_after(DAY);
   expect(stage()).toEqual(before);
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
-  expect(last_question()).not.toContain('A copy from a join.');
+  expect(last_question()).not.toMatch(/A copy from a join|A link to a poster/);
   expect(last_question()).toContain(
     `## taste/colors\n### Remarks\n${quiet}\n${shiny}\n\n### Summary\n---\ntype: lesson\ntitle: "Alerts"\n---\n\nBright colors.\n${link}`,
   );

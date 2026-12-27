@@ -31,6 +31,8 @@ export interface Said {
   readonly text: string;
   readonly about: string;
   readonly answers: Answered | null;
+  /** The first text that an agent wrote to the User after it. */
+  readonly next: Line | null;
   readonly stage: WorkStage | null;
   /** The model that did the work. */
   readonly model: string | null;
