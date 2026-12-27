@@ -3,7 +3,7 @@ description: Say "run this in the cloud", and the task gets a computer of its ow
 ---
 Give any task or [[Managers|Manager]] its own computer in the cloud. You ask for it in one sentence, and Regular Staff makes the computer, puts it to sleep when it has nothing to do, and removes it when the task is done.
 
-For example, you tell your Manager: "Let people reset their password. Run this task in the cloud, and show me the plan first." The task gets a computer of its own and works there, and your own computer stays free.
+For example, you tell The Boss: "Let people reset their password. Run this task in the cloud, and show me the plan first." The task gets a computer of its own and works there, and your own computer stays free.
 
 ## What goes on when your computer is off
 

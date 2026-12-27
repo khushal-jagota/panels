@@ -1,4 +1,5 @@
 import { account_choice } from '../agent_accounts/choice.ts';
+import { SUBAGENT_KEY_PREFIX } from '../agent_identity/subagents.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
@@ -105,6 +106,7 @@ async function record_in_sender_conversation(
 export function sender_conversation_link_key(database: Database, sender: Principal): string {
   if (sender.kind === 'ticket') return `ticket:${sender.id}`;
   if (sender.kind === 'chief') return `agent:${CHIEF_AGENT_KEY}`;
+  if (sender.kind === 'subagent') return `agent:${SUBAGENT_KEY_PREFIX}${sender.id}`;
   if (sender.kind === 'manager') {
     return `agent:${database.read((sql) => read_manager(sql, sender.id).item.manager_agent_key)}`;
   }

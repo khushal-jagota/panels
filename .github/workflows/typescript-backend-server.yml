@@ -5,7 +5,7 @@ on:
     - cron: '17 */4 * * *'
   workflow_dispatch:
 concurrency:
-  # Each push gets its own group, so that a later merge never cancels its run.
+  # The calling workflow already queues staging pushes.
   group: typescript-server-suite-${{ github.workflow }}-${{ github.event.pull_request.number || ((github.event_name == 'push' || github.ref == 'refs/heads/main') && github.run_id) || github.ref }}
   cancel-in-progress: true
 permissions:

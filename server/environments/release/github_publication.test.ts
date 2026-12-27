@@ -345,7 +345,7 @@ test('a changed ZIP or stale TestFlight reading keeps the release in draft', asy
   }
 });
 
-test('staging runs fast suites and only the main release path schedules installed upgrades', async () => {
+test('staging runs fast suites, and only the main release path takes a Mac for each merge', async () => {
   async function workflow(name: string) {
     return parse(
       await readFile(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'),
@@ -385,4 +385,14 @@ test('staging runs fast suites and only the main release path schedules installe
   expect(release.jobs.receipt.needs).toEqual(['select', 'sign']);
   expect(release.jobs.inventory.if).toContain("github.event_name != 'push'");
   expect(staging.jobs['mac-upgrade']).toBeUndefined();
+  // GitHub has few free Macs, and a release waits for the same ones.
+  const desktop = await workflow('desktop');
+  const nightly = await workflow('desktop-staging');
+  expect(desktop.on.push.branches).toEqual(['main']);
+  expect(nightly.on.push.paths).toEqual([
+    'desktop/**',
+    '.github/workflows/desktop.yml',
+    '.github/workflows/desktop-staging.yml',
+  ]);
+  expect(desktop.jobs.publish.needs).toEqual(['app-checks', 'signed-mac-app']);
 });
