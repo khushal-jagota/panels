@@ -22,7 +22,12 @@ export function with_kept_identity(environment: NodeJS.ProcessEnv): NodeJS.Proce
   for (const [name, home] of Object.entries(environment)) {
     if (!name.endsWith('_HOME') || !home || !isAbsolute(home)) continue;
     const file = join(home, KEPT_IDENTITY_FILE);
-    if (lstatSync(file, { throwIfNoEntry: false }) === undefined) continue;
+    try {
+      if (lstatSync(file, { throwIfNoEntry: false }) === undefined) continue;
+    } catch {
+      // A system-wide variable can name another account's folder.
+      continue;
+    }
     let kept: unknown;
     try {
       kept = JSON.parse(readFileSync(file, 'utf8'));
