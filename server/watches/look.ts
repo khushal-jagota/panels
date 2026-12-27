@@ -168,7 +168,9 @@ export class Looks {
     const stopped = new AbortController();
     const models = new Set<string>();
     const costs: (number | null)[] = [];
-    const meter = (model: string) => {
+    let account: string | undefined;
+    const meter = (model: string, source: string) => {
+      account = source;
       models.add(model);
       const index = costs.push(null) - 1;
       return (price: number) => {
@@ -205,6 +207,7 @@ export class Looks {
       });
       if (outcome.fault?.code === 'interrupted') return { state: 'interrupted', reads };
       const usage = {
+        account,
         calls: costs.length,
         models: [...models],
         cost_usd: costs.reduce<number | null>(

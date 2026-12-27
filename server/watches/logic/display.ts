@@ -85,7 +85,7 @@ export function describe_usage(
   return [
     usage.calls === 1 ? '1 call' : usage.calls + ' calls',
     usage.models.join(', '),
-    'Home Claude account',
+    usage.account ?? 'Home account',
     price,
   ]
     .filter(Boolean)

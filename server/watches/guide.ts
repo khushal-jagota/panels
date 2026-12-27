@@ -5,12 +5,7 @@ import {
   NOTE_CHARACTERS,
 } from './configuration.ts';
 
-/** What an agent reads before it writes a script. */
-export const WATCH_GUIDE = `A script can check current work or read a connected service. The timer uses no tokens. Only ask_agent() calls a model, including in tests. Export one async function.
-
-Check up to five changed waits per look. An unchanged wait gets no second question.
-
-export default async ({ idle_agents, memory, ask_agent, wake }) => {
+export const IDLE_SWEEP = `export default async ({ idle_agents, memory, ask_agent, wake }) => {
   const rows = await idle_agents({ minutes: 60 });
   const seen = new Set(memory.seen);
   const notes = [];
@@ -26,7 +21,14 @@ export default async ({ idle_agents, memory, ask_agent, wake }) => {
   }
   if (notes.length) await wake(notes.join('\\n'));
   return { seen: rows.map(r => r.key).filter(key => seen.has(key)) };
-};
+};`;
+
+/** What an agent reads before it writes a script. */
+export const WATCH_GUIDE = `A script can check current work or read a connected service. The timer uses no tokens. Only ask_agent() calls a model, including in tests. Export one async function.
+
+Check up to five changed waits per look. An unchanged wait gets no second question.
+
+${IDLE_SWEEP}
 
 Report a release result once. Use a connected account that permits the read.
 

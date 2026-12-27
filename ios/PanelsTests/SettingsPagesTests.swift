@@ -69,10 +69,10 @@ final class SettingsPagesTests: XCTestCase {
         let changed = #"""
         [{"id":"a","name":"Idle sweep","owner":"manager","services":[],"every_seconds":300,"on":false,
           "last_at":1783152000,"last_good_at":1783152000,"completed_at":1783152000,"news_at":1783152000,"news":"woke",
-          "usage":{"calls":1,"models":["Haiku"],"cost_usd":0.001}},
+          "usage":{"calls":1,"models":["Haiku"],"account":"Home Sample account","cost_usd":0.001}},
          {"id":"b","name":"Failed","owner":"manager","services":[],"every_seconds":300,"on":false,"off_by":"owner","off_at":1783152000,
           "timing":{"zone":"UTC","times":["11:30"],"repeat":{"daily":true}},"broken":{"since":1783152000,"reason":"Timeout."},
-          "usage":{"calls":2,"models":["Haiku"],"cost_usd":null}}]
+          "usage":{"calls":2,"models":["Haiku"],"account":"Home Sample account","cost_usd":null}}]
         """#
         let latest = try APIClient.decoder().decode([WatchScript].self, from: Data(changed.utf8))
         XCTAssertEqual(latest.map { $0.line(now: now, zone: zone) }, [
@@ -80,7 +80,7 @@ final class SettingsPagesTests: XCTestCase {
             "Daily at 11:30, UTC. Off since 08:00, by you. No good look yet."
         ])
         XCTAssertEqual(latest.last?.problem(now: now, zone: zone), "Broken since 08:00. Timeout.")
-        XCTAssertEqual(latest.map(\.usageLine), ["1 call · Haiku · Home Claude account · ~0.1¢", "2 calls · Haiku · Home Claude account · Price unknown"])
+        XCTAssertEqual(latest.map(\.usageLine), ["1 call · Haiku · Home Sample account · ~0.1¢", "2 calls · Haiku · Home Sample account · Price unknown"])
         XCTAssertEqual(WatchScript.Usage(calls: 0, models: [], costUsd: nil).line, "No model call · 0¢")
         let change = ScheduleChange(kind: "script", id: "a", everyMinutes: 7)
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(change)) as? [String: Any])

@@ -17,9 +17,9 @@ A script can watch the accounts that you connected in [[Connections]]. Some othe
 - **A mail from the bank.** "When the bank writes that a payment failed, tell me at once."
 - **A bad review of your shop.** "When a review has fewer than three stars, draft an answer for me."
 
-## It looks without AI
+## When a check uses AI
 
-The script looks at your mail every few minutes. The look itself uses no AI, so a day without news costs you no [[Costs and limits|tokens]].
+The script checks your mail every few minutes. It can skip messages it has already seen. A check that makes no model call uses no [[Costs and limits|tokens]].
 
 Sometimes a new mail needs judgment. Then the script asks a small, quick AI one question: "Does this mail report a fault in the app?" This uses few tokens. The small AI is always Claude, with your Claude sign-in.
 
@@ -46,8 +46,10 @@ If a check asks a model for help, the row shows the calls, the model and the est
 
 If a script stops working, for example because your mail is signed out, its agent is told, and **Schedules** shows the reason.
 
-## Script or schedule?
+## Choose when it checks
 
-Use a script when you do not know when something will happen. Use a [[Schedules|schedule]] when you know the time, such as a summary each Friday.
+A script is part of a [[Schedules|schedule]]. It can run at a set time or every few minutes. It can stop after one finding, such as the end of a release.
+
+A Manager can also check its own Workers. For example, it can look for a Worker that has waited an hour and missed a reply. The script can send the evidence to the Manager once and stay quiet until something changes.
 
 Scripts run where your Regular Staff lives, on your Mac or in the cloud. [[Does my computer have to stay on?]] shows how they can look day and night. After a time when it was off, each script looks when it is back, and goes on from where it stopped.

@@ -15,7 +15,11 @@ The agent sets a schedule. A schedule can run one time, every day or on the week
 
 A new [[Workers|Worker]] starts the job. In the example, a new Worker looks for broken links each Monday at 9.
 
-Sometimes there is a check to make first: "On Fridays, if there are new bug reports, start on the worst one." For this, the schedule can send the Manager or The Boss a note instead. It reads the note, checks, and decides what to do. The app calls this a **Manager wake**.
+A reminder can wake the Manager with a note. For a job that depends on what happened, ask for a check first.
+
+> On Fridays, if there are new bug reports, start work on the worst one.
+
+A [[Scripts that watch for you|script]] can read the reports and ask a small AI which needs attention. If there are no new reports, the Manager stays asleep.
 
 ## Each run starts from what you asked
 
@@ -39,7 +43,7 @@ For a different job or different days, tell the Manager or The Boss that set it.
 
 In the example, the Worker fixes the broken links and shows you the changes in [[Review]]. When you trust the work, tell the Manager: "Check the link fixes yourself, and tell me only if something is strange." Then the job runs each Monday, and you do nothing.
 
-A new run needs the last one to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
+A direct Worker start needs the last Worker to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
 
 ## When you do not know the time
 
@@ -54,4 +58,4 @@ Run your agents [[Does my computer have to stay on?|in the cloud]], and each sch
 - **Time zone.** Each schedule follows the clock of one time zone, also when the clocks change for summer. Say yours if you travel.
 - **Every month.** Ask for a weekly note, and let the Manager check the date. A schedule itself repeats by day or by weekday, and not by month.
 - **A failed run.** The Manager or The Boss that set the schedule gets a notice with the reason. Settings shows the reason too.
-- **One-time schedules.** After it runs, it leaves the list.
+- **One-time schedules.** After a successful reminder or Worker start, the schedule leaves the list. A script that finishes shows **Done**. A failed one-time check tries again after five minutes.

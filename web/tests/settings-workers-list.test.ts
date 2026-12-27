@@ -99,16 +99,16 @@ it("shows schedule results, the empty list and a read error with retry", () => {
     schedules: [{ id: "n", kind: "wake", name: "Water beds", paused: true, timing, last_at: 0, result: "sent", next_at: null }],
     charts: [{ id: "c", name: "Water beds", zone: "UTC", local_time: "07:00", revision: 3, on: true, last_at: 10, result: "No reading", failed: true }]
   }], null, [{ ...manager, scripts: [
-    { ...script, id: "s", usage: { calls: 1, models: ["Haiku"], cost_usd: 0.001 } },
+    { ...script, id: "s", usage: { calls: 1, models: ["Haiku"], account: "Home Sample account", cost_usd: 0.001 } },
     { ...script, id: "done", name: "Finished", completed_at: 10, usage: { calls: 0, models: [], cost_usd: null } },
-    { ...script, id: "failed", timing, broken: { since: 10, reason: "Timed out.", told_at: null }, usage: { calls: 1, models: ["Haiku"], cost_usd: null } }
+    { ...script, id: "failed", timing, broken: { since: 10, reason: "Timed out.", told_at: null }, usage: { calls: 1, models: ["Haiku"], account: "Home Sample account", cost_usd: null } }
   ] }]);
   for (const id of ["script:s", "wake:n", "chart:c"]) expect(combined).toContain(`data-settings-row="${id}"`);
   expect(combined).toContain("Note sent · 0¢");
   expect(combined).toContain("Daily at 07:00, UTC");
   expect(combined).toContain("No reading");
   expect(combined).toContain("Woke the Manager");
-  expect(combined).toContain("1 call · Haiku · Home Claude account · ~0.1¢");
+  expect(combined).toContain("1 call · Haiku · Home Sample account · ~0.1¢");
   expect(combined).toContain("Timed out.");
   expect(combined).toContain("Daily at 08:00 and 18:00, Europe/London");
   expect(combined).toContain("Price unknown");

@@ -30,7 +30,12 @@ export type WatchNews = 'woke' | 'ticket' | 'held';
 
 /** The reads of one look, by account. */
 export type WatchReads = Record<string, { service: string; name: string; count: number }>;
-export type WatchUsage = { calls: number; models: string[]; cost_usd: number | null };
+export type WatchUsage = {
+  account?: string;
+  calls: number;
+  models: string[];
+  cost_usd: number | null;
+};
 export interface WatchSummary {
   completed_at?: number | null;
   timing?: Timing | null;

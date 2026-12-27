@@ -142,6 +142,7 @@ struct WatchScript: Decodable, Sendable, Identifiable {
         let calls: Int
         let models: [String]
         let costUsd: Double?
+        var account: String?
         var line: String {
             guard calls > 0 else { return "No model call · 0¢" }
             let price = costUsd.map { cost in
@@ -149,7 +150,7 @@ struct WatchScript: Decodable, Sendable, Identifiable {
                 if cents > 0 && cents < 0.001 { return "<0.001¢" }
                 return "~" + cents.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(0...3))) + "¢"
             } ?? "Price unknown"
-            return [calls == 1 ? "1 call" : "\(calls) calls", models.joined(separator: ", "), "Home Claude account", price]
+            return [calls == 1 ? "1 call" : "\(calls) calls", models.joined(separator: ", "), account ?? "Home account", price]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
         }
     }

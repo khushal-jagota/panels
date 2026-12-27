@@ -14,6 +14,7 @@ import { saved_keys_at } from '../testing/saved_keys.ts';
 import * as watches from '../watches/data.ts';
 import { settle_command, waiting_commands } from '../command_approvals/data.ts';
 import { control } from '../schedules/control.ts';
+import { IDLE_SWEEP } from '../watches/guide.ts';
 import { idle_agents } from '../watches/idle_agents.ts';
 import { WatchRunner } from '../watches/runner.ts';
 import { service_reads } from '../watches/logic/totals.ts';
@@ -50,12 +51,14 @@ function home() {
   };
   const asked: { model: string; reasoning: string; instructions: string }[] = [];
   const driver = {
+    manifest: { access: { name: 'Sample' } },
     async answer_question(
       call: (typeof asked)[number] & { message: string },
       host: { report_cost?: (cost: number) => void },
     ) {
       if (call.model !== 'unpriced') host.report_cost?.(0.001);
       asked.push(call);
+      if (call.message.includes('Can the wait end?')) return 'stuck';
       return call.message.includes('broken') ? 'Yes.' : 'no';
     },
   } as unknown as AnyAgentDriver;
@@ -158,7 +161,12 @@ test('a script wakes its Manager one time for the same news, and a test does not
 
   h.turn(true);
   await h.run();
-  expect(h.show().usage).toEqual({ calls: 1, models: ['small'], cost_usd: 0.001 });
+  expect(h.show().usage).toEqual({
+    account: 'Home Sample account',
+    calls: 1,
+    models: ['small'],
+    cost_usd: 0.001,
+  });
   await h.run(START + 60);
   expect(h.show().usage).toEqual({ calls: 0, models: [], cost_usd: 0 });
   await h.run(START + 61);
@@ -559,6 +567,18 @@ test('a script runs only while the User and the state of its owner allow it', as
     state: 'passed',
     would: { memory: expect.stringContaining(changed.key) },
   });
+  // The guide itself can run. A trial has no effect, and the same wait costs no second call.
+  const before_sweep = h.notes().length;
+  await h.start(IDLE_SWEEP, 'idle');
+  expect(h.notes()).toHaveLength(before_sweep);
+  await h.run();
+  expect(h.notes()).toHaveLength(before_sweep + 1);
+  expect(h.notes().at(-1)?.summary).toContain('The photos arrived.');
+  expect(h.show('idle').usage?.calls).toBe(1);
+  await h.run(h.clock.nowUnix() + 60);
+  expect(h.show('idle').usage?.calls).toBe(0);
+  expect(h.notes()).toHaveLength(before_sweep + 1);
+  h.turn(false, h.manager, 'idle');
   const worker_actor: Principal = { kind: 'ticket', id: wait.id };
   const sweep_script = h.save(read_idle, 'sweep', worker_actor);
   expect(await h.try_it('sweep', worker_actor)).toMatchObject({

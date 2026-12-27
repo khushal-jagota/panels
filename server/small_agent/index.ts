@@ -72,7 +72,12 @@ export function create_small_agent(
         children,
         environment,
         signal,
-        report_cost: meter?.(call.model),
+        report_cost: meter?.(
+          call.model,
+          driver.manifest.access
+            ? 'Home ' + driver.manifest.access.name + ' account'
+            : 'Home account',
+        ),
       });
       return { answer: small_agent_answer(said, question.answers) };
     } catch (error) {

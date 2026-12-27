@@ -18,7 +18,12 @@ export function service_reads(
       };
       total.per_minute += count;
       total.per_hour +=
-        count * (timing ? Math.min(60, timing.times.length) : Math.ceil(3600 / every_seconds));
+        count *
+        (timing
+          ? 'once' in timing.repeat
+            ? 12
+            : Math.min(60, timing.times.length)
+          : Math.ceil(3600 / every_seconds));
       if (!seen.has(service)) total.scripts++;
       seen.add(service);
       services.set(service, total);

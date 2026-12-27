@@ -37,7 +37,7 @@ WITH agents_to_check AS (
   SELECT 'manager',m.id,m.title,'${CHIEF_ID}',m.recap,NULL,NULL,NULL,NULL,NULL,a.conversation_id,
     coalesce(m.recap_updated_at,m.created_at)
   FROM ${ORDINARY_MANAGERS} m LEFT JOIN agents a ON a.agent_key='manager_'||m.id
-  WHERE @chief AND m.settled=0
+  WHERE @chief AND m.settled=0 AND m.archived_at IS NULL
 )
 SELECT a.*,max(a.changed,coalesce(c.latest_agent_activity_at,0)) AS idle_since
 FROM agents_to_check a LEFT JOIN conversations c ON a.conversation_id=c.conversation_id
@@ -83,7 +83,7 @@ function deadline_passed(deadline: string | null, now: number) {
 export function idle_agents(sql: ReadSql, actor: Principal, minutes: number, now: number) {
   if (
     (actor.kind !== 'manager' && actor.kind !== 'chief') ||
-    !sql.get('SELECT 1 FROM managers WHERE id=? AND settled=0', [actor.id])
+    !sql.get('SELECT 1 FROM managers WHERE id=? AND settled=0 AND archived_at IS NULL', [actor.id])
   )
     throw new PlannerError(
       'agent_forbidden',

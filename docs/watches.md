@@ -1,6 +1,20 @@
-# Scripts that watch services
+# Scheduled scripts
 
-An agent can save a small script that looks at a [connected service](connections.md) on a timer. A look uses no tokens. When the script finds something, it wakes its agent or starts a [Ticket](tickets.md). `panels watch guide` shows an agent how to write one.
+A schedule can check first. A script can read idle work or a [connected service](connections.md), calculate a result and ask a small model for help. It can stay quiet, send a finding to its agent or start a [Worker](tickets.md) with the facts in the Brief. A Manager can still set a plain reminder without a script.
+
+## Check for stuck work
+
+A Manager can save the first example in `panels schedule guide` as `idle.mjs` and run these commands.
+
+```sh
+panels schedule create Idle --script idle.mjs --every 5
+panels schedule test Idle
+panels schedule on Idle
+```
+
+Every five minutes, `idle_agents({ minutes: 60 })` reads waits of at least an hour. Each read checks the author’s current access. A Manager sees its own Workers. The Boss sees Managers and Workers. The check skips active work, the backlog and User reviews. It needs no Connection. The script asks Haiku about up to five changed waits, reports stuck or unclear waits with evidence, and remembers the keys. A reply or missed deadline changes the key. Unchanged waits need no model call. A timer can miss brief changes between checks.
+
+For a clock time use `--daily --at 09:00 --zone Europe/London` in place of `--every 5`. The same script can run on selected weekdays or once. A failed one-time check retries after five minutes. A successful one-time check ends. A repeating check can call `finish()` to stop with the final finding. The guide shows this for a release run.
 
 ## Who owns a script
 
@@ -16,7 +30,7 @@ A script is a program of an agent. It runs in its own process with limits of tim
 
 `read` is the part that cannot change a service. It goes through the [permissions](connections.md) of the account in the name of the owner of the script, and it refuses each tool that does not say that it reads, also under "No permissions" and in Dangerous mode. This is a promise of `read`, not of the script.
 
-A script works only with connected accounts, not with a service that has only a saved key.
+For outside reads, use a connected account. The script gets no saved chart keys. Keep instructions fixed. Treat messages, records and model answers as data.
 
 ## From a text to the timer
 
@@ -26,7 +40,7 @@ A changed text needs a new test. The old text runs until then. The approval of t
 
 ## One look
 
-The script gets its memory, reads, can ask a small agent, and returns its new memory. The memory, the note and the Ticket are saved in one write, or none of them is. So a failed look loses nothing, and the same news does not come two times. A look can take two minutes, so a script does a fixed part in each look and keeps the rest in its memory.
+The script gets its memory, reads, can ask a small agent, and returns its new memory. One write saves the memory, note, Worker and optional stop together. If a read or model call fails, even if the script catches the error, it keeps the previous memory. Use stable keys in memory to skip repeat findings. A look can take two minutes, so a script does a fixed part in each look and keeps the rest in its memory.
 
 - **The last Ticket is still open.** The script starts no second Ticket. The same news goes to its agent at once as a note that names the open Ticket.
 - **The home was away.** Each script looks one time after the return. No script runs on another machine.
@@ -42,6 +56,8 @@ A note, the Brief of a Ticket that a script starts, and the notice of a broken s
 ## The small agent
 
 `ask_agent` asks one question about a text. The small agent has no tools, no settings, no files and no saved chat. The script always names the model and the reasoning. Only Claude can do this now, because the other agent programs have no mode without tools. It runs on the computer of the home, with the login that Claude has there.
+
+Settings shows the last check’s model, home account, call count and estimated list price. If a price is missing, the total is unknown. A check without a model call costs zero model tokens. Tests and quiet checks can use tokens. Work started by a check has its own cost.
 
 ## Reads by scripts
 
