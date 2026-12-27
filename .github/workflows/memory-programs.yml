@@ -1,0 +1,39 @@
+name: Make the memory programs
+
+# For a new GBrain (ops/runbooks/gbrain-update.md), only by hand. This run publishes nothing and has
+# no key: a person or an agent uploads the two files to our public repository of GBrain after it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  make:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Prepare native tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf binutils
+      - run: npm ci --prefix server --omit=dev
+      - run: node server/memory/make_programs_main.ts "$RUNNER_TEMP/memory-programs"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: memory-programs-${{ matrix.runner }}
+          path: ${{ runner.temp }}/memory-programs/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

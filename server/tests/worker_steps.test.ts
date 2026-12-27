@@ -1178,6 +1178,7 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
   const { GIT_MISSING, github_not_connected, github_no_access } =
     await import('../ticket_workspaces/start_failures.ts');
   for (const [cause, sentence] of [
+    ['model_required', 'Choose a model first'],
     ['git_missing', GIT_MISSING],
     ['github_no_access', github_no_access('acorn-books/shop', 'mira')],
   ]) {

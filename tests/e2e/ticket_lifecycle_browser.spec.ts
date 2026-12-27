@@ -121,8 +121,10 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(sidebar.locator(`[data-ticket-id="${ticketId}"], [data-ticket-id="${sibling.id}"]`)).toHaveCount(0);
   await expect(backlogGroup.locator('[data-ticket-id]')).toHaveCount(2);
   const preview = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
-  await deferredRow.hover();
+  await deferredRow.hover({ position: { x: 200, y: 10 } });
   await expect(preview).toContainText(ticket.title);
+  const cursorX = (await deferredRow.boundingBox())!.x + 200;
+  await expect.poll(async () => Math.round((await preview.boundingBox())!.x - cursorX)).toBe(16);
   await children.locator(`[data-ticket-id="${sibling.id}"]`).hover();
   await expect(preview).toContainText(sibling.title);
   await backlogGroup.locator('.group-head').hover();

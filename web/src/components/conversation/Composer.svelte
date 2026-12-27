@@ -37,6 +37,7 @@
     attachments: givenAttachments,
     attachmentProgress,
     attachmentsDisabled = false,
+    beforeAttachments: givenBefore,
     addHidden = false,
     onFiles,
     onRemoveAttachment,
@@ -75,6 +76,8 @@
     attachments: readonly ComposerAttachment[];
     attachmentProgress: (upload: PendingAttachment) => string;
     attachmentsDisabled?: boolean;
+    /** Goes with the words as the files do, and stands before them. */
+    beforeAttachments?: Snippet;
     addHidden?: boolean;
     onFiles: (files: File[]) => void;
     onRemoveAttachment: (attachment: ComposerAttachment) => void;
@@ -215,8 +218,9 @@
   /** The box takes its files in its own step. A caller can change them inside an effect, and
    *  Svelte then redraws what reads them at once, before the old positions below are read. */
   let attachments = $state.raw<readonly ComposerAttachment[]>(untrack(() => givenAttachments));
-  $effect.pre(() => { attachments = givenAttachments; });
-  let hasAttachments = $derived(attachments.length > 0);
+  let beforeAttachments = $state.raw<Snippet | undefined>(untrack(() => givenBefore));
+  $effect.pre(() => { attachments = givenAttachments; beforeAttachments = givenBefore; });
+  let hasAttachments = $derived(attachments.length > 0 || beforeAttachments !== undefined);
   let compact = $derived(!textWraps && !hasAttachments && voicePhase === "idle");
   let textareaMeasurement: ReturnType<typeof createComposerTextareaMeasurement> | null = null;
 
@@ -408,7 +412,7 @@
   class={["chat-box", boxClass]}
   bind:this={box}
   class:drag={dragging}
-  class:has-attachments={attachments.length > 0}
+  class:has-attachments={hasAttachments}
   class:keyboard-focus={keyboardFocus}
   class:is-voice={voicePhase !== "idle"}
   class:is-compact={compact}
@@ -430,7 +434,7 @@
     </div>
   {/if}
   {#if sentText !== null && sentAttachmentNames.length}<div class="sending-attachments" aria-label="Attachments being sent">{#each sentAttachmentNames as name}<span>{name}</span>{/each}</div>{/if}
-  <ComposerAttachments {attachments} inputDisabled={disabled || attachmentsDisabled} uploadProgress={attachmentProgress}
+  <ComposerAttachments {attachments} first={beforeAttachments} inputDisabled={disabled || attachmentsDisabled} uploadProgress={attachmentProgress}
     onChooseAgain={() => fileInput?.click()}
     onRetry={onRetryAttachment}
     onRemove={onRemoveAttachment}

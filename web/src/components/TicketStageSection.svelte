@@ -14,6 +14,7 @@
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { proposalContentIdentity } from "../lib/review/proposalState";
+  import RailMark from "./RailMark.svelte";
   import TicketMark from "./TicketMark.svelte";
   import PageIcon from "./pageKit/PageIcon.svelte";
   import { railMark } from "../lib/railMark";
@@ -96,7 +97,7 @@
           {:else if live?.is_backlogged}
             <span role="img" aria-label={BACKLOGGED} title={BACKLOGGED}><PageIcon name="box" /></span>
           {:else if live?.blocked || live?.group==="blocked"}
-            <span class="blocked" role="img" aria-label="Blocked" title="Blocked"></span>
+            <RailMark kind="blocked" name="Blocked" />
           {:else if live && railMark(live)}
             <TicketMark ticket={live} />
           {:else if sentBack}
@@ -169,7 +170,6 @@
   .step-body:has(> .detail) .proposal-prose:global([inert]) { display:none; }
   .undecided { height:var(--section-pad); }
   .step { flex:1; min-width:0; }
-  .blocked { width:var(--space-2); height:var(--space-2); border-radius:var(--radius-pill); background:var(--accent-error); }
   .current .page-name { font-weight:var(--cv-weight-label); color:var(--cv-narration-ink); }
   .step .page-meta { flex-shrink:0; max-width:50%; text-align:right; }
   .reviews { display:flex; flex-wrap:wrap; gap:var(--space-1); padding:0 var(--list-pad) var(--section-pad) calc(var(--list-inset) - var(--space-2)); }

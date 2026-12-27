@@ -787,6 +787,9 @@
   --type-body: 14px;
   --type-row: 13.5px;
   --type-small: 12.5px;
+  /* The small page of answers beside the files of a note. A press opens it at reading size. */
+  --type-answers-tile: 7.5px;
+  --type-answers-tile-name: 10.5px;
   --weight-body: 400;
   --weight-small: 450;
   --weight-needs-you: 500;

@@ -13,7 +13,6 @@
     agent: string;
     settled?: string | null;
     inChat?: boolean;
-    requester?: string | null;
     delivery?: RequestDelivery | null;
     readOnly?: boolean;
     busy?: boolean;

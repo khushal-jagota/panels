@@ -1,4 +1,4 @@
-/** The exact files from which a release gets the memory. Our repository of GBrain keeps them. */
+/** The exact files of the memory. Our repository of GBrain keeps them. */
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +14,11 @@ interface PinnedProgram<File extends string> {
 export const PINNED = JSON.parse(
   readFileSync(new URL('./release.json', import.meta.url), 'utf8'),
 ) as {
+  /** What a home downloads: the files below, made ready by `make_programs_main.ts`. */
+  readonly programs: {
+    readonly address: string;
+    readonly files: Readonly<Record<string, PinnedFile & { readonly bytes: number }>>;
+  };
   readonly address: string;
   readonly gbrain: PinnedProgram<'linux' | 'darwin'> & {
     readonly commit: string;
@@ -31,11 +36,23 @@ async function read_file(address: string, signal: AbortSignal): Promise<Buffer> 
   if (!response.ok) throw new Error(`${address} gave ${response.status}`);
   return Buffer.from(await response.arrayBuffer());
 }
-export async function read_pinned_file(file: PinnedFile, signal: AbortSignal): Promise<Buffer> {
-  const bytes = await read_file(`${PINNED.address}/${file.name}`, signal);
+export async function read_pinned_file(
+  file: PinnedFile,
+  signal: AbortSignal,
+  address = PINNED.address,
+): Promise<Buffer> {
+  const bytes = await read_file(`${address}/${file.name}`, signal);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   if (sha256 !== file.sha256) throw new Error(`${file.name} has another checksum: ${sha256}`);
   return bytes;
+}
+/** A release without this file leaves each home without its memory. So a release build looks first. */
+export async function require_public_programs(signal: AbortSignal): Promise<void> {
+  const { address, files } = PINNED.programs;
+  const file = files[`${process.platform}-${process.arch}`];
+  if (!file) throw new Error('release.json names no programs of the memory for this system');
+  const { length } = await read_pinned_file(file, signal, address);
+  if (length !== file.bytes) throw new Error(`${file.name} has another size: ${length}`);
 }
 export const read_gbrain_source = (signal: AbortSignal): Promise<Buffer> =>
   read_file(`${PINNED.gbrain.skills.source}/${PINNED.gbrain.commit}`, signal);
