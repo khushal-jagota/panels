@@ -15,7 +15,7 @@ The job is written down as a [[Tickets|Ticket]], and it is cut into [[Stages|sta
 
 Each stage can have a [[Reviewers|Reviewer]]: you, The Boss or the Manager. You choose the stages that come to you, and The Boss or a Manager takes the others. So your time goes to the moments where your word counts.
 
-In this example, you are the Reviewer of the plan and of the finished change. You read the plan and say yes. The Worker builds the change, checks it and shows you the result.
+In this example, you are the Reviewer of What Changes and of Implementation. You read what will be different, and say yes. The Worker builds the change, checks it and shows you the result.
 
 The Worker works in its own folder. For code, it works on its own copy of your project, so you and other Workers can go on with your own work. [[Projects and code]] says how a change gets back.
 

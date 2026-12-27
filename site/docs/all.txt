@@ -759,13 +759,13 @@ For the last step, you also allow the mail account to send without a question, i
 
 | You want to | What happens, for example with a report for your team |
 | --- | --- |
-| **See how it is done** | You read the plan before anyone writes. |
+| **See how it is done** | You read what will change before anyone builds it. |
 | **See only the result** | You read the finished report, and say yes or no. |
 | **Let your Manager check** | It compares the report with what you told it, and sends it back if something is missing. |
 | **Let another agent check** | An agent that did not write it looks with fresh eyes. |
 | **Hear only what needs you** | You learn about it when there is something to decide. |
 
-You can mix them: read the plan yourself, and leave the rest to your Manager.
+You can mix them: read What Changes yourself, and leave the rest to your Manager.
 
 If you say nothing, the results of the work that a Manager gives out go to the Manager. Your agents are told to write to you only when you must decide or do something. What waits for you is in one place, Review.
 
@@ -945,9 +945,11 @@ It is a good size. You know what should happen, and you can try it when it is do
 
 ## Say what you want to see
 
-Add two things to the task: what must be true at the end, and why. Then ask to see the plan.
+Add two things to the task: what must be true at the end, and why. Then say what you want to see on the way.
 
-> Customers cannot change their address at checkout. Some see a wrong address at the last step, and then they start again. When this is done, they can correct it there and pay. Show me the plan before you change anything, and show me the finished change before you merge it.
+> Customers cannot change their address at checkout. Some see a wrong address at the last step, and then they start again. When this is done, they can correct it there and pay. Show me What Changes before you build anything, and show me the Implementation before you merge it.
+
+What Changes and Implementation are two of the stages of a code change. The first says what will be different, and the second is the finished change.
 
 You do not say how to build it. The agents can read your code and find the way.
 
@@ -965,11 +967,11 @@ What needs you comes to Review.
 
 With Coding, your new Manager can write to you before any result arrives. It says how it works and asks what your product is, where the code is and what must always wait for you. Answer in your own words.
 
-Then comes the plan. Read it and ask: is this what I meant? If it is, press **Approve**, and the work goes on. If it is not, write what is wrong and press **Send back**. One sentence from you here shapes all that follows.
+Then comes What Changes. Read it and ask: is this what I meant? If it is, press **Approve**, and the work goes on. If it is not, write what is wrong and press **Send back**. One sentence from you here shapes all that follows.
 
 ## Check the result
 
-When the finished change comes to you, try it if you can. For the checkout, change an address and see that the order uses the new one.
+When the Implementation comes to you, try it if you can. For the checkout, change an address and see that the order uses the new one.
 
 If it is wrong, send it back. Say what you saw and what you expected: "I changed the address, and the last page still shows the old one." If it is right, approve it, and the Worker brings the change into your code.
 
@@ -1029,18 +1031,18 @@ You do not fill in a form. You say what you want to The Boss or to a Manager, an
 
 This example uses the Coding package. You write to the Manager of your app:
 
-> Show on each invoice when it was last changed. People ask us if they have the newest one. Do not change the printed invoice. Show me the plan, and the finished change before you merge it.
+> Show on each invoice when it was last changed. People ask us if they have the newest one. Do not change the printed invoice. Show me What Changes, and the Implementation before you merge it.
 
 The Ticket then goes through four stages. You asked to see two of them.
 
 | Stage | What the Ticket now keeps | Comes to you? |
 | --- | --- | --- |
 | **Brief** | What you want, why, and what must stay as it is. The Manager writes it from your words. | No |
-| **What Changes** | The plan: where the date will show, and what will not change. | Yes |
+| **What Changes** | What will be different: where the date will show, and what stays as it is. | Yes |
 | **Implementation** | The finished change, how it was checked, and what was not checked. | Yes |
 | **Consequences** | What happened to the change: it is merged into your code. | No |
 
-Suppose that the first plan puts the date in the list of invoices, and you wanted it on the invoice itself. You send it back with a note that says so. The Worker does the stage again, and you approve the new plan. The Ticket now holds the plan that you agreed to.
+Suppose that the first What Changes puts the date in the list of invoices, and you wanted it on the invoice itself. You send it back with a note that says so. The Worker does the stage again, and you approve the new one. The Ticket now holds what you agreed to.
 
 After Consequences, the Ticket is Done. A week later, somebody asks why the printed invoice has no date. You open the Worker and read its Brief. The answer is there: you asked for the printed invoice to stay as it was.
 
@@ -1059,13 +1061,13 @@ Your own jobs can have other stages, and you choose who decides each one. Review
 
 Address: https://regularstaff.com/docs/stages
 
-Stages let an agent work for a long time without you, and still come back with what you meant. A Worker does its job step by step, and each step ends with a result that can be checked. One example is "What Changes". Its result is a plan: what the Worker wants to change, before it changes it.
+Stages let an agent work for a long time without you, and still come back with what you meant. A Worker does its job step by step, and each step ends with a result that can be checked. One example is **What Changes**. It says in a few plain sentences what will be different when the job is done, before anything is built.
 
 You choose which of these results come to you. They arrive in Review when it is your turn, and all the other stages go on without you.
 
 ## Why a job has stages
 
-Your attention goes to the moments where it counts. A plan takes a minute to read, and one sentence from you there shapes all the work that follows. In between, the Worker builds, tests and corrects, and you do something else.
+Your attention goes to the moments where it counts. What Changes takes a minute to read, and one sentence from you there shapes all the work that follows. In between, the Worker builds, tests and corrects, and you do something else.
 
 ## What happens at the end of a stage
 
@@ -1083,11 +1085,11 @@ A Coder is the type of Worker that builds one change. It comes with the Coding p
 | Stage | What you can judge at its end |
 | --- | --- |
 | **Brief** | The job: what you asked, why, and what must stay as it is. |
-| **What Changes** | The plan. The Worker read your code and did not change it. |
+| **What Changes** | What will be different when the job is done, in a few plain sentences or a picture. The Worker read your code and did not change it. |
 | **Implementation** | The finished change, how it was checked and what was not. It is not in your main code yet. |
 | **Consequences** | The change is now in your code. You see where it went and what remains. |
 
-Say that the plan comes to you, and it puts the button in the menu. You do not want that. You press **Send back** and write that the menu must stay as it is. The Coder does What Changes again. The new plan puts the button next to the title. You press **Approve**, and the Coder starts to build.
+Say that What Changes comes to you, and it puts the button in the menu. You do not want that. You press **Send back** and write that the menu must stay as it is. The Coder does What Changes again. Now it puts the button next to the title. You press **Approve**, and the Coder starts to build.
 
 Ship a change to your code shows this from the first message to the merged change.
 
@@ -1254,13 +1256,13 @@ You do not have to. When a Manager or The Boss starts a Worker for you, it sets 
 
 You can still open the Worker and decide a result that waits for the Manager.
 
-A good start is to take the plan and the finished change yourself. These are the two moments where a word from you does the most. Choose what to review says more.
+For code, a good start is to take What Changes and Implementation yourself. These are the two moments where a word from you does the most. Choose what to review says more.
 
 ## How to change it
 
 The easy way is to tell the Manager, in your own words, what you want to see:
 
-> Show me the plan for each change that people will see. Check the rest yourself.
+> Show me What Changes for each change that people will see. Check the rest yourself.
 
 The Manager can set this for the Workers that run now and for new ones. Without a Manager, tell The Boss.
 
@@ -1876,7 +1878,7 @@ The job is written down as a Ticket, and it is cut into stages. A stage ends wit
 
 Each stage can have a Reviewer: you, The Boss or the Manager. You choose the stages that come to you, and The Boss or a Manager takes the others. So your time goes to the moments where your word counts.
 
-In this example, you are the Reviewer of the plan and of the finished change. You read the plan and say yes. The Worker builds the change, checks it and shows you the result.
+In this example, you are the Reviewer of What Changes and of Implementation. You read what will be different, and say yes. The Worker builds the change, checks it and shows you the result.
 
 The Worker works in its own folder. For code, it works on its own copy of your project, so you and other Workers can go on with your own work. Projects and code says how a change gets back.
 
@@ -1963,7 +1965,7 @@ Now the blue ghost is on your laptop too.
 
 Address: https://regularstaff.com/docs/ship-a-change-to-your-code
 
-Say what you want in a few sentences, and get back a finished change. It comes to you twice, when your word does the most: once as a plan, and once as the result. In this guide you take one real change from a sentence to merged code.
+Say what you want in a few sentences, and get back a finished change. It comes to you twice, when your word does the most: once as What Changes, which says what will be different, and once as the Implementation, the finished change. In this guide you take one real change from a sentence to merged code.
 
 Choose a change that you can describe in a few sentences and check yourself. As an example, we add a button that copies the link of a page.
 
@@ -1979,15 +1981,15 @@ You need three things. If you chose the first two in the setup, you have them al
 
 Open the Manager and write what you want in your own words. Say what must be true at the end, why you want it, and what must stay as it is.
 
-> Add a button that copies the link of a page. People ask us how to share a page, and they do not find the link. It must work on a phone. Do not change the menu. Show me the plan, and show me the finished change before you merge it.
+> Add a button that copies the link of a page. People ask us how to share a page, and they do not find the link. It must work on a phone. Do not change the menu. Show me What Changes, and show me the Implementation before you merge it.
 
 You did not say how to build it. The Worker reads the code and can find a better way than the one that you had in mind. If something is not clear, the Manager asks you.
 
 The last sentence says what you want to see, and the Manager brings you those two. It starts a Coder, the type of Worker that builds one change.
 
-## 2. Read the plan
+## 2. Read What Changes
 
-The first card in Review is the plan. The stage is called What Changes. The Worker looked at your code and says what it will build.
+The first card in Review is the stage What Changes. The Worker looked at your code, and says in a few plain sentences what will be different when it is done. For something that people see, it can show you a picture or a page. It is not a list of technical steps.
 
 Ask yourself two things. Is this what I meant? Is there something in it that I did not ask for?
 
@@ -2265,12 +2267,12 @@ As an example, you ask for a new sign-up screen.
 
 ## Two moments that are worth your time
 
-The sign-up screen is built in steps. First the Worker says what it will change. This is the plan. Then it builds the screen and shows it to you. In the last step it merges the change into your code.
+The sign-up screen is built in steps. First the Worker says what will be different, in the stage **What Changes**. Then it builds the screen and shows it to you, in the stage **Implementation**. In the last step it merges the change into your code.
 
 At two of these moments, a word from you does the most:
 
-- **The plan.** It says that new users must confirm their email address before they see anything. You did not want that. You say so in one sentence, and the Worker builds what you want.
-- **The finished change, before the merge.** You look at the screen and see that the button is hidden on a phone. The Worker moves it, and the screen goes in the way you like it.
+- **What Changes.** It says that new users must confirm their email address before they see anything. You did not want that. You say so in one sentence, and the Worker builds what you want.
+- **Implementation, before the merge.** You look at the screen and see that the button is hidden on a phone. The Worker moves it, and the screen goes in the way you like it.
 
 With the Coding package, the last stage does the merge, and you see its result after the merge. So give your yes on the finished change, the stage called **Implementation**. That is the last point before the change goes in.
 
@@ -2291,11 +2293,11 @@ How much you keep depends on how well you know the work.
 
 | The work | What comes to you |
 | --- | --- |
-| **New.** The first screen that an agent builds for you. | The plan and the finished change. |
-| **Known.** This kind of work went well before. | The finished change only. |
+| **New.** The first screen that an agent builds for you. | What Changes and Implementation. |
+| **Known.** This kind of work went well before. | Implementation only. |
 | **Big.** You change how all your users sign in. | Every stage. |
 
-Move work between these as you learn. If the plans are good each time, stop reading them. If a result surprises you, read the plans again.
+Move work between these as you learn. If What Changes is right each time, leave it to the Manager. If a result surprises you, take it back.
 
 ## Read the card against what you asked
 
@@ -2311,7 +2313,7 @@ If something is wrong, press **Send back**. Say what you saw and what you want t
 
 The easy way is to tell The Boss or the Manager, in your own words:
 
-> For screens, show me the plan and the finished screen. Check small fixes yourself. Always ask me before you change stored data.
+> For screens, show me What Changes and the finished screen. Check small fixes yourself. Always ask me before you change stored data.
 
 You can also change one piece of work yourself. Open its Worker and choose the **Reviewer** next to a stage that is not finished. **You** is you, and with **No review** the work goes on by itself.
 
